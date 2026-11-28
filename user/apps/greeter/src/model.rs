@@ -47,6 +47,8 @@ pub enum Failure {
     Unavailable,
     /// The service lists no user.
     NoUsers,
+    /// The computer could not be restarted or shut down.
+    Power,
 }
 
 impl Failure {
@@ -58,6 +60,7 @@ impl Failure {
             Failure::Start => "The session could not be started.",
             Failure::Unavailable => "The login service does not answer.",
             Failure::NoUsers => "There is no user to log in.",
+            Failure::Power => "The computer could not be restarted or shut down.",
         }
     }
 }
@@ -278,6 +281,7 @@ mod tests {
             Failure::Start,
             Failure::Unavailable,
             Failure::NoUsers,
+            Failure::Power,
         ] {
             assert!(failure.message().ends_with('.'));
         }

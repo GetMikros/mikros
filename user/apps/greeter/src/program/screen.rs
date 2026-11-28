@@ -19,6 +19,9 @@ struct Ui {
     password: State<String>,
     message: State<String>,
     busy: State<bool>,
+    /// Whether a restart or a shutdown is under way, which a second click
+    /// does not start again.
+    powering: Cell<bool>,
     /// The date and the time of day, as the lines that the screen shows.
     date: State<String>,
     time: State<String>,
@@ -58,6 +61,7 @@ impl Ui {
             password: State::new(String::new()),
             message: State::new(String::new()),
             busy: State::new(false),
+            powering: Cell::new(false),
             date: State::new(String::new()),
             time: State::new(String::new()),
             ticks: Cell::new(0),
@@ -97,7 +101,7 @@ impl Ui {
 
     /// Sends the password of the selected user and empties the field, so
     /// that this thread keeps none. The field's own text editor still holds
-    /// what was typed, which only Elegance can wipe (MIKSPEC-0075.R14).
+    /// what was typed, which only Elegance can wipe (MIKSPEC-0075.R34).
     fn log_in(&self) {
         let users = self.users.get();
         let index = self.selected.get();
@@ -118,8 +122,14 @@ impl Ui {
     }
 
     fn power(&self, power: Power) {
+        if self.powering.replace(true) {
+            return;
+        }
         self.message.set(String::new());
-        self.ask(Request::Power(power));
+        if !self.service.as_ref().is_some_and(|s| s.power(power)) {
+            self.powering.set(false);
+            self.message.set(Failure::Power.message().to_owned());
+        }
     }
 }
 
@@ -148,7 +158,10 @@ fn deliver(event: Event) {
             ui.busy.set(false);
             ui.message.set(failed(result));
         }
-        Event::Power(result) => ui.message.set(failed(result)),
+        Event::Power(result) => {
+            ui.powering.set(false);
+            ui.message.set(failed(result));
+        }
     }
 }
 

@@ -7,6 +7,7 @@ publish = false
 
 [target.'cfg(target_os = "mikros")'.dependencies]
 elegance = { git = "https://github.com/EleganceUI/elegance-rs", rev = "d7533e6f3e44c47f519582f303fa1fa25ec853c1" }
+mikros-command = { path = "../../lib/command" }
 mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
 
 [package.metadata.mikros]
