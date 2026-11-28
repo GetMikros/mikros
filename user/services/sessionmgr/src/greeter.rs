@@ -27,7 +27,7 @@ use mikros_rt::interfaces::mikros::service::{
 };
 use mikros_rt::interfaces::mikros::session::{
     AccountsAsyncClient, Login, LoginAsyncServer, LoginListUsersResponse, LoginLoginResponse,
-    LoginMode, LoginRequest, LoginShutdownResponse, LoginUser, Seat, SeatAsyncClient,
+    LoginMode, LoginRequest, LoginUser, Seat, SeatAsyncClient,
 };
 
 const COMPOSITOR: &str = "/system/bin/compositor";
@@ -200,9 +200,9 @@ pub async fn run(
         seats.set_greeter(seat.clone()).await;
         let login =
             LoginAsyncServer::new(ServerEnd::new(login_server.into_handle()), reactor.clone());
-        let (d, a, r) = (directory.clone(), accounts.clone(), reactor.clone());
+        let (d, a) = (directory.clone(), accounts.clone());
         let (q, s, sp) = (requests.clone(), seats.clone(), spawner.clone());
-        spawner.spawn(async move { serve(login, &d, &a, &q, &s, &r, &sp).await });
+        spawner.spawn(async move { serve(login, &d, &a, &q, &s, &sp).await });
         exited(&launcher, pid).await;
         *desktops.greeter_connections.borrow_mut() = None;
         desktops.greeter.set(None);
@@ -289,7 +289,6 @@ async fn serve(
     accounts: &AccountsAsyncClient,
     requests: &Rc<Requests>,
     seats: &Seats,
-    reactor: &Reactor,
     spawner: &Spawner,
 ) {
     while let Ok(request) = login.next().await {
@@ -330,10 +329,6 @@ async fn serve(
                     crate::desktop::end_greeter(requests).await;
                 }
                 replied
-            }
-            LoginRequest::Shutdown(q, r) => {
-                let result = shutdown(directory, reactor, q.kind).await;
-                r.reply(s, result.map(|()| LoginShutdownResponse {}))
             }
         };
     }
@@ -387,7 +382,8 @@ async fn log_in(
     }
 }
 
-/// Asks the service manager to power off or restart the machine.
+/// Asks the service manager to power off or restart the machine, for the
+/// shutdown of a desktop session (MIKSPEC-0075.R11).
 pub async fn shutdown(
     directory: &DirectoryAsyncClient,
     reactor: &Reactor,
