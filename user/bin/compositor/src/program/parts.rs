@@ -39,6 +39,11 @@ pub struct Part {
     pub executable: PathBuf,
     pub arguments: Vec<String>,
     pub roles: Vec<String>,
+    /// Whether it is no part of a package but a program that the compositor
+    /// starts by its app ID, without a role in its environment and without
+    /// the `Login` channel: the setup program of the first boot
+    /// (MIKSPEC-0075.R35).
+    pub named: bool,
 }
 
 /// Why a part cannot be found.
@@ -138,6 +143,7 @@ pub fn parts_of(package: &str) -> Result<Vec<Part>, Missing> {
             None => Vec::new(),
         };
         found.push(Part {
+            named: false,
             app_id: package.into(),
             executable: root.join(executable),
             arguments,
@@ -194,14 +200,17 @@ pub async fn start(
     let path = part.executable.display().to_string();
     let mut arguments = vec![path.clone()];
     arguments.extend(part.arguments.iter().cloned());
-    let environment = [format!("MIKROS_SHELL_ROLE={}", part.roles.join(" "))];
+    let environment: Vec<String> = match part.named {
+        true => Vec::new(),
+        false => vec![format!("MIKROS_SHELL_ROLE={}", part.roles.join(" "))],
+    };
     let arguments = block(&arguments, &environment).ok_or("no memory for the arguments")?;
     let mut handles = vec![StartupHandle {
         role: HandleRole::User,
         id: WAYLAND_ID,
         handle: wayland,
     }];
-    if let Some(login) = login {
+    if let Some(login) = login.filter(|_| !part.named) {
         handles.push(StartupHandle {
             role: HandleRole::User,
             id: LOGIN_ID,
@@ -212,7 +221,7 @@ pub async fn start(
         path,
         arguments,
         handles,
-        app_id: None,
+        app_id: part.named.then(|| part.app_id.clone()),
         user: CALLER_USER,
         login_session: false,
         new_session: false,
@@ -222,6 +231,18 @@ pub async fn start(
     match launcher.spawn(request).await {
         Ok(Ok(spawned)) => Ok(spawned.pid),
         other => Err(format!("Spawn: {other:?}")),
+    }
+}
+
+/// The setup program of the first boot, which the compositor in greeter mode
+/// starts instead of the greeter while no user exists (MIKSPEC-0075.R35).
+pub fn setup_program() -> Part {
+    Part {
+        app_id: "system.desktop_setup".to_owned(),
+        executable: PathBuf::from("/system/bin/desktopsetup"),
+        arguments: Vec::new(),
+        roles: Vec::new(),
+        named: true,
     }
 }
 

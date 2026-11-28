@@ -27,6 +27,7 @@ use crate::connections;
 use crate::haze;
 use crate::restarts::{LIMIT, Restarts};
 use crate::server::{BufferId, ClientId, Cursor, Point, Rect, Server, shape_name};
+use crate::setup_exits::SetupExits;
 use crate::wayland::wire::{CHANNEL_BYTES, CHANNEL_HANDLES, Fd};
 use imports::{Importer, Store};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
@@ -37,7 +38,9 @@ use mikros_rt::interfaces::mikros::gpu::{
 };
 use mikros_rt::interfaces::mikros::process::LauncherAsyncClient;
 use mikros_rt::interfaces::mikros::service::{ClientIdentity, DirectoryAsyncClient};
-use mikros_rt::interfaces::mikros::session::{SeatAsyncServer, SeatRequest};
+use mikros_rt::interfaces::mikros::session::{
+    Login, LoginAsyncClient, SeatAsyncServer, SeatRequest,
+};
 use output::{Output, Want};
 use render::{Haze, Layer, Look, Renderer, Under};
 use std::cell::{Cell, RefCell};
@@ -840,8 +843,36 @@ impl Compositor {
 impl Compositor {
     /// Starts the greeter, the one part of greeter mode, with the `Login`
     /// channel, and serves its Wayland connection, starting it again when
-    /// it exits.
+    /// it exits, once a user account exists; while none does, the setup
+    /// program runs instead (MIKSPEC-0075.R35). A `Login` channel that does
+    /// not say that no user exists makes the greeter start.
     async fn greet(self: Rc<Self>, login: OwnedHandle) {
+        let mut exits = SetupExits::default();
+        loop {
+            if self.users_exist(&login).await != Some(false) {
+                break;
+            }
+            let name = "the setup program";
+            let started = self
+                .clone()
+                .start_part(&parts::setup_program(), None, name)
+                .await;
+            self.clone().wait_ended(started).await;
+            // A setup that created the user ended with the greeter's turn;
+            // one that did not is started again, unless it keeps exiting.
+            if self.users_exist(&login).await != Some(false) {
+                break;
+            }
+            if !exits.exited(mikros_rt::objects::now()) {
+                mikros_rt::log!(
+                    Error,
+                    "compositor: the setup program exited {} times within a minute without a user; exiting",
+                    crate::setup_exits::LIMIT
+                );
+                std::process::exit(1);
+            }
+            mikros_rt::log!(Info, "compositor: starting the setup program again");
+        }
         match parts::find("greeter") {
             Ok(part) => {
                 self.keep_part(part, Some(login), "the greeter".into())
@@ -851,8 +882,41 @@ impl Compositor {
         }
     }
 
+    /// Whether a user account exists, from `ListUsers` of a copy of the
+    /// `Login` channel, waiting for the answer without a deadline: the
+    /// session manager answers once the accounts service did, and a reply
+    /// that came after the compositor gave up would reach the greeter, whose
+    /// client takes a reply that it did not ask for as a broken channel. None
+    /// when the channel breaks.
+    async fn users_exist(&self, login: &OwnedHandle) -> Option<bool> {
+        let copy = duplicate(login.raw())?;
+        let client = LoginAsyncClient::new(ClientEnd::<Login>::new(copy), self.reactor.clone());
+        client
+            .list_users(0)
+            .await
+            .ok()
+            .map(|listed| !listed.users.is_empty())
+    }
+
+    /// Waits until a part that `first` started, if its start did not fail,
+    /// has exited and its connection has ended.
+    async fn wait_ended(self: Rc<Self>, started: Option<Started>) {
+        if let Some(Started { serving, exited }) = started {
+            let ended = Rc::new(Notify::default());
+            let signal = ended.clone();
+            self.spawner.spawn(async move {
+                serving.await;
+                signal.notify();
+            });
+            exited.await;
+            // Its connection ends with it, which frees its roles for the
+            // part that starts next.
+            ended.changed().await;
+        }
+    }
+
     /// Starts every part of the packages of a user session, one after
-    /// another, and serves their Wayland connections (MIKSPEC-0075.R20). A
+    /// another, and serves their Wayland connections (MIKSPEC-0075.R36). A
     /// package that cannot be found leaves its roles empty.
     async fn start_shell(self: Rc<Self>) {
         for (key, package) in parts::session_packages() {
@@ -905,18 +969,7 @@ impl Compositor {
         let mut restarts = Restarts::default();
         let mut started = first;
         loop {
-            if let Some(Started { serving, exited }) = started.take() {
-                let ended = Rc::new(Notify::default());
-                let signal = ended.clone();
-                self.spawner.spawn(async move {
-                    serving.await;
-                    signal.notify();
-                });
-                exited.await;
-                // Its connection ends with it, which frees its roles for
-                // the part that starts next.
-                ended.changed().await;
-            }
+            self.clone().wait_ended(started.take()).await;
             if !restarts.allow(mikros_rt::objects::now()) {
                 mikros_rt::log!(
                     Error,
