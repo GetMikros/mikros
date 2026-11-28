@@ -60,20 +60,6 @@ pub fn parse(text: &str) -> Vec<Layout> {
     layouts
 }
 
-/// The layouts of `layouts` whose name or code holds `filter`, ignoring
-/// case; all of them for an empty filter.
-pub fn matching<'a>(layouts: &'a [Layout], filter: &str) -> Vec<&'a Layout> {
-    let filter = filter.trim().to_lowercase();
-    layouts
-        .iter()
-        .filter(|l| {
-            filter.is_empty()
-                || l.code.to_lowercase().contains(&filter)
-                || l.name.to_lowercase().contains(&filter)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,14 +109,5 @@ mod tests {
         );
         assert!(parse("").is_empty());
         assert!(parse("! layout\n  broken\n").is_empty());
-    }
-
-    #[test]
-    fn filters_by_name_or_code_ignoring_case() {
-        let layouts = parse(LIST);
-        assert_eq!(matching(&layouts, "").len(), 2);
-        assert_eq!(matching(&layouts, "ENGLISH")[0].code, "us");
-        assert_eq!(matching(&layouts, "al")[0].code, "al");
-        assert!(matching(&layouts, "zzz").is_empty());
     }
 }

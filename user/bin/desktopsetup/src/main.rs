@@ -10,6 +10,14 @@
 mod keyboard_file;
 mod layouts;
 mod model;
+#[cfg(target_os = "mikros")]
+mod program;
 mod zones;
 
+#[cfg(target_os = "mikros")]
+fn main() -> std::process::ExitCode {
+    program::run()
+}
+
+#[cfg(not(target_os = "mikros"))]
 fn main() {}
