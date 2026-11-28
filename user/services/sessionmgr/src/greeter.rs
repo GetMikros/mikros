@@ -13,6 +13,7 @@ use crate::{SECOND, now};
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
 use alloc::vec;
+use alloc::vec::Vec;
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::files::{self, Failure};
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
@@ -198,8 +199,10 @@ pub async fn run(
         let seat = Rc::new(SeatAsyncClient::new(seat, reactor.clone()));
         spawner.spawn(seats.clone().switches(requests.clone(), seat.clone()));
         seats.set_greeter(seat.clone()).await;
-        let login =
-            LoginAsyncServer::new(ServerEnd::new(login_server.into_handle()), reactor.clone());
+        let login = Rc::new(LoginAsyncServer::new(
+            ServerEnd::new(login_server.into_handle()),
+            reactor.clone(),
+        ));
         let (d, a) = (directory.clone(), accounts.clone());
         let (q, s, sp) = (requests.clone(), seats.clone(), spawner.clone());
         spawner.spawn(async move { serve(login, &d, &a, &q, &s, &sp).await });
@@ -284,7 +287,7 @@ async fn exited(launcher: &LauncherAsyncClient, pid: u32) {
 
 /// Serves `Login` until the compositor closes it.
 async fn serve(
-    login: LoginAsyncServer,
+    login: Rc<LoginAsyncServer>,
     directory: &Rc<DirectoryAsyncClient>,
     accounts: &AccountsAsyncClient,
     requests: &Rc<Requests>,
@@ -294,22 +297,26 @@ async fn serve(
     while let Ok(request) = login.next().await {
         let s = login.server();
         let _ = match request {
-            LoginRequest::ListUsers(q, r) => {
-                let users = accounts
-                    .list_users(q.after)
-                    .await
-                    .map(|l| l.users)
-                    .unwrap_or_default();
-                let last = users.last().map_or(0, |u| u.id);
-                let users = users
-                    .into_iter()
-                    .map(|u| LoginUser {
-                        name: u.name,
-                        full_name: u.full_name,
-                    })
-                    .collect();
-                r.reply(s, LoginListUsersResponse { users, last })
-            }
+            LoginRequest::ListUsers(q, r) => match accounts.list_users(q.after).await {
+                Ok(listed) => r.reply(s, listing(listed.users)),
+                Err(_) => {
+                    // Not answered with an empty list while the accounts
+                    // service does not answer, which the compositor takes
+                    // for a first boot; the request is answered once it
+                    // does (MIKSPEC-0075.R33).
+                    mikros_rt::log!(
+                        Error,
+                        "sessionmgr: the accounts service gave no list of users"
+                    );
+                    let (directory, requests) = (directory.clone(), requests.clone());
+                    let login = login.clone();
+                    spawner.spawn(async move {
+                        let users = list_users_again(&directory, &requests, q.after).await;
+                        let _ = r.reply(login.server(), listing(users));
+                    });
+                    Ok(())
+                }
+            },
             LoginRequest::Login(q, r) => {
                 let result = match accounts.authenticate(q.name.clone(), q.password).await {
                     Ok(Ok(a)) => {
@@ -332,6 +339,41 @@ async fn serve(
             }
         };
     }
+}
+
+/// How long apart the accounts service is asked again for the list of
+/// users, over a connection of its own.
+const LIST_EVERY: i64 = SECOND;
+
+/// The users that the accounts service lists after `after`, asked again,
+/// until it answers.
+async fn list_users_again(
+    directory: &DirectoryAsyncClient,
+    requests: &Requests,
+    after: u32,
+) -> Vec<mikros_rt::interfaces::mikros::session::User> {
+    loop {
+        let _ = requests.reactor.sleep_until(now() + LIST_EVERY).await;
+        let Some(fresh) = crate::connect_accounts(directory, &requests.reactor).await else {
+            continue;
+        };
+        if let Ok(listed) = fresh.list_users(after).await {
+            return listed.users;
+        }
+    }
+}
+
+/// The answer to `ListUsers` for `users`.
+fn listing(users: Vec<mikros_rt::interfaces::mikros::session::User>) -> LoginListUsersResponse {
+    let last = users.last().map_or(0, |u| u.id);
+    let users = users
+        .into_iter()
+        .map(|u| LoginUser {
+            name: u.name,
+            full_name: u.full_name,
+        })
+        .collect();
+    LoginListUsersResponse { users, last }
 }
 
 /// Starts the session of `user`, named `name`, whom `Login`

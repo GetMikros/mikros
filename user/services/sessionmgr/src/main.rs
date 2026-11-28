@@ -280,7 +280,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 }
 
 /// A new connection to the accounts service.
-async fn connect_accounts(
+pub(crate) async fn connect_accounts(
     directory: &DirectoryAsyncClient,
     reactor: &mikros_rt::exec::Reactor,
 ) -> Option<AccountsAsyncClient> {
