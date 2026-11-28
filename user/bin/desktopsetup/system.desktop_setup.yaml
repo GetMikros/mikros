@@ -1,0 +1,14 @@
+# The program manifest of the graphical setup program, installed as
+# system/programs/system.desktop_setup.yaml (MIKSPEC-0104.R1).
+app_id: system.desktop_setup
+binary: /system/bin/desktopsetup
+spawned_by:
+  - system.compositor
+# It sets the time zone.
+permissions:
+  - admin.time.set
+# It writes the keyboard layout to /system/config/keyboard.yaml and the
+# computer's name to /system/config/hostname, and nothing else there.
+namespace:
+  - path: /system/config
+    rights: rw

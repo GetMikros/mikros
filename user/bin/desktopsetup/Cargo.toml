@@ -1,0 +1,29 @@
+[package]
+name = "desktopsetup"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+mikros-userdb = { path = "../../lib/userdb" }
+
+[dev-dependencies]
+mikros-yaml = { path = "../../lib/yaml" }
+
+[target.'cfg(target_os = "mikros")'.dependencies]
+elegance = { git = "https://github.com/EleganceUI/elegance-rs", rev = "d7533e6f3e44c47f519582f303fa1fa25ec853c1" }
+mikros-command = { path = "../../lib/command" }
+mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
+
+# The graphical setup program of the first boot, which the compositor in
+# greeter mode starts while no user exists.
+[package.metadata.mikros]
+kind = "program"
+image = "system"
+editions = ["desktop"]
+manifest = "system.desktop_setup.yaml"
+
+# The parts that only run on Mikros are left out of the host's tests.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mikros"))'] }
