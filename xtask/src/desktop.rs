@@ -175,6 +175,33 @@ fn keys_of(text: &str) -> Result<String> {
     Ok(keys.join(" "))
 }
 
+/// What the compositor logs when it starts the setup program, and what the
+/// setup logs when a step is through (MIKSPEC-0104.R2).
+const SETUP_STARTED: &str = "compositor: started the setup program as pid";
+const STEP_KEYBOARD: &str = "desktopsetup: confirmed Keyboard";
+const STEP_ZONE: &str = "desktopsetup: confirmed Zone";
+const STEP_HOST: &str = "desktopsetup: confirmed Host";
+const STEP_USER: &str = "desktopsetup: confirmed User";
+/// What the setup logs when a page shows, which the run waits for before it
+/// types on the page (MIKSPEC-0104.R2).
+const SHOW_KEYBOARD: &str = "desktopsetup: showing Keyboard";
+const SHOW_ZONE: &str = "desktopsetup: showing Zone";
+const SHOW_HOST: &str = "desktopsetup: showing Host";
+const SHOW_USER: &str = "desktopsetup: showing User";
+const SHOW_DONE: &str = "desktopsetup: showing Done";
+/// What the session manager logs when the greeter logs the first user in,
+/// whose login mode is desktop, and the keys that the run types for that user
+/// in the setup: the name `ada`, the full name `Ada` and the password
+/// `secret1` twice, as `sendkey` names them, with Tab between the fields.
+const FIRST_USER_STARTED: &str = "sessionmgr: started the desktop of ada for the greeter's login";
+const FIRST_USER_KEYS: &str = "a d a tab shift-a d a tab s e c r e t 1 tab s e c r e t 1 ret";
+const FIRST_USER_PASSWORD: &str = "s e c r e t 1 ret";
+/// How long the run waits after a page shows for it to take the focus.
+const PAGE_SETTLE: Duration = Duration::from_secs(2);
+/// The share of the screen that the setup's background covers while a page
+/// with its list shows.
+const SETUP_COVERED: f64 = 0.5;
+
 /// How often the screen is dumped while the run waits for the colour.
 const DUMP_EVERY: Duration = Duration::from_secs(1);
 
@@ -536,6 +563,99 @@ pub fn run(machine: &MachineArgs, kind: Kind, dir: &Path, timeout: Duration) -> 
         .as_deref()
         .context("the build of the system tests has no desktop system")?;
     run_with(machine, kind, dir, timeout, &built, system, &SDL, true)
+}
+
+/// Boots the first-boot run of the build kind `kind` in `dir`: the desktop
+/// system without any user, whose compositor in greeter mode starts the
+/// graphical setup program (MIKSPEC-0104.R1, MIKSPEC-0075.R35). The run
+/// takes the four steps with the keyboard, creates the first user, waits for
+/// the greeter that the compositor then starts to list the user, and logs the
+/// user in, whose desktop it waits for.
+pub fn run_first_boot(
+    machine: &MachineArgs,
+    kind: Kind,
+    dir: &Path,
+    timeout: Duration,
+) -> Result<()> {
+    let built = build::build_tests(kind)?;
+    let system = built
+        .first_boot_desktop_image
+        .as_deref()
+        .context("the build of the system tests has no first-boot system")?;
+    fs::create_dir_all(dir)?;
+    let disk = dir.join("disk.img");
+    image::create_with_system(kind, &built, system, &disk, "")?;
+    let log = dir.join("serial.log");
+    let socket = scenario::monitor_socket(dir);
+    let mut qemu = scenario::start(machine, dir, false)?;
+    let deadline = Instant::now() + timeout;
+    let ended = (|| -> Result<()> {
+        scenario::wait_for_line(&log, STARTED, &mut qemu, deadline)?;
+        scenario::wait_for_line(&log, SETUP_STARTED, &mut qemu, deadline)?;
+        let dump = dir.join("first-boot.ppm");
+        let mut screen = Screen {
+            socket: &socket,
+            dump: &dump,
+            deadline,
+        };
+        let covered = |share: f64| share >= COVERED;
+        let setup_shown = |share: f64| share >= SETUP_COVERED;
+        let users_listed = |share: f64| share >= GREETER_LISTED;
+        screen.until(
+            &mut qemu,
+            GREETER_BACKGROUND,
+            &setup_shown,
+            "the setup showed",
+        )?;
+        // No greeter runs while no user exists.
+        let serial = fs::read_to_string(&log).unwrap_or_default();
+        if serial.contains(GREETER) {
+            bail!("the greeter started before a user existed");
+        }
+        // Each step is confirmed with Enter in the field that has the focus.
+        for (shown, keys, done) in [
+            (SHOW_KEYBOARD, "ret", STEP_KEYBOARD),
+            (SHOW_ZONE, "ret", STEP_ZONE),
+            (SHOW_HOST, "ret", STEP_HOST),
+            (SHOW_USER, FIRST_USER_KEYS, STEP_USER),
+        ] {
+            scenario::wait_for_line(&log, shown, &mut qemu, deadline)?;
+            // The page takes the focus a moment after it shows.
+            std::thread::sleep(PAGE_SETTLE);
+            crate::console::type_keys(&socket, keys)?;
+            scenario::wait_for_line(&log, done, &mut qemu, deadline)?;
+        }
+        // The completion page's button has the focus; confirming it ends the
+        // setup, and the compositor starts the greeter.
+        scenario::wait_for_line(&log, SHOW_DONE, &mut qemu, deadline)?;
+        std::thread::sleep(PAGE_SETTLE);
+        crate::console::type_keys(&socket, "ret")?;
+        scenario::wait_for_line(&log, GREETER, &mut qemu, deadline)?;
+        screen.until(
+            &mut qemu,
+            GREETER_USER,
+            &users_listed,
+            "the greeter listed the first user",
+        )?;
+        crate::console::type_keys(&socket, FIRST_USER_PASSWORD)?;
+        scenario::wait_for_line(&log, FIRST_USER_STARTED, &mut qemu, deadline)?;
+        screen.until(
+            &mut qemu,
+            WALLPAPER,
+            &covered,
+            "the first user's desktop showed",
+        )
+    })();
+    let _ = qemu.kill();
+    let _ = qemu.wait();
+    ended.with_context(|| {
+        format!(
+            "the first-boot run failed; serial output in {}, the screen in {}",
+            log.display(),
+            dir.join("first-boot.ppm").display()
+        )
+    })?;
+    Ok(())
 }
 
 /// Boots the desktop run's scenario of `built` with the system `system`,

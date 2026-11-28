@@ -129,6 +129,10 @@ pub struct Built {
     /// desktop run's system with the Dawn window program as the shell
     /// probe's switcher part.
     pub dawn_desktop_image: Option<PathBuf>,
+    /// With the system tests, the system of the first-boot run: the desktop
+    /// run's system without the users file of its stand-ins, so that no user
+    /// exists (MIKSPEC-0104.R1).
+    pub first_boot_desktop_image: Option<PathBuf>,
     /// The accounts that the stand-ins of the system add, and the file
     /// that holds their password, when it holds stand-ins with accounts.
     pub stand_in_account: Option<crate::standin_build::Account>,
@@ -330,6 +334,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
     let mut desktop_image = None;
     let mut dawn_image = None;
     let mut dawn_desktop_image = None;
+    let mut first_boot_desktop_image = None;
     let mut stand_in_account = None;
     let (boot_image, system_image) = match boot {
         BootImage::System | BootImage::Desktop | BootImage::SystemTests => {
@@ -543,6 +548,16 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     let desktop = boot_image(kind, "desktop.img", &desktop_members)?;
                     println!("built    {}", desktop.display());
                     desktop_image = Some(desktop);
+                    // The same system without the users that the stand-ins
+                    // add, which is a first boot.
+                    let fresh: Vec<(&str, &Path)> = desktop_members
+                        .iter()
+                        .copied()
+                        .filter(|&(at, _)| at != "state/accounts/users")
+                        .collect();
+                    let image = boot_image(kind, "desktop-first-boot.img", &fresh)?;
+                    println!("built    {}", image.display());
+                    first_boot_desktop_image = Some(image);
                 }
                 if let Some(dawn_test) = dawn_test {
                     // The Dawn run's system: the system with selftest
@@ -2328,6 +2343,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
         desktop_image,
         dawn_image,
         dawn_desktop_image,
+        first_boot_desktop_image,
         stand_in_account,
         xkbcommon,
     })
