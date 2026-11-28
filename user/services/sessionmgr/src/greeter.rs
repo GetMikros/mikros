@@ -192,6 +192,12 @@ pub async fn run(
             "sessionmgr: started the compositor in greeter mode as pid {pid}"
         );
         desktops.greeter.set(Some(pid));
+        // The first start of the compositor in greeter mode marks the boot
+        // good, unless the console did (MIKSPEC-0099.R10).
+        if !desktops.marked.replace(true) {
+            let (d, r) = (directory.clone(), reactor.clone());
+            spawner.spawn(async move { crate::boot::mark_good(&d, &r).await });
+        }
         *desktops.greeter_connections.borrow_mut() = Some(Rc::new(CompositorAsyncClient::new(
             connections,
             reactor.clone(),

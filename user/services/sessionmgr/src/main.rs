@@ -197,6 +197,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             (Some(system), Some(config)) => greeter::installed(system, config, &reactor).await,
             _ => false,
         };
+        requests.desktops.installed.set(desktop);
         let console_arguments: &[&str] = match desktop {
             true => &[CONSOLE, "--desktop"],
             false => &[CONSOLE],
@@ -236,6 +237,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 // The boot counts as good once the console can show the
                 // login prompt or run setup; the login does not wait.
                 let (d, r) = (directory.clone(), reactor.clone());
+                requests.desktops.marked.set(true);
                 spawner.spawn(async move { boot::mark_good(&d, &r).await });
             }
             other => {
