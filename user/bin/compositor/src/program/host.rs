@@ -65,6 +65,7 @@ impl Renderer {
         let (width, height) = (source.width as usize, source.height as usize);
         let mut pixels = Vec::with_capacity(width * height);
         // SAFETY: the memory is host-visible, as `import` chose it, and
+
         // holds the buffer's rows; nothing else maps it.
         unsafe {
             let base = self.device.map_memory(
@@ -97,6 +98,7 @@ impl Renderer {
         // SAFETY: the buffer belongs to the device.
         let needs = unsafe { d.get_buffer_memory_requirements(buffer) };
         let flags = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+
         let memory = self
             .memory_type(needs.memory_type_bits, flags)
             .and_then(|index| {
@@ -114,12 +116,14 @@ impl Renderer {
                 return Err(e);
             }
         };
+
         // SAFETY: the memory was made for the buffer, is host-visible, and
         // stays mapped until `forget_host`.
         let mapped = unsafe {
             d.bind_buffer_memory(buffer, memory, 0)
                 .and_then(|()| d.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty()))
         };
+
         match mapped {
             Ok(mapped) => Ok(HostBuffer {
                 buffer,

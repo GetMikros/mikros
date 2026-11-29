@@ -80,6 +80,7 @@ fn load(dir: &Path) -> Result<Key> {
     if label != "CERTIFICATE" {
         bail!("{} does not hold a certificate", cert_path.display());
     }
+
     let (issuer, serial, public) = cert_fields(&cert)
         .with_context(|| format!("reading the certificate {}", cert_path.display()))?;
     if public != spki(&private)? {
@@ -176,6 +177,7 @@ fn certificate(key: &PrivateKey, serial: &[u8], now: u64) -> Result<Vec<u8>> {
         let critical = if critical { der::boolean(true) } else { vec![] };
         der::seq(&[&der::oid(arcs), &critical, &der::octets(value)])
     };
+
     let extensions = der::context(
         3,
         &[&der::seq(&[
@@ -192,6 +194,7 @@ fn certificate(key: &PrivateKey, serial: &[u8], now: u64) -> Result<Vec<u8>> {
             ),
         ])],
     );
+
     let tbs = der::seq(&[
         &der::context(0, &[&der::small_uint(2)]),
         &der::uint(serial),

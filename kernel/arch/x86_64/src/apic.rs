@@ -228,6 +228,7 @@ static IO_APICS: SpinLock<Vec<IoApic>> =
 /// tables give no source for that I/O APIC.
 pub fn route(gsi: u32, vector: u8, level: bool, active_low: bool) -> Result<Option<u64>, Error> {
     use crate::iommu::Remapping;
+
     let id = {
         let apics = IO_APICS.lock();
         let apic = apics
@@ -245,6 +246,7 @@ pub fn route(gsi: u32, vector: u8, level: bool, active_low: bool) -> Result<Opti
         Some(source)
     };
     let apics = IO_APICS.lock();
+
     let (apic, entry) = apics
         .iter()
         .find_map(|a| Some((a, a.entry(gsi)?)))
@@ -256,6 +258,7 @@ pub fn route(gsi: u32, vector: u8, level: bool, active_low: bool) -> Result<Opti
     if active_low {
         low |= LVT_ACTIVE_LOW;
     }
+
     let high = if remapping == Remapping::Vtd {
         // The remappable format: the index, with its top bit in the low
         // half, and the format bit.
@@ -354,6 +357,7 @@ fn init_lvts(madt: &[u8]) {
         };
         write(lvt, LVT_MASKED | vector);
     }
+
     for (lint, flags) in madt::nmi_inputs(madt, id()) {
         let lvt = match lint {
             0 => LVT_LINT0,
@@ -380,6 +384,7 @@ pub fn init(info: &BootInfo) {
         .unwrap_or_else(|| panic!("the ACPI MADT is missing"));
     mask_pics();
     let mut apics = IO_APICS.lock();
+
     for e in madt::entries(madt) {
         if let Entry::IoApic {
             id,
@@ -398,6 +403,7 @@ pub fn init(info: &BootInfo) {
             apics.push(apic);
         }
     }
+
     let io_apics = apics.len();
     drop(apics);
     init_local(madt);

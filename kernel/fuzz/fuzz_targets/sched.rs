@@ -115,6 +115,7 @@ impl Model {
         self.vtime += ran as f64 / total;
         self.threads[t].received += ran as f64;
         self.threads[t].ran_once = true;
+
         for (i, other) in self.threads.iter_mut().enumerate() {
             if other.runnable && i != t {
                 other.waited += ran;
@@ -177,6 +178,7 @@ fuzz_target!(|ops: Vec<Op>| {
             .collect(),
         vtime: 0.0,
     };
+
     for op in ops.iter().take(1024) {
         match *op {
             Op::Wake(id) => m.wake(usize::from(id) % THREADS),
@@ -189,6 +191,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Reweigh { id, priority } => {
                 let t = usize::from(id) % THREADS;
                 let w = weight(u32::from(priority) % (MAX_PRIORITY + 1));
@@ -212,6 +215,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
             }
         }
+
         m.check();
     }
 });

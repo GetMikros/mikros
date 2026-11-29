@@ -73,6 +73,7 @@ pub async fn watch(
         return;
     }
     let (mut root, mut esp) = (false, false);
+
     while !(root && esp) {
         // The service has no instances until a first one is registered.
         let listed = match directory.list(FILESYSTEM.into()).await {
@@ -94,6 +95,7 @@ pub async fn watch(
                 _ => spawner.spawn(to_esp(log.clone(), fs, reactor.clone())),
             }
         }
+
         if root && esp {
             return;
         }
@@ -259,6 +261,7 @@ async fn to_root(log: Rc<Log>, root: NodeAsyncClient, path: &[&str], reactor: Re
         return;
     };
     log.open_files.set(log.open_files.get() + 1);
+
     let mut output = Output { file, written: 0 };
     let mut size = 0;
     loop {
@@ -298,6 +301,7 @@ async fn to_esp(log: Rc<Log>, esp: NodeAsyncClient, reactor: Reactor) {
     };
     log.open_files.set(log.open_files.get() + 1);
     let mut output = Output { file, written: 0 };
+
     loop {
         if output.append_new(&log).await.is_none() {
             mikros_rt::log!(Error, "log: writing EFI/Mikros/{BOOT_LOG} failed");

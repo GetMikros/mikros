@@ -124,6 +124,7 @@ impl Decoder {
                 self.prefix = Prefix::Extended;
                 return;
             }
+
             (Prefix::None, PAUSE) => {
                 self.prefix = Prefix::Pause(PAUSE_REST);
                 return;
@@ -141,6 +142,7 @@ impl Decoder {
             (Prefix::Break, code) => (code, false, false),
             (Prefix::ExtendedBreak, code) => (code, true, false),
         };
+
         self.prefix = Prefix::None;
         if extended && FAKE_SHIFTS.contains(&code) {
             return;

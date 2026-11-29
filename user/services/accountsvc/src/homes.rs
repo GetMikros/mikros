@@ -128,6 +128,7 @@ pub async fn own(
             claim(&found, owner).await?;
         }
     }
+
     let Ok(apps) = open(&home, APPS, OpenFlags::DIRECTORY, reactor).await else {
         return Ok(());
     };
@@ -154,6 +155,7 @@ pub async fn own_all(
     let home = open(homes, name, OpenFlags::DIRECTORY, reactor).await?;
     // Each folder to walk, with its path below the home folder.
     let mut folders = alloc::vec![(home, alloc::vec::Vec::<alloc::string::String>::new())];
+
     while let Some((dir, path)) = folders.pop() {
         let mut cookie = 0;
         loop {
@@ -166,6 +168,7 @@ pub async fn own_all(
                 break;
             }
             cookie = listed.next;
+
             for entry in listed.entries {
                 if entry.name == "." || entry.name == ".." {
                     continue;
@@ -183,6 +186,7 @@ pub async fn own_all(
                     true => OpenFlags::DIRECTORY,
                     false => OpenFlags::NO_FOLLOW,
                 };
+
                 let node = open(&dir, &entry.name, flags, reactor).await?;
                 if owned_by_0 {
                     set_owner(&node, owner).await?;
@@ -241,6 +245,7 @@ async fn folder_names(
 ) -> Result<alloc::vec::Vec<alloc::string::String>, Status> {
     let mut names = alloc::vec::Vec::new();
     let mut cookie = 0;
+
     loop {
         let listed = match dir.read_directory(cookie, false).await {
             Ok(Ok(listed)) => listed,

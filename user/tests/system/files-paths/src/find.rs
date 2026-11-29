@@ -58,6 +58,7 @@ pub fn names_and_types(dir: &Folder) -> Result<(), Failure> {
     found(&run_, &root, "-type l without following", &["/l"])?;
     let run_ = run(FIND, &["-L", &root, "-type", "f", "-name", "l"])?;
     found(&run_, &root, "-type f through the link with -L", &["/l"])?;
+
     let run_ = run(
         FIND,
         &[
@@ -75,6 +76,7 @@ pub fn names_and_types(dir: &Folder) -> Result<(), Failure> {
             ")",
         ],
     )?;
+
     found(
         &run_,
         &root,
@@ -109,6 +111,7 @@ pub fn sizes_and_empty(dir: &Folder) -> Result<(), Failure> {
         stamped.map_err(|_| crate::failed("setting a modified time"))?;
     }
     let run_ = run(FIND, &[&root, "-type", "f", "-mmin", "-60", "-mtime", "0"])?;
+
     found(
         &run_,
         &root,
@@ -148,6 +151,7 @@ pub fn exec(dir: &Folder) -> Result<(), Failure> {
     )?;
     let ok = false_.status == 0 && lines(&false_, &root) == ["/a.txt"];
     ensure(&false_, "a failing -exec is false", ok)?;
+
     let missing = run(
         FIND,
         &[
@@ -228,6 +232,7 @@ pub fn unreadable_folder(dir: &Folder) -> Result<(), Failure> {
         "-print",
     ];
     let run_ = run(FIND, &arguments)?;
+
     refused(
         &run_,
         "naming the folder",
@@ -241,6 +246,7 @@ pub fn unreadable_folder(dir: &Folder) -> Result<(), Failure> {
         FIND,
         &[&format!("{root}/nothing"), &format!("{root}/b.log")],
     )?;
+
     refused(
         &run_,
         "naming a path that is not there",
@@ -257,6 +263,7 @@ pub fn unreadable_folder(dir: &Folder) -> Result<(), Failure> {
 
 pub fn bad_arguments(dir: &Folder) -> Result<(), Failure> {
     let root = dir.at("");
+
     for (arguments, what, holds) in [
         (
             &["-nope"][..],
@@ -282,9 +289,11 @@ pub fn bad_arguments(dir: &Folder) -> Result<(), Failure> {
         ),
     ] {
         let mut all = vec![root.as_str()];
+
         all.extend_from_slice(arguments);
         refused(&run(FIND, &all)?, what, 2, "find: ", holds)?;
     }
+
     let help = run(FIND, &["--help"])?;
     let ok = help.status == 0 && help.out.contains("-name <pattern>");
     ensure(&help, "help with the primaries", ok)

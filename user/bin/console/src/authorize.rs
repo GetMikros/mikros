@@ -130,6 +130,7 @@ impl Prompt {
         let empty = background[row * cols..(row + 1) * cols]
             .iter()
             .all(|c| c.ch == ' ');
+
         let on_cursor_row = col == 0 && empty;
         let field = match request.name.is_empty() {
             true => Field::Name,
@@ -174,12 +175,14 @@ impl Prompt {
         if self.request.ask {
             return self.ask_bytes(bytes);
         }
+
         // Each key's bytes are whole UTF-8 sequences.
         for c in String::from_utf8_lossy(bytes).chars() {
             let (text, max) = match self.field {
                 Field::Name => (&mut self.typed, NAME_MAX),
                 Field::Password => (&mut self.password, PASSWORD_MAX),
             };
+
             match c {
                 '\r' | '\n' if self.field == Field::Name => self.field = Field::Password,
                 '\r' | '\n' => {
@@ -264,6 +267,7 @@ impl Prompt {
             let cursor = (!self.waiting).then_some(0);
             return (vec![line], cursor);
         }
+
         if !sudo {
             lines.push(format!(
                 "{prefix}{} wants {}: {}",
@@ -272,6 +276,7 @@ impl Prompt {
                 r.reason
             ));
         }
+
         let name = match r.name.is_empty() {
             true => {
                 lines.push(format!("{prefix}name: {}", self.typed));
@@ -316,6 +321,7 @@ impl Prompt {
         let scroll = (self.prompt_row + shown.len()).saturating_sub(rows);
         let top = self.prompt_row - scroll.min(self.prompt_row);
         let mut screen = Screen::new(cols, rows);
+
         for r in 0..rows {
             let from = r + scroll;
             if from >= rows {
@@ -327,6 +333,7 @@ impl Prompt {
                 screen.set_cell(r, c, cell);
             }
         }
+
         for (i, line) in shown.iter().enumerate() {
             let row = top + i;
             let chars: Vec<char> = line.chars().collect();
@@ -549,6 +556,7 @@ mod tests {
         assert_eq!(p.type_bytes(b"x\x1b[A"), Step::Nothing);
         let screen = p.screen();
         assert_eq!(rows(&screen)[1], line);
+
         assert_eq!(rows(&screen)[2], "");
         assert_eq!(screen.cursor(), Some((1, line.len())));
         assert_eq!(p.type_bytes(b"y"), Step::AnswerAsk(true));

@@ -22,6 +22,7 @@ const READ_16: u8 = 0x88;
 const WRITE_16: u8 = 0x8A;
 const SERVICE_ACTION_IN_16: u8 = 0x9E;
 const READ_CAPACITY_16: u8 = 0x10;
+
 /// The sense keys of requests the unit does not support, and of a unit
 /// that was reset or changed, as after the host controller's driver
 /// restarted.
@@ -105,6 +106,7 @@ impl Unit {
         reactor: &Reactor,
     ) -> Result<Option<Unit>, Status> {
         let inquiry = data_in(&bot, lun, &[INQUIRY, 0, 0, 0, 36, 0], 36).await?;
+
         if inquiry.len() < 36 || inquiry[0] & 0x1F != DIRECT_ACCESS {
             return Ok(None);
         }
@@ -120,6 +122,7 @@ impl Unit {
         }
         let (blocks, block_size) = capacity(&bot, lun).await?;
         let mode = [MODE_SENSE_6, 0, 0x3F, 0, 192, 0];
+
         let protected = match data_in(&bot, lun, &mode, 192).await {
             Ok(header) => header.get(2).is_some_and(|b| b & 0x80 != 0),
             Err(Failure::Transport(Status::PeerClosed)) => return Err(Status::PeerClosed),
@@ -132,6 +135,7 @@ impl Unit {
         if !block_size.is_power_of_two() || block_size < 512 {
             return Ok(None);
         }
+
         let info = BlockInfo {
             block_size,
             block_count: blocks,
@@ -242,6 +246,7 @@ impl Disk for Unit {
             command[7..9].copy_from_slice(&(count as u16).to_be_bytes());
             10
         };
+
         let data = Data::Buffer {
             memory,
             offset,

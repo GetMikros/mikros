@@ -16,6 +16,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to create or set the times of",
     )],
+
     options: &[
         Opt::short('a', "set only the access time"),
         Opt::short('m', "set only the modified time"),
@@ -168,6 +169,7 @@ pub fn stamp(text: &str, this_year: i64) -> Option<When> {
     if !main.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
+
     let (year, rest) = match main.len() {
         8 => (this_year, main),
         10 => {
@@ -206,6 +208,7 @@ pub fn date(text: &str, today: Today) -> Option<When> {
             (true, _) => When::Seconds(-value - 1, 1_000_000_000 - nanos),
         });
     }
+
     let (date, rest) = match leading_date(text) {
         Some((date, rest)) => (Some(date), rest),
         None => (None, text),
@@ -398,6 +401,7 @@ mod tests {
                 Zone::Offset(0)
             ))
         );
+
         assert_eq!(
             date("2026-11-15 09:08:07 +01:30", TODAY),
             Some(When::Civil(
@@ -414,6 +418,7 @@ mod tests {
                 Zone::Offset(-18_000)
             ))
         );
+
         assert_eq!(
             date("2026-11-15 UTC", TODAY),
             Some(When::Civil(
@@ -423,6 +428,7 @@ mod tests {
             ))
         );
         assert_eq!(date("12:30", TODAY), local((2026, 11, 18), (12, 30, 0)));
+
         for bad in [
             "2026-13-01",
             "2026-02-29",

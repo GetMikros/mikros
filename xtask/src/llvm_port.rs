@@ -131,6 +131,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
     let mut args: Vec<String> = CXX_RUNTIME_OPTIONS.iter().map(|s| s.to_string()).collect();
     args.push(format!("-DCMAKE_TOOLCHAIN_FILE={}", toolchain.display()));
     args.push(format!("-DCMAKE_INSTALL_PREFIX={}", sysroot.display()));
+
     // Each runtime has its own install directory, which defaults to lib.
     for runtime in ["LIBUNWIND", "LIBCXXABI", "LIBCXX"] {
         args.push(format!("-D{runtime}_INSTALL_LIBRARY_DIR=libraries"));
@@ -145,6 +146,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
         crate::musl::SONAME,
     );
     let configured = build.join(".mikros-cmake-options");
+
     if fs::read_to_string(&configured).ok() != Some(stamp.clone()) {
         if build.exists() {
             fs::remove_dir_all(&build)?;
@@ -161,6 +163,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
         .context("configuring the C++ runtimes")?;
         fs::write(&configured, stamp)?;
     }
+
     // The driver configuration names the installed headers for C++, and
     // libc++'s headers would find them as the next of their own names, so
     // they go while the runtimes are built, and are installed again.
@@ -220,6 +223,7 @@ pub fn build_library() -> Result<PathBuf> {
         crate::llvm::native_tools().display()
     ));
     let install = crate::build_systems::cmake("llvm", &source.join("llvm"), &options)?;
+
     crate::build_systems::check_installed(
         &install,
         &[

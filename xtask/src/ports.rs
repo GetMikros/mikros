@@ -127,6 +127,7 @@ fn parse_prebuilt(table: &toml::Table) -> Result<Prebuilt> {
         }
         values.push(value);
     }
+
     let [
         url,
         sha256,
@@ -158,6 +159,7 @@ fn parse(name: &str, dir: PathBuf, text: &str) -> Result<Port> {
         &["source", "build", "tests", "editions", "prebuilt"],
     )?;
     let editions = parse_editions(&table)?;
+
     if let Some(prebuilt) = table.get("prebuilt") {
         // A prebuilt library has neither a source nor a build nor tests.
         for other in ["source", "build", "tests"] {
@@ -178,6 +180,7 @@ fn parse(name: &str, dir: PathBuf, text: &str) -> Result<Port> {
             editions,
         });
     }
+
     let source = table
         .get("source")
         .and_then(|s| s.as_table())
@@ -195,6 +198,7 @@ fn parse(name: &str, dir: PathBuf, text: &str) -> Result<Port> {
             }
         }
     };
+
     Ok(Port {
         name: name.to_owned(),
         dir,
@@ -493,6 +497,7 @@ mod tests {
                 .filter(|l| !l.starts_with(&format!("{key} =")))
                 .map(str::to_owned)
                 .collect();
+
             let missing = parse("x", PathBuf::new(), &lines.join("\n")).unwrap_err();
             assert!(format!("{missing:#}").contains(key), "{key}");
             let empty = prebuilt_text("").replace(

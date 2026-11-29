@@ -59,6 +59,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
     let count = r.u32()?;
     let mut users = BTreeMap::new();
     let mut last = None;
+
     for _ in 0..count {
         let id = r.u32()?;
         if id < FIRST_ID || id >= next || last.is_some_and(|l| id <= l) {
@@ -78,6 +79,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
                 _ => return Err(Corrupt),
             },
         };
+
         let name = r.string()?;
         let full_name = r.string()?;
         let hash = r.string()?;
@@ -95,6 +97,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
         };
         users.insert(id, record);
     }
+
     if !r.0.is_empty() {
         return Err(Corrupt);
     }

@@ -21,6 +21,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let resolve = |path: &str| -> io::Result<PathBuf> {
         match run.has("-s") {
             true => paths::stripped(Path::new(path), &current, mode),
@@ -36,6 +37,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let end = if run.has("-z") { '\0' } else { '\n' };
     let paint = Paint::stdout(&run);
     let mut failed = false;
@@ -58,6 +60,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     failed |= out.flush().is_err();
     match failed {
         true => ExitCode::from(FAILURE),

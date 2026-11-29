@@ -26,6 +26,7 @@ pub fn main() -> ExitCode {
     let mut out = BufWriter::new(io::stdout().lock());
     let mut failed = false;
     let mut first = true;
+
     for operand in &operands {
         let mut input: Box<dyn BufRead> = match operand.as_str() {
             "-" => Box::new(io::stdin().lock()),
@@ -39,6 +40,7 @@ pub fn main() -> ExitCode {
             },
         };
         let mut copied = Ok(());
+
         if titled {
             let title = heading::title(operand, first, paint);
             copied = out.write_all(title.as_bytes()).map_err(Failed::Write);
@@ -56,6 +58,7 @@ pub fn main() -> ExitCode {
             Err(Failed::Write(e)) => return written(&run, e),
         }
     }
+
     if let Err(e) = out.flush() {
         return written(&run, e);
     }

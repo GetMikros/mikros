@@ -77,6 +77,7 @@ fn entries(log: &[u8]) -> Result<Vec<Entry>, String> {
     }
     let mut at = size;
     let mut entries = Vec::new();
+
     for _ in 0..count {
         let header = log.get(at..at + 32).ok_or_else(short)?;
         let sector = u64_at(header, 0).ok_or_else(short)?;
@@ -130,6 +131,7 @@ fn check(log: &[u8], fua: bool) -> Result<(), String> {
         }
         at.push(i);
     }
+
     let flushed = |block: usize| {
         let (from, to) = (at[block], at[block + 1]);
         entries[from].flags & LOG_FUA != 0
@@ -165,6 +167,7 @@ pub fn run(
     fs::create_dir_all(dir)?;
     image::create_with(kind, built, &dir.join("disk.img"), "test=durability", &[])?;
     let log = dir.join("serial.log");
+
     let mut qemu = scenario::start_with(machine, dir, false, &|_| Ok(()), &[], true)?;
     let deadline = Instant::now() + timeout;
     let status = loop {
@@ -178,6 +181,7 @@ pub fn run(
     };
     let _ = qemu.kill();
     let _ = qemu.wait();
+
     let Some(status) = status else {
         bail!(
             "the durability run timed out; serial output in {}",
@@ -191,6 +195,7 @@ pub fn run(
             log.display()
         );
     }
+
     if !serial.contains(PASSED) {
         bail!(
             "the durability run failed: {PASSED:?} is missing; serial output in {}",

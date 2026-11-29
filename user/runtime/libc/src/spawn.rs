@@ -106,6 +106,7 @@ fn arguments(args: &[&[u8]], env: &[&[u8]]) -> Result<OwnedHandle, i64> {
     let mut mem = 0;
     // Memory objects hold whole pages.
     let size = (bytes.len() as u64).next_multiple_of(PAGE_SIZE);
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::mem_create(size, 0, &mut mem) };
     if status != mikros_rt::OK {
@@ -132,14 +133,17 @@ fn arguments(args: &[&[u8]], env: &[&[u8]]) -> Result<OwnedHandle, i64> {
 unsafe fn apply(descriptors: &mut Descriptors, actions: *const Fdop) -> Result<String, i64> {
     let mut folder = fs::cwd();
     let mut op = actions;
+
     // SAFETY: the list is linked both ways and ends in null.
     unsafe {
         while !op.is_null() && !(*op).next.is_null() {
             op = (*op).next;
         }
+
         while let Some(action) = op.as_ref() {
             // Only the descriptor actions have a descriptor.
             let fd = || usize::try_from(action.fd).map_err(|_| EBADF);
+
             match action.cmd {
                 FDOP_CLOSE => {
                     descriptors.remove(&fd()?);
@@ -158,6 +162,7 @@ unsafe fn apply(descriptors: &mut Descriptors, actions: *const Fdop) -> Result<S
                         fs::open_description(fs::AT_FDCWD, at.as_ptr(), flags, action.mode)?;
                     descriptors.insert(fd()?, (opened, flags & fs::O_CLOEXEC != 0));
                 }
+
                 FDOP_CHDIR => {
                     let path = CStr::from_ptr(action.path.as_ptr()).to_bytes();
                     folder = fs::directory_at(&folder, path)?;
@@ -170,6 +175,7 @@ unsafe fn apply(descriptors: &mut Descriptors, actions: *const Fdop) -> Result<S
                 },
                 _ => return Err(ENOSYS),
             }
+
             op = action.prev;
         }
     }
@@ -179,6 +185,7 @@ unsafe fn apply(descriptors: &mut Descriptors, actions: *const Fdop) -> Result<S
 /// The startup handles for `descriptors` that do not close on `exec`.
 fn handles(descriptors: &Descriptors) -> Result<Vec<StartupHandle>, i64> {
     let mut out = Vec::new();
+
     for (&fd, (description, cloexec)) in descriptors {
         // An epoll instance leaves the descriptor closed in the new
         // program.
@@ -195,6 +202,7 @@ fn handles(descriptors: &Descriptors) -> Result<Vec<StartupHandle>, i64> {
         if status != mikros_rt::OK {
             return Err(errno::from_status(status));
         }
+
         let role = match fd {
             0 => HandleRole::Stdin,
             1 => HandleRole::Stdout,
@@ -234,8 +242,10 @@ unsafe extern "C" fn __mikros_spawn(
                 // SAFETY: the caller passes room for the process ID.
                 unsafe { res.write(pid as i32) };
             }
+
             0
         }
+
         Err(e) => e as i32,
     }
 }
@@ -264,6 +274,7 @@ unsafe fn request(
 ) -> Result<SpawnRequest, i64> {
     // SAFETY: the caller passes a C string.
     let path = unsafe { fs::c_path(path.cast()) }?;
+
     let path: String = fs::absolute(fs::AT_FDCWD, path)?;
     let handles = handles(descriptors)?;
     // SAFETY: the caller passes null-terminated arrays of C strings.
@@ -299,6 +310,7 @@ pub unsafe fn execve(
         Ok(request) => request,
         Err(e) => return -e,
     };
+
     let client = process::launcher();
     match process::unsignalled(|| client.exec(request, FOREVER)) {
         // The process manager kills the process before it replies, and
@@ -333,6 +345,7 @@ unsafe fn spawn(
             return Err(ENOSYS);
         }
     }
+
     let mut descriptors = descriptors();
     // SAFETY: the caller passes musl's list of file actions.
     let folder = unsafe { apply(&mut descriptors, actions) }?;
@@ -383,6 +396,7 @@ pub fn wait4(pid: i64, status: *mut i32, options: i64, rusage: *mut u8) -> i64 {
     if options & WUNTRACED != 0 {
         wanted |= WaitOptions::STOPPED.0;
     }
+
     if options & WCONTINUED != 0 {
         wanted |= WaitOptions::CONTINUED.0;
     }
@@ -395,6 +409,7 @@ pub fn wait4(pid: i64, status: *mut i32, options: i64, rusage: *mut u8) -> i64 {
         FOREVER
     };
     let waited = process::launcher().wait(selector, WaitOptions(wanted), deadline, FOREVER);
+
     let ended = match waited {
         Ok(Ok(ended)) => ended,
         Ok(Err(Status::NotFound)) => return -ECHILD,
@@ -408,6 +423,7 @@ pub fn wait4(pid: i64, status: *mut i32, options: i64, rusage: *mut u8) -> i64 {
     if s.kind == StatusKind::Exited {
         CHILDREN.lock().remove(&ended.pid);
     }
+
     let encoded = match s.kind {
         StatusKind::Stopped => (s.stop_signal as i32 & 0xff) << 8 | 0x7f,
         StatusKind::Continued => 0xffff,

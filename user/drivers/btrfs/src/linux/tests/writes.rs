@@ -44,6 +44,7 @@ fn changes(
     start();
     let image = Image::new(name, size, &[]);
     let disk = CString::new(name).unwrap();
+
     Disk::add(&disk, image.open(), false).unwrap();
     let source = CString::new(format!("/dev/{name}")).unwrap();
     let mount = Mount::new(&source, false, options).unwrap();
@@ -118,6 +119,7 @@ fn creates_and_removes_entries() {
             root.remove(b"gone", false).unwrap();
             assert_eq!(root.remove(b"gone", false).err(), Some(ENOENT));
             let m = root.create(b"m", Kind::Directory, 0o700).unwrap();
+
             for name in many() {
                 m.create(&name, Kind::File, 0o600).unwrap();
             }
@@ -164,6 +166,7 @@ fn renames_and_links() {
                 root.rename(b"hard", &d, b"none", RENAME_EXCHANGE).err(),
                 Some(ENOENT)
             );
+
             // A directory cannot move below itself, nor replace one that
             // is not empty.
             assert_eq!(root.rename(b"d", &d, b"x", 0).err(), Some(EINVAL));
@@ -237,6 +240,7 @@ fn writes_files() {
             assert_eq!(a.append(&noise(3, 10_000)), Ok((10_000, 300_000)));
             a.truncate(250_000).unwrap();
             a.truncate(260_000).unwrap();
+
             a.set_attributes(&Changes {
                 mode: Some(0o600),
                 accessed: Some(TIMES.0),
@@ -252,6 +256,7 @@ fn writes_files() {
             let small = root.create(b"small", Kind::File, 0o644).unwrap();
             write_all(&small, 0, &noise(4, 50));
             small.sync().unwrap();
+
             let m = root.create(b"m", Kind::Directory, 0o755).unwrap();
             for (i, name) in many().iter().enumerate() {
                 let f = m.create(name, Kind::File, 0o644).unwrap();
@@ -265,6 +270,7 @@ fn writes_files() {
             let attributes = a.attributes().unwrap();
             assert_eq!(attributes.mode, MODE_FILE | 0o600);
             // Reads move the access time on, as it is older than the
+
             // modification time.
             assert_eq!(attributes.modified, TIMES.1);
             assert_eq!((attributes.owner, attributes.group), (1000, 1001));
@@ -324,6 +330,7 @@ fn tag(buf: &mut [u8], i: u64) {
 #[test]
 fn writes_more_than_the_dirty_limit() {
     const MIB: u64 = 384;
+
     changes(
         "writes-dirty-limit",
         1 << 30,
@@ -340,6 +347,7 @@ fn writes_more_than_the_dirty_limit() {
         },
         |root| {
             let file = walk(root, "big");
+
             assert_eq!(file.attributes().unwrap().size, MIB << 20);
             let mut expected = noise(7, 1 << 20);
             let mut buf = std::vec![0; 1 << 20];
@@ -363,6 +371,7 @@ fn syncs_files_through_crashes() {
     Disk::add(c"syncs", image.open(), false).unwrap();
     let crashed = Image::new("syncs-crashed", 256 << 20, &[]);
     let mount = Mount::new(c"/dev/syncs", false, None).unwrap();
+
     {
         let root = mount.root().unwrap();
         let d = root.create(b"d", Kind::Directory, 0o755).unwrap();
@@ -397,6 +406,7 @@ fn discards_what_is_freed() {
     start();
     let image = Image::new("discards", 256 << 20, &[]);
     Disk::add(c"discards", image.open(), false).unwrap();
+
     {
         let mount = Mount::new(c"/dev/discards", false, Some(c"discard=sync")).unwrap();
         let root = mount.root().unwrap();
@@ -414,6 +424,7 @@ fn discards_what_is_freed() {
         let freed = before.saturating_sub(allocated(&image));
         assert!(freed >= (MIB - 4) << 20, "{freed} bytes were discarded");
     }
+
     image.check();
     let options = c"space_cache=v2,compress=zstd,discard=async";
     let mount = Mount::new(c"/dev/discards", false, Some(options)).unwrap();
@@ -465,6 +476,7 @@ fn keeps_extended_attributes() {
     const ACCESS: &CStr = c"system.posix_acl_access";
     const DEFAULT: &CStr = c"system.posix_acl_default";
     let value: Vec<u8> = (0..44).collect();
+
     changes(
         "keeps-extended-attributes",
         256 << 20,
@@ -478,6 +490,7 @@ fn keeps_extended_attributes() {
             assert!(a.xattr(ACCESS, 8).is_err());
             let d = root.create(b"d", Kind::Directory, 0o755).unwrap();
             d.set_xattr(DEFAULT, Some(&value[..12])).unwrap();
+
             d.set_xattr(ACCESS, Some(&value)).unwrap();
             d.set_xattr(ACCESS, None).unwrap();
             // Removing what is not there is no error.

@@ -59,6 +59,7 @@ pub const FOLDERS: [&str; 7] = [
 ];
 /// The app ID of the process manager, whose questions name no service.
 pub const PROCESS_MANAGER: &str = "system.processmgr";
+
 /// The permissions the service manager holds from the start.
 pub const SERVICE_MANAGER_PERMISSIONS: &[&str] = &[
     "system.identity.set",
@@ -314,6 +315,7 @@ impl Store {
     /// skipped.
     pub fn load_grants(&mut self, bytes: &[u8]) -> usize {
         let mut skipped = 0;
+
         for line in lines(bytes) {
             let mut words = line.split(' ');
             let words = (
@@ -325,6 +327,7 @@ impl Store {
                 words.next(),
             );
             let checksum = words.4.unwrap_or("");
+
             let parsed = match words {
                 (Some(user), Some(app_id), Some(permission), Some(decision), _, None)
                     if checksum != BUILD =>
@@ -346,6 +349,7 @@ impl Store {
                 }
                 _ => None,
             };
+
             let key = parsed.as_ref().map(|g| {
                 (
                     g.user,
@@ -441,6 +445,7 @@ impl Store {
             true => Decision::Allowed,
             false => self.grant(client, permission),
         };
+
         let decision = match scope {
             Scope::System | Scope::Admin | Scope::User if self.system_of(client, permission) => {
                 Decision::Allowed
@@ -538,6 +543,7 @@ impl Store {
             }
             return decision;
         }
+
         // A prompt is only asked for an undetermined permission, so
         // recording its answer takes nothing away.
         let key = (
@@ -577,6 +583,7 @@ impl Store {
     /// app have no `ALLOWED` grant of their own for (MIKSPEC-0037.R57).
     pub fn set_grant_revoking(&mut self, grant: &Grant) -> Result<Vec<Revoked>, Failure> {
         let mut taken: Vec<Revoked> = self.set_grant(grant)?.into_iter().collect();
+
         if grant.permission == FULL_DISK && !taken.is_empty() {
             for folder in FOLDERS {
                 let own = self.grants.get(&(

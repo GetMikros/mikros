@@ -43,6 +43,7 @@ pub fn before_user_return(frame: &mut Frame) -> bool {
     };
     let mut reported = false;
     // A thread that is to end exits without reporting what its
+
     // breakpoints recorded.
     if thread.x86().take_deferred_debug()
         && thread.state() != sched::DEAD
@@ -135,6 +136,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         crate::signal::exception_signal(&process, &thread, kind, address);
         return;
     };
+
     let report = Report {
         kind,
         process_koid: process.header().koid(),
@@ -149,6 +151,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         thread.x86().set_exception_frame(core::ptr::null_mut());
         return;
     }
+
     let (mut bytes, mut handles) = (Vec::new(), Vec::new());
     let queued = bytes
         .try_reserve_exact(REPORT_SIZE)
@@ -161,6 +164,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         })
         .and_then(|message| channel.write(message).map_err(|(e, _)| e));
     drop(channel);
+
     if queued.is_err() {
         sched::leave_exception(&thread);
         thread.x86().set_exception_frame(core::ptr::null_mut());

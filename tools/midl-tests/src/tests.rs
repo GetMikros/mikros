@@ -40,6 +40,7 @@ pub(crate) fn everything() -> Everything {
             flag: false,
             value: u64::MAX,
         },
+
         boxed: Some(Box::new(Inner {
             flag: true,
             value: 1,
@@ -110,6 +111,7 @@ fn rejects_invalid_messages() {
     // `a` is followed by three bytes of padding before `b`.
     assert_eq!(mutate(body + 1, 1), Err(Error::Invalid), "padding");
     assert_eq!(mutate(8, 2), Err(Error::Invalid), "version");
+
     assert_eq!(mutate(12, 1), Err(Error::Invalid), "reserved header bytes");
     let mut longer = good.clone();
     longer.extend([0; 8]);
@@ -191,6 +193,7 @@ fn lays_out_vectors_of_bytes_as_other_vectors() {
     expected.extend([1, 2, 3, 4, 5, 0, 0, 0]);
     assert_eq!(bytes, expected);
     assert_eq!(decode_bytes(&bytes), Ok(value()));
+
     let full = || Bytes {
         data: vec![],
         maybe: Some(vec![9; 6]),
@@ -322,6 +325,7 @@ pub(crate) fn serve(server: CalcServer) {
                 };
                 responder.reply(&server, result).unwrap();
             }
+
             Ok(CalcRequest::Note(r)) => server.send_noted(r.text).unwrap(),
             Ok(CalcRequest::Pass(r, responder)) => responder
                 .reply(&server, CalcPassResponse { h: r.h })
@@ -350,6 +354,7 @@ fn calls_methods_and_receives_events() {
         Ok(CalcDivideResponse { quotient: 3 })
     );
     assert_eq!(client.divide(9, 0, i64::MAX).unwrap(), Err(Status::Failed));
+
     client.note("hi".into()).unwrap();
     assert_eq!(
         client.next_event(i64::MAX).unwrap(),
@@ -385,6 +390,7 @@ fn answers_unknown_flexible_methods_and_closes_on_errors() {
     let (reply, _) = mock::channel_call(raw.raw(), &bytes, &handles, i64::MAX).unwrap();
     let d = Decoder::new(&reply, Vec::new());
     let header = d.header().unwrap();
+
     assert_eq!(
         (header.ordinal, header.flags),
         (77, rt::FLAG_UNKNOWN_METHOD)
@@ -430,6 +436,7 @@ fn async_calls_overlap_on_one_channel() {
         server
     });
     let client = CalcAsyncClient::new(client_end, mock::Reactor);
+
     let (first, second, event) = mock::block_on(async {
         let mut a = std::pin::pin!(client.add(1, 2));
         let mut b = std::pin::pin!(client.add(10, 20));
@@ -454,6 +461,7 @@ fn async_calls_overlap_on_one_channel() {
         .await;
         (ra.unwrap(), rb.unwrap(), client.next_event().await)
     });
+
     assert_eq!(first.unwrap(), CalcAddResponse { sum: 3 });
     assert_eq!(second.unwrap(), CalcAddResponse { sum: 30 });
     assert_eq!(
@@ -488,6 +496,7 @@ fn async_replies_and_events_outlast_a_closed_peer() {
         server.send_noted("done".into()).unwrap();
     });
     let client = CalcAsyncClient::new(client_end, mock::Reactor);
+
     let (first, second, event) = mock::block_on(async {
         let mut a = std::pin::pin!(client.add(1, 2));
         let mut b = std::pin::pin!(client.add(10, 20));
@@ -505,6 +514,7 @@ fn async_replies_and_events_outlast_a_closed_peer() {
         let second = b.as_mut().await;
         (a.as_mut().await, second, client.next_event().await)
     });
+
     assert_eq!(first.unwrap(), CalcAddResponse { sum: 3 });
     assert_eq!(second.unwrap(), CalcAddResponse { sum: 30 });
     assert_eq!(

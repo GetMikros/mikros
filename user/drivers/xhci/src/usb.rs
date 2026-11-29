@@ -145,6 +145,7 @@ impl Usb {
                 self.detach(&device).await;
             }
         }
+
         if connected && !self.attached.borrow().contains_key(&port) {
             match self.attach(None, port).await {
                 Ok(device) => {
@@ -176,6 +177,7 @@ impl Usb {
                 self.detach(&device).await;
             }
         }
+
         if connected && !hub.children.borrow().contains_key(&port) {
             match self.attach(Some(hub), port).await {
                 Ok(device) => {
@@ -240,6 +242,7 @@ impl Usb {
                 route: 0,
                 tt: None,
             },
+
             Some(hub) => {
                 let above = &hub.slot.place;
                 let depth = hub::depth(above.route);
@@ -253,6 +256,7 @@ impl Usb {
                 }
             }
         };
+
         let speed = self.reset(parent, port).await?;
         // A low- or full-speed device directly on a high-speed hub uses
         // that hub's transaction translator.
@@ -263,6 +267,7 @@ impl Usb {
             let multi = hub.slot.hub().is_some_and(|h| h.multi_tt);
             place.tt = Some((hub.slot.slot, port, multi));
         }
+
         mikros_rt::log!(
             Info,
             "xhci: device on port {} (USB {}), route {:x}, speed {}",
@@ -294,6 +299,7 @@ impl Usb {
         let (descriptor, configuration_bytes, configuration) = read_descriptors(&slot).await?;
         let strings = read_strings(&slot, &descriptor).await;
         configure(&slot, &configuration).await?;
+
         let device = Rc::new(UsbDevice {
             parent,
             port,
@@ -319,6 +325,7 @@ impl Usb {
     /// other than hub interfaces.
     async fn add_interfaces(&self, device: &Rc<UsbDevice>) {
         let configuration = &device.configuration;
+
         for interface in configuration.interfaces.iter().filter(|i| i.alternate == 0) {
             if interface.class == CLASS_HUB {
                 continue;
@@ -337,6 +344,7 @@ impl Usb {
                 format!("usb:c{:02x}s{:02x}", interface.class, interface.subclass),
                 format!("usb:c{:02x}", interface.class),
             ];
+
             let name = format!("{}-{}", name(&device.slot.place), interface.number);
             let added = Rc::new(Interface {
                 device: device.clone(),
@@ -344,6 +352,7 @@ impl Usb {
                 alternate: Cell::new(0),
                 id: Cell::new(0),
             });
+
             let properties = vec![Property {
                 key: "location".into(),
                 value: location(&device.slot.place),
@@ -410,6 +419,7 @@ impl Usb {
             None => device.slot.place.root_port,
         };
         device.slot.fail_all();
+
         if self.reconfigure(&device, parent.as_ref(), port).await == Ok(true) {
             for interface in device.interfaces.borrow().iter() {
                 interface.alternate.set(0);
@@ -554,6 +564,7 @@ async fn read_strings(slot: &Device, descriptor: &descriptors::Device) -> [Strin
     let Ok(bytes) = get_descriptor(slot, STRING, 0, 0, 255).await else {
         return strings;
     };
+
     let languages = descriptors::languages(&bytes);
     let language = match languages.contains(&US_ENGLISH) {
         true => US_ENGLISH,

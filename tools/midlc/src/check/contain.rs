@@ -22,6 +22,7 @@ pub(super) fn no_self_containment(
             _ => {}
         }
     }
+
     fn visit(
         model: &Model,
         name: &str,
@@ -34,6 +35,7 @@ pub(super) fn no_self_containment(
         if !done.insert(name.to_string()) {
             return None;
         }
+
         let Some(Decl {
             kind: DeclKind::Struct(fields),
             ..
@@ -50,6 +52,7 @@ pub(super) fn no_self_containment(
         path.pop();
         found
     }
+
     for library in &model.libraries {
         for decl in &library.decls {
             let name = format!("{}.{}", library.name, decl.name);

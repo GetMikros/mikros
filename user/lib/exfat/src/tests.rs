@@ -218,6 +218,7 @@ impl Builder {
             taken.iter().for_each(|&c| self.mark(c));
             return taken;
         }
+
         let mut taken = Vec::new();
         let mut c = 2;
         while taken.len() < count {
@@ -282,6 +283,7 @@ impl Builder {
                 self.set_fat(c, next);
             }
         }
+
         let set = Set {
             attributes: ARCHIVE,
             created: stamp(),
@@ -373,6 +375,7 @@ fn mounts_what_mkfs_formats() {
         assert!((3..=6).contains(&used), "{used} clusters in use");
         assert!(volume.read_only());
     }
+
     assert_eq!(
         Volume::mount(Mem::new(vec![0u8; 8 * MIB]), 8 << 20, false).err(),
         Some(Error::Invalid)
@@ -466,6 +469,7 @@ fn reads_files_in_a_row_and_in_chains() {
             "Sub Dir"
         ]
     );
+
     for (name, data) in [("row.BIN", &row), ("CHAINED.bin", &chained)] {
         let mut node = volume.find(Dir::Root, name).unwrap();
         assert_eq!(read_all(&mut volume, &mut node), *data);
@@ -482,6 +486,7 @@ fn reads_files_in_a_row_and_in_chains() {
             0
         );
     }
+
     let chained_node = volume.find(Dir::Root, "chained.bin").unwrap();
     assert_eq!(volume.allocated(&chained_node).unwrap(), 5 * cluster as u64);
     let mut node = volume.find(Dir::Root, "half valid.bin").unwrap();
@@ -538,6 +543,7 @@ fn finds_entries_in_subdirectories() {
     assert!(node.is_directory() && node.attributes() & DIRECTORY != 0);
     assert_eq!((node.modified(), node.created()), (stamp(), stamp()));
     let sub = node.as_dir().unwrap();
+
     let cluster = u64::from(volume.layout().cluster_size);
     assert_eq!(volume.allocated_dir(sub).unwrap(), cluster);
     assert_eq!(names(&mut volume, sub), ["deeper"]);
@@ -569,6 +575,7 @@ fn compares_names_through_the_up_case_table() {
         volume.find(Dir::Root, &long.to_lowercase()).unwrap().name,
         long
     );
+
     // A name that a single unit of differs in is another name.
     assert_eq!(
         volume.find(Dir::Root, "Arger über Öl.txt").err(),
@@ -600,6 +607,7 @@ fn lists_in_steps_and_leaves_out_damaged_sets() {
     }
     // A wrong checksum in the set of "file 2".
     let at = b.layout.cluster_start(root) as usize + slots[2] as usize * 32;
+
     b.bytes[at + 2] ^= 1;
     let size = b.bytes.len() as u64;
     let mut volume = Volume::mount(Mem::new(b.bytes), size, false).unwrap();
@@ -654,6 +662,7 @@ fn truncates_files_in_a_row_and_in_chains() {
     volume.truncate(&mut a, 6 * cluster, stamp()).unwrap();
     assert!(!a.set.contiguous());
     assert_eq!(volume.allocated(&a).unwrap(), 6 * cluster);
+
     assert_eq!(volume.free_clusters(), free - 7);
     // The bytes it gained lie past its valid data.
     assert!(read_all(&mut volume, &mut a).iter().all(|&x| x == 0));
@@ -721,6 +730,7 @@ fn writes_files_and_zeroes_what_lies_before_their_data() {
     // Over bytes in the middle.
     volume.write(&mut a, 5, b"middle", stamp()).unwrap();
     expected[5..11].copy_from_slice(b"middle");
+
     // Far past the valid data, after a truncate that left it short.
     let mut c = volume.create(Dir::Root, "c", false, stamp()).unwrap();
     volume.write(&mut c, 0, b"hello", stamp()).unwrap();
@@ -759,6 +769,7 @@ fn creates_files_and_directories() {
     let mut note = volume.create(docs, "note.txt", false, stamp()).unwrap();
     volume.write(&mut note, 0, b"note", stamp()).unwrap();
     let mut create = |name: &str| volume.create(Dir::Root, name, false, stamp()).err();
+
     assert_eq!(create("docs"), Some(Error::Exists));
     assert_eq!(create("bad:name"), Some(Error::Invalid));
     assert_eq!(create("trailing."), Some(Error::Invalid));
@@ -812,6 +823,7 @@ fn removes_and_renames() {
     assert_eq!(remove("top.txt", true), Some(Error::NotDirectory));
     assert_eq!(remove("docs", false), Some(Error::IsDirectory));
     assert_eq!(remove("missing", false), Some(Error::NotFound));
+
     // A new case of the same name.
     let renamed = volume
         .rename(Dir::Root, "Top.txt", Dir::Root, "TOP.txt")
@@ -826,6 +838,7 @@ fn removes_and_renames() {
         .unwrap();
     assert_eq!(names(&mut volume, Dir::Root), ["Docs"]);
     assert_eq!(names(&mut volume, docs), ["note.txt", "other.txt"]);
+
     // A directory moves, but not below itself.
     let sub = volume.create(Dir::Root, "Sub", true, stamp()).unwrap();
     let sub = sub.as_dir().unwrap();
@@ -840,6 +853,7 @@ fn removes_and_renames() {
     let docs = volume.find(sub, "docs").unwrap().as_dir().unwrap();
     let expected = ["note.txt", "other.txt", "after the move"];
     assert_eq!(names(&mut volume, docs), expected);
+
     let mut other = volume.find(docs, "other.txt").unwrap();
     assert_eq!(read_all(&mut volume, &mut other), b"top");
     // Removing everything gives every cluster back.
@@ -881,6 +895,7 @@ fn writes_local_time_with_its_offset_and_reads_by_the_offset() {
     // Its offset decides, whatever the zone is now.
     assert_eq!(stamp.to_utc(&Local::utc()), utc);
     assert_eq!(stamp.to_utc(&zone(NEW_YORK)), utc);
+
     // Behind UTC, in New York in winter.
     let new_york = Stamp::of_utc(utc, &zone(NEW_YORK));
     assert_eq!(new_york.offset_minutes(), Some(-300));

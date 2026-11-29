@@ -92,6 +92,7 @@ impl Ring {
         let segments = (0..segments)
             .map(|_| Contiguous::new(dma, bti, process, PAGE, below_4g))
             .collect::<Result<Vec<_>, _>>()?;
+
         let ring = Ring {
             segments,
             state: RefCell::new(State {
@@ -160,6 +161,7 @@ impl Ring {
         state.free -= trbs.len();
         let mut addresses = Vec::with_capacity(trbs.len());
         let mut first = None;
+
         for (i, trb) in trbs.iter().enumerate() {
             let segment = &self.segments[state.segment];
             let at = 16 * state.index as u64;
@@ -176,6 +178,7 @@ impl Ring {
                 segment.write32(at + 12, control | cycle);
             }
             addresses.push(segment.physical(at));
+
             state.index += 1;
             if state.index == USABLE {
                 // The link TRB belongs to the TD when the TD goes on
@@ -192,6 +195,7 @@ impl Ring {
                 state.index = 0;
             }
         }
+
         if let Some((segment, at, control)) = first {
             fence(Ordering::SeqCst);
             self.segments[segment].write32(at + 12, control);

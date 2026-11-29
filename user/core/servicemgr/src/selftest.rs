@@ -31,6 +31,7 @@ pub fn requested(arguments: sys::Handle) -> Option<Vec<String>> {
         return None;
     }
     let count = u32::from_le_bytes(bytes[..4].try_into().ok()?) as usize;
+
     // The program's own path comes first.
     for arg in bytes[8..].split(|b| *b == 0).take(count).skip(1) {
         match core::str::from_utf8(arg) {
@@ -72,6 +73,7 @@ pub async fn start(supervisor: &Supervisor, names: &[String]) {
             return;
         }
     };
+
     let request = SpawnRequest {
         path: PROGRAM.into(),
         arguments,
@@ -94,6 +96,7 @@ pub async fn start(supervisor: &Supervisor, names: &[String]) {
         working_directory: None,
         umask: u32::MAX,
     };
+
     match supervisor.launcher.spawn(request).await {
         Ok(Ok(spawned)) => {
             mikros_rt::log!(Info, "started selftest as process {}", spawned.pid);

@@ -164,6 +164,7 @@ impl HandleTable {
         if self.count >= HANDLE_LIMIT {
             return Err(Error::NoResources);
         }
+
         let index = match self.free.pop() {
             Some(index) => index as usize,
             None => {
@@ -177,6 +178,7 @@ impl HandleTable {
                         .free
                         .try_reserve(self.slots.len() + 1 - self.free.len())
                         .is_ok();
+
                 if !reserved {
                     if let Some(budget) = budget {
                         budget.release_kernel(SLOT_COST);
@@ -191,6 +193,7 @@ impl HandleTable {
                 self.slots.len() - 1
             }
         };
+
         let slot = &mut self.slots[index];
         slot.entry = Some(Entry::new(object, rights));
         self.count += 1;
@@ -349,6 +352,7 @@ impl HandleTable {
             }
             publish(&handles[..inserted])
         })();
+
         if let Err(e) = result {
             for &handle in handles[..inserted].iter().rev() {
                 let entry = self.take(handle).expect("just inserted");
@@ -501,6 +505,7 @@ mod tests {
             let count = t.len();
             let charged = kernel_used(&owner);
             let entries = core::array::from_fn::<_, 4, _>(|_| Entry::new(event(), rights::READ));
+
             for _ in 0..8 {
                 assert_eq!(
                     t.insert_many_then::<4>(&entries, Some(&small), |_| {
@@ -545,6 +550,7 @@ mod tests {
             let slots = t.slots.len();
             let charged = kernel_used(&owner);
             let entries = core::array::from_fn::<_, 3, _>(|_| Entry::new(event(), rights::READ));
+
             for _ in 0..8 {
                 let mut seen = [HANDLE_INVALID; 3];
                 assert_eq!(
@@ -561,6 +567,7 @@ mod tests {
                 assert_eq!(kernel_used(&owner), charged);
                 assert_eq!(kernel_used(&root), charged);
                 assert_eq!(t.get(live).unwrap().rights, rights::WAIT);
+
                 for h in seen {
                     assert_eq!(t.get(h).err(), Some(Error::BadHandle));
                 }
@@ -577,6 +584,7 @@ mod tests {
                     );
                 }
             }
+
             drop(t);
             assert_eq!(kernel_used(&root), 0);
         }
@@ -601,6 +609,7 @@ mod tests {
             }),
             Ok(())
         );
+
         assert_eq!((t.len(), t.slots.len(), t.free.len()), (3, 3, 0));
         assert_eq!(kernel_used(&root), 3 * SLOT_COST);
         assert_eq!(t.get(live).unwrap().rights, rights::WAIT);
@@ -747,6 +756,7 @@ mod tests {
             t.duplicate_then(a, rights::SAME_RIGHTS, Some(&other), fail),
             Err(Error::InvalidArgs)
         );
+
         assert_eq!(
             t.insert_then(event(), 0, Some(&other), fail),
             Err(Error::InvalidArgs)

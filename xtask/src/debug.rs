@@ -94,6 +94,7 @@ pub fn start_halted(
         bail!("the firmware is missing; fetch it with `cargo xtask setup`");
     }
     let vars = disk.with_extension("vars.fd");
+
     fs::copy(&firmware.vars, &vars)
         .with_context(|| format!("copying the firmware variables to {}", vars.display()))?;
     let processor = qemu::Processor::available();
@@ -108,6 +109,7 @@ pub fn start_halted(
     // stop the kernel. It then no longer goes with this process on the
     // terminal's signals, so it is killed when this process exits.
     let mut command = Command::new(qemu::QEMU);
+
     command.args(args).stdin(Stdio::null()).process_group(0);
     // SAFETY: the closure only makes a system call, which is safe
     // between fork and exec.
@@ -122,6 +124,7 @@ pub fn start_halted(
     let mut child = command
         .spawn()
         .with_context(|| format!("failed to start {}", qemu::QEMU))?;
+
     let deadline = Instant::now() + Duration::from_secs(10);
     while TcpStream::connect(("127.0.0.1", port)).is_err() {
         if let Some(status) = child.try_wait()? {
@@ -156,6 +159,7 @@ pub fn run(args: &Args) -> Result<()> {
     let pointer: Vec<&str> = pointer.iter().map(String::as_str).collect();
     let mut qemu = start_halted(&machine, &disk, &log, port, &pointer)?;
     println!("serial output goes to {}", log.display());
+
     let status = Command::new(gdb())
         .args(gdb_args(&built.kernel, port))
         .spawn()
@@ -230,6 +234,7 @@ pub fn check_scripts(
     timeout: Duration,
 ) -> Result<()> {
     let port = free_port()?;
+
     let mut qemu = start_halted(machine, disk, log, port, &["-display", "none"])?;
     let mut args = vec!["-nx".to_string(), "-batch".to_string()];
     args.extend(gdb_args(kernel, port));
@@ -244,6 +249,7 @@ pub fn check_scripts(
     let output_path = log.with_file_name("gdb-output.log");
     let output = fs::File::create(&output_path)
         .with_context(|| format!("creating {}", output_path.display()))?;
+
     let errors = output.try_clone()?;
     let finished = Command::new(gdb())
         .args(args)
@@ -255,6 +261,7 @@ pub fn check_scripts(
         .and_then(|mut gdb| wait_for(&mut gdb, timeout));
     let _ = qemu.kill();
     let _ = qemu.wait();
+
     finished.with_context(|| {
         format!(
             "the kernel debugger scripts did not finish; serial output in {}",

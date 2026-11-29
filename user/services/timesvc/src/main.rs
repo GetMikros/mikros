@@ -63,6 +63,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Some(provider) = take(&mut managed.handles, |h| h.role == HandleRole::Provider) else {
         return PANIC_EXIT_CODE;
     };
+
     let info = take(&mut managed.handles, |h| {
         h.role == HandleRole::User && h.id == PLATFORM_INFO_ID
     });
@@ -77,6 +78,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             0
         }
     };
+
     let process = managed.header.process.raw();
     let Some(page) = Page::new(process, offset) else {
         return PANIC_EXIT_CODE;
@@ -91,6 +93,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     });
     let time = Rc::new(Time::new(page, broker, boot));
     let task = watch::watch(time.clone(), directory, reactor.clone(), spawner.clone());
+
     spawner.spawn(task);
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
     executor.block_on(async {

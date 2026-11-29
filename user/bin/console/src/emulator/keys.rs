@@ -58,6 +58,7 @@ pub fn encode(key: Key, mods: Modifiers, modes: &Modes) -> Vec<u8> {
             (false, false) => alloc::vec![0x1B, b'[', last],
         }
     };
+
     // Keys that send CSI n ~.
     let tilde = |n: u8| -> Vec<u8> {
         match mods.any() {
@@ -71,6 +72,7 @@ pub fn encode(key: Key, mods: Modifiers, modes: &Modes) -> Vec<u8> {
         }
         bytes
     };
+
     match key {
         Key::Char(c) => alt(character(c, mods.ctrl)),
         Key::Enter if modes.newline => alt(b"\r\n".to_vec()),
@@ -86,6 +88,7 @@ pub fn encode(key: Key, mods: Modifiers, modes: &Modes) -> Vec<u8> {
         Key::Left => cursor(b'D'),
         Key::Home => cursor(b'H'),
         Key::End => cursor(b'F'),
+
         Key::Insert => tilde(2),
         Key::Delete => tilde(3),
         Key::PageUp => tilde(5),

@@ -89,6 +89,7 @@ pub fn parse(text: &[u8]) -> Result<(Settings, Vec<String>), String> {
         "repeat_rate",
         "repeat_delay",
     ];
+
     let ignored = map
         .unknown(&known)
         .map(|e| {
@@ -106,6 +107,7 @@ pub fn parse(text: &[u8]) -> Result<(Settings, Vec<String>), String> {
         ("variant", &mut layout.variant),
         ("options", &mut layout.options),
     ];
+
     for (key, field) in fields {
         if let Some(node) = map.get(key) {
             let text = node
@@ -147,6 +149,7 @@ mod tests {
             }
         );
         let (settings, _) = parse(b"repeat_delay: 2000\n").unwrap();
+
         assert_eq!(
             settings.repeat,
             Repeat {

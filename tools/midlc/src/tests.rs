@@ -52,6 +52,7 @@ fn parses_every_kind_of_declaration() {
     assert!(members[1].ty.optional);
     assert_eq!(members[1].attrs.available.unwrap().removed, Some(3));
     assert!(matches!(&members[2].ty.params[1], Param::Union(r) if r.len() == 2));
+
     assert!(matches!(
         &file.decls[4].kind,
         DeclKind::Enum { strictness: Strictness::Strict, members, .. } if members.len() == 2
@@ -159,6 +160,7 @@ fn indexes_declarations_and_references() {
         .filter(|d| d.span.file == "t.midl")
         .map(|d| (d.name.as_str(), d.kind))
         .collect();
+
     assert_eq!(
         names,
         [
@@ -172,6 +174,7 @@ fn indexes_declarations_and_references() {
             ("test.main.P.F.s", Kind::Parameter),
         ]
     );
+
     let refs: Vec<((usize, usize, usize), &str)> = analysis
         .references
         .iter()
@@ -217,6 +220,7 @@ mod checks {
         else {
             panic!("Point is a structure");
         };
+
         assert_eq!(
             fields[1].ty,
             Type::String {
@@ -232,6 +236,7 @@ mod checks {
                 optional: false
             }
         );
+
         let Some(Decl {
             kind: DeclKind::Union { members, .. },
             ..
@@ -247,6 +252,7 @@ mod checks {
         else {
             panic!("Drawing is a protocol");
         };
+
         let MethodKind::TwoWay { request, error, .. } = &methods[0].kind else {
             panic!("Draw is two-way");
         };
@@ -276,6 +282,7 @@ mod checks {
                 _ => panic!("Point is a structure"),
             }
         };
+
         assert_eq!((at(1), at(2), at(3)), (2, 3, 2));
         let missing =
             "library t;\n@available(added=2)\ntype A = struct {};\ntype B = struct { a A; };\n";
@@ -298,6 +305,7 @@ mod checks {
         fails("type A = struct { a A; };", "contains itself");
         fails("alias A = B; alias B = A;", "refers to itself");
         fails("const A u32 = B; const B u32 = A;", "refers to itself");
+
         fails("type A = bits : i8 { X = 1; };", "unsigned integer");
         fails("type A = enum : u8 { X = 256; };", "does not fit");
         fails(
@@ -311,6 +319,7 @@ mod checks {
             "type A = struct { x array<u8, 4>?; };",
             "cannot be optional",
         );
+
         fails(
             "type A = struct { x handle<Socket>; };",
             "unknown object type",
@@ -454,6 +463,7 @@ mod layouts {
         let (shape, offsets) = layout.struct_shape(fields);
         assert_eq!(offsets, [0, 4, 8, 16, 24, 40]);
         assert_eq!(shape, Shape { size: 48, align: 8 });
+
         let e = Type::Named {
             name: "t.E".into(),
             optional: false,

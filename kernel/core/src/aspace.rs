@@ -146,6 +146,7 @@ impl AddressSpace {
             }
             tables.error(e)
         });
+
         let page_tables = page_tables?;
         let charged = if charge { tables.count } else { 0 };
         Ok(AddressSpace {
@@ -276,6 +277,7 @@ impl AddressSpace {
         if options.specific && !in_user_range(addr, size) {
             return Err(Error::OutOfRange);
         }
+
         let (start, end) = user_range();
         if size > end - start {
             return Err(Error::OutOfRange);
@@ -305,6 +307,7 @@ impl AddressSpace {
         budget: Option<&Arc<Budget>>,
     ) -> Result<u64, Error> {
         let charge = Charge::new(budget)?;
+
         // `vm_map` checked both before it waited to prepare its output, and
         // a seal or a revocation may have come meanwhile. Nothing between
         // here and the insert waits, so none can come in between.
@@ -316,11 +319,13 @@ impl AddressSpace {
         if self.closed.load(core::sync::atomic::Ordering::Relaxed) {
             return Err(Error::BadState);
         }
+
         let start = if options.specific {
             Ok(addr)
         } else {
             regions.choose(size, options.below_4g, random)
         };
+
         let result = start.and_then(|start| {
             let record = mem.record(self, start, options.perms & PERM_WRITE != 0)?;
             regions.insert(Region {
@@ -409,6 +414,7 @@ impl AddressSpace {
                 self.trim_tables(start, len);
                 at = start + len;
             }
+
             loop {
                 let part = self.regions.lock().take_marked(&removal, from, to);
                 // Dropping a region can destroy its memory object, which
@@ -435,6 +441,7 @@ impl AddressSpace {
     ) -> Result<(), Error> {
         let mut at = start;
         let mut refused = false;
+
         loop {
             // The regions are unlocked at the end of the statement, before
             // the reschedule check.
@@ -470,6 +477,7 @@ impl AddressSpace {
     ) -> Result<(), Error> {
         self.regions.lock().split_range(start, end, Some(budget))?;
         let mut at = start;
+
         loop {
             // As in `check_in_steps`, the regions are unlocked before the
             // reschedule check.
@@ -518,6 +526,7 @@ impl AddressSpace {
         budget: &Arc<Budget>,
     ) -> Result<(), Error> {
         let ok = |r: &RegionOf| perms & !r.max == 0 && allowed(r);
+
         self.check_in_steps(start, end, ok)?;
         let mut refused = false;
         self.change_in_steps(start, end, budget, |r| {
@@ -581,6 +590,7 @@ impl AddressSpace {
         let mut pieces = Vec::new();
         let mut gap = false;
         let mut at = addr;
+
         while at < end {
             {
                 let regions = self.regions.lock();
@@ -604,6 +614,7 @@ impl AddressSpace {
                     break;
                 }
             }
+
             crate::sched::preempt_point();
         }
         Ok((pieces, gap))
@@ -658,6 +669,7 @@ pub enum Fault {
     /// shared one, whose translations must go before the access is tried
     /// again.
     Changed(u64),
+
     /// The page is changing; the access waits until it has changed.
     Busy(u64),
     /// A write to the page of a `STABLE` paged object waits until the
@@ -693,6 +705,7 @@ pub fn resolve_fault(addr: u64, write: bool, fetch: bool) -> Fault {
     // object's locks, and the access tried again. `checked` is the frame
     // of a lend group whose recorded writebacks were waited for.
     let mut checked = 0;
+
     loop {
         match mem.fault(aspace, addr & !(PAGE_SIZE - 1), write, fetch, checked) {
             Fault::Absent(index) => match mem.obtain(index) {
@@ -711,6 +724,7 @@ pub fn resolve_fault(addr: u64, write: bool, fetch: bool) -> Fault {
                 Err(Error::NoResources | Error::NoMemory) => return Fault::OutOfMemory,
                 Err(_) => return Fault::Denied,
             },
+
             Fault::Group(phys) => match crate::memory_object::move_group(phys) {
                 Ok(()) => {}
                 Err(Error::NoResources | Error::NoMemory) => return Fault::OutOfMemory,

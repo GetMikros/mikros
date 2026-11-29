@@ -91,6 +91,7 @@ impl Device {
     ) -> Result<Rc<Device>, Status> {
         let enable = [0, 0, 0, trb_type(TRB_ENABLE_SLOT)];
         let slot = controller.command_ok(enable).await?.slot;
+
         let made = (|| {
             let size = controller.regs.context_size;
             let input = controller.memory(33 * size)?;
@@ -106,6 +107,7 @@ impl Device {
                 return Err(status);
             }
         };
+
         controller.set_device_context(slot, output.physical(0));
         let device = Rc::new(Device {
             ep0: Endpoint::new(controller.clone(), slot, 1, ring),
@@ -142,6 +144,7 @@ impl Device {
         let mut dword0 = place.route | u32::from(self.speed) << 20 | u32::from(entries) << 27;
         let mut dword1 = u32::from(place.root_port) << 16;
         let mut dword2 = 0;
+
         if let Some(hub) = self.hub.get() {
             dword0 |= 1 << 26 | u32::from(hub.multi_tt) << 25;
             dword1 |= u32::from(hub.ports) << 24;
@@ -269,6 +272,7 @@ impl Device {
         {
             return Err(Status::InvalidArgs);
         }
+
         let page = self.controller.page()?;
         for (i, byte) in out.iter().enumerate() {
             page.write8(i as u64, *byte);
@@ -302,6 +306,7 @@ impl Device {
             rings.push(self.controller.ring(segments)?);
         }
         let drop_flags = drop.iter().fold(0, |f, &id| f | 1u32 << id);
+
         let add_flags = add.iter().fold(0, |f, e| f | 1u32 << e.id());
         let mut ids: Vec<u8> = self.endpoints.borrow().keys().copied().collect();
         ids.retain(|id| !drop.contains(id));
@@ -318,6 +323,7 @@ impl Device {
                 .write64(at + 8, position.at | u64::from(position.cycle));
             self.input.write32(at + 16, context[2]);
         }
+
         let input = self.input.physical(0);
         let trb = [
             input as u32,
@@ -391,6 +397,7 @@ fn endpoint_context(endpoint: &descriptors::Endpoint, speed: u8) -> [u32; 3] {
         (BULK, true) => 6,
         _ => 7,
     };
+
     let interval = match kind {
         INTERRUPT => interval(endpoint.interval, speed),
         _ => 0,

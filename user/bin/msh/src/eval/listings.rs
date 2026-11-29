@@ -235,6 +235,7 @@ fn read_asked(disk: &dyn Disk, kept: &Mutex<Kept>, asked: &Receiver<Ask>, change
                 .listings
                 .get(&folder)
                 .is_some_and(|l| l.programs.is_some());
+
         {
             let mut k = lock(kept);
             let current = settled(modified, SystemTime::now()).is_some_and(|m| {
@@ -249,6 +250,7 @@ fn read_asked(disk: &dyn Disk, kept: &Mutex<Kept>, asked: &Receiver<Ask>, change
             }
         }
         let entries = disk.entries(&folder);
+
         let found = programs.then(|| {
             let base = folder.trim_end_matches('/');
             entries
@@ -264,6 +266,7 @@ fn read_asked(disk: &dyn Disk, kept: &Mutex<Kept>, asked: &Receiver<Ask>, change
         let Some(modified) = settled(modified, SystemTime::now()) else {
             continue;
         };
+
         let before = k.listings.get(&folder).cloned();
         keep(&mut k, &folder, modified, |l| {
             l.entries = Some(entries);
@@ -306,6 +309,7 @@ mod tests {
             ["cat"]
         );
         assert_eq!(reads.get(), 1);
+
         assert_eq!(
             listings.programs("/bin", Some(at(2)), now, || read(&["ls"])),
             ["ls"]
@@ -424,6 +428,7 @@ mod tests {
         assert!(listings.programs_now("/bin").is_empty());
         told.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(listings.programs_now("/bin"), ["cat"]);
+
         assert_eq!(listings.entries_now("/bin").map(|n| n.len()), Some(3));
         // A changed folder shows what was kept until the thread read it.
         // The thread may still hold asks of the lines above, so it is

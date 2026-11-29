@@ -33,6 +33,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             _ => inputs.push(arg),
         }
     }
+
     if rust.is_some() != kernel.is_some() {
         return Err("--rust and --kernel go together".into());
     }
@@ -42,6 +43,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 .into(),
         );
     }
+
     let texts = inputs
         .iter()
         .map(|p| std::fs::read_to_string(p).map_err(|e| format!("reading {p}: {e}")))
@@ -57,6 +59,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             .expect("JSON values print");
         std::fs::write(&path, text + "\n").map_err(|e| format!("writing {path}: {e}"))?;
     }
+
     if let (Some(path), Some(kernel)) = (rust, kernel) {
         let text = midlc::rust::generate(&model, &midlc::rust::Options { kernel });
         std::fs::write(&path, text).map_err(|e| format!("writing {path}: {e}"))?;

@@ -128,6 +128,7 @@ impl<'a> Reader<'a> {
                 paint: self.paint()?,
             }),
         };
+
         let stroke = match what & 2 {
             0 => None,
             _ => Some(Stroke {
@@ -148,6 +149,7 @@ impl<'a> Reader<'a> {
                 paint: self.paint()?,
             }),
         };
+
         let verbs = self.u32()? as usize;
         let verbs = self.many(verbs, 1, |r| {
             Ok(match r.u8()? {
@@ -203,6 +205,7 @@ impl<'a> Reader<'a> {
             *value = self.f32()?;
         }
         let stops = usize::from(self.u8()?);
+
         let stops = self.many(stops, 8, |r| {
             Ok(Stop {
                 offset: r.f32()?,

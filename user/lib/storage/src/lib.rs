@@ -86,6 +86,7 @@ pub trait Disk: 'static {
     fn unconfirmed(&self) -> Option<&Unconfirmed> {
         None
     }
+
     /// Reads (`write` false) or writes the blocks from `block` that the
     /// `len` bytes at `offset` in the pages at the physical addresses
     /// `pages` hold, on stable storage when it completes if `fua`. The
@@ -99,6 +100,7 @@ pub trait Disk: 'static {
         len: u64,
         fua: bool,
     ) -> impl Future<Output = Result<(), Status>>;
+
     /// As `transfer`, for a disk without a bus transaction initiator:
     /// the bytes are at `offset` in the pinned memory object `memory`.
     fn transfer_object(
