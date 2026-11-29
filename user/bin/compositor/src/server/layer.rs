@@ -586,6 +586,39 @@ impl Server {
         self.update_layer_focus();
     }
 
+    /// Sends every layer surface that was configured before the size it
+    /// has on the screen now, when that differs from the last one sent.
+    pub(super) fn configure_layers(&mut self) {
+        let screen = self.screen.unwrap_or((0, 0));
+        let ids: Vec<SurfaceId> = self
+            .layers
+            .surfaces
+            .iter()
+            .filter(|(_, l)| l.started && !l.closed)
+            .map(|(&id, _)| id)
+            .collect();
+
+        for id in ids {
+            let serial = self.serial.wrapping_add(1);
+            let Some(layer) = self.layers.surfaces.get_mut(&id) else {
+                continue;
+            };
+            let size = layer.current.size_on(screen);
+            if layer.last == Some(size) {
+                continue;
+            }
+
+            layer.last = Some(size);
+            layer.sent.push((serial, size));
+            let (object, client) = (layer.object, layer.client);
+            self.serial = serial;
+
+            if let Some(c) = self.clients.get_mut(&client) {
+                surface_v1::send_configure(&mut c.out, object, serial, size.0, size.1);
+            }
+        }
+    }
+
     /// Holds a commit of the layer surface of `id`, which `staged` carries,
     /// when it is in the layer `top` or `overlay`, or asks to be, and its
     /// client does not hold the permission yet, and asks for the
@@ -898,6 +931,37 @@ mod tests {
 
     fn commit(server: &mut Server, client: &TestClient) {
         client.send(server, 5, 6, vec![]);
+    }
+
+    #[test]
+    fn a_new_screen_size_configures_the_layer_surfaces_and_keeps_the_pointer_inside() {
+        let mut server = Server::new();
+        let client = connect(&mut server);
+        get(&mut server, &client, 2);
+        client.send(&mut server, 7, 0, vec![Arg::Uint(0), Arg::Uint(40)]);
+        client.send(
+            &mut server,
+            7,
+            1,
+            vec![Arg::Uint(ANCHOR_ALL & !ANCHOR_BOTTOM)],
+        );
+        commit(&mut server, &client);
+        assert_eq!(
+            events(&mut server, &client)[0].1[1..],
+            [Arg::Uint(1280), Arg::Uint(40)]
+        );
+
+        server.pointer.x = 1200.0;
+        server.pointer.y = 700.0;
+        server.set_screen((640, 480));
+        let sent = events(&mut server, &client);
+
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1[1..], [Arg::Uint(640), Arg::Uint(40)]);
+        assert_eq!((server.pointer.x, server.pointer.y), (639.0, 479.0));
+        // The same size again sends nothing.
+        server.set_screen((640, 480));
+        assert!(events(&mut server, &client).is_empty());
     }
 
     #[test]

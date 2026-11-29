@@ -227,8 +227,9 @@ impl Server {
         mikros_panel_v1::send_configure(&mut c.out, panel.object, serial, size.0, size.1);
     }
 
-    /// Makes `screen` the screen's size, and configures every panel when
-    /// it changed.
+    /// Makes `screen` the screen's size. When it changed, the pointer stays
+    /// inside it, and every panel, layer surface and maximized or
+    /// fullscreen window is told its new size (MIKSPEC-0066.R46).
     pub fn set_screen(&mut self, screen: (i32, i32)) {
         if self.screen == Some(screen) {
             return;
@@ -240,6 +241,9 @@ impl Server {
         }
 
         self.screen = Some(screen);
+        self.pointer.x = self.pointer.x.clamp(0.0, f64::from((screen.0 - 1).max(0)));
+        self.pointer.y = self.pointer.y.clamp(0.0, f64::from((screen.1 - 1).max(0)));
+
         let panels: Vec<SurfaceId> = self
             .surfaces
             .iter()
@@ -248,6 +252,18 @@ impl Server {
             .collect();
         for id in panels {
             self.configure_panel(id, true);
+        }
+
+        self.configure_layers();
+
+        let windows: Vec<SurfaceId> = self
+            .surfaces
+            .iter()
+            .filter(|(_, s)| s.xdg.as_ref().is_some_and(|x| x.fullscreen || x.maximized))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in windows {
+            self.configure_now(id, None);
         }
     }
 }

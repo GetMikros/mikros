@@ -580,6 +580,24 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_new_screen_size_configures_a_fullscreen_toplevel_with_it() {
+        let mut server = Server::new();
+        server.screen = Some((1280, 800));
+        let client = with_toplevel(&mut server);
+        client.send(&mut server, 7, 11, vec![Arg::Object(None)]);
+        events(&client, &mut server);
+        client.send(&mut server, 4, 6, vec![]);
+        let first = configures(&events(&client, &mut server));
+        assert_eq!(first[0].0, (1280, 800));
+        client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
+
+        server.set_screen((1600, 900));
+        let sent = configures(&events(&client, &mut server));
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, (1600, 900));
+    }
+
     /// The `configure` events in `events`, as the size and the serial.
     fn configures(events: &[(ObjectId, u16, Vec<Arg>)]) -> Vec<((i32, i32), u32)> {
         let mut found = Vec::new();
