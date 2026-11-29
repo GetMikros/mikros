@@ -11,6 +11,7 @@ impl Screen {
             (b"", b'7') => self.save_cursor(),
             (b"", b'8') => self.restore_cursor(),
             (b"", b'D') => self.line_feed(),
+
             (b"", b'E') => {
                 self.cursor.col = 0;
                 self.line_feed();
@@ -23,6 +24,7 @@ impl Screen {
             (b"", b'>') => self.modes.app_keypad = false,
             (b"(", b'0') => self.cursor.line_drawing = true,
             (b"(", _) => self.cursor.line_drawing = false,
+
             // DECALN fills the screen with E.
             (b"#", b'8') => {
                 let e = Cell {
@@ -45,6 +47,7 @@ impl Screen {
         self.cursor.row = self.cursor.row.min(self.rows - 1);
         self.cursor.col = self.cursor.col.min(self.cols - 1);
     }
+
     /// RIS: as a new terminal of the same size.
     pub(super) fn reset(&mut self) {
         *self = Screen::new(self.cols, self.rows);
@@ -71,6 +74,7 @@ impl Screen {
                 self.modes.reverse = on;
                 self.touch();
             }
+
             (true, 6) => {
                 self.modes.origin = on;
                 self.go_to(0, 0);
@@ -83,6 +87,7 @@ impl Screen {
                 true => self.save_cursor(),
                 false => self.restore_cursor(),
             },
+
             (true, 1049) => {
                 if on {
                     self.save_cursor();
@@ -92,6 +97,7 @@ impl Screen {
                     self.restore_cursor();
                 }
             }
+
             (true, 2004) => self.modes.bracketed_paste = on,
             _ => {}
         }

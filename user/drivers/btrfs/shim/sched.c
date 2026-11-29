@@ -7,6 +7,7 @@
  * Kernel threads, wake queues and timeouts are built on that.
  */
 #include <linux/sched.h>
+
 #include <linux/sched/task.h>
 #include <linux/sched/wake_q.h>
 #include <linux/sched/signal.h>
@@ -20,6 +21,7 @@
 #include <linux/highuid.h>
 #include <linux/binfmts.h>
 #include <linux/task_work.h>
+
 #include <linux/sched/coredump.h>
 #include <linux/sched/mm.h>
 #include <linux/init_task.h>
@@ -34,6 +36,7 @@ struct mikros_task {
 	/* Changes, and is waited on, for each wakeup. */
 	u32 wake;
 	struct list_head all;
+
 	/* For a kernel thread: its function, its data and its result. */
 	int (*threadfn)(void *data);
 	void *data;
@@ -82,6 +85,7 @@ struct task_struct *mikros_task_create(const char *fmt, va_list args)
 	refcount_set(&task->usage, 1);
 	task->__state = TASK_RUNNING;
 	task->pid = task->tgid = atomic_inc_return(&next_pid);
+
 	/* Every task has the credentials of the system, and its file system
 	 * context, namespaces and signal state, as Linux's kernel threads
 	 * share init_task's. */
@@ -97,6 +101,7 @@ struct task_struct *mikros_task_create(const char *fmt, va_list args)
 	task->prio = task->static_prio = task->normal_prio = DEFAULT_PRIO;
 	if (fmt)
 		vsnprintf(task->comm, sizeof(task->comm), fmt, args);
+
 	init_completion(&mt->parked);
 	init_completion(&mt->exited);
 	spin_lock(&tasks_lock);
@@ -130,6 +135,7 @@ static int take_cpu(void)
 		if (cpu < NR_CPUS)
 			break;
 		if (!waited)
+
 			cpus_wanted++;
 		waited = true;
 		given = cpus_given;
@@ -137,6 +143,7 @@ static int take_cpu(void)
 		mikros_wait(&cpus_given, given, MIKROS_HOST_FOREVER);
 		spin_lock(&tasks_lock);
 	}
+
 	if (waited)
 		cpus_wanted--;
 	__set_bit(cpu, cpus_held);
@@ -280,6 +287,7 @@ void mikros_sched_init(void)
 	wait_bit_init();
 	/* As its fork_init() does, for as many threads as Linux allows. */
 	for (i = 0; i < UCOUNT_COUNTS; i++)
+
 		init_user_ns.ucount_max[i] = FUTEX_TID_MASK / 2;
 	set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_NPROC, RLIM_INFINITY);
 	set_userns_rlimit_max(&init_user_ns, UCOUNT_RLIMIT_MSGQUEUE, RLIM_INFINITY);
@@ -524,6 +532,7 @@ struct task_struct *kthread_create_on_node(int (*threadfn)(void *data), void *da
 	mt->threadfn = threadfn;
 	mt->data = data;
 	task->flags |= PF_KTHREAD;
+
 	/* Until it runs, the thread sleeps uninterruptibly. */
 	task->__state = TASK_UNINTERRUPTIBLE;
 	ret = mikros_task_start(task, kthread_main, mt);
@@ -575,6 +584,7 @@ void kthread_parkme(void)
 			complete(&mt->parked);
 		schedule();
 	}
+
 	clear_bit(KTHREAD_IS_PARKED, &mt->kthread_flags);
 	__set_current_state(TASK_RUNNING);
 }

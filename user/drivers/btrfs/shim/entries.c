@@ -8,6 +8,7 @@
  * as one already.
  */
 #include <linux/fs.h>
+
 #include <linux/namei.h>
 #include <linux/mount.h>
 #include <linux/slab.h>
@@ -52,6 +53,7 @@ int mikros_btrfs_create(struct mikros_node *dir, const char *name, unsigned int 
 	if (ret)
 		goto out;
 	inode_lock_nested(inode, I_MUTEX_PARENT);
+
 	dentry = entry(dir->path.dentry, name, len);
 	ret = PTR_ERR_OR_ZERO(dentry);
 	if (ret)
@@ -69,6 +71,7 @@ int mikros_btrfs_create(struct mikros_node *dir, const char *name, unsigned int 
 		/* vfs_mkdir() puts the dentry it fails with. */
 		dentry = vfs_mkdir(&nop_mnt_idmap, inode, dentry, mode);
 		ret = PTR_ERR_OR_ZERO(dentry);
+
 		if (ret)
 			goto unlock;
 		break;
@@ -88,6 +91,7 @@ int mikros_btrfs_create(struct mikros_node *dir, const char *name, unsigned int 
 	*nodep = node;
 	ret = 0;
 	goto unlock;
+
 put:
 	dput(dentry);
 unlock:
@@ -130,6 +134,7 @@ int mikros_btrfs_remove(struct mikros_node *dir, const char *name, unsigned int 
 		ret = d_is_dir(dentry) ? -EISDIR : vfs_unlink(&nop_mnt_idmap, inode, dentry, NULL);
 	dput(dentry);
 unlock:
+
 	inode_unlock(inode);
 	mnt_drop_write(dir->path.mnt);
 out:
@@ -157,6 +162,7 @@ int mikros_btrfs_rename(struct mikros_node *dir, const char *name, unsigned int 
 	if (!d_can_lookup(dir->path.dentry) || !d_can_lookup(new_dir->path.dentry))
 		goto out;
 	ret = mnt_want_write(dir->path.mnt);
+
 	if (ret)
 		goto out;
 	trap = lock_rename(new_dir->path.dentry, dir->path.dentry);
@@ -172,6 +178,7 @@ int mikros_btrfs_rename(struct mikros_node *dir, const char *name, unsigned int 
 	if (d_is_negative(old))
 		goto put_old;
 	new = entry(new_dir->path.dentry, new_name, new_len);
+
 	ret = PTR_ERR_OR_ZERO(new);
 	if (ret)
 		goto put_old;
@@ -188,6 +195,7 @@ int mikros_btrfs_rename(struct mikros_node *dir, const char *name, unsigned int 
 	ret = -EINVAL;
 	if (old == trap)
 		goto put_new;
+
 	ret = flags & RENAME_EXCHANGE ? -EINVAL : -ENOTEMPTY;
 	if (new == trap)
 		goto put_new;
@@ -204,6 +212,7 @@ put_new:
 put_old:
 	dput(old);
 unlock:
+
 	unlock_rename(new_dir->path.dentry, dir->path.dentry);
 drop:
 	mnt_drop_write(dir->path.mnt);
@@ -231,6 +240,7 @@ int mikros_btrfs_link(struct mikros_node *node, struct mikros_node *new_dir, con
 	if (!d_can_lookup(new_dir->path.dentry))
 		goto out;
 	ret = -EPERM;
+
 	if (d_is_dir(node->path.dentry))
 		goto out;
 	ret = mnt_want_write(new_dir->path.mnt);
@@ -246,6 +256,7 @@ int mikros_btrfs_link(struct mikros_node *node, struct mikros_node *new_dir, con
 	      vfs_link(node->path.dentry, &nop_mnt_idmap, inode, new, NULL);
 	dput(new);
 unlock:
+
 	inode_unlock(inode);
 	mnt_drop_write(new_dir->path.mnt);
 out:

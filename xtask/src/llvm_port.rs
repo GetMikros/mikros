@@ -44,6 +44,7 @@ fn check_pin(port: &Port) -> Result<()> {
         port.sha256.as_str(),
         port.source.as_str(),
     );
+
     if pin != (crate::llvm::URL, crate::llvm::SHA256, crate::llvm::SOURCE) {
         bail!(
             "user/ports/llvm/port.toml pins another release than LLVM {} of xtask/src/llvm.rs",
@@ -134,6 +135,7 @@ const CXX_RUNTIME_OPTIONS: [&str; 36] = [
 /// libraries, shared and static, in `libraries`.
 pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
     let source = source()?;
+
     let cmake = crate::cmake::build()?;
     let build = crate::workspace_root().join("target/ported/llvm-runtimes");
     let mut args: Vec<String> = CXX_RUNTIME_OPTIONS.iter().map(|s| s.to_string()).collect();
@@ -144,6 +146,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
     for runtime in ["LIBUNWIND", "LIBCXXABI", "LIBCXX"] {
         args.push(format!("-D{runtime}_INSTALL_LIBRARY_DIR=libraries"));
     }
+
     // Configured again when the options, the toolchain, the CMake patches
     // or the C library's soname change.
     let stamp = format!(
@@ -160,6 +163,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
             fs::remove_dir_all(&build)?;
         }
         fs::create_dir_all(&build)?;
+
         crate::port::run(
             Command::new(&cmake)
                 .args(["-G", "Ninja", "-S"])
@@ -179,6 +183,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
     if headers.exists() {
         fs::remove_dir_all(&headers).with_context(|| format!("removing {}", headers.display()))?;
     }
+
     crate::port::run(
         Command::new("ninja")
             .current_dir(&build)
@@ -227,6 +232,7 @@ const LIBRARY_OPTIONS: [&str; 24] = [
 /// `CMAKE_INSTALL_LIBDIR` says.
 pub fn build_library() -> Result<PathBuf> {
     crate::llvm::build()?;
+
     let source = source()?;
     let mut options: Vec<String> = LIBRARY_OPTIONS.iter().map(|o| o.to_string()).collect();
     options.push(format!(
@@ -244,6 +250,7 @@ pub fn build_library() -> Result<PathBuf> {
         ],
         &[],
     )?;
+
     let library = install.join("lib/libLLVM.dlib");
     let soname = crate::build_systems::soname(&library)?;
     if soname.as_deref() != Some("libLLVM.dlib") {

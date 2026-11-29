@@ -21,6 +21,7 @@ const INSTALLER: &str = "mikros.packages.Installer";
 /// A connection to the install service, or none without one.
 async fn installer(supervisor: &Supervisor) -> Result<Option<InstallerAsyncClient>, Status> {
     let (client, server) = endpoints::<Installer>().map_err(|_| Status::NoResources)?;
+
     match supervisor
         .dir
         .connect(&supervisor.me, INSTALLER.into(), None, server.into_handle())
@@ -30,6 +31,7 @@ async fn installer(supervisor: &Supervisor) -> Result<Option<InstallerAsyncClien
             client,
             supervisor.reactor.clone(),
         ))),
+
         Err(Status::NotFound) => Ok(None),
         Err(e) => Err(e),
     }
@@ -42,6 +44,7 @@ pub async fn installed(supervisor: &Supervisor) -> Vec<PackageInfo> {
         return Vec::new();
     };
     let mut all: Vec<PackageInfo> = Vec::new();
+
     loop {
         let after = all.last().map(|p| p.id.clone()).unwrap_or_default();
         let page = match installer.list(after).await {
@@ -93,6 +96,7 @@ async fn read(supervisor: &Supervisor) -> Result<Vec<(Service, Vec<u8>)>, Status
                     // service's system, admin or user permissions are
                     // registered, and they are logged (MIKSPEC-0101.R88).
                     let name = m.service.name.clone();
+
                     m.service.permissions.retain(|p| {
                         let scoped = ["system.", "admin.", "user."]
                             .iter()
@@ -139,6 +143,7 @@ pub async fn changed(supervisor: &Rc<Supervisor>) -> Result<(), Status> {
             continue;
         }
         supervisor.held.borrow_mut().insert(i);
+
         if let Some(pid) = supervisor.pid(i) {
             supervisor.stop(i, pid).await;
         }
@@ -153,6 +158,7 @@ pub async fn changed(supervisor: &Rc<Supervisor>) -> Result<(), Status> {
             new.push((service, manifest));
             continue;
         };
+
         if !supervisor.removed.borrow_mut().remove(&i) {
             continue;
         }
@@ -171,6 +177,7 @@ pub async fn changed(supervisor: &Rc<Supervisor>) -> Result<(), Status> {
                     Initially::Idle
                 }
             });
+
         if boot && !supervisor.stopping.get() {
             supervisor.start_with_after(i, Vec::new()).await;
         }

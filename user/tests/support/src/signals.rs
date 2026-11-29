@@ -12,6 +12,7 @@ use mikros_rt::sys;
 pub static SIGNAL_ENTRY: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 pub static SIGNAL_ARGS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 pub static SIGNAL_MASK: AtomicU64 = AtomicU64::new(0);
+
 /// The signals pending as the last handler started.
 pub static SIGNAL_PENDING: AtomicU64 = AtomicU64::new(0);
 pub static HANDLED: AtomicU64 = AtomicU64::new(0);
@@ -51,6 +52,7 @@ extern "sysv64" fn signal_handler(signo: u64, info: u64, context: u64) {
     // SAFETY: the pointer is valid; adding no signal only reads the mask.
     unsafe { sys::signal_set_mask(0, 0, &mut mask) };
     SIGNAL_MASK.store(mask, Ordering::Release);
+
     let mut pending = 0;
     // SAFETY: the pointer is valid for the call.
     unsafe { sys::signal_get_pending(&mut pending) };
@@ -65,6 +67,7 @@ extern "sysv64" fn signal_handler(signo: u64, info: u64, context: u64) {
         // below the context, and only this handler writes the copy.
         unsafe {
             let word = from.add(i).read_volatile();
+
             (&raw mut SIGNAL_FRAME)
                 .cast::<u64>()
                 .add(i)
@@ -90,6 +93,7 @@ pub fn catch_usr1(flags: u32) -> Result<[u8; 32]> {
     action[0x08..0x10].copy_from_slice(&(1u64 << 11).to_le_bytes());
     action[0x10..0x18].copy_from_slice(&(signal_restorer as *const () as u64).to_le_bytes());
     action[0x18..0x1C].copy_from_slice(&flags.to_le_bytes());
+
     let mut old = [0u8; 32];
     // SAFETY: the pointers describe `action` and `old`.
     check("setting the action", unsafe {

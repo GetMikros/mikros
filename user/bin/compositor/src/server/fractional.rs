@@ -50,6 +50,7 @@ impl Server {
                         else {
                             unreachable!("surfaces are wl_surface objects");
                         };
+
                         if self.fractional.objects.contains_key(&surface_id) {
                             return Err(ProtocolError::new(
                                 request.object,
@@ -67,6 +68,7 @@ impl Server {
                             id.0,
                             preferred(OUTPUT_SCALE),
                         );
+
                         self.fractional
                             .objects
                             .insert(surface_id, (request.client, id.0));
@@ -81,6 +83,7 @@ impl Server {
                 {
                     wp_fractional_scale_v1::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
+
                         if self.fractional.objects.get(&surface)
                             == Some(&(request.client, request.object))
                         {
@@ -90,6 +93,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             _ => unreachable!("fractional_request handles fractional scale"),
         }
     }
@@ -134,6 +138,7 @@ mod tests {
             1,
             vec![Arg::NewId(NewId(6)), Arg::Object(Some(4))],
         );
+
         let sent = events(&mut server, &client);
         assert!(sent.contains(&(6, 0, vec![Arg::Uint(120)])), "{sent:?}");
         assert_eq!(preferred(150), 180);
@@ -148,6 +153,7 @@ mod tests {
         client.send(&mut server, 3, 1, get(6));
         // Destroying the object lets the surface have another.
         client.send(&mut server, 6, 0, vec![]);
+
         client.send(&mut server, 3, 1, get(7));
         assert_eq!(client.error(&mut server), None);
         client.send(&mut server, 3, 1, get(8));

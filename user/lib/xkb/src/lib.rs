@@ -30,6 +30,7 @@ const EVDEV_OFFSET: u32 = 8;
 unsafe extern "C" {
     fn xkb_context_new(flags: c_int) -> *mut c_void;
     fn xkb_context_unref(context: *mut c_void);
+
     fn xkb_keymap_new_from_names(
         context: *mut c_void,
         names: *const RuleNames,
@@ -48,6 +49,7 @@ unsafe extern "C" {
         buffer: *mut c_char,
         size: usize,
     ) -> c_int;
+
     fn xkb_state_mod_name_is_active(state: *mut c_void, name: *const c_char, kind: c_int) -> c_int;
     fn xkb_state_serialize_mods(state: *mut c_void, components: c_int) -> u32;
     fn xkb_state_serialize_layout(state: *mut c_void, components: c_int) -> u32;
@@ -96,6 +98,7 @@ impl Keymap {
             c(&names.variant)?,
             c(&names.options)?,
         );
+
         let names = RuleNames {
             rules: rules.as_ptr(),
             model: model.as_ptr(),
@@ -123,6 +126,7 @@ impl Keymap {
                 xkb_context_unref(context);
                 return None;
             }
+
             Some(Keymap {
                 context,
                 keymap,
@@ -161,6 +165,7 @@ impl Keymap {
         // returns a string that the caller frees, which is copied first.
         unsafe {
             let text = xkb_keymap_get_as_string(self.keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
+
             if text.is_null() {
                 return None;
             }
@@ -188,6 +193,7 @@ impl Keymap {
                 buffer.len(),
             )
         };
+
         let n = usize::try_from(n).unwrap_or(0).min(buffer.len() - 1);
         let bytes: Vec<u8> = buffer[..n].iter().map(|&b| b as u8).collect();
         String::from_utf8(bytes).unwrap_or_default()

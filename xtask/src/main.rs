@@ -8,6 +8,7 @@ mod btrfs;
 mod build;
 mod build_systems;
 mod casefold;
+
 mod check;
 mod cmake;
 mod components;
@@ -25,6 +26,7 @@ mod entry_state;
 mod extended;
 mod fetch;
 mod firmware;
+
 mod fonts;
 mod fuzz;
 mod git_deps;
@@ -43,6 +45,7 @@ mod own_root;
 mod policy;
 mod port;
 mod port_tests;
+
 mod ports;
 mod power;
 mod prebuilt;
@@ -60,6 +63,7 @@ mod standin_build;
 mod symbolize;
 mod sysroot;
 mod system_apps;
+
 mod system_libraries;
 mod system_tests;
 mod takeover;
@@ -89,6 +93,7 @@ enum Command {
     Btrfs(btrfs::Args),
     /// Build the system components.
     Build(build::Args),
+
     /// Generate the case folding table of mikros-casefold.
     Casefold(casefold::Args),
     /// Check formatting, lints and the commits since the base branch.
@@ -106,6 +111,7 @@ enum Command {
     Image(image::Args),
     /// Boot the disk image in QEMU.
     Run(run::Args),
+
     /// Check the host tools and fetch the pinned firmware.
     Setup(setup::Args),
     /// Replace the backtrace addresses in the panic reports of a serial
@@ -134,6 +140,7 @@ fn main() -> ExitCode {
         Command::Casefold(args) => casefold::run(&args),
         Command::Check(args) => check::run(&args),
         Command::Cursors(args) => cursors::run(&args),
+
         Command::Dawn(args) => dawn::run(&args),
         Command::Debug(args) => debug::run(&args),
         Command::Fuzz(args) => fuzz::run(&args),

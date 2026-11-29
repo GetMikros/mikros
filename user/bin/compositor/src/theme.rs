@@ -34,6 +34,7 @@ impl Default for Theme {
     fn default() -> Theme {
         Theme {
             accent: [0x00, 0x66, 0xff],
+
             scheme: Scheme::Light,
             font: "sans-serif".into(),
             font_size: 1000,
@@ -71,6 +72,7 @@ pub fn parse(text: &[u8]) -> Result<(Values, Vec<String>), String> {
     let mut values = Values::default();
     // A file of only blank lines and comments sets nothing.
     let lines = text.split(|&b| b == b'\n');
+
     if lines
         .map(|l| l.trim_ascii())
         .all(|l| l.is_empty() || l.starts_with(b"#"))
@@ -92,6 +94,7 @@ pub fn parse(text: &[u8]) -> Result<(Values, Vec<String>), String> {
             )
         })
         .collect();
+
     let text = |key: &str| match map.get(key) {
         None => Ok(None),
         Some(node) => match node.string() {
@@ -111,6 +114,7 @@ pub fn parse(text: &[u8]) -> Result<(Values, Vec<String>), String> {
             _ => return Err(at(place, "scheme is neither light nor dark")),
         });
     }
+
     if let Some((place, text)) = text("font")? {
         if text.is_empty() {
             return Err(at(place, "font is empty"));
@@ -128,6 +132,7 @@ pub fn parse(text: &[u8]) -> Result<(Values, Vec<String>), String> {
         }
         values.cursor = Some(text.into());
     }
+
     if let Some((place, text)) = text("font_size")? {
         let size = hundredths(text).filter(|&s| (100..=100_000).contains(&s));
         values.font_size =
@@ -150,6 +155,7 @@ fn hundredths(text: &str) -> Option<u32> {
     if !digits(whole) || (!fraction.is_empty() && !digits(fraction)) || fraction.len() > 2 {
         return None;
     }
+
     let fraction = format!("{fraction:0<2}").parse::<u32>().ok()?;
     whole
         .parse::<u32>()
@@ -167,6 +173,7 @@ mod tests {
         let text =
             b"accent: \"#2279fb\"\nscheme: dark\nfont: DejaVu Sans\nfont_size: 10.5\ncursor: big\n";
         let theme = Theme::default().with(&parse(text).unwrap().0);
+
         assert_eq!(
             theme,
             Theme {

@@ -10,6 +10,7 @@ fn words() -> [u16; 256] {
             w[at + i] = byte(2 * i) << 8 | byte(2 * i + 1);
         }
     };
+
     put(&mut w, 10, b"mikros", 10);
     put(&mut w, 27, b"QEMU HARDDISK", 20);
     w[83] = 1 << 14 | 1 << 10;
@@ -64,6 +65,7 @@ fn takes_long_logical_sectors_only_as_powers_of_two() {
         w[118] = w118;
         Identity::parse(&w).map(|i| i.sector_size)
     };
+
     assert_eq!(long(2048, 0), Some(4096));
     assert_eq!(long(260, 0), None);
     assert_eq!(long(128, 0), None);
@@ -84,6 +86,7 @@ fn reads_and_writes_without_queuing() {
         device: DEVICE_LBA,
         ..Ata::default()
     };
+
     assert_eq!(
         read_write(false, false, false, true, 7, 8),
         (plain(false), false)
@@ -102,6 +105,7 @@ fn reads_and_writes_without_queuing() {
         command: WRITE_DMA_FUA_EXT,
         ..plain(true)
     };
+
     assert_eq!(read_write(false, true, true, true, 7, 8), (forced, false));
     // Without forced unit access on the disk, a flush follows.
     assert_eq!(
@@ -118,11 +122,13 @@ fn reads_and_writes_queued() {
         } else {
             READ_FPDMA_QUEUED
         },
+
         features: 8,
         lba: 7,
         device: DEVICE_LBA,
         ..Ata::default()
     };
+
     assert_eq!(
         read_write(true, false, true, true, 7, 8),
         (queued(false), false)
@@ -136,6 +142,7 @@ fn reads_and_writes_queued() {
         device: DEVICE_LBA | FPDMA_FUA,
         ..queued(true)
     };
+
     assert_eq!(read_write(true, true, true, true, 7, 8), (forced, false));
     assert_eq!(
         read_write(true, true, true, false, 7, 8),

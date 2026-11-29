@@ -27,6 +27,7 @@ pub struct Vt {
     /// Whether it shows only the log, as consoles 2 to 6 do while the
     /// first setup runs on console 1.
     pub log_only: Cell<bool>,
+
     /// What was typed while the login prompt shows, for it to read.
     pub typed: RefCell<VecDeque<u8>>,
     pub typed_in: Notify,
@@ -44,6 +45,7 @@ impl Vt {
             number,
             view: RefCell::new(View::Login(Box::new(Screen::new(cols, rows)))),
             session: Cell::new(false),
+
             log_only: Cell::new(false),
             typed: RefCell::new(VecDeque::new()),
             typed_in: Notify::default(),

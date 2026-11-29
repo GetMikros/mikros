@@ -76,6 +76,7 @@ pub fn plan(
             .iter()
             .map(|t| Link {
                 target: t.clone(),
+
                 name: join(folder, base(t)),
             })
             .collect()
@@ -102,6 +103,7 @@ pub fn plan(
             target: target.clone(),
             name: name.clone(),
         }]),
+
         (None, _, [targets @ .., folder]) => match is_folder(folder) {
             true => Ok(into_folder(folder, targets)),
             false => Err(Wrong::NotFolder(folder.clone())),
@@ -129,6 +131,7 @@ fn join(folder: &str, name: &str) -> String {
 /// names alone.
 pub fn normalized(cwd: &Path, path: &Path) -> PathBuf {
     let mut out = PathBuf::from("/");
+
     for component in cwd.join(path).components() {
         match component {
             Component::Normal(name) => out.push(name),
@@ -151,6 +154,7 @@ pub fn relative(from: &Path, to: &Path) -> PathBuf {
     for _ in common..from.len() {
         out.push("..");
     }
+
     for c in &to[common..] {
         out.push(c);
     }
@@ -185,6 +189,7 @@ mod tests {
             Ok(vec![link("x/a", "dir/a")])
         );
         assert_eq!(links(&["a", "dir"], None, true), Ok(vec![link("a", "dir")]));
+
         assert_eq!(
             links(&["a", "b", "dir/"], None, false),
             Ok(vec![link("a", "dir/a"), link("b", "dir/b")])
@@ -201,6 +206,7 @@ mod tests {
             links(&["a", "b", "c"], None, false),
             Err(Wrong::NotFolder("c".into()))
         );
+
         assert!(matches!(
             links(&["a"], Some("t"), true),
             Err(Wrong::Usage(_))

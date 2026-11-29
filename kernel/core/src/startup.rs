@@ -28,6 +28,7 @@ pub fn message(
     dma_isolated: bool,
 ) -> Vec<u8> {
     let mut m = Vec::with_capacity(HEADER_SIZE + cmdline.len());
+
     m.resize(HEADER_SIZE, 0);
     let mut header_flags = 0;
     if dma_isolated {
@@ -40,6 +41,7 @@ pub fn message(
     if info.flags & flags::BOOT_TIME_VALID != 0 {
         header_flags |= BOOT_TIME_VALID;
     }
+
     // The framebuffer's PCI function: segment, bus and devfn in one word.
     let mut framebuffer_pci = 0;
     if info.flags & flags::FRAMEBUFFER_PRESENT != 0 && info.framebuffer_pci_valid == 1 {
@@ -68,6 +70,7 @@ pub fn message(
         fb.blue_mask,
         fb.reserved_mask,
     ];
+
     for (i, word) in words.iter().enumerate() {
         put(&mut m, 0x20 + 4 * i, &word.to_le_bytes());
     }
@@ -88,6 +91,7 @@ pub fn message(
         m.extend_from_slice(&0u32.to_le_bytes());
         count += 1;
     }
+
     put(&mut m, 0x48, &(cmdline_offset as u32).to_le_bytes());
     put(&mut m, 0x4C, &(cmdline.len() as u32).to_le_bytes());
     put(&mut m, 0x50, &(map_offset as u32).to_le_bytes());
@@ -129,6 +133,7 @@ mod tests {
                 blue_mask: 0xFF,
                 reserved_mask: 0xFF00_0000,
             },
+
             framebuffer_pci_segment: 1,
             framebuffer_pci_bus: 3,
             framebuffer_pci_devfn: 2 * 8 + 1,
@@ -141,6 +146,7 @@ mod tests {
                 phys_start: 0,
                 page_count: 0x9F,
                 kind: Kind::Usable as u32,
+
                 reserved: 0,
             },
             MemoryMapEntry {
@@ -158,6 +164,7 @@ mod tests {
             map.into_iter(),
             true,
         );
+
         assert_eq!(u32_at(&m, 0x00), 1);
         assert_eq!(
             u32_at(&m, 0x04),
@@ -175,6 +182,7 @@ mod tests {
         assert_eq!(&m[0x68..0x6E], b"root=x");
         assert_eq!((u32_at(&m, 0x50), u32_at(&m, 0x54)), (0x70, 2));
         assert_eq!(u32_at(&m, 0x58), 1);
+
         assert_eq!(u32_at(&m, 0x5C), 0x1_0311);
         assert_eq!(u64_at(&m, 0x60), (-7i64) as u64);
         assert_eq!(u64_at(&m, 0x88), 0x10_0000);
@@ -191,6 +199,7 @@ mod tests {
         assert_eq!((u32_at(&m, 0x48), u32_at(&m, 0x4C)), (0x68, 0));
         assert_eq!((u32_at(&m, 0x50), u32_at(&m, 0x54)), (0x68, 0));
         assert_eq!(m.len(), HEADER_SIZE);
+
         // A PCI function without a framebuffer is not given.
         let info = BootInfo {
             framebuffer_pci_bus: 3,

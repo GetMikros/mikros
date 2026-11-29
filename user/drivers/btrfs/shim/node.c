@@ -7,6 +7,7 @@
  * reclaim are sized by.
  */
 #include <linux/mm.h>
+
 #include <linux/mmzone.h>
 #include <linux/memblock.h>
 #include <linux/math.h>
@@ -84,6 +85,7 @@ void mikros_node_init(void)
 	atomic_long_set(&zone->managed_pages, pages);
 	spin_lock_init(&zone->lock);
 	zone_seqlock_init(zone);
+
 	zone->per_cpu_zonestats = alloc_percpu(struct per_cpu_zonestat);
 	zone->per_cpu_pageset = alloc_percpu(struct per_cpu_pages);
 	if (!pgdat->per_cpu_nodestats || !zone->per_cpu_zonestats || !zone->per_cpu_pageset)
@@ -143,6 +145,7 @@ void *alloc_large_system_hash(const char *tablename, unsigned long bucketsize,
 		if (numentries * bucketsize < PAGE_SIZE)
 			numentries = PAGE_SIZE / bucketsize;
 	}
+
 	numentries = roundup_pow_of_two(numentries);
 	if (!max)
 		max = div64_ul((unsigned long long)totalram_pages() << PAGE_SHIFT >> 4, bucketsize);
@@ -156,6 +159,7 @@ void *alloc_large_system_hash(const char *tablename, unsigned long bucketsize,
 	size = bucketsize << log2qty;
 	table = kvmalloc(size, GFP_KERNEL | (flags & HASH_ZERO ? __GFP_ZERO : 0));
 	if (!table)
+
 		panic("Failed to allocate %s hash table\n", tablename);
 	if (_hash_shift)
 		*_hash_shift = log2qty;

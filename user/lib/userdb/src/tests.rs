@@ -23,6 +23,7 @@ fn names_have_the_form_of_a_user_name() {
     for good in ["a", "ab", "a-b", "a0", "z9-", &"a".repeat(32)] {
         assert!(valid_name(good), "{good}");
     }
+
     for bad in [
         "",
         "A",
@@ -64,6 +65,7 @@ fn creating_checks_the_names() {
         Err(Refusal::Invalid)
     );
     let long = "x".repeat(FULL_NAME_MAX + 1);
+
     assert_eq!(
         db.create("bob", &long, Kind::Standard, hash(1)),
         Err(Refusal::Invalid)
@@ -80,6 +82,7 @@ fn ids_run_out_after_the_last() {
     let mut db = Users::new();
     db.next = LAST_ID;
     assert_eq!(db.create("ann", "", Kind::Admin, hash(0)), Ok(LAST_ID));
+
     assert_eq!(
         db.create("bob", "", Kind::Admin, hash(1)),
         Err(Refusal::Exhausted)
@@ -153,6 +156,7 @@ fn files_hold_the_users_and_the_next_id() {
         ("bob", Kind::Standard),
         ("cy", Kind::Standard),
     ]);
+
     db.delete(1001).unwrap();
     db.set_full_name(1002, "Cy Ünïcode").unwrap();
     db.set_login_mode(1002, LoginMode::Console).unwrap();
@@ -168,6 +172,7 @@ fn corrupt_files_are_refused() {
     for len in 0..bytes.len() {
         assert_eq!(decode(&bytes[..len]), Err(Corrupt), "{len}");
     }
+
     let mut longer = bytes.clone();
     longer.push(0);
     assert_eq!(decode(&longer), Err(Corrupt));
@@ -184,6 +189,7 @@ fn corrupt_files_are_refused() {
     kind[20] = 3;
     assert_eq!(decode(&kind), Err(Corrupt));
     let mut login = bytes.clone();
+
     login[21] = 3;
     assert_eq!(decode(&login), Err(Corrupt));
     // A name that is not a user's name.
@@ -200,6 +206,7 @@ fn files_of_the_first_format_are_read() {
     let mut first = Vec::from(&b"MIKUSER1"[..]);
     first.extend_from_slice(&bytes[8..16]);
     let mut at = 16;
+
     while at < bytes.len() {
         first.extend_from_slice(&bytes[at..at + 5]);
         at += 6;
@@ -229,6 +236,7 @@ fn attempts_are_delayed_after_five_failures() {
         delays.push(attempts.delay("ann"));
         attempts.failed("ann");
     }
+
     assert_eq!(
         delays,
         [0, 0, 0, 0, 0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300]
@@ -253,6 +261,7 @@ fn hashes_are_argon2id_phc_strings() {
     let phc = hash::hash(b"correct horse", &salt).unwrap();
     let fields: Vec<&str> = phc.split('$').collect();
     assert_eq!(fields[..4], ["", "argon2id", "v=19", "m=65536,t=3,p=4"]);
+
     // 16 and 32 bytes in unpadded base64.
     assert_eq!(fields[4].len(), 22);
     assert_eq!(fields[5].len(), 43);

@@ -38,6 +38,7 @@ pub fn revoke_while_open(program: &str) -> Result<(), Failed> {
         .stdout(Stdio::piped())
         .spawn()
         .or(failed(52, "starting the app"))?;
+
     let mut out = BufReader::new(child.stdout.take().ok_or(Failed(52, "no output".into()))?);
     let mut line = String::new();
     out.read_line(&mut line).or(failed(52, "reading the app"))?;
@@ -56,6 +57,7 @@ pub fn revoke_while_open(program: &str) -> Result<(), Failed> {
     )?;
     let mut input = child.stdin.take().ok_or(Failed(54, "no input".into()))?;
     input.write_all(b"go\n").or(failed(54, "telling the app"))?;
+
     drop(input);
     match child.wait() {
         Ok(status) if status.success() => Ok(()),

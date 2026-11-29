@@ -94,6 +94,7 @@ unsafe fn string(text: *const c_char) -> String {
     if text.is_null() {
         return String::new();
     }
+
     // SAFETY: the caller passes a string that ends with a 0.
     unsafe { CStr::from_ptr(text) }
         .to_string_lossy()
@@ -119,6 +120,7 @@ extern "C" fn found(context: *mut c_void, raw: *const RawDevice) {
                 KIND_IRQ => Kind::Irq,
                 _ => return None,
             };
+
             Some(Resource {
                 kind,
                 base: r.base,
@@ -146,6 +148,7 @@ extern "C" fn found(context: *mut c_void, raw: *const RawDevice) {
 /// that pad names, and legacy IRQs as GSIs.
 pub fn devices() -> Result<Vec<Device>, Status> {
     let mut devices = Vec::new();
+
     // SAFETY: `found` takes the vector as its context, for the call.
     let status =
         unsafe { mikros_acpi_devices(found, &mut devices as *mut Vec<Device> as *mut c_void) };

@@ -40,6 +40,7 @@ static ACPI_STATUS route_in(ACPI_PCI_ROUTING_TABLE *table, UINT8 device, UINT8 p
         if (ACPI_HIWORD(ACPI_LODWORD(table->Address)) != device || table->Pin != pin) {
             continue;
         }
+
         if (!table->Source[0]) {
             /* A fixed GSI, level-triggered and active low. */
             *gsi = table->SourceIndex;
@@ -60,6 +61,7 @@ static ACPI_STATUS route_in(ACPI_PCI_ROUTING_TABLE *table, UINT8 device, UINT8 p
                 return AE_OK;
             }
         }
+
         return AE_NOT_FOUND;
     }
     return AE_NOT_FOUND;
@@ -91,6 +93,7 @@ static ACPI_STATUS find_roots(ACPI_HANDLE handle, UINT32 level, void *context, v
     UINT64 segment = 0, bus = 0;
     glue_integer(handle, METHOD_NAME__SEG, &segment);
     glue_integer(handle, METHOD_NAME__BBN, &bus);
+
     if (segment == roots->segment && roots->count < ROOTS_MAX) {
         roots->handles[roots->count] = handle;
         roots->buses[roots->count] = (UINT8)bus;
@@ -120,6 +123,7 @@ static ACPI_HANDLE bridge_toward(ACPI_HANDLE parent, UINT16 segment, UINT8 bus, 
         if (!glue_integer(child, METHOD_NAME__ADR, &address)) {
             continue;
         }
+
         ACPI_PCI_ID id = {
             .Segment = segment,
             .Bus = bus,
@@ -134,6 +138,7 @@ static ACPI_HANDLE bridge_toward(ACPI_HANDLE parent, UINT16 segment, UINT8 bus, 
             continue;
         }
         UINT8 first = (UINT8)(buses >> 8), last = (UINT8)(buses >> 16);
+
         if (first > bus && first <= target && target <= last) {
             *device = (UINT8)id.Device;
             *secondary = first;
@@ -173,6 +178,7 @@ static BOOLEAN find_chain(UINT16 segment, UINT8 bus, struct chain *chain)
             chain->count++;
             at = secondary;
         }
+
         if (at == bus) {
             return TRUE;
         }
@@ -203,6 +209,7 @@ UINT32 mikros_acpi_pci_route(UINT16 segment, UINT8 bus, UINT8 device, UINT8 pin,
             ACPI_FREE(table.Pointer);
             return status;
         }
+
         if (status != AE_NOT_FOUND || i == 0) {
             return status;
         }

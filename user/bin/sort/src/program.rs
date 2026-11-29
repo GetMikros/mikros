@@ -18,6 +18,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let check = run.has("-c");
     if check && run.operands.len() > 1 {
         complain(&COMMAND, &run, "-c checks one file");
@@ -39,6 +40,7 @@ pub fn main() -> ExitCode {
                 }
                 lines.extend(read);
             }
+
             Err(e) => {
                 complain(&COMMAND, &run, &format!("{operand}: {e}"));
                 failed = true;
@@ -53,6 +55,7 @@ pub fn main() -> ExitCode {
     // gives, so -m needs nothing of its own.
     sort.sort(&mut lines);
     let mut text = Vec::with_capacity(lines.iter().map(|l| l.len() + 1).sum());
+
     for line in &lines {
         text.extend_from_slice(line);
         text.push(sort.end);
@@ -71,6 +74,7 @@ pub fn main() -> ExitCode {
         }
         failed = true;
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),
@@ -82,6 +86,7 @@ pub fn main() -> ExitCode {
 fn checked(run: &Run, sort: &Sort, operand: &str, lines: &[Vec<u8>]) -> ExitCode {
     match sort.disorder(lines) {
         None => ExitCode::from(SUCCESS),
+
         Some(number) => {
             let line = String::from_utf8_lossy(&lines[number - 1]);
             complain(

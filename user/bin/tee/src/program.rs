@@ -35,6 +35,7 @@ pub fn main() -> ExitCode {
             .append(run.has("-a"))
             .truncate(!run.has("-a"))
             .open(name);
+
         match opened {
             Ok(file) => outputs.push(Output {
                 name: name.clone(),
@@ -54,6 +55,7 @@ pub fn main() -> ExitCode {
     if let Some(e) = &copied.read {
         complain(&COMMAND, &run, &format!("standard input: {e}"));
     }
+
     failed |= !copied.failed.is_empty() || copied.read.is_some() || copied.closed;
     match failed {
         true => ExitCode::from(FAILURE),

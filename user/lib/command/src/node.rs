@@ -37,6 +37,7 @@ pub fn open(path: &Path, follow: bool) -> io::Result<NodeClient> {
         .write(true)
         .custom_flags(flags)
         .open(path);
+
     let file = match both {
         Ok(file) => file,
         Err(_) => OpenOptions::new()
@@ -52,6 +53,7 @@ pub fn open(path: &Path, follow: bool) -> io::Result<NodeClient> {
 pub fn entries() -> io::Result<Vec<(PathBuf, NodeClient)>> {
     const SAME_RIGHTS: u32 = 1 << 31;
     let mut found = Vec::new();
+
     for entry in std::os::mikros::namespace::entries()? {
         let mut raw = 0;
         let root = entry.directory.as_raw_handle();
@@ -60,6 +62,7 @@ pub fn entries() -> io::Result<Vec<(PathBuf, NodeClient)>> {
         {
             continue;
         }
+
         // SAFETY: the kernel just made the handle for us.
         let handle = unsafe { OwnedHandle::from_raw(raw) };
         found.push((entry.path, NodeClient::new(ClientEnd::new(handle))));
@@ -134,6 +137,7 @@ pub fn clone_range(
     length: u64,
 ) -> Result<(), Error> {
     let handle = source.handle().map_err(|_| Error::Io)?.into_raw_handle();
+
     // SAFETY: the handle is a new one, which the call takes.
     let source = ClientEnd::new(unsafe { OwnedHandle::from_raw(handle) });
     match target.clone_range(source, source_offset, offset, length, FOREVER) {

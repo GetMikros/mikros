@@ -30,6 +30,7 @@ pub fn nanos(text: &str) -> Option<u128> {
         (at, 'd') => (&text[..at], 86_400),
         _ => (text, 1),
     };
+
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
     if whole.len() + fraction.len() == 0 || !digits(whole) || !digits(fraction) {
@@ -43,6 +44,7 @@ pub fn nanos(text: &str) -> Option<u128> {
     // Digits past nanoseconds are dropped.
     let mut part: u128 = 0;
     let mut scale = NANOS;
+
     for b in fraction.bytes().take(9) {
         scale /= 10;
         part += u128::from(b - b'0') * scale;
@@ -59,6 +61,7 @@ pub fn nanos(text: &str) -> Option<u128> {
 /// first that is no duration.
 pub fn total(operands: &[String]) -> Result<Duration, String> {
     let mut sum: u128 = 0;
+
     for operand in operands {
         let Some(n) = nanos(operand) else {
             return Err(format!("invalid duration {operand}"));
@@ -85,6 +88,7 @@ mod tests {
         assert_eq!(nanos(".25s"), Some(250_000_000));
         assert_eq!(nanos("3."), Some(3 * NANOS));
         assert_eq!(nanos("2m"), Some(120 * NANOS));
+
         assert_eq!(nanos("0.5h"), Some(1800 * NANOS));
         assert_eq!(nanos("1d"), Some(86_400 * NANOS));
         assert_eq!(nanos("0.0000000019"), Some(1));

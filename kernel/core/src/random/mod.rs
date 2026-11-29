@@ -92,6 +92,7 @@ pub fn init(info: &BootInfo) {
             }
             *byte = (crate::arch::cycle_counter() - start) as u8;
         }
+
         RNG.lock().reseed(&[&samples]);
         log!(
             Warning,

@@ -12,6 +12,7 @@ struct Release {
     url: &'static str,
     /// SHA-256 of the download at `url`.
     sha256: &'static str,
+
     /// The firmware code and variable store, by their paths in the tar
     /// archive.
     files: [&'static str; 2],
@@ -86,6 +87,7 @@ pub fn fetch() -> Result<()> {
         let dir = firmware_dir();
         fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
         let extension = if release.deb { "deb" } else { "tar.xz" };
+
         let download = dir.join(format!("{}.{extension}", release.name));
         let what = format!("OVMF {}", release.name);
         crate::fetch::cached(&what, release.url, release.sha256, &download)?;
@@ -99,6 +101,7 @@ fn ar_member<'a>(archive: &'a [u8], name: &str) -> Result<&'a [u8]> {
     let Some(mut rest) = archive.strip_prefix(b"!<arch>\n") else {
         bail!("not an ar archive");
     };
+
     while rest.len() >= 60 {
         let (header, after) = rest.split_at(60);
         let size: usize = std::str::from_utf8(&header[48..58])?.trim().parse()?;
@@ -106,6 +109,7 @@ fn ar_member<'a>(archive: &'a [u8], name: &str) -> Result<&'a [u8]> {
             break;
         }
         let member = std::str::from_utf8(&header[..16])?.trim_end();
+
         if member.trim_end_matches('/') == name {
             return Ok(&after[..size]);
         }
@@ -138,6 +142,7 @@ fn extract(release: &Release, download: &Path) -> Result<()> {
             continue;
         };
         let destination = destinations[index];
+
         fs::create_dir_all(destination.parent().unwrap())?;
         let mut contents = Vec::new();
         entry.read_to_end(&mut contents)?;
@@ -171,6 +176,7 @@ mod tests {
                 archive.push(b'\n');
             }
         }
+
         assert_eq!(ar_member(&archive, "data.tar.xz").unwrap(), b"xyz");
         assert_eq!(ar_member(&archive, "debian-binary").unwrap(), b"2.0\n");
         assert!(ar_member(&archive, "control.tar.xz").is_err());

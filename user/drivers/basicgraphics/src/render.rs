@@ -13,6 +13,7 @@ use mikros_gpudev::{Backend, Client, Screen};
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::gpu::{
     Capabilities, DeviceInfo, DisplayAsyncServer, MemoryInfo, Render, RenderAsyncServer,
     RenderCreateBufferResponse, RenderExportBufferResponse, RenderGetMemoryInfoResponse,
@@ -131,6 +132,7 @@ impl RenderDevice {
         let size = size
             .checked_next_multiple_of(PAGE_SIZE)
             .ok_or(Status::NoResources)?;
+
         if connection.created.saturating_add(size) > self.limit() {
             return Err(Status::NoResources);
         }
@@ -146,6 +148,7 @@ impl RenderDevice {
     fn register(&self, handle: OwnedHandle, size: u64) -> Option<Rc<Memory>> {
         let koid = midl::koid(handle.raw())?;
         self.held.set(self.held.get() + size);
+
         let memory = Rc::new(Memory {
             handle,
             size,
@@ -167,6 +170,7 @@ impl RenderDevice {
         handle: OwnedHandle,
     ) -> Result<(u32, u64), Status> {
         let size = objects::mappable_size(handle.raw()).ok_or(Status::InvalidArgs)?;
+
         let koid = midl::koid(handle.raw()).ok_or(Status::InvalidArgs)?;
         let known = self.memories.borrow().get(&koid).and_then(Weak::upgrade);
         let memory = match known {
@@ -181,6 +185,7 @@ impl RenderDevice {
     fn export(&self, connection: &Connection, buffer: u32) -> Result<OwnedHandle, Status> {
         let held = connection.buffers.get(&buffer).ok_or(Status::NotFound)?;
         let mut token = held.memory.token.borrow_mut();
+
         if token.is_none() {
             let event = objects::event(0).map_err(|_| Status::NoResources)?;
             let koid = midl::koid(event.raw()).ok_or(Status::NoResources)?;
@@ -200,6 +205,7 @@ impl RenderDevice {
         token: &OwnedHandle,
     ) -> Result<(u32, u64, OwnedHandle), Status> {
         let koid = midl::koid(token.raw()).ok_or(Status::NotFound)?;
+
         let memory = self
             .exported
             .borrow()
@@ -233,6 +239,7 @@ impl RenderDevice {
             let _ = match request {
                 RenderRequest::CreateBuffer(q, r) => {
                     let created = self.create(&mut connection, q.size);
+
                     r.reply(
                         s,
                         created.map(|(buffer, memory)| RenderCreateBufferResponse {
@@ -241,6 +248,7 @@ impl RenderDevice {
                         }),
                     )
                 }
+
                 RenderRequest::DestroyBuffer(q) => {
                     connection.destroy(q.buffer);
                     Ok(())
@@ -250,6 +258,7 @@ impl RenderDevice {
                     let token = self.export(&connection, q.buffer);
                     r.reply(s, token.map(|token| RenderExportBufferResponse { token }))
                 }
+
                 RenderRequest::ImportBuffer(q, r) => {
                     let imported = self.import(&mut connection, &q.token);
                     r.reply(
@@ -271,6 +280,7 @@ impl RenderDevice {
                     connection.syncs.remove(&q.sync);
                     Ok(())
                 }
+
                 RenderRequest::DriverCommand(_, r) => r.reply(s, Err(Status::NotSupported)),
                 RenderRequest::SetPriority(q, r) => {
                     let allowed =
@@ -288,6 +298,7 @@ impl RenderDevice {
                         info: self.memory_info(&connection),
                     },
                 ),
+
                 RenderRequest::ImportMemory(q, r) => {
                     let imported = self.import_memory(&mut connection, q.memory);
                     r.reply(

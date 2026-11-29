@@ -68,6 +68,7 @@ impl<'a> Future for Acquire<'a> {
             self.done = true;
             return Poll::Ready(Held(lock));
         }
+
         if let Some((_, waker)) = waiting.iter_mut().find(|(t, _)| *t == self.turn) {
             *waker = Some(cx.waker().clone());
         }
@@ -81,6 +82,7 @@ impl Drop for Acquire<'_> {
         if self.done {
             return;
         }
+
         let was_first = {
             let mut waiting = self.lock.waiting.borrow_mut();
             let at = waiting.iter().position(|(t, _)| *t == self.turn);
@@ -89,6 +91,7 @@ impl Drop for Acquire<'_> {
             }
             at == Some(0)
         };
+
         if was_first && !self.lock.held.get() {
             self.lock.wake_first();
         }

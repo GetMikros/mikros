@@ -72,6 +72,7 @@ impl Options {
                 Some("-i") => Clobber::Ask,
                 _ => Clobber::Always,
             },
+
             update: run.has("-u"),
             verbose: run.has("-v"),
         }
@@ -112,6 +113,7 @@ pub fn plan(
         if !is_folder(Path::new(folder)) {
             return Err(Refused::Failed(format!("target {folder} is not a folder")));
         }
+
         Ok(sources.iter().map(|s| inside(folder, s)).collect())
     };
 
@@ -126,6 +128,7 @@ pub fn plan(
         )));
     }
     let (last, sources) = operands.split_last().expect("two operands");
+
     if no_target {
         if operands.len() > 2 {
             return Err(Refused::Invalid(format!("extra operand {last}")));
@@ -206,6 +209,7 @@ mod tests {
         assert_eq!(o.clobber, Clobber::Always);
         assert!(!o.update && !o.verbose);
         assert_eq!(Options::of(&run(&["-fi", "a", "b"])).clobber, Clobber::Ask);
+
         assert_eq!(
             Options::of(&run(&["-in", "a", "b"])).clobber,
             Clobber::Never
@@ -225,6 +229,7 @@ mod tests {
             Ok(vec![pair("a", "dir/a"), pair("x/b/", "dir/b")])
         );
         assert_eq!(pairs(&["a", "dir"], None, true), Ok(vec![pair("a", "dir")]));
+
         assert_eq!(
             pairs(&["a"], Some("dir"), false),
             Ok(vec![pair("a", "dir/a")])
@@ -244,6 +249,7 @@ mod tests {
             pairs(&["a", "b", "c"], None, true),
             Err(Refused::Invalid("extra operand c".into()))
         );
+
         assert_eq!(
             pairs(&["a", "b", "c"], None, false),
             Err(Refused::Failed("target c is not a folder".into()))

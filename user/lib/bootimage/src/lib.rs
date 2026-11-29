@@ -58,6 +58,7 @@ pub fn modules(image: &[u8]) -> Result<Vec<Module<'_>>, Error> {
             let offset = u64_at(image, e)?;
             let size = u64_at(image, e + 8)?;
             let path_at = u32_at(image, e + 16)?;
+
             let path_len = u32_at(image, e + 20)?;
             Some(Module {
                 path: image.get(path_at..path_at.checked_add(path_len)?)?,
@@ -65,6 +66,7 @@ pub fn modules(image: &[u8]) -> Result<Vec<Module<'_>>, Error> {
                 data: image.get(offset..offset.checked_add(size)?)?,
             })
         })();
+
         modules.push(module.ok_or(Error::Entry(i))?);
     }
     Ok(modules)
@@ -104,6 +106,7 @@ mod tests {
             };
             let e = HEADER + ENTRY * i;
             index[e..e + 8].copy_from_slice(&(offset as u64).to_le_bytes());
+
             index[e + 8..e + 16].copy_from_slice(&(data.len() as u64).to_le_bytes());
             index[e + 16..e + 20].copy_from_slice(&(path_at as u32).to_le_bytes());
             index[e + 20..e + 24].copy_from_slice(&(path.len() as u32).to_le_bytes());
@@ -112,6 +115,7 @@ mod tests {
             contents.extend_from_slice(data);
             contents.resize(contents.len().next_multiple_of(4096), 0);
         }
+
         index.extend(contents);
         index
     }
@@ -121,6 +125,7 @@ mod tests {
         let image = image(&[(b"init", b"\x7fELF"), (b"empty", b""), (b"bin/x", b"xx")]);
         let modules = modules(&image).unwrap();
         assert_eq!(modules.len(), 3);
+
         assert_eq!(
             modules[0],
             Module {
@@ -129,6 +134,7 @@ mod tests {
                 data: b"\x7fELF"
             }
         );
+
         assert_eq!(modules[1].data, b"");
         assert_eq!(modules[2].offset, 8192);
         assert_eq!(find(&image, b"bin/x"), Some(&b"xx"[..]));
@@ -144,6 +150,7 @@ mod tests {
         let mut bad = good.clone();
         bad[8] = 2;
         assert_eq!(modules(&bad), Err(Error::Header));
+
         let mut bad = good.clone();
         bad[12] = 2;
         assert_eq!(modules(&bad), Err(Error::Entry(1)));

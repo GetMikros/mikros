@@ -42,6 +42,7 @@ impl crate::acpica::Host for Host {
         let granted = self
             .manager()
             .request_resource(kind, base, size, shared, FOREVER);
+
         match granted {
             Ok(Ok(granted)) => Ok(granted.resource),
             Ok(Err(status)) => Err(status),

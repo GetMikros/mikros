@@ -15,6 +15,7 @@ const DBOFF: u64 = 0x14;
 const RTSOFF: u64 = 0x18;
 /// Operational registers, from `CAPLENGTH`.
 const USBCMD: u64 = 0x00;
+
 const USBSTS: u64 = 0x04;
 const CRCR: u64 = 0x18;
 const DCBAAP: u64 = 0x30;
@@ -44,6 +45,7 @@ pub const PORT_PED: u32 = 1 << 1;
 pub const PORT_PR: u32 = 1 << 4;
 pub const PORT_PP: u32 = 1 << 9;
 pub const PORT_CSC: u32 = 1 << 17;
+
 pub const PORT_PRC: u32 = 1 << 21;
 /// The change bits, which writing 1 clears.
 pub const PORT_CHANGES: u32 = 0x7F << 17;
@@ -86,6 +88,7 @@ pub struct Regs {
     doorbells: u64,
     pub max_slots: u8,
     pub max_ports: u8,
+
     /// The scratchpad buffers the controller asks for.
     pub scratchpads: u32,
     /// `HCCPARAMS1.AC64`, and the context size from `HCCPARAMS1.CSZ`.
@@ -101,12 +104,14 @@ impl Regs {
         let hcs1 = mmio.read32(HCSPARAMS1);
         let hcs2 = mmio.read32(HCSPARAMS2);
         let hcc1 = mmio.read32(HCCPARAMS1);
+
         Regs {
             op: caplength,
             runtime: u64::from(mmio.read32(RTSOFF) & !0x1F),
             doorbells: u64::from(mmio.read32(DBOFF) & !0x3),
             max_slots: hcs1 as u8,
             max_ports: (hcs1 >> 24) as u8,
+
             scratchpads: (hcs2 >> 27) & 0x1F | ((hcs2 >> 21) & 0x1F) << 5,
             ac64: hcc1 & 1 != 0,
             context_size: if hcc1 & 1 << 2 != 0 { 64 } else { 32 },
@@ -136,6 +141,7 @@ impl Regs {
     fn capabilities(&self) -> Vec<(u64, u32)> {
         let mut found = Vec::new();
         let mut at = self.extended;
+
         while at != 0 && at + 4 <= self.mmio.len() && found.len() < 256 {
             let dword = self.mmio.read32(at);
             found.push((at, dword));
@@ -167,6 +173,7 @@ impl Regs {
             .wait(reactor, || self.mmio.read32(at) & LEGACY_BIOS_OWNED == 0)
             .await
             .is_ok();
+
         let control = self.mmio.read32(at + 4);
         // The status bits above the enables clear when written as 1, so
         // they are written as 0.
@@ -178,6 +185,7 @@ impl Regs {
     /// The supported protocol capabilities.
     pub fn protocols(&self) -> Vec<Protocol> {
         let caps = self.capabilities().into_iter();
+
         caps.filter(|(_, dword)| dword & 0xFF == CAP_PROTOCOL)
             .map(|(at, dword)| {
                 let ports = self.mmio.read32(at + 8);
@@ -267,6 +275,7 @@ impl Regs {
     /// Waits until `done` returns true, for at most a second.
     pub async fn wait(&self, reactor: &Reactor, done: impl Fn() -> bool) -> Result<(), TimedOut> {
         let deadline = now() + STATE_LIMIT;
+
         loop {
             if done() {
                 return Ok(());

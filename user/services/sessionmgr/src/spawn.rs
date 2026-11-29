@@ -19,6 +19,7 @@ pub fn block(arguments: &[&str], environment: &[String]) -> Option<OwnedHandle> 
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&(arguments.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&(environment.len() as u32).to_le_bytes());
+
     for a in arguments
         .iter()
         .copied()
@@ -27,6 +28,7 @@ pub fn block(arguments: &[&str], environment: &[String]) -> Option<OwnedHandle> 
         bytes.extend_from_slice(a.as_bytes());
         bytes.push(0);
     }
+
     let size = (bytes.len() as u64).next_multiple_of(4096);
     let mem = objects::memory(size, 0).ok()?;
     objects::write_memory(mem.raw(), 0, &bytes).ok()?;
@@ -46,6 +48,7 @@ pub fn standard(token: &OwnedHandle) -> Option<Vec<StartupHandle>> {
         .map(|(fd, role)| {
             duplicate(token).map(|handle| StartupHandle {
                 role,
+
                 id: TERMINAL_KIND << 28 | fd as u32,
                 handle,
             })

@@ -27,6 +27,7 @@ pub struct Tss {
     rsp: [u64; 3],
     reserved1: u64,
     ist: [u64; 7],
+
     reserved2: u64,
     reserved3: u16,
     io_bitmap_offset: u16,
@@ -44,6 +45,7 @@ impl Tss {
             reserved0: 0,
             rsp: [0; 3],
             reserved1: 0,
+
             ist: [0; 7],
             reserved2: 0,
             reserved3: 0,
@@ -102,6 +104,7 @@ pub struct Pointer {
 #[cfg(target_os = "none")]
 pub fn set_ports(start: u64, end: u64, allow: bool) {
     let tss = crate::percpu::this().tss.get();
+
     for port in start..end {
         let (byte, bit) = ((port / 8) as usize, 1u8 << (port % 8));
         // SAFETY: only this processor uses its TSS, `byte` lies inside
@@ -135,6 +138,7 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
             (IST_MACHINE_CHECK, machine_check),
             (IST_DEBUG, debug),
         ];
+
         for (entry, top) in ist {
             // The word at the stack's start, above the frame the
             // processor pushes, holds this processor's data for the entry
@@ -152,6 +156,7 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
         for (i, &word) in SEGMENTS.iter().chain(&tss_words).enumerate() {
             gdt.add(i).write(word);
         }
+
         let pointer = Pointer {
             limit: (size_of::<Gdt>() - 1) as u16,
             base: gdt as u64,

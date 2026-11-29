@@ -8,6 +8,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+
 use mikros_manifest::Service;
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::{OwnedHandle, endpoints};
@@ -22,6 +23,7 @@ const PROTOCOL: &str = "mikros.permissions.Broker";
 /// The app ID of the process manager, and the permissions the service
 /// manager registers for it.
 const PROCESS_MANAGER: &str = "system.processmgr";
+
 const PROCESS_MANAGER_PERMISSIONS: &[&str] = &[
     "system.devices.manage",
     "system.filesystems.mount",
@@ -67,6 +69,7 @@ pub async fn start(
     }];
     let started = launch::launch(launcher, boot, service, handles).await?;
     let (client, server) = endpoints::<Broker>().map_err(|e| format!("{e:?}"))?;
+
     started
         .provider
         .connect(PROTOCOL.into(), None, server.into_handle(), me)
@@ -99,6 +102,7 @@ fn sealed_copy(bytes: &[u8]) -> Result<OwnedHandle, sys::Status> {
     if status != mikros_rt::OK {
         return Err(status);
     }
+
     let mut out = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::handle_duplicate(mem.raw(), MANIFEST_RIGHTS, &mut out) };

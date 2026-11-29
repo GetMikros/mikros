@@ -37,6 +37,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let entries: Vec<(String, NodeClient)> = managed
         .namespace
         .into_iter()
@@ -60,6 +61,7 @@ fn open(
     rights: Rights,
 ) -> Result<NodeClient, Option<Error>> {
     let (node, server) = endpoints::<Node>().map_err(|_| None)?;
+
     match dir.open(path.into(), flags, 0o644, rights, server, FOREVER) {
         Ok(Ok(_)) => Ok(NodeClient::new(node)),
         Ok(Err(e)) => Err(Some(e)),
@@ -95,6 +97,7 @@ fn check(entries: &[(String, NodeClient)]) -> Result<(), i64> {
     // /system/config shows the root's files, and takes changes.
     let etc = entry("/system/config").ok_or(12)?;
     expect(read(etc, CONF).as_deref() == Some(LOWER), 13)?;
+
     expect(filesystem(etc).is_some_and(|(read_only, _)| !read_only), 14)?;
     let over = OpenFlags(OpenFlags::TRUNCATE.0);
     expect(write(etc, CONF, over, UPPER), 15)?;

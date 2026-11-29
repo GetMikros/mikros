@@ -43,6 +43,7 @@ impl Server {
                         else {
                             unreachable!("surfaces are wl_surface objects");
                         };
+
                         c.resource(request.object, seat, &wl_seat::INTERFACE)?;
                         if self.inhibitors.objects.contains_key(&surface_id) {
                             return Err(ProtocolError::new(
@@ -59,6 +60,7 @@ impl Server {
                         self.inhibitors
                             .objects
                             .insert(surface_id, (request.client, id.0));
+
                         if self.keyboard_focus() == Some(surface_id) {
                             let c = self.client_mut(request);
                             inhibitor::send_active(&mut c.out, id.0);
@@ -72,6 +74,7 @@ impl Server {
                 match inhibitor::Request::decode(request.opcode, args).map_err(invalid)? {
                     inhibitor::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
+
                         if self.inhibitors.objects.get(&surface)
                             == Some(&(request.client, request.object))
                         {
@@ -81,6 +84,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             _ => unreachable!("inhibit_request handles shortcut inhibition"),
         }
     }
@@ -98,6 +102,7 @@ impl Server {
         let Some(&(client, object)) = self.inhibitors.objects.get(&surface) else {
             return;
         };
+
         if let Some(c) = self.clients.get_mut(&client) {
             if active {
                 inhibitor::send_active(&mut c.out, object);
@@ -134,6 +139,7 @@ mod tests {
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(&mut server, 2, &manager::INTERFACE, 4);
         client.bind(&mut server, 2, &wl_seat::INTERFACE, 5);
+
         client.bind(&mut server, 2, &wl_compositor::INTERFACE, 3);
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(6))]);
         let (&id, surface) = server.surfaces.iter_mut().next().unwrap();
@@ -160,6 +166,7 @@ mod tests {
                 2 => &wl_registry::EVENTS,
                 5 => &wl_seat::EVENTS,
                 7 => &inhibitor::EVENTS,
+
                 _ => &wl_callback::EVENTS,
             })
             .into_iter()
@@ -186,6 +193,7 @@ mod tests {
         assert!(events(&mut server, &client).is_empty());
         server.focus_keyboard(Some(id));
         assert_eq!(events(&mut server, &client), [(7, 0)]);
+
         server.focus_keyboard(None);
         assert_eq!(events(&mut server, &client), [(7, 1)]);
         // Made while the surface has the keyboard, it is active at once.
