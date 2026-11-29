@@ -76,6 +76,7 @@ impl App {
         let id = self.id();
         let parts = crate::standin_build::shell_parts(&self.parts, None)
             .with_context(|| format!("the shell parts of {}", self.package))?;
+
         crate::system_apps::members(
             &crate::system_apps::SystemApp {
                 id: &id,
@@ -192,6 +193,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
     if !in_apps || folder(&dir).as_deref() != Some(name) {
         bail!("its folder must be user/apps/{name}");
     }
+
     if !is_part(name) {
         bail!("its name is not one part of an ID: lowercase letters, digits and `_`");
     }
@@ -212,10 +214,12 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
                     .is_some_and(|k| k.iter().any(|k| k.as_str() == Some("bin")))
         })
     });
+
     if !builds_program {
         bail!("it builds no program named {name}");
     }
     let mut files = Vec::new();
+
     for file in list(table, "files")? {
         let file = file.as_object().context("`files` holds a non-table")?;
         for key in file.keys() {
@@ -235,6 +239,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
             .get("executable")
             .and_then(Value::as_bool)
             .context("a file without `executable`")?;
+
         if at == name || at == "manifest.yaml" || at == mikros_manifest::GRANTS_FILE {
             bail!("a file is named {at}, which the app has already");
         }
@@ -252,12 +257,14 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
         }
         files.push((at.to_owned(), host, executable));
     }
+
     // The grant list of the app, if the folder has one (MIKSPEC-0101.R87).
     let grants = dir.join(mikros_manifest::GRANTS_FILE);
     if grants.is_file() {
         files.push((mikros_manifest::GRANTS_FILE.to_owned(), grants, false));
     }
     let mut parts = Vec::new();
+
     for part in list(table, "shell_parts")? {
         let part = part
             .as_object()
@@ -275,6 +282,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
         if let Some(role) = roles.iter().find(|r| !ROLES.contains(&r.as_str())) {
             bail!("a shell part has the role {role}, which is none");
         }
+
         let executable = part
             .get("executable")
             .and_then(Value::as_str)
@@ -293,6 +301,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
             arguments,
         });
     }
+
     let editions = match table.get("editions") {
         None => None,
         Some(e) => {
@@ -311,6 +320,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
     {
         bail!("an app with shell parts names its `editions`, without `server`");
     }
+
     Ok(App {
         package: name.to_owned(),
         version: package["version"]
@@ -489,6 +499,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ok.files[0].0, "share/data");
+
         for (file, what) in [
             (
                 json!({"name": "hello", "from": "data.txt", "executable": false}),
@@ -513,6 +524,7 @@ mod tests {
             (json!({"name": "a", "from": "data.txt"}), "`executable`"),
         ] {
             let error = format!("{:#}", only(path, files(json!([file]))).unwrap_err());
+
             assert!(error.contains(what), "{error}");
         }
         std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap().parent().unwrap()).unwrap();

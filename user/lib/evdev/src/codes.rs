@@ -53,6 +53,7 @@ pub const KEY_W: u16 = 17;
 pub const KEY_E: u16 = 18;
 pub const KEY_R: u16 = 19;
 pub const KEY_T: u16 = 20;
+
 pub const KEY_Y: u16 = 21;
 pub const KEY_U: u16 = 22;
 pub const KEY_I: u16 = 23;
@@ -73,6 +74,7 @@ pub const KEY_K: u16 = 37;
 pub const KEY_L: u16 = 38;
 pub const KEY_SEMICOLON: u16 = 39;
 pub const KEY_APOSTROPHE: u16 = 40;
+
 pub const KEY_GRAVE: u16 = 41;
 pub const KEY_LEFTSHIFT: u16 = 42;
 pub const KEY_BACKSLASH: u16 = 43;
@@ -93,6 +95,7 @@ pub const KEY_SPACE: u16 = 57;
 pub const KEY_CAPSLOCK: u16 = 58;
 pub const KEY_F1: u16 = 59;
 pub const KEY_F2: u16 = 60;
+
 pub const KEY_F3: u16 = 61;
 pub const KEY_F4: u16 = 62;
 pub const KEY_F5: u16 = 63;
@@ -114,6 +117,7 @@ pub const KEY_KPPLUS: u16 = 78;
 pub const KEY_KP1: u16 = 79;
 pub const KEY_KP2: u16 = 80;
 pub const KEY_KP3: u16 = 81;
+
 pub const KEY_KP0: u16 = 82;
 pub const KEY_KPDOT: u16 = 83;
 pub const KEY_ZENKAKUHANKAKU: u16 = 85;
@@ -134,6 +138,7 @@ pub const KEY_SYSRQ: u16 = 99;
 pub const KEY_RIGHTALT: u16 = 100;
 pub const KEY_HOME: u16 = 102;
 pub const KEY_UP: u16 = 103;
+
 pub const KEY_PAGEUP: u16 = 104;
 pub const KEY_LEFT: u16 = 105;
 pub const KEY_RIGHT: u16 = 106;
@@ -154,6 +159,7 @@ pub const KEY_HANJA: u16 = 123;
 pub const KEY_YEN: u16 = 124;
 pub const KEY_LEFTMETA: u16 = 125;
 pub const KEY_RIGHTMETA: u16 = 126;
+
 pub const KEY_COMPOSE: u16 = 127;
 pub const KEY_STOP: u16 = 128;
 pub const KEY_AGAIN: u16 = 129;
@@ -174,6 +180,7 @@ pub const KEY_MAIL: u16 = 155;
 pub const KEY_BOOKMARKS: u16 = 156;
 pub const KEY_COMPUTER: u16 = 157;
 pub const KEY_BACK: u16 = 158;
+
 pub const KEY_FORWARD: u16 = 159;
 pub const KEY_NEXTSONG: u16 = 163;
 pub const KEY_PLAYPAUSE: u16 = 164;

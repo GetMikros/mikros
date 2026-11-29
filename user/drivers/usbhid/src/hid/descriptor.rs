@@ -199,6 +199,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
     // The bits used so far in each report, by kind and report ID.
     let mut used: Vec<(Kind, u8, u32)> = Vec::new();
     let mut at = 0;
+
     while at < bytes.len() {
         let prefix = bytes[at];
         if prefix == LONG_ITEM {
@@ -213,6 +214,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
         let data = bytes.get(at + 1..at + 1 + len).ok_or(Error::Truncated)?;
         at += 1 + len;
         let mut raw = [0u8; 4];
+
         raw[..len].copy_from_slice(data);
         let unsigned = u32::from_le_bytes(raw);
         let signed = match len {
@@ -228,6 +230,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 usage(page, unsigned as u16)
             }
         };
+
         match (prefix >> 2 & 0b11, prefix >> 4) {
             // Main items.
             (0, tag @ (8 | 9 | 11)) => {
@@ -247,6 +250,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                     }
                 };
                 let offset = entry.2;
+
                 let bits = globals
                     .size
                     .checked_mul(globals.count)
@@ -269,6 +273,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 });
                 minimum = None;
             }
+
             (0, 10) => {
                 if depth == NESTING_MAX {
                     return Err(Error::Stack);
@@ -282,6 +287,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 usages.clear();
                 minimum = None;
             }
+
             (0, 12) => {
                 depth = depth.checked_sub(1).ok_or(Error::Collection)?;
                 if depth == 0 {
@@ -303,6 +309,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 descriptor.report_ids = true;
             }
             (1, 9) => globals.count = unsigned,
+
             (1, 10) => {
                 if stack.len() == STACK_MAX {
                     return Err(Error::Stack);
@@ -326,6 +333,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
             }
             _ => {}
         }
+
         // A logical maximum written as an unsigned value in its bytes,
         // as many devices do with a non-negative minimum.
         if prefix >> 2 & 0b11 == 1 && prefix >> 4 == 2 && globals.logical_minimum >= 0 && signed < 0

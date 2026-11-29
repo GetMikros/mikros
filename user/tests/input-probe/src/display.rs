@@ -55,6 +55,7 @@ fn placed(flags: CommitFlags, mode: Mode, buffer: u32, src: Rect, dst: Rect) -> 
             colorspace: Colorspace::Default,
             hdr: None,
         }],
+
         planes: vec![PlaneState {
             plane: 1,
             crtc: 1,
@@ -157,6 +158,7 @@ pub async fn paint(
     ) {
         return failed("refusing OpenRender");
     }
+
     let (client, server) = endpoints::<Display>().ok()?;
     if !matches!(device.open_display(server, None).await, Ok(Ok(_))) {
         return failed("OpenDisplay");
@@ -175,6 +177,7 @@ pub async fn paint(
         return failed("GetResources");
     };
     let resources = resources.resources;
+
     let [connector] = &resources.connectors[..] else {
         return failed("finding one connector");
     };
@@ -197,6 +200,7 @@ pub async fn paint(
         Ok(Ok(r)) => r.buffer,
         _ => return failed("CreateDumbBuffer"),
     };
+
     let Some(address) = map(created.memory.raw(), created.size) else {
         return failed("mapping the dumb buffer");
     };
@@ -214,6 +218,7 @@ pub async fn paint(
     let shown = display
         .commit(commit(CommitFlags(0), mode_copy(&mode), created.buffer))
         .await;
+
     let Ok(Ok(shown)) = shown else {
         return failed("Commit");
     };
@@ -231,6 +236,7 @@ pub async fn paint(
     fill(address + PAGE_SIZE, stride, mode.width, bottom, PAINT);
     let duplicate = || mikros_rt::objects::duplicate(memory.raw(), SAME_RIGHTS).ok();
     // An image that runs past the object's end, and lines shorter than
+
     // the image's width, are refused.
     let past_end = display
         .import_memory(
@@ -255,6 +261,7 @@ pub async fn paint(
             PAGE_SIZE,
         )
         .await;
+
     if !matches!(short, Ok(Err(Status::InvalidArgs))) {
         return failed("refusing a stride shorter than a line");
     }
@@ -274,6 +281,7 @@ pub async fn paint(
     let Ok(Ok(imported)) = imported else {
         return failed("ImportMemory");
     };
+
     let src = Rect {
         x: 0,
         y: 0,
