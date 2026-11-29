@@ -461,7 +461,7 @@ impl Requests {
     /// Asks on the client's front end for `action`, as `authorize` does
     /// for a process that is not elevated.
     /// `via` is the service that asks for its client, or empty
-    /// (MIKSPEC-0057.R35).
+    /// (MIKSPEC-0057.R52).
     async fn ask(
         &self,
         client: &ClientIdentity,

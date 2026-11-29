@@ -90,7 +90,7 @@ pub struct Desktops {
     /// screen 1 is asked for, and not after it was ended for a login.
     pub wanted: Cell<bool>,
     /// Whether the session manager is ending the compositor in greeter
-    /// mode itself, which is no exit of it (MIKSPEC-0075.R31).
+    /// mode itself, which is no exit of it (MIKSPEC-0075.R37).
     pub ended: Cell<bool>,
     /// Whether the compositor in greeter mode exited so often that the
     /// text console's login takes over until the next boot

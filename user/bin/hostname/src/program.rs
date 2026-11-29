@@ -1,5 +1,5 @@
 //! hostname on Mikros: the C library's `gethostname` reads the host name
-//! from `/system/config/hostname` (MIKSPEC-0100.R10).
+//! from `/system/config/hostname` (MIKSPEC-0100.R22).
 
 use crate::name::{COMMAND, shown};
 use mikros_cli::{FAILURE, SUCCESS, complain, start};

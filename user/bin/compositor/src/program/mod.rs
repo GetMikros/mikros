@@ -852,7 +852,7 @@ impl Compositor {
     }
 
     /// Starts every part of the packages of a user session, one after
-    /// another, and serves their Wayland connections (MIKSPEC-0075.R20). A
+    /// another, and serves their Wayland connections (MIKSPEC-0075.R38). A
     /// package that cannot be found leaves its roles empty.
     async fn start_shell(self: Rc<Self>) {
         for (key, package) in parts::session_packages() {
