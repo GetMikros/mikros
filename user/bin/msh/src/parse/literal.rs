@@ -17,6 +17,7 @@ const SIZES: [(&str, i64); 11] = [
     ("tib", 1 << 40),
     ("pib", 1 << 50),
 ];
+
 /// The duration units, with how many nanoseconds each is.
 const DURATIONS: [(&str, i64); 8] = [
     ("ns", 1),
@@ -65,6 +66,7 @@ impl Parser<'_> {
         }
         let mut text = self.take_while(|c| c.is_ascii_digit() || c == '_');
         let mut float = false;
+
         if self.peek() == Some('.') && self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
             self.pos += 1;
             text.push('.');
@@ -85,6 +87,7 @@ impl Parser<'_> {
             text.push_str(&self.take_while(|c| c.is_ascii_digit()));
             float = true;
         }
+
         let text: String = text.chars().filter(|&c| c != '_').collect();
         let unit = self.take_while(|c| c.is_ascii_alphabetic());
         if !ends(self.peek()) {
@@ -101,6 +104,7 @@ impl Parser<'_> {
                 Err(self.error_at(start, "the value is too large"))
             }
         };
+
         if unit.is_empty() {
             return match float {
                 true => Ok(Literal::Float(value)),
@@ -131,6 +135,7 @@ impl Parser<'_> {
         {
             return Ok(None);
         }
+
         let start = self.pos;
         let num = |p: &mut Parser, n: usize| -> i64 {
             let text: String = p.chars[p.pos..p.pos + n].iter().collect();
@@ -144,6 +149,7 @@ impl Parser<'_> {
         let day = num(self, 2);
         let (mut hour, mut minute, mut second, mut nanos) = (0, 0, 0, 0u32);
         let mut offset = None;
+
         if self.peek() == Some('T') && digits(self, 1, 2) {
             self.pos += 1;
             hour = num(self, 2);
@@ -162,6 +168,7 @@ impl Parser<'_> {
                     nanos = padded[..9].parse().unwrap_or(0);
                 }
             }
+
             match self.peek() {
                 Some('Z') => {
                     self.pos += 1;
@@ -178,6 +185,7 @@ impl Parser<'_> {
                 _ => {}
             }
         }
+
         if !ends(self.peek())
             || !(1..=12).contains(&month)
             || day < 1

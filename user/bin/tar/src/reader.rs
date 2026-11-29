@@ -75,6 +75,7 @@ impl<R: Read> Reader<R> {
         let mut long_link = None;
         // Why the next entry is refused, when it is.
         let mut refused: Option<String> = None;
+
         loop {
             let mut block = [0u8; BLOCK];
             match self.fill(&mut block)? {
@@ -82,6 +83,7 @@ impl<R: Read> Reader<R> {
                 BLOCK => {}
                 _ => return Err("the archive ends inside a header".into()),
             }
+
             let (what, size) = match header::parse(&block)? {
                 Block::End => return Ok(Next::End),
                 Block::Entry(mut entry, data) => {
@@ -106,11 +108,13 @@ impl<R: Read> Reader<R> {
                         None => Next::Entry(entry),
                     });
                 }
+
                 Block::Pax(size) => ("pax extended header", size),
                 Block::Global(size) => ("pax global header", size),
                 Block::LongName(size) => ("GNU long name", size),
                 Block::LongLink(size) => ("GNU long link", size),
             };
+
             let padded = size.next_multiple_of(BLOCK as u64);
             if self.limited && size > LONGEST {
                 self.skip(padded)?;
@@ -126,6 +130,7 @@ impl<R: Read> Reader<R> {
                 .take(size)
                 .read_to_end(&mut data)
                 .map_err(|e| format!("cannot read the archive: {e}"))?;
+
             if (data.len() as u64) < size {
                 return Err(format!("the archive ends inside a {what}"));
             }
@@ -291,6 +296,7 @@ pub mod tests {
         bytes.extend(global);
         bytes.resize(bytes.len().next_multiple_of(BLOCK), 0);
         bytes.extend(write(&entry("later", Kind::Folder, 0)));
+
         bytes.extend([0; 1024]);
         let read = all(bytes, true).unwrap();
         let Next::Entry(first) = &read[0].0 else {
@@ -327,6 +333,7 @@ pub mod tests {
         let Next::Refused(name, why) = &read[0].0 else {
             panic!("{:?}", read[0].0);
         };
+
         assert_eq!(name, "victim");
         assert!(
             why.contains("pax extended header") && why.contains("1 MiB"),

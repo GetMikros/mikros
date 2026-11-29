@@ -21,6 +21,7 @@ impl Parser<'_> {
         self.bump();
         let mut chomp = None;
         let mut indicator = None;
+
         for _ in 0..2 {
             match self.peek() {
                 Some(b'-') if chomp.is_none() => chomp = Some(Chomp::Strip),
@@ -38,6 +39,7 @@ impl Parser<'_> {
         let mut indent = indicator.map(|i| usize::try_from(parent).unwrap_or(0) + i);
         let mut lines: Vec<&str> = Vec::new();
         let text = self.text;
+
         // The cursor is at the start of a line.
         loop {
             let mark = self.mark();
@@ -61,6 +63,7 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
+
             let need = *indent.get_or_insert(spaces);
             if spaces < need || (spaces as isize) <= parent || self.at_marker() {
                 self.reset(mark);
@@ -75,6 +78,7 @@ impl Parser<'_> {
             }
             self.bump();
         }
+
         self.skip_to_content()?;
         let trailing = lines.iter().rev().take_while(|l| l.is_empty()).count();
         let body = &lines[..lines.len() - trailing];
@@ -117,6 +121,7 @@ fn fold(lines: &[&str]) -> String {
     let mut text = String::new();
     let mut blanks = 0;
     let mut previous: Option<&str> = None;
+
     for &line in lines {
         if line.is_empty() {
             blanks += 1;

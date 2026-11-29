@@ -106,6 +106,7 @@ impl Starter {
         reactor: Reactor,
     ) -> Starter {
         let priority = resource(&root, KIND_PRIORITY, PRIORITY_FIRST as u64, 15, 0);
+
         if let Err(status) = &priority {
             mikros_rt::log!(
                 Error,
@@ -156,6 +157,7 @@ impl Starter {
                 "it is installed and needs DMA, which no IOMMU isolates",
             ));
         }
+
         if hardware_ids.iter().any(|id| is_display(id)) {
             self.release_console();
         }
@@ -173,6 +175,7 @@ impl Starter {
             Err(e) => return Err(format!("registering its permissions: {e:?}")),
         }
         let (client, server) = endpoints::<DriverProtocol>().map_err(|e| format!("{e:?}"))?;
+
         let mut handles = vec![StartupHandle {
             role: HandleRole::Provider,
             id: 0,
@@ -193,6 +196,7 @@ impl Starter {
             });
         }
         let arguments = arguments(&driver.binary).map_err(|s| format!("arguments: {s}"))?;
+
         let request = SpawnRequest {
             path: driver.binary.clone(),
             arguments,
@@ -311,6 +315,7 @@ impl Starter {
         if priority < PRIORITY_FIRST {
             return Ok(None);
         }
+
         let own = self
             .priority
             .as_ref()

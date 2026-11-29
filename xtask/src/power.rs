@@ -44,6 +44,7 @@ const SHUTDOWN: [&str; 6] = [
     "stopped service devicemgr",
     "stopped service permbroker",
 ];
+
 /// An SSDT, assembled from the following, whose `\_PTS` writes an I/O
 /// port and reads a byte of the ECAM range at `0xE0000000` through a
 /// region that it creates as it runs, as some firmware's does. The read
@@ -82,6 +83,7 @@ const PTS_TABLE: [u8; 105] = [
     0x5b, 0x81, 0x0b, 0x45, 0x43, 0x41, 0x4d, 0x01, 0x56, 0x45, 0x4e, 0x44, 0x08, 0x70, 0x68, 0x50,
     0x54, 0x53, 0x42, 0x70, 0x56, 0x45, 0x4e, 0x44, 0x60,
 ];
+
 const PANIC_LINE: &str = "KERNEL PANIC: ";
 /// The ACPI server's line once it took its resources in
 /// `PrepareShutdown`, which only reaches the serial port while the log
@@ -136,6 +138,7 @@ fn removals(serial: &str) -> Result<(), String> {
     // added while it removed them: each one's parent, and whether it is
     // the ACPI device. Those removed before `TERM` are left out.
     let mut devices: BTreeMap<u64, (Option<u64>, bool)> = BTreeMap::new();
+
     let mut order = Vec::new();
     for (at_line, line) in serial[..end].split('\n').scan(0, |at, line| {
         let here = *at;
@@ -159,6 +162,7 @@ fn removals(serial: &str) -> Result<(), String> {
             }
         }
     }
+
     let depth = |mut device: u64| {
         let mut depth = 0;
         while let Some(&(Some(parent), _)) = devices.get(&device) {
@@ -169,6 +173,7 @@ fn removals(serial: &str) -> Result<(), String> {
     if devices.keys().map(|&d| depth(d)).max().unwrap_or(0) < DEPTH {
         return Err(format!("no device was {DEPTH} levels below a root device"));
     }
+
     for (&device, &(parent, acpi)) in &devices {
         let at = order.iter().position(|&d| d == device);
         match (acpi, at) {
@@ -202,6 +207,7 @@ fn verdict(exited: bool, serial: &str) -> Result<(), String> {
             None => return Err(format!("{line:?} is missing or out of order")),
         }
     }
+
     if !serial.contains(HOLDING) {
         return Err(format!("{HOLDING:?} is missing"));
     }
@@ -236,6 +242,7 @@ pub fn run(
     let extra = ["-acpitable".to_owned(), format!("file={}", table.display())];
     let mut qemu = scenario::start_with(machine, dir, false, &|_| Ok(()), &extra, false)?;
     let deadline = Instant::now() + timeout;
+
     let ended = (|| {
         for line in READY {
             scenario::wait_for_line(&log, line, &mut qemu, deadline)?;
@@ -250,6 +257,7 @@ pub fn run(
                 Err(_) => {}
             }
         }
+
         // QEMU exits by itself once the machine is off.
         loop {
             if let Some(status) = qemu.try_wait()? {
@@ -261,6 +269,7 @@ pub fn run(
             std::thread::sleep(Duration::from_millis(100));
         }
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let status = ended.with_context(|| {

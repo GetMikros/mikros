@@ -136,6 +136,7 @@ impl Queue {
         let mut mem = 0;
         // SAFETY: the out pointer is valid for the call.
         kernel(unsafe { sys::mem_create_contiguous(dma.raw(), total, 12, 0, &mut mem) })?;
+
         // SAFETY: the kernel just created the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         let mut at = 0;
@@ -152,6 +153,7 @@ impl Queue {
             )
         })?;
         let mut pmt = 0;
+
         // SAFETY: the out pointer is valid for the call.
         kernel(unsafe {
             sys::bti_pin(
@@ -168,6 +170,7 @@ impl Queue {
         let mut physical = 0;
         // SAFETY: the out pointer is valid for the call.
         kernel(unsafe { sys::mem_get_physical(mem.raw(), &mut physical) })?;
+
         let queue = Queue {
             index,
             size,
@@ -222,6 +225,7 @@ impl Queue {
             Poll::Ready(state.free.split_off(at))
         })
         .await;
+
         for (i, (buffer, &desc)) in buffers.iter().zip(&chain).enumerate() {
             let next = chain.get(i + 1).copied();
             let mut flags = if buffer.device_writes { DESC_WRITE } else { 0 };
@@ -238,6 +242,7 @@ impl Queue {
             }
         }
         let head = chain[0];
+
         {
             let mut state = self.state.borrow_mut();
             let flight = Flight {
@@ -258,6 +263,7 @@ impl Queue {
         }
         // SAFETY: the flags lie in the mapped used ring.
         let used_flags = unsafe { core::ptr::read_volatile(self.used as *const u16) };
+
         if used_flags & USED_NO_NOTIFY == 0
             && let Some((structures, offset)) = &self.notify
         {
@@ -287,6 +293,7 @@ impl Queue {
     pub(crate) fn process_used(&self) {
         let mut state = self.state.borrow_mut();
         let mut woken = Vec::new();
+
         loop {
             fence(Ordering::SeqCst);
             // SAFETY: the index lies in the mapped used ring.
@@ -303,6 +310,7 @@ impl Queue {
                     core::ptr::read_volatile((entry + 4) as *const u32),
                 )
             };
+
             state.used_idx = state.used_idx.wrapping_add(1);
             let Some(flight) = state.in_flight.get_mut(&id) else {
                 continue;
@@ -315,6 +323,7 @@ impl Queue {
             flight.done = Some(len);
             woken.extend(flight.waker.take());
         }
+
         drop(state);
         for waker in woken {
             waker.wake();

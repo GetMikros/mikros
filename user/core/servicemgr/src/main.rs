@@ -67,6 +67,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             control_spawner.spawn(serve_control(end, control_reactor, control_dir));
         }
     });
+
     let received = executor.block_on(managed::receive_async(
         bootstrap,
         reactor.clone(),
@@ -84,6 +85,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     if let Some(log) = boot.log() {
         log::set_handle(log.raw());
     }
+
     boot.make_priority();
     let boot = Rc::new(boot);
     match managed::take_entry(&mut managed.namespace, services::SERVICES) {
@@ -101,6 +103,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 koid: mikros_rt::midl::koid(header.process.raw()).unwrap_or(0),
                 portable_checksum: Default::default(),
             };
+
             let selftest = selftest::requested(managed.header.arguments.raw());
             let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
             spawner.spawn(services::start(
@@ -116,6 +119,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         }
         None => mikros_rt::log!(Error, "the namespace has no {}", services::SERVICES),
     }
+
     // The control endpoint stays served, and the boot handles, the log
     // among them, stay open.
     executor.block_on(core::future::pending::<()>());

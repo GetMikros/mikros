@@ -147,6 +147,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
         header.clock_page.raw(),
         header.time_page.as_ref().map(|page| page.raw()),
     );
+
     fd::install(&mut managed.handles);
     fs::install(core::mem::take(&mut managed.namespace));
     fs::start_in(&header.working_directory);
@@ -165,6 +166,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
     // SAFETY: the pointer describes `random`.
     unsafe { sys::system_get_random(random.as_mut_ptr(), 16) };
     let base = header.program_base as usize;
+
     // SAFETY: the program's ELF header is mapped at its base, since the
     // program headers that the loader found lie in its first segment.
     let entry = base + unsafe { core::ptr::read_volatile((base + E_ENTRY) as *const u64) } as usize;
@@ -184,6 +186,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
         (AT_NULL, 0),
     ];
     let mut vector: Vec<usize> = vec![strings.args.len()];
+
     vector.extend(strings.args.iter().map(|s| s.as_ptr() as usize));
     vector.push(0);
     vector.extend(strings.env.iter().map(|s| s.as_ptr() as usize));
@@ -247,6 +250,7 @@ fn arguments(mem: &OwnedHandle) -> Option<Strings> {
     }
     let argc = u32::from_le_bytes(bytes[0..4].try_into().ok()?) as usize;
     let envc = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
+
     let bytes: &'static [u8] = Vec::leak(bytes);
     let mut rest = &bytes[8..];
     let mut take = |count: usize| -> Option<Vec<&'static [u8]>> {

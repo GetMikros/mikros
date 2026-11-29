@@ -106,6 +106,7 @@ const RUNS: [Run; 8] = [
         other: Some("EFI/Microsoft/Boot/bootmgfw.efi"),
         hold: false,
         keys: &[],
+
         outcome: Outcome::BootsLater(KERNEL_STARTS),
     },
     // An entries file with an error leaves the menu without entries.
@@ -125,6 +126,7 @@ const RUNS: [Run; 8] = [
         other: None,
         hold: true,
         keys: &["ret"],
+
         outcome: Outcome::Boots(KERNEL_STARTS),
     },
     // A default entry whose image is missing brings the menu back, from
@@ -145,6 +147,7 @@ const RUNS: [Run; 8] = [
         other: None,
         hold: true,
         keys: &["right", "ret"],
+
         outcome: Outcome::BootsPrevious,
     },
     // After the three cards come Restart and Shut down.
@@ -198,6 +201,7 @@ fn hold_key(socket: &Path, log: &Path, qemu: &mut Child, deadline: Instant) -> R
 fn wait_for_menu(socket: &Path, dir: &Path, deadline: Instant) -> Result<()> {
     let path = dir.join("menu.ppm");
     let mut last: Option<Vec<u8>> = None;
+
     loop {
         let dump = screen_dump(socket, &path)?;
         let drawn = ppm_pixels(&dump).is_some_and(|p| p.contains(&MENU_SURFACE));
@@ -229,6 +233,7 @@ fn boot(
     let reboot = matches!(run.outcome, Outcome::Restarts);
     let mut qemu = start(machine, dir, reboot)?;
     let deadline = Instant::now() + timeout;
+
     let result = (|| {
         if run.hold {
             hold_key(&socket, &log, &mut qemu, deadline)?;
@@ -243,6 +248,7 @@ fn boot(
                 std::thread::sleep(KEY_GAP);
             }
         }
+
         match run.outcome {
             Outcome::Boots(line) => {
                 wait_for_line(&log, line, &mut qemu, deadline)?;
@@ -260,6 +266,7 @@ fn boot(
                     bail!("the menu did not stay up");
                 }
             }
+
             Outcome::PowersOff => loop {
                 if qemu.try_wait()?.is_some() {
                     if serial(&log).contains(KERNEL_STARTS) {
@@ -272,6 +279,7 @@ fn boot(
                 }
                 std::thread::sleep(Duration::from_millis(100));
             },
+
             // The test init's boot-attempts scenario logs the version
             // that the bootloader names on the command line, and what
             // MikrosBoot holds, which a boot of the previous version
@@ -292,6 +300,7 @@ fn boot(
         }
         Ok(())
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     result
@@ -315,6 +324,7 @@ pub fn run(
             .into_iter()
             .chain(run.other.map(|path| (path, &b"not an image"[..])))
             .collect();
+
         let disk = dir.join("disk.img");
         match run.outcome {
             Outcome::BootsPrevious => {

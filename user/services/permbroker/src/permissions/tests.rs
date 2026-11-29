@@ -119,6 +119,7 @@ fn admin_permissions_are_these() {
         .filter(|(_, scope)| *scope == Scope::Admin)
         .map(|(name, _)| *name)
         .collect();
+
     assert_eq!(
         admin,
         [
@@ -265,6 +266,7 @@ fn checks_by_scope() {
         s.check(id(APP), "user.camera.use").map(|d| d.0),
         Ok(Decision::Allowed)
     );
+
     assert_eq!(
         s.check(id(APP), "default.network.use").map(|d| d.0),
         Ok(Decision::Denied)
@@ -277,6 +279,7 @@ fn checks_by_scope() {
         koid: KOID,
         checksum: "",
     };
+
     assert_eq!(
         s.check(other, "user.camera.use").map(|d| d.0),
         Ok(Decision::Undetermined)
@@ -312,6 +315,7 @@ fn requests_ask_only_for_undetermined_user_permissions() {
         s.request(id(APP), "nope").map(|d| d.0),
         Err(Failure::NotFound)
     );
+
     assert_eq!(
         s.record(id(APP), "user.camera.use", false),
         Decision::Denied
@@ -367,6 +371,7 @@ fn revocations() {
         s.set_grant(&grant(1, "user.camera.use", Decision::Allowed)),
         Ok(None)
     );
+
     assert_eq!(
         s.set_grant(&grant(1, "user.camera.use", Decision::Denied)),
         Ok(revoked("user.camera.use"))
@@ -457,6 +462,7 @@ fn elevated_clients_hold_user_and_admin_permissions() {
         s.check(elevated, "user.volumes.access"),
         Ok((Decision::Allowed, true))
     );
+
     assert_eq!(
         s.check(elevated, "admin.power.control"),
         Ok((Decision::Allowed, true))
@@ -475,6 +481,7 @@ fn elevated_clients_hold_user_and_admin_permissions() {
             Ok((Requested::Decided(Decision::Allowed), true))
         );
     }
+
     assert_eq!(
         s.request(elevated, "user.camera.use"),
         Ok((Requested::Decided(Decision::Allowed), true))
@@ -493,6 +500,7 @@ fn elevated_clients_hold_user_and_admin_permissions() {
         s.check(elevated, "system.devices.manage").map(|d| d.0),
         Ok(Decision::Undetermined)
     );
+
     assert_eq!(
         s.check(elevated, "system.identity.set").map(|d| d.0),
         Ok(Decision::Undetermined)
@@ -534,6 +542,7 @@ fn admin_requests_ask_an_administrator_and_hold_for_one_process() {
         s.request(id(APP), "admin.time.set"),
         Ok((Requested::Decided(Decision::Allowed), false))
     );
+
     // Only that permission, only that process, and nothing stored.
     assert_eq!(
         s.request(id(APP), "admin.logs.read"),
@@ -568,6 +577,7 @@ fn admin_requests_without_a_process_are_denied() {
         s.check(none, "admin.time.set"),
         Ok((Decision::Undetermined, false))
     );
+
     // Holds are for admin permissions only.
     s.hold(id(APP), "user.camera.use");
     s.hold(id(APP), "system.devices.manage");
@@ -598,6 +608,7 @@ fn other_users_and_allowing_need_manage_grants() {
         me,
         &grant(2, "user.camera.use", Decision::Denied)
     ));
+
     assert_eq!(scope(MANAGE_GRANTS), Some(Scope::Admin));
     assert_eq!(
         Store::check_grant(&grant(1, "user.camera.use", Decision::Allowed)),
@@ -669,6 +680,7 @@ fn grants_survive_a_restart() {
           1001 org.example.c user.pictures.access denied\n"
     );
     let mut restarted = store();
+
     assert_eq!(restarted.load_grants(&bytes), 0);
     assert_eq!(restarted.list(1000), s.list(1000));
     assert_eq!(restarted.list(1001), s.list(1001));
@@ -722,6 +734,7 @@ fn keeps_portable_apps_grants_apart_and_never_a_builds() {
         s.check(id(APP), USER_PERMISSION),
         Ok((Decision::Undetermined, false))
     );
+
     assert_eq!(
         s.check(build, USER_PERMISSION),
         Ok((Decision::Undetermined, false))
@@ -741,6 +754,7 @@ fn keeps_portable_apps_grants_apart_and_never_a_builds() {
         s.check(later, USER_PERMISSION),
         Ok((Decision::Undetermined, false))
     );
+
     s.record(later, DEFAULT_PERMISSION, false);
     assert_eq!(
         s.check(later, DEFAULT_PERMISSION),
@@ -759,6 +773,7 @@ fn keeps_portable_apps_grants_apart_and_never_a_builds() {
         loaded.check(portable, USER_PERMISSION),
         Ok((Decision::Allowed, false))
     );
+
     assert_eq!(
         loaded.check(id(APP), USER_PERMISSION),
         Ok((Decision::Undetermined, false))
@@ -797,6 +812,7 @@ fn full_disk_answers_for_the_folders_whatever_their_grants() {
         .unwrap();
     s.set_grant(&grant(1, "user.pictures.access", Decision::Denied))
         .unwrap();
+
     for folder in FOLDERS {
         assert_eq!(check(&s, folder), Ok(Decision::Allowed));
         let asked = s.request(id(APP), folder).map(|r| r.0);
@@ -825,6 +841,7 @@ fn a_build_gets_the_folders_through_the_full_disk_it_holds() {
         Ok(Decision::Undetermined)
     );
     s.record(build, FULL_DISK, true);
+
     assert_eq!(
         s.check(build, FOLDERS[1]).map(|d| d.0),
         Ok(Decision::Allowed)
@@ -890,6 +907,7 @@ fn a_manifest_grants_a_user_permission_to_every_user() {
             Ok((Requested::Decided(Decision::Allowed), false))
         );
     }
+
     // Neither a portable app nor a build has it, and another app does not.
     assert_ne!(
         answer(&s, id_of(1, APP, "abc"), USER_PERMISSION),
@@ -928,6 +946,7 @@ fn a_grant_list_grants_every_scope_to_every_user_but_zero() {
             assert_ne!(answer(&s, client, name), Decision::Allowed, "{name}");
         }
     }
+
     // As for a permission that nothing grants: a user permission is asked,
     // an admin one authorized, and a system one is denied without a prompt.
     let zero = id_of(0, LIST_APP, "");
@@ -1000,6 +1019,7 @@ fn set_grant_fails_for_what_a_manifest_or_a_list_grants() {
             Err(Failure::InvalidArgs)
         );
     }
+
     assert!(s.is_registered(APP, USER_PERMISSION));
     assert!(s.is_registered(LIST_APP, LISTED));
     assert!(!s.is_registered(APP, "user.shares.use"));
@@ -1037,6 +1057,7 @@ fn a_grant_list_is_checked_whole_and_replaces_the_earlier_one() {
         bad(&["admin.grants.manage"], LIST_APP),
         Err(Failure::InvalidArgs)
     );
+
     assert_eq!(
         bad(&["system.devices.manage"], LIST_APP),
         Err(Failure::InvalidArgs)
@@ -1095,6 +1116,7 @@ fn system_grants_list_every_scope_in_order_and_by_page() {
         .iter()
         .filter(|(a, _)| a.starts_with("org.") || a.starts_with("system.mikros."))
         .collect();
+
     assert_eq!(
         ours,
         [
@@ -1107,6 +1129,7 @@ fn system_grants_list_every_scope_in_order_and_by_page() {
         ]
     );
     assert!(pairs.windows(2).all(|w| w[0] < w[1]));
+
     // Paging: each page starts after the last pair of the one before.
     let mut seen = Vec::new();
     let mut after = (String::new(), String::new());

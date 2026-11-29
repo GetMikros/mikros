@@ -113,6 +113,7 @@ impl Output {
             .iter()
             .find(|c| c.connected)
             .ok_or("no connected connector")?;
+
         let mode = connector
             .modes
             .iter()
@@ -131,6 +132,7 @@ impl Output {
             .enumerate()
             .find(|(i, _)| connector.possible_crtcs & (1 << i) != 0)
             .ok_or("no CRTC for the connector")?;
+
         let plane = resources
             .planes
             .iter()
@@ -139,6 +141,7 @@ impl Output {
             .id;
         let cursor = Self::cursor_plane(&display, &resources, index, process).await;
         let mut targets = Vec::new();
+
         for _ in 0..2 {
             let (target, memory) = renderer
                 .target(mode.width, mode.height)
@@ -160,6 +163,7 @@ impl Output {
                 other => return Err(format!("ImportMemory: {other:?}")),
             }
         }
+
         Ok(Output {
             display,
             connector: connector.id,
@@ -191,6 +195,7 @@ impl Output {
         })?;
         let limit = plane.max_width.min(plane.max_height);
         let mut images = Vec::new();
+
         for _ in 0..2 {
             let made = display.create_dumb_buffer(limit, limit, ARGB8888).await;
             let Ok(Ok(r)) = made else {
@@ -212,6 +217,7 @@ impl Output {
                 return None;
             }
             let mut address = 0;
+
             // SAFETY: the out pointer is valid for the call.
             let status = unsafe {
                 sys::vm_map(
@@ -236,6 +242,7 @@ impl Output {
                 len: buffer.size,
             });
         }
+
         let [first, second]: [CursorImage; 2] = images.try_into().ok()?;
         mikros_rt::log!(
             Info,
@@ -268,6 +275,7 @@ impl Output {
             cursor.want = None;
             return;
         };
+
         let at = match cursor.holds.iter().position(|h| *h == Some(want.id)) {
             Some(at) => at,
             None => {
@@ -278,6 +286,7 @@ impl Output {
                 let image = &cursor.images[at];
                 let limit = cursor.limit as usize;
                 let size = (want.size as usize).min(limit);
+
                 for y in 0..limit {
                     for x in 0..limit {
                         let pixel = match x < size && y < size {
@@ -305,6 +314,7 @@ impl Output {
             width: cursor.limit,
             height: cursor.limit,
         };
+
         match (cursor.want, cursor.shown) {
             (Some((image, (x, y))), _) => Some(PlaneState {
                 plane: cursor.plane,
@@ -418,6 +428,7 @@ impl Output {
             width,
             height,
         };
+
         let damage = match changed {
             None => vec![Rect { ..whole }],
             // Everything, when the display may lack an earlier commit.
@@ -438,6 +449,7 @@ impl Output {
                 .collect(),
         };
         self.damage[self.back] = Some(Vec::new());
+
         let mut planes = vec![PlaneState {
             plane: self.plane,
             crtc: self.crtc,
@@ -449,6 +461,7 @@ impl Output {
             acquire_value: 0,
         }];
         planes.extend(self.cursor_state());
+
         let commit = Commit {
             flags: CommitFlags(0),
             crtcs: vec![CrtcState {
@@ -463,6 +476,7 @@ impl Output {
             }],
             planes,
         };
+
         if let Err(status) = self.commit(commit).await {
             // What the commit meant to show may not be there.
             self.lost = true;

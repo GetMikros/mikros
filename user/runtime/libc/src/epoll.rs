@@ -164,6 +164,7 @@ fn watched(description: &Description) -> Result<Watched<'_>, i64> {
             _description: core::marker::PhantomData,
             kind: Kind::Port,
         }),
+
         Description::Timer(timer) => Ok(Watched {
             handle: timer.timer.raw(),
             _description: core::marker::PhantomData,
@@ -191,6 +192,7 @@ fn watched(description: &Description) -> Result<Watched<'_>, i64> {
 /// descriptor only readable once its timer expired.
 fn signals(watched: &Watched, events: u32) -> u32 {
     let input = events & INPUT != 0;
+
     match watched.kind {
         Kind::Stream => {
             let mut signals = PEER_CLOSED;
@@ -204,6 +206,7 @@ fn signals(watched: &Watched, events: u32) -> u32 {
         }
         Kind::Port if input => READABLE,
         Kind::Timer if input => crate::timerfd::SIGNALED,
+
         Kind::Port | Kind::Timer => 0,
         Kind::Terminal => {
             let mut signals = 0;
@@ -325,6 +328,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
     }
     let fd = fd as i32;
     let watched = watched(&target)?;
+
     let wanted = match op {
         EPOLL_CTL_ADD | EPOLL_CTL_MOD => {
             if event.is_null() {
@@ -348,6 +352,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
     // Entries whose description closed are gone.
     state.entries.retain(|e| e.description.strong_count() > 0);
     let at = state.entries.iter().position(|e| e.is(fd, &target));
+
     let at = match (op, at) {
         (EPOLL_CTL_ADD, Some(_)) => return Err(EEXIST),
         (EPOLL_CTL_ADD, None) => None,
@@ -369,6 +374,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
     let key = state.next_key;
     state.next_key += 1;
     let signals = signals(&watched, event.events);
+
     // SAFETY: the call takes no pointers.
     let status =
         unsafe { sys::object_wait_async(watched.handle, epoll.port.raw(), key, signals, EDGE) };
@@ -412,6 +418,7 @@ pub fn pwait(
     if !mask.is_null() && mask_size != 8 {
         return -EINVAL;
     }
+
     // SAFETY: musl passes a mask or null.
     let mask = unsafe { mask.as_ref() }.copied();
     let instance = match instance(epfd) {
@@ -458,6 +465,7 @@ fn wait(
             note(epoll, packet);
         }
         let n = collect(epoll, out);
+
         if n != 0 {
             return Ok(n);
         }
@@ -524,6 +532,7 @@ fn collect(epoll: &Epoll, out: &mut [Event]) -> usize {
     state.entries.retain(|e| e.description.strong_count() > 0);
     let mut n = 0;
     let mut moved = Vec::new();
+
     for (i, entry) in state.entries.iter_mut().enumerate() {
         if entry.spent {
             continue;
@@ -547,6 +556,7 @@ fn collect(epoll: &Epoll, out: &mut [Event]) -> usize {
         n += 1;
         moved.push(i);
     }
+
     // The reported entries move to the end, in the order they were in.
     for (count, i) in moved.into_iter().enumerate() {
         let entry = state.entries.remove(i - count);

@@ -37,6 +37,7 @@ unsafe extern "C" {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
     match args.as_slice() {
         ["world"] => match checks() {
             Ok(()) => {
@@ -60,6 +61,7 @@ fn main() -> ExitCode {
             println!("{}", std::env::var(name).as_deref().unwrap_or("unset"));
             ExitCode::SUCCESS
         }
+
         ["cwd"] => match std::env::current_dir() {
             Ok(folder) => {
                 println!("{}", folder.display());
@@ -104,6 +106,7 @@ fn checks() -> Result<(), u8> {
         Ok(_) => {}
     }
     check(hello.as_ref().is_ok_and(|o| o.status.success()))?;
+
     check(hello.is_ok_and(|o| o.stdout == b"hello, world\n"))?;
     // An exit code.
     let status = Command::new(ME).args(["exit", "7"]).status();
@@ -125,6 +128,7 @@ fn checks() -> Result<(), u8> {
         .arg("world")
         .env("PATH", "/nowhere:/system/bin")
         .output();
+
     check(found.is_ok_and(|o| o.stdout == b"hello, world\n"))?;
     let missing = Command::new("hello").env("PATH", "/nowhere").status();
     check(missing.is_err_and(|e| e.kind() == ErrorKind::NotFound))?;
@@ -145,6 +149,7 @@ fn checks() -> Result<(), u8> {
             .status()
             .is_err_and(|e| e.kind() == ErrorKind::Unsupported)
     };
+
     // The handles behind descriptors and children.
     check(handles().is_some())?;
     let mut pre_exec = Command::new(ME);
@@ -203,6 +208,7 @@ fn handles() -> Option<()> {
     reader.read_to_end(&mut read).ok()?;
     (status == 0 && actual == 3 && read == b"raw").then_some(())?;
     let file = std::fs::File::open(GREETING).ok()?;
+
     let (a, b) = (file.handle().ok()?, file.handle().ok()?);
     (a.as_raw_handle() != b.as_raw_handle()).then_some(())?;
     std::io::stdout().handle().ok()?;

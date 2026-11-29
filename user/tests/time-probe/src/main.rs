@@ -108,6 +108,7 @@ fn page_offset(process: sys::Handle, page: sys::Handle) -> Option<(u32, i64)> {
     if unsafe { sys::vm_map(process, PERM_READ, 0, page, 0, PAGE, &mut at) } != mikros_rt::OK {
         return None;
     }
+
     let read = || loop {
         // SAFETY: the page is mapped readable at `at` for a page.
         let (before, version, offset, after) = unsafe {
@@ -148,6 +149,7 @@ fn probe(
     if version != 1 || (utc - (mono + offset)).abs() > NANOS_PER_SECOND {
         return Err(5);
     }
+
     let mut at = 0;
     // SAFETY: the out pointer is valid for the call.
     let writable = unsafe {
@@ -168,6 +170,7 @@ fn probe(
     if !matches!(clock.watch(FOREVER), Ok(Ok(_))) {
         return Err(7);
     }
+
     let set = 2_000_000_000 * NANOS_PER_SECOND;
     if !matches!(clock.set_utc(set, FOREVER), Ok(Ok(_))) {
         return Err(8);
@@ -188,6 +191,7 @@ fn probe(
     if zone != "UTC" {
         return Err(12);
     }
+
     if !matches!(
         clock.set_timezone("Europe/Berlin".into(), FOREVER),
         Ok(Err(Status::BadState))

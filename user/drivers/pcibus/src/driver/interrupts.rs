@@ -31,6 +31,7 @@ const SIGNALED: u32 = 1 << 3;
 /// Handle rights.
 const DUPLICATE: u32 = 1 << 0;
 const TRANSFER: u32 = 1 << 1;
+
 const WRITE: u32 = 1 << 3;
 const WAIT: u32 = 1 << 6;
 const INSPECT: u32 = 1 << 9;
@@ -119,6 +120,7 @@ async fn route(bus: &Bus, function: &Function) -> Result<Route, Status> {
         Ok(Ok(listed)) => listed.instances.into_iter().next(),
         _ => None,
     };
+
     if let Some(instance) = instance {
         let (client, server) = endpoints::<Acpi>().map_err(|_| Status::NoResources)?;
         let connected = bus
@@ -132,6 +134,7 @@ async fn route(bus: &Bus, function: &Function) -> Result<Route, Status> {
         }
         let acpi = AcpiAsyncClient::new(client, bus.reactor.clone());
         let at = function.at;
+
         return match acpi
             .get_pci_route(bus.segment, at.bus, at.device, pin)
             .await
@@ -145,6 +148,7 @@ async fn route(bus: &Bus, function: &Function) -> Result<Route, Status> {
             Err(_) => Err(Status::PeerClosed),
         };
     }
+
     let line = (&bus.ecam).read(function.at, INTERRUPT_LINE, 1) as u8;
     if line == NO_LINE {
         return Err(Status::NotSupported);
@@ -172,6 +176,7 @@ async fn line(bus: &Rc<Bus>, route: &Route) -> Result<Rc<Line>, Status> {
         Ok(Err(status)) => return Err(status),
         Err(_) => return Err(Status::PeerClosed),
     };
+
     // Another function may have taken the line meanwhile.
     if let Some(line) = bus.lines.borrow().get(&route.gsi) {
         return Ok(line.clone());
@@ -208,6 +213,7 @@ async fn watch(bus: Rc<Bus>, line: Rc<Line>) {
         .is_ok()
     {
         let mut config = &bus.ecam;
+
         for function in line.functions.borrow().iter() {
             let at = function.at;
             if config.read(at, STATUS, 2) & INTERRUPT_STATUS == 0 {
@@ -252,6 +258,7 @@ pub async fn enable_msi(
     if count == 0 {
         return Err(Status::InvalidArgs);
     }
+
     let (_, cap) = capability;
     let control = config.read(at, cap + 2, 2);
     let n = match msix {
@@ -270,6 +277,7 @@ pub async fn enable_msi(
         (address, data)
     };
     let mut table = None;
+
     if msix.is_some() {
         let (mapped, first) = map_table(function, process, config.read(at, cap + 4, 4), n)?;
         for i in 0..n as usize {
@@ -281,6 +289,7 @@ pub async fn enable_msi(
             mapped.write32(entry + 12, 0);
         }
         table = Some(mapped);
+
         config.write(at, cap + 2, 2, (control | MSIX_ENABLE) & !MSIX_MASK);
     } else {
         let (address, data) = message(0);
@@ -295,6 +304,7 @@ pub async fn enable_msi(
         // One message: the multiple message enable field stays 0.
         config.write(at, cap + 2, 2, (control & !(0b111 << 4)) | MSI_ENABLE);
     }
+
     let command = config.read(at, COMMAND, 2);
     config.write(at, COMMAND, 2, command | INTERRUPT_DISABLE);
     let mut given = Vec::new();
@@ -339,6 +349,7 @@ fn map_table(
 ) -> Result<(Mapping, u64), Status> {
     let index = (table & MSIX_BIR) as u8;
     let offset = u64::from(table & !MSIX_BIR);
+
     let (bar, resource) = function
         .bars
         .iter()

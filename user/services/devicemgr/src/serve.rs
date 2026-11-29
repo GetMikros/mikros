@@ -36,10 +36,12 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
     use DeviceManagerRequest as R;
     let server = Rc::new(DeviceManagerAsyncServer::new(end, m.reactor.clone()));
     let published = Rc::new(Published::default());
+
     while let Ok(request) = server.next().await {
         let (m, server, published) = (m.clone(), server.clone(), published.clone());
         m.spawner.clone().spawn(async move {
             let s = server.server();
+
             let _ = match request {
                 R::AddDevice(request, responder) => {
                     // A driver whose device is gone gets no reply: it is
@@ -51,6 +53,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     let replied = responder.reply(s, reply);
                     // Its driver starts, or a kept device's driver gets a
                     // new bus channel, once the bus driver knows its ID,
+
                     // which it may need to serve `ConnectChild`.
                     match added {
                         Ok((id, Added::Bound)) => {
@@ -65,10 +68,12 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     }
                     replied
                 }
+
                 R::RemoveDevice(request, responder) => {
                     let removed = remove_device(&m, caller, request.id).await;
                     responder.reply(s, removed.map(|()| DeviceManagerRemoveDeviceResponse {}))
                 }
+
                 R::PublishService(request, responder) => {
                     let (class, provider) = (request.class, request.provider);
                     let filesystem = class == "filesystem";
@@ -84,6 +89,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                         resource.map(|resource| DeviceManagerRequestResourceResponse { resource });
                     responder.reply(s, reply)
                 }
+
                 R::RequestReset(_, responder) => {
                     let reset = request_reset(&m, caller).await;
                     responder.reply(s, reset.map(|()| DeviceManagerRequestResetResponse {}))
@@ -102,6 +108,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
             };
         });
     }
+
     publish::unregister_all(&m, &published).await;
     crate::volumes::driver_ended(&m, caller).await;
     done.set();
@@ -123,6 +130,7 @@ async fn request_reset(m: &Manager, caller: u64) -> Result<(), Status> {
             .and_then(|p| p.client.clone())
             .ok_or(Status::BadState)?
     };
+
     let reset = client.reset_child(caller).await;
     mikros_rt::log!(
         Info,
@@ -168,6 +176,7 @@ async fn add_device(
     request: DeviceManagerAddDeviceRequest,
 ) -> Option<Result<(u64, Added), Status>> {
     let ids = &request.hardware_ids;
+
     if !ids.iter().all(|id| mikros_manifest::is_hardware_id(id)) {
         return Some(Err(Status::InvalidArgs));
     }
@@ -187,6 +196,7 @@ async fn add_device(
         .devices
         .borrow_mut()
         .take_kept(caller, &request.name, &hardware_ids);
+
     if let Some(id) = kept {
         return Some(Ok((id, Added::Again)));
     }
@@ -207,6 +217,7 @@ async fn add_device(
     let mut devices = m.devices.borrow_mut();
     // The device may have been removed while its driver's request waited.
     devices.get(caller)?;
+
     if cache::applies(ids) && m.profiles.boot_esp(&properties, caller, &devices) {
         properties.push((cache::BOOT_ESP.into(), "true".into()));
     }
@@ -279,6 +290,7 @@ fn request_resource(
     if !driver.needs.contains(&Need::Bus) {
         return Err(Status::AccessDenied);
     }
+
     let (kind, base, size) = (request.kind, request.base, request.size);
     if ![KIND_MMIO, KIND_IOPORT, KIND_IRQ, KIND_MSI, KIND_BTI].contains(&kind) {
         return Err(Status::InvalidArgs);

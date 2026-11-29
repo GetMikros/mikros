@@ -31,6 +31,7 @@ const PAINT: [u8; 3] = [0x12, 0x34, 0x56];
 /// black.
 const LOG_TEXT: [u8; 3] = [0xD0, 0xD0, 0xD0];
 const LOG_BACKGROUND: [u8; 3] = [0, 0, 0];
+
 /// The monitor commands that send input: the A key, a move to the right
 /// and down, and a left click.
 const INPUT: [&str; 4] = [
@@ -86,6 +87,7 @@ pub fn run(
     let socket = scenario::monitor_socket(dir);
     let mut qemu = scenario::start(machine, dir, false)?;
     let deadline = Instant::now() + timeout;
+
     let ended = (|| {
         scenario::wait_for_line(&log, PAINTED, &mut qemu, deadline)?;
         // The display driver copies a commit after a frame's time, and
@@ -95,6 +97,7 @@ pub fn run(
         scenario::wait_for_line(&log, WAITING, &mut qemu, deadline)?;
         let mut removed = false;
         let mut log_screen = None;
+
         loop {
             if let Some(status) = qemu.try_wait()? {
                 return Ok((status, screen, log_screen.unwrap_or_default()));
@@ -108,6 +111,7 @@ pub fn run(
                 commands.push(format!("device_del {USB_KEYBOARD}"));
                 removed = true;
             }
+
             if serial.contains(CLOSED) {
                 if log_screen.is_none() {
                     // The driver draws the log once the connection closed,
@@ -121,6 +125,7 @@ pub fn run(
             } else if !serial.contains(PROBE_PASSED) {
                 commands.extend(INPUT.iter().map(|c| c.to_string()));
             }
+
             for command in commands {
                 // QEMU may end the run, and close the monitor, meanwhile.
                 if let Err(e) = scenario::monitor(&socket, &command) {
@@ -136,6 +141,7 @@ pub fn run(
             std::thread::sleep(ROUND);
         }
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let (status, screen, log_screen) = ended

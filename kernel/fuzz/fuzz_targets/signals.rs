@@ -165,6 +165,7 @@ fuzz_target!(|input: Input| {
         room,
     };
     let signo = |n: u8| u32::from(n) % SIG_MAX + 1;
+
     for op in input.ops.iter().take(512) {
         match *op {
             Op::Add {
@@ -179,6 +180,7 @@ fuzz_target!(|input: Input| {
                 let result = sets[s].add(i, &mut queued, b.map(|b| &budgets[b]));
                 assert_eq!(result, m.add(s, i, b));
             }
+
             Op::AddMany { set, signo: n, count } => {
                 let s = usize::from(set) % SETS;
                 let i = info(u32::from(n) % (SIG_MAX - SIG_RT_MIN + 1) + SIG_RT_MIN, Fields {
@@ -196,6 +198,7 @@ fuzz_target!(|input: Input| {
                     }
                 }
             }
+
             Op::Take { set, allowed } => {
                 let s = usize::from(set) % SETS;
                 let taken = sets[s].take(allowed, &mut queued);
@@ -212,6 +215,7 @@ fuzz_target!(|input: Input| {
                 assert_eq!(sets[s].mask() & signals, 0);
             }
         }
+
         for (p, set) in sets.iter().zip(&m.sets) {
             assert_eq!(p.mask(), set.mask());
         }
@@ -221,6 +225,7 @@ fuzz_target!(|input: Input| {
         // The root also counts what is charged to its child.
         assert_eq!(used(&root), (m.charged[0] + m.charged[1]) * QUEUED_COST);
     }
+
     // Discarding every signal releases every charge.
     for set in &mut sets {
         set.discard(u64::MAX, &mut queued);

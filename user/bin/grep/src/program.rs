@@ -48,6 +48,7 @@ pub fn main() -> ExitCode {
     for pattern in run.values("-e") {
         patterns.extend(pattern.split('\n').map(String::from));
     }
+
     for file in run.values("-f") {
         match read_patterns(file) {
             Ok(read) => patterns.extend(read),
@@ -72,6 +73,7 @@ pub fn main() -> ExitCode {
     if implicit {
         operands.push(if recursive { ".".into() } else { "-".into() });
     }
+
     options.with_name = if run.has("-H") {
         true
     } else if run.has("-h") {
@@ -96,6 +98,7 @@ pub fn main() -> ExitCode {
         recursive,
         follow: run.has("-R"),
     };
+
     let written = grep.operands(&operands, implicit);
     let written = written.and_then(|()| {
         if grep.options.json {
@@ -149,6 +152,7 @@ impl<W: Write> Grep<'_, W> {
                 continue;
             }
             let path = Path::new(operand);
+
             if self.recursive && path.is_dir() {
                 let prefix = match implicit {
                     true => String::new(),
@@ -191,6 +195,7 @@ impl<W: Write> Grep<'_, W> {
                 Err(e) => self.unreadable(&format!("{}: {e}", folder.display())),
             }
         }
+
         names.sort();
         for name in names {
             let path = folder.join(&name);
@@ -244,6 +249,7 @@ impl<W: Write> Grep<'_, W> {
                 return Ok(());
             }
         };
+
         if selected > 0 {
             self.selected = true;
             if self.options.quiet {

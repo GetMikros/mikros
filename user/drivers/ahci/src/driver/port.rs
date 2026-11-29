@@ -30,6 +30,7 @@ const SCTL: u64 = 0x2C;
 const SERR: u64 = 0x30;
 const SACT: u64 = 0x34;
 const CI: u64 = 0x38;
+
 /// `PxCMD`: start, spin-up device, FIS receive enable, FIS receive
 /// running, and command list running.
 const CMD_ST: u32 = 1 << 0;
@@ -44,6 +45,7 @@ const TFD_BUSY: u32 = 1 << 7 | 1 << 3;
 /// the driver takes: those, a D2H register FIS, a PIO setup FIS, a DMA
 /// setup FIS, a set device bits FIS, and a descriptor processed.
 const IS_FATAL: u32 = 1 << 30 | 1 << 29 | 1 << 28 | 1 << 27;
+
 const IE_ALL: u32 = IS_FATAL | 1 << 5 | 1 << 3 | 1 << 2 | 1 << 1 | 1 << 0;
 /// `PxSSTS`: an established connection, and the active state.
 const DET_ESTABLISHED: u32 = 3;
@@ -57,6 +59,7 @@ const COMMAND_LIST: u64 = 0;
 const RECEIVED_FIS: u64 = 1024;
 const TABLES: u64 = 2048;
 pub const PRD_MAX: usize = 264;
+
 const TABLE_SIZE: u64 = 0x80 + 16 * PRD_MAX as u64;
 /// How long a port may take to stop, a link to come up, and the device
 /// to stop being busy.
@@ -122,6 +125,7 @@ impl Port {
     /// memory from `memory`.
     pub fn new(number: u32, hba: Rc<Mmio>, slots: u32, memory: Rc<Memory>) -> Result<Port, Status> {
         let tables = tables(&memory, slots)?;
+
         Ok(Port {
             number,
             hba,
@@ -168,6 +172,7 @@ impl Port {
                 return;
             }
         };
+
         let old = self.tables.replace(fresh);
         let fresh = self.tables.borrow();
         for slot in 0..u64::from(self.slots) {
@@ -260,6 +265,7 @@ impl Port {
         if data.len() > PRD_MAX {
             return Err(Status::InvalidArgs);
         }
+
         let slot = poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
             let free = if state.recovering || state.exclusive {
@@ -271,6 +277,7 @@ impl Port {
             } else {
                 None
             };
+
             match free {
                 Some(slot) => {
                     state.held |= 1 << slot;
@@ -285,6 +292,7 @@ impl Port {
             }
         })
         .await;
+
         self.fill(slot, ata, data, write, queued);
         {
             let mut state = self.state.borrow_mut();
@@ -299,6 +307,7 @@ impl Port {
             }
             self.write(CI, 1 << slot);
         }
+
         let result = poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
             match state.results[slot as usize] {
@@ -338,6 +347,7 @@ impl Port {
         } else {
             ata.count
         };
+
         let fis = [
             FIS_H2D,
             FIS_COMMAND,
@@ -356,6 +366,7 @@ impl Port {
             0,
             0,
         ];
+
         for (i, byte) in fis.iter().enumerate() {
             m.write8(table + i as u64, *byte);
         }
@@ -385,6 +396,7 @@ impl Port {
             true => state.outstanding,
             false => state.outstanding & !(self.read(CI) | self.read(SACT)),
         };
+
         for slot in (0..32).filter(|s| done & 1 << s != 0) {
             state.timeouts.completed(slot as u32);
             state.results[slot] = Some(if failed {
@@ -438,6 +450,7 @@ impl Port {
                     false => state.timeouts.check(now()),
                 }
             };
+
             match action {
                 Action::Wait => {}
                 Action::Reissue => {
@@ -478,6 +491,7 @@ impl Port {
         manager: &DeviceManagerAsyncClient,
     ) {
         self.state.borrow_mut().recovering = true;
+
         self.write(CMD, self.read(CMD) & !CMD_ST);
         let stopped = wait(reactor, STOP_CONFIRM, || self.read(CMD) & CMD_CR == 0).await;
         if stopped.is_err() {
@@ -495,6 +509,7 @@ impl Port {
         let _ = reactor.sleep_until(now() + 2 * MS).await;
         self.write(SCTL, sctl);
         let _ = wait(reactor, LINK_LIMIT, || self.linked()).await;
+
         if recovery == Recovery::Fail {
             let mut state = self.state.borrow_mut();
             let outstanding = core::mem::take(&mut state.outstanding);
@@ -509,6 +524,7 @@ impl Port {
         if self.set_up(reactor, spin_up).await.is_ok() {
             let _ = self.start(reactor).await;
         }
+
         if recovery == Recovery::Reissue {
             let state = self.state.borrow();
             fence(Ordering::SeqCst);

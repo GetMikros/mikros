@@ -46,6 +46,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
         ServerEnd::<usb::Interface>::new(end),
         reactor,
     ));
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -59,6 +60,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                 let data = interface.device.configuration_bytes.clone();
                 r.reply(s, InterfaceGetConfigurationDescriptorResponse { data })
             }
+
             R::ControlTransfer(q, r) => {
                 let deadline = q.deadline;
                 match control(&interface, &q.setup, q.data).await {
@@ -74,6 +76,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                     }
                 }
             }
+
             R::InterruptTransfer(q, r) => {
                 let deadline = q.deadline;
                 match interrupt(&interface, q.endpoint, q.data, q.length).await {
@@ -89,6 +92,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                     }
                 }
             }
+
             R::BulkTransfer(q, r) => {
                 let deadline = q.deadline;
                 match bulk(&interface, q.endpoint, q.buffer, q.offset, q.length).await {
@@ -105,6 +109,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                     }
                 }
             }
+
             R::SetAlternateSetting(q, r) => {
                 let set = set_alternate(&interface, q.alternate).await;
                 r.reply(s, set.map(|()| InterfaceSetAlternateSettingResponse {}))
@@ -136,6 +141,7 @@ fn info(interface: &Interface) -> InterfaceInfo {
         max_packet_size: e.max_packet,
         interval: e.interval,
     });
+
     InterfaceInfo {
         vendor_id: d.vendor,
         product_id: d.product,
@@ -205,6 +211,7 @@ async fn control(
         0 => Direction::Out,
         _ => Direction::In,
     };
+
     let bad_data = match direction {
         Direction::In => !data.is_empty(),
         Direction::Out => data.len() != usize::from(length),
@@ -224,6 +231,7 @@ async fn control(
     for (i, byte) in data.iter().enumerate() {
         page.write8(i as u64, *byte);
     }
+
     let request = Request::control(packet, direction, page.physical(0), u32::from(length));
     let endpoint = slot.ep0.clone();
     let controller = slot.controller.clone();
@@ -237,6 +245,7 @@ async fn control(
             return Err(status);
         }
     };
+
     let finish = move |result: Result<u32, Status>| {
         let data = result.map(|actual| {
             let mut data = vec![0; (actual as usize).min(usize::from(length))];
@@ -288,6 +297,7 @@ async fn interrupt(
         true => return Err(Status::InvalidArgs),
         false => data.len() as u32,
     };
+
     let controller = interface.device.slot.controller.clone();
     let page = controller.page()?;
     for (i, byte) in data.iter().enumerate() {
@@ -299,6 +309,7 @@ async fn interrupt(
         length,
         descriptor.max_packet & 0x7FF,
     );
+
     let (id, receiver) = match endpoint.enqueue(request).await {
         Ok(enqueued) => enqueued,
         Err(status) => {
@@ -306,6 +317,7 @@ async fn interrupt(
             return Err(status);
         }
     };
+
     let finish = move |result: Result<u32, Status>| {
         let data = result.map(|actual| match input {
             true => {
@@ -361,6 +373,7 @@ async fn bulk(
         .and_then(|end| end.checked_next_multiple_of(PAGE))
         .ok_or(Status::OutOfRange)?
         .max(start + PAGE);
+
     let count = (end - start) / PAGE;
     let access = match descriptor.is_in() {
         true => DEVICE_WRITE,
@@ -377,6 +390,7 @@ async fn bulk(
     .map_err(kernel)?;
     let pin = Pin(pmt.into_raw(), mark);
     let mut pages = vec![0u64; count as usize];
+
     for (i, chunk) in pages.chunks_mut(512).enumerate() {
         hardware::physical_pages(buffer.raw(), start / PAGE + 512 * i as u64, chunk)
             .map_err(kernel)?;
@@ -399,6 +413,7 @@ async fn bulk(
         )
         .await;
     }
+
     let request = Request::normal(&pages, offset - start, length, max_packet);
     let (id, receiver) = endpoint.enqueue(request).await?;
     let finish = move |result: Result<u32, Status>| {
@@ -435,6 +450,7 @@ async fn bounced(
             memory.write8(i as u64, *byte);
         }
     }
+
     let count = memory.size() / PAGE;
     let pages: Vec<u64> = (0..count).map(|i| memory.physical(i * PAGE)).collect();
     let request = Request::normal(&pages, 0, length, max_packet);

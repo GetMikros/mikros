@@ -126,15 +126,18 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
         frames: vec![Vec::new()],
     };
     let mut i = 0;
+
     while i < chars.len() {
         let c = chars[i];
         i += 1;
+
         match c {
             '\\' => {
                 let Some(&e) = chars.get(i) else {
                     return Err("trailing backslash".into());
                 };
                 i += 1;
+
                 match e {
                     '(' if !extended => b.open(),
                     ')' if !extended => b.close()?,
@@ -148,6 +151,7 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
                         i = next;
                         b.repeat(&repetition);
                     }
+
                     '+' | '?' if !extended => match b.nothing_to_repeat() {
                         true => b.literal(e),
                         false => b.repeat(&e.to_string()),
@@ -162,6 +166,7 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
                     other => b.literal(other),
                 }
             }
+
             '[' => {
                 let (class, next) = bracket(&chars, i)?;
                 i = next;
@@ -177,6 +182,7 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
             '(' if extended => b.open(),
             ')' if extended => b.close()?,
             '|' if extended => b.bar(),
+
             '+' | '?' if extended => match b.nothing_to_repeat() {
                 true => b.literal(c),
                 false => b.repeat(&c.to_string()),
@@ -226,6 +232,7 @@ fn interval(chars: &[char], at: usize, extended: bool) -> Option<Result<(String,
         true => number(&mut i),
         false => least.clone(),
     };
+
     match extended {
         true if chars.get(i) == Some(&'}') => i += 1,
         false if chars.get(i) == Some(&'\\') && chars.get(i + 1) == Some(&'}') => i += 2,
@@ -241,6 +248,7 @@ fn interval(chars: &[char], at: usize, extended: bool) -> Option<Result<(String,
             Err(_) => return Some(Err("interval too large".into())),
         },
     };
+
     let repetition = match (comma, most.is_empty()) {
         (false, _) => format!("{{{low}}}"),
         (true, true) => format!("{{{low},}}"),
@@ -273,6 +281,7 @@ fn bracket(chars: &[char], at: usize) -> Result<(String, usize), String> {
         i += 1;
     }
     let mut first = true;
+
     loop {
         let &c = chars.get(i).ok_or_else(unmatched)?;
         if c == ']' && !first {
@@ -288,6 +297,7 @@ fn bracket(chars: &[char], at: usize) -> Result<(String, usize), String> {
             Element::Char(c) => c,
         };
         let range = chars.get(i) == Some(&'-') && chars.get(i + 1).is_some_and(|&n| n != ']');
+
         if !range {
             out.push_str(&class_member(start));
             continue;
@@ -325,6 +335,7 @@ fn element(chars: &[char], i: &mut usize) -> Result<Element, String> {
         .ok_or("unmatched [")?;
     let name: String = chars[*i + 2..close].iter().collect();
     *i = close + 2;
+
     if kind == ':' {
         return match CLASSES.contains(&name.as_str()) {
             true => Ok(Element::Class(name)),
@@ -385,6 +396,7 @@ impl Matcher {
         } else {
             joined
         };
+
         let regex = RegexBuilder::new(&full)
             .case_insensitive(settings.ignore_case)
             .dot_matches_new_line(settings.null_data)
@@ -423,6 +435,7 @@ impl Matcher {
         }
         let mut found = Vec::new();
         let mut at = 0;
+
         while at <= line.len() {
             let Some(group) = regex.captures_at(line, at).and_then(|c| c.get(1)) else {
                 break;
@@ -505,6 +518,7 @@ mod tests {
             "back-references are not supported"
         );
         assert_eq!(refused("[a", Syntax::Basic), "unmatched [");
+
         assert_eq!(refused(r"\(a", Syntax::Basic), "unmatched ( or \\(");
         assert_eq!(refused("a)", Syntax::Extended), "unmatched ) or \\)");
         assert_eq!(refused("a\\", Syntax::Basic), "trailing backslash");
@@ -549,6 +563,7 @@ mod tests {
             line: true,
             ..BASIC
         };
+
         assert!(matcher(&["a.c"], line).is_match(b"abc"));
         assert!(!matcher(&["a.c"], line).is_match(b"abcd"));
         let word = Settings {

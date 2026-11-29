@@ -102,6 +102,7 @@ impl Resource {
         } = request;
         let known = (KIND_MMIO..=KIND_FIRMWARE).contains(&kind);
         let fits_kind = parent.kind == KIND_ROOT || parent.kind == kind;
+
         let size_ok = if rangeless(kind) {
             base == 0 && size == 0
         } else {
@@ -122,6 +123,7 @@ impl Resource {
                 return Err(Error::OutOfRange);
             }
         }
+
         if kind == KIND_DIAG && !cfg!(feature = "diag") {
             return Err(Error::NotSupported);
         }
@@ -145,6 +147,7 @@ impl Resource {
                     && (!shared || r.options & SHARED == 0)
                     && !r.is_ancestor_of(parent)
             });
+
         if conflict {
             return Err(Error::AlreadyExists);
         }
@@ -274,6 +277,7 @@ mod tests {
         // Rangeless resources do not conflict with each other.
         assert!(make(&root, KIND_FIRMWARE, 0, 0, 0).is_ok());
         assert!(make(&firmware, KIND_FIRMWARE, 0, 0, 0).is_ok());
+
         assert_eq!(
             e(make(&firmware, KIND_DMA, 0, 0, 0)),
             Some(Error::InvalidArgs)
@@ -295,6 +299,7 @@ mod tests {
             e(make(&root, KIND_PRIORITY, 30, 3, 0)),
             Some(Error::OutOfRange)
         );
+
         assert_eq!(
             e(make(&root, KIND_IOPORT, 0xFFFF, 2, 0)),
             Some(Error::OutOfRange)
@@ -318,6 +323,7 @@ mod tests {
             false,
             |_, _, _| false,
         );
+
         assert_eq!(no_ports.err(), Some(Error::NotSupported));
         let denied = Resource::create(
             &root,
@@ -364,6 +370,7 @@ mod tests {
             make(&root, KIND_IOPORT, 0x20F, 1, SHARED).err(),
             Some(Error::AlreadyExists)
         );
+
         assert!(make(&root, KIND_IOPORT, 0x210, 1, 0).is_ok());
         drop(a);
         let s = make(&root, KIND_IOPORT, 0x200, 0x10, SHARED).unwrap();
