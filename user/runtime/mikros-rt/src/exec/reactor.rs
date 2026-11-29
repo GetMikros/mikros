@@ -84,6 +84,7 @@ impl Reactor {
         if status != crate::OK {
             return Err(status);
         }
+
         Ok(Reactor(Rc::new(Inner {
             port,
             next_key: Cell::new(1),
@@ -115,6 +116,7 @@ impl Reactor {
         let Some(slot) = slots.get_mut(&key) else {
             return Poll::Pending;
         };
+
         match slot.packets.pop_front() {
             Some(packet) => Poll::Ready(packet),
             None => {
@@ -129,6 +131,7 @@ impl Reactor {
         let mut bytes = [0u8; PACKET_SIZE];
         // SAFETY: the pointer refers to a whole packet.
         let status = unsafe { sys::port_wait(self.0.port, deadline, bytes.as_mut_ptr()) };
+
         match status {
             crate::OK => match Packet::from_bytes(&bytes) {
                 packet if packet.key != 0 => Taken::Packet(packet),
@@ -151,6 +154,7 @@ impl Reactor {
             slot.packets.push_back(packet);
             slot.waker.take()
         };
+
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -193,6 +197,7 @@ impl Reactor {
             return Err(status);
         }
         struct Close(Handle);
+
         impl Drop for Close {
             fn drop(&mut self) {
                 // SAFETY: closing takes no pointers.
@@ -200,6 +205,7 @@ impl Reactor {
             }
         }
         let timer = Close(timer);
+
         // SAFETY: the call takes no pointers.
         let status = unsafe { sys::timer_set(timer.0, deadline) };
         if status != crate::OK {
@@ -232,12 +238,14 @@ impl Future for Signals {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let key = match self.key {
             Some(key) => key,
+
             None => {
                 let key = self.reactor.key();
                 // SAFETY: the call takes no pointers.
                 let status = unsafe {
                     sys::object_wait_async(self.handle, self.reactor.port(), key, self.signals, 0)
                 };
+
                 if status != crate::OK {
                     self.reactor.release(key);
                     return Poll::Ready(Err(status));
@@ -246,6 +254,7 @@ impl Future for Signals {
                 key
             }
         };
+
         self.reactor.poll_packet(key, cx.waker()).map(|packet| {
             self.reactor.release(key);
             self.key = None;
@@ -280,12 +289,14 @@ impl Future for Timeline {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let key = match self.key {
             Some(key) => key,
+
             None => {
                 let key = self.reactor.key();
                 // SAFETY: the call takes no pointers.
                 let status = unsafe {
                     sys::timeline_wait_async(self.timeline, self.reactor.port(), key, self.value)
                 };
+
                 if status != crate::OK {
                     self.reactor.release(key);
                     return Poll::Ready(Err(status));

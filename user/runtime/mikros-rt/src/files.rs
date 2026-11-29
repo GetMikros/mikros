@@ -37,6 +37,7 @@ async fn open(
     flags: OpenFlags,
 ) -> Result<NodeAsyncClient, Failure> {
     let (client, server) = endpoints::<Node>().map_err(|_| Failure::Channel)?;
+
     match dir.open(path.into(), flags, 0, Rights::READ, server).await {
         Ok(Ok(_)) => Ok(NodeAsyncClient::new(client, reactor.clone())),
         Ok(Err(e)) => Err(Failure::Fs(e)),
@@ -66,6 +67,7 @@ pub async fn list(
         if listed.entries.is_empty() {
             return Ok(names);
         }
+
         names.extend(
             listed
                 .entries
@@ -86,12 +88,14 @@ pub async fn read(
 ) -> Result<Vec<u8>, Failure> {
     let file = open(root, reactor, path, OpenFlags(0)).await?;
     let mut bytes = Vec::new();
+
     loop {
         let data = match file.read(bytes.len() as u64, READ_MAX).await {
             Ok(Ok(read)) => read.data,
             Ok(Err(e)) => return Err(Failure::Fs(e)),
             Err(_) => return Err(Failure::Channel),
         };
+
         if data.is_empty() {
             return Ok(bytes);
         }

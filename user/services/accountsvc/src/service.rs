@@ -9,6 +9,7 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use core::cell::RefCell;
+
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::endpoints;
 use mikros_rt::interfaces::mikros::base::Status;
@@ -32,6 +33,7 @@ pub struct Service {
     /// `/users`, where users' home folders are.
     pub homes: Option<NodeAsyncClient>,
     pub reactor: Reactor,
+
     attempts: RefCell<Attempts>,
     /// For each name with an attempt under way, the lock that makes its
     /// attempts one at a time.
@@ -65,6 +67,7 @@ impl Service {
     ) -> Service {
         Service {
             store,
+
             checks,
             homes,
             reactor,
@@ -83,6 +86,7 @@ impl Service {
         if !self.checks.holds(client, AUTHENTICATE).await {
             return Err(Status::AccessDenied);
         }
+
         self.attempt(name, &password)
             .await
             .ok_or(Status::AccessDenied)
@@ -99,6 +103,7 @@ impl Service {
             .entry(String::from(name))
             .or_insert_with(|| Rc::new(Lock::new()))
             .clone();
+
         let held = lock.lock().await;
         let delay = self.attempts.borrow().delay(name);
         if delay > 0 {
@@ -113,6 +118,7 @@ impl Service {
             .users()
             .by_name(name)
             .map(|r| (r.id, r.hash.clone()));
+
         let matched = match &user {
             Some((_, phc)) => hash::verify(password.bytes(), phc),
             None => {
@@ -121,6 +127,7 @@ impl Service {
                 false
             }
         };
+
         match matched {
             true => self.attempts.borrow_mut().succeeded(name),
             false => self.attempts.borrow_mut().failed(name),
@@ -150,6 +157,7 @@ impl Service {
         if !valid_name(name) || full_name.is_empty() || password.0.is_empty() {
             return Err(Status::InvalidArgs);
         }
+
         let first =
             |users: &Users| users.is_empty() && client.app_id == SETUP && kind == Kind::Admin;
         let setup = first(&self.store.users());
@@ -168,6 +176,7 @@ impl Service {
         if self.store.users().by_name(name).is_some() || self.home_exists(name).await? {
             return Err(Status::AlreadyExists);
         }
+
         if self.store.users().next_id() > LAST_ID {
             return Err(Status::NoResources);
         }
@@ -175,6 +184,7 @@ impl Service {
         // system with subvolumes makes. The record is added last, so that
         // a failure before it leaves no user.
         let homes = self.homes.as_ref().ok_or(Status::NotSupported)?;
+
         let subvolumes = crate::homes::subvolumes(self.checks.directory(), &self.reactor).await?;
         let phc = hash::hash(password.0.as_bytes(), &salt()?).ok_or(Status::NoMemory)?;
         // The user gets the next ID, which owns the home folder.
@@ -194,10 +204,12 @@ impl Service {
         let Some(homes) = self.homes.as_ref() else {
             return;
         };
+
         let users: alloc::vec::Vec<(u32, alloc::string::String)> = {
             let all = self.store.users();
             let mut found = alloc::vec::Vec::new();
             let mut after = 0;
+
             loop {
                 let page: alloc::vec::Vec<_> =
                     all.list(after).map(|r| (r.id, r.name.clone())).collect();
@@ -218,6 +230,7 @@ impl Service {
                 );
                 continue;
             }
+
             // Once for each user, everything in it that user 0 owns.
             if self.store.owned(id) {
                 continue;
@@ -232,6 +245,7 @@ impl Service {
                     .map_err(|_| Status::Io),
                 Err(e) => Err(e),
             };
+
             if let Err(e) = recorded {
                 mikros_rt::log!(
                     Error,
@@ -248,6 +262,7 @@ impl Service {
         let opened = homes
             .open(name.into(), OpenFlags::NO_FOLLOW, 0, Rights::READ, server)
             .await;
+
         match opened {
             Ok(Ok(_)) => Ok(true),
             Ok(Err(Error::NotFound)) => Ok(false),
@@ -267,6 +282,7 @@ impl Service {
         {
             return Err(Status::AccessDenied);
         }
+
         let _changing = self.changes.lock().await;
         let mut users = self.store.users().clone();
         let deleted = users.delete(user).map_err(status)?;
@@ -303,6 +319,7 @@ impl Service {
                 return Err(Status::AccessDenied);
             }
         }
+
         let phc = hash::hash(new_password.bytes(), &salt()?).ok_or(Status::NoMemory)?;
         let _changing = self.changes.lock().await;
         let mut users = self.store.users().clone();
@@ -318,6 +335,7 @@ impl Service {
     ) -> Result<(), Status> {
         let kind = kind_of(kind)?;
         let reason = format!("Change the kind of the user {user}");
+
         if !self.may_manage(client, reason).await {
             return Err(Status::AccessDenied);
         }
@@ -336,6 +354,7 @@ impl Service {
         if full_name.is_empty() {
             return Err(Status::InvalidArgs);
         }
+
         let reason = format!("Change the full name of the user {user}");
         if client.user != user && !self.may_manage(client, reason).await {
             return Err(Status::AccessDenied);
@@ -366,6 +385,7 @@ impl Service {
     ) -> Result<(), Status> {
         let mode = match mode {
             LoginMode::Console => mikros_userdb::LoginMode::Console,
+
             LoginMode::Desktop => mikros_userdb::LoginMode::Desktop,
             LoginMode::Unknown(_) => return Err(Status::InvalidArgs),
         };

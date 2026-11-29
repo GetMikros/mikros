@@ -57,6 +57,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let provider = managed.handles.remove(at).handle;
     let Some((fs, at)) = managed::take_entry(&mut managed.namespace, DATA) else {
         return PANIC_EXIT_CODE;
@@ -77,12 +78,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let owning = service.clone();
     spawner.spawn(async move { owning.own_homes().await });
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
             // the server end closes the connection.
             if c.protocol == PROTOCOL && c.instance.is_none() {
                 let end = ServerEnd::new(c.server);
+
                 let serving = serve::serve(service.clone(), end, c.client, spawner.clone());
                 spawner.spawn(serving);
             }

@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::diag::{
     Overview, OverviewAsyncServer, OverviewRequest, OverviewSnapshotResponse,
 };
@@ -61,6 +62,7 @@ pub fn run(bootstrap: sys::Handle) -> i64 {
     let Some(provider) = take(HandleRole::Provider, None) else {
         return PANIC_EXIT_CODE;
     };
+
     let Some(root) = take(HandleRole::User, Some(ROOT_RESOURCE_ID)) else {
         mikros_rt::log!(Error, "diag: no root resource");
         return PANIC_EXIT_CODE;
@@ -78,6 +80,7 @@ pub fn run(bootstrap: sys::Handle) -> i64 {
     // SAFETY: the call made the handle, which nothing else owns.
     let diag = unsafe { OwnedHandle::from_raw(diag) };
     let directory = DirectoryAsyncClient::new(managed.header.directory, reactor.clone());
+
     let broker = executor.block_on(async {
         let (client, server) = endpoints::<Broker>().ok()?;
         let connected = directory
@@ -93,6 +96,7 @@ pub fn run(bootstrap: sys::Handle) -> i64 {
         launcher,
     });
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
@@ -115,6 +119,7 @@ async fn serve(
     client: ClientIdentity,
 ) {
     let server = OverviewAsyncServer::new(end, reactor);
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -125,6 +130,7 @@ async fn serve(
                     }
                     false => Err(Status::AccessDenied),
                 };
+
                 responder.reply(s, result)
             }
         };
@@ -147,6 +153,7 @@ impl Service {
         let identities = self.identities().await;
         let raw = self.read()?;
         let text = core::str::from_utf8(&raw).map_err(|_| Status::Internal)?;
+
         let identity = |koid| {
             identities
                 .get(&koid)
@@ -165,6 +172,7 @@ impl Service {
         let Ok(listed) = self.launcher.list().await else {
             return identities;
         };
+
         for pid in listed.pids {
             if let Ok(Ok(got)) = self.launcher.get_info(pid).await {
                 identities.insert(got.info.koid, (got.info.user, got.info.app_id));
@@ -185,6 +193,7 @@ impl Service {
                 .map_err(|_| Status::NoMemory)?;
             buffer.resize(size, 0);
             let mut actual = 0u64;
+
             // SAFETY: the buffer holds `size` bytes, and `actual` is room
             // for the size.
             let status = unsafe {
@@ -203,6 +212,7 @@ impl Service {
                 }
                 // The account grew meanwhile; some room is left for more.
                 ERR_BUFFER_TOO_SMALL => size = actual as usize + actual as usize / 4,
+
                 _ => {
                     mikros_rt::log!(Error, "diag: diag_snapshot failed: {status}");
                     return Err(Status::Internal);

@@ -39,6 +39,7 @@ fn read_host_file(buf: &mut [u8; NAME_MAX + 2]) -> usize {
         return 0;
     }
     let mut len = 0;
+
     while len < buf.len() {
         let rest = &mut buf[len..];
         match crate::io::read(fd, rest.as_mut_ptr(), rest.len() as u64) {
@@ -50,6 +51,7 @@ fn read_host_file(buf: &mut [u8; NAME_MAX + 2]) -> usize {
             }
         }
     }
+
     crate::fd::close(fd);
     len
 }
@@ -63,6 +65,7 @@ pub fn uname(buf: *mut u8) -> i64 {
     let mut fields = [0u8; FIELD * FIELDS];
     fields[..SYSNAME.len()].copy_from_slice(SYSNAME);
     let mut file = [0u8; NAME_MAX + 2];
+
     let len = read_host_file(&mut file);
     let name = host_name(&file[..len]);
     fields[FIELD..FIELD + name.len()].copy_from_slice(name);

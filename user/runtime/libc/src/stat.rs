@@ -19,6 +19,7 @@ const S_IFLNK: u32 = 0o120000;
 const S_IFSOCK: u32 = 0o140000;
 /// The permission, set-ID and sticky bits of a mode.
 const PERMISSIONS: u32 = 0o7777;
+
 pub const AT_SYMLINK_NOFOLLOW: i64 = 0x100;
 const AT_NO_AUTOMOUNT: i64 = 0x800;
 const AT_EMPTY_PATH: i64 = 0x1000;
@@ -37,6 +38,7 @@ pub struct Kstat {
     mode: u32,
     uid: u32,
     gid: u32,
+
     pad: u32,
     rdev: u64,
     size: i64,
@@ -70,6 +72,7 @@ fn from_attributes(a: &Attributes, device: u64) -> Kstat {
     let [mtime, mtime_ns] = split(a.modified);
     let [ctime, ctime_ns] = split(a.changed);
     let [btime, btime_ns] = split(a.created);
+
     Kstat {
         dev: device,
         ino: a.inode,
@@ -78,6 +81,7 @@ fn from_attributes(a: &Attributes, device: u64) -> Kstat {
         uid: a.owner,
         // The owner's own group, whose ID is the owner's.
         gid: a.owner,
+
         size: a.size as i64,
         blksize: BLOCK_SIZE,
         blocks: a.allocated.div_ceil(512) as i64,
@@ -111,6 +115,7 @@ fn store(out: *mut Kstat, st: Result<Kstat, i64>) -> i64 {
     if out.is_null() {
         return -errno::EFAULT;
     }
+
     match st {
         Ok(st) => {
             // SAFETY: musl passes a `struct stat` to fill.
@@ -137,6 +142,7 @@ pub fn fstat(fd: i64, out: *mut Kstat) -> i64 {
             blksize: BLOCK_SIZE,
             ..Kstat::default()
         }),
+
         // A character device, as a terminal is on Linux.
         Description::Terminal(_) => Ok(Kstat {
             mode: S_IFCHR | 0o620,
@@ -154,12 +160,14 @@ pub fn fstat(fd: i64, out: *mut Kstat) -> i64 {
             blocks: (m.size().div_ceil(512)) as i64,
             ..Kstat::default()
         }),
+
         // An anonymous file, as on Linux.
         Description::Epoll(_)
         | Description::Timer(_)
         | Description::Channel(_)
         | Description::Handle(_) => Ok(Kstat {
             mode: 0o600,
+
             nlink: 1,
             blksize: BLOCK_SIZE,
             ..Kstat::default()
@@ -173,6 +181,7 @@ pub fn fstatat(dirfd: i64, path: *const u8, out: *mut Kstat, flag: i64) -> i64 {
     if flag & !(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH) != 0 {
         return -EINVAL;
     }
+
     // SAFETY: musl passes a NUL-terminated path.
     if flag & AT_EMPTY_PATH != 0 && !path.is_null() && unsafe { *path } == 0 {
         return fstat(dirfd, out);
@@ -210,6 +219,7 @@ pub struct StatxTime {
 pub struct Statx {
     mask: u32,
     blksize: u32,
+
     attributes: u64,
     nlink: u32,
     uid: u32,
@@ -224,6 +234,7 @@ pub struct Statx {
     atime: StatxTime,
     btime: StatxTime,
     ctime: StatxTime,
+
     mtime: StatxTime,
     rdev_major: u32,
     rdev_minor: u32,
@@ -245,6 +256,7 @@ pub fn statx(dirfd: i64, path: *const u8, flag: i64, _mask: u32, out: *mut Statx
     // Only the flags that fstatat knows; the sync ones change nothing.
     const AT_STATX_SYNC_TYPE: i64 = 0x6000;
     let mut st = Kstat::default();
+
     let done = fstatat(dirfd, path, &mut st, flag & !AT_STATX_SYNC_TYPE);
     if done != 0 {
         return done;
@@ -266,6 +278,7 @@ pub fn statx(dirfd: i64, path: *const u8, flag: i64, _mask: u32, out: *mut Statx
         ino: st.ino,
         size: st.size as u64,
         blocks: st.blocks as u64,
+
         atime: time(atime, atime_ns),
         btime: time(st.birth[0], st.birth[1]),
         ctime: time(ctime, ctime_ns),
@@ -276,6 +289,7 @@ pub fn statx(dirfd: i64, path: *const u8, flag: i64, _mask: u32, out: *mut Statx
         dev_minor: minor(st.dev),
         ..Statx::default()
     };
+
     // SAFETY: musl passes a `struct statx` to fill.
     unsafe { out.write(x) };
     0

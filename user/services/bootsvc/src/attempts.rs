@@ -33,12 +33,14 @@ impl Record {
         if attributes != ATTRIBUTES || data.len() != SIZE {
             return None;
         }
+
         let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().expect("4 bytes"));
         let good = match word(4) {
             TRYING => false,
             GOOD => true,
             _ => return None,
         };
+
         let len = word(12) as usize;
         if word(0) != VERSION || len == 0 || len > NAME_MAX {
             return None;
@@ -87,6 +89,7 @@ pub struct State {
 /// version that is being tried and has no tries left.
 pub fn state(booted: &str, record: Option<&Record>) -> State {
     let ours = record.filter(|r| r.version == booted.as_bytes());
+
     State {
         version: booted.into(),
         good: ours.is_some_and(|r| r.good),
@@ -105,6 +108,7 @@ pub fn mark_good(booted: &str, record: Option<&Record>) -> Option<Record> {
     if booted.is_empty() || booted.len() > NAME_MAX {
         return None;
     }
+
     if record.is_some_and(|r| r.version != booted.as_bytes()) {
         return None;
     }
@@ -122,6 +126,7 @@ pub fn start_trying(booted: &str) -> Option<Record> {
     if booted.is_empty() || booted.len() > NAME_MAX {
         return None;
     }
+
     Some(Record {
         version: booted.as_bytes().to_vec(),
         good: false,
@@ -155,6 +160,7 @@ mod tests {
         let data = record("1.2", true, 0).encode();
         assert_eq!(Record::decode(6, &data), None);
         assert_eq!(Record::decode(7, &data[..79]), None);
+
         let patched = |at: usize, value: u32| {
             let mut d = data;
             d[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -185,6 +191,7 @@ mod tests {
                 fell_back: false
             }
         );
+
         let good = state("2", Some(&record("2", true, 0)));
         assert!(good.good && !good.fell_back);
         let fallen = state("1", Some(&record("2", false, 0)));

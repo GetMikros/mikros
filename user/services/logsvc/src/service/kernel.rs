@@ -16,6 +16,7 @@ const NO_PID: u32 = 0;
 /// A kernel log record as `log_reader_read` copies it out: its
 /// timestamp, severity, message length and message at these offsets.
 const RECORD_SIZE: usize = 288;
+
 const TIMESTAMP: usize = 0x08;
 const PROCESS_KOID: usize = 0x10;
 const SEVERITY: usize = 0x18;
@@ -47,10 +48,12 @@ pub async fn read(log: Rc<Log>, reactor: Reactor, handle: sys::Handle, own: u64)
             }
             continue;
         }
+
         if status != mikros_rt::OK {
             mikros_rt::log!(Error, "log: reading the kernel log failed: {status}");
             return;
         }
+
         let at = |offset: usize| record[offset..offset + 8].try_into().expect("8 bytes");
         if u64::from_le_bytes(at(PROCESS_KOID)) == own {
             continue;

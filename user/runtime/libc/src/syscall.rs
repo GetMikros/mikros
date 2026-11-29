@@ -24,6 +24,7 @@ const SYS_CLOSE: i64 = 3;
 const SYS_STAT: i64 = 4;
 const SYS_FSTAT: i64 = 5;
 const SYS_LSTAT: i64 = 6;
+
 const SYS_POLL: i64 = 7;
 const SYS_SELECT: i64 = 23;
 const SYS_LSEEK: i64 = 8;
@@ -39,6 +40,7 @@ const SYS_PREAD64: i64 = 17;
 const SYS_PWRITE64: i64 = 18;
 const SYS_READV: i64 = 19;
 const SYS_WRITEV: i64 = 20;
+
 const SYS_ACCESS: i64 = 21;
 const SYS_PIPE: i64 = 22;
 const SYS_DUP: i64 = 32;
@@ -54,6 +56,7 @@ const SYS_SCHED_YIELD: i64 = 24;
 const SYS_NANOSLEEP: i64 = 35;
 const SYS_EXECVE: i64 = 59;
 const SYS_EXIT: i64 = 60;
+
 const SYS_WAIT4: i64 = 61;
 const SYS_KILL: i64 = 62;
 const SYS_FCNTL: i64 = 72;
@@ -69,6 +72,7 @@ const SYS_GETPGID: i64 = 121;
 const SYS_GETSID: i64 = 124;
 const SYS_PAUSE: i64 = 34;
 const SYS_RT_SIGPENDING: i64 = 127;
+
 const SYS_RT_SIGTIMEDWAIT: i64 = 128;
 const SYS_RT_SIGSUSPEND: i64 = 130;
 const SYS_SIGALTSTACK: i64 = 131;
@@ -85,6 +89,7 @@ const SYS_EXIT_GROUP: i64 = 231;
 const SYS_TGKILL: i64 = 234;
 const SYS_OPENAT: i64 = 257;
 const SYS_NEWFSTATAT: i64 = 262;
+
 const SYS_PSELECT6: i64 = 270;
 const SYS_PPOLL: i64 = 271;
 const SYS_EPOLL_CREATE: i64 = 213;
@@ -100,6 +105,7 @@ const SYS_READLINKAT: i64 = 267;
 const SYS_FACCESSAT: i64 = 269;
 const SYS_DUP3: i64 = 292;
 const SYS_PIPE2: i64 = 293;
+
 const SYS_GETRANDOM: i64 = 318;
 const SYS_TRUNCATE: i64 = 76;
 const SYS_FTRUNCATE: i64 = 77;
@@ -116,6 +122,7 @@ const SYS_UMASK: i64 = 95;
 const SYS_FSYNC: i64 = 74;
 const SYS_FDATASYNC: i64 = 75;
 const SYS_GETPRIORITY: i64 = 140;
+
 const SYS_SETPRIORITY: i64 = 141;
 const SYS_CHOWN: i64 = 92;
 const SYS_FCHOWN: i64 = 93;
@@ -131,6 +138,7 @@ const SYS_LINKAT: i64 = 265;
 const SYS_SYMLINKAT: i64 = 266;
 const SYS_FCHMODAT: i64 = 268;
 const SYS_UTIMENSAT: i64 = 280;
+
 const SYS_RENAMEAT2: i64 = 316;
 const SYS_FCHMODAT2: i64 = 452;
 const SYS_UNAME: i64 = 63;
@@ -196,6 +204,7 @@ extern "C" fn __mikros_syscall(
 ) -> i64 {
     match n {
         SYS_READ => io::read(a1, a2 as *mut u8, a3 as u64),
+
         SYS_WRITE => io::write(a1, a2 as *const u8, a3 as u64),
         SYS_READV => io::vectored(a1, a2 as *const io::Iovec, a3, false),
         SYS_WRITEV => io::vectored(a1, a2 as *const io::Iovec, a3, true),
@@ -216,6 +225,7 @@ extern "C" fn __mikros_syscall(
                 stat::AT_SYMLINK_NOFOLLOW,
             )
         }
+
         SYS_FSTAT => stat::fstat(a1, a2 as *mut stat::Kstat),
         SYS_MKDIR => files::mkdirat(fs::AT_FDCWD, a1 as *const u8, files::masked(a2 as u32)),
         SYS_MKDIRAT => files::mkdirat(a1, a2 as *const u8, files::masked(a3 as u32)),
@@ -229,6 +239,7 @@ extern "C" fn __mikros_syscall(
         SYS_RMDIR => files::unlinkat(fs::AT_FDCWD, a1 as *const u8, files::AT_REMOVEDIR),
         SYS_UNLINK => files::unlinkat(fs::AT_FDCWD, a1 as *const u8, 0),
         SYS_UNLINKAT => files::unlinkat(a1, a2 as *const u8, a3),
+
         SYS_RENAME => files::renameat(
             fs::AT_FDCWD,
             a1 as *const u8,
@@ -246,6 +257,7 @@ extern "C" fn __mikros_syscall(
             a2 as *const u8,
             0,
         ),
+
         SYS_LINKAT => files::linkat(a1, a2 as *const u8, a3, a4 as *const u8, a5),
         SYS_SYMLINK => files::symlinkat(a1 as *const u8, fs::AT_FDCWD, a2 as *const u8),
         SYS_SYMLINKAT => files::symlinkat(a1 as *const u8, a2, a3 as *const u8),
@@ -260,6 +272,7 @@ extern "C" fn __mikros_syscall(
         SYS_STATFS => files::statfs(a1 as *const u8, a2 as *mut files::Statfs),
         SYS_FSTATFS => files::fstatfs(a1, a2 as *mut files::Statfs),
         SYS_CHOWN => files::fchownat(fs::AT_FDCWD, a1 as *const u8, a2 as u32, a3 as u32, 0),
+
         SYS_LCHOWN => files::fchownat(
             fs::AT_FDCWD,
             a1 as *const u8,
@@ -274,6 +287,7 @@ extern "C" fn __mikros_syscall(
         SYS_STATX => stat::statx(a1, a2 as *const u8, a3, a4 as u32, a5 as *mut stat::Statx),
         SYS_GETDENTS64 => dir::getdents(a1, a2 as *mut u8, a3 as u64),
         SYS_GETCWD => fs::getcwd(a1 as *mut u8, a2 as u64),
+
         SYS_CHDIR => fs::chdir(a1 as *const u8),
         SYS_FCHDIR => fs::fchdir(a1),
         SYS_READLINK => fs::readlink(fs::AT_FDCWD, a1 as *const u8, a2 as *mut u8, a3 as u64),
@@ -289,6 +303,7 @@ extern "C" fn __mikros_syscall(
         SYS_DUP2 => dup2(a1, a2),
         SYS_DUP3 => dup3(a1, a2, a3 as u32),
         SYS_FCNTL => fcntl(a1, a2, a3),
+
         // Only terminals take requests.
         SYS_IOCTL => match fd::get(a1).as_deref() {
             Some(fd::Description::Terminal(t)) => t.ioctl(a2 as u64, a3 as u64),
@@ -318,6 +333,7 @@ extern "C" fn __mikros_syscall(
         ),
         SYS_RT_SIGPROCMASK => signal::sigprocmask(a1, a2 as *const u64, a3 as *mut u64, a4 as u64),
         SYS_RT_SIGPENDING => signal::sigpending(a1 as *mut u64, a2 as u64),
+
         SYS_RT_SIGSUSPEND => signal::sigsuspend(a1 as *const u64, a2 as u64),
         SYS_PAUSE => signal::pause(),
         SYS_RT_SIGTIMEDWAIT => signal::sigtimedwait(
@@ -346,6 +362,7 @@ extern "C" fn __mikros_syscall(
         SYS_WAIT4 => spawn::wait4(a1, a2 as *mut i32, a3, a4 as *mut u8),
         SYS_KILL => process::kill(a1, a2),
         SYS_TKILL => signal::tkill(a1, a2),
+
         SYS_TGKILL => signal::tkill(a2, a3),
         SYS_POLL => poll::poll(a1 as *mut poll::Pollfd, a2 as u64, a3),
         SYS_PPOLL => poll::ppoll(
@@ -359,6 +376,7 @@ extern "C" fn __mikros_syscall(
         SYS_EPOLL_CREATE => epoll::create_sized(a1),
         SYS_EPOLL_CREATE1 => epoll::create(a1),
         SYS_TIMERFD_CREATE => timerfd::create(a1, a2),
+
         SYS_TIMERFD_SETTIME => timerfd::settime(
             a1,
             a2,
@@ -377,6 +395,7 @@ extern "C" fn __mikros_syscall(
             a5 as *const u64,
             a6 as u64,
         ),
+
         SYS_PSELECT6 => poll::pselect6(
             a1,
             a2 as *mut _,
@@ -397,6 +416,7 @@ extern "C" fn __mikros_syscall(
             a1 as *const clock::Timespec,
             a2 as *mut clock::Timespec,
         ),
+
         SYS_CLOCK_NANOSLEEP => clock::nanosleep(
             a1,
             a2,
@@ -439,6 +459,7 @@ fn perms(prot: i64) -> Result<u32, i64> {
     if prot & (PROT_READ | PROT_WRITE | PROT_EXEC) != 0 {
         perms |= PERM_READ;
     }
+
     if prot & PROT_WRITE != 0 {
         perms |= PERM_WRITE;
     }
@@ -455,6 +476,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
     if len == 0 {
         return -EINVAL;
     }
+
     let perms = match perms(prot) {
         Ok(perms) => perms,
         Err(e) => return -e,
@@ -469,6 +491,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
         if offset < 0 || !(offset as u64).is_multiple_of(PAGE_SIZE) {
             return -EINVAL;
         }
+
         match file_memory(fd, prot, flags) {
             Ok(file) => Some((file, offset)),
             Err(e) => return -e,
@@ -486,6 +509,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
         unsafe { sys::vm_unmap(process(), addr, size) };
         privmap::forget(addr, size);
     }
+
     let at = if fixed { addr } else { 0 };
     let Some((file, offset)) = file else {
         return match map_anonymous(options | perms, at, size) {
@@ -498,6 +522,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
     let in_file = memory_size(file.memory.raw())
         .saturating_sub(offset)
         .min(len);
+
     // A private writable mapping gets a clone of the pages it maps, at
     // offset 0 of the clone, and nothing of the rest of the file.
     let (memory, offset) = if file.clone && in_file > 0 {
@@ -512,6 +537,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
 
     if in_file == len {
         let mut mapped = 0;
+
         // SAFETY: the out pointer is valid for the call.
         let status = unsafe {
             sys::vm_map(
@@ -524,6 +550,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
                 &mut mapped,
             )
         };
+
         if status == mikros_rt::OK && track {
             privmap::track(
                 mapped,
@@ -545,11 +572,13 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
     if in_file > 0 {
         let pages = in_file.next_multiple_of(PAGE_SIZE);
         let mut mapped = 0;
+
         // SAFETY: unmapping and mapping take no pointers but the out
         // pointer, which is valid for the call.
         let status = unsafe {
             sys::vm_unmap(process(), base, pages);
             let options = perms | SPECIFIC;
+
             sys::vm_map(
                 process(),
                 options,
@@ -583,6 +612,7 @@ fn map_anonymous(options: u32, at: u64, size: u64) -> Result<u64, i64> {
     if status != mikros_rt::OK {
         return Err(errno::from_status(status));
     }
+
     let mut mapped = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::vm_map(process(), options, at, mem, 0, size, &mut mapped) };
@@ -616,6 +646,7 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
         MAP_SHARED | MAP_SHARED_VALIDATE => false,
         _ => return Err(EINVAL),
     };
+
     let write = prot & PROT_WRITE != 0;
     let execute = prot & PROT_EXEC != 0;
     let description = fd::get(fd).ok_or(EBADF)?;
@@ -630,11 +661,13 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
             track: false,
         });
     }
+
     let node = match &*description {
         Description::File(node) => node,
         Description::Handle(_) => return Err(EINVAL),
         _ => return Err(ENODEV),
     };
+
     let ask = |wanted: u32| match node
         .node
         .lock()
@@ -655,6 +688,7 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
         (true, false, true) => (execute_flag, false),
         (true, false, false) => (0, false),
     };
+
     // Only the file's object for a private mapping that can neither be
     // written nor run is remembered, as it can still be made writable: a
     // private copy is the mapping's own, and one that runs cannot be
@@ -667,6 +701,7 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
             clone,
             track,
         }),
+
         // A view that cannot give the file's object, which only a private
         // copy of the whole file then replaces.
         Err(FsError::NotSupported) if wanted & MemoryFlags::PRIVATE.0 == 0 && private => {
@@ -676,11 +711,13 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
             ask(MemoryFlags::PRIVATE.0 | execute_flag)
                 .map(|memory| FileMemory {
                     memory,
+
                     clone: write,
                     track: false,
                 })
                 .map_err(errno::from_fs)
         }
+
         Err(e) => Err(errno::from_fs(e)),
     }
 }
@@ -692,6 +729,7 @@ fn clone_range(memory: &OwnedHandle, offset: u64, len: u64) -> Result<OwnedHandl
     let mut out = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::mem_clone(memory.raw(), CLONE_WRITE, offset, len, &mut out) };
+
     if status != mikros_rt::OK {
         return Err(errno::from_status(status));
     }
@@ -703,6 +741,7 @@ fn clone_range(memory: &OwnedHandle, offset: u64, len: u64) -> Result<OwnedHandl
 fn memory_size(mem: Handle) -> u64 {
     let mut record = [0u8; INFO_MEMORY_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -713,6 +752,7 @@ fn memory_size(mem: Handle) -> u64 {
             &mut len,
         )
     };
+
     if status != mikros_rt::OK || len < 8 {
         return 0;
     }
@@ -730,6 +770,7 @@ fn mprotect(addr: u64, len: u64, prot: i64) -> i64 {
     if perms & (PERM_WRITE | PERM_EXECUTE) != 0 && !addr.is_multiple_of(PAGE_SIZE) {
         return -EINVAL;
     }
+
     // A mapping of a file's object that was not asked for to run from
     // cannot be made to run, as the file could change under it.
     if perms & PERM_EXECUTE != 0 {
@@ -745,6 +786,7 @@ fn mprotect(addr: u64, len: u64, prot: i64) -> i64 {
         let Some(size) = len.checked_next_multiple_of(PAGE_SIZE) else {
             return -errno::ENOMEM;
         };
+
         // A run that was replaced is forgotten, and one that was not stays
         // for the next call.
         for run in privmap::within(addr, size) {
@@ -754,6 +796,7 @@ fn mprotect(addr: u64, len: u64, prot: i64) -> i64 {
             privmap::forget(run.start, run.len);
         }
     }
+
     // SAFETY: changing permissions takes no pointers.
     errno::result(unsafe { sys::vm_protect(process(), perms, addr, len) }, 0)
 }
@@ -763,10 +806,12 @@ fn mprotect(addr: u64, len: u64, prot: i64) -> i64 {
 fn replace_by_clone(run: &privmap::Run, perms: u32) -> Result<(), i64> {
     let clone = clone_range(&run.source, run.offset, run.len)?;
     let mut mapped = 0;
+
     // SAFETY: unmapping and mapping take no pointers but the out
     // pointer, which is valid for the call.
     let status = unsafe {
         sys::vm_unmap(process(), run.start, run.len);
+
         sys::vm_map(
             process(),
             perms | SPECIFIC,
@@ -781,6 +826,7 @@ fn replace_by_clone(run: &privmap::Run, perms: u32) -> Result<(), i64> {
     if status == mikros_rt::OK {
         return Ok(());
     }
+
     // SAFETY: as above.
     unsafe {
         sys::vm_map(
@@ -793,6 +839,7 @@ fn replace_by_clone(run: &privmap::Run, perms: u32) -> Result<(), i64> {
             &mut mapped,
         )
     };
+
     Err(errno::from_status(status))
 }
 
@@ -847,10 +894,12 @@ fn fcntl(fd: i64, cmd: i64, arg: i64) -> i64 {
             let Some(description) = fd::get(fd) else {
                 return -EBADF;
             };
+
             let flags = match &*description {
                 Description::File(node) | Description::Directory(node, _) => &node.flags,
                 Description::Timer(timer) => &timer.flags,
                 Description::Terminal(t) => &t.flags,
+
                 // Streams are read and written, and have no other flags,
                 // nor has an epoll instance, a folder above entries or a
                 // memory object.

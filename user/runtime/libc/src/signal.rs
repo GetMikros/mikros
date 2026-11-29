@@ -19,6 +19,7 @@ const SA_ONSTACK: u64 = 0x0800_0000;
 const SA_RESTART: u64 = 0x1000_0000;
 const SA_NODEFER: u64 = 0x4000_0000;
 const SA_RESETHAND: u64 = 0x8000_0000;
+
 /// The kernel's action flags, by the `SA_` flag of each.
 const FLAGS: [(u64, u32); 4] = [
     (SA_RESTART, 1),
@@ -26,6 +27,7 @@ const FLAGS: [(u64, u32); 4] = [
     (SA_NODEFER, 4),
     (SA_RESETHAND, 8),
 ];
+
 const SS_ONSTACK: i32 = 1;
 const SS_DISABLE: i32 = 2;
 /// The smallest alternate stack the kernel takes.
@@ -84,6 +86,7 @@ pub fn sigaction(signo: i64, act: *const KSigaction, old: *mut KSigaction, size:
         return -EINVAL;
     }
     let at = signo as usize - 1;
+
     let previous = (
         HANDLERS[at].load(Ordering::Acquire),
         HANDLER_FLAGS[at].load(Ordering::Acquire),
@@ -98,6 +101,7 @@ pub fn sigaction(signo: i64, act: *const KSigaction, old: *mut KSigaction, size:
             .iter()
             .filter(|(sa, _)| new.flags & sa != 0)
             .fold(0, |f, (_, k)| f | k);
+
         // 0 and 1 are the default action and ignore.
         if new.handler > 1 {
             HANDLER_FLAGS[at].store(new.flags, Ordering::Release);
@@ -127,6 +131,7 @@ pub fn sigaction(signo: i64, act: *const KSigaction, old: *mut KSigaction, size:
             .iter()
             .filter(|(_, k)| kernel_old.flags & k != 0)
             .fold(SA_RESTORER, |f, (sa, _)| f | sa);
+
         if caught {
             flags |= previous.1 & SA_SIGINFO;
         }
@@ -136,6 +141,7 @@ pub fn sigaction(signo: i64, act: *const KSigaction, old: *mut KSigaction, size:
             } else {
                 kernel_old.handler as usize
             },
+
             flags,
             restorer: restore as *const () as usize,
             mask: kernel_old.mask,
@@ -150,6 +156,7 @@ extern "C" fn trampoline(signo: i32, info: *const Info, context: *mut u64) {
     let Some(at) = (signo as usize).checked_sub(1).filter(|&a| a < SIGNALS) else {
         return;
     };
+
     // SAFETY: the kernel passes its record and the saved context, laid
     // out as MIKSPEC-0016.R22 defines.
     let (info, fs_base) = unsafe { (&*info, *context.add(CONTEXT_FS_BASE)) };
@@ -168,6 +175,7 @@ extern "C" fn trampoline(signo: i32, info: *const Info, context: *mut u64) {
     let mut uc = Ucontext::new();
     // SAFETY: as above.
     unsafe { uc.load(context, info) };
+
     // SAFETY: `sigaction` recorded a handler of this type.
     let handler: extern "C" fn(i32, *mut u8, *mut Ucontext) =
         unsafe { core::mem::transmute(handler) };
@@ -190,6 +198,7 @@ unsafe fn defer(signo: u32, info: &Info, context: *mut u64) {
         *context.add(CONTEXT_MASK) |= 1 << (signo - 1);
         *context.add(GREGS[15])
     };
+
     // SAFETY: sending a signal takes no pointers.
     unsafe {
         if info.code == 0 {
@@ -219,6 +228,7 @@ fn fill_siginfo(info: &Info, out: &mut [u8; 128]) {
     const SI_QUEUE: i32 = -1;
     const SI_TKILL: i32 = -6;
     const SI_KERNEL: i32 = 0x80;
+
     let code = match info.code {
         0 if info.value != 0 => SI_QUEUE,
         0 => SI_USER,
@@ -226,6 +236,7 @@ fn fill_siginfo(info: &Info, out: &mut [u8; 128]) {
         2 => exception_code(info.exception),
         _ => SI_KERNEL,
     };
+
     out[0..4].copy_from_slice(&(info.signo as i32).to_ne_bytes());
     out[8..12].copy_from_slice(&code.to_ne_bytes());
     if info.code == 2 {
@@ -246,6 +257,7 @@ fn exception_code(exception: u32) -> i32 {
         3 | 4 => 1,
         // FLOATING_POINT: FPE_FLTINV.
         5 => 7,
+
         // BREAKPOINT: TRAP_BRKPT; DEBUG: TRAP_TRACE.
         6 => 1,
         7 => 2,
@@ -288,6 +300,7 @@ impl Ucontext {
             flags: 0,
             link: 0,
             stack: [0; 3],
+
             gregs: [0; 23],
             fpregs: 0,
             reserved: [0; 8],
@@ -306,6 +319,7 @@ impl Ucontext {
             // SAFETY: the register state has 20 values.
             self.gregs[g] = unsafe { *context.add(k) };
         }
+
         if info.code == 2 {
             self.gregs[REG_CR2] = info.address;
         }
@@ -314,6 +328,7 @@ impl Ucontext {
         let (mask, xsave_size) =
             unsafe { (*context.add(CONTEXT_MASK), *context.add(CONTEXT_XSAVE_SIZE)) };
         self.sigmask[0] = mask;
+
         // The legacy area of the XSAVE format is the `FXSAVE` layout of
         // `struct _fpstate`.
         if xsave_size >= 512 {
@@ -334,6 +349,7 @@ impl Ucontext {
             // SAFETY: the register state has 20 values.
             unsafe { *context.add(k) = self.gregs[g] };
         }
+
         // SAFETY: the mask follows the register state.
         unsafe { *context.add(CONTEXT_MASK) = self.sigmask[0] };
     }
@@ -351,6 +367,7 @@ pub fn sigprocmask(how: i64, set: *const u64, old: *mut u64, size: u64) -> i64 {
         Some(_) => return -EINVAL,
         None => (0, 0),
     };
+
     let mut previous = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::signal_set_mask(how, mask, &mut previous) };
@@ -370,6 +387,7 @@ pub fn sigpending(set: *mut u64, size: u64) -> i64 {
         return -EINVAL;
     }
     let mut pending = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::signal_get_pending(&mut pending) };
     if status == mikros_rt::OK {
@@ -405,6 +423,7 @@ pub fn sigaltstack(ss: *const Stack, old: *mut Stack) -> i64 {
         } else {
             (ss.sp, ss.size)
         };
+
         let mut previous = [0u64; 2];
         // SAFETY: the out pointer holds two values.
         let status = unsafe { sys::signal_set_altstack(new.0, new.1, previous.as_mut_ptr()) };
@@ -420,6 +439,7 @@ pub fn sigaltstack(ss: *const Stack, old: *mut Stack) -> i64 {
             (_, true) => SS_ONSTACK,
             _ => 0,
         };
+
         // SAFETY: musl passes a `stack_t` or null.
         unsafe {
             old.write(Stack {
@@ -438,6 +458,7 @@ pub fn tkill(tid: i64, signo: i64) -> i64 {
     if !(0..=SIGNALS as i64).contains(&signo) {
         return -EINVAL;
     }
+
     let Some(handle) = u32::try_from(tid).ok().and_then(thread::handle_of) else {
         return -ESRCH;
     };
@@ -466,6 +487,7 @@ pub fn sigsuspend(mask: *const u64, size: u64) -> i64 {
 /// action asks for interrupted calls to restart.
 pub fn pause() -> i64 {
     let mut mask = 0;
+
     // SAFETY: the out pointer is valid for the call, which blocks nothing
     // more.
     let status = unsafe { sys::signal_set_mask(0, 0, &mut mask) };
@@ -484,6 +506,7 @@ fn wait_for_handler(mask: u64) -> i64 {
             sys::signal_set_wait_mask(mask);
             sys::thread_sleep(i64::MAX)
         };
+
         if status != mikros_rt::OK {
             return -errno::from_status(status);
         }
@@ -496,6 +519,7 @@ pub fn sigtimedwait(set: *const u64, out: *mut u8, timeout: *const [i64; 2], siz
     if size != 8 || set.is_null() {
         return -EINVAL;
     }
+
     // SAFETY: musl passes a timeout or null.
     let deadline = match unsafe { timeout.as_ref() } {
         None => i64::MAX,
@@ -519,6 +543,7 @@ pub fn sigtimedwait(set: *const u64, out: *mut u8, timeout: *const [i64; 2], siz
         TIMED_OUT => return -EAGAIN,
         status => return -errno::from_status(status),
     }
+
     if !out.is_null() {
         let mut siginfo = [0u8; 128];
         fill_siginfo(&info, &mut siginfo);

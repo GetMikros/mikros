@@ -19,6 +19,7 @@ use mikros_rt::interfaces::mikros::driver::DriverAsyncClient;
 /// restarted driver, the start of that driver it waits for.
 pub struct Device {
     pub id: u64,
+
     pub name: String,
     pub hardware_ids: Vec<String>,
     pub properties: Vec<(String, String)>,
@@ -31,6 +32,7 @@ pub struct Device {
     pub client: Option<Rc<DriverAsyncClient>>,
     pub removing: bool,
     pub starts: u64,
+
     pub kept: Option<u64>,
     /// Set while its driver is stopped for a normal driver that takes
     /// the device over.
@@ -75,6 +77,7 @@ impl Devices {
             parent,
             resources,
             driver: None,
+
             failed: false,
             pid: None,
             client: None,
@@ -140,6 +143,7 @@ impl Devices {
             d.parent == Some(parent) && d.kept.is_some() && d.name == name && d.hardware_ids == ids
         })?;
         child.kept = None;
+
         mikros_rt::log!(
             Info,
             "device-manager: added device {} again, {}, under {parent}",
@@ -167,6 +171,7 @@ impl Devices {
             device.failed = true;
             device.driver = None;
             device.pid = None;
+
             device.client = None;
             mikros_rt::log!(
                 Error,
@@ -188,6 +193,7 @@ impl Devices {
         if let Some(at) = self.list.iter().position(|d| d.id == id) {
             let device = self.list.remove(at);
             mikros_rt::log!(Info, "device-manager: removed device {id}, {}", device.name);
+
             mikros_rt::diag!(
                 "device-manager: device {id} had driver {:?} as pid {:?} after {} starts",
                 device.driver,
@@ -248,6 +254,7 @@ impl Devices {
                 return false;
             };
             let (driver, matched) = (&choice.driver.name, choice.hardware_id);
+
             if !choice.passed_over.is_empty() {
                 mikros_rt::log!(
                     Warning,
@@ -255,6 +262,7 @@ impl Devices {
                     choice.passed_over
                 );
             }
+
             mikros_rt::log!(
                 Info,
                 "device-manager: bound driver {driver} to device {id}, {name}, as {matched}"
@@ -282,6 +290,7 @@ fn describe(device: &Device) -> String {
         let _ = write!(text, ", under {parent}");
     }
     let count = device.resources.len();
+
     let plural = if count == 1 { "" } else { "s" };
     let _ = write!(text, ", with {count} resource{plural}");
     let (own, given): (Vec<_>, Vec<_>) = device

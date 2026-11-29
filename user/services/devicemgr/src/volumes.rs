@@ -6,6 +6,7 @@
 //! A volume is mounted while its `volume-<id>` instance is registered.
 //! Ejecting one unregisters that instance. On a fixed disk, it then stops
 //! the driver of the volume's device, which stays without a driver. On a
+
 //! removable disk, it removes the devices below the device whose driver
 //! serves the disk, the USB interface of `usbstorage`, and stops that
 //! driver too; each volume removed so is recorded, with that device, until
@@ -23,6 +24,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::driver::{
@@ -42,6 +44,7 @@ const MOUNT_PERMISSION: &str = "admin.volumes.mount";
 const FILESYSTEM: &str = "device.filesystem";
 const VOLUME: &str = "volume-";
 const FILESYSTEM_PERMISSION: &str = "system.filesystems.mount";
+
 /// The properties and hardware IDs that make a device a volume.
 const PARTITION_GUID: &str = "partition_guid";
 const NO_AUTOMOUNT: &str = "no_automount";
@@ -89,6 +92,7 @@ impl State {
         else {
             return;
         };
+
         match registered {
             true => self.registered.borrow_mut().insert(id.into()),
             false => self.registered.borrow_mut().remove(id),
@@ -151,6 +155,7 @@ fn find(m: &Manager, id: &str) -> Option<Found> {
         .iter()
         .find(|d| volume_id(m, d).as_deref() == Some(id))?;
     let disk = device.parent.and_then(|p| devices.get(p));
+
     let no_automount = property(device, NO_AUTOMOUNT) == Some("true");
     Some(Found {
         device: device.id,
@@ -180,6 +185,7 @@ fn list(m: &Manager, after: &str) -> Vec<Volume> {
         .iter()
         .filter_map(|d| volume_id(m, d))
         .collect();
+
     for id in ids {
         if let Some(found) = find(m, &id) {
             let mounted = m.volumes.registered.borrow().contains(&id);
@@ -201,6 +207,7 @@ fn list(m: &Manager, after: &str) -> Vec<Volume> {
             removable: true,
         });
     }
+
     all.into_iter()
         .filter(|(id, _)| id.as_str() > after)
         .take(LIST_MAX)
@@ -214,6 +221,7 @@ async fn allowed(m: &Manager, client: &ClientIdentity, permission: &str) -> bool
     let Some(broker) = &m.starter.broker else {
         return false;
     };
+
     let client = client.clone();
     let reason = format!("{} wants {permission}", client.app_id);
     matches!(
@@ -265,6 +273,7 @@ async fn eject(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
     if found.is_none() && !recorded {
         return Err(Status::NotFound);
     }
+
     if !allowed(m, client, EJECT_PERMISSION).await {
         return Err(Status::AccessDenied);
     }
@@ -280,6 +289,7 @@ async fn eject(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
         mikros_rt::log!(Info, "device-manager: ejected volume {id}");
         return Ok(());
     }
+
     // The device whose driver serves the disk, and the volumes below it.
     let server = {
         let devices = m.devices.borrow();
@@ -294,12 +304,14 @@ async fn eject(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
         return Ok(());
     };
     let below = descendants(m, server);
+
     for device in &below {
         let volume = m
             .devices
             .borrow()
             .get(*device)
             .and_then(|d| volume_id(m, d));
+
         if let Some(volume) = volume
             && let Some(found) = find(m, &volume)
         {
@@ -346,6 +358,7 @@ async fn mount(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
         .iter()
         .find(|r| r.id == id)
         .map(|r| r.device);
+
     if found.is_none() && record.is_none() {
         return Err(Status::NotFound);
     }
@@ -363,6 +376,7 @@ async fn mount(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
             .borrow()
             .get(found.device)
             .is_some_and(|d| !d.stopped);
+
         match running {
             true => register(m, found.device, id).await?,
             false => start_driver(m, found.device),
@@ -380,6 +394,7 @@ async fn mount(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
         }
         let _ = m.reactor.sleep_until(supervise::now() + POLL).await;
     }
+
     prune(m);
     mikros_rt::log!(Info, "device-manager: mounted volume {id}");
     Ok(())
@@ -394,6 +409,7 @@ async fn register(m: &Manager, device: u64, id: &str) -> Result<(), Status> {
         Some(provider) => duplicate(provider).map_err(|_| Status::NoResources)?,
         None => return Ok(()),
     };
+
     let registrar = m.registrar.as_ref().ok_or(Status::BadState)?;
     let instance = format!("{VOLUME}{id}");
     let registered = registrar
@@ -410,6 +426,7 @@ async fn register(m: &Manager, device: u64, id: &str) -> Result<(), Status> {
         Ok(Err(status)) => return Err(status),
         Err(_) => return Err(Status::PeerClosed),
     }
+
     mikros_rt::log!(
         Info,
         "device-manager: published {FILESYSTEM} {instance} for device {device}"
@@ -433,6 +450,7 @@ pub async fn serve(m: Rc<Manager>, client: ClientIdentity, end: ServerEnd<Volume
                 let volumes = list(&m, &request.after);
                 let _ = responder.reply(server.server(), Ok(VolumesListResponse { volumes }));
             }
+
             VolumesRequest::Eject(request, responder) => {
                 m.spawner.clone().spawn(async move {
                     let done = eject(&m, &client, &request.id).await;
@@ -440,6 +458,7 @@ pub async fn serve(m: Rc<Manager>, client: ClientIdentity, end: ServerEnd<Volume
                     let _ = responder.reply(server.server(), reply);
                 });
             }
+
             VolumesRequest::Mount(request, responder) => {
                 m.spawner.clone().spawn(async move {
                     let done = mount(&m, &client, &request.id).await;

@@ -15,6 +15,7 @@ use mikros_rt::interfaces::mikros::service::DirectoryAsyncClient;
 const SUBVOLUMES: &str = "device.subvolumes";
 /// The instance of the root file system's subvolume management.
 const ROOT: &str = "root";
+
 /// The folders of a home folder.
 const FOLDERS: [&str; 9] = [
     "desktop",
@@ -27,6 +28,7 @@ const FOLDERS: [&str; 9] = [
     "libraries",
     "apps",
 ];
+
 /// The folder of a user's apps, and the folder of an app's package in
 /// it.
 const APPS: &str = "apps";
@@ -42,6 +44,7 @@ pub async fn subvolumes(
     reactor: &Reactor,
 ) -> Result<SubvolumesAsyncClient, Status> {
     let (client, server) = endpoints::<Subvolumes>().map_err(|_| Status::NoResources)?;
+
     let connected = directory
         .connect(SUBVOLUMES.into(), Some(ROOT.into()), server.into_handle())
         .await;
@@ -73,6 +76,7 @@ pub async fn create(
     reactor: &Reactor,
 ) -> Result<(), Status> {
     let path = format!("users/{name}");
+
     match subvolumes.create(path.clone()).await {
         Ok(Ok(_)) => {}
         Ok(Err(e)) => return Err(status(e)),
@@ -103,6 +107,7 @@ async fn folders(
     reactor: &Reactor,
 ) -> Result<(), Status> {
     let home = open(homes, name, OpenFlags::DIRECTORY, reactor).await?;
+
     set_owner(&home, owner).await?;
     let make = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0 | OpenFlags::EXCLUSIVE.0);
     for folder in FOLDERS {
@@ -122,6 +127,7 @@ pub async fn own(
     reactor: &Reactor,
 ) -> Result<(), Status> {
     let home = open(homes, name, OpenFlags::DIRECTORY, reactor).await?;
+
     claim(&home, owner).await?;
     for folder in FOLDERS {
         if let Ok(found) = open(&home, folder, OpenFlags::DIRECTORY, reactor).await {
@@ -132,6 +138,7 @@ pub async fn own(
     let Ok(apps) = open(&home, APPS, OpenFlags::DIRECTORY, reactor).await else {
         return Ok(());
     };
+
     for app in folder_names(&apps).await? {
         let app = open(&apps, &app, OpenFlags::DIRECTORY, reactor).await?;
         claim(&app, owner).await?;
@@ -178,6 +185,7 @@ pub async fn own_all(
                 if folder && path.len() == 2 && path[0] == APPS && entry.name == PACKAGE {
                     continue;
                 }
+
                 let owned_by_0 = entry.attributes.as_ref().is_some_and(|a| a.owner == 0);
                 if !owned_by_0 && !folder {
                     continue;
@@ -191,6 +199,7 @@ pub async fn own_all(
                 if owned_by_0 {
                     set_owner(&node, owner).await?;
                 }
+
                 if folder {
                     let mut inner = path.clone();
                     inner.push(entry.name);
@@ -231,6 +240,7 @@ async fn open(
     reactor: &Reactor,
 ) -> Result<NodeAsyncClient, Status> {
     let (node, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
+
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
     match dir.open(name.into(), flags, FOLDER_MODE, rw, server).await {
         Ok(Ok(_)) => Ok(NodeAsyncClient::new(node, reactor.clone())),
@@ -255,6 +265,7 @@ async fn folder_names(
         if listed.entries.is_empty() {
             return Ok(names);
         }
+
         names.extend(
             listed
                 .entries

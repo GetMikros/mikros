@@ -40,6 +40,7 @@ impl Checks {
         let Some(broker) = self.broker().await else {
             return false;
         };
+
         match broker.check(client.clone(), permission.into()).await {
             Ok(Ok(checked)) => checked.decision == Decision::Allowed,
             Ok(Err(_)) => false,
@@ -59,6 +60,7 @@ impl Checks {
             .directory
             .connect(BROKER.into(), None, server.into_handle())
             .await;
+
         if !matches!(connected, Ok(Ok(_))) {
             return None;
         }
@@ -78,12 +80,14 @@ impl Checks {
         let Some(broker) = self.broker().await else {
             return false;
         };
+
         match broker
             .request(client.clone(), permission.into(), reason)
             .await
         {
             Ok(Ok(requested)) => requested.decision == Decision::Allowed,
             Ok(Err(_)) => false,
+
             Err(_) => {
                 *self.broker.borrow_mut() = None;
                 false
