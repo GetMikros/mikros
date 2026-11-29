@@ -36,6 +36,7 @@ fn files() -> Vec<(String, Vec<u8>)> {
         ("text".into(), text(3 << 20)),
         ("dir/nested/deep".into(), noise(5, 3000)),
     ];
+
     for i in 0..300 {
         files.push((format!("many/f{i:03}"), noise(100 + i, 10)));
     }
@@ -57,6 +58,7 @@ impl Tree {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, data).unwrap();
         }
+
         for (path, target) in LINKS {
             std::os::unix::fs::symlink(target, root.join(path)).unwrap();
         }
@@ -78,6 +80,7 @@ fn reads(name: &str, options: &[&OsStr], more: impl FnOnce(&Node<'_>)) {
     let tree = Tree::new(name);
     let mut all: Vec<&OsStr> = std::vec![OsStr::new("--rootdir"), tree.0.as_os_str()];
     all.extend_from_slice(options);
+
     let disk = CString::new(name).unwrap();
     Disk::add(&disk, image(name, 256 << 20, &all), true).unwrap();
     drop(tree);
@@ -96,6 +99,7 @@ fn reads(name: &str, options: &[&OsStr], more: impl FnOnce(&Node<'_>)) {
         assert_eq!(&buf[..len], target.as_bytes(), "{path}");
         assert_eq!(link.read(0, &mut buf), Err(EINVAL));
     }
+
     for path in ["dir", "dir/nested", "many"] {
         let dir = walk(&root, path);
         assert_eq!(dir.attributes().unwrap().mode & MODE_TYPE, MODE_DIRECTORY);
@@ -124,6 +128,7 @@ fn check_file(file: &Node<'_>, path: &str, data: &[u8]) {
     // The whole file, as a client of the file protocol reads it.
     let mut read = Vec::new();
     let mut buf = std::vec![0; CHUNK];
+
     loop {
         let len = file.read(read.len() as u64, &mut buf).unwrap();
         if len == 0 {
@@ -131,6 +136,7 @@ fn check_file(file: &Node<'_>, path: &str, data: &[u8]) {
         }
         read.extend_from_slice(&buf[..len]);
     }
+
     assert!(read == data, "{path} reads as it was written");
     // A read that starts and ends inside blocks.
     if data.len() > 20_000 {
@@ -153,12 +159,14 @@ fn check_lookups(root: &Node<'_>) {
 fn list(dir: &Node<'_>, batch: usize) -> Vec<(Vec<u8>, u64, u32)> {
     let mut entries = Vec::new();
     let mut cookie = 0;
+
     loop {
         let mut taken = 0;
         dir.read_dir(&mut cookie, |name, inode, kind| {
             if taken == batch {
                 return false;
             }
+
             taken += 1;
             if name != b"." && name != b".." {
                 entries.push((name.to_vec(), inode, kind));
@@ -166,6 +174,7 @@ fn list(dir: &Node<'_>, batch: usize) -> Vec<(Vec<u8>, u64, u32)> {
             true
         })
         .unwrap();
+
         if taken == 0 {
             return entries;
         }
@@ -197,6 +206,7 @@ fn check_listing(root: &Node<'_>) {
         };
         assert_eq!(attributes.mode & MODE_TYPE, mode);
     }
+
     // A directory longer than any batch, listed a few entries at a time.
     let many = walk(root, "many");
     let entries = list(&many, 7);
@@ -221,6 +231,7 @@ fn reads_files_of_subvolumes() {
         |root| {
             // The root directory of every subvolume is inode 256.
             let dir = root.lookup(b"dir").unwrap();
+
             assert_eq!(dir.attributes().unwrap().inode, 256);
         },
     );
@@ -236,6 +247,7 @@ fn reads_without_waiting() {
         let data = noise(4, 5 << 20);
         let at = 3 << 20;
         let mut buf = std::vec![0; CHUNK];
+
         match large.read_nowait(at as u64, &mut buf) {
             Err(EAGAIN) => {}
             Ok(n) => assert!(buf[..n] == data[at..at + n]),
@@ -243,6 +255,7 @@ fn reads_without_waiting() {
         }
         assert_eq!(large.read(at as u64, &mut buf), Ok(CHUNK));
         assert!(buf == data[at..at + CHUNK]);
+
         buf.fill(0);
         assert_eq!(large.read_nowait(at as u64, &mut buf), Ok(CHUNK));
         assert!(buf == data[at..at + CHUNK]);

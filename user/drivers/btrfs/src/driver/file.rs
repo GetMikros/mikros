@@ -37,6 +37,7 @@ impl Connection {
                 .mask
                 .contains(AttributeMask::ACCESSED)
                 .then(|| fs::time(q.accessed)),
+
             modified: q
                 .mask
                 .contains(AttributeMask::MODIFIED)
@@ -44,6 +45,7 @@ impl Connection {
             owner: None,
             group: None,
         };
+
         self.open.node.set_attributes(&changes).map_err(error)?;
         self.fs.changed(&self.open, WatchKind::Attributes);
         Ok(NodeSetAttributesResponse {})
@@ -56,6 +58,7 @@ impl Connection {
         if self.subject.is_some_and(|s| s.user != 0) {
             return Err(Error::AccessDenied);
         }
+
         let changes = Changes {
             mode: None,
             accessed: None,
@@ -88,6 +91,7 @@ impl Connection {
         self.allowed(&self.open, Rights::READ)?;
         self.file()?;
         let mut data = vec![0u8; count.min(READ_MAX) as usize];
+
         let done = match self.open.node.read_nowait(offset, &mut data) {
             Ok(n) if n == 0 || n == data.len() => {
                 data.truncate(n);
@@ -124,6 +128,7 @@ impl Connection {
         data: Vec<u8>,
     ) -> Result<(u32, u64), Error> {
         self.require_write()?;
+
         self.allowed(&self.open, Rights::WRITE)?;
         self.file()?;
         self.not_run()?;
@@ -136,12 +141,14 @@ impl Connection {
             let mut done = 0;
             let mut at = offset;
             let mut start = None;
+
             // The shim writes a piece at a time; one request writes all.
             while done < data.len() {
                 let (n, wrote_at) = match at {
                     Some(at) => (node.write(at, &data[done..]).map_err(error)?, at),
                     None => node.append(&data[done..]).map_err(error)?,
                 };
+
                 start.get_or_insert(wrote_at);
                 done += n;
                 at = Some(wrote_at + n as u64);
@@ -149,9 +156,11 @@ impl Connection {
                     break;
                 }
             }
+
             Ok((done as u32, start.unwrap_or(offset.unwrap_or(0))))
         })
         .await?;
+
         self.fs.resized(&self.open, None);
         self.fs.changed(&self.open, WatchKind::Modified);
         Ok(written)
@@ -207,6 +216,7 @@ impl Connection {
         }
         // The source's list is met by this connection's subject.
         self.allowed(&source, Rights::READ)?;
+
         self.open
             .node
             .clone_range(q.offset, &source.node, q.source_offset, q.length)
@@ -226,6 +236,7 @@ impl Connection {
     /// change the file system.
     pub(crate) fn memory(&self, flags: MemoryFlags) -> Result<NodeGetMemoryObjectResponse, Error> {
         let read = self.allowed(&self.open, Rights::READ).is_ok();
+
         let may_execute = self.allowed(&self.open, Rights::EXECUTE).is_ok();
         if !read && !may_execute {
             return Err(Error::AccessDenied);
@@ -238,6 +249,7 @@ impl Connection {
         if execute && !may_execute {
             return Err(Error::AccessDenied);
         }
+
         if write {
             self.allowed(&self.open, Rights::WRITE)?;
             if !private {
@@ -252,6 +264,7 @@ impl Connection {
         if !private && write && file.busy_for_change() {
             return Err(Error::Busy);
         }
+
         if !private
             && execute
             && (file.busy_for_execute() || self.fs.shares.is_writing(self.open.key))
@@ -281,6 +294,7 @@ impl Connection {
         if let Some(file) = self.fs.shares.get(self.open.key) {
             file.harvest();
         }
+
         if self.fs.system_layout {
             let mount = self.fs.mount;
             return blocking(&self.fs.reactor, move || mount.sync().map_err(error)).await;
@@ -295,6 +309,7 @@ impl Connection {
         origin: SeekOrigin,
     ) -> Result<NodeSeekResponse, Error> {
         self.file().map_err(|_| Error::Invalid)?;
+
         let base = match origin {
             SeekOrigin::Start => 0,
             SeekOrigin::Current => self.cursor,

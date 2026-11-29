@@ -45,6 +45,7 @@ fn read(file: &Node<'_>, len: usize) -> Vec<u8> {
 fn lets_go_of_pages_the_object_evicted() {
     const COOKIE: u64 = 43;
     start();
+
     let image = Image::new("unpins", 256 << 20, &[]);
     Disk::add(c"unpins", image.open(), false).unwrap();
     let data = noise(12, 4 * PAGE);
@@ -60,6 +61,7 @@ fn lets_go_of_pages_the_object_evicted() {
             shared.lend_page(index).unwrap();
             shared.lent();
         }
+
         assert_eq!(shared.unpin(16), 0, "eviction failed");
         {
             let mut objects = OBJECTS.lock().unwrap();
@@ -67,6 +69,7 @@ fn lets_go_of_pages_the_object_evicted() {
             object.evictable = true;
             object.dirty.insert(1);
         }
+
         assert_eq!(shared.unpin(1), 1);
         assert_eq!(shared.unpin(16), 1);
         assert_eq!(shared.unpin(16), 0, "the dirty page stays lent");
@@ -87,6 +90,7 @@ fn lets_go_of_pages_once_the_lends_under_way_end() {
     start();
     let image = Image::new("unpins-later", 256 << 20, &[]);
     Disk::add(c"unpins-later", image.open(), false).unwrap();
+
     let data = noise(13, 4 * PAGE);
     let mount = Mount::new(c"/dev/unpins-later", false, None).unwrap();
     let root = mount.root().unwrap();
@@ -115,6 +119,7 @@ fn lets_go_of_pages_once_the_lends_under_way_end() {
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+
         // A new lend waits until the pages are let go of; of them, only
         // the page lent anew is left.
         shared.lend_page(0).unwrap();
@@ -134,6 +139,7 @@ fn lets_go_of_pages_once_the_lends_under_way_end() {
 fn shares_the_page_cache() {
     const COOKIE: u64 = 41;
     start();
+
     let image = Image::new("shares", 256 << 20, &[]);
     Disk::add(c"shares", image.open(), false).unwrap();
     let data = noise(11, 3 * PAGE + 100);
@@ -155,6 +161,7 @@ fn shares_the_page_cache() {
             assert_eq!(shared.lend_page(4).err(), Some(ENXIO));
             (zero, one)
         };
+
         // SAFETY: the pages stay lent, and so the page cache's, until the
         // truncation below.
         let page = |at: *mut u8| unsafe { std::slice::from_raw_parts_mut(at, PAGE) };
@@ -170,6 +177,7 @@ fn shares_the_page_cache() {
             .or_default()
             .dirty
             .insert(0);
+
         // SAFETY: as above.
         unsafe { shared.harvest() };
         mount.sync().unwrap();
@@ -185,6 +193,7 @@ fn shares_the_page_cache() {
         unsafe { shared.unshare() };
     }
     image.check();
+
     let mount = Mount::new(c"/dev/shares", true, None).unwrap();
     let root = mount.root().unwrap();
     let file = root.lookup(b"f").unwrap();

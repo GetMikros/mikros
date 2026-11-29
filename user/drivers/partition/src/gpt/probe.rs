@@ -47,6 +47,7 @@ fn uuid(b: &[u8]) -> String {
             .map(|x| format!("{x:02x}"))
             .collect::<String>()
     };
+
     format!(
         "{}-{}-{}-{}-{}",
         hex(0..4),
@@ -67,6 +68,7 @@ pub fn find(bytes: &[u8], partition_bytes: u64) -> Option<Found> {
     if at(bytes, 0x10040, 8) == Some(b"_BHRfS_M") {
         return found("fs:btrfs", uuid(at(bytes, 0x10020, 16)?));
     }
+
     let oem = at(bytes, 3, 8);
     if oem == Some(b"EXFAT   ") {
         return found("fs:exfat", serial(u32_at(bytes, 100)?));
@@ -87,6 +89,7 @@ pub fn find(bytes: &[u8], partition_bytes: u64) -> Option<Found> {
         };
         return found("fs:fat", serial(u32_at(bytes, id_at)?));
     }
+
     // The superblock at 1 KiB, with its magic at 0x38 and its UUID at
     // 0x68.
     if at(bytes, 1080, 2) == Some(&[0x53, 0xEF]) {
@@ -113,6 +116,7 @@ mod tests {
         bytes[0x10040..0x10048].copy_from_slice(b"_BHRfS_M");
         let fsid: Vec<u8> = (0u8..16).collect();
         bytes[0x10020..0x10030].copy_from_slice(&fsid);
+
         assert_eq!(
             find(&bytes, 1 << 30),
             Some(Found {
@@ -129,6 +133,7 @@ mod tests {
         bytes[100..104].copy_from_slice(&0x1a2b_3c4du32.to_le_bytes());
         bytes[510] = 0x55;
         bytes[511] = 0xAA;
+
         assert_eq!(
             find(&bytes, 1 << 30).unwrap(),
             Found {
@@ -136,6 +141,7 @@ mod tests {
                 identifier: "1a2b-3c4d".into()
             }
         );
+
         bytes[3..11].copy_from_slice(b"NTFS    ");
         bytes[0x48..0x50].copy_from_slice(&0x0123_4567_89ab_cdefu64.to_le_bytes());
         assert_eq!(
@@ -155,6 +161,7 @@ mod tests {
         fatfs::format_volume(&mut disk, options).unwrap();
         let disk = disk.into_inner();
         let found = find(&disk[..PROBE_BYTES], size as u64).unwrap();
+
         assert_eq!(
             found,
             Found {
@@ -162,6 +169,7 @@ mod tests {
                 identifier: "cafe-f00d".into()
             }
         );
+
         // Only the signature at 510 is not enough.
         let mut bytes = image();
         bytes[510] = 0x55;
@@ -175,6 +183,7 @@ mod tests {
         bytes[1080] = 0x53;
         bytes[1081] = 0xEF;
         bytes[1024 + 0x68..1024 + 0x78].copy_from_slice(&[0xab; 16]);
+
         assert_eq!(find(&bytes, 1 << 30).unwrap().id, "fs:ext");
         assert_eq!(find(&image(), 1 << 30), None);
         // A partition smaller than the probe reads only what it has.

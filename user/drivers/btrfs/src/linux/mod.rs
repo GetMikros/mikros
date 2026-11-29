@@ -27,6 +27,7 @@ unsafe extern "C" {
         read_only: bool,
         discard: bool,
     ) -> i32;
+
     fn mikros_btrfs_mount(
         source: *const c_char,
         read_only: bool,
@@ -34,6 +35,7 @@ unsafe extern "C" {
         mount: *mut *mut c_void,
     ) -> i32;
     fn mikros_btrfs_unmount(mount: *mut c_void);
+
     fn mikros_btrfs_statfs(mount: *mut c_void, statfs: *mut Statfs) -> i32;
     fn mikros_btrfs_sync_mount(mount: *mut c_void) -> i32;
     #[cfg(test)]
@@ -107,6 +109,7 @@ pub struct Statfs {
     pub kind: u64,
     pub block_size: u64,
     pub blocks: u64,
+
     pub blocks_free: u64,
     /// The free blocks that anyone may use.
     pub blocks_available: u64,

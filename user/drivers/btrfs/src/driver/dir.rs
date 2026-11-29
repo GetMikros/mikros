@@ -10,6 +10,7 @@ use crate::driver::work::blocking;
 use crate::linux::node::{
     Attributes as BtrfsAttributes, Kind, MODE_DIRECTORY, MODE_SYMLINK, MODE_TYPE, Node as BtrfsNode,
 };
+
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -70,6 +71,7 @@ impl Connection {
             }
             found => found,
         };
+
         match found {
             Ok(node) => Ok(Some(self.fs.open(node, dir.key, name)?)),
             Err(ENOENT) => Ok(None),
@@ -88,6 +90,7 @@ impl Connection {
         name: &str,
     ) -> Result<Option<(Rc<Open>, String)>, Error> {
         let booted = dir.key == self.fs.root.key && self.fs.booted.is_some();
+
         if booted && mikros_casefold::equal(fs::BOOTED, name) {
             let found = self.lookup(dir, fs::BOOTED).await?;
             return Ok(found.map(|open| (open, String::from(fs::BOOTED))));
@@ -98,6 +101,7 @@ impl Connection {
         let found = blocking(&self.fs.reactor, move || {
             folded_entry(&node, &wanted, booted)
         });
+
         match found.await.map_err(error)? {
             Some(entry) => {
                 let open = self.lookup(dir, &entry).await?;
@@ -117,6 +121,7 @@ impl Connection {
     ) -> Result<Option<(Rc<Open>, String)>, Error> {
         match self.lookup(dir, name).await? {
             Some(open) => Ok(Some((open, String::from(name)))),
+
             None if self.folded => self.lookup_folded(dir, name).await,
             None => Ok(None),
         }
@@ -146,9 +151,11 @@ impl Connection {
     async fn resolve(&self, path: &str, flags: OpenFlags) -> Result<Resolved, Error> {
         let reached = |open: &Rc<Open>| Reached {
             node: open.node.clone(),
+
             key: open.key,
             found: None,
         };
+
         let walk = Walk {
             start: reached(&self.open),
             root: self.fs.root.key,
@@ -164,6 +171,7 @@ impl Connection {
         for (key, dir, name) in &named {
             self.fs.note_name(*key, *dir, name);
         }
+
         Ok(match walked {
             Walked::Node(node) => Resolved::Node(self.reopen(node)),
             Walked::Missing { parent, name } => Resolved::Missing {
@@ -215,6 +223,7 @@ impl Connection {
                     true => Kind::Directory,
                     false => Kind::File,
                 };
+
                 let node = parent
                     .node
                     .create(name.as_bytes(), kind, q.mode & MODE_BITS)
@@ -245,6 +254,7 @@ impl Connection {
         if r#type == NodeType::Socket {
             return Err(Error::Invalid);
         }
+
         if q.flags.contains(OpenFlags::TRUNCATE) && r#type == NodeType::File {
             self.require_write()?;
             self.allowed(&open, Rights::WRITE)?;
@@ -275,6 +285,7 @@ impl Connection {
     ) -> Result<NodeReadDirectoryResponse, Error> {
         self.allowed(&self.open, Rights::READ)?;
         self.directory()?;
+
         let mut found: Vec<(String, u64, u32)> = Vec::new();
         let root = self.open.key == self.fs.root.key;
         // The root's `system` comes first, and hides any of the subvolume's.
@@ -289,11 +300,13 @@ impl Connection {
         let node = self.open.node.clone();
         let read = blocking(&self.fs.reactor, move || {
             let mut next = cookie;
+
             node.read_dir(&mut next, |name, inode, kind| {
                 if found.len() == ENTRIES_MAX {
                     return false;
                 }
                 let hidden = hide_booted && name == fs::BOOTED.as_bytes();
+
                 if name != b"." && name != b".." && !hidden {
                     let name = String::from_utf8_lossy(name).into_owned();
                     found.push((name, inode, kind));
@@ -319,6 +332,7 @@ impl Connection {
                 },
                 false => None,
             };
+
             entries.push(DirEntry {
                 name,
                 r#type: match kind {
@@ -327,6 +341,7 @@ impl Connection {
                     DT_SOCK => NodeType::Socket,
                     _ => NodeType::File,
                 },
+
                 inode,
                 attributes: attrs,
             });
@@ -354,6 +369,7 @@ impl Connection {
                 looked[at] = Some(booted.attributes()?);
                 continue;
             }
+
             match self.open.node.lookup_cached(name.as_bytes()) {
                 Ok(node) => looked[at] = Some(node.attributes().map_err(error)?),
                 Err(ENOENT) => {}
@@ -374,6 +390,7 @@ impl Connection {
             }
             read
         });
+
         for (at, attributes) in read.await {
             match attributes {
                 Ok(attributes) => looked[at] = Some(attributes),
@@ -428,6 +445,7 @@ enum Walked {
         parent: Reached,
         name: String,
     },
+
     Redirect(String),
     /// A walk from the dentry cache alone met a name that the cache does
     /// not know, a link to follow or a name to find under case folding,
@@ -470,6 +488,7 @@ impl Walk {
                 }
                 _ => {}
             }
+
             if at.node.attributes().map_err(error)?.mode & MODE_TYPE != MODE_DIRECTORY {
                 return Err(Error::NotDirectory);
             }
@@ -486,6 +505,7 @@ impl Walk {
                 },
                 Step::Missing => None,
             };
+
             let Some(node) = found else {
                 if rest.is_empty() {
                     return Ok((Walked::Missing { parent: at, name }, named));
@@ -501,6 +521,7 @@ impl Walk {
                 stack.push(node);
                 continue;
             }
+
             if cached {
                 return Ok((Walked::Uncached, named));
             }
@@ -520,6 +541,7 @@ impl Walk {
                 );
                 continue;
             }
+
             let mut redirect = target;
             for c in rest.iter().rev() {
                 redirect.push('/');
@@ -541,6 +563,7 @@ impl Walk {
         {
             return Ok(Step::Found(booted.clone()));
         }
+
         let found = match cached {
             true => at.node.lookup_cached(name.as_bytes()),
             false => at.node.lookup(name.as_bytes()),
@@ -555,6 +578,7 @@ impl Walk {
                     found: Some((at.key, String::from(name))),
                 }))
             }
+
             Err(ENOENT) => Ok(Step::Missing),
             Err(EAGAIN) => Ok(Step::Uncached),
             Err(e) => Err(error(e)),
@@ -569,6 +593,7 @@ impl Walk {
             true => Some(String::from(fs::BOOTED)),
             false => folded_entry(&at.node, name, booted).map_err(error)?,
         };
+
         let Some(entry) = entry else {
             return Ok(None);
         };
@@ -593,9 +618,11 @@ fn folded_entry(
     loop {
         let mut found = None;
         let mut seen = false;
+
         node.read_dir(&mut cookie, |entry, _, _| {
             seen = true;
             let hidden = booted && entry == fs::BOOTED.as_bytes();
+
             if entry != b"."
                 && entry != b".."
                 && !hidden
@@ -607,6 +634,7 @@ fn folded_entry(
             }
             true
         })?;
+
         if found.is_some() || !seen {
             return Ok(found);
         }
@@ -620,6 +648,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
         return false;
     }
     let mut depth = depth as isize;
+
     for c in target.split('/') {
         match c {
             "" | "." => {}
@@ -629,6 +658,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
                     return false;
                 }
             }
+
             _ => depth += 1,
         }
     }
@@ -642,6 +672,7 @@ fn components(path: &str) -> Result<Vec<String>, Error> {
     }
     let path = path.strip_suffix('/').unwrap_or(path);
     let mut parts = Vec::new();
+
     for part in path.split('/') {
         match part {
             "" => return Err(Error::Invalid),

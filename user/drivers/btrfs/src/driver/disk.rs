@@ -6,6 +6,7 @@
 //! once.
 //!
 //! The channel outlives the partition driver's restarts
+
 //! (MIKSPEC-0044.R19): requests are numbered, and when the channel
 //! closes before one completes, its thread waits. `Reconnect`
 //! (MIKSPEC-0025.R34) gives a new channel, on which the disk creates its
@@ -58,6 +59,7 @@ impl Link {
     fn new(block: BlockClient, size: u64, process: sys::Handle) -> Option<Link> {
         let created = block.create_buffer(size, FOREVER).ok()?.ok()?;
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         let mapped = unsafe {
             sys::vm_map(
@@ -157,6 +159,7 @@ impl Disk {
             info,
             used: AtomicU32::new(0),
             freed: AtomicU32::new(0),
+
             gate: Spin::new(Gate {
                 up: true,
                 failed: false,
@@ -200,11 +203,13 @@ impl Disk {
             gate.next += 1;
             gate.next
         };
+
         loop {
             let Some((link, generation)) = self.turn(number) else {
                 self.finish(number);
                 return false;
             };
+
             match attempt(&link) {
                 Attempt::Done(ok) => {
                     self.finish(number);
@@ -227,6 +232,7 @@ impl Disk {
                 if gate.failed {
                     return None;
                 }
+
                 if gate.up {
                     match gate.replay.front() {
                         Some(&first) if first != number => FOREVER,
@@ -239,6 +245,7 @@ impl Disk {
                     }
                 } else if now() >= gate.lost_at + RECONNECT_LIMIT {
                     gate.failed = true;
+
                     drop(gate);
                     self.changed();
                     return None;
@@ -281,12 +288,14 @@ impl Disk {
     pub fn reconnect(&self, bus: OwnedHandle, process: sys::Handle) -> Result<(), Status> {
         {
             let mut gate = self.gate.lock();
+
             if gate.up {
                 gate.lost_at = now();
             }
             gate.up = false;
             gate.generation += 1;
         }
+
         self.changed();
         let block = BlockClient::new(ClientEnd::new(bus));
         let info = block.get_info(FOREVER).ok().map(|r| r.info);
@@ -300,6 +309,7 @@ impl Disk {
             self.changed();
             return Err(Status::Io);
         }
+
         let link =
             Link::new(block, self.slot_size * SLOTS as u64, process).ok_or(Status::NoResources)?;
         *self.link.lock() = Arc::new(link);
@@ -331,6 +341,7 @@ impl Disk {
             let freed = self.freed.load(Ordering::Acquire);
             let used = self.used.load(Ordering::Acquire);
             let slot = (!used).trailing_zeros() as usize;
+
             if slot < SLOTS {
                 let bit = 1 << slot;
                 if self.used.fetch_or(bit, Ordering::AcqRel) & bit == 0 {
@@ -375,6 +386,7 @@ impl Disk {
                 // touches until it gives it back.
                 let result = if write {
                     unsafe { core::ptr::copy_nonoverlapping(buf.add(done), slot_at, n) };
+
                     link.block
                         .write(link.buffer, at, block, count, false, FOREVER)
                         .map(|r| r.is_ok())
@@ -385,6 +397,7 @@ impl Disk {
                     }
                     read.map(|r| r.is_ok())
                 };
+
                 match result {
                     Ok(ok) => Attempt::Done(ok),
                     Err(_) => Attempt::Lost,
@@ -423,6 +436,7 @@ impl Disk {
         if !offset.is_multiple_of(block_size) || !len.is_multiple_of(block_size) {
             return -EINVAL;
         }
+
         let (block, count) = (offset / block_size, len / block_size);
         let ok = self.request(|link| match link.block.discard(block, count, FOREVER) {
             Ok(discarded) => Attempt::Done(discarded.is_ok()),

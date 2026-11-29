@@ -18,6 +18,7 @@ unsafe extern "C" {
         fd: c_int,
         off: i64,
     ) -> *mut c_void;
+
     fn syscall(number: c_long, ...) -> c_long;
     fn clock_gettime(clock: c_int, ts: *mut Timespec) -> c_int;
     fn getrandom(buf: *mut c_void, len: usize, flags: u32) -> isize;
@@ -39,6 +40,7 @@ const MAP_FAILED: *mut c_void = !0 as *mut c_void;
 const SYS_FUTEX: c_long = 202;
 const FUTEX_WAIT_BITSET_PRIVATE: c_int = 9 | 128;
 const FUTEX_WAKE_PRIVATE: c_int = 1 | 128;
+
 const FUTEX_BITSET_MATCH_ANY: u32 = !0;
 const CLOCK_REALTIME: c_int = 0;
 const CLOCK_MONOTONIC: c_int = 1;
@@ -60,6 +62,7 @@ extern "C" fn mikros_host_reserve(size: usize) -> *mut c_void {
             0,
         )
     };
+
     if addr == MAP_FAILED {
         core::ptr::null_mut()
     } else {
@@ -96,6 +99,7 @@ extern "C" fn mikros_host_thread(entry: extern "C" fn(*mut c_void), arg: *mut c_
             let start = start;
             (start.0)(start.1);
         });
+
     match spawned {
         Ok(_) => 0,
         Err(_) => -12,
@@ -113,6 +117,7 @@ extern "C" fn mikros_host_wait(word: *mut u32, value: u32, deadline: i64) {
     } else {
         &ts as *const Timespec
     };
+
     // SAFETY: the shim's word lives as long as anything waits on it.
     unsafe {
         syscall(
@@ -189,6 +194,7 @@ extern "C" fn mikros_host_disk_read(
     // SAFETY: the shim's buffer holds `len` bytes, which nothing else
     // touches during the call.
     let buf = unsafe { core::slice::from_raw_parts_mut(buf, len) };
+
     match disk(handle).read_exact_at(buf, offset) {
         Ok(()) => 0,
         Err(error) => errno(error),
@@ -228,6 +234,7 @@ extern "C" fn mikros_host_disk_discard(handle: *mut c_void, offset: u64, len: u6
         return -22;
     };
     let fd = disk(handle).as_raw_fd();
+
     let mode = FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE;
     // SAFETY: the call takes no pointers.
     match unsafe { fallocate(fd, mode, offset, len) } {
@@ -291,6 +298,7 @@ extern "C" fn mikros_host_share_op(cookie: u64, op: u32, first: u64, count: u64)
     let mut objects = OBJECTS.lock().unwrap();
     let object = objects.entry(cookie).or_default();
     object.ops.push((op, first, count));
+
     // As in the kernel, ending a writeback cleans its pages, and
     // discarding removes them.
     if op == OP_WRITEBACK_END || op == OP_DISCARD {
@@ -313,6 +321,7 @@ extern "C" fn mikros_host_share_dirty(
     cap: c_long,
 ) -> c_long {
     let objects = OBJECTS.lock().unwrap();
+
     let Some(object) = objects.get(&cookie) else {
         return 0;
     };
@@ -325,6 +334,7 @@ extern "C" fn mikros_host_share_dirty(
         }
     }
     found.truncate(cap as usize);
+
     for (i, (start, n)) in found.iter().enumerate() {
         // SAFETY: the shim's buffer holds `cap` pairs.
         unsafe {

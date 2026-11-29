@@ -26,6 +26,7 @@ pub(crate) struct Connection {
     /// to, and whom the nodes it makes belong to (MIKSPEC-0049.R30).
     pub(crate) subject: Option<Subject>,
     pub(crate) cursor: u64,
+
     pub(crate) append: bool,
     /// Whether the connection looks names up case-insensitively, as it was
     /// opened with `CASE_INSENSITIVE` (MIKSPEC-0071.R17).
@@ -55,6 +56,7 @@ pub async fn serve(
         fs,
         open,
         rights,
+
         subject,
         cursor: 0,
         append,
@@ -71,6 +73,7 @@ pub async fn serve(
             NodeRequest::Lock(q, r) if q.wait => {
                 let waiter = Connection {
                     fs: connection.fs.clone(),
+
                     open: connection.open.clone(),
                     rights,
                     subject: connection.subject,
@@ -80,6 +83,7 @@ pub async fn serve(
                     owner,
                     closed: closed.clone(),
                 };
+
                 let server = server.clone();
                 connection.fs.spawner.spawn(async move {
                     let locked = waiter.lock(q).await;
@@ -105,6 +109,7 @@ pub async fn serve(
 impl Connection {
     pub(crate) async fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
+
         // A reply that cannot be sent means that the client went away,
         // which the next read finds.
         let _ = match request {
@@ -114,6 +119,7 @@ impl Connection {
                     attributes: fs::attributes(&a),
                 }),
             ),
+
             R::SetAttributes(q, r) => {
                 let set = self.set_attributes(q);
                 r.reply(s, self.fs.durable(set).await)
@@ -134,6 +140,7 @@ impl Connection {
                     .map(|data| NodeReadResponse { data }),
             ),
             R::ReadNext(q, r) => r.reply(s, self.read_next(q.count).await),
+
             R::Write(q, r) => {
                 let written = self.write(Some(q.offset), q.data).await;
                 r.reply(
@@ -155,10 +162,12 @@ impl Connection {
                         .map(|(_, offset)| NodeAppendResponse { offset }),
                 )
             }
+
             R::WriteNext(q, r) => {
                 let written = self.write_next(q.data).await;
                 r.reply(s, self.fs.durable(written).await)
             }
+
             R::Truncate(q, r) => {
                 let truncated = self.truncate(q.size);
                 r.reply(
@@ -182,6 +191,7 @@ impl Connection {
                         .map(|()| NodeCloneRangeResponse {}),
                 )
             }
+
             R::Open(q, r) => {
                 let changes =
                     q.flags.contains(OpenFlags::CREATE) || q.flags.contains(OpenFlags::TRUNCATE);
@@ -203,6 +213,7 @@ impl Connection {
                         .map(|()| NodeUnlinkResponse {}),
                 )
             }
+
             R::GetToken(_, r) => r.reply(s, self.token()),
             R::Rename(q, r) => {
                 let renamed = self.rename(q).await;
@@ -222,6 +233,7 @@ impl Connection {
                     self.fs.durable(linked).await.map(|()| NodeLinkResponse {}),
                 )
             }
+
             R::CreateSymlink(q, r) => {
                 let made = self.create_symlink(&q.name, &q.target).await;
                 r.reply(
@@ -241,6 +253,7 @@ impl Connection {
             ),
             R::Watch(q, r) => r.reply(s, self.watch(q).map(|()| NodeWatchResponse {})),
             R::Unwatch(q, r) => r.reply(s, self.unwatch(q.cookie).map(|()| NodeUnwatchResponse {})),
+
             // What this server does not provide yet.
             R::GetMemoryObject(q, r) => r.reply(s, self.memory(q.flags)),
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::NotSupported)),
@@ -259,6 +272,7 @@ impl Connection {
                 )
             }
             R::Restrict(q, r) => r.reply(s, self.restrict(q)),
+
             R::Exchange(q, r) => {
                 let exchanged = self.exchange(q).await;
                 r.reply(
@@ -269,6 +283,7 @@ impl Connection {
                         .map(|()| NodeExchangeResponse {}),
                 )
             }
+
             R::BindSocket(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::ConnectSocket(_, r) => r.reply(s, Err(Error::NotSupported)),
         };

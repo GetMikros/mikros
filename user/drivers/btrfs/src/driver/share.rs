@@ -27,6 +27,7 @@ const PAGE: u64 = 4096;
 /// which the shim reads with it when it is not cached, so that a client
 /// that reads a mapping in order faults once for each of them.
 const WINDOW: u64 = 16;
+
 /// The options of the paged objects: `RESIZABLE`, `TRACK_DIRTY` and
 /// `STABLE`.
 const OPTIONS: u32 = 1 | 2 | 4;
@@ -42,6 +43,7 @@ const BAD_STATE: i64 = -20;
 const EBUSY: c_int = -16;
 const EINVAL: c_int = -22;
 const EIO: c_int = -5;
+
 /// Handle rights.
 const DUPLICATE: u32 = 1 << 0;
 const TRANSFER: u32 = 1 << 1;
@@ -87,6 +89,7 @@ fn wait_unreferenced(cookie: u64, mem: sys::Handle, tracker: &mut Tracker, key: 
     // The wait is known before it is registered, as its packet can come
     // at once, on the thread that answers.
     WAITS.lock().insert(key, cookie);
+
     // SAFETY: the call takes no pointers.
     let status = unsafe { sys::object_wait_async(mem, port, key, UNREFERENCED, 0) };
     if status == mikros_rt::OK {
@@ -110,6 +113,7 @@ pub struct File {
     shared: Shared,
     /// The object's size, the file's rounded up to whole pages, or a page.
     len: Cell<u64>,
+
     /// The file, which stays open as long as the server runs, as the
     /// object does.
     open: Rc<Open>,
@@ -176,6 +180,7 @@ impl File {
         let pager = PAGER.load(Ordering::Relaxed);
         let mut ranges = [0u64; 2];
         let mut count = 0;
+
         // SAFETY: the pointers describe `ranges` and `count`.
         let status = unsafe {
             sys::pager_query_dirty(
@@ -188,6 +193,7 @@ impl File {
                 &mut count,
             )
         };
+
         status == mikros_rt::OK && count == 0
     }
 
@@ -201,6 +207,7 @@ impl File {
             unsafe { sys::mem_clone(self.mem.raw(), 0, 0, len, &mut raw) },
             raw,
         )?;
+
         let mut out = 0;
         // SAFETY: the out pointer is valid for the call; the kernel closes
         // the old handle.
@@ -222,6 +229,7 @@ impl File {
         let len = size.next_multiple_of(PAGE).max(PAGE);
         let old = self.len.replace(len);
         let pager = PAGER.load(Ordering::Relaxed);
+
         if len < old {
             // SAFETY: the call takes no pointers.
             unsafe { sys::pager_op(pager, self.mem.raw(), OP_DISCARD, len, old - len) };
@@ -311,6 +319,7 @@ impl Fs {
         let Some(file) = self.shares.get(open.key) else {
             return;
         };
+
         let size = match size {
             Some(size) => size,
             None => match open.attributes() {
@@ -337,6 +346,7 @@ impl Fs {
         start()?;
         let size = open.attributes()?.size;
         let len = size.next_multiple_of(PAGE).max(PAGE);
+
         let cookie = self.shares.next.get() + 1;
         self.shares.next.set(cookie);
         let mut raw = 0;
@@ -357,6 +367,7 @@ impl Fs {
             pinned: Cell::new(false),
             cookie,
         });
+
         self.shares
             .files
             .borrow_mut()
@@ -372,6 +383,7 @@ fn start() -> Result<(), Error> {
         return Ok(());
     }
     let (mut pager, mut port) = (0, 0);
+
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
         if sys::pager_create(0, &mut pager) != mikros_rt::OK {
@@ -382,6 +394,7 @@ fn start() -> Result<(), Error> {
             return Err(Error::Io);
         }
     }
+
     PAGER.store(pager, Ordering::Relaxed);
     PORT.store(port, Ordering::Relaxed);
     if !host::start_thread(answer, core::ptr::null_mut()) {
@@ -407,6 +420,7 @@ extern "C" fn answer(_: *mut c_void) {
             unreferenced(word(&packet, 0));
             continue;
         }
+
         if half(&packet, 8) != PACKET_PAGER || half(&packet, 16) != PAGER_READ {
             continue;
         }
@@ -424,6 +438,7 @@ extern "C" fn answer(_: *mut c_void) {
                 break;
             }
         }
+
         let mut at = offset;
         while at < end {
             if !lend(pager, mem, shared, at) {
@@ -444,6 +459,7 @@ fn unreferenced(key: u64) {
     let Some((mem, _)) = OBJECTS.lock().get(&cookie).copied() else {
         return;
     };
+
     let mut trackers = TRACKERS.lock();
     let Some(tracker) = trackers.get_mut(&cookie) else {
         return;
@@ -465,10 +481,12 @@ fn lend(pager: sys::Handle, mem: sys::Handle, shared: Shared, at: u64) -> bool {
                 // SAFETY: the call takes no pointers.
                 unsafe { sys::pager_lend(pager, mem, at, PAGE, source, offset) }
             });
+
             // SAFETY: as above.
             unsafe { shared.lent() };
             status == Some(mikros_rt::OK)
         }
+
         Err(_) => false,
     }
 }
@@ -479,6 +497,7 @@ extern "C" fn mikros_host_share_op(cookie: u64, op: u32, first: u64, count: u64)
         return EINVAL;
     };
     let pager = PAGER.load(Ordering::Relaxed);
+
     // SAFETY: the call takes no pointers.
     match unsafe { sys::pager_op(pager, mem, op, first * PAGE, count * PAGE) } {
         mikros_rt::OK => 0,
@@ -498,6 +517,7 @@ extern "C" fn mikros_host_share_dirty(
     let Some((mem, _)) = OBJECTS.lock().get(&cookie).copied() else {
         return EINVAL.into();
     };
+
     let pager = PAGER.load(Ordering::Relaxed);
     let mut n = 0;
 
@@ -513,6 +533,7 @@ extern "C" fn mikros_host_share_dirty(
             &mut n,
         )
     };
+
     if status != mikros_rt::OK {
         return EIO.into();
     }

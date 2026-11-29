@@ -42,6 +42,7 @@ fn changes(
     after: impl FnOnce(&Image),
 ) {
     start();
+
     let image = Image::new(name, size, &[]);
     let disk = CString::new(name).unwrap();
 
@@ -53,6 +54,7 @@ fn changes(
         change(&root);
         check(&root);
     }
+
     drop(mount);
     image.check();
     after(&image);
@@ -79,6 +81,7 @@ fn mode(root: &Node<'_>, path: &str) -> u32 {
 fn names(dir: &Node<'_>) -> BTreeSet<Vec<u8>> {
     let mut names = BTreeSet::new();
     let mut cookie = 0;
+
     loop {
         let mut more = false;
         dir.read_dir(&mut cookie, |name, _, _| {
@@ -89,6 +92,7 @@ fn names(dir: &Node<'_>) -> BTreeSet<Vec<u8>> {
             true
         })
         .unwrap();
+
         if !more {
             return names;
         }
@@ -109,6 +113,7 @@ fn creates_and_removes_entries() {
             let d = root.create(b"d", Kind::Directory, 0o755).unwrap();
             d.create(b"f", Kind::File, 0o640).unwrap();
             root.create(b"s", Kind::Symlink(c"d/f"), 0).unwrap();
+
             assert_eq!(root.create(b"d", Kind::File, 0o644).err(), Some(EEXIST));
             root.create(b"e", Kind::Directory, 0o755).unwrap();
             assert_eq!(root.remove(b"e", false).err(), Some(EISDIR));
@@ -130,6 +135,7 @@ fn creates_and_removes_entries() {
             assert_eq!(walk(root, "d/f").attributes().unwrap().size, 0);
             let s = walk(root, "s");
             assert_eq!(s.attributes().unwrap().mode & MODE_TYPE, MODE_SYMLINK);
+
             let mut target = [0; 16];
             let len = s.read_link(&mut target).unwrap();
             assert_eq!(&target[..len], b"d/f");
@@ -154,6 +160,7 @@ fn renames_and_links() {
             root.create(b"b", Kind::File, 0o600).unwrap();
             a.link(root, b"hard").unwrap();
             assert_eq!(a.link(root, b"b").err(), Some(EEXIST));
+
             assert_eq!(d.link(root, b"d2").err(), Some(EPERM));
             root.rename(b"b", &d, b"b2", 0).unwrap();
             assert_eq!(
@@ -179,6 +186,7 @@ fn renames_and_links() {
             // After the exchange, "d/b2" is the link to "d/a", and
             // "hard" what was "b".
             assert_eq!(walk(root, "d/b2").attributes().unwrap().inode, a.inode);
+
             assert_eq!(mode(root, "hard"), MODE_FILE | 0o600);
             assert_eq!(root.lookup(b"b").err(), Some(ENOENT));
             let expected: BTreeSet<Vec<u8>> = [&b"d"[..], b"hard", b"empty"]
@@ -235,6 +243,7 @@ fn writes_files() {
         None,
         |root| {
             let a = root.create(b"a", Kind::File, 0o644).unwrap();
+
             write_all(&a, 0, &noise(1, 300_000));
             write_all(&a, 100_000, &noise(2, 50_000));
             assert_eq!(a.append(&noise(3, 10_000)), Ok((10_000, 300_000)));
@@ -249,6 +258,7 @@ fn writes_files() {
                 group: Some(1001),
             })
             .unwrap();
+
             let attributes = a.attributes().unwrap();
             assert_eq!((attributes.accessed, attributes.modified), TIMES);
             a.sync().unwrap();
@@ -263,6 +273,7 @@ fn writes_files() {
                 write_all(&f, 0, &noise(10 + i as u64, 100 + i));
             }
             let d = root.create(b"d", Kind::Directory, 0o755).unwrap();
+
             assert_eq!(d.write(0, b"x").err(), Some(EISDIR));
         },
         |root| {
@@ -278,6 +289,7 @@ fn writes_files() {
             assert!(read_all(&a) == contents());
             assert_eq!(read_all(&walk(root, "small")), noise(4, 50));
             let m = walk(root, "m");
+
             for (i, name) in many().iter().enumerate() {
                 let f = m.lookup(name).unwrap();
                 assert_eq!(read_all(&f), noise(10 + i as u64, 100 + i));
@@ -295,6 +307,7 @@ fn zstd_extents(image: &Image) -> usize {
         .arg(&image.0)
         .output()
         .unwrap();
+
     assert!(output.status.success());
     std::string::String::from_utf8_lossy(&output.stdout)
         .matches("compression 3")
@@ -304,6 +317,7 @@ fn zstd_extents(image: &Image) -> usize {
 #[test]
 fn writes_compressed_files() {
     let data = text(8 << 20);
+
     changes(
         "writes-compressed",
         256 << 20,
@@ -340,6 +354,7 @@ fn writes_more_than_the_dirty_limit() {
             // The writer outpaces writeback only if making its data is
             // cheap.
             let mut buf = noise(7, 1 << 20);
+
             for i in 0..MIB {
                 tag(&mut buf, i);
                 assert_eq!(file.write(i << 20, &buf), Ok(1 << 20));
@@ -380,6 +395,7 @@ fn syncs_files_through_crashes() {
         a.sync().unwrap();
         std::fs::copy(&image.0, &crashed.0).unwrap();
     }
+
     drop(mount);
     Disk::add(c"syncs-crashed", crashed.open(), false).unwrap();
     {
@@ -416,6 +432,7 @@ fn discards_what_is_freed() {
             tag(&mut buf, i);
             write_all(&file, i << 20, &buf);
         }
+
         file.sync().unwrap();
         drop(file);
         let before = allocated(&image);
@@ -445,6 +462,7 @@ fn clones_ranges() {
     start();
     let image = Image::new("clones", 256 << 20, &[]);
     Disk::add(c"clones", image.open(), false).unwrap();
+
     {
         let mount = Mount::new(c"/dev/clones", false, None).unwrap();
         let root = mount.root().unwrap();
@@ -452,6 +470,7 @@ fn clones_ranges() {
         let a = root.create(b"a", Kind::File, 0o644).unwrap();
         write_all(&a, 0, &data);
         mount.sync().unwrap();
+
         let before = allocated(&image);
         let b = root.create(b"b", Kind::File, 0o644).unwrap();
         assert_eq!(b.clone_range(0, &a, 0, 0), Ok(LEN));
@@ -483,6 +502,7 @@ fn keeps_extended_attributes() {
         None,
         |root| {
             let a = root.create(b"a", Kind::File, 0o644).unwrap();
+
             assert_eq!(a.xattr(ACCESS, 1024), Ok(None));
             a.set_xattr(ACCESS, Some(&value)).unwrap();
             assert_eq!(a.xattr(ACCESS, 1024), Ok(Some(value.clone())));
@@ -498,6 +518,7 @@ fn keeps_extended_attributes() {
         },
         |root| {
             assert_eq!(walk(root, "a").xattr(ACCESS, 1024), Ok(Some(value.clone())));
+
             let d = walk(root, "d");
             assert_eq!(d.xattr(DEFAULT, 1024), Ok(Some(value[..12].to_vec())));
             assert_eq!(d.xattr(ACCESS, 1024), Ok(None));

@@ -8,6 +8,7 @@
 //! on it, for writing unless the partition is read-only or its `live`
 //! property is `true` (MIKSPEC-0053.R14), with the options of `OPTIONS`,
 //! which compress with zstd only (MIKSPEC-0053.R15), and publishes it
+
 //! as a service of class `filesystem` that serves `mikros.fs.Filesystem`
 //! (MIKSPEC-0049.R13). `Start` fails with `NOT_SUPPORTED` for a partition
 //! that holds no btrfs. Changes are durable when their calls return if
@@ -26,6 +27,7 @@ mod disk;
 mod file;
 mod fs;
 mod host;
+
 mod lock;
 mod node;
 mod share;
@@ -43,6 +45,7 @@ use fs::Fs;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverReconnectResponse, DriverRequest,
     DriverStartRequest, DriverStartResponse, DriverStopResponse,
@@ -65,6 +68,7 @@ const EINVAL: i32 = -22;
 const SERVICE_CLASS: &str = "filesystem";
 /// The class of the service that manages the file system's subvolumes.
 const SUBVOLUMES_CLASS: &str = "subvolumes";
+
 /// The options of the mount: the free space tree, which a writable mount
 /// builds when the file system has none yet, and data compressed with
 /// zstd; and with them, on a partition that takes `Discard`, discarding
@@ -74,6 +78,7 @@ const OPTIONS_DISCARD: &CStr = c"space_cache=v2,compress=zstd,discard=async";
 /// The options of a live system's mount, which writes nothing: not even
 /// what the log tree holds is replayed.
 const OPTIONS_LIVE: &CStr = c"space_cache=v2,compress=zstd,rescue=nologreplay";
+
 /// The property of the partition that says how its changes may be
 /// cached (MIKSPEC-0025.R33), and the value that has them durable at
 /// once; any other value, or none, lets them be written back.
@@ -98,6 +103,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -119,6 +125,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::Start(_, responder) if served.is_some() => {
                     responder.reply(s, Err(Status::BadState))
                 }
+
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &directory, &reactor, &spawner) {
                         Ok((fs, manager)) => {
@@ -131,6 +138,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some(fs) = &served {
                         fs.write_out();
@@ -147,6 +155,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     ),
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -189,8 +198,10 @@ fn start(
 ) -> Result<(Rc<Fs>, DeviceManagerAsyncClient), Status> {
     let property = |key: &str| {
         let found = request.device.properties.iter().find(|p| p.key == key);
+
         found.map(|p| p.value.clone())
     };
+
     let quick_disconnect = property(CACHE).as_deref() == Some(QUICK_DISCONNECT);
     let live = property(LIVE).as_deref() == Some("true");
     let system = property(SYSTEM);
@@ -208,6 +219,7 @@ fn start(
     let disk: &'static Disk = Box::leak(Box::new(disk));
     let read_only = disk.read_only() || live;
     let handle = disk as *const Disk as *mut c_void;
+
     // SAFETY: the handle points to a disk that is never freed, which the
     // host layer's disk calls take.
     unsafe {
@@ -250,6 +262,7 @@ fn start(
                 "btrfs: @system has no version {:?}, which the partition's system property names; the file system is not published",
                 system.as_deref().unwrap_or_default()
             );
+
             Status::NotFound
         }
         _ => Status::Internal,
@@ -271,11 +284,13 @@ fn broker(
     const DEADLINE: i64 = i64::MAX;
     let (broker, server) = endpoints::<Broker>().ok()?;
     let connected = directory.connect(BROKER.into(), None, server.into_handle(), DEADLINE);
+
     if !matches!(connected, Ok(Ok(_))) {
         return None;
     }
     let (numbers, server) = endpoints::<AppNumbers>().ok()?;
     let connected = directory.connect(APP_NUMBERS.into(), None, server.into_handle(), DEADLINE);
+
     if !matches!(connected, Ok(Ok(_))) {
         return None;
     }
@@ -294,6 +309,7 @@ async fn publish(fs: Rc<Fs>, manager: DeviceManagerAsyncClient) {
         && let Ok(Ok(_)) = manager.publish_service(SERVICE_CLASS.into(), client).await
     {
         fs.spawner.spawn(fs::serve_provider(fs.clone(), server));
+
         if let Ok((client, server)) = endpoints::<Provider>()
             && let Ok(Ok(_)) = manager
                 .publish_service(SUBVOLUMES_CLASS.into(), client)
@@ -303,6 +319,7 @@ async fn publish(fs: Rc<Fs>, manager: DeviceManagerAsyncClient) {
                 .spawn(subvolumes::serve_provider(fs.clone(), server));
         }
     }
+
     core::future::pending::<()>().await;
     drop(manager);
 }
@@ -318,6 +335,7 @@ async fn harvest(fs: Rc<Fs>) {
         let mut now = 0;
         // SAFETY: the out pointer is valid for the call.
         unsafe { sys::clock_get_monotonic(&mut now) };
+
         if fs.reactor.sleep_until(now + HARVEST_PERIOD).await.is_err() {
             return;
         }

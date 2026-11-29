@@ -30,6 +30,7 @@ impl Connection {
             Some((open, name)) => (Some(open), name),
             None => (None, String::from(name)),
         };
+
         let name = name.as_str();
         if self.fs.is_booted(&self.open, name) {
             return Err(Error::AccessDenied);
@@ -43,6 +44,7 @@ impl Connection {
         self.fs
             .watches
             .notify(self.open.key, &[event(WatchKind::Removed, 0, name)]);
+
         if let Some(removed) = removed
             && removed
                 .attributes()
@@ -88,6 +90,7 @@ impl Connection {
             }
             _ => None,
         };
+
         let q = NodeRenameRequest { name, ..q };
         let target = replacing.as_deref().unwrap_or(&q.new_name);
         let booted = self.fs.is_booted(&to, target) || self.fs.is_booted(&to, &q.new_name);
@@ -112,6 +115,7 @@ impl Connection {
             Ok(()) => q.new_name.as_str(),
             Err(_) => target,
         };
+
         if let Some(replaced) = &replaced
             && replaced.key != moved.key
         {
@@ -126,6 +130,7 @@ impl Connection {
         let cookie = self.fs.watches.move_cookie();
         let from = event(WatchKind::MovedFrom, cookie, &q.name);
         let into = event(WatchKind::MovedTo, cookie, new_name);
+
         if to.key == self.open.key {
             self.fs.watches.notify(to.key, &[from, into]);
         } else {
@@ -159,6 +164,7 @@ impl Connection {
             .find(&to, &q.other_name)
             .await?
             .ok_or(Error::NotFound)?;
+
         if self.fs.is_booted(&self.open, &name) || self.fs.is_booted(&to, &other) {
             return Err(Error::AccessDenied);
         }
@@ -174,6 +180,7 @@ impl Connection {
         self.fs
             .renamed(to.key, &other, Some((self.open.key, &name)));
         self.fs.renamed(to.key, SWAPPING, Some((to.key, &other)));
+
         for (node, (from, old), (into, new)) in [
             (a.key, (self.open.key, &name), (to.key, &other)),
             (b.key, (to.key, &other), (self.open.key, &name)),
@@ -182,6 +189,7 @@ impl Connection {
             self.fs
                 .watches
                 .notify(from, &[event(WatchKind::MovedFrom, cookie, old)]);
+
             self.fs
                 .watches
                 .notify(into, &[event(WatchKind::MovedTo, cookie, new)]);
@@ -212,6 +220,7 @@ impl Connection {
         node.node
             .link(&to.node, q.new_name.as_bytes())
             .map_err(error)?;
+
         self.fs
             .watches
             .notify(to.key, &[event(WatchKind::Created, 0, &q.new_name)]);
@@ -238,6 +247,7 @@ impl Connection {
             .node
             .create(name.as_bytes(), Kind::Symlink(target.as_c_str()), 0o777)
             .map_err(error)?;
+
         self.own(&node, &self.open, 0o777)?;
         self.fs
             .watches
@@ -268,6 +278,7 @@ impl Fs {
         // SAFETY: the kernel just created the handle for us.
         let event = unsafe { OwnedHandle::from_raw(raw) };
         let (koid, _) = koids(&event).ok_or(Error::Io)?;
+
         let mut token = 0;
         // SAFETY: the out pointer is valid for the call.
         if unsafe { sys::handle_duplicate(event.raw(), TOKEN_RIGHTS, &mut token) } != mikros_rt::OK
@@ -294,6 +305,7 @@ impl Fs {
 pub(crate) fn koids(handle: &OwnedHandle) -> Option<(u64, u64)> {
     let mut record = [0u8; 24];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -304,6 +316,7 @@ pub(crate) fn koids(handle: &OwnedHandle) -> Option<(u64, u64)> {
             &mut len,
         )
     };
+
     let id = u64::from_le_bytes(record[..8].try_into().ok()?);
     let related = u64::from_le_bytes(record[8..16].try_into().ok()?);
     (status == mikros_rt::OK).then_some((id, related))

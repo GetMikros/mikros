@@ -67,6 +67,7 @@ impl Namespace {
         if self.controller.failed.get() {
             return Err(Status::Internal);
         }
+
         let first = (offset / PAGE) as usize;
         let within = offset % PAGE;
         let count = (within + len).div_ceil(PAGE) as usize;
@@ -77,6 +78,7 @@ impl Namespace {
         let prp2 = match count {
             1 => 0,
             2 => touched[1],
+
             _ => {
                 let page = self.controller.page()?;
                 for (i, address) in touched[1..].iter().enumerate() {
@@ -92,6 +94,7 @@ impl Namespace {
         let command = Command::read_write(write, self.nsid, block, blocks, prp1, prp2, fua);
         let mark = self.controller.unconfirmed.mark();
         let done = self.controller.io.submit(command).await;
+
         // A PRP list that the controller had when it did not confirm a
         // reset is dropped, closing its pin into the quarantine, rather
         // than taken for another command's list (MIKSPEC-0080.R7).
@@ -113,6 +116,7 @@ impl Namespace {
             nsid: self.nsid,
             ..Command::default()
         };
+
         self.controller
             .io
             .submit(command)
@@ -130,6 +134,7 @@ impl Namespace {
             }
             let page = self.controller.page()?;
             let mut ranges = 0;
+
             while count > 0 && ranges < RANGES_MAX {
                 let n = count.min(RANGE_BLOCKS_MAX);
                 let at = 16 * ranges;
@@ -148,6 +153,7 @@ impl Namespace {
                 cdw: [ranges as u32 - 1, DEALLOCATE, 0, 0, 0, 0],
                 ..Command::default()
             };
+
             let mark = self.controller.unconfirmed.mark();
             let done = self.controller.io.submit(command).await;
             // As for PRP lists in `transfer`.
@@ -170,6 +176,7 @@ impl mikros_storage::Disk for Namespace {
         if self.discards() {
             flags |= BlockFlags::DISCARD.0;
         }
+
         let identity = &self.controller.identity;
         BlockInfo {
             block_size: self.block_size,

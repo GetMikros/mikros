@@ -14,6 +14,7 @@ mod queue;
 mod regs;
 use crate::driver::controller::Controller;
 use crate::driver::namespace::Namespace;
+
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::rc::Rc;
@@ -26,6 +27,7 @@ use core::task::{Poll, Waker};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverConnectChildResponse,
     DriverReconnectResponse, DriverRequest, DriverStartRequest, DriverStartResponse,
@@ -82,6 +84,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -105,6 +108,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Ok((started, namespaces, manager)) => {
                             controller = Some(started);
                             let replied = responder.reply(s, Ok(DriverStartResponse {}));
+
                             let task = add_disks(
                                 namespaces,
                                 manager,
@@ -115,6 +119,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             spawner.spawn(task);
                             replied
                         }
+
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
@@ -126,6 +131,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 // A restarted PCI bus driver gives a new bus channel.
                 DriverRequest::Reconnect(request, responder) => match &controller {
                     Some(controller) => {
@@ -157,6 +163,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         };
                         let _ = responder.reply(server.server(), Ok(DriverConnectChildResponse {}));
                         let writer = namespace.writer.clone();
+
                         mikros_storage::serve_bus(
                             namespace,
                             request.bus,
@@ -166,6 +173,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         )
                         .await;
                     });
+
                     Ok(())
                 }
             };
@@ -208,6 +216,7 @@ async fn start(
     let mut namespaces = Vec::new();
     for info in controller.namespaces().await? {
         let usable = matches!(info.block_size, 512 | 4096) && info.metadata == 0;
+
         if !usable {
             mikros_rt::log!(
                 Info,
@@ -218,6 +227,7 @@ async fn start(
             );
             continue;
         }
+
         namespaces.push(Rc::new(Namespace {
             nsid: info.nsid,
             block_size: info.block_size as u32,
@@ -256,6 +266,7 @@ async fn add_disks(
             key: "location".into(),
             value: format!("nvme-{}", namespace.nsid),
         });
+
         let device = manager
             .add_device(name, vec![DISK_ID.into()], properties, vec![])
             .await;
@@ -275,6 +286,7 @@ async fn add_disks(
             spawner.spawn(task);
         }
     }
+
     core::future::pending::<()>().await;
     drop(manager);
 }
