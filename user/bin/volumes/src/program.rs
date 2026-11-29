@@ -25,6 +25,7 @@ pub fn main() -> ExitCode {
         Ok(request) => request,
         Err(reason) => return fail(INVALID, &reason),
     };
+
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail(FAILURE, "cannot reach the service directory");
     };
@@ -44,6 +45,7 @@ pub fn main() -> ExitCode {
                 false => write(&listing::text(&listed, Paint::stdout(&run))),
             }
         }
+
         Request::Call(call, volume) => match call_on(&volumes, call, &volume) {
             Ok(()) => ExitCode::from(SUCCESS),
             Err(why) => fail(FAILURE, &why),
@@ -68,6 +70,7 @@ fn mounted() -> BTreeMap<String, (String, String)> {
     let Ok(entries) = std::fs::read_dir(FOLDER) else {
         return by_id;
     };
+
     for entry in entries.flatten() {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
@@ -95,6 +98,7 @@ fn list(volumes: &VolumesClient) -> Result<Vec<Volume>, String> {
         if page.is_empty() {
             return Ok(all);
         }
+
         all.extend(page.into_iter().map(|v| {
             let named = names.get(&v.id).filter(|_| v.mounted);
             Volume {
@@ -124,6 +128,7 @@ fn call_on(volumes: &VolumesClient, call: Call, volume: &str) -> Result<(), Stri
         Call::Eject => volumes.eject(id, FOREVER).map(|r| r.map(drop)),
         Call::Mount => volumes.mount(id, FOREVER).map(|r| r.map(drop)),
     };
+
     match done {
         Ok(Ok(())) => Ok(()),
         Ok(Err(status)) => Err(listing::failure(

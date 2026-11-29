@@ -5,6 +5,7 @@
 //! device memory, and obtains a `BTI` resource for the requester IDs of
 //! the bridge's buses with `RequestResource`. The driver then adds each
 //! function with a type 0 header as a child device, with its BARs
+
 //! claimed and a bus transaction initiator of its own, and replies to
 //! `Start` once the device manager has replied to each. For each child,
 //! it serves `Device` on the bus channel that `ConnectChild` gives it;
@@ -22,6 +23,7 @@ use crate::driver::bus::{Bus, Dma, KIND_BTI, KIND_MMIO};
 use crate::driver::ecam::Ecam;
 use alloc::rc::Rc;
 use mikros_rt::exec::Executor;
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::driver::{
@@ -57,6 +59,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = Rc::new(DriverAsyncServer::new(end, reactor.clone()));
     let process = managed.header.process.raw();
@@ -76,6 +79,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     };
+
                     match start(request, process, directory, &reactor, &spawner).await {
                         Ok(started) => {
                             let started = Rc::new(started);
@@ -87,6 +91,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             crate::driver::bus::enumerate(started).await;
                             responder.reply(s, Ok(DriverStartResponse {}))
                         }
+
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
@@ -109,6 +114,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         continue;
                     };
                     let server = server.clone();
+
                     spawner.spawn(async move {
                         let reset = match bus.function(request.device).await {
                             Some(function) => crate::driver::reset::reset(&bus, &function).await,
@@ -134,6 +140,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         };
                         let connected = Ok(DriverConnectChildResponse {});
                         let _ = responder.reply(server.server(), connected);
+
                         crate::driver::device::serve(
                             bus,
                             function,
@@ -143,6 +150,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         )
                         .await;
                     });
+
                     Ok(())
                 }
             };
@@ -165,6 +173,7 @@ async fn start(
 ) -> Result<Bus, Status> {
     let property = |key: &str| {
         let found = request.device.properties.iter().find(|p| p.key == key);
+
         found.and_then(|p| p.value.parse::<u64>().ok())
     };
 
@@ -175,6 +184,7 @@ async fn start(
         .find(|p| p.key == "ecam_base")
         .and_then(|p| p.value.strip_prefix("0x"))
         .and_then(|b| u64::from_str_radix(b, 16).ok());
+
     let (Some(segment), Some(start), Some(end), Some(ecam_base)) = (
         property("segment"),
         property("bus_start"),
@@ -183,6 +193,7 @@ async fn start(
     ) else {
         return Err(Status::InvalidArgs);
     };
+
     let (Ok(segment), Ok(bus_start), Ok(bus_end)) = (
         u16::try_from(segment),
         u8::try_from(start),
@@ -200,6 +211,7 @@ async fn start(
     let ecam = Ecam::map(process, mmio, base, bus_start, bus_end)
         .map_err(|s| Status::from_raw(s as i32))?;
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
+
     let first = (u64::from(segment) << 16) | (u64::from(bus_start) << 8);
     let count = (u64::from(bus_end) - u64::from(bus_start) + 1) << 8;
     let bti = match manager
@@ -216,6 +228,7 @@ async fn start(
         .properties
         .iter()
         .any(|p| p.key == "dma_isolated" && p.value == "true");
+
     Ok(Bus::new(
         ecam,
         segment,
@@ -223,6 +236,7 @@ async fn start(
         directory,
         Dma {
             bti_resource: bti,
+
             isolated,
         },
         reactor.clone(),

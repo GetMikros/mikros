@@ -26,6 +26,7 @@ STUB(enable_delayed_work)
 STUB(filemap_fault)
 STUB(filemap_map_pages)
 STUB(get_user_pages_fast)
+
 STUB(mmput)
 STUB(pidfd_pid)
 STUB(pidfd_prepare)

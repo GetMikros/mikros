@@ -25,6 +25,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let mut told = Told {
         run: &run,
         paint: Paint::stdout(&run),
@@ -39,6 +40,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let directory = match central::read(&mut file) {
         Ok(directory) => directory,
         Err(why) => {
@@ -69,6 +71,7 @@ pub fn main() -> ExitCode {
                 junk: run.has("-j"),
                 existing: args::existing(&run),
             };
+
             if !extract::extract(
                 &mut file,
                 &directory,
@@ -98,6 +101,7 @@ fn test(file: &mut BufReader<File>, records: &[&Record], told: &mut Told, name: 
             let mut data = Crc::new(data);
             io::copy(&mut data, &mut io::sink())
                 .map_err(|e| format!("cannot read its data: {e}"))?;
+
             if data.count != record.size {
                 return Err(format!(
                     "its data is {} bytes, not the {} that the archive gives",
@@ -106,6 +110,7 @@ fn test(file: &mut BufReader<File>, records: &[&Record], told: &mut Told, name: 
             }
             data::checked(record, data.crc())
         });
+
         match checked {
             Ok(()) if !quiet => {
                 let tested = format!("{}  OK", record.name);
@@ -124,6 +129,7 @@ fn test(file: &mut BufReader<File>, records: &[&Record], told: &mut Told, name: 
 /// Writes the contents of the entries to standard output.
 fn pipe(file: &mut BufReader<File>, records: &[&Record], told: &mut Told) {
     let mut out = io::stdout().lock();
+
     for record in records.iter().filter(|r| !r.is_folder()) {
         let written = data::open(file, record).and_then(|data| {
             let mut data = Crc::new(data);
@@ -187,6 +193,7 @@ impl Space for Volumes {
             .find(|n| !n.is_empty())
             .cloned()
             .unwrap_or_else(|| shown.to_string());
+
         Ok(Volume {
             name,
             total: info.total_bytes,

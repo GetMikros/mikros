@@ -17,6 +17,7 @@ pub const READ_FPDMA_QUEUED: u8 = 0x60;
 pub const WRITE_FPDMA_QUEUED: u8 = 0x61;
 pub const FLUSH_CACHE_EXT: u8 = 0xEA;
 pub const IDENTIFY_DEVICE: u8 = 0xEC;
+
 pub const DATA_SET_MANAGEMENT: u8 = 0x06;
 /// The LBA mode bit of the device register, and the bit of WRITE FPDMA
 /// QUEUED's device register that forces unit access.
@@ -44,6 +45,7 @@ pub struct Identity {
     pub lba48: bool,
     pub sectors: u64,
     pub sector_size: u32,
+
     /// Native command queuing, and its queue depth.
     pub ncq: bool,
     pub queue_depth: u32,
@@ -59,6 +61,7 @@ impl Identity {
     pub fn parse(w: &[u16; 256]) -> Option<Identity> {
         let sector_size = sector_size(w)?;
         let sectors = (0..4).fold(0u64, |n, i| n | u64::from(w[100 + i]) << (16 * i));
+
         Some(Identity {
             model: text(&w[27..47]),
             serial: text(&w[10..20]),
@@ -66,6 +69,7 @@ impl Identity {
             sectors,
             sector_size,
             ncq: w[76] & 1 << 8 != 0,
+
             queue_depth: u32::from(w[75] & 0x1F) + 1,
             trim: w[169] & 1 != 0,
             write_cache: w[85] & 1 << 5 != 0,
@@ -85,6 +89,7 @@ fn sector_size(w: &[u16; 256]) -> Option<u32> {
     } else {
         512
     };
+
     (size >= 512 && size.is_power_of_two()).then_some(size)
 }
 
@@ -102,6 +107,7 @@ fn text(words: &[u16]) -> String {
             }
         })
         .collect();
+
     String::from(text.trim())
 }
 
@@ -142,9 +148,11 @@ pub fn read_write(
         Ata {
             command: match (write, forced) {
                 (true, true) => WRITE_DMA_FUA_EXT,
+
                 (true, false) => WRITE_DMA_EXT,
                 (false, _) => READ_DMA_EXT,
             },
+
             lba: block,
             count,
             device: DEVICE_LBA,

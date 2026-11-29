@@ -54,6 +54,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
         Some("eject") => Call::Eject,
         Some(_) => Call::Mount,
     };
+
     if json {
         let subcommand = run.subcommand().unwrap_or_default();
         return Err(format!("--json does not go with {subcommand}"));
@@ -117,6 +118,7 @@ pub fn text(volumes: &[Volume], paint: Paint) -> String {
                 true => "yes",
                 false => "no",
             };
+
             vec![
                 or_none(&v.name, Some(Role::Path(EntryType::Folder))),
                 (v.id.clone(), Some(Role::Number)),
@@ -136,6 +138,7 @@ pub fn json(volumes: &[Volume]) -> String {
         Some(text) => json_string(text),
         None => "null".into(),
     };
+
     let objects: Vec<String> = volumes
         .iter()
         .map(|v| {
@@ -149,6 +152,7 @@ pub fn json(volumes: &[Volume]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -208,6 +212,7 @@ mod tests {
             read_args(&["eject", "STICK"]),
             Ok(Request::Call(Call::Eject, "STICK".into()))
         );
+
         assert_eq!(
             read_args(&["mount", "1234-abcd"]),
             Ok(Request::Call(Call::Mount, "1234-abcd".into()))
@@ -227,6 +232,7 @@ mod tests {
             read_args(&["mount", "a", "b"]),
             invalid("unexpected argument b")
         );
+
         assert_eq!(
             read_args(&["--json", "eject", "a"]),
             invalid("--json does not go with eject")
@@ -255,6 +261,7 @@ mod tests {
             ),
             volume(None, "1234-abcd", None, State::Ejected),
         ];
+
         assert_eq!(
             text(&volumes, Paint::never()),
             "NAME   ID                                    TYPE  STATE    REMOVABLE\n\
@@ -268,6 +275,7 @@ mod tests {
         );
         let on = Paint::new(Some("always"), false, None);
         let paint = |sgr: &str, t: &str| format!("\x1b[{sgr}m{t}\x1b[0m");
+
         assert_eq!(
             text(&volumes, on).lines().nth(2).unwrap(),
             format!(
@@ -285,6 +293,7 @@ mod tests {
             removable: false,
             ..volume(None, "1234-abcd", None, State::Hidden)
         };
+
         assert_eq!(
             json(&[volume(Some("A"), "x", Some("exfat"), State::Mounted), fixed]),
             "[{\"name\":\"A\",\"id\":\"x\",\"type\":\"exfat\",\"state\":\"mounted\",\
@@ -300,6 +309,7 @@ mod tests {
             failure(Call::Eject, "STICK", "not_found"),
             "STICK: no such volume"
         );
+
         assert_eq!(
             failure(Call::Eject, "STICK", "bad_state"),
             "STICK: already ejected"

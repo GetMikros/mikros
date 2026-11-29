@@ -34,6 +34,7 @@ static void read_overrides(void)
            ACPI_ADD_PTR(ACPI_SUBTABLE_HEADER, entry, entry->Length) <= end &&
            override_count < OVERRIDES_MAX) {
         ACPI_MADT_INTERRUPT_OVERRIDE *source = (ACPI_MADT_INTERRUPT_OVERRIDE *)entry;
+
         if (entry->Type == ACPI_MADT_TYPE_INTERRUPT_OVERRIDE &&
             entry->Length >= sizeof(*source) && source->Bus == 0) {
             overrides[override_count].source = source->SourceIrq;
@@ -52,6 +53,7 @@ UINT32 glue_isa_irq(UINT8 irq, UINT32 *flags)
         if (overrides[i].source != irq) {
             continue;
         }
+
         UINT16 polarity = overrides[i].flags & ACPI_MADT_POLARITY_MASK;
         UINT16 trigger = overrides[i].flags & ACPI_MADT_TRIGGER_MASK;
         if (polarity == ACPI_MADT_POLARITY_ACTIVE_HIGH) {
@@ -59,6 +61,7 @@ UINT32 glue_isa_irq(UINT8 irq, UINT32 *flags)
         } else if (polarity == ACPI_MADT_POLARITY_ACTIVE_LOW) {
             *flags |= MIKROS_ACPI_ACTIVE_LOW;
         }
+
         if (trigger == ACPI_MADT_TRIGGER_EDGE) {
             *flags &= ~MIKROS_ACPI_LEVEL;
         } else if (trigger == ACPI_MADT_TRIGGER_LEVEL) {
@@ -75,6 +78,7 @@ UINT32 glue_isa_irq(UINT8 irq, UINT32 *flags)
  * overrides the number's trigger mode or polarity. Returns an
  * ACPI_STATUS. */
 UINT32 mikros_acpi_sci(UINT32 *number, UINT32 *gsi, UINT32 *flags)
+
 {
     read_overrides();
     *number = AcpiGbl_FADT.SciInterrupt;

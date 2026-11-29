@@ -10,6 +10,7 @@ use std::process::ExitCode;
 pub fn main() -> ExitCode {
     let run = start(&COMMAND, &mikros_command::list);
     let mode = paths::mode(&run);
+
     let current = match std::env::current_dir() {
         Ok(current) => current,
         Err(e) => {
@@ -28,6 +29,7 @@ pub fn main() -> ExitCode {
             false => paths::resolve(Path::new(path), &current, mode),
         }
     };
+
     let base = match run.value("--relative-to").map(resolve) {
         None => None,
         Some(Ok(base)) => Some(base),
@@ -42,6 +44,7 @@ pub fn main() -> ExitCode {
     let paint = Paint::stdout(&run);
     let mut failed = false;
     let mut out = io::stdout().lock();
+
     for operand in &run.operands {
         match resolve(operand) {
             Ok(path) => {
@@ -53,6 +56,7 @@ pub fn main() -> ExitCode {
                 let shown = paint.paint(Role::Path(kind), &path.to_string_lossy());
                 failed |= write!(out, "{shown}{end}").is_err();
             }
+
             Err(e) => {
                 let _ = out.flush();
                 complain(&COMMAND, &run, &format!("{operand}: {e}"));

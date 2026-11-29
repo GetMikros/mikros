@@ -22,6 +22,7 @@ const KIND_IRQ: u32 = 3;
 /// The IDs of PS/2 keyboards and mice, as `_HID` or `_CID`.
 const KEYBOARDS: [&str; 2] = ["PNP0303", "PNP030B"];
 const MICE: [&str; 2] = ["PNP0F03", "PNP0F13"];
+
 /// The IDs of CMOS real-time clocks, which get the FADT's century
 /// register as the property `century`.
 const CLOCKS: [&str; 3] = ["PNP0B00", "PNP0B01", "PNP0B02"];
@@ -85,6 +86,7 @@ pub fn add(host: &Host) -> Vec<u64> {
                 true => crate::acpica::devices::century(),
                 false => None,
             };
+
             let name = name_of(&device.path);
             added.extend(add_one(
                 host,
@@ -104,6 +106,7 @@ pub fn add(host: &Host) -> Vec<u64> {
             .flat_map(|d| d.resources.iter().copied())
             .collect();
         let ids = vec![PS2_ID.to_string()];
+
         added.extend(add_one(
             host,
             PS2_NAME.into(),
@@ -136,6 +139,7 @@ fn add_one(
             Kind::Memory => KIND_MMIO,
             Kind::Irq => KIND_IRQ,
         };
+
         // A refused resource is logged and left out.
         match host.request(kind, r.base, r.size, true) {
             Ok(resource) => granted.push(resource),
@@ -158,6 +162,7 @@ fn add_one(
             value: format!("{century:#x}"),
         });
     }
+
     let added = host
         .manager()
         .add_device(name.clone(), hardware_ids, properties, granted, FOREVER);

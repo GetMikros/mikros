@@ -30,6 +30,7 @@ pub fn main() -> ExitCode {
             }
         },
     };
+
     let output: Box<dyn Write> = match output_name {
         "-" => Box::new(io::stdout().lock()),
         path => match File::create(path) {
@@ -45,6 +46,7 @@ pub fn main() -> ExitCode {
     let mut out = io::BufWriter::with_capacity(64 * 1024, output);
     let mut merger = Merger::new(&merge);
     let mut line = Vec::new();
+
     loop {
         line.clear();
         match input.read_until(merge.end, &mut line) {
@@ -56,6 +58,7 @@ pub fn main() -> ExitCode {
                 return ExitCode::from(FAILURE);
             }
         }
+
         if line.last() == Some(&merge.end) {
             line.pop();
         }

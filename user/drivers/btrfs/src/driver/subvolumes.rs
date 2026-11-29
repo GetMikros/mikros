@@ -50,6 +50,7 @@ async fn serve(fs: Rc<Fs>, end: ServerEnd<Subvolumes>) {
                     .await
                     .map(|()| SubvolumesCreateResponse {}),
             ),
+
             SubvolumesRequest::Snapshot(q, r) => r.reply(
                 s,
                 fs.durable(fs.snapshot(&q.source, &q.path, q.read_only))
@@ -63,6 +64,7 @@ async fn serve(fs: Rc<Fs>, end: ServerEnd<Subvolumes>) {
                     .await
                     .map(|()| SubvolumesDeleteResponse {}),
             ),
+
             SubvolumesRequest::SetReadOnly(q, r) => r.reply(
                 s,
                 fs.durable(fs.set_read_only(&q.path, q.read_only))
@@ -81,6 +83,7 @@ fn components(path: &str) -> Result<Vec<&str>, Error> {
         return Err(Error::Invalid);
     }
     let parts: Vec<&str> = path.split('/').collect();
+
     for part in &parts {
         match *part {
             "" | "." | ".." => return Err(Error::Invalid),
@@ -148,6 +151,7 @@ impl Fs {
             .attributes()
             .map_err(error)?
             .device;
+
         let (dir, name) = self.parent(path)?;
         dir.delete_subvolume(name.as_bytes()).map_err(error)?;
         // A subvolume made later may get the same device, and its nodes
@@ -174,6 +178,7 @@ impl Fs {
     fn list_subvolumes(&self, mut cursor: u64) -> Result<SubvolumesListResponse, Error> {
         let root = self.mount.root().map_err(error)?;
         let mut subvolumes = Vec::new();
+
         root.subvolumes(&mut cursor, |path, id, read_only| {
             if subvolumes.len() == LIST_MAX {
                 return false;
@@ -186,6 +191,7 @@ impl Fs {
             true
         })
         .map_err(error)?;
+
         Ok(SubvolumesListResponse {
             subvolumes,
             next: cursor,

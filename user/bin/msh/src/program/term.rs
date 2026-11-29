@@ -11,6 +11,7 @@ use std::ffi::{c_int, c_short, c_ulong, c_void};
 struct Termios {
     iflag: u32,
     oflag: u32,
+
     cflag: u32,
     lflag: u32,
     line: u8,
@@ -99,6 +100,7 @@ pub fn size() -> (usize, usize) {
         width: 0,
         height: 0,
     };
+
     // SAFETY: the pointer is valid for a `Winsize`.
     let got = unsafe { ioctl(0, TIOCGWINSZ, &mut size) };
     match (got, size.columns, size.rows) {
@@ -134,6 +136,7 @@ pub fn wait_for_input_or(other: c_int) -> Ready {
         Pollfd {
             fd: 0,
             events: POLLIN,
+
             revents: 0,
         },
         Pollfd {
@@ -142,6 +145,7 @@ pub fn wait_for_input_or(other: c_int) -> Ready {
             revents: 0,
         },
     ];
+
     // SAFETY: the pointer is valid for the two `Pollfd`s.
     let ready = unsafe { poll(fds.as_mut_ptr(), 2, -1) };
     match ready > 0 && fds[0].revents == 0 && fds[1].revents != 0 {
@@ -156,6 +160,7 @@ pub fn read_input(buf: &mut [u8]) -> std::io::Result<usize> {
     loop {
         // SAFETY: the buffer is valid for its length.
         let n = unsafe { read(0, buf.as_mut_ptr().cast(), buf.len()) };
+
         if n >= 0 {
             return Ok(n as usize);
         }

@@ -21,6 +21,7 @@ const RANGE_SIZE: u64 = 8;
 const RANGE_SECTORS_MAX: u64 = 0xFFFF;
 /// The most sectors one read or write moves.
 const COMMAND_SECTORS_MAX: u64 = 1 << 16;
+
 /// The most bytes a command table's PRD entries cover at any offset that
 /// is a multiple of 4: such a transfer touches at most one page more
 /// than its length fills.
@@ -40,6 +41,7 @@ pub async fn identify(port: &Port, page: &Contiguous) -> Result<Identity, Status
     for (i, word) in w.iter_mut().enumerate() {
         *word = page.read16(2 * i as u64);
     }
+
     let Some(identity) = Identity::parse(&w) else {
         mikros_rt::log!(
             Info,
@@ -106,6 +108,7 @@ impl Disk {
         fua: bool,
     ) -> Result<(), Status> {
         let mut data = Vec::new();
+
         let (mut at, end) = (offset, offset + len);
 
         while at < end {
@@ -120,6 +123,7 @@ impl Disk {
         if data.len() > PRD_MAX {
             return Err(Status::InvalidArgs);
         }
+
         let sectors = len / u64::from(self.identity.sector_size);
         // A count of 0 stands for 65536.
         let count = sectors as u16;
@@ -149,6 +153,7 @@ impl Disk {
             None => self.memory.contiguous(PAGE)?,
         };
         let mark = self.port.unconfirmed.mark();
+
         let done = self.trim(&page, &mut block, &mut count).await;
         // A page of ranges that the port had when it did not confirm a
         // reset is dropped, closing its pin into the quarantine, rather
@@ -167,6 +172,7 @@ impl Disk {
     ) -> Result<(), Status> {
         while *count > 0 {
             page.zero();
+
             let mut ranges = 0;
             while *count > 0 && ranges < PAGE / RANGE_SIZE {
                 let n = (*count).min(RANGE_SECTORS_MAX);
@@ -202,6 +208,7 @@ impl mikros_storage::Disk for Disk {
         if self.identity.trim {
             flags |= BlockFlags::DISCARD.0;
         }
+
         if self.identity.fua {
             flags |= BlockFlags::FUA.0;
         }

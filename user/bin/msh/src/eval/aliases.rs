@@ -66,6 +66,7 @@ impl<S: System> Shell<S> {
                 }
                 self.aliases.insert(name.clone(), words.to_vec());
             }
+
             _ => {
                 return Err(self.fail("`alias` takes `name = words…`, a name, or nothing".into()));
             }
@@ -107,6 +108,7 @@ impl<S: System> Shell<S> {
             }
             StatementKind::Pipeline(p) => self.expand_pipeline(p),
             StatementKind::Expr(e) | StatementKind::Return(Some(e)) => self.expand_expr(e),
+
             StatementKind::If {
                 condition,
                 then,
@@ -118,6 +120,7 @@ impl<S: System> Shell<S> {
                     self.expand_block(otherwise);
                 }
             }
+
             StatementKind::While { condition, body } => {
                 self.expand_condition(condition);
                 self.expand_block(body);
@@ -127,6 +130,7 @@ impl<S: System> Shell<S> {
                 self.expand_expr(items);
                 self.expand_block(body);
             }
+
             StatementKind::Match { value, arms } => {
                 self.expand_expr(value);
                 for arm in arms {
@@ -143,6 +147,7 @@ impl<S: System> Shell<S> {
             }
             // A function keeps its words, wherever it is defined.
             StatementKind::Fn(_) => {}
+
             StatementKind::Param(_)
             | StatementKind::Use(_)
             | StatementKind::Return(None)
@@ -175,6 +180,7 @@ impl<S: System> Shell<S> {
             },
             _ => None,
         };
+
         if let Some(words) = alias {
             let words = words.iter().map(|w| {
                 Argument::Word(Word {
@@ -190,6 +196,7 @@ impl<S: System> Shell<S> {
                 Argument::Block(block) => self.expand_block(block),
             }
         }
+
         for (_, word) in &mut simple.environment {
             self.expand_word(word);
         }
@@ -230,6 +237,7 @@ impl<S: System> Shell<S> {
                     }
                 }
             }
+
             Expr::Variable(v) => self.expand_variable(v),
             Expr::List(items) => items.iter_mut().for_each(|e| self.expand_expr(e)),
             Expr::Record(fields) => fields.iter_mut().for_each(|(_, e)| self.expand_expr(e)),
@@ -243,6 +251,7 @@ impl<S: System> Shell<S> {
                 self.expand_expr(e);
                 self.expand_access(access);
             }
+
             Expr::Pipeline(p) => self.expand_pipeline(p),
             Expr::Block(block) => self.expand_block(block),
             Expr::Words(words) => words.iter_mut().for_each(|w| self.expand_word(w)),

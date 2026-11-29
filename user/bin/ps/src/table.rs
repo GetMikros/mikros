@@ -23,6 +23,7 @@ pub struct Process {
     pub pid: u32,
     pub parent: u32,
     pub process_group: u32,
+
     pub session: u32,
     pub login_session: u32,
     pub user: u32,
@@ -35,6 +36,7 @@ pub struct Process {
 /// aligned to the right, the user and app ID to the left, and the path.
 pub fn text(processes: &[Process], paint: Paint) -> String {
     let header = ["PID", "PARENT", "USER", "APP ID", "PATH"];
+
     let rows: Vec<Vec<Cell>> = processes
         .iter()
         .map(|p| {
@@ -47,6 +49,7 @@ pub fn text(processes: &[Process], paint: Paint) -> String {
             ]
         })
         .collect();
+
     columns(&header, &rows, &[true, true, false, false, false], paint)
 }
 
@@ -70,6 +73,7 @@ pub fn json(processes: &[Process]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -89,6 +93,7 @@ mod tests {
             app_id: app_id.into(),
             path: path.into(),
         };
+
         vec![
             process(1, 0, "system", "system.init", "init"),
             process(27, 3, "system", "system.termsvc", "/usr/bin/termsvc"),
@@ -105,6 +110,7 @@ mod tests {
              27       3  system  system.termsvc  /usr/bin/termsvc\n\
              115      27  ada     system.cli      /usr/bin/msh\n"
         );
+
         assert_eq!(
             text(&[], Paint::never()),
             "PID  PARENT  USER  APP ID  PATH\n"

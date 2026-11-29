@@ -36,6 +36,7 @@ pub fn requested(arguments: sys::Handle) -> Option<Vec<String>> {
     for arg in bytes[8..].split(|b| *b == 0).take(count).skip(1) {
         match core::str::from_utf8(arg) {
             Ok("selftest") => return Some(Vec::new()),
+
             Ok(arg) => {
                 if let Some(names) = arg.strip_prefix("selftest=") {
                     return Some(
@@ -47,6 +48,7 @@ pub fn requested(arguments: sys::Handle) -> Option<Vec<String>> {
                     );
                 }
             }
+
             Err(_) => {}
         }
     }
@@ -64,6 +66,7 @@ pub async fn start(supervisor: &Supervisor, names: &[String]) {
             return;
         }
     };
+
     let mut args = alloc::vec![PROGRAM, "--poweroff"];
     args.extend(names.iter().map(String::as_str));
     let arguments = match launch::arguments(&args) {
@@ -77,6 +80,7 @@ pub async fn start(supervisor: &Supervisor, names: &[String]) {
     let request = SpawnRequest {
         path: PROGRAM.into(),
         arguments,
+
         handles: alloc::vec![
             StartupHandle {
                 role: HandleRole::Stdout,
@@ -89,6 +93,7 @@ pub async fn start(supervisor: &Supervisor, names: &[String]) {
                 handle: error,
             },
         ],
+
         app_id: Some(APP_ID.into()),
         user: launch::CALLER_USER,
         login_session: false,
@@ -104,6 +109,7 @@ pub async fn start(supervisor: &Supervisor, names: &[String]) {
                 .sources
                 .add(spawned.pid, APP_ID.into(), output_end, error_end);
         }
+
         Ok(Err(Status::NotFound)) => {
             mikros_rt::log!(Info, "there is no {PROGRAM}; the system boots as usual");
         }

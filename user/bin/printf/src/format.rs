@@ -22,6 +22,7 @@ pub static COMMAND: Spec = Spec {
     ],
 
     options: &[],
+
     // Options end at the format, so that arguments such as -5 are
     // operands.
     stops: true,
@@ -62,6 +63,7 @@ pub fn printf(format: &[u8], arguments: &[String]) -> Written {
                 break;
             }
             Ok(Pass::Stopped) => break,
+
             Ok(Pass::Done) => {
                 if printer.next >= arguments.len() || printer.next == before {
                     break;
@@ -115,6 +117,7 @@ impl Printer<'_> {
                     }
                     i += length;
                 }
+
                 b => {
                     self.written.out.push(b);
                     i += 1;
@@ -133,6 +136,7 @@ impl Printer<'_> {
         }
         let mut d = Directive::default();
         let mut i = 1;
+
         while let Some(&c) = text.get(i) {
             match c {
                 b'-' => d.minus = true,
@@ -156,6 +160,7 @@ impl Printer<'_> {
             d.width = width;
             i += length;
         }
+
         if text.get(i) == Some(&b'.') {
             i += 1;
             if text.get(i) == Some(&b'*') {
@@ -185,6 +190,7 @@ impl Printer<'_> {
                 let value = self.float();
                 numbers::float(&d, value).into_bytes()
             }
+
             b'a' | b'A' => {
                 return Err(format!(
                     "{}: hexadecimal floating-point conversions are not supported",
@@ -208,6 +214,7 @@ impl Printer<'_> {
                 self.written.out.extend(padded);
                 return Ok((i + 1, stop));
             }
+
             b'q' => {
                 let quoted = quote(self.argument());
                 text_padded(&d, cut(quoted.as_bytes(), d.precision))
@@ -226,6 +233,7 @@ impl Printer<'_> {
         };
         let (value, error) = integer(&argument);
         let clamped = value.clamp(i64::MIN.into(), i64::MAX.into());
+
         match (error, clamped != value) {
             (Some(error), _) => self.written.errors.push(error),
             (None, true) => self.written.errors.push(range(&argument)),
@@ -242,6 +250,7 @@ impl Printer<'_> {
         };
         let (value, error) = integer(&argument);
         let limit = i128::from(u64::MAX);
+
         let wrapped = match value {
             v if v < -limit || v > limit => {
                 self.written.errors.push(range(&argument));
@@ -250,6 +259,7 @@ impl Printer<'_> {
             v if v < 0 => (limit + 1 + v) as u64,
             v => v as u64,
         };
+
         if let Some(error) = error {
             self.written.errors.push(error);
         }
@@ -293,6 +303,7 @@ fn text_padded(d: &Directive, body: &[u8]) -> Vec<u8> {
     if !d.minus {
         out.resize(fill, b' ');
     }
+
     out.extend_from_slice(body);
     if d.minus {
         out.resize(body.len() + fill, b' ');
@@ -319,6 +330,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!(given(&["%d", "-5"]), ["%d", "-5"]);
+
         assert_eq!(given(&["--", "-%d"]), ["-%d"]);
         assert_eq!(given(&["--color", "never", "%s", "--"]), ["%s", "--"]);
         assert_eq!(given(&["-", "x"]), ["-", "x"]);
@@ -333,6 +345,7 @@ mod tests {
         assert_eq!(out("%s-%d\\n", &["a", "1", "b", "2"]), "a-1\nb-2\n");
         assert_eq!(out("%s %s\\n", &["a", "b", "c"]), "a b\nc \n");
         assert_eq!(out("plain\\n", &["ignored"]), "plain\n");
+
         assert_eq!(
             out("%5.2f|%-4d|%04x", &["3.14159", "7", "255"]),
             " 3.14|7   |00ff"
@@ -348,6 +361,7 @@ mod tests {
             out("%u %x", &["-1", "-1"]),
             "18446744073709551615 ffffffffffffffff"
         );
+
         assert_eq!(
             out("%e %g %G", &["1234.5", "0.00001", "1e100"]),
             "1.234500e+03 1e-05 1E+100"
@@ -376,6 +390,7 @@ mod tests {
     fn names_what_is_not_a_number() {
         let written = printf(b"%d %d %f", &["abc".into(), "12x".into(), "1.5e".into()]);
         assert_eq!(written.out, b"0 12 1.500000");
+
         assert_eq!(
             written.errors,
             [

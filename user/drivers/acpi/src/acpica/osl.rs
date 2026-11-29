@@ -18,6 +18,7 @@ const HEADER: usize = 16;
 /// The timeout that waits for ever.
 const WAIT_FOREVER: u16 = 0xFFFF;
 const NANOS_PER_MILLI: i64 = 1_000_000;
+
 /// The `AcpiOsExecute` type of notification handlers.
 const OSL_NOTIFY_HANDLER: u32 = 1;
 /// The `AcpiOsSignal` functions.
@@ -61,6 +62,7 @@ extern "C" fn AcpiOsAllocate(size: u64) -> *mut c_void {
     let Ok(layout) = Layout::from_size_align(total, HEADER) else {
         return core::ptr::null_mut();
     };
+
     // SAFETY: the layout is not empty.
     let block = unsafe { alloc::alloc::alloc(layout) };
     if block.is_null() {
@@ -78,6 +80,7 @@ extern "C" fn AcpiOsFree(memory: *mut c_void) {
     if memory.is_null() {
         return;
     }
+
     // SAFETY: `AcpiOsAllocate` gave the pointer, past the header that
     // holds the block's size.
     unsafe {
@@ -275,6 +278,7 @@ extern "C" fn AcpiOsSignal(function: u32, info: *mut c_void) -> Status {
                 info.argument
             );
         }
+
         SIGNAL_BREAKPOINT => {
             // SAFETY: ACPICA passes the breakpoint's message.
             let message = unsafe { CStr::from_ptr(info as *const c_char) };
@@ -314,6 +318,7 @@ extern "C" fn AcpiOsPhysicalTableOverride(
     if address.is_null() || length.is_null() {
         return AE_BAD_PARAMETER;
     }
+
     // SAFETY: ACPICA passes pointers to write the override to.
     unsafe {
         *address = 0;
@@ -356,6 +361,7 @@ extern "C" fn mikros_acpi_print(text: *const c_char) {
             piece
         };
         line.push_str(&String::from_utf8_lossy(piece));
+
         if ends || line.len() >= LINE_MAX {
             let text = line.trim_end();
             if !text.is_empty() && !crate::acpica::regions::handler_refused(text) {

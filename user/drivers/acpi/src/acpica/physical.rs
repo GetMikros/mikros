@@ -31,6 +31,7 @@ struct Mapping {
     len: u64,
     /// Where they are mapped.
     at: u64,
+
     /// The `map` calls not yet given back.
     users: u32,
     /// The resource requested for the mapping, none when a firmware
@@ -53,6 +54,7 @@ static FIRMWARE: Locked<Vec<(u64, u64, OwnedHandle)>> = Locked::new(Vec::new());
 fn resource_info(resource: &OwnedHandle) -> Option<(u32, u64, u64)> {
     let mut info = [0u8; INFO_RESOURCE_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `info` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -63,6 +65,7 @@ fn resource_info(resource: &OwnedHandle) -> Option<(u32, u64, u64)> {
             &mut len,
         )
     };
+
     if status != mikros_rt::OK {
         return None;
     }
@@ -77,6 +80,7 @@ fn resource_info(resource: &OwnedHandle) -> Option<(u32, u64, u64)> {
 pub fn keep_firmware_memory(resources: Vec<OwnedHandle>) -> usize {
     let mut firmware = FIRMWARE.lock();
     let before = firmware.len();
+
     for resource in resources {
         if let Some((KIND_MMIO, base, size)) = resource_info(&resource) {
             firmware.push((base, size, resource));
@@ -104,6 +108,7 @@ fn get(physical: u64, len: u64) -> Result<u64, (Refused, bool)> {
         .checked_add(len.max(1))
         .and_then(|end| end.checked_next_multiple_of(PAGE))
         .ok_or((Refused::OutOfRange, false))?;
+
     let mut mappings = MAPPINGS.lock();
     if let Some(m) = mappings
         .iter_mut()
@@ -124,6 +129,7 @@ fn get(physical: u64, len: u64) -> Result<u64, (Refused, bool)> {
             {
                 return Err((status, false));
             }
+
             match crate::acpica::host().request(KIND_MMIO, start, size, true) {
                 Ok(resource) => {
                     let raw = resource.raw();
@@ -146,6 +152,7 @@ fn get(physical: u64, len: u64) -> Result<u64, (Refused, bool)> {
     // SAFETY: the kernel just created the handle for us.
     let mem = unsafe { OwnedHandle::from_raw(mem) };
     let mut at = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let mapped = unsafe {
         sys::vm_map(
@@ -162,6 +169,7 @@ fn get(physical: u64, len: u64) -> Result<u64, (Refused, bool)> {
     if mapped != mikros_rt::OK {
         return Err((Refused::from_raw(mapped as i32), false));
     }
+
     mappings.push(Mapping {
         start,
         len: size,
@@ -185,6 +193,7 @@ pub fn hold(physical: u64, len: u64) -> Result<u64, Refused> {
 pub fn map(physical: u64, len: u64) -> Option<u64> {
     match get(physical, len) {
         Ok(at) => Some(at),
+
         Err((status, refused)) => {
             if refused {
                 mikros_rt::log!(
@@ -207,6 +216,7 @@ pub fn unmap(at: u64) {
     else {
         return;
     };
+
     mappings[i].users -= 1;
     if mappings[i].users == 0 {
         let mapping = mappings.swap_remove(i);
@@ -235,6 +245,7 @@ pub unsafe fn read(at: u64, width: u32) -> Option<u64> {
     unsafe {
         Some(match width {
             8 => u64::from(core::ptr::read_volatile(at as *const u8)),
+
             16 => u64::from(core::ptr::read_volatile(at as *const u16)),
             32 => u64::from(core::ptr::read_volatile(at as *const u32)),
             64 => core::ptr::read_volatile(at as *const u64),
@@ -254,6 +265,7 @@ pub unsafe fn write(at: u64, value: u64, width: u32) -> bool {
     unsafe {
         match width {
             8 => core::ptr::write_volatile(at as *mut u8, value as u8),
+
             16 => core::ptr::write_volatile(at as *mut u16, value as u16),
             32 => core::ptr::write_volatile(at as *mut u32, value as u32),
             64 => core::ptr::write_volatile(at as *mut u64, value),
@@ -268,6 +280,7 @@ extern "C" fn AcpiOsReadMemory(physical: u64, value: *mut u64, width: u32) -> St
     if value.is_null() || !matches!(width, 8 | 16 | 32 | 64) {
         return AE_BAD_PARAMETER;
     }
+
     let Some(at) = map(physical, u64::from(width / 8)) else {
         return AE_NO_MEMORY;
     };
@@ -282,6 +295,7 @@ extern "C" fn AcpiOsWriteMemory(physical: u64, value: u64, width: u32) -> Status
     if !matches!(width, 8 | 16 | 32 | 64) {
         return AE_BAD_PARAMETER;
     }
+
     let Some(at) = map(physical, u64::from(width / 8)) else {
         return AE_NO_MEMORY;
     };

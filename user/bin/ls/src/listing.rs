@@ -107,6 +107,7 @@ pub struct Entry {
     pub inode: u64,
     /// What the caller may do, as `rwx`, when it is known.
     pub access: Option<String>,
+
     /// Whether it has an extended access control list.
     pub acl: bool,
     /// A link's target.
@@ -193,6 +194,7 @@ fn shown_name(entry: &Entry, show: Show, paint: Paint) -> (String, usize) {
     let mark = if show.classify { entry.kind.mark() } else { "" };
     let mut text = String::new();
     let mut width = 0;
+
     if show.inode {
         let inode = entry.inode.to_string();
         width += inode.len() + 1;
@@ -233,6 +235,7 @@ pub fn long(entries: &[Entry], show: Show, paint: Paint) -> String {
         text.push(' ');
         text.push_str(&paint.paint(Role::Number, &format!("{size:>width$}")));
         text.push(' ');
+
         text.push_str(&paint.paint(Role::Secondary, &time::local(entry.modified)));
         text.push(' ');
         text.push_str(&name);
@@ -269,6 +272,7 @@ pub fn names(entries: &[Entry], show: Show, paint: Paint, columns: Option<usize>
                     .unwrap_or(0)
             })
             .collect();
+
         let total = widths.iter().sum::<usize>() + 2 * widths.len().saturating_sub(1);
         if total <= columns || rows >= shown.len() {
             break widths;
@@ -288,6 +292,7 @@ pub fn names(entries: &[Entry], show: Show, paint: Paint, columns: Option<usize>
             line.push_str(name);
             pad = width - w + 2;
         }
+
         text.push_str(&line);
         text.push('\n');
     }
@@ -304,6 +309,7 @@ pub fn json(entries: &[Entry]) -> String {
                 Some(a) => json_string(a),
                 None => "null".into(),
             };
+
             format!(
                 "{{\"name\":{},\"type\":\"{}\",\"size\":{},\"modified\":{},\"access\":{access},\"acl\":{}}}",
                 json_string(&e.name),
@@ -337,6 +343,7 @@ mod tests {
             modified,
             inode: 7,
             access: Some("rw-".into()),
+
             acl: false,
             target: None,
             colour: match kind {
@@ -383,6 +390,7 @@ mod tests {
         entries[0].acl = true;
         entries[1].access = None;
         let mut link = entry("l", Type::Link, 3, 100);
+
         link.target = Some("b".into());
         entries.push(link);
         let text = long(&entries, Show::default(), Paint::never());
@@ -398,6 +406,7 @@ mod tests {
             classify: true,
             ..Show::default()
         };
+
         let text = long(&entries[1..2], human, Paint::never());
         assert!(
             text.starts_with("d???  4.0K ") && text.ends_with(" a/\n"),
@@ -416,6 +425,7 @@ mod tests {
             names(&entries, show, Paint::never(), Some(80)),
             "aa  b  cccc  d  e\n"
         );
+
         assert_eq!(
             names(&entries, show, Paint::never(), Some(12)),
             "aa  cccc  e\nb   d\n"
@@ -434,6 +444,7 @@ mod tests {
             names(&entries[..2], one, Paint::never(), Some(80)),
             "aa\nb\n"
         );
+
         let marked = Show {
             classify: true,
             inode: true,

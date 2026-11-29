@@ -20,6 +20,7 @@ pub struct Record {
     pub session: u32,
     pub app_id: String,
     pub user: u32,
+
     pub login_session: u32,
     /// The administrator who elevated the process, or one it descends
     /// from, 0 for none.
@@ -38,6 +39,7 @@ pub struct Record {
     /// How it runs when it is a portable app or a build.
     pub portable: Option<Rc<Portable>>,
     pub process: OwnedHandle,
+
     /// How the process ended, once it did.
     pub exit: Option<Exit>,
     /// The signal that stopped the process, while that stop is not
@@ -134,6 +136,7 @@ impl Records {
     /// Whether `pid` is a descendant of `ancestor`.
     pub fn descends_from(&self, pid: u32, ancestor: u32) -> bool {
         let mut at = pid;
+
         // Each step moves to a parent, and the chain ends at 0, so at
         // most every record is visited once.
         for _ in 0..=self.by_pid.len() {
@@ -156,6 +159,7 @@ impl Records {
             s if s < -1 => Some(s.unsigned_abs()),
             _ => None,
         };
+
         self.by_pid
             .iter()
             .filter(move |&(&pid, record)| {
@@ -183,6 +187,7 @@ impl Records {
         if let Some(record) = self.by_pid.get_mut(&pid) {
             record.exit = Some(exit);
         }
+
         self.by_pid
             .retain(|_, record| record.parent != pid || record.exit.is_none());
         for record in self.by_pid.values_mut() {

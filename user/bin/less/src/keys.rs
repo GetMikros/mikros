@@ -8,6 +8,7 @@ pub enum Key {
     Enter,
     Backspace,
     Escape,
+
     Up,
     Down,
     PageUp,
@@ -21,6 +22,7 @@ pub enum Key {
 pub fn decode(bytes: &[u8]) -> Vec<Key> {
     let mut keys = Vec::new();
     let mut at = 0;
+
     while at < bytes.len() {
         let rest = &bytes[at..];
         let (key, len) = match rest[0] {
@@ -33,6 +35,7 @@ pub fn decode(bytes: &[u8]) -> Vec<Key> {
                 (text.and_then(|t| t.chars().next()).map(Key::Char), len)
             }
         };
+
         keys.extend(key);
         at += len;
     }
@@ -57,6 +60,7 @@ fn escape(bytes: &[u8]) -> (Option<Key>, usize) {
             let Some(end) = bytes[2..].iter().position(|b| (0x40..=0x7e).contains(b)) else {
                 return (None, bytes.len());
             };
+
             let key = match &bytes[2..=2 + end] {
                 b"A" => Some(Key::Up),
                 b"B" => Some(Key::Down),
@@ -79,6 +83,7 @@ fn escape(bytes: &[u8]) -> (Option<Key>, usize) {
             };
             (key, bytes.len().min(3))
         }
+
         _ => (Some(Key::Escape), 1),
     }
 }
@@ -95,6 +100,7 @@ mod tests {
             decode(" G/ä".as_bytes()),
             [Char(' '), Char('G'), Char('/'), Char('ä')]
         );
+
         assert_eq!(
             decode(b"\r\n\x7f\x08"),
             [Enter, Enter, Backspace, Backspace]

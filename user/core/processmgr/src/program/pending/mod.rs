@@ -16,6 +16,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
+
 use core::task::{Poll, Waker};
 use forward::{forward, refuse};
 use mikros_acl::{Checksum, Subject};
@@ -82,6 +83,7 @@ impl Gate {
         if let Some(state) = subjects.iter().find(|s| s.subject == subject) {
             return state.clone();
         }
+
         let state = Rc::new(SubjectState {
             subject,
             machine: RefCell::new(Machine::new(self.revoked.get())),
@@ -96,6 +98,7 @@ impl Gate {
     pub fn revoke(&self) {
         self.revoked.set(true);
         let subjects = self.subjects.borrow().clone();
+
         for state in subjects {
             let outcomes = state.machine.borrow_mut().revoke();
             for (slot, outcome) in outcomes {
@@ -109,6 +112,7 @@ impl Gate {
     /// it is `ALLOWED`, the folder bound to `subject`.
     async fn question(&self, state: &SubjectState) -> Answer<Error> {
         let subject = state.subject;
+
         let client = {
             let records = self.shared.records.borrow();
             match records.get(subject.pid) {
@@ -120,6 +124,7 @@ impl Gate {
                     koid: r.koid,
                     portable_checksum: r.checksum(),
                 },
+
                 _ => return Answer::Failed(Error::NotFound),
             }
         };
@@ -142,6 +147,7 @@ impl Gate {
             Ok(_) => return Answer::Denied,
             Err(status) => return Answer::Failed(error(status)),
         }
+
         match self.bind(subject).await {
             Ok(master) => {
                 *state.master.borrow_mut() = Some(Rc::new(master));
@@ -156,6 +162,7 @@ impl Gate {
     async fn bind(&self, subject: Subject) -> Result<NodeAsyncClient, Error> {
         let directory = match self.target {
             Target::Volumes => self.shared.volumes.directory().map_err(error)?,
+
             Target::Folder(_) => {
                 let folder = self
                     .shared
@@ -177,6 +184,7 @@ impl Gate {
             admin,
             portable_checksum,
         } = subject;
+
         let checksum = portable_checksum.as_str().into();
         flat(
             directory
@@ -211,6 +219,7 @@ fn error(status: Status) -> Error {
 async fn answer(gate: &Rc<Gate>, state: &Rc<SubjectState>) -> Outcome<Error> {
     let slot = Rc::new(Slot::default());
     let arrival = state.machine.borrow_mut().arrive(slot.clone());
+
     match arrival {
         Arrival::Ask => {
             let (gate, state) = (gate.clone(), state.clone());
@@ -248,6 +257,7 @@ pub async fn view(
 ) -> Option<ClientEnd<Node>> {
     let gate = Rc::new(Gate {
         shared: shared.clone(),
+
         permission,
         target,
         path,
@@ -271,6 +281,7 @@ struct Connection {
     gate: Rc<Gate>,
     rights: Rights,
     state: Option<Rc<SubjectState>>,
+
     /// The connection to the folder that this connection forwards to.
     bound: RefCell<Option<Rc<NodeAsyncClient>>>,
     /// The calls that wait for their turn, which go one after the other.
@@ -300,6 +311,7 @@ impl Closed {
     /// a `Lock` among it, ends with it (MIKSPEC-0094.R13).
     async fn unless<T>(&self, future: impl Future<Output = T>) -> Option<T> {
         let mut future = core::pin::pin!(future);
+
         poll_fn(|cx| {
             if self.done.get() {
                 return Poll::Ready(None);
@@ -308,6 +320,7 @@ impl Closed {
                 return Poll::Ready(Some(value));
             }
             let mut wakers = self.wakers.borrow_mut();
+
             if !wakers.iter().any(|w| w.will_wake(cx.waker())) {
                 wakers.push(cx.waker().clone());
             }
@@ -337,6 +350,7 @@ async fn serve(
     state: Option<Rc<SubjectState>>,
 ) {
     let server = Rc::new(NodeAsyncServer::new(end, gate.shared.reactor.clone()));
+
     let connection = Rc::new(Connection {
         gate,
         rights,
@@ -346,6 +360,7 @@ async fn serve(
         working: Cell::new(false),
         closed: Closed::default(),
     });
+
     while let Ok(request) = server.next().await {
         connection.handle(request, &server).await;
     }
@@ -361,6 +376,7 @@ fn attributes() -> Attributes {
         owner: 0,
         size: 0,
         allocated: 0,
+
         links: 2,
         inode: 1,
         created: 0,
@@ -399,6 +415,7 @@ impl Connection {
             (Route::Fixed, _) => return self.fixed(request, s),
             _ => return refuse(request, s, Error::AccessDenied),
         };
+
         let (connection, server) = (self.clone(), server.clone());
         // A call that needs no turn goes in a task of its own: the quick
         // calls, and a lock that waits for another holder, which may take
@@ -414,6 +431,7 @@ impl Connection {
             });
             return;
         }
+
         self.lane.borrow_mut().push_back(request);
         if self.working.replace(true) {
             return;
@@ -426,6 +444,7 @@ impl Connection {
                     connection.working.set(false);
                     break;
                 };
+
                 let serving = connection.serve(&state, request, server.server());
                 if connection.closed.unless(serving).await.is_none() {
                     break;
@@ -445,6 +464,7 @@ impl Connection {
                     attributes: attributes(),
                 }),
             ),
+
             R::Access(_, r) => r.reply(
                 s,
                 Ok(NodeAccessResponse {
@@ -463,6 +483,7 @@ impl Connection {
                 };
                 r.reply(s, cloned)
             }
+
             other => return refuse(other, s, Error::AccessDenied),
         };
     }
@@ -484,6 +505,7 @@ impl Connection {
             return Err(Error::BadState);
         }
         let portable_checksum = Checksum::new(&q.portable_checksum).ok_or(Error::Invalid)?;
+
         let subject = Subject {
             user: q.user,
             app: q.app,
@@ -492,6 +514,7 @@ impl Connection {
             admin: q.admin,
             portable_checksum,
         };
+
         let state = self.gate.subject(subject);
         let task = serve(self.gate.clone(), q.node, self.rights, Some(state));
         self.gate.shared.spawner.spawn(task);
@@ -514,6 +537,7 @@ impl Connection {
         let master = state.master.borrow().clone().ok_or(Error::AccessDenied)?;
         let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
         flat((*master).clone(server, self.rights).await)?;
+
         let folder = Rc::new(NodeAsyncClient::new(
             client,
             self.gate.shared.reactor.clone(),

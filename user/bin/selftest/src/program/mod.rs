@@ -27,6 +27,7 @@ const ROUNDS: usize = 5;
 /// The workload: system calls, pages touched for the first time, and
 /// round trips between two threads.
 const CALLS: usize = 20_000;
+
 const PAGES: usize = 256;
 const TRIPS: usize = 1_000;
 const PAGE: usize = 4096;
@@ -42,6 +43,7 @@ const SAME_RIGHTS: u32 = 1 << 31;
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let poweroff = args.iter().any(|a| a == "--poweroff");
+
     let status = match report::options(&args) {
         Ok(options) => {
             let factor = options.factor.unwrap_or_else(measure);
@@ -53,6 +55,7 @@ pub fn main() -> i32 {
             1
         }
     };
+
     // An automated run ends with the machine off, whatever happened.
     if poweroff && let Err(e) = power_off() {
         eprintln!("selftest: powering off: {e}");
@@ -75,6 +78,7 @@ fn measure() -> f64 {
 fn workload() -> Duration {
     let start = Instant::now();
     let mut event = 0;
+
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::event_create(0, &mut event) } == mikros_rt::OK {
         for _ in 0..CALLS {
@@ -84,6 +88,7 @@ fn workload() -> Duration {
         // SAFETY: the call takes no pointers.
         unsafe { sys::handle_close(event) };
     }
+
     let mut pages = vec![0u8; PAGES * PAGE];
     for page in pages.chunks_mut(PAGE) {
         page[0] = 1;
@@ -100,6 +105,7 @@ fn workload() -> Duration {
             }
         }
     });
+
     for n in 0..TRIPS {
         if to_echo.send(n).is_err() || back.recv().is_err() {
             break;
@@ -129,6 +135,7 @@ fn run_tests(names: &[String], timeout: Duration) -> i32 {
         }
     };
     let mut endings = Vec::new();
+
     for name in &chosen {
         let ending = run(&Path::new(TESTS).join(name), timeout);
         say(&report::line(name, ending));
@@ -154,6 +161,7 @@ fn tests() -> std::io::Result<Vec<String>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(names),
         Err(e) => return Err(e),
     };
+
     for entry in entries {
         names.push(entry?.file_name().to_string_lossy().into_owned());
     }
@@ -179,6 +187,7 @@ fn run(path: &Path, timeout: Duration) -> Ending {
                 let _ = child.wait();
                 return Ending::Timeout;
             }
+
             Ok(None) => std::thread::sleep(POLL),
             Err(e) => {
                 eprintln!("selftest: waiting for {}: {e}", path.display());
@@ -208,6 +217,7 @@ fn power_off() -> Result<(), String> {
     }
     // SAFETY: the kernel just made the handle for us.
     let directory = DirectoryClient::new(ClientEnd::new(unsafe { OwnedHandle::from_raw(raw) }));
+
     let (client, server) = endpoints::<Control>().map_err(|e| format!("{e:?}"))?;
     match directory.connect(CONTROL.into(), None, server.into_handle(), FOREVER) {
         Ok(Ok(_)) => {}
