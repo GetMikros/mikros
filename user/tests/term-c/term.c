@@ -32,6 +32,7 @@ int main(void)
 	if (tcgetattr(0, &t) || !(t.c_lflag & ICANON) || !(t.c_lflag & ECHO))
 		return 11;
 	if (ioctl(0, TIOCGWINSZ, &ws) || ws.ws_row != 24 || ws.ws_col != 80)
+
 		return 12;
 	if (fstat(0, &st) || !S_ISCHR(st.st_mode))
 		return 13;
@@ -55,12 +56,14 @@ int main(void)
 		return 16;
 	if (!say("raw\n"))
 		return 17;
+
 	/* Without ICANON a single byte is readable, which poll sees. */
 	struct pollfd p = { .fd = 0, .events = POLLIN };
 	if (poll(&p, 1, 10000) != 1 || !(p.revents & POLLIN))
 		return 18;
 	if (read(0, buf, 1) != 1 || buf[0] != 'x')
 		return 19;
+
 	/* With O_NONBLOCK and nothing typed, a read fails at once. */
 	if (fcntl(0, F_SETFL, O_NONBLOCK) || read(0, buf, 1) != -1 || errno != EAGAIN)
 		return 20;

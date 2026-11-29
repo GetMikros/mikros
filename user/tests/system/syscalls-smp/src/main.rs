@@ -41,12 +41,14 @@ fn cpu_count_and_affinity(s: &Own) -> Result {
     let mut count = 0u32;
     // SAFETY: the pointer describes `count`.
     let status = unsafe { sys::system_get_cpu_count(&mut count) };
+
     check("reading the processor count", status)?;
     ensure("counting the processors", (1..=256).contains(&count))?;
     let set = |mask: &[u8]| {
         // SAFETY: the pointer and length describe `mask`.
         unsafe { sys::thread_set_affinity(s.thread, mask.as_ptr(), mask.len() as u64) }
     };
+
     ensure("refusing an empty mask", set(&[0; 4]) == -10)?;
     if count < 256 {
         let mut beyond = [0u8; 32];
@@ -68,6 +70,7 @@ fn affinity_is_read_back(s: &Own) -> Result {
     check("reading the processor count", unsafe {
         sys::system_get_cpu_count(&mut count)
     })?;
+
     let needed = (count as usize).div_ceil(8);
     let all = |mask: &mut [u8]| {
         // SAFETY: the pointer and length describe `mask`.
@@ -82,6 +85,7 @@ fn affinity_is_read_back(s: &Own) -> Result {
     // that the kernel uses, and no bit beyond them.
     let mut mask = [0xAAu8; 64];
     check("reading the default", all(&mut mask))?;
+
     let expected = |bits: &dyn Fn(usize) -> bool| {
         let mut out = [0u8; 64];
         for cpu in 0..count as usize {
@@ -91,6 +95,7 @@ fn affinity_is_read_back(s: &Own) -> Result {
         }
         out
     };
+
     ensure("every processor by default", mask == expected(&|_| true))?;
     // Processor 0 alone, and the same read into a buffer of the least size.
     check("restricting to processor 0", set(&[1]))?;
@@ -104,6 +109,7 @@ fn affinity_is_read_back(s: &Own) -> Result {
         "the least buffer holds it",
         least[..needed] == mask[..needed],
     )?;
+
     ensure(
         "nothing past it",
         least[needed..].iter().all(|&b| b == 0xAA),
@@ -123,6 +129,7 @@ fn affinity_is_read_back(s: &Own) -> Result {
     ensure("no bit beyond the processors", mask == expected(&|_| true))?;
     // A handle without the right to inspect is refused.
     let mut weak = 0;
+
     // SAFETY: the pointer describes `weak`.
     check("narrowing the handle", unsafe {
         sys::handle_duplicate(s.thread, right::MANAGE, &mut weak)
@@ -143,6 +150,7 @@ fn sleeper_runs_beside_spinner(s: &Own) -> Result {
         unsafe { sys::thread_sleep(now() + 1000) };
     }
     let thread = spawn(s, spin, 0)?;
+
     let start = now();
     sleep_ms(5);
     let slept = now() - start;
@@ -165,6 +173,7 @@ extern "sysv64" fn yield_partner(rounds: u64, _: u64) -> ! {
         loop {
             match YIELD_TURN.load(Ordering::Acquire) {
                 turn if turn == 2 * round + 1 => break,
+
                 YIELD_STOP => break 'rounds,
                 // SAFETY: the call takes no pointers.
                 _ => unsafe { sys::thread_yield() },
@@ -172,6 +181,7 @@ extern "sysv64" fn yield_partner(rounds: u64, _: u64) -> ! {
         }
         YIELD_TURN.store(2 * round + 2, Ordering::Release);
     }
+
     // SAFETY: the call takes no pointers.
     unsafe { sys::thread_exit() };
     unreachable!("thread_exit returned");
@@ -199,6 +209,7 @@ fn yield_hands_over(s: &Own) -> Result {
         // SAFETY: the call takes no pointers.
         check("yielding", unsafe { sys::thread_yield() })?;
     }
+
     let set = |thread: Handle, mask: &[u8]| {
         // SAFETY: the pointer and length describe `mask`.
         unsafe { sys::thread_set_affinity(thread, mask.as_ptr(), mask.len() as u64) }
@@ -210,6 +221,7 @@ fn yield_hands_over(s: &Own) -> Result {
     let rounds = (|| -> Result {
         check("keeping the partner on processor 0", set(partner, &[1]))?;
         let mut quick = 0;
+
         for round in 0..ROUNDS {
             YIELD_TURN.store(2 * round + 1, Ordering::Release);
             let deadline = in_time();
@@ -220,6 +232,7 @@ fn yield_hands_over(s: &Own) -> Result {
                 check("yielding to the partner", unsafe { sys::thread_yield() })?;
                 yields += 1;
             }
+
             if round >= WARMUP && yields <= QUICK_YIELDS {
                 quick += 1;
             }
@@ -268,6 +281,7 @@ fn signal_reaches_other_processor(s: &Own) -> Result {
     check("reading the processor count", unsafe {
         sys::system_get_cpu_count(&mut count)
     })?;
+
     if count < 2 {
         return Ok(());
     }
@@ -290,6 +304,7 @@ fn signal_reaches_other_processor(s: &Own) -> Result {
         sleep_ms(20);
         // The most loops that the spinner made in LIMIT nanoseconds.
         let mut limit = 0;
+
         for _ in 0..WINDOWS {
             let (start, loops) = (now(), SPINNER_LOOPS.load(Ordering::Acquire));
             while now() < start + WINDOW {
@@ -309,6 +324,7 @@ fn signal_reaches_other_processor(s: &Own) -> Result {
                 sys::thread_signal(thread, USR1, round)
             })?;
             let deadline = in_time();
+
             while HANDLED.load(Ordering::Acquire) < round {
                 ensure("running the handler", now() < deadline)?;
                 core::hint::spin_loop();
@@ -324,6 +340,7 @@ fn signal_reaches_other_processor(s: &Own) -> Result {
             // the handler and spins again; after the last it ends.
             let loops = SPINNER_LOOPS.load(Ordering::Acquire);
             let deadline = in_time();
+
             while round <= ROUNDS && SPINNER_LOOPS.load(Ordering::Acquire) == loops {
                 ensure("spinning again", now() < deadline)?;
                 core::hint::spin_loop();
@@ -362,6 +379,7 @@ fn killed_as_it_sleeps(s: &Own) -> Result {
     check("reading the processor count", unsafe {
         sys::system_get_cpu_count(&mut count)
     })?;
+
     if count < 2 {
         return Ok(());
     }
@@ -369,6 +387,7 @@ fn killed_as_it_sleeps(s: &Own) -> Result {
         // SAFETY: the pointer and length describe `mask`.
         unsafe { sys::thread_set_affinity(thread, mask.as_ptr(), mask.len() as u64) }
     };
+
     check("keeping this thread on processor 0", set(s.thread, &[1]))?;
     // Each thread ends before the next starts, so they share a stack.
     let stack_size = 16 * 1024;
@@ -382,6 +401,7 @@ fn killed_as_it_sleeps(s: &Own) -> Result {
         check("creating a sleeper", unsafe {
             sys::thread_create(s.process, name.as_ptr(), name.len() as u64, &mut thread)
         })?;
+
         check("moving it to processor 1", set(thread, &[2]))?;
         let entry = sleep_again_and_again as *const () as u64;
         // SAFETY: the call takes no pointers; the stack is mapped and
@@ -417,6 +437,7 @@ fn wait_for_turn(turn: u32) {
         if seen == turn {
             return;
         }
+
         // SAFETY: the word is a static of this program.
         let status = unsafe { sys::futex_wait(TURN.as_ptr(), seen, in_time()) };
         if status == TIMED_OUT {
@@ -451,6 +472,7 @@ extern "sysv64" fn futex_partner(rounds: u64, _: u64) -> ! {
 fn futexes_across_processors(s: &Own) -> Result {
     const ROUNDS: u32 = 20_000;
     let mut count = 0u32;
+
     // SAFETY: the pointer describes `count`.
     check("reading the processor count", unsafe {
         sys::system_get_cpu_count(&mut count)
@@ -472,6 +494,7 @@ fn futexes_across_processors(s: &Own) -> Result {
         give_turn(2 * round + 1);
         wait_for_turn(2 * round + 2);
     }
+
     ensure(
         "ending the partner",
         wait(partner, TERMINATED, in_time()).0 == 0,
@@ -495,6 +518,7 @@ fn clock_turn(turn: u64) {
     while CLOCK_TURN.load(Ordering::Acquire) != turn {
         core::hint::spin_loop();
     }
+
     let reading = now() as u64;
     if reading < CLOCK_LAST.load(Ordering::Acquire) {
         CLOCK_BACKWARDS.fetch_add(1, Ordering::AcqRel);
@@ -522,6 +546,7 @@ fn clock_agrees_across_processors(s: &Own) -> Result {
     check("reading the processor count", unsafe {
         sys::system_get_cpu_count(&mut count)
     })?;
+
     if count < 2 {
         return Ok(());
     }
@@ -539,6 +564,7 @@ fn clock_agrees_across_processors(s: &Own) -> Result {
     for round in 0..ROUNDS {
         clock_turn(2 * round);
     }
+
     ensure(
         "ending the partner",
         wait(partner, TERMINATED, in_time()).0 == 0,
@@ -571,6 +597,7 @@ extern "sysv64" fn busy_on_processors(deadline: u64, want: u64) -> ! {
         }
         core::hint::spin_loop();
     }
+
     BUSY_LEFT.fetch_sub(1, Ordering::AcqRel);
     // SAFETY: the call takes no pointers.
     unsafe { sys::thread_exit() };
@@ -583,6 +610,7 @@ extern "sysv64" fn busy_on_processors(deadline: u64, want: u64) -> ! {
 fn threads_run_on_every_processor(s: &Own) -> Result {
     const THREADS: u64 = 4;
     let mut count = 0u32;
+
     // SAFETY: the pointer describes `count`.
     check("reading the processor count", unsafe {
         sys::system_get_cpu_count(&mut count)
@@ -601,6 +629,7 @@ fn threads_run_on_every_processor(s: &Own) -> Result {
         )?;
         sleep_ms(1);
     }
+
     ensure(
         "running on every processor",
         SEEN_PROCESSORS.load(Ordering::Acquire).count_ones() == count,

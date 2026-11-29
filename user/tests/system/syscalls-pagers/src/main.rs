@@ -60,6 +60,7 @@ fn pager_op(pager: Handle, mem: Handle, op: u32, offset: u64, len: u64) -> i64 {
 /// system calls, and gets the frames its pager supplies.
 fn pagers(s: &Own) -> Result {
     let (mut pager, mut port, mut mem) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;
@@ -84,6 +85,7 @@ fn pagers(s: &Own) -> Result {
         "supplying through faults",
         first == *b"page 0" && second == *b"page 1",
     )?;
+
     ensure(
         "reading through mem_read",
         mem_read_at::<6>(mem, PAGE_SIZE)? == *b"page 1",
@@ -103,12 +105,14 @@ fn pagers(s: &Own) -> Result {
     check("creating another pager", unsafe {
         sys::pager_create(0, &mut other)
     })?;
+
     // SAFETY: the calls take no pointers.
     unsafe {
         ensure(
             "needing its pager",
             sys::pager_supply(other, mem, 0, PAGE_SIZE, source, 0) == -13,
         )?;
+
         ensure(
             "needing a paged object",
             sys::pager_supply(pager, plain, 0, PAGE_SIZE, source, 0) == -2,
@@ -127,6 +131,7 @@ fn pagers(s: &Own) -> Result {
         "decommitting the source",
         mem_read_at::<4>(source, 0)? == [0; 4],
     )?;
+
     check("sealing a source", seal(plain, 8))?;
     // SAFETY: the call takes no pointers.
     let sealed = unsafe { sys::pager_supply(pager, mem, 0, PAGE_SIZE, plain, 0) };
@@ -145,6 +150,7 @@ fn pager_operations(s: &Own) -> Result {
     for page in 0..3 {
         mem_read_at::<1>(mem, page * PAGE_SIZE)?;
     }
+
     ensure("supplying clean pages", dirty(pager, mem, size)?.1 == 0)?;
     mem_write_at(mem, PAGE_SIZE, b"w")?;
     let at = map(s.process, mem, size)?;
@@ -165,6 +171,7 @@ fn pager_operations(s: &Own) -> Result {
         "naming the range",
         pager_op(pager, mem, 4, 0, PAGE_SIZE) == BAD_STATE,
     )?;
+
     // SAFETY: the mapping is writable.
     unsafe { ((at + PAGE_SIZE) as *mut u8).write_volatile(b'n') };
     check("ending writeback", pager_op(pager, mem, 4, 0, size))?;
@@ -187,6 +194,7 @@ fn pager_operations(s: &Own) -> Result {
         "requesting evicted pages again",
         mem_read_at::<6>(mem, 0)? == *b"page 0",
     )?;
+
     ensure(
         "counting the request",
         REQUESTS.load(Ordering::Acquire) == before + 1,
@@ -201,12 +209,14 @@ fn pager_operations(s: &Own) -> Result {
     // SAFETY: the call takes no pointers.
     check("revoking again", unsafe { sys::pager_revoke(pager, mem) })?;
     let mut byte = [0u8; 1];
+
     // SAFETY: the pointers describe `byte`.
     unsafe {
         ensure(
             "refusing reads",
             sys::mem_read(mem, 0, byte.as_mut_ptr(), 1) == -13,
         )?;
+
         ensure(
             "refusing writes",
             sys::mem_write(mem, 0, byte.as_ptr(), 1) == -13,
@@ -228,6 +238,7 @@ fn pager_operations(s: &Own) -> Result {
         unsafe { sys::pager_query_dirty(pager, mem, 0, PAGE_SIZE, byte.as_mut_ptr(), 0, &mut 0) }
             == -2,
     )?;
+
     // SAFETY: the call takes no pointers.
     check("closing the pager", unsafe { sys::handle_close(pager) })?;
     // SAFETY: the pointers describe `byte`.
@@ -244,6 +255,7 @@ fn unreferenced_objects(s: &Own) -> Result {
     const READ: u32 = 1 << 2;
     const MAP: u32 = 1 << 5;
     let (mut pager, mut port, mut mem) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;
@@ -261,6 +273,7 @@ fn unreferenced_objects(s: &Own) -> Result {
     check("duplicating without MANAGE", unsafe {
         sys::handle_duplicate(mem, READ | MAP, &mut view)
     })?;
+
     ensure(
         "referenced by a handle",
         wait(mem, UNREFERENCED, 0).0 == TIMED_OUT,
@@ -277,6 +290,7 @@ fn unreferenced_objects(s: &Own) -> Result {
         "referenced by a mapping",
         wait(mem, UNREFERENCED, 0).0 == TIMED_OUT,
     )?;
+
     // SAFETY: unmapping takes no pointers.
     check("unmapping", unsafe {
         sys::vm_unmap(s.process, at, PAGE_SIZE)
@@ -294,6 +308,7 @@ fn unreferenced_objects(s: &Own) -> Result {
     })?;
     // SAFETY: closing takes no pointers.
     check("closing the duplicate", unsafe { sys::handle_close(view) })?;
+
     ensure(
         "unreferenced after the last handle",
         wait(mem, UNREFERENCED, 0).0 == mikros_rt::OK,
@@ -312,6 +327,7 @@ fn unreferenced_objects(s: &Own) -> Result {
 fn lending_frames(s: &Own) -> Result {
     let (pager, mem) = paged_object(s, 2, 2)?;
     let source = create_memory(2 * PAGE_SIZE)?;
+
     mem_write_at(source, 0, b"lent 0")?;
     mem_write_at(source, PAGE_SIZE, b"lent 1")?;
     let before = REQUESTS.load(Ordering::Acquire);
@@ -332,6 +348,7 @@ fn lending_frames(s: &Own) -> Result {
         "lending clean pages",
         dirty(pager, mem, 2 * PAGE_SIZE)?.1 == 0,
     )?;
+
     mem_write_at(mem, 0, b"L")?;
     ensure(
         "showing writes to the paged object in the source",
@@ -358,6 +375,7 @@ fn lending_frames(s: &Own) -> Result {
     })?;
     // SAFETY: the mapping is writable.
     unsafe { (at as *mut u8).write_volatile(b'X') };
+
     ensure(
         "copying lent pages into the clone",
         mem_read_at::<6>(clone, 0)? == *b"LEnt 0",
@@ -373,6 +391,7 @@ fn lending_frames(s: &Own) -> Result {
     )?;
     // SAFETY: the call takes no pointers.
     unsafe { check("closing the source", sys::handle_close(source))? };
+
     ensure(
         "keeping lent frames once the source is gone",
         mem_read_at::<6>(mem, 0)? == *b"XEnt 0" && mem_read_at::<6>(mem, PAGE_SIZE)? == *b"lent 1",
@@ -386,12 +405,14 @@ fn lending_frames(s: &Own) -> Result {
     let sealed = create_memory(PAGE_SIZE)?;
     check("sealing a source", seal(sealed, 8))?;
     check("discarding", pager_op(pager, mem, 6, 0, 2 * PAGE_SIZE))?;
+
     // SAFETY: the calls take no pointers.
     unsafe {
         ensure(
             "refusing a sealed source",
             sys::pager_lend(pager, mem, 0, PAGE_SIZE, sealed, 0) == -13,
         )?;
+
         check("revoking", sys::pager_revoke(pager, mem))?;
         ensure(
             "refusing a revoked object",
@@ -410,6 +431,7 @@ fn cloning_paged_objects(s: &Own) -> Result {
         "reading the pages",
         mem_read_at::<6>(mem, 0)? == *b"page 0" && mem_read_at::<6>(mem, PAGE_SIZE)? == *b"page 1",
     )?;
+
     let before = REQUESTS.load(Ordering::Acquire);
     let clone_of = |what: &'static str| -> Result<Handle> {
         let mut clone = 0;
@@ -432,6 +454,7 @@ fn cloning_paged_objects(s: &Own) -> Result {
     )?;
     // A write through the object stays out of the clone.
     mem_write_at(mem, 0, b"P")?;
+
     ensure(
         "keeping the clone's page against a write to the object",
         mem_read_at::<6>(clone, 0)? == *b"page 0" && mem_read_at::<6>(mem, 0)? == *b"Page 0",
@@ -454,6 +477,7 @@ fn cloning_paged_objects(s: &Own) -> Result {
     let at = map(s.process, mem, PAGE_SIZE)?;
     // SAFETY: the mapping is readable and writable.
     let first = unsafe { (at as *const u8).read_volatile() };
+
     ensure("reading through a mapping", first == b'P')?;
     // SAFETY: the mapping is writable.
     unsafe { ((at + 1) as *mut u8).write_volatile(b'A') };
@@ -474,6 +498,7 @@ fn cloning_paged_objects(s: &Own) -> Result {
         mem_read_at::<6>(third, 0)? == *b"PAge 0",
     )?;
     let requested = REQUESTS.load(Ordering::Acquire);
+
     ensure(
         "requesting the discarded page again for the object",
         mem_read_at::<6>(mem, 0)? == *b"page 0" && REQUESTS.load(Ordering::Acquire) > requested,
@@ -495,6 +520,7 @@ fn cloning_absent_pages(s: &Own) -> Result {
     const WRITE: u32 = 1 << 1;
     let (pager, mem) = paged_object(s, 4, 2)?;
     let before = REQUESTS.load(Ordering::Acquire);
+
     let clone_with = |what: &'static str| -> Result<Handle> {
         let mut clone = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -503,6 +529,7 @@ fn cloning_absent_pages(s: &Own) -> Result {
         })?;
         Ok(clone)
     };
+
     let clone = clone_with("cloning")?;
     let other = clone_with("cloning again")?;
     ensure(
@@ -522,6 +549,7 @@ fn cloning_absent_pages(s: &Own) -> Result {
         mem_read_at::<6>(mem, PAGE_SIZE)? == *b"page 1"
             && REQUESTS.load(Ordering::Acquire) == after,
     )?;
+
     // The page that the origin gets before the first use is the one the
     // clone shows.
     mem_write_at(mem, 2 * PAGE_SIZE, b"Z")?;
@@ -544,6 +572,7 @@ fn cloning_absent_pages(s: &Own) -> Result {
     check("decommitting", unsafe {
         sys::mem_op(other, 2, 3 * PAGE_SIZE, PAGE_SIZE)
     })?;
+
     ensure(
         "reading a decommitted pending page as zero",
         mem_read_at::<6>(other, 3 * PAGE_SIZE)? == [0; 6]
@@ -567,6 +596,7 @@ fn cloning_absent_pages(s: &Own) -> Result {
         mem_read_at::<6>(clone, PAGE_SIZE)? == *b"Cage 1",
     )?;
     let mut lost = [0u8; 6];
+
     // SAFETY: the pointer describes `lost`.
     let status = unsafe { sys::mem_read(other, 2 * PAGE_SIZE, lost.as_mut_ptr(), 6) };
     ensure("refusing a pending page of a revoked origin", status == -13)?;
@@ -589,6 +619,7 @@ fn cloning_mapped_origin(s: &Own) -> Result {
     check("cloning", unsafe {
         sys::mem_clone(mem, 0, 0, 2 * PAGE_SIZE, &mut clone)
     })?;
+
     let at = map(s.process, mem, PAGE_SIZE)?;
     // SAFETY: the mapping is writable.
     unsafe { ((at + 1) as *mut u8).write_volatile(b'Q') };
@@ -605,6 +636,7 @@ fn cloning_mapped_origin(s: &Own) -> Result {
         "keeping the clone's page against a store through the origin's mapping",
         mem_read_at::<6>(clone, 0)? == *b"pQge 0" && mem_read_at::<6>(mem, 0)? == *b"pRge 0",
     )?;
+
     // SAFETY: the calls take no pointers.
     unsafe {
         check("unmapping", sys::vm_unmap(s.process, at, PAGE_SIZE))?;
@@ -651,6 +683,7 @@ fn cloning_lent_pages_under_writes(s: &Own) -> Result {
     let (pager, mem) = paged_object(s, 1, 2)?;
     let source = create_memory(PAGE_SIZE)?;
     mem_write_at(source, 0, &[0xa5; 64])?;
+
     // SAFETY: the call takes no pointers.
     check("lending", unsafe {
         sys::pager_lend(pager, mem, 0, PAGE_SIZE, source, 0)
@@ -670,6 +703,7 @@ fn cloning_lent_pages_under_writes(s: &Own) -> Result {
             sys::mem_clone(from, 0, 0, PAGE_SIZE, &mut clone)
         })?;
         let first = mem_read_at::<64>(clone, 0)?;
+
         sleep_ms(1);
         ensure(
             "keeping the bytes a clone was made with",
@@ -690,6 +724,7 @@ fn cloning_lent_pages_under_writes(s: &Own) -> Result {
         "showing the same page through the source and the lender",
         mem_read_at::<64>(source, 0)? == seen,
     )?;
+
     for k in 0..16u64 {
         let last = (WRITES - 16 + k) as u8;
         ensure(
@@ -724,6 +759,7 @@ fn writes_wait_for_recorded_lent_pages(s: &Own) -> Result {
         sys::pager_lend(pager, mem, 0, PAGE_SIZE, source, 0)
     })?;
     mem_write_at(mem, 0, b"L")?;
+
     check(
         "beginning a writeback of the page",
         pager_op(pager, mem, 3, 0, PAGE_SIZE),
@@ -745,6 +781,7 @@ fn writes_wait_for_recorded_lent_pages(s: &Own) -> Result {
         "keeping what the writeback recorded",
         mem_read_at::<4>(mem, 0)? == *b"Lent",
     )?;
+
     check(
         "ending the writeback",
         pager_op(pager, mem, 4, 0, PAGE_SIZE),
@@ -759,6 +796,7 @@ fn writes_wait_for_recorded_lent_pages(s: &Own) -> Result {
         "showing the write through the paged object",
         mem_read_at::<4>(mem, 0)? == *b"zent",
     )?;
+
     let (ranges, count) = dirty(pager, mem, PAGE_SIZE)?;
     ensure(
         "writing the page dirty again",
@@ -772,6 +810,7 @@ fn large_pager_operations(s: &Own) -> Result {
     let pages = 1300;
     let size = pages * PAGE_SIZE;
     let (mut pager, mut port, mut mem) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;
@@ -779,6 +818,7 @@ fn large_pager_operations(s: &Own) -> Result {
         let status = sys::pager_create_memory(pager, port, 10, size, 2, &mut mem);
         check("creating a paged object", status)?;
     }
+
     // Every page of the source holds its number.
     let source = create_memory(size)?;
     let at = map(s.process, source, size)?;
@@ -796,6 +836,7 @@ fn large_pager_operations(s: &Own) -> Result {
         sys::pager_supply(pager, mem, 0, size, source, 0)
     })?;
     let at = map(s.process, mem, size)?;
+
     for page in 0..pages {
         let page_at = (at + page * PAGE_SIZE) as *const u64;
         // SAFETY: the mapping is readable.
@@ -824,6 +865,7 @@ fn large_pager_operations(s: &Own) -> Result {
         // SAFETY: the mapping is writable.
         unsafe { ((at + page * PAGE_SIZE + 8) as *mut u8).write_volatile(2) };
     }
+
     check("ending writeback", pager_op(pager, mem, 4, 0, size))?;
     let (ranges, count) = dirty(pager, mem, size)?;
     let want = written.map(|p| [p * PAGE_SIZE, PAGE_SIZE]);
@@ -838,6 +880,7 @@ fn large_pager_operations(s: &Own) -> Result {
     PAGER.store(u64::from(pager), Ordering::Release);
     spawn2(s, pager_thread, u64::from(port), u64::from(mem))?;
     let before = REQUESTS.load(Ordering::Acquire);
+
     for page in written {
         let page_at = (at + page * PAGE_SIZE) as *const u64;
         // SAFETY: the mapping is readable.
@@ -854,6 +897,7 @@ fn large_pager_operations(s: &Own) -> Result {
         "evicting every clean page",
         REQUESTS.load(Ordering::Acquire) == before + pages - 3,
     )?;
+
     // SAFETY: the calls take no pointers. Closing the port ends the
     // pager thread.
     unsafe {
@@ -914,6 +958,7 @@ fn stable_write_done() -> Result {
 fn writebacks_and_discards(s: &Own) -> Result {
     let size = 4 * PAGE_SIZE;
     let (mut pager, mut port, mut mem) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;
@@ -943,6 +988,7 @@ fn writebacks_and_discards(s: &Own) -> Result {
         "beginning a writeback of page 2",
         pager_op(pager, mem, 3, 2 * PAGE_SIZE, PAGE_SIZE),
     )?;
+
     ensure(
         "refusing an overlapping writeback",
         pager_op(pager, mem, 3, 0, 2 * PAGE_SIZE) == BAD_STATE,
@@ -965,6 +1011,7 @@ fn writebacks_and_discards(s: &Own) -> Result {
         "ending the writeback of page 0",
         pager_op(pager, mem, 4, 0, PAGE_SIZE),
     )?;
+
     stable_write_done()?;
     ensure("writing then", mem_read_at::<1>(mem, 0)? == *b"z")?;
     check(
@@ -999,6 +1046,7 @@ fn writebacks_and_discards(s: &Own) -> Result {
     STABLE_WRITTEN.store(0, Ordering::Release);
     spawn2(s, stable_mem_writer, u64::from(mem), PAGE_SIZE)?;
     sleep_ms(50);
+
     ensure(
         "making the system call wait",
         STABLE_WRITTEN.load(Ordering::Acquire) == 0,
@@ -1024,6 +1072,7 @@ fn paged_outputs(s: &Own) -> Result {
     check("reading information into absent pages", status)?;
     // SAFETY: the mapping is readable.
     let size = unsafe { len.read_volatile() };
+
     ensure("writing the size", size == 24)?;
     let ends = (at + 2 * PAGE_SIZE) as *mut Handle;
     // SAFETY: both handle outputs lie in the writable mapping.
@@ -1045,6 +1094,7 @@ fn paged_outputs(s: &Own) -> Result {
     let status =
         unsafe { sys::channel_read(b, got, 16, core::ptr::null_mut(), 0, sizes, sizes.add(1)) };
     check("reading a message into absent pages", status)?;
+
     // SAFETY: the mapping is readable.
     let (bytes, len, count) = unsafe {
         (
@@ -1071,6 +1121,7 @@ fn access_flag_cleared_on_entry(s: &Own) -> Result {
     let (_pager, mem) = paged_object(s, 2, 0)?;
     let at = map(s.process, mem, 2 * PAGE_SIZE)?;
     let copy = create_memory(PAGE_SIZE)?;
+
     // SAFETY: the source lies in the mapping; reading it waits for the
     // pager.
     check("writing from an absent page", unsafe {
@@ -1126,6 +1177,7 @@ extern "sysv64" fn sealer(source: u64, _: u64) -> ! {
     while SUPPLY_BEGUN.load(Ordering::Acquire) == 0 {
         core::hint::spin_loop();
     }
+
     if seal(source as Handle, 1 << 3) == 0 {
         see_last_page(source as Handle);
     }
@@ -1141,6 +1193,7 @@ extern "sysv64" fn revoker(paged: u64, source: u64) -> ! {
         core::hint::spin_loop();
     }
     let pager = PAGER.load(Ordering::Acquire) as Handle;
+
     // SAFETY: the call takes no pointers.
     if unsafe { sys::pager_revoke(pager, paged as Handle) } == 0 {
         see_last_page(source as Handle);
@@ -1159,6 +1212,7 @@ fn supply_beside(s: &Own, sealing: bool) -> Result {
     let source = create_memory(len)?;
     mem_write_at(source, len - PAGE_SIZE, b"lastpage")?;
     let (mut pager, mut port, mut paged) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;
@@ -1166,6 +1220,7 @@ fn supply_beside(s: &Own, sealing: bool) -> Result {
         let status = sys::pager_create_memory(pager, port, 13, len, 0, &mut paged);
         check("creating a paged object", status)?;
     }
+
     PAGER.store(u64::from(pager), Ordering::Release);
     SUPPLY_BEGUN.store(0, Ordering::Release);
     SEEN_AFTER.store(u64::MAX - 1, Ordering::Release);
@@ -1185,6 +1240,7 @@ fn supply_beside(s: &Own, sealing: bool) -> Result {
         "ending the helper",
         wait(helper, TERMINATED, in_time()).0 == 0,
     )?;
+
     let last = u64::from_le_bytes(mem_read_at::<8>(source, len - PAGE_SIZE)?);
     ensure(
         "leaving the source as it was when the call returned",
@@ -1225,6 +1281,7 @@ fn expect_page_fault(s: &Own, channel: Handle, addr: u64) -> Result {
             && u64_at(&r, 0x18) == addr
             && u64_at(&r, 0x10) == koid(thread)?,
     )?;
+
     // SAFETY: the calls take no pointers.
     unsafe {
         check("killing the thread", sys::task_kill(thread))?;
@@ -1247,6 +1304,7 @@ fn faults_on_failed_revoked_and_cut_pages(s: &Own) -> Result {
     check("creating an exception channel", unsafe {
         sys::exception_channel_create(s.process, 0, &mut channel)
     })?;
+
     let paged_object = || -> Result<(Handle, Handle)> {
         let (mut pager, mut port, mut mem) = (0, 0, 0);
         // SAFETY: the pointers are valid for the calls.
@@ -1286,6 +1344,7 @@ fn faults_on_failed_revoked_and_cut_pages(s: &Own) -> Result {
     let at = map(s.process, cut, 2 * PAGE_SIZE)?;
     // SAFETY: both pages are mapped writable.
     unsafe { ((at + PAGE_SIZE) as *mut u8).write_volatile(1) };
+
     // SAFETY: the call takes no pointers.
     check("shrinking", unsafe { sys::mem_set_size(cut, PAGE_SIZE) })?;
     expect_page_fault(s, channel, at + PAGE_SIZE)?;
@@ -1310,6 +1369,7 @@ fn read_done() -> bool {
 extern "sysv64" fn slow_pager_thread(port: u64, mem: u64) -> ! {
     let pager = PAGER.load(Ordering::Acquire) as Handle;
     let (status, p) = take_packet(port as Handle, now() + 1_000_000_000);
+
     if status == 0 {
         sleep_ms(50);
         if let Ok(source) = create_memory(PAGE_SIZE) {
@@ -1319,6 +1379,7 @@ extern "sysv64" fn slow_pager_thread(port: u64, mem: u64) -> ! {
             };
         }
     }
+
     // SAFETY: the call takes no pointers.
     unsafe { sys::thread_exit() };
     unreachable!("thread_exit returned");
@@ -1340,6 +1401,7 @@ extern "sysv64" fn straddling_reader(source: u64, at: u64) -> ! {
 /// `first` is mapped once the thread waits.
 fn start_straddling_read(s: &Own, first: Handle) -> Result<u64> {
     let (mut pager, mut port, mut paged) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;
@@ -1347,6 +1409,7 @@ fn start_straddling_read(s: &Own, first: Handle) -> Result<u64> {
         let status = sys::pager_create_memory(pager, port, 7, PAGE_SIZE, 0, &mut paged);
         check("creating a paged object", status)?;
     }
+
     PAGER.store(u64::from(pager), Ordering::Release);
     spawn2(s, slow_pager_thread, u64::from(port), u64::from(paged))?;
     // Find two free pages, then map `first` and the paged object there.
@@ -1369,6 +1432,7 @@ fn start_straddling_read(s: &Own, first: Handle) -> Result<u64> {
             &mut mapped,
         )
     };
+
     check("mapping the object", status)?;
 
     // SAFETY: the out pointer is valid for the call.
@@ -1383,6 +1447,7 @@ fn start_straddling_read(s: &Own, first: Handle) -> Result<u64> {
             &mut mapped,
         )
     };
+
     check("mapping the paged object next to it", status)?;
     let source = create_memory(PAGE_SIZE)?;
     mem_write_at(source, 0, b"0123456789abcdef")?;
@@ -1401,6 +1466,7 @@ fn seal_waits_for_outputs(s: &Own) -> Result {
     check("unmapping", unsafe {
         sys::vm_unmap(s.process, at, PAGE_SIZE)
     })?;
+
     check("sealing", seal(plain, 1 << 3))?;
     ensure("waiting for the write", read_done())?;
     ensure(
@@ -1420,6 +1486,7 @@ fn evict_waits_for_outputs(s: &Own) -> Result {
         let status = sys::pager_create_memory(pager, port, 8, PAGE_SIZE, 0, &mut mem);
         check("creating a paged object", status)?;
     }
+
     let source = create_memory(PAGE_SIZE)?;
     // SAFETY: the call takes no pointers.
     check("supplying its page", unsafe {
@@ -1448,6 +1515,7 @@ fn supply_waits_for_outputs(s: &Own) -> Result {
         let status = sys::pager_create_memory(pager, port, 9, PAGE_SIZE, 0, &mut mem);
         check("creating a paged object", status)?;
     }
+
     // SAFETY: the call takes no pointers.
     check("supplying", unsafe {
         sys::pager_supply(pager, mem, 0, PAGE_SIZE, plain, 0)
@@ -1477,6 +1545,7 @@ fn lend_waits_for_outputs(s: &Own) -> Result {
         let status = sys::pager_create_memory(pager, port, 9, PAGE_SIZE, 0, &mut mem);
         check("creating a paged object", status)?;
     }
+
     // SAFETY: the call takes no pointers.
     check("lending", unsafe {
         sys::pager_lend(pager, mem, 0, PAGE_SIZE, plain, 0)
@@ -1494,6 +1563,7 @@ fn clone_waits_for_outputs(s: &Own) -> Result {
     let plain = create_memory(PAGE_SIZE)?;
     start_straddling_read(s, plain)?;
     let mut clone = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("cloning", unsafe {
         sys::mem_clone(plain, 0, 0, PAGE_SIZE, &mut clone)
@@ -1514,6 +1584,7 @@ static MAPPER: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64
 extern "sysv64" fn waiting_mapper(mem: u64, out: u64) -> ! {
     let process = MAPPER[0].load(Ordering::Acquire) as Handle;
     let perms = MAPPER[1].load(Ordering::Acquire) as u32;
+
     // SAFETY: `out` lies in a writable mapping.
     let status = unsafe {
         sys::vm_map(
@@ -1526,6 +1597,7 @@ extern "sysv64" fn waiting_mapper(mem: u64, out: u64) -> ! {
             out as *mut u64,
         )
     };
+
     MAPPER[2].store(status as u64, Ordering::Release);
     // SAFETY: the call takes no pointers.
     unsafe { sys::thread_exit() };
@@ -1544,6 +1616,7 @@ fn start_waiting_map(s: &Own, mem: Handle, perms: u32, key: u64) -> Result<Handl
         let status = sys::pager_create_memory(pager, port, key, PAGE_SIZE, 0, &mut paged);
         check("creating a paged object", status)?;
     }
+
     PAGER.store(u64::from(pager), Ordering::Release);
     spawn2(s, slow_pager_thread, u64::from(port), u64::from(paged))?;
     let out = map(s.process, paged, PAGE_SIZE)?;
@@ -1560,6 +1633,7 @@ fn map_checks_again_after_waiting(s: &Own) -> Result {
     let plain = create_memory(PAGE_SIZE)?;
     let mapper = start_waiting_map(s, plain, PERM_READ | PERM_WRITE, 10)?;
     check("sealing meanwhile", seal(plain, 1 << 3))?;
+
     ensure(
         "ending the mapping",
         wait(mapper, TERMINATED, in_time()).0 == 0,
@@ -1578,6 +1652,7 @@ fn map_checks_again_after_waiting(s: &Own) -> Result {
         check("creating a paged object", status)?;
     }
     let mapper = start_waiting_map(s, paged, PERM_READ, 12)?;
+
     // SAFETY: the call takes no pointers.
     check("revoking meanwhile", unsafe {
         sys::pager_revoke(pager, paged)
@@ -1586,6 +1661,7 @@ fn map_checks_again_after_waiting(s: &Own) -> Result {
         "ending the mapping",
         wait(mapper, TERMINATED, in_time()).0 == 0,
     )?;
+
     ensure(
         "refusing a mapping of a revoked object",
         MAPPER[2].load(Ordering::Acquire) as i64 == ACCESS_DENIED,

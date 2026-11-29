@@ -104,6 +104,7 @@ static const struct wl_registry_listener registry_listener = {global, global_rem
 static void geometry(void *data, struct wl_output *output, int32_t x, int32_t y,
 		     int32_t width, int32_t height, int32_t subpixel, const char *make,
 		     const char *model, int32_t transform)
+
 {
 	struct state *s = data;
 	s->geometry++;
@@ -150,6 +151,7 @@ int main(void)
 		return 21;
 	const char *names[] = {"wl_output", "wl_shm", "wl_seat", "wl_compositor"};
 	const uint32_t versions[] = {4, 1, 7, 6};
+
 	for (int i = 0; i < 4; i++) {
 		int start = words;
 		begin(2, 0);
@@ -158,6 +160,7 @@ int main(void)
 		put(versions[i]);
 		end(start);
 	}
+
 	if (!send_events(NULL, 0) || wl_display_dispatch(display) < 0)
 		return 22;
 	if (s.globals != 4)
@@ -177,6 +180,7 @@ int main(void)
 	int pool_fd = memfd_create("wayland-c", 0);
 	if (pool_fd < 0 || write(pool_fd, "SHM", 3) != 3 || ftruncate(pool_fd, 4096))
 		return 30;
+
 	struct wl_shm_pool *pool = wl_shm_create_pool(shm, pool_fd, 4096);
 	close(pool_fd);
 	if (!pool || wl_display_flush(display) < 0 || !receive())
@@ -197,6 +201,7 @@ int main(void)
 	put(300);
 	put(200);
 	put(1);
+
 	put_string("Mikros");
 	put_string("Test");
 	put(0);
@@ -214,6 +219,7 @@ int main(void)
 		return 40;
 	if (!send_events(&keymap_handle, 1) || wl_display_dispatch(display) < 0)
 		return 41;
+
 	if (s.geometry != 1 || s.x != -5 || s.y != 7 || s.width != 300 || s.height != 200 ||
 	    s.subpixel != 1 || s.transform != 0 || strcmp(s.make, "Mikros") != 0 ||
 	    strcmp(s.model, "Test") != 0)

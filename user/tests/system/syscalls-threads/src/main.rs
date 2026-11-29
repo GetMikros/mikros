@@ -81,6 +81,7 @@ fn threads(s: &Own) -> Result {
     let at = map(s.process, stack, stack_size)?;
     let mut thread = 0;
     let name = b"worker";
+
     // SAFETY: the pointers describe `name` and `thread`.
     let status =
         unsafe { sys::thread_create(s.process, name.as_ptr(), name.len() as u64, &mut thread) };
@@ -98,6 +99,7 @@ fn threads(s: &Own) -> Result {
             "refusing entry 0",
             sys::thread_start(thread, 0, at, 0, 0) == -10,
         )?;
+
         ensure(
             "refusing a stack past the user range",
             sys::thread_start(thread, entry, top + PAGE_SIZE, 0, 0) == -10,
@@ -140,6 +142,7 @@ extern "sysv64" fn futex_waiter(addr: u64, index: u64) -> ! {
 /// `at`-th, once one has, or a failure after `in_time`.
 fn futex_woken(at: usize) -> Result<u64> {
     let deadline = in_time();
+
     loop {
         let index = FUTEX_ORDER[at].load(Ordering::Acquire);
         if index != 0 {
@@ -168,6 +171,7 @@ fn futexes(s: &Own) -> Result {
             "needing alignment",
             sys::futex_wait((word + 2) as *const u32, 0, i64::MAX) == -10,
         )?;
+
         ensure(
             "needing a mapping",
             sys::futex_wait(0x1000 as *const u32, 0, i64::MAX) == -10,
@@ -186,6 +190,7 @@ fn futexes(s: &Own) -> Result {
     }
     ensure("waking one", futex_wake(word, 1)? == 1)?;
     ensure("waking the oldest", futex_woken(0)? == 1)?;
+
     // The second mapping reaches the same futex. Waiters are woken one
     // at a time, as threads woken together may run in either order.
     ensure("waking the next", futex_wake(second + 64, 1)? == 1)?;
@@ -206,12 +211,14 @@ fn thread_lists(s: &Own) -> Result {
     let thread = spawn(s, wait_forever, u64::from(event))?;
     let id = koid(thread)?;
     let (koids, count) = thread_list(s.process)?;
+
     ensure(
         "listing this thread",
         koids[..count].contains(&koid(s.thread)?),
     )?;
     ensure("listing the new thread", koids[..count].contains(&id))?;
     let (status, got) = get_thread(s.process, id);
+
     check("getting the thread", status)?;
     let (basic, created) = (info::<0x18>(got, 1)?, info::<0x18>(thread, 1)?);
     ensure(
@@ -232,6 +239,7 @@ fn thread_lists(s: &Own) -> Result {
     ensure("listing only for processes", status == -12)?;
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
+
     ensure("ending", wait(thread, TERMINATED, in_time()).0 == 0)?;
     let (koids, count) = thread_list(s.process)?;
     ensure("leaving out dead threads", !koids[..count].contains(&id))?;
@@ -248,6 +256,7 @@ fn thread_lists(s: &Own) -> Result {
 /// The calling thread's FS and GS bases.
 fn user_bases() -> (u64, u64) {
     let (fs, gs);
+
     // SAFETY: the kernel enables FSGSBASE, which QEMU reports, so the
     // instructions only read the bases.
     unsafe {
@@ -259,6 +268,7 @@ fn user_bases() -> (u64, u64) {
             options(nomem, nostack, preserves_flags),
         )
     };
+
     (fs, gs)
 }
 
@@ -267,6 +277,7 @@ fn user_bases() -> (u64, u64) {
 /// or a base outside the user address range.
 fn user_bases_set_and_kept(_: &Own) -> Result {
     let before = user_bases();
+
     let set = |which, value| {
         // SAFETY: the call takes no pointers.
         check("setting a base", unsafe {
@@ -291,6 +302,7 @@ fn user_bases_set_and_kept(_: &Own) -> Result {
             sys::thread_set_user_base(1, 0xFFFF_8000_0000_0000) == INVALID_ARGS,
         )?;
     }
+
     ensure("keeping the bases when refusing", user_bases() == wanted)?;
     set(0, before.0)?;
     set(1, before.1)
@@ -311,6 +323,7 @@ const GENERAL_PATTERN: [u64; 15] = {
 static YMM_PATTERN: [[u64; 4]; 16] = {
     let mut p = [[0; 4]; 16];
     let mut n = 0;
+
     while n < 16 {
         let mut lane = 0;
         while lane < 4 {
@@ -329,6 +342,7 @@ static YMM_PATTERN: [[u64; 4]; 16] = {
 fn new_thread_starts_clean(s: &Own) -> Result {
     let (a, b) = (0x1111_2222_3333_4444, 0x5555_6666_7777_8888);
     let thread = spawn2(s, start_probe, a, b)?;
+
     ensure(
         "ending the probe",
         wait(thread, TERMINATED, in_time()).0 == 0,
@@ -349,6 +363,7 @@ fn new_thread_starts_clean(s: &Own) -> Result {
         .enumerate()
         .all(|(i, &v)| matches!(i, 4 | 5 | 7) || v == 0);
     ensure("clearing the other registers", others)?;
+
     ensure("starting with RFLAGS 0x202", state[16] == 0x202)?;
     ensure("clearing the bases", state[17] == 0 && state[18] == 0)?;
     ensure(
@@ -365,6 +380,7 @@ fn registers_survive_preemption(s: &Own) -> Result {
     KEEPER_READY.store(0, Ordering::Release);
     CLOBBERER_RAN.store(0, Ordering::Release);
     let keeper = spawn2(s, register_keeper, 0, 0)?;
+
     // This thread runs again only once the keeper, holding its patterns,
     // has been switched out.
     let deadline = in_time();
@@ -380,6 +396,7 @@ fn registers_survive_preemption(s: &Own) -> Result {
             wait(thread, TERMINATED, in_time()).0 == 0,
         )?;
     }
+
     // SAFETY: the keeper wrote what it found and ended.
     let (kept, kept_ymm) = unsafe {
         (
@@ -618,6 +635,7 @@ fn suspend_threads(s: &Own) -> Result {
         sys::thread_create(s.process, name.as_ptr(), name.len() as u64, &mut fresh)
     })?;
     ensure("refusing a new thread", suspend(fresh) == BAD_STATE)?;
+
     ensure(
         "refusing to resume a new thread",
         resume_thread(fresh) == BAD_STATE,
@@ -625,6 +643,7 @@ fn suspend_threads(s: &Own) -> Result {
     let thread = spawn(s, spin, 0)?;
     sleep_ms(5);
     ensure("spinning", SPINS.load(Ordering::Acquire) > 0)?;
+
     ensure(
         "hiding the registers of a running thread",
         general_registers(thread).0 == BAD_STATE,
@@ -640,6 +659,7 @@ fn suspend_threads(s: &Own) -> Result {
     let count = SPINS.load(Ordering::Acquire);
     sleep_ms(20);
     ensure("not running", SPINS.load(Ordering::Acquire) == count)?;
+
     check("suspending again", suspend(thread))?;
     check("resuming once", resume_thread(thread))?;
     sleep_ms(10);
@@ -680,6 +700,7 @@ static EXTENDED_GO: AtomicU64 = AtomicU64::new(0);
 /// thread that is not suspended are refused.
 fn extended_state_round_trip(s: &Own) -> Result {
     EXTENDED_READY.store(0, Ordering::Release);
+
     EXTENDED_GO.store(0, Ordering::Release);
     let thread = spawn2(s, extended_keeper, 0, 0)?;
     let deadline = in_time();
@@ -697,6 +718,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         "refusing a thread that is not suspended",
         read(&mut state, 1) == BAD_STATE,
     )?;
+
     suspend_and_wait(thread)?;
     ensure(
         "refusing a buffer too short",
@@ -714,6 +736,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         "holding XMM0",
         [u64_at(&state, xmm0), u64_at(&state, xmm0 + 8)] == EXTENDED_PATTERN[0],
     )?;
+
     state.copy_within(xmm0..xmm0 + 16, xmm1);
     let write = |buf: &[u8]| {
         // SAFETY: the pointer and length lie in `buf`.
@@ -730,6 +753,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         "ending the keeper",
         wait(thread, TERMINATED, in_time()).0 == 0,
     )?;
+
     // SAFETY: the keeper wrote what it found and ended.
     let found = unsafe { core::ptr::read_volatile(&raw const EXTENDED_FOUND) };
     ensure("keeping XMM0", found[..2] == EXTENDED_PATTERN[0])?;
@@ -786,6 +810,7 @@ fn suspend_blocked_waits(s: &Own) -> Result {
     check("creating an event", unsafe {
         sys::event_create(0, &mut event)
     })?;
+
     let thread = spawn(s, wait_for_user0, u64::from(event))?;
     wait_until_blocked(thread)?;
     suspend_and_wait(thread)?;
@@ -803,6 +828,7 @@ fn suspend_blocked_waits(s: &Own) -> Result {
         "not returning while suspended",
         WAIT_STATUS.load(Ordering::Acquire) == u64::MAX,
     )?;
+
     check("resuming", resume_thread(thread))?;
     ensure("ending", wait(thread, TERMINATED, in_time()).0 == 0)?;
     ensure(
@@ -835,6 +861,7 @@ fn suspend_in_call(s: &Own) -> Result {
     check("creating a channel", unsafe {
         sys::channel_create(0, &mut ours, &mut theirs)
     })?;
+
     let thread = spawn(s, call_peer, u64::from(theirs))?;
     let request = read_message(ours, 1000)?;
     ensure(
@@ -865,6 +892,7 @@ fn suspend_in_call(s: &Own) -> Result {
     ensure("taking the reply", CALL_STATUS.load(Ordering::Acquire) == 0)?;
     let mut probe = [0u8; 64];
     let (mut len, mut count) = (0u64, 0u64);
+
     // SAFETY: the pointers describe `probe`, `len` and `count`.
     let status = unsafe {
         sys::channel_read(
@@ -877,6 +905,7 @@ fn suspend_in_call(s: &Own) -> Result {
             &mut count,
         )
     };
+
     ensure("writing the request once", status == SHOULD_WAIT)
 }
 
@@ -885,12 +914,14 @@ fn suspend_in_call(s: &Own) -> Result {
 fn debugging_needs_manage(s: &Own) -> Result {
     use right::*;
     let (mut thread, mut process, mut out) = (0, 0, 0);
+
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
         check(
             "duplicating the thread",
             sys::handle_duplicate(s.thread, DUPLICATE | WAIT | INSPECT, &mut thread),
         )?;
+
         check(
             "duplicating the process",
             sys::handle_duplicate(s.process, DUPLICATE | WAIT | INSPECT, &mut process),
@@ -908,6 +939,7 @@ fn debugging_needs_manage(s: &Own) -> Result {
         "refusing to read memory",
         read_memory(process, at, &mut [0u8; 8]) == ACCESS_DENIED,
     )?;
+
     ensure(
         "refusing to write memory",
         write_memory(process, at, &[0u8; 8]) == ACCESS_DENIED,
@@ -927,6 +959,7 @@ fn suspended_sleep_goes_on(s: &Own) -> Result {
     wait_until_blocked(thread)?;
     suspend_and_wait(thread)?;
     check("resuming", resume_thread(thread))?;
+
     ensure(
         "ending the sleeper",
         wait(thread, TERMINATED, in_time()).0 == 0,

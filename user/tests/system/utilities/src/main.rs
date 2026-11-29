@@ -14,6 +14,7 @@ const PS: &str = "/system/bin/ps";
 const POWER: &str = "/system/bin/power";
 const LOGS: &str = "/system/bin/logs";
 const SERVICES: &str = "/system/bin/services";
+
 const PERMISSIONS: &str = "/system/bin/permissions";
 const ACCOUNTS: &str = "/system/bin/accounts";
 const LS: &str = "/system/bin/ls";
@@ -97,6 +98,7 @@ fn run(program: &str, arguments: &[&str]) -> Result<Run, Failure> {
 /// its standard input, until it exits.
 fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Result<Run, Failure> {
     let failed = |what| Failure { what, status: -1 };
+
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(if input.is_some() {
@@ -117,6 +119,7 @@ fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Result<R
     let output = child
         .wait_with_output()
         .map_err(|_| failed("waiting for the utility"))?;
+
     Ok(Run {
         status: output.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -148,6 +151,7 @@ fn devices_lists() -> Result<(), Failure> {
     let run = run(DEVICES, &[])?;
     ensure(&run, "succeeding", run.status == 0 && run.err.is_empty())?;
     ensure(&run, "listing some device", !run.out.is_empty())?;
+
     for line in run.out.lines() {
         let well_formed = line.split_once("  ").is_some_and(|(key, description)| {
             key.split_once('/').is_some_and(|(class, name)| {
@@ -172,6 +176,7 @@ fn devices_class() -> Result<(), Failure> {
         .filter(|l| l.starts_with("storage/"))
         .collect();
     let got: Vec<&str> = disks.out.lines().collect();
+
     ensure(
         &disks,
         "listing the disks",
@@ -197,6 +202,7 @@ fn devices_json() -> Result<(), Failure> {
         "an array of objects",
         text.starts_with("[{") && text.ends_with("}]"),
     )?;
+
     let objects: Vec<&str> = text[1..text.len() - 1].split("},{").collect();
     let keys: Vec<&str> = lines.out.lines().map(key).collect();
     ensure(&json, "an object per device", objects.len() == keys.len())?;
@@ -257,6 +263,7 @@ fn less_copies() -> Result<(), Failure> {
     let file = run(LESS, &[DECLARATIONS])?;
     let expected = std::fs::read_to_string(DECLARATIONS).unwrap_or_default();
     ensure(&file, "succeeding with a file", file.status == 0)?;
+
     ensure(
         &file,
         "copying the file",
@@ -274,6 +281,7 @@ fn less_bad_arguments() -> Result<(), Failure> {
     let missing = run(LESS, &["/no/such/file"])?;
     ensure(&missing, "failing on a missing file", missing.status == 1)?;
     let named = missing.err.starts_with("less: cannot open /no/such/file");
+
     ensure(
         &missing,
         "naming the missing file",
@@ -290,6 +298,7 @@ fn ps_lists() -> Result<(), Failure> {
     let run = run(PS, &[])?;
     ensure(&run, "succeeding", run.status == 0 && run.err.is_empty())?;
     let mut lines = run.out.lines();
+
     let header = lines
         .next()
         .unwrap_or_default()
@@ -312,6 +321,7 @@ fn ps_lists() -> Result<(), Failure> {
         "sorted process IDs",
         pids.windows(2).all(|w| w[0] < w[1]),
     )?;
+
     ensure(&run, "listing init", pids.contains(&1))?;
     ensure(
         &run,
@@ -326,6 +336,7 @@ fn ps_json() -> Result<(), Failure> {
     let run = run(PS, &["--json"])?;
     ensure(&run, "succeeding with --json", run.status == 0)?;
     let text = run.out.trim_end();
+
     ensure(
         &run,
         "an array of objects",
@@ -386,6 +397,7 @@ fn logs_bad_arguments() -> Result<(), Failure> {
         &["--app"],
         &["system.logs"],
     ];
+
     for arguments in refused {
         let run = run(LOGS, arguments)?;
         ensure(&run, "refusing the arguments", run.status == 2)?;
@@ -411,6 +423,7 @@ fn services_lists() -> Result<(), Failure> {
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split_whitespace().collect()).collect();
     ensure(&run, "five columns", rows.iter().all(|r| r.len() == 5))?;
     let log = rows.iter().find(|r| r[0] == "logsvc");
+
     ensure(
         &run,
         "the log service running and enabled",
@@ -431,11 +444,13 @@ fn services_json() -> Result<(), Failure> {
         "one array",
         text.starts_with("[{") && text.ends_with("}]"),
     )?;
+
     ensure(
         &run,
         "the log service's object",
         text.contains("{\"name\":\"logsvc\",\"state\":\"running\",\"on_demand\":false,"),
     )?;
+
     ensure(
         &run,
         "every member",
@@ -456,6 +471,7 @@ fn services_not_authorized() -> Result<(), Failure> {
 /// status 2, before any authorization is asked.
 fn services_bad_arguments() -> Result<(), Failure> {
     let refused: [&[&str]; 3] = [&["list"], &["stop"], &["stop", "logsvc", "termsvc"]];
+
     for arguments in refused {
         let run = run(SERVICES, arguments)?;
         ensure(&run, "refusing the arguments", run.status == 2)?;
@@ -477,6 +493,7 @@ fn permissions_deny_and_list() -> Result<(), Failure> {
     let list = run(PERMISSIONS, &[])?;
     ensure(&list, "listing", list.status == 0)?;
     let mut lines = list.out.lines();
+
     let header = lines.next().unwrap_or("");
     ensure(
         &list,
@@ -507,6 +524,7 @@ fn permissions_refuses_bad_grants() -> Result<(), Failure> {
         "failing on an unknown permission",
         unknown.status == 1,
     )?;
+
     ensure(
         &unknown,
         "naming it",
@@ -546,6 +564,7 @@ fn permissions_bad_arguments() -> Result<(), Failure> {
         &["allow", NO_APP],
         &["deny", NO_APP, "user.camera.use", "ada", "bob"],
     ];
+
     for arguments in refused {
         let run = run(PERMISSIONS, arguments)?;
         ensure(&run, "refusing the arguments", run.status == 2)?;
@@ -564,6 +583,7 @@ fn accounts_lists() -> Result<(), Failure> {
     let run = run(ACCOUNTS, &[])?;
     ensure(&run, "succeeding", run.status == 0 && run.err.is_empty())?;
     let mut lines = run.out.lines();
+
     let header = lines.next().unwrap_or("").split_whitespace();
     ensure(
         &run,
@@ -579,6 +599,7 @@ fn accounts_lists() -> Result<(), Failure> {
             && matches!(u[3], "console" | "desktop")
     });
     ensure(&run, "a user per line", well_formed)?;
+
     let json = run_with(ACCOUNTS, &["--json"], None)?;
     ensure(&json, "succeeding with --json", json.status == 0)?;
     let objects = json.out.matches("{\"id\":").count();
@@ -593,6 +614,7 @@ fn accounts_needs_a_terminal() -> Result<(), Failure> {
     for arguments in [&["password"][..], &["add", "nobody-here"]] {
         let run = run(ACCOUNTS, arguments)?;
         ensure(&run, "failing", run.status == 1 && run.out.is_empty())?;
+
         ensure(
             &run,
             "saying why",
@@ -609,6 +631,7 @@ fn accounts_unknown_user() -> Result<(), Failure> {
     ] {
         let run = run(ACCOUNTS, arguments)?;
         ensure(&run, "failing", run.status == 1)?;
+
         ensure(
             &run,
             "naming the user",
@@ -668,6 +691,7 @@ fn ls_lists_a_folder() -> Result<(), Failure> {
         "succeeding",
         plain.status == 0 && plain.err.is_empty(),
     )?;
+
     ensure(
         &plain,
         "the names in order, one per line",
@@ -686,6 +710,7 @@ fn ls_long_lines_and_json() -> Result<(), Failure> {
     let path = dir.to_str().unwrap_or_default();
     let long = run(LS, &["-l", path])?;
     ensure(&long, "succeeding with -l", long.status == 0)?;
+
     let lines: Vec<&str> = long.out.lines().collect();
     ensure(&long, "a line per entry", lines.len() == 2)?;
     let file: Vec<&str> = lines[0].split_whitespace().collect();
@@ -703,6 +728,7 @@ fn ls_long_lines_and_json() -> Result<(), Failure> {
     ensure(&long, "no owner", !long.out.contains("system "))?;
     let json = run(LS, &["--json", path])?;
     ensure(&json, "succeeding with --json", json.status == 0)?;
+
     ensure(
         &json,
         "the file's object",
@@ -725,6 +751,7 @@ fn ls_names_what_is_missing() -> Result<(), Failure> {
         missing.to_str().unwrap_or_default(),
         file.to_str().unwrap_or_default(),
     ];
+
     let run = run(LS, &arguments)?;
     ensure(&run, "failing", run.status == 1)?;
     ensure(

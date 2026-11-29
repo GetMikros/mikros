@@ -70,6 +70,7 @@ static int has_extensions(VkPhysicalDevice physical)
     uint32_t count = 512;
     if (vkEnumerateDeviceExtensionProperties(physical, NULL, &count, offered) < 0)
         return 0;
+
     for (uint32_t i = 0; i < EXTENSION_COUNT; i++) {
         int found = 0;
         for (uint32_t j = 0; j < count && !found; j++)
@@ -97,6 +98,7 @@ static int imported(VkDevice device, uint32_t type, VkDeviceSize size, const voi
     VkDeviceMemory memory;
     if (vkAllocateMemory(device, &info, NULL, &memory) != VK_SUCCESS)
         return check;
+
     uint32_t *values;
     if (vkMapMemory(device, memory, 0, VK_WHOLE_SIZE, 0, (void **)&values) != VK_SUCCESS)
         return check + 1;
@@ -122,12 +124,14 @@ static int share_memory(VkDevice device, VkDeviceMemory memory, uint32_t type,
         .memory = memory,
         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_MEMORY_OBJECT_BIT_MIKROS,
     };
+
     mikros_handle_t handle;
     if (get_memory_handle(device, &get, &handle) != VK_SUCCESS || handle == 0)
         return 70;
     VkMemoryHandlePropertiesMIKROS properties = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_HANDLE_PROPERTIES_MIKROS,
     };
+
     if (memory_handle_properties(device, get.handleType, handle, &properties) != VK_SUCCESS ||
         !(properties.memoryTypeBits & (1u << type)))
         return 71;
@@ -152,6 +156,7 @@ static int share_memory(VkDevice device, VkDeviceMemory memory, uint32_t type,
         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
     };
+
     if (get_memory_fd(device, &get_fd, &import_fd.fd) != VK_SUCCESS)
         return 76;
     mikros_handle_t held;
@@ -177,6 +182,7 @@ static int share_memory(VkDevice device, VkDeviceMemory memory, uint32_t type,
     if (values[0] != 7)
         return 86;
     if (get_memory_handle(device, &get, &handle) != VK_SUCCESS || handle == 0)
+
         return 87;
     import_fd.fd = mikros_fd_from_handle(handle, HANDLE_DESCRIPTOR);
     if (import_fd.fd < 0)
@@ -194,6 +200,7 @@ static int share_memory(VkDevice device, VkDeviceMemory memory, uint32_t type,
  * VK_NULL_HANDLE. */
 static VkSemaphore timeline(VkDevice device, uint64_t value,
                             VkExternalSemaphoreHandleTypeFlags handles)
+
 {
     VkExportSemaphoreCreateInfo export_info = {
         .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
@@ -205,6 +212,7 @@ static VkSemaphore timeline(VkDevice device, uint64_t value,
         .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
         .initialValue = value,
     };
+
     VkSemaphoreCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
         .pNext = &type_info,
@@ -233,6 +241,7 @@ static int reaches(VkDevice device, VkSemaphore semaphore, uint64_t value)
  * for a value before anything signals it. Returns 0 or the number of the
  * check that failed. */
 static int share_timeline(VkDevice device, VkQueue queue, VkSemaphore semaphore)
+
 {
     VkSemaphoreGetHandleInfoMIKROS get = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_HANDLE_INFO_MIKROS,
@@ -267,6 +276,7 @@ static int share_timeline(VkDevice device, VkQueue queue, VkSemaphore semaphore)
         .signalSemaphoreCount = 1,
         .pSignalSemaphores = &semaphore,
     };
+
     if (vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS)
         return 102;
     if (mikros_timeline_signal(kernel, 2) != 0)
@@ -284,6 +294,7 @@ static int share_timeline(VkDevice device, VkQueue queue, VkSemaphore semaphore)
         .semaphore = second,
         .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_BIT_MIKROS,
     };
+
     if (get_semaphore_handle(device, &get, &import.handle) != VK_SUCCESS)
         return 106;
     if (import_semaphore_handle(device, &import) != VK_SUCCESS)
@@ -296,6 +307,7 @@ static int share_timeline(VkDevice device, VkQueue queue, VkSemaphore semaphore)
     VkSemaphore third = timeline(device, 0, 0);
     if (third == VK_NULL_HANDLE)
         return 109;
+
     VkSemaphoreGetFdInfoKHR get_fd = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
         .semaphore = semaphore,
@@ -311,6 +323,7 @@ static int share_timeline(VkDevice device, VkQueue queue, VkSemaphore semaphore)
         return 110;
     if (import_semaphore_fd(device, &import_fd) != VK_SUCCESS)
         return 111;
+
     VkSemaphoreSignalInfo signal = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO,
         .semaphore = third,
@@ -345,6 +358,7 @@ static uint32_t pattern(uint32_t row, uint32_t column)
 /* The index of a memory type of `bits` that the host maps without flushes,
  * or UINT32_MAX. */
 static uint32_t visible_type(VkPhysicalDevice physical, uint32_t bits)
+
 {
     VkPhysicalDeviceMemoryProperties properties;
     vkGetPhysicalDeviceMemoryProperties(physical, &properties);
@@ -365,6 +379,7 @@ static VkImage linear_image(VkDevice device, VkExternalMemoryHandleTypeFlags han
         .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
         .handleTypes = handles,
     };
+
     VkImageCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = handles != 0 ? &external : NULL,
@@ -372,6 +387,7 @@ static VkImage linear_image(VkDevice device, VkExternalMemoryHandleTypeFlags han
         .format = IMAGE_FORMAT,
         .extent = {IMAGE_WIDTH, IMAGE_HEIGHT, 1},
         .mipLevels = 1,
+
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_LINEAR,
@@ -379,6 +395,7 @@ static VkImage linear_image(VkDevice device, VkExternalMemoryHandleTypeFlags han
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_PREINITIALIZED,
     };
+
     VkImage image;
     if (vkCreateImage(device, &info, NULL, &image) != VK_SUCCESS)
         return VK_NULL_HANDLE;
@@ -397,6 +414,7 @@ static int run_commands(VkDevice device, VkQueue queue, VkCommandPool pool,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
         .commandBufferCount = 1,
     };
+
     VkCommandBuffer commands;
     if (vkAllocateCommandBuffers(device, &info, &commands) != VK_SUCCESS)
         return -1;
@@ -415,6 +433,7 @@ static int run_commands(VkDevice device, VkQueue queue, VkCommandPool pool,
         .commandBufferCount = 1,
         .pCommandBuffers = &commands,
     };
+
     if (vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS ||
         vkQueueWaitIdle(queue) != VK_SUCCESS)
         return -1;
@@ -434,6 +453,7 @@ struct copy {
 static void record_copy(VkCommandBuffer commands, const void *what)
 {
     const struct copy *copy = what;
+
     VkImageMemoryBarrier barrier = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_HOST_WRITE_BIT,
@@ -455,6 +475,7 @@ static void record_copy(VkCommandBuffer commands, const void *what)
         .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageExtent = {IMAGE_WIDTH, IMAGE_HEIGHT, 1},
     };
+
     if (copy->to_image)
         vkCmdCopyBufferToImage(commands, copy->buffer, copy->image,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
@@ -478,6 +499,7 @@ static int mapped_buffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSiz
         return check;
     VkMemoryRequirements needs;
     vkGetBufferMemoryRequirements(device, *buffer, &needs);
+
     VkMemoryAllocateInfo allocate = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = needs.size,
@@ -511,6 +533,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
         .handleType = handle,
     };
+
     VkPhysicalDeviceImageFormatInfo2 image_info = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
         .pNext = &external_info,
@@ -527,6 +550,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
         .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2,
         .pNext = &external,
     };
+
     const VkExternalMemoryFeatureFlags shared =
         VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
     if (vkGetPhysicalDeviceImageFormatProperties2(physical, &image_info, &properties) !=
@@ -541,6 +565,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
     VkMemoryRequirements needs;
     vkGetImageMemoryRequirements(device, first, &needs);
     const VkDeviceSize offset = needs.alignment;
+
     VkExportMemoryAllocateInfo export_info = {
         .sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
         .handleTypes = handle,
@@ -559,6 +584,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
     if (vkBindImageMemory(device, first, memory, offset) != VK_SUCCESS)
         return 124;
     VkImageSubresource colour = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0};
+
     VkSubresourceLayout layout;
     vkGetImageSubresourceLayout(device, first, &colour, &layout);
     const uint32_t tight = IMAGE_WIDTH * 4;
@@ -587,6 +613,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HANDLE_INFO_MIKROS,
         .handleType = handle,
     };
+
     if (get_memory_handle(device, &get, &import.handle) != VK_SUCCESS || import.handle == 0)
         return 127;
     allocate.pNext = &import;
@@ -607,6 +634,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
     VkBuffer readback;
     VkDeviceMemory readback_memory;
     uint8_t *read;
+
     int failed = mapped_buffer(physical, device, tight * IMAGE_HEIGHT, &readback, &readback_memory,
                                &read, 131);
     if (failed != 0)
@@ -629,6 +657,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
     uint8_t *client_pixels;
     failed = mapped_buffer(physical, device, start + (VkDeviceSize)stride * IMAGE_HEIGHT, &client,
                            &client_memory, &client_pixels, 135);
+
     if (failed != 0)
         return failed;
     for (uint32_t row = 0; row < IMAGE_HEIGHT; row++)
@@ -650,6 +679,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
     struct copy to_image = {
         .buffer = client, .image = target, .offset = start, .row_length = stride / 4, .to_image = 1,
     };
+
     if (run_commands(device, queue, pool, record_copy, &to_image) != 0)
         return 139;
     vkGetImageSubresourceLayout(device, target, &colour, &layout);
@@ -673,6 +703,7 @@ int main(void)
         .pApplicationName = "vulkan-c",
         .apiVersion = VK_API_VERSION_1_3,
     };
+
     VkInstanceCreateInfo instance_info = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         .pApplicationInfo = &app,
@@ -688,6 +719,7 @@ int main(void)
         return 11;
     VkPhysicalDevice physical = VK_NULL_HANDLE;
     VkPhysicalDeviceProperties properties;
+
     for (uint32_t i = 0; i < count && physical == VK_NULL_HANDLE; i++) {
         vkGetPhysicalDeviceProperties(devices[i], &properties);
         if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)
@@ -708,6 +740,7 @@ int main(void)
             family = i;
             break;
         }
+
     if (family == family_count)
         return 20;
     float priority = 1.0f;
@@ -727,6 +760,7 @@ int main(void)
         .enabledExtensionCount = EXTENSION_COUNT,
         .ppEnabledExtensionNames = EXTENSIONS,
     };
+
     VkDevice device;
     if (vkCreateDevice(physical, &device_info, NULL, &device) != VK_SUCCESS)
         return 21;
@@ -741,6 +775,7 @@ int main(void)
     import_semaphore_handle = (PFN_vkImportSemaphoreHandleMIKROS)vkGetDeviceProcAddr(
         device, "vkImportSemaphoreHandleMIKROS");
     get_semaphore_fd = (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(device, "vkGetSemaphoreFdKHR");
+
     import_semaphore_fd =
         (PFN_vkImportSemaphoreFdKHR)vkGetDeviceProcAddr(device, "vkImportSemaphoreFdKHR");
     if (get_memory_handle == NULL || memory_handle_properties == NULL || get_memory_fd == NULL ||
@@ -758,6 +793,7 @@ int main(void)
     };
     const VkExternalMemoryFeatureFlags shared =
         VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
+
     for (uint32_t bit = 1; bit != 0; bit <<= 1) {
         if (!(MEMORY_HANDLES & bit))
             continue;
@@ -765,6 +801,7 @@ int main(void)
         VkExternalBufferProperties external = {
             .sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES,
         };
+
         vkGetPhysicalDeviceExternalBufferProperties(physical, &external_info, &external);
         if ((external.externalMemoryProperties.externalMemoryFeatures & shared) != shared ||
             (external.externalMemoryProperties.compatibleHandleTypes & MEMORY_HANDLES) !=
@@ -792,6 +829,7 @@ int main(void)
     vkGetPhysicalDeviceMemoryProperties(physical, &memory_properties);
     const VkMemoryPropertyFlags visible =
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
     uint32_t type = memory_properties.memoryTypeCount;
     for (uint32_t i = 0; i < memory_properties.memoryTypeCount; i++)
         if ((needs.memoryTypeBits & (1u << i)) &&
@@ -806,6 +844,7 @@ int main(void)
         .sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
         .handleTypes = MEMORY_HANDLES,
     };
+
     VkMemoryAllocateInfo allocate_info = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .pNext = &export_info,
@@ -827,6 +866,7 @@ int main(void)
     VkShaderModule module;
     if (vkCreateShaderModule(device, &module_info, NULL, &module) != VK_SUCCESS)
         return 40;
+
     VkDescriptorSetLayoutBinding binding = {
         .binding = 0,
         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
@@ -850,6 +890,7 @@ int main(void)
     VkPipelineLayout layout;
     if (vkCreatePipelineLayout(device, &layout_info, NULL, &layout) != VK_SUCCESS)
         return 42;
+
     VkComputePipelineCreateInfo pipeline_info = {
         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .stage =
@@ -867,6 +908,7 @@ int main(void)
         VK_SUCCESS)
         return 43;
     VkDescriptorPoolSize pool_size = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+
     VkDescriptorPoolCreateInfo pool_info = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .maxSets = 1,
@@ -886,6 +928,7 @@ int main(void)
     VkDescriptorSet set;
     if (vkAllocateDescriptorSets(device, &set_info, &set) != VK_SUCCESS)
         return 45;
+
     VkDescriptorBufferInfo described = {buffer, 0, VK_WHOLE_SIZE};
     VkWriteDescriptorSet write = {
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -911,6 +954,7 @@ int main(void)
             .pNext = &timeline_type,
             .handleType = bit,
         };
+
         VkExternalSemaphoreProperties external = {
             .sType = VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES,
         };
@@ -922,6 +966,7 @@ int main(void)
         if ((external.externalSemaphoreFeatures & both) != both)
             return 46;
     }
+
     VkSemaphore semaphore = timeline(device, 0, SEMAPHORE_HANDLES);
     if (semaphore == VK_NULL_HANDLE)
         return 47;
@@ -934,12 +979,14 @@ int main(void)
     VkCommandPool command_pool;
     if (vkCreateCommandPool(device, &command_pool_info, NULL, &command_pool) != VK_SUCCESS)
         return 50;
+
     VkCommandBufferAllocateInfo command_info = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = command_pool,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
         .commandBufferCount = 1,
     };
+
     VkCommandBuffer commands;
     if (vkAllocateCommandBuffers(device, &command_info, &commands) != VK_SUCCESS)
         return 51;
@@ -958,6 +1005,7 @@ int main(void)
         .signalSemaphoreValueCount = 1,
         .pSignalSemaphoreValues = &done,
     };
+
     VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .pNext = &submit_values,
@@ -980,6 +1028,7 @@ int main(void)
             return 61;
     int failed = share_memory(device, memory, type, needs.size, values);
     if (failed != 0)
+
         return failed;
     vkUnmapMemory(device, memory);
     failed = share_timeline(device, queue, semaphore);
@@ -997,6 +1046,7 @@ int main(void)
     vkDestroyPipeline(device, pipeline, NULL);
     vkDestroyPipelineLayout(device, layout, NULL);
     vkDestroyDescriptorSetLayout(device, set_layout, NULL);
+
     vkDestroyShaderModule(device, module, NULL);
     vkFreeMemory(device, memory, NULL);
     vkDestroyBuffer(device, buffer, NULL);

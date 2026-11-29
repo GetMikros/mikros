@@ -17,6 +17,7 @@ use core::pin::pin;
 use core::task::Poll;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, endpoints};
+
 use mikros_rt::interfaces::mikros::fs::{
     Attributes, Error, Filesystem, FilesystemClient, Layer, LockKind, MemoryFlags, Node,
     NodeAsyncClient, NodeAsyncServer, NodeClient, NodeCloneResponse, NodeGetAttributesResponse,
@@ -46,6 +47,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     let reactor = executor.reactor().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor, |_| {}));
+
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -62,6 +64,7 @@ fn connect(
     protocol: &str,
 ) -> Option<mikros_rt::interfaces::__midl::OwnedHandle> {
     let (ours, theirs) = mikros_rt::midl::channel_create().ok()?;
+
     // SAFETY: the channel was just created for us.
     let (ours, theirs) = unsafe {
         (
@@ -83,6 +86,7 @@ fn open(
     rights: Rights,
 ) -> Result<(NodeClient, NodeType), Option<Error>> {
     let (node, server) = endpoints::<Node>().map_err(|_| None)?;
+
     match dir.open(path.into(), flags, 0o644, rights, server, FOREVER) {
         Ok(Ok(opened)) => Ok((NodeClient::new(node), opened.r#type)),
         Ok(Err(e)) => Err(Some(e)),
@@ -132,6 +136,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
     ] {
         file(&lower, path, data).ok_or(2)?;
     }
+
     mkdir(&lower, "d").ok_or(2)?;
     file(&lower, "d/b.txt", b"lower b").ok_or(2)?;
     file(&upper, "both.txt", b"upper both").ok_or(2)?;
@@ -150,6 +155,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
             writable,
         })
     };
+
     let layers = alloc::vec![
         layer(&upper, false).ok_or(3)?,
         layer(&lower, false).ok_or(3)?
@@ -175,6 +181,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
         5,
     )?;
     expect(read(&view, "a.txt").as_deref() == Some(&b"lower a"[..]), 6)?;
+
     expect(
         matches!(
             open(&view, "gone", OpenFlags(0), Rights::READ),
@@ -190,6 +197,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
         ),
         7,
     )?;
+
     // Directories of one name merge.
     expect(
         read(&view, "d/b.txt").as_deref() == Some(&b"lower b"[..]),
@@ -225,6 +233,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
         err(reader.unlink("a.txt".into(), false, FOREVER)) == Some(Error::AccessDenied),
         12,
     )?;
+
     // Even one whose rights allow writing.
     let layers = alloc::vec![
         layer(&upper, false).ok_or(13)?,
@@ -241,6 +250,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
         ),
         13,
     )?;
+
     expect(
         err(writer.unlink("a.txt".into(), false, FOREVER)) == Some(Error::ReadOnly),
         13,
@@ -269,6 +279,7 @@ async fn settles<T>(reactor: &Reactor, lock: &mut (impl Future<Output = T> + Unp
     // SAFETY: the pointer is valid for the call.
     unsafe { sys::clock_get_monotonic(&mut now) };
     let mut settle = pin!(reactor.sleep_until(now + SETTLE));
+
     poll_fn(|cx| {
         if core::pin::Pin::new(&mut *lock).poll(cx).is_ready() {
             return Poll::Ready(false);
@@ -297,6 +308,7 @@ fn waiting_locks(
     executor: &mut Executor,
 ) -> Result<(), i64> {
     let reactor = executor.reactor().clone();
+
     let dir = mkdir(root, "waiting").ok_or(46)?;
     file(&dir, "f", b"data").ok_or(46)?;
     let (backing, server) = endpoints::<Node>().map_err(|_| 46)?;
@@ -310,6 +322,7 @@ fn waiting_locks(
         let waiter = file_of(&view, &reactor).await.ok_or(47)?;
         ok(holder.lock(LockKind::Exclusive, 0, 4, false).await).ok_or(48)?;
         let mut locking = pin!(waiter.lock(LockKind::Exclusive, 0, 4, true));
+
         if !settles(&reactor, &mut locking).await {
             return Err(49);
         }
@@ -326,6 +339,7 @@ fn waiting_locks(
             if unlocking.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(Some(true));
             }
+
             match timeout.as_mut().poll(cx).is_ready() {
                 true => Poll::Ready(Some(false)),
                 false => Poll::Pending,
@@ -342,6 +356,7 @@ fn waiting_locks(
         // A waiting lock whose connection closes never takes the lock.
         let closing = file_of(&view, &reactor).await.ok_or(52)?;
         ok(holder.lock(LockKind::Exclusive, 0, 4, false).await).ok_or(52)?;
+
         {
             let mut locking = pin!(closing.lock(LockKind::Exclusive, 0, 4, true));
             if !settles(&reactor, &mut locking).await {
@@ -349,6 +364,7 @@ fn waiting_locks(
             }
         }
         drop(closing);
+
         pause(&reactor).await;
         ok(holder.unlock(0, 0).await).ok_or(54)?;
         let third = file_of(&view, &reactor).await.ok_or(54)?;
@@ -365,6 +381,7 @@ fn directory_attributes() -> Attributes {
         owner: 0,
         size: 0,
         allocated: 0,
+
         links: 2,
         inode: 1,
         created: 0,
@@ -402,6 +419,7 @@ fn stalled_view(
                 }
                 NodeRequest::Open(q, r) => held.push((q, r)),
                 NodeRequest::Lock(q, r) => held_locks.push((q, r)),
+
                 NodeRequest::Unlock(_, r) => {
                     let _ = r.reply(server.server(), Ok(NodeUnlockResponse {}));
                 }
@@ -437,6 +455,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
         // SAFETY: the pointer is valid for the call.
         unsafe { sys::clock_get_monotonic(&mut now) };
         let mut settle = pin!(reactor.sleep_until(now + SETTLE));
+
         let waited = poll_fn(|cx| {
             if opening.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(false);
@@ -459,6 +478,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
             if !got && attributes.as_mut().poll(cx).is_ready() {
                 got = true;
             }
+
             if !cloned && cloning.as_mut().poll(cx).is_ready() {
                 cloned = true;
             }
@@ -478,6 +498,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
         // SAFETY: the pointer is valid for the call.
         unsafe { sys::clock_get_monotonic(&mut now) };
         let mut settle = pin!(reactor.sleep_until(now + SETTLE));
+
         let waited = poll_fn(|cx| {
             if locking.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(false);
@@ -498,6 +519,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
             if unlocking.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(Ok(()));
             }
+
             match timeout.as_mut().poll(cx).is_ready() {
                 true => Poll::Ready(Err(44)),
                 false => Poll::Pending,
@@ -516,6 +538,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
     let upper = mkdir(root, "upper2").ok_or(20)?;
     mkdir(lower, "e").ok_or(20)?;
     file(lower, "e/x", b"lower x").ok_or(20)?;
+
     let layer = |dir: &NodeClient, rights: Rights, writable: bool| -> Option<Layer> {
         let (client, server) = endpoints::<Node>().ok()?;
         ok(dir.clone(server, rights, FOREVER))?;
@@ -524,6 +547,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
             writable,
         })
     };
+
     let layers = alloc::vec![
         layer(&upper, RW, true).ok_or(20)?,
         layer(lower, Rights::READ, false).ok_or(20)?
@@ -541,6 +565,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
         21,
     )?;
     expect(read(lower, "a.txt").as_deref() == Some(&b"lower a"[..]), 21)?;
+
     // Creating, in the writable layer, also below a lower directory.
     file(&view, "d/new.txt", b"new").ok_or(22)?;
     expect(
@@ -565,6 +590,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
         read(lower, "both.txt").as_deref() == Some(&b"lower both"[..]),
         23,
     )?;
+
     // A directory of the lower layer cannot be moved, nor removed while
     // it shows entries.
     let token = ok(view.get_token(FOREVER)).ok_or(24)?.token;
@@ -587,6 +613,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
         read(&view, "moved.txt").as_deref() == Some(&b"UPPER a"[..]),
         25,
     )?;
+
     expect(
         matches!(
             open(&view, "a.txt", F(0), Rights::READ),
@@ -608,6 +635,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
         .into_iter()
         .map(|e| e.name)
         .collect();
+
     expect(names.is_empty(), 26)?;
     // Whiteout names are not made through a view.
     expect(
@@ -632,6 +660,7 @@ fn revocable(root: &NodeClient, union: &UnionClient) -> Result<(), i64> {
         ok(dir.clone(server, RW, FOREVER))?;
         Some(client)
     };
+
     let (view, server) = endpoints::<Node>().map_err(|_| 30)?;
     ok(union.create_revocable(backing(&dir).ok_or(30)?, RW, 9, server, FOREVER)).ok_or(30)?;
     let view = NodeClient::new(view);
@@ -654,6 +683,7 @@ fn revocable(root: &NodeClient, union: &UnionClient) -> Result<(), i64> {
     expect(f.read(0, 1, FOREVER).is_err(), 36)?;
     expect(view.read_directory(0, false, FOREVER).is_err(), 36)?;
     expect(other.get_attributes(FOREVER).is_err(), 36)?;
+
     expect(ok(union.revoke(9, FOREVER)).is_some(), 37)?;
     expect(err(union.revoke(10, FOREVER)) == Some(Error::NotFound), 37)?;
     let (again, server) = endpoints::<Node>().map_err(|_| 38)?;
