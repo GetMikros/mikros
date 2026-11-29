@@ -33,6 +33,7 @@ enum Op {
     GetNear(u8),
     NextAfter(u64),
     NextAfterNear(u8),
+
     /// Drains, making these writes, and a drain when `nested` is set,
     /// while the first record is passed out.
     Drain {
@@ -62,6 +63,7 @@ fn expected(sequence: u64, e: &Entry) -> Record {
     let len = e.message.len().min(MESSAGE_MAX);
     let mut message = [0; MESSAGE_MAX];
     message[..len].copy_from_slice(&e.message[..len]);
+
     Record {
         sequence,
         timestamp: e.timestamp,
@@ -80,6 +82,7 @@ fn layout(r: &Record) -> [u8; RECORD_SIZE] {
     out[0..8].copy_from_slice(&r.sequence.to_le_bytes());
     out[8..16].copy_from_slice(&r.timestamp.to_le_bytes());
     out[16..24].copy_from_slice(&r.process_koid.to_le_bytes());
+
     out[24] = r.severity;
     out[25] = r.source;
     out[26..28].copy_from_slice(&r.message_len.to_le_bytes());
@@ -97,6 +100,7 @@ fn model_line(r: &Record, newline: &[u8]) -> Vec<u8> {
     } else {
         format!("p{}", r.process_koid)
     };
+
     let mut out = format!(
         "[{}.{:06}] {level} {who}: ",
         ns / 1_000_000_000,
@@ -153,6 +157,7 @@ fn drain(log: &Log<SLOTS>, model: &RefCell<Model>, writes: &[Entry], nested: boo
     let start = model.borrow().drained;
     let mut out: Vec<Record> = Vec::new();
     let mut first = true;
+
     log.drain(|r| {
         if first {
             first = false;
@@ -163,6 +168,7 @@ fn drain(log: &Log<SLOTS>, model: &RefCell<Model>, writes: &[Entry], nested: boo
                 log.drain(|_| panic!("a drain inside a drain passed out a record"));
             }
         }
+
         out.push(*r);
     });
     let mut m = model.borrow_mut();
@@ -179,6 +185,7 @@ fn drain(log: &Log<SLOTS>, model: &RefCell<Model>, writes: &[Entry], nested: boo
     for s in kept..=head {
         assert!(out.iter().any(|r| r.sequence == s), "record {s} not drained");
     }
+
     // Without writes during the drain, only replaced records are skipped.
     if writes.is_empty() || out.is_empty() {
         assert_eq!(out.len() as u64, head - head.saturating_sub(SLOTS as u64).max(start));
@@ -203,6 +210,7 @@ fn next_after(log: &Log<SLOTS>, m: &Model, after: u64) {
 fn format(parts: &[String]) {
     let mut message = Message::default();
     let mut model = String::new();
+
     for part in parts.iter().take(64) {
         let _ = message.write_str(part);
         for c in part.chars() {
@@ -225,6 +233,7 @@ fuzz_target!(|ops: Vec<Op>| {
     for op in ops.iter().take(512) {
         let head = model.borrow().head();
         let near = |d: u8| (head + 2).saturating_sub(u64::from(d) % (2 * SLOTS as u64 + 4));
+
         match op {
             Op::Write(e) => model.borrow_mut().write(&log, e),
             Op::Get(s) => check_found(log.get(*s), model.borrow().get(*s)),
@@ -232,6 +241,7 @@ fuzz_target!(|ops: Vec<Op>| {
             Op::NextAfter(a) => next_after(&log, &model.borrow(), *a),
             Op::NextAfterNear(d) => next_after(&log, &model.borrow(), near(*d)),
             Op::Drain { writes, nested } => drain(&log, &model, writes, *nested),
+
             Op::Line { sequence, newline } => {
                 if let Lookup::Found(r) = log.get(near(*sequence)) {
                     let l = line(&r, newline);

@@ -49,6 +49,7 @@ impl StreamEnd {
             q.try_reserve_exact(QUEUE_BYTES)
                 .map_err(|_| Error::NoMemory)?;
         }
+
         if let Some(budget) = budget {
             budget.charge_kernel(STREAM_COST)?;
         }
@@ -71,6 +72,7 @@ impl StreamEnd {
                 shared: shared.clone(),
             })
         };
+
         let (a, b) = (end(0)?, end(1)?);
         shared.lock().ends = [Arc::downgrade(&a), Arc::downgrade(&b)];
         Ok((a, b))
@@ -87,6 +89,7 @@ impl StreamEnd {
     pub fn write(&self, bytes: &[u8]) -> Result<usize, Error> {
         let mut shared = self.shared.lock();
         let peer = shared.ends[self.peer_side()].clone();
+
         if peer.strong_count() == 0 {
             return Err(Error::PeerClosed);
         }
@@ -104,6 +107,7 @@ impl StreamEnd {
         // As for channels, the peer is set READABLE with the lock held,
         // and dropping the upgraded peer waits for the lock.
         let peer = peer.upgrade();
+
         if let Some(peer) = &peer
             && n > 0
         {
@@ -141,6 +145,7 @@ impl StreamEnd {
                 _ => Error::ShouldWait,
             });
         }
+
         let n = buf.len().min(queue.len());
         for (to, from) in buf[..n].iter_mut().zip(queue.iter()) {
             *to = *from;
@@ -158,6 +163,7 @@ impl StreamEnd {
         if queue.is_empty() {
             self.header.update_signals(signals::READABLE, 0);
         }
+
         let peer = peer.upgrade();
         if let Some(peer) = &peer
             && n > 0
@@ -228,6 +234,7 @@ mod tests {
         assert_eq!(a.write(&big), Ok(QUEUE_BYTES - 100));
         // A small write that does not fit is refused whole.
         assert_eq!(a.write(&[1; 200]), Err(Error::ShouldWait));
+
         // A large one takes what fits.
         assert_eq!(a.write(&vec![2; 5000]), Ok(100));
         assert_eq!(a.header().signals() & signals::WRITABLE, 0);
@@ -241,6 +248,7 @@ mod tests {
         let (a, b) = StreamEnd::pair(None).unwrap();
         a.write(b"last").unwrap();
         drop(a);
+
         assert_eq!(
             b.header().signals() & signals::PEER_CLOSED,
             signals::PEER_CLOSED

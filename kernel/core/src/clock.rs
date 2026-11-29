@@ -49,6 +49,7 @@ impl Extender {
                 return last.saturating_sub(last.wrapping_sub(raw) & mask);
             }
             let value = last + ahead;
+
             match self
                 .last
                 .compare_exchange_weak(last, value, Ordering::Relaxed, Ordering::Relaxed)
@@ -105,6 +106,7 @@ mod tests {
         assert_eq!(e.extend(0x1010), 0x1010);
         assert_eq!(e.extend(0x1000), 0x1000);
         assert_eq!(e.extend(0x1020), 0x1020);
+
         // Also across a wrap, either way.
         let e = Extender::new(24);
         assert_eq!(e.extend(0xff_fff0), 0xff_fff0);
@@ -126,6 +128,7 @@ mod tests {
         // extender needs, even when a thread waits long between taking a
         // reading and extending it.
         use core::sync::atomic::AtomicU64;
+
         use std::sync::{Arc, Barrier};
         const THREADS: u64 = 4;
         const ROUND: u64 = 0x1000;
@@ -137,6 +140,7 @@ mod tests {
         let threads: std::vec::Vec<_> = (0..THREADS)
             .map(|_| {
                 let (counter, e, barrier) = (counter.clone(), e.clone(), barrier.clone());
+
                 std::thread::spawn(move || {
                     for _ in 0..25 {
                         for _ in 0..ROUND {
@@ -145,11 +149,13 @@ mod tests {
                             assert!(value <= counter.load(Ordering::Relaxed));
                             assert!(value + 0x8000 > reading);
                         }
+
                         barrier.wait();
                     }
                 })
             })
             .collect();
+
         for thread in threads {
             thread.join().unwrap();
         }

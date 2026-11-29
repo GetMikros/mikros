@@ -6,6 +6,7 @@
 //!
 //! The scanner that generates its protocol code runs on the build host
 //! and is built there first from the same patched source, since the
+
 //! build for Mikros needs a scanner of its own version.
 //!
 //! The library, its headers and a pkg-config file that links it are
@@ -69,6 +70,7 @@ fn install_client(built: &Built) -> Result<()> {
     let include = built.install.join("include");
     let entries =
         fs::read_dir(&include).with_context(|| format!("reading {}", include.display()))?;
+
     for entry in entries {
         let path = entry?.path();
         let name = path.file_name().context("a header without a name")?;
@@ -86,6 +88,7 @@ fn install_client(built: &Built) -> Result<()> {
         let pc = pc
             .replace("prefix=/system", "prefix=")
             .replace(&flag, "-lwayland");
+
         write_if_changed(
             &sysroot.join(format!("libraries/pkgconfig/{name}.pc")),
             pc.as_bytes(),
@@ -118,6 +121,7 @@ pub fn install_protocols() -> Result<()> {
             }
         }
     }
+
     let version = port
         .source
         .strip_prefix("wayland-protocols-")
@@ -134,6 +138,7 @@ fn source(port: &crate::ports::Port) -> Result<PathBuf> {
     let dir = crate::workspace_root()
         .join("target/sources")
         .join(&port.name);
+
     let extension = if port.url.ends_with(".tar.gz") {
         "tar.gz"
     } else {
@@ -168,6 +173,7 @@ const WLR_PROTOCOLS: [&str; 1] = ["unstable/wlr-layer-shell-unstable-v1.xml"];
 pub fn protocols() -> Result<PathBuf> {
     let core = source(&crate::ports::load("wayland")?)?.join("protocol/wayland.xml");
     let others = source(&crate::ports::load("wayland-protocols")?)?;
+
     let wlr = source(&crate::ports::load("wlr-protocols")?)?;
     let files: Vec<PathBuf> = std::iter::once(core)
         .chain(PROTOCOLS.iter().map(|p| others.join(p)))
@@ -183,6 +189,7 @@ pub fn protocols() -> Result<PathBuf> {
             fs::remove_file(entry.path())?;
         }
     }
+
     for file in &files {
         let text = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
         let staged = dir.join(file.file_name().context("a protocol file without a name")?);
@@ -201,6 +208,7 @@ fn host_scanner(source: &Path) -> Result<PathBuf> {
 
     if !build.join("build.ninja").exists() {
         fs::create_dir_all(&dir)?;
+
         crate::port::run(
             crate::meson::command()?
                 .arg("setup")
@@ -239,6 +247,7 @@ pub fn build() -> Result<Built> {
     options.push(format!("-Dbuild.pkg_config_path={}", scanner.display()));
     let install = crate::build_systems::meson(&port.name, &source, &options)?;
     let build = crate::build_systems::build_dir(&port.name);
+
     let library = build.join(LIBRARY);
     link(&build, &library)?;
     let built = Built {
@@ -254,6 +263,7 @@ pub fn build() -> Result<Built> {
 /// shared library `library`, all of it, exported as its visibility says.
 fn link(build: &Path, library: &Path) -> Result<()> {
     let cfg = crate::sysroot::dir().join("x86_64-unknown-mikros.cfg");
+
     crate::port::run(
         Command::new(crate::llvm::tool("clang"))
             .arg(format!("--config={}", cfg.display()))

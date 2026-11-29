@@ -28,6 +28,7 @@ fn fill_distance(
 ) {
     let floor = |v: f32| libm::floorf(v) as i32;
     let ceil = |v: f32| libm::ceilf(v) as i32;
+
     let left = floor(x0 - 1.0).max(0);
     let top = floor(y0 - 1.0).max(0);
     let right = ceil(x1 + 1.0).min(canvas.width() as i32);
@@ -61,6 +62,7 @@ pub fn fill_rounded_rect(canvas: &mut Canvas, rect: (f32, f32, f32, f32), r: f32
 /// rounded with radius `r`, and blended by its alpha channel.
 pub fn draw_rounded_image(canvas: &mut Canvas, image: &Image, x: i32, y: i32, r: f32) {
     let rect = (x as f32, y as f32, image.width as f32, image.height as f32);
+
     for row in 0..image.height {
         for column in 0..image.width {
             let (px, py) = (x + column as i32, y + row as i32);
@@ -70,6 +72,7 @@ pub fn draw_rounded_image(canvas: &mut Canvas, image: &Image, x: i32, y: i32, r:
                 rect,
                 r,
             ));
+
             let pixel = image.pixels[row * image.width + column];
             let alpha = (u32::from(edge) * (pixel >> 24) + 127) / 255;
             canvas.blend(px, py, Color(pixel & 0x00ff_ffff), alpha as u8);
@@ -85,6 +88,7 @@ pub fn stroke_rounded_rect(
     color: Color,
 ) {
     let (x, y, w, h) = rect;
+
     let half = width / 2.0;
     fill_distance(
         canvas,
@@ -135,6 +139,7 @@ pub fn stroke_line(canvas: &mut Canvas, a: (f32, f32), b: (f32, f32), width: f32
         a.0.max(b.0) + half,
         a.1.max(b.1) + half,
     );
+
     fill_distance(canvas, bounds, color, |px, py| {
         segment_distance(px, py, a, b) - half
     });
@@ -158,6 +163,7 @@ pub fn stroke_arc(
     color: Color,
 ) {
     let (cx, cy) = center;
+
     let r = length(start.0 - cx, start.1 - cy);
     let from = angle(start.0 - cx, start.1 - cy);
     let mut sweep = angle(end.0 - cx, end.1 - cy) - from;
@@ -176,6 +182,7 @@ pub fn stroke_arc(
             if along < 0.0 {
                 along += TAU;
             }
+
             if along <= sweep {
                 (length(px - cx, py - cy) - r).abs() - half
             } else {
@@ -191,6 +198,7 @@ pub fn stroke_arc(
 fn inside(points: &[(f32, f32)], px: f32, py: f32) -> bool {
     let mut inside = false;
     let mut j = points.len() - 1;
+
     for i in 0..points.len() {
         let (xi, yi) = points[i];
         let (xj, yj) = points[j];
@@ -208,6 +216,7 @@ pub fn fill_polygon(canvas: &mut Canvas, points: &[(f32, f32)], color: Color) {
         return;
     }
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+
     for &(x, y) in points {
         (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
     }
@@ -226,6 +235,7 @@ pub fn fill_polygon(canvas: &mut Canvas, points: &[(f32, f32)], color: Color) {
                     hits += u32::from(inside(points, px, py));
                 }
             }
+
             canvas.blend(x, y, color, (hits * 255 / 16) as u8);
         }
     }
@@ -322,6 +332,7 @@ mod tests {
             height: 10,
             pixels: alloc::vec![0xffffffff; 100],
         };
+
         draw_rounded_image(&mut c, &image, 5, 5, 4.0);
         assert_eq!(c.get(10, 10), WHITE);
         assert_eq!(c.get(5, 10), WHITE, "straight edge");

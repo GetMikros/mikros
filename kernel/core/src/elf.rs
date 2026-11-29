@@ -28,6 +28,7 @@ pub enum Error {
     Unsupported,
     /// A `PT_INTERP`, `PT_DYNAMIC` or `PT_TLS` program header.
     Refused(u32),
+
     NoLoad,
     /// The `PT_LOAD` program header with this index has its data outside
     /// the file, its pages outside the allowed range, more file data than
@@ -44,6 +45,7 @@ impl fmt::Display for Error {
             Error::Truncated => write!(f, "the ELF image is truncated"),
             Error::Unsupported => write!(f, "the ELF image is not a supported executable"),
             Error::Refused(kind) => write!(f, "the ELF image has a program header of type {kind}"),
+
             Error::NoLoad => write!(f, "the ELF image has no loadable segment"),
             Error::BadSegment(i) => write!(f, "the ELF segment {i} is not allowed"),
             Error::Overlap(a, b) => write!(f, "the ELF segments {a} and {b} overlap"),
@@ -98,6 +100,7 @@ pub fn parse(file: &[u8], machine: u16, user: Range<u64>) -> Result<Image, Error
         return Err(Error::Unsupported);
     }
     let entry = u64_at(h, 24);
+
     let phoff = u64_at(h, 32);
     let (phentsize, phnum) = (u16_at(h, 54) as usize, u16_at(h, 56) as usize);
     if phnum != 0 && phentsize < PHDR_SIZE {
@@ -117,6 +120,7 @@ pub fn parse(file: &[u8], machine: u16, user: Range<u64>) -> Result<Image, Error
             PT_LOAD => {}
             _ => continue,
         }
+
         let s = Segment {
             flags: u32_at(p, 4),
             offset: u64_at(p, 8),
@@ -132,6 +136,7 @@ pub fn parse(file: &[u8], machine: u16, user: Range<u64>) -> Result<Image, Error
         let in_user = s.memsz > 0
             && s.vaddr >= user.start
             && s.vaddr.checked_add(s.memsz).is_some_and(|e| e <= user.end);
+
         let wx = s.flags & (PF_W | PF_X) == PF_W | PF_X;
         if !in_file || !in_user || s.filesz > s.memsz || wx {
             return Err(Error::BadSegment(i));
@@ -150,6 +155,7 @@ pub fn parse(file: &[u8], machine: u16, user: Range<u64>) -> Result<Image, Error
             }
         }
     }
+
     let executable =
         |s: &Segment| s.flags & PF_X != 0 && (s.vaddr..s.vaddr + s.memsz).contains(&entry);
     if !segments.iter().any(|(_, s)| executable(s)) {
@@ -174,6 +180,7 @@ mod tests {
     fn elf(entry: u64, segments: &[(u32, u32, u64, u64, u64, u64)], len: usize) -> Vec<u8> {
         let mut f = vec![0u8; HEADER_SIZE];
         f[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+
         f[16..18].copy_from_slice(&ET_EXEC.to_le_bytes());
         f[18..20].copy_from_slice(&EM_X86_64.to_le_bytes());
         f[20..24].copy_from_slice(&1u32.to_le_bytes());
@@ -192,6 +199,7 @@ mod tests {
             p[40..48].copy_from_slice(&memsz.to_le_bytes());
             f.extend(p);
         }
+
         f.resize(len.max(f.len()), 0);
         f
     }
@@ -219,6 +227,7 @@ mod tests {
         assert_eq!(parse(&f[..63], EM_X86_64, USER), Err(Error::Truncated));
         assert_eq!(parse(&f, 3, USER), Err(Error::Unsupported));
         f[16] = 3;
+
         assert_eq!(parse(&f, EM_X86_64, USER), Err(Error::Unsupported));
         let mut f = elf(0x40_0100, &[TEXT], 0x400);
         f[4] = 1;
@@ -243,6 +252,7 @@ mod tests {
             bad((PT_LOAD, 4, 0x300, 0x50_0000, 0x200, 0x200)),
             Err(Error::BadSegment(1))
         );
+
         assert_eq!(
             bad((PT_LOAD, 4, 0, 0xF000, 0x10, 0x10)),
             Err(Error::BadSegment(1))
@@ -260,6 +270,7 @@ mod tests {
             bad((PT_LOAD, 4, 0, 0x50_0000, 0x20, 0x10)),
             Err(Error::BadSegment(1))
         );
+
         assert_eq!(
             bad((PT_LOAD, PF_W | PF_X, 0, 0x50_0000, 0, 0x10)),
             Err(Error::BadSegment(1))

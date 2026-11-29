@@ -103,6 +103,7 @@ mod tests {
         assert_eq!(d.next(), Some(10));
         assert_eq!(d.pop_expired(9), None);
         assert_eq!(d.pop_expired(10), Some('a'));
+
         assert_eq!(d.pop_expired(10), Some('x'));
         assert_eq!(d.pop_expired(10), None);
         assert!(d.remove(&'c'));

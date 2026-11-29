@@ -31,6 +31,7 @@ fn toolchain_library() -> Result<PathBuf> {
         .args(["--print", "sysroot"])
         .output()
         .context("running rustc")?;
+
     if !output.status.success() {
         bail!("rustc --print sysroot failed");
     }
@@ -50,6 +51,7 @@ fn toolchain_library() -> Result<PathBuf> {
 pub fn source() -> Result<PathBuf> {
     let root = crate::workspace_root();
     let toolchain = toolchain_library()?;
+
     let patches = crate::port::patches(&root.join("user/runtime/std/patches"))?;
     // The rewrites of the libc crate count too, as patches do.
     let stamp = format!(
@@ -68,6 +70,7 @@ pub fn source() -> Result<PathBuf> {
             fs::remove_dir_all(&stale).with_context(|| format!("removing {}", stale.display()))?;
         }
     }
+
     fs::create_dir_all(dir())?;
     println!("copying  {}", toolchain.display());
     crate::port::run(Command::new("cp").arg("-r").arg(&toolchain).arg(&library))
@@ -84,6 +87,7 @@ pub fn source() -> Result<PathBuf> {
             manifest.display()
         );
     }
+
     let libc_path = libc.strip_prefix(&library)?.display().to_string();
     let text = text.replacen(
         anchor,
@@ -102,6 +106,7 @@ pub fn source() -> Result<PathBuf> {
         )
         .with_context(|| format!("applying {}", patch.display()))?;
     }
+
     fs::write(dir().join(STAMP), stamp)?;
     Ok(library)
 }
@@ -110,6 +115,7 @@ pub fn source() -> Result<PathBuf> {
 fn vendored_libc(library: &Path) -> Result<PathBuf> {
     let vendor = library.join("vendor");
     let mut found = Vec::new();
+
     for entry in fs::read_dir(&vendor).with_context(|| format!("reading {}", vendor.display()))? {
         let path = entry?.path();
         if path
@@ -120,6 +126,7 @@ fn vendored_libc(library: &Path) -> Result<PathBuf> {
             found.push(path);
         }
     }
+
     match found.as_slice() {
         [one] => Ok(one.clone()),
         _ => bail!("expected one libc crate in {}", vendor.display()),
@@ -184,6 +191,7 @@ fn port_libc(crate_dir: &Path) -> Result<()> {
     fs::write(&stat, text.replace(from, to))?;
     let build = crate_dir.join("build.rs");
     let mut text = fs::read_to_string(&build)?;
+
     for (from, to) in LIBC_BUILD {
         if !text.contains(from) {
             bail!("{} has no `{from}`", build.display());
@@ -205,6 +213,7 @@ fn rewrite(text: &str, replacements: &[(&str, &str)]) -> String {
 /// The `.rs` files under `dir`.
 fn rust_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
+
     for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let path = entry?.path();
         if path.is_dir() {
@@ -225,6 +234,7 @@ pub fn cargo(dir: &Path, rustflags: &[&str]) -> Result<Command> {
     let sysroot = crate::sysroot::build()?;
     let library = source()?;
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+
     let linker = crate::llvm::tool("clang");
     let config = crate::sysroot::config(&sysroot);
     let mut flags = vec![
@@ -242,6 +252,7 @@ pub fn cargo(dir: &Path, rustflags: &[&str]) -> Result<Command> {
     }
     flags.extend(rustflags.iter().map(|f| f.to_string()));
     let mut command = Command::new(cargo);
+
     command
         .current_dir(dir)
         .env("__CARGO_TESTS_ONLY_SRC_ROOT", &library)
@@ -253,6 +264,7 @@ pub fn cargo(dir: &Path, rustflags: &[&str]) -> Result<Command> {
         ])
         .args(["build", "--target"])
         .arg(root.join(crate::build::USER_TARGET));
+
     Ok(command)
 }
 
@@ -278,6 +290,7 @@ pub fn clippy() -> Result<Command> {
     let library = source()?;
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut command = Command::new(cargo);
+
     // Clippy runs Cargo again, which takes the unstable settings from the
     // environment, not from flags given to it.
     command
@@ -290,6 +303,7 @@ pub fn clippy() -> Result<Command> {
         .arg(root.join(crate::build::USER_TARGET))
         .arg("--target-dir")
         .arg(target_dir());
+
     Ok(command)
 }
 
@@ -304,6 +318,7 @@ pub fn prebuild(bins: &[String], kind: Kind) -> Result<()> {
     for bin in bins {
         command.args(["--package", bin]);
     }
+
     let status = command
         .args(["--bins", "--profile", kind.profile()])
         .status()
@@ -324,6 +339,7 @@ pub fn build(bin: &str, kind: Kind) -> Result<PathBuf> {
         .join("x86_64-unknown-mikros")
         .join(kind.profile_dir())
         .join(bin);
+
     if PREBUILT
         .lock()
         .expect("not poisoned")

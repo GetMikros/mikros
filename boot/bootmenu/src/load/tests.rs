@@ -123,6 +123,7 @@ fn describes_icons_that_cannot_be_loaded() {
         icon(Err(ReadError::Other(String::from("DEVICE_ERROR")))),
         Err(String::from("DEVICE_ERROR"))
     );
+
     assert_eq!(
         icon(Ok(b"GIF89a".to_vec())),
         Err(String::from("not a BMP image"))
@@ -139,11 +140,13 @@ fn shows_the_tile_and_a_notice_when_an_icon_fails() {
         entry("c", None),
     ]);
     let mut loaded = Vec::new();
+
     let menu = build_menu::<()>(
         &config,
         &[],
         |path| {
             loaded.push(path.to_string());
+
             match path {
                 "\\a.bmp" => icon(Err(ReadError::NotFound)),
                 _ => icon(Ok(one_pixel_bmp())),
@@ -171,6 +174,7 @@ fn adds_detected_systems_after_the_entries() {
     let menu = build_menu(&config, &detected, no_icons, None, false);
     let names: Vec<&str> = menu.cards.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["Entry a", "Entry b", "Windows", "Fedora"]);
+
     assert_eq!(menu.cards[2].detail, None);
     assert_eq!(menu.cards[3].detail.as_deref(), Some("Other disk"));
     let tile = entries::Color::DEFAULT_TILE;

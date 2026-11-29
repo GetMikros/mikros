@@ -231,6 +231,7 @@ pub unsafe fn switch(save: *mut u64, load: u64) {
         crate::cpu::rflags() & crate::cpu::RFLAGS_AC == 0,
         "switching threads with RFLAGS.AC set"
     );
+
     // SAFETY: the caller guarantees `load` is a switchable stack.
     unsafe { context_switch(save, load) };
 }

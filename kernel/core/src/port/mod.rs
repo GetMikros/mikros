@@ -71,6 +71,7 @@ impl Port {
     /// An empty port charged to `budget`.
     pub fn new(budget: &Arc<Budget>) -> Result<Arc<Port>, Error> {
         budget.charge_kernel(Self::COST)?;
+
         crate::fallible::try_arc(Port {
             header: Header::new(ObjectType::Port),
             budget: budget.clone(),
@@ -91,6 +92,7 @@ impl Port {
         state
             .queue
             .queue_user(bytes, || budget.hold_kernel(USER_COST))?;
+
         let changed = state.sync(&self.header);
         state.wake();
         drop(state);
@@ -108,6 +110,7 @@ impl Port {
         budget: &Arc<Budget>,
     ) -> Result<(), Error> {
         let mut state = self.state.lock();
+
         state
             .queue
             .queue_kernel(bytes, || budget.hold_kernel(USER_COST))?;
@@ -141,6 +144,7 @@ impl Port {
             if !self.state.lock().queue.is_empty() {
                 break Ok(());
             }
+
             if crate::signal::interrupted(&thread, &process) || thread.leave_wait_to_suspend() {
                 break Err(Error::Interrupted);
             }
@@ -167,6 +171,7 @@ impl Port {
             let packet = state.queue.take()?;
             (packet, state.sync(&self.header))
         };
+
         if let Some(Origin { id, .. }) = packet.origin {
             // Its registration may queue again.
             REGISTRATIONS.lock().packet_read(id);
@@ -211,6 +216,7 @@ impl Target for Kernel {
         let changed = state.sync(&port.header);
         state.wake();
         drop(state);
+
         // The threads waiting on the port are woken here; its
         // asynchronous waits fire in the caller's walk of the
         // registrations, which it may hold locked.
@@ -219,6 +225,7 @@ impl Target for Kernel {
             crate::wait::wake_waiters(&port.header, signals);
             (port.header.koid(), signals)
         });
+
         // The port is not the last reference: the caller's handle or a
         // registration's queue holds it while the hook runs.
         drop(port);
@@ -241,6 +248,7 @@ impl Kernel {
         if wait.threshold.is_some() {
             return;
         }
+
         // Upgraded only with no lock held, as dropping the reference may
         // destroy the object.
         if let Some(object) = self.object.upgrade() {
@@ -281,6 +289,7 @@ fn purge() {
     if !REGISTRATIONS.lock().any_ended() {
         return;
     }
+
     for r in remove(|r| r.is_done()) {
         if r.watch_ends_later() {
             r.extra.end_watch(&r.wait);
@@ -312,6 +321,7 @@ fn reserve(
     threshold: Option<u64>,
 ) -> Result<Registration<Kernel>, Error> {
     purge();
+
     let budget = process.budget().clone();
     port.state
         .lock()
@@ -328,6 +338,7 @@ fn reserve(
         handle,
         threshold,
     };
+
     let kernel = Kernel {
         port: Arc::downgrade(port),
         object: Arc::downgrade(object),
@@ -358,6 +369,7 @@ pub fn wait_timeline(
         }
         return Ok(());
     }
+
     let mut registrations = REGISTRATIONS.lock();
     if registrations.try_reserve().is_err() {
         drop(registrations);
@@ -388,6 +400,7 @@ pub fn wait_async(
     if options & !EDGE != 0 {
         return Err(Error::InvalidArgs);
     }
+
     let mut registration = reserve(object, process, handle, port, key, signals, None)?;
 
     registration.wait.edge = options & EDGE != 0;
@@ -398,6 +411,7 @@ pub fn wait_async(
         registration.extra.release();
         return Err(Error::NoMemory);
     }
+
     header.watch();
     if let Some(ended) = registrations.add_signal_wait(registration, header.signals()) {
         header.unwatch();
@@ -427,6 +441,7 @@ pub fn cancel(port: &Arc<Port>, process: usize, handle: Handle, key: u64) {
         let ours = r.extra.port.as_ptr() == Arc::as_ptr(port);
         ours && w.process == process && w.handle == handle && w.key == key
     });
+
     // Packets of one-shot registrations that already ended go too.
     let changed = {
         let mut state = port.state.lock();

@@ -81,6 +81,7 @@ pub unsafe fn write_msr(msr: u32, value: u64) {
 /// kernel relies on not happening.
 pub unsafe fn read_msr(msr: u32) -> u64 {
     let (low, high): (u32, u32);
+
     // SAFETY: the caller guarantees the read is valid and harmless.
     unsafe {
         asm!(
@@ -184,6 +185,7 @@ pub fn init() {
         let r = core::arch::x86_64::__cpuid_count(leaf, subleaf);
         [r.eax, r.ebx, r.ecx, r.edx]
     });
+
     // CR4.LA57 cannot change in long mode; the bootloader leaves it clear.
     if read_cr4() & CR4_LA57 != 0 {
         panic!("5-level paging is enabled");
@@ -200,6 +202,7 @@ pub fn init() {
     }
     // SAFETY: the new values keep paging, protected mode and long mode
     // on, and set only bits for features that are required or reported.
+
     // PCIDE may be set because the low bits of CR3 are clear, and XCR0 is
     // written after OSXSAVE is set, with components that XSAVE, AVX and
     // AVX-512F imply.
@@ -209,6 +212,7 @@ pub fn init() {
         write_cr4(cr4);
         write_xcr(0, control::xcr0(features));
     }
+
     INVPCID.store(
         features.pcid && features.invpcid && !isolation,
         Ordering::Relaxed,
@@ -225,6 +229,7 @@ pub fn has_invpcid() -> bool {
 pub fn flush_all() {
     use crate::control::CR4_PGE;
     let cr4 = read_cr4();
+
     if cr4 & CR4_PGE != 0 {
         // SAFETY: clearing and setting PGE again changes nothing but
         // drops all translations.
@@ -234,6 +239,7 @@ pub fn flush_all() {
         }
     } else {
         let cr3: u64;
+
         // SAFETY: reading CR3 has no side effects; writing it back
         // reloads the same tables.
         unsafe {
@@ -246,6 +252,7 @@ pub fn flush_all() {
 /// Runs INVPCID of `kind` for `pcid` and `virt`.
 fn invpcid(kind: u64, pcid: u64, virt: u64) {
     let descriptor = [pcid, virt];
+
     // SAFETY: `has_invpcid` holds; INVPCID only drops cached translations
     // and reads the 16-byte descriptor.
     unsafe {
@@ -290,6 +297,7 @@ pub unsafe fn write_cr3(value: u64) {
 /// Reads debug register `n`, one of 0 to 3, 6 or 7.
 pub fn read_dr(n: u8) -> u64 {
     let value;
+
     // SAFETY: reading a debug register has no side effects, and CR4.DE is
     // clear, so DR4 and DR5 are never named.
     unsafe {
@@ -297,6 +305,7 @@ pub fn read_dr(n: u8) -> u64 {
             0 => asm!("mov {}, dr0", out(reg) value, options(nomem, nostack, preserves_flags)),
             1 => asm!("mov {}, dr1", out(reg) value, options(nomem, nostack, preserves_flags)),
             2 => asm!("mov {}, dr2", out(reg) value, options(nomem, nostack, preserves_flags)),
+
             3 => asm!("mov {}, dr3", out(reg) value, options(nomem, nostack, preserves_flags)),
             6 => asm!("mov {}, dr6", out(reg) value, options(nomem, nostack, preserves_flags)),
             _ => asm!("mov {}, dr7", out(reg) value, options(nomem, nostack, preserves_flags)),
@@ -316,6 +325,7 @@ pub unsafe fn write_dr(n: u8, value: u64) {
     unsafe {
         match n {
             0 => asm!("mov dr0, {}", in(reg) value, options(nomem, nostack, preserves_flags)),
+
             1 => asm!("mov dr1, {}", in(reg) value, options(nomem, nostack, preserves_flags)),
             2 => asm!("mov dr2, {}", in(reg) value, options(nomem, nostack, preserves_flags)),
             3 => asm!("mov dr3, {}", in(reg) value, options(nomem, nostack, preserves_flags)),
@@ -337,6 +347,7 @@ const DE_CFG_LFENCE_SERIALIZE: u64 = 1 << 1;
 /// speculation barriers that use LFENCE do not hold.
 pub fn serialize_lfence() {
     use core::arch::x86_64::__cpuid;
+
     let leaf0 = __cpuid(0);
     if crate::mitigations::Vendor::of(leaf0.ebx, leaf0.edx, leaf0.ecx)
         != crate::mitigations::Vendor::Amd
@@ -357,6 +368,7 @@ pub fn serialize_lfence() {
     if family < 0x10 || always {
         return;
     }
+
     // SAFETY: AMD processors of family 10h and later have DE_CFG, and
     // the bit only makes LFENCE serializing.
     unsafe {

@@ -8,6 +8,7 @@ use crate::sched::{self, Thread};
 use crate::signal::ProcessSignals;
 use crate::thread_arch::ThreadX86;
 use crate::thread_state::{self, GENERAL_SIZE, General};
+
 use crate::usercopy::{copy_in, copy_out};
 use alloc::vec::Vec;
 use kernel_core::object::budget::Scratch;
@@ -57,6 +58,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 pending,
                 queued,
             } = &mut *state;
+
             let mut own = thread.signals().lock();
             // A stopped process acts only on KILL; CONT has already let
             // it run when it was sent.
@@ -73,6 +75,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 action.handler == HANDLER_DEFAULT
                     && default_action(info.signo) == DefaultAction::Stop
             });
+
             if stops && next.is_some_and(|(info, _)| process.stop(info.signo)) {
                 drop(own);
                 drop(state);
@@ -88,6 +91,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 process.stop_here(&thread);
                 continue;
             }
+
             // A wait that a stop or a continue ended without a handler
             // waits again, with the same arguments, as one that a
             // suspension ended does.
@@ -112,6 +116,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 // The process stopped above.
                 DefaultAction::Stop => {}
             },
+
             _ => {
                 if write_frame(frame, &thread, &process, &info, &action).is_err() {
                     process.terminate_by_signal(SEGV);
@@ -130,12 +135,14 @@ pub fn deliver(frame: &mut Frame) -> bool {
 /// discarded.
 fn reset_action(process: &Process, thread: &Thread, signo: u32) {
     let ignores = Action::default().ignores(signo);
+
     let threads = match ignores {
         true => process
             .live_threads(&mut Scratch::new(Some(process.budget())))
             .unwrap_or_default(),
         false => Vec::new(),
     };
+
     let mut state = process.signals().lock();
     state.actions[signo as usize - 1] = Action::default();
     if ignores {
@@ -156,6 +163,7 @@ fn write_frame(
     action: &Action,
 ) -> Result<(), Error> {
     let extended = thread.x86().extended_state();
+
     extended.save();
     let xsave = extended.bytes();
     let size = XSAVE_OFFSET + xsave.len() as u64;
@@ -171,6 +179,7 @@ fn write_frame(
         (own.altstack, own.on_altstack(frame.rsp), mask)
     };
     let alternate = action.flags & ONSTACK != 0 && altstack.1 != 0 && !on_altstack;
+
     let end = if alternate {
         altstack.0 + altstack.1
     } else {
@@ -193,6 +202,7 @@ fn write_frame(
         frame.rax = number;
     }
     let (fs, gs) = crate::thread_arch::user_bases();
+
     let general = General::from_frame(frame, fs, gs);
     let mut head = [0u8; (BELOW_CONTEXT + XSAVE_OFFSET) as usize];
     head[..8].copy_from_slice(&action.restorer.to_le_bytes());
@@ -211,6 +221,7 @@ fn write_frame(
             own.mask |= bit(info.signo) & !UNBLOCKABLE;
         }
     }
+
     if action.flags & RESETHAND != 0 {
         reset_action(process, thread, info.signo);
     }
@@ -235,6 +246,7 @@ pub fn sigreturn(frame: &mut Frame, context: u64) {
     let Some(thread) = sched::current() else {
         return;
     };
+
     let Some(process) = thread.process().cloned() else {
         return;
     };
@@ -250,6 +262,7 @@ fn restore(frame: &mut Frame, thread: &Thread, context: u64) -> Result<(), Error
     let general = General::parse(general, |a| in_user_range(a, 1)).ok_or(Error::InvalidArgs)?;
     let mask = u64::from_le_bytes(head[0xA0..0xA8].try_into().expect("8 bytes"));
     let size = u64::from_le_bytes(head[0xA8..0xB0].try_into().expect("8 bytes"));
+
     // The bytes between the size and the extended state are reserved.
     if head[0xB0..].iter().any(|&b| b != 0) {
         return Err(Error::InvalidArgs);
@@ -269,6 +282,7 @@ fn restore(frame: &mut Frame, thread: &Thread, context: u64) -> Result<(), Error
     if !thread_state::xsave_loadable(&xsave, crate::context::xcr0(), mxcsr_mask) {
         return Err(Error::InvalidArgs);
     }
+
     extended.bytes_mut().copy_from_slice(&xsave);
     extended.restore();
     general.apply(frame);

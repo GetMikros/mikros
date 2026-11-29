@@ -62,6 +62,7 @@ fn decodes_entries() {
     bytes[28..32].fill(0xff);
     let entries = decode(&bytes);
     assert_eq!(entries.len(), 2);
+
     assert_eq!(
         entries[0],
         Module {
@@ -82,6 +83,7 @@ fn finds_ranges_across_entries() {
         16 * P,
         16 * P + 1
     ));
+
     assert!(!covered(map().into_iter(), Kind::BootImage, 15 * P, 2));
     assert!(covered(map().into_iter(), Kind::BootImage, 0, 0));
     assert!(!covered(map().into_iter(), Kind::BootImage, u64::MAX, 2));
@@ -113,6 +115,7 @@ fn checks_contents() {
     assert_eq!(checked(&m), Err(Error::Unaligned(1)));
     let mut m = modules();
     m[2].size = 2 * P + 1;
+
     assert_eq!(checked(&m), Err(Error::NotBootImage(2)));
     let mut m = modules();
     m[0].phys = 12 * P;
@@ -134,6 +137,7 @@ fn checks_paths() {
     m[2].path_len = 0;
     assert_eq!(checked(&m), Err(Error::Path(2)));
     let mut m = modules();
+
     m[3].path_phys = m[0].path_phys;
     assert_eq!(checked(&m), Err(Error::SamePath(0, 3)));
     for bad in [&b"/init"[..], b"a//b", b"./a", b"a/..", b"a/", b"\xff"] {
@@ -150,6 +154,7 @@ fn lays_out_the_index_and_the_contents() {
     let l = layout(&sizes, &PATHS);
     assert_eq!(l.index.len() as u64, P);
     assert_eq!(&l.index[..8], b"MIKROSBM");
+
     assert_eq!(l.index[8..16], [1, 0, 0, 0, 4, 0, 0, 0]);
     assert_eq!(l.offsets, [P, 5 * P, 0, 10 * P]);
     assert_eq!(l.size, 11 * P);
@@ -167,6 +172,7 @@ fn lays_out_the_index_and_the_contents() {
         let len = u32::from_le_bytes(l.index[e + 4..e + 8].try_into().unwrap()) as usize;
         &l.index[at..at + len]
     };
+
     assert_eq!(path(0), b"init");
     assert_eq!(path(3), b"empty");
     let end = 16 + 24 * 4 + PATHS.iter().map(|p| p.len()).sum::<usize>();

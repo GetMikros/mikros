@@ -31,6 +31,7 @@ fn missing(sections: &str, symbols: &str, start: &str) -> Vec<&'static str> {
         .lines()
         .filter_map(|line| line.split_whitespace().nth(1))
         .collect();
+
     if !DEBUG_SECTIONS.iter().all(|s| names.contains(s)) {
         missing.push("full debug information");
     }
@@ -44,6 +45,7 @@ fn missing(sections: &str, symbols: &str, start: &str) -> Vec<&'static str> {
     if !symbols.contains("precondition_check") {
         missing.push("debug assertions");
     }
+
     let instructions: Vec<String> = start
         .lines()
         .filter_map(|line| line.split_once(':'))
@@ -53,6 +55,7 @@ fn missing(sections: &str, symbols: &str, start: &str) -> Vec<&'static str> {
         .map(|(_, rest)| rest.split_whitespace().collect::<Vec<_>>().join(" "))
         .take(2)
         .collect();
+
     if instructions != ["push rbp", "mov rbp, rsp"] {
         missing.push("frame pointers");
     }
@@ -64,6 +67,7 @@ fn missing(sections: &str, symbols: &str, start: &str) -> Vec<&'static str> {
 pub fn check(kernel: &Path) -> Result<()> {
     let sections = run("llvm-objdump", &["-h"], kernel)?;
     let symbols = run("llvm-nm", &["-C"], kernel)?;
+
     let start = run(
         "llvm-objdump",
         &[
@@ -75,6 +79,7 @@ pub fn check(kernel: &Path) -> Result<()> {
         ],
         kernel,
     )?;
+
     let missing = missing(&sections, &symbols, &start);
     if !missing.is_empty() {
         bail!("{} lacks {}", kernel.display(), missing.join(", "));
@@ -93,6 +98,7 @@ mod tests {
         2 .debug_info   00002000 0000000000000000 DEBUG\n  \
         3 .debug_line   00000800 0000000000000000 DEBUG\n  \
         4 .debug_str    00000400 0000000000000000 DEBUG\n";
+
     const SYMBOLS: &str = "ffffffff80001000 T core::panicking::panic_const::panic_const_add_overflow\n\
         ffffffff80002000 t core::ptr::read::precondition_check\n";
     const START: &str = "kernel:\tfile format elf64-x86-64\n\n\
@@ -111,6 +117,7 @@ mod tests {
     fn names_what_a_kernel_lacks() {
         let sections = SECTIONS.replace(".debug_line", ".rodata");
         let start = START.replace("push\trbp", "sub\trsp, 8");
+
         assert_eq!(
             missing(&sections, "", &start),
             [

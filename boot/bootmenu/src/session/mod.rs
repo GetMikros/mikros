@@ -22,6 +22,7 @@ pub trait Firmware {
     fn open_screen(&mut self) -> Option<Self::Screen>;
     /// Turns the watchdog timer off.
     fn disable_watchdog(&mut self);
+
     /// Shows `menu` on `screen` until an item is activated, and returns it.
     /// The screen and the input devices are released when this returns.
     /// `default` is the entry the countdown starts.
@@ -56,6 +57,7 @@ pub fn run<F: Firmware>(firmware: &mut F, config: &Config, mut menu: Menu) -> Ex
     // the menu with a countdown, or show it without one. The result of the
     // entry started at once is kept until the menu is shown.
     let mut started_at_once = None;
+
     if let Some(entry) = config.entries.get(default)
         && !firmware.key_held()
     {
@@ -69,6 +71,7 @@ pub fn run<F: Firmware>(firmware: &mut F, config: &Config, mut menu: Menu) -> Ex
                     startup_notice.as_deref(),
                 ));
             }
+
             Some(seconds) => menu.countdown = Some((entry.name.clone(), seconds)),
             None => {}
         }
@@ -84,6 +87,7 @@ pub fn run<F: Firmware>(firmware: &mut F, config: &Config, mut menu: Menu) -> Ex
                 };
                 firmware.start_file(path, args)
             });
+
             return Exit::NoScreen(result);
         };
         started_at_once = None;
@@ -91,6 +95,7 @@ pub fn run<F: Firmware>(firmware: &mut F, config: &Config, mut menu: Menu) -> Ex
 
         match firmware.show(&mut menu, screen, default) {
             Item::Button(power) => return Exit::Power(power),
+
             Item::Card(index) => {
                 // The menu shows the reason when it could not be started.
                 let _ = start(
@@ -118,6 +123,7 @@ fn start<F: Firmware>(
 ) -> Result<(), String> {
     let result = match config.entries.get(index) {
         Some(entry) => firmware.start_file(&entry.path, entry.args.as_deref()),
+
         None => firmware.start_detected(index - config.entries.len()),
     };
 
@@ -159,6 +165,7 @@ pub fn key_held(keyboard: Option<&mut impl Keyboard>) -> bool {
     let Some(keyboard) = keyboard else {
         return false;
     };
+
     keyboard.expose_key_state();
     let mut held = false;
     while keyboard.read_key_stroke().is_some() {

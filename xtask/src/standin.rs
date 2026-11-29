@@ -95,6 +95,7 @@ pub struct App {
     pub id: String,
     pub version: String,
     pub name: String,
+
     pub description: String,
     pub executable: String,
     pub portable: bool,
@@ -129,6 +130,7 @@ pub struct StandIn {
     pub name: String,
     /// The requirement that says why it is a stand-in.
     pub reason: String,
+
     pub editions: Vec<Edition>,
     pub uses: Vec<String>,
     pub enables_desktop: bool,
@@ -186,6 +188,7 @@ fn strings(table: &toml::Table, what: &str, key: &str) -> Result<Vec<String>> {
 fn tables<'t>(table: &'t toml::Table, what: &str, key: &str) -> Result<Vec<&'t toml::Table>> {
     match table.get(key) {
         None => Ok(Vec::new()),
+
         Some(value) => value
             .as_array()
             .with_context(|| format!("`{key}` of {what} is not an array of tables"))?
@@ -203,6 +206,7 @@ fn is_requirement(id: &str) -> bool {
     let Some(rest) = id.strip_prefix("MIKSPEC-") else {
         return false;
     };
+
     let Some((document, requirement)) = rest.split_once(".R") else {
         return false;
     };
@@ -221,6 +225,7 @@ fn parse_origin(from: &str, table: &toml::Table, what: &str) -> Result<Origin> {
         Ok(Origin::Sysroot(string(table, what, "path")?))
     } else if let Some(component) = from.strip_prefix("component:") {
         only(table, what, &["name", "from"])?;
+
         if component.is_empty() {
             bail!("{what} names no component");
         }
@@ -259,6 +264,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
         }
     }
     let optimization = string(table, &what, "optimization")?;
+
     if !optimization.starts_with("-O") {
         bail!("{what}: `{optimization}` is not an optimization option");
     }
@@ -292,6 +298,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
         if !file.ends_with(suffix) || file.contains('/') {
             bail!("{what}: {file} cannot be linked {linking:?}ally");
         }
+
         link.push(Link {
             port,
             file,
@@ -304,6 +311,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
         let protocol = string(t, &what, "name")?;
         let from = string(t, &what, "from")?;
         let origin = parse_origin(&from, t, &format!("the protocol {protocol} of {what}"))?;
+
         if protocols.iter().any(|p| p.name == protocol) {
             bail!("{what} lists the protocol {protocol} twice");
         }
@@ -316,6 +324,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
     if !protocols.is_empty() && !includes.iter().any(|i| i == "generated-protocols") {
         bail!("{what} generates protocol code but does not include its folder");
     }
+
     Ok(Build {
         output: string(table, &what, "output")?,
         sources,
@@ -355,6 +364,7 @@ fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
         bail!("{id} is a system app whose kind is not `app`");
     }
     let mut parts = Vec::new();
+
     for t in tables(table, &id, "shell_parts")? {
         only(t, &id, &["roles", "executable", "arguments"])?;
         parts.push(Part {
@@ -376,6 +386,7 @@ fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
             executable: boolean(t, &id, "executable")?,
         });
     }
+
     if files.is_empty() {
         bail!("{id} has no files");
     }
@@ -392,6 +403,7 @@ fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
             );
         }
     }
+
     Ok(App {
         id,
         version: string(table, &what, "version")?,
@@ -409,6 +421,7 @@ fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
 /// describes.
 pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
     let table: toml::Table = text.parse().context("not TOML")?;
+
     only(
         &table,
         "the file",
@@ -431,6 +444,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
             "enables_desktop",
         ],
     )?;
+
     if !boolean(head, "[stand-in]", "stand_in")? {
         bail!("[stand-in] says that this is not a stand-in");
     }
@@ -443,6 +457,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
     if !is_requirement(&reason) {
         bail!("{name}: `{reason}` is not a requirement ID");
     }
+
     let editions = strings(head, "[stand-in]", "editions")?
         .iter()
         .map(|e| Edition::from_name(e).with_context(|| format!("{name}: no edition is named {e}")))
@@ -461,6 +476,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
             &name,
         )?),
     };
+
     let apps = tables(&table, &name, "system_apps")?
         .into_iter()
         .map(|t| parse_app(t, &name))
@@ -469,6 +485,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
     for app in &apps {
         for file in &app.files {
             let known = file.from == "self" && build.is_some() || uses.contains(&file.from);
+
             if !known {
                 bail!(
                     "{} takes {} from `{}`, which is neither this stand-in's program nor one it uses",
@@ -490,6 +507,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
         if install.path.starts_with('/') || install.path.contains("..") {
             bail!("{name}: {} is not a path under /system", install.path);
         }
+
         if install.file.contains("..") || !dir.join(&install.file).is_file() {
             bail!(
                 "{name}: the file {} to install is not in the folder",
@@ -510,6 +528,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
                 kind: string(t, "[account]", "kind")?,
                 login: string(t, "[account]", "login")?,
             };
+
             if !["admin", "standard"].contains(&account.kind.as_str()) {
                 bail!("{name}: the kind of the account is not admin or standard");
             }
@@ -526,6 +545,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
         reason,
         editions,
         uses,
+
         enables_desktop,
         build,
         apps,
@@ -542,6 +562,7 @@ fn scan(dir: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
         .with_context(|| format!("reading {}", dir.display()))?
         .collect::<std::io::Result<_>>()?;
     entries.sort_by_key(|e| e.file_name());
+
     if entries.iter().any(|e| e.file_name() == FILE) {
         found.push(dir.to_owned());
     }
@@ -561,11 +582,13 @@ pub fn find(root: &Path) -> Result<Vec<StandIn>> {
     let mut folders = Vec::new();
     scan(root, &mut folders)?;
     let mut standins: Vec<StandIn> = Vec::new();
+
     for dir in folders {
         let path = dir.join(FILE);
         let text =
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
         let standin = parse(&text, &dir).with_context(|| format!("in {}", path.display()))?;
+
         if let Some(other) = standins.iter().find(|s| s.name == standin.name) {
             bail!(
                 "{} and {} are both the stand-in {}",
@@ -592,6 +615,7 @@ pub fn find(root: &Path) -> Result<Vec<StandIn>> {
 /// or an error when they use each other in a circle.
 pub fn order(standins: &[StandIn]) -> Result<Vec<String>> {
     let mut done: Vec<String> = Vec::new();
+
     while done.len() < standins.len() {
         let next = standins
             .iter()
@@ -697,6 +721,7 @@ login = "console"
         assert_eq!(s.name, "greeter-probe");
         assert_eq!(s.reason, "MIKSPEC-0075.R14");
         assert_eq!(s.editions, [Edition::Desktop]);
+
         assert_eq!(s.uses, ["sdl-probe"]);
         assert!(s.enables_desktop && s.in_edition(Edition::Desktop));
         assert!(!s.in_edition(Edition::Server));
@@ -714,6 +739,7 @@ login = "console"
             build.protocols[2].origin,
             Origin::Sysroot("share/wayland-protocols/stable/tablet/tablet-v2.xml".into())
         );
+
         let app = &s.apps[0];
         assert_eq!(app.parts[0].arguments, ["--login", "dee", "{password}"]);
         assert_eq!(app.files[1].from, "sdl-probe");
@@ -761,6 +787,7 @@ login = "console"
         let text = EXAMPLE.replacen("uses =", "uses2 =", 1);
         assert!(error(&text, &dir).contains("unknown key"));
         assert!(error(&format!("{EXAMPLE}[extra]\nx = 1\n"), &dir).contains("unknown key"));
+
         let twice = EXAMPLE.replacen(
             "{ name = \"xdg-shell\", from = \"staged\" },",
             "{ name = \"xdg-shell\", from = \"staged\" }, { name = \"xdg-shell\", from = \"staged\" },",
@@ -779,6 +806,7 @@ login = "console"
             "executable = \"other\"\nportable",
             1,
         );
+
         assert!(error(&text, &dir).contains("does not hold its executable"));
         let part = EXAMPLE.replacen(
             "executable = \"greeter-probe\", arguments",
@@ -798,6 +826,7 @@ login = "console"
                  editions = [\"desktop\"]\nuses = [{uses}]\nenables_desktop = false\n"
             )
         };
+
         for (path, text) in [
             ("tests/b/deep/stand-in.toml", simple("b", "\"a\"")),
             ("tests/a/stand-in.toml", simple("a", "")),
@@ -816,6 +845,7 @@ login = "console"
         // The same name twice, a missing stand-in and a circle are refused.
         fs::create_dir_all(root.join("tests/c")).unwrap();
         fs::write(root.join("tests/c/stand-in.toml"), simple("a", "")).unwrap();
+
         assert!(format!("{:#}", find(&root).unwrap_err()).contains("both the stand-in a"));
         fs::write(root.join("tests/c/stand-in.toml"), simple("c", "\"zzz\"")).unwrap();
         assert!(format!("{:#}", find(&root).unwrap_err()).contains("no stand-in"));

@@ -42,6 +42,7 @@ pub struct Heap<P: Pages> {
     /// longer holds the heap's lock.
     #[cfg(feature = "diag")]
     pub fault: Option<Fault>,
+
     /// In the diagnostic build, the blocks in use of each class and the
     /// pages of whole-page blocks.
     #[cfg(feature = "diag")]
@@ -71,6 +72,7 @@ impl<P: Pages> Heap<P> {
             free: [None; CLASSES],
             #[cfg(feature = "diag")]
             fault: None,
+
             #[cfg(feature = "diag")]
             in_use: [0; CLASSES],
             #[cfg(feature = "diag")]
@@ -98,6 +100,7 @@ impl<P: Pages> Heap<P> {
             if layout.align() > PAGE_SIZE {
                 return None;
             }
+
             let start = self.pages.alloc(pages_for(layout))?;
             #[cfg(feature = "diag")]
             {
@@ -106,6 +109,7 @@ impl<P: Pages> Heap<P> {
             }
             return Some(start);
         };
+
         if self.free[c].is_none() {
             self.refill(c)?;
         }
@@ -120,6 +124,7 @@ impl<P: Pages> Heap<P> {
         // SAFETY: blocks on a free list are unused, belong to the heap
         // and hold a `Free`.
         self.free[c] = unsafe { block.as_ref().next };
+
         #[cfg(feature = "diag")]
         {
             // SAFETY: the block was checked and is now in use.
@@ -133,6 +138,7 @@ impl<P: Pages> Heap<P> {
     fn refill(&mut self, c: usize) -> Option<()> {
         let page = self.pages.alloc(1)?;
         let size = MIN_CLASS << c;
+
         for offset in (0..PAGE_SIZE).step_by(size).rev() {
             // SAFETY: the block lies inside the new page, is aligned to
             // its size, which is at least that of `Free`, and is unused.
@@ -142,6 +148,7 @@ impl<P: Pages> Heap<P> {
                 self.free[c] = Some(block);
             }
         }
+
         // SAFETY: the page is the heap's, split into free blocks of `c`.
         #[cfg(feature = "diag")]
         unsafe {
@@ -165,6 +172,7 @@ impl<P: Pages> Heap<P> {
                     unsafe { check::freeing(&mut self.pages, block, c, layout.size()) }
                 {
                     self.fault = Some(fault);
+
                     return;
                 }
 
@@ -187,6 +195,7 @@ impl<P: Pages> Heap<P> {
                     self.fault = Some(fault);
                     return;
                 }
+
                 #[cfg(feature = "diag")]
                 {
                     self.pages_in_use = self.pages_in_use.saturating_sub(pages_for(layout));
@@ -228,10 +237,12 @@ mod tests {
             if used + count > self.limit {
                 return None;
             }
+
             #[cfg(feature = "diag")]
             {
                 // Pages come from one range, which the records cover.
                 let base = self.arena();
+
                 let at = (0..=ARENA_PAGES - count).find(|&i| {
                     let (s, e) = (base + i * PAGE_SIZE, base + (i + count) * PAGE_SIZE);
                     self.live
@@ -259,6 +270,7 @@ mod tests {
                 .position(|&l| l == (start.as_ptr() as usize, count))
                 .expect("freeing pages that were not allocated");
             self.live.remove(i);
+
             #[cfg(not(feature = "diag"))]
             {
                 let layout = Layout::from_size_align(count * PAGE_SIZE, PAGE_SIZE).unwrap();
@@ -285,6 +297,7 @@ mod tests {
                 self.base = unsafe { alloc(layout) } as usize;
                 self.records = std::vec![0; ARENA_PAGES];
             }
+
             self.base
         }
     }
@@ -316,6 +329,7 @@ mod tests {
         let mut addresses: Vec<usize> = blocks.iter().map(|b| b.as_ptr() as usize).collect();
         addresses.sort();
         assert!(addresses.windows(2).all(|w| w[1] - w[0] >= 32));
+
         assert!(addresses.iter().all(|a| a % 32 == 0));
         let first = blocks[0];
         // SAFETY: each block came from this heap with `l`.
@@ -357,6 +371,7 @@ mod tests {
                 h.free(b, small());
                 h.free(b, small());
             }
+
             let f = h.fault.take().unwrap();
             assert_eq!(
                 (f.what, f.block),
@@ -376,6 +391,7 @@ mod tests {
                 h.free(b, small());
                 b.cast::<u64>().add(3).write(7);
             }
+
             assert_eq!(h.alloc(small()), None);
             let f = h.fault.take().unwrap();
             assert_eq!(f.what, "a freed block was written after its free");
@@ -390,6 +406,7 @@ mod tests {
             // SAFETY: the free with the wrong layout is the fault under
             // test, which the check stops.
             unsafe { h.free(b, Layout::from_size_align(100, 8).unwrap()) };
+
             assert!(
                 h.fault
                     .take()
@@ -402,6 +419,7 @@ mod tests {
             let p = h.alloc(big).unwrap();
             // SAFETY: as above.
             unsafe { h.free(p, Layout::from_size_align(PAGE_SIZE, 8).unwrap()) };
+
             assert!(
                 h.fault
                     .take()
@@ -421,12 +439,14 @@ mod tests {
             let big = h
                 .alloc(Layout::from_size_align(PAGE_SIZE, 8).unwrap())
                 .unwrap();
+
             // SAFETY: the block came from this heap with this layout; the
             // link written after its free is the fault under test.
             unsafe {
                 h.free(a, small());
                 a.cast::<usize>().write(big.as_ptr() as usize);
             }
+
             assert_eq!(h.alloc(small()), Some(a));
             assert_eq!(h.alloc(small()), None);
             let f = h.fault.take().unwrap();

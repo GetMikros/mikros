@@ -4,6 +4,7 @@
 //! image owns the basic display driver's display and fills it with one
 //! colour, which the screen must show; then it waits for keys and mouse
 //! movement, which the runner sends through the QEMU monitor until the
+
 //! probe has had A pressed on every keyboard and the mouse moved and
 //! clicked. The USB keyboard, which QEMU sends keys to first, is removed
 //! once it had A pressed, so that the PS/2 keyboard gets the next ones.
@@ -40,6 +41,7 @@ const INPUT: [&str; 4] = [
     "mouse_button 1",
     "mouse_button 0",
 ];
+
 /// The line the probe logs once the USB keyboard had A pressed, and the
 /// QEMU ID of that keyboard, which `test::test_args` gives it. QEMU sends
 /// keys to the USB keyboard while it is there, so it is removed then, and
@@ -54,6 +56,7 @@ const ROUND: Duration = Duration::from_millis(500);
 /// one taken after it gave the display up.
 fn verdict(code: Option<i32>, serial: &str, screen: &[u8], log: &[u8]) -> Result<(), String> {
     crate::test::verdict(code, serial)?;
+
     if !serial.contains(PASSED) {
         return Err(format!("{PASSED:?} is missing"));
     }
@@ -62,6 +65,7 @@ fn verdict(code: Option<i32>, serial: &str, screen: &[u8], log: &[u8]) -> Result
         Some(pixels) if pixels.iter().all(|&p| p == PAINT) => {}
         Some(_) => return Err("the screen does not show the probe's colour".into()),
     }
+
     let Some(pixels) = scenario::ppm_pixels(log) else {
         return Err("the log's screen dump is not a PPM image".into());
     };
@@ -82,6 +86,7 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     image::create_with(kind, built, &dir.join("disk.img"), "test=input", &[])?;
     let log = dir.join("serial.log");
     let socket = scenario::monitor_socket(dir);
@@ -105,6 +110,7 @@ pub fn run(
             if Instant::now() > deadline {
                 bail!("timed out sending input");
             }
+
             let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
             let mut commands = Vec::new();
             if !removed && serial.contains(USB_PRESSED) {
@@ -119,6 +125,7 @@ pub fn run(
                     std::thread::sleep(Duration::from_secs(2));
                     log_screen = Some(scenario::screen_dump(&socket, &dir.join("log.ppm"))?);
                 }
+
                 if !serial.contains(PROBE_PASSED) {
                     commands.push("sendkey b".into());
                 }
@@ -138,6 +145,7 @@ pub fn run(
                     }
                 }
             }
+
             std::thread::sleep(ROUND);
         }
     })();
@@ -147,6 +155,7 @@ pub fn run(
     let (status, screen, log_screen) = ended
         .with_context(|| format!("the input run failed; serial output in {}", log.display()))?;
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+
     if let Err(why) = verdict(status.code(), &serial, &screen, &log_screen) {
         bail!(
             "the input run failed: {why}; serial output in {}",
@@ -183,6 +192,7 @@ mod tests {
     fn needs_the_log_once_the_display_is_given_up() {
         let passed = Some(crate::test::PASSED);
         let paint = ppm(PAINT, PAINT);
+
         // The paint left, a blank screen, other colours, no dump.
         for log in [
             ppm(PAINT, LOG_TEXT),

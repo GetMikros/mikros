@@ -31,6 +31,7 @@ fn open_gop() -> Option<ScopedProtocol<GraphicsOutput>> {
             agent: boot::image_handle(),
             controller: None,
         };
+
         // SAFETY: GetProtocol does not take ownership of the protocol, so the
         // console driver keeps using it. The menu stops drawing before it
         // starts another image or returns.
@@ -39,6 +40,7 @@ fn open_gop() -> Option<ScopedProtocol<GraphicsOutput>> {
         }
         .ok()
     };
+
     let first = || boot::get_handle_for_protocol::<GraphicsOutput>().ok();
     display::open_output(console, first, open)
 }
@@ -46,6 +48,7 @@ fn open_gop() -> Option<ScopedProtocol<GraphicsOutput>> {
 fn mode_info(index: u32, info: &uefi::proto::console::gop::ModeInfo) -> ModeInfo {
     let kind = match info.pixel_format() {
         PixelFormat::Rgb | PixelFormat::Bgr => Kind::Linear32,
+
         PixelFormat::Bitmask
             if info
                 .pixel_bitmask()
@@ -56,6 +59,7 @@ fn mode_info(index: u32, info: &uefi::proto::console::gop::ModeInfo) -> ModeInfo
         PixelFormat::Bitmask => Kind::Other,
         PixelFormat::BltOnly => Kind::BltOnly,
     };
+
     let (width, height) = info.resolution();
     ModeInfo {
         index,
@@ -84,6 +88,7 @@ impl Screen {
             }
             Choice::Unusable => return None,
         }
+
         let (width, height) = gop.current_mode_info().resolution();
         Some(Screen {
             gop,
@@ -105,6 +110,7 @@ impl Screen {
             self.pixels
                 .extend(row.iter().map(|c| BltPixel::new(c.r(), c.g(), c.b())));
         }
+
         let _ = self.gop.blt(BltOp::BufferToVideo {
             buffer: &self.pixels,
             src: BltRegion::Full,

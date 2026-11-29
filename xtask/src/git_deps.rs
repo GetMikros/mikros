@@ -32,6 +32,7 @@ fn check_table(package: &str, table: &toml::Table, problems: &mut Vec<String>) {
                 "{package}: the git dependency {name} has no `rev` of 40 lowercase hexadecimal digits"
             ));
         }
+
         for key in ["branch", "tag"] {
             if dependency.contains_key(key) {
                 problems.push(format!(
@@ -49,6 +50,7 @@ pub fn check_manifest(package: &str, text: &str) -> Result<Vec<String>> {
     let manifest: toml::Table = text
         .parse()
         .with_context(|| format!("{package}: reading Cargo.toml"))?;
+
     let mut problems = Vec::new();
     let mut tables: Vec<&toml::Table> = Vec::new();
     for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -66,6 +68,7 @@ pub fn check_manifest(package: &str, text: &str) -> Result<Vec<String>> {
             }
         }
     }
+
     if let Some(t) = manifest
         .get("workspace")
         .and_then(toml::Value::as_table)
@@ -74,6 +77,7 @@ pub fn check_manifest(package: &str, text: &str) -> Result<Vec<String>> {
     {
         tables.push(t);
     }
+
     for table in tables {
         check_table(package, table, &mut problems);
     }
@@ -112,6 +116,7 @@ pub fn check_lock(text: &str) -> Result<Vec<String>> {
                     && rev == commit
             })
         });
+
         if !ok {
             problems.push(format!(
                 "{name}: its source {source} is not git+<address>?rev=<rev>#<commit> with the same commit in both"
@@ -129,12 +134,14 @@ pub fn check(user: &Path, manifests: &[(String, std::path::PathBuf)]) -> Result<
     let text =
         std::fs::read_to_string(&root).with_context(|| format!("reading {}", root.display()))?;
     problems.extend(check_manifest("the workspace", &text)?);
+
     for (name, path) in manifests {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         problems.extend(check_manifest(name, &text)?);
     }
     let lock = user.join("Cargo.lock");
+
     if lock.is_file() {
         let text = std::fs::read_to_string(&lock)
             .with_context(|| format!("reading {}", lock.display()))?;
@@ -159,6 +166,7 @@ mod tests {
             "{{ git = \"https://example.org/y\", rev = \"{REV}\" }}"
         ));
         assert!(check_manifest("x", &text).unwrap().is_empty());
+
         assert!(
             check_manifest("x", &manifest("\"1.0\""))
                 .unwrap()
@@ -227,6 +235,7 @@ mod tests {
     #[test]
     fn names_a_lock_package_whose_source_has_another_form() {
         let other = "fedcba9876543210fedcba9876543210fedcba98";
+
         for bad in [
             format!("git+https://example.org/y#{REV}"),
             format!("git+https://example.org/y?branch=main#{REV}"),
@@ -237,6 +246,7 @@ mod tests {
             format!("git+?rev={REV}#{REV}"),
         ] {
             let problems = check_lock(&lock(&bad)).unwrap();
+
             assert_eq!(problems.len(), 1, "{bad}");
             assert!(problems[0].starts_with("y: its source"), "{problems:?}");
         }
