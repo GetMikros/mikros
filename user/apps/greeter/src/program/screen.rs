@@ -43,7 +43,12 @@ thread_local! {
 }
 
 pub fn run() -> ExitCode {
-    let result = App::new()
+    let app = App::new();
+    // F12 is an ordinary key here, not the key of the inspector
+    // (ELGSPEC-0044.R2, ELGSPEC-0044.R3).
+    app.inspector(false);
+
+    let result = app
         .window(
             WindowDesc::new("Greeter")
                 .size(1280, 800)
