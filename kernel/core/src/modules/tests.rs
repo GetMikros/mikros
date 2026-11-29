@@ -157,6 +157,7 @@ fn lays_out_the_index_and_the_contents() {
         let e = 16 + 24 * i + at;
         u64::from_le_bytes(l.index[e..e + 8].try_into().unwrap())
     };
+
     assert_eq!(entry(1, 0), 5 * P);
     assert_eq!(entry(1, 8), 5 * P);
     assert_eq!(entry(2, 0), 0);

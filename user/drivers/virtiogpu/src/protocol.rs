@@ -313,6 +313,7 @@ mod tests {
         assert_eq!(transfer_to_host_2d(1, rect, 0).len(), 56);
         assert_eq!(update_cursor(0, 1, 2, 3, (4, 5)).len(), 56);
         assert_eq!(move_cursor(0, 1, 2).len(), 56);
+
         let entries = [
             Entry {
                 address: 0x1000,

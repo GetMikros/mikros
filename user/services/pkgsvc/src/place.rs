@@ -64,6 +64,7 @@ mod tests {
             subvolume(Kind::App, id, &ada).unwrap(),
             "users/ada/apps/org.example.x/package"
         );
+
         assert_eq!(
             subvolume(Kind::Library, id, &ada).unwrap(),
             "users/ada/libraries/org.example.x"

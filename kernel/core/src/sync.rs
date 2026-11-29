@@ -180,6 +180,7 @@ impl Wait {
             return;
         }
         let at = lock.taken_at.load(Ordering::Relaxed);
+
         // SAFETY: `taken` stores only `&'static Location`s.
         match unsafe { at.as_ref() } {
             Some(at) => panic!(

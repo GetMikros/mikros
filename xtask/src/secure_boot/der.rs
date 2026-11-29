@@ -170,6 +170,7 @@ impl<'a> Reader<'a> {
             let len = rest[..n].iter().fold(0, |l, &b| l << 8 | usize::from(b));
             (len, &rest[n..])
         };
+
         if rest.len() < len {
             return Err(too_short());
         }

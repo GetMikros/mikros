@@ -20,6 +20,7 @@ pub type Check = (&'static str, fn(&Own) -> Result);
 /// writing its name and failure to standard error.
 pub fn run(managed: &Managed, checks: &[Check]) -> i64 {
     let own = Own::of(managed);
+
     for (number, (name, check)) in checks.iter().enumerate() {
         if let Err(Failure { what, status }) = check(&own) {
             let line = format!("{name} FAILED: {what} ({status})\n");

@@ -12,6 +12,7 @@ pub static COMMAND: Spec = Spec {
             "a suffix to remove, or with -a or -s more names",
         ),
     ],
+
     options: &[
         Opt::both("multiple", 'a', "take every operand as a name"),
         Opt::both(

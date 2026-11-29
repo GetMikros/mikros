@@ -38,6 +38,7 @@ impl Command {
         fua: bool,
     ) -> Command {
         let mut cdw12 = blocks - 1;
+
         if write && fua {
             cdw12 |= FUA;
         }

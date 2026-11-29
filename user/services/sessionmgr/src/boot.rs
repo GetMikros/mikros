@@ -21,6 +21,7 @@ pub async fn mark_good(directory: &DirectoryAsyncClient, reactor: &Reactor) {
     let connected = directory
         .connect(ATTEMPTS.into(), None, server.into_handle())
         .await;
+
     if !matches!(connected, Ok(Ok(_))) {
         mikros_rt::log!(
             Error,

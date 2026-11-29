@@ -210,6 +210,7 @@ pub fn text(rows: &[(Option<Name>, Counts)], show: Show, paint: Paint) -> String
         .max()
         .unwrap_or(1);
     let mut text = String::new();
+
     for ((name, _), values) in rows.iter().zip(&values) {
         let shown: Vec<String> = values
             .iter()

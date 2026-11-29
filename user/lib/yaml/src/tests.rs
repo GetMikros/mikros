@@ -86,6 +86,7 @@ fn keeps_scalars_as_text() {
     );
     assert_eq!(get(&doc, "f").integer(-100, 100), Ok(-12));
     assert_eq!(get(&doc, "g").integer(0, 100), Ok(31));
+
     assert_eq!(
         get(&doc, "g").integer(0, 30).unwrap_err().kind,
         ErrorKind::OutOfRange

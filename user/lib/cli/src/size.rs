@@ -38,6 +38,7 @@ pub fn human(bytes: u64) -> String {
         scale *= 1024;
         unit += 1;
     }
+
     let bytes = u128::from(bytes);
     // Tenths of the unit, rounded up.
     let tenths = (bytes * 10).div_ceil(scale);

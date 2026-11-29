@@ -118,6 +118,7 @@ static void worker(void *arg)
 		wq->finished++;
 		kick(wq);
 	}
+
 out:
 	wq->workers--;
 	kick(wq);

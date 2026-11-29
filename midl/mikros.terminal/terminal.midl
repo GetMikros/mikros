@@ -18,6 +18,7 @@ protocol Factory {
 protocol Master {
     @1 SetWindowSize(size WindowSize) -> () error base.Status;
 };
+
 protocol Terminal {
     @1 GetAttributes(terminal base.Token) -> (attributes Attributes) error base.Status;
     @2 SetAttributes(terminal base.Token, attributes Attributes, when When)

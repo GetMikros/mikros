@@ -12,6 +12,7 @@ pub enum Error {
     InvalidArgs = -10,
     BadHandle = -11,
     WrongType = -12,
+
     AccessDenied = -13,
     OutOfRange = -14,
     BufferTooSmall = -15,

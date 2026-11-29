@@ -41,6 +41,7 @@ fn uses_extended_state(instruction: &str) -> bool {
     if mnemonic.starts_with(['f', 'k']) || IMPLICIT.contains(&mnemonic) {
         return true;
     }
+
     // Symbol names, in angle brackets, may contain anything.
     let mut operands = String::new();
     let mut depth = 0;

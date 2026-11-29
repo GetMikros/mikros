@@ -54,6 +54,7 @@ fn mappings(text: &str) -> Result<Vec<(u32, u32)>> {
             |s: &str| u32::from_str_radix(s, 16).with_context(|| format!("line {}: {s}", n + 1));
         out.push((parse(code)?, parse(mapping)?));
     }
+
     out.sort_unstable();
     if out.windows(2).any(|w| w[0].0 == w[1].0) {
         bail!("a code point has two simple foldings");
@@ -80,6 +81,7 @@ fn generate(text: &str) -> Result<String> {
          pub static FOLDINGS: [(u32, u32); {}] = [",
         mappings.len()
     )?;
+
     for (n, (from, to)) in mappings.into_iter().enumerate() {
         if n > 0 && n % GROUP == 0 {
             out.push('\n');

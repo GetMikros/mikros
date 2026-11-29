@@ -38,6 +38,7 @@ fn word(source: Source) -> Option<u64> {
             }
         }
     }
+
     // The fuzz build's `fuzz_fail_random` makes an instruction report
     // failure, leaving its result as it is.
     #[cfg(feature = "fuzz")]

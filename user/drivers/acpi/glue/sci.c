@@ -29,6 +29,7 @@ static void read_overrides(void)
     ACPI_SUBTABLE_HEADER *entry = ACPI_ADD_PTR(ACPI_SUBTABLE_HEADER, table,
                                                sizeof(ACPI_TABLE_MADT));
     ACPI_SUBTABLE_HEADER *end = ACPI_ADD_PTR(ACPI_SUBTABLE_HEADER, table, table->Length);
+
     while (entry + 1 <= end && entry->Length >= sizeof(*entry) &&
            ACPI_ADD_PTR(ACPI_SUBTABLE_HEADER, entry, entry->Length) <= end &&
            override_count < OVERRIDES_MAX) {

@@ -294,6 +294,7 @@ impl Future for Timeline {
                 key
             }
         };
+
         self.reactor.poll_packet(key, cx.waker()).map(|packet| {
             self.reactor.release(key);
             self.key = None;

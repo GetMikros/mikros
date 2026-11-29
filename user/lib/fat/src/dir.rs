@@ -92,6 +92,7 @@ impl Short {
         if name[0] == 0x05 {
             name[0] = FREE;
         }
+
         Short {
             name,
             attributes: b[11],
@@ -243,6 +244,7 @@ impl LongName {
             self.reset();
             return;
         }
+
         let at = (usize::from(order) - 1) * PER_ENTRY;
         self.units[at..at + PER_ENTRY].copy_from_slice(units);
         self.expected = order - 1;

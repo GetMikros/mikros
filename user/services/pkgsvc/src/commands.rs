@@ -109,6 +109,7 @@ impl Owners {
             let Some(providers) = others.get(name).filter(|p| !p.is_empty()) else {
                 continue;
             };
+
             let keeper = match taken.contains(name) {
                 true => String::from(id),
                 false => match self.owner(scope, name, providers) {
@@ -183,6 +184,7 @@ mod tests {
         ]);
         let seen = owners.resolve(Owner::Global, &after);
         assert_eq!(seen["edit"].id, "org.example.b");
+
         assert_eq!(seen["view"].id, "org.example.a");
         // Taken over by the next install.
         owners.install(

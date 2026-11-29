@@ -117,6 +117,7 @@ int window(void)
 		return 14;
 	for (size_t i = 0; i < (size_t)WIDTH * HEIGHT; i++)
 		pixels[i] = 0xff000000u | (120u << 16) | (60u << 8) | 200u;
+
 	munmap(pixels, size);
 	struct wl_buffer *buffer = mikros_buffer_v1_create_from_memory(w.buffers, memory, WIDTH, HEIGHT,
 								       XRGB8888, stride, 0);

@@ -160,6 +160,7 @@ impl Regs {
         else {
             return true;
         };
+
         let legsup = self.mmio.read32(at);
         self.mmio.write32(at, legsup | LEGACY_OS_OWNED);
         let released = self

@@ -31,6 +31,7 @@ pub async fn may_manage(
             _ => return false,
         },
     };
+
     let client = ClientIdentity {
         pid: subject.pid,
         user: subject.user,

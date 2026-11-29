@@ -24,6 +24,7 @@ fn open_gop() -> Option<ScopedProtocol<GraphicsOutput>> {
         // and its console output handle is either null or a valid handle.
         unsafe { Handle::from_ptr(st.as_ref().stdout_handle) }
     });
+
     let open = |handle: Handle| {
         let params = OpenProtocolParams {
             handle,
@@ -75,6 +76,7 @@ impl Screen {
         let current = mode_info(u32::MAX, &gop.current_mode_info());
         let modes: Vec<Mode> = gop.modes().collect();
         let infos = (0..).zip(&modes).map(|(i, m)| mode_info(i, m.info()));
+
         match display::choose(current, infos) {
             Choice::Keep => {}
             Choice::Switch(index) => {

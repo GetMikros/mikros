@@ -80,6 +80,7 @@ pub fn init(info: &BootInfo) {
     let hardware = reseed_with(seed);
     HARDWARE.store(crate::arch::random_source_present(), Ordering::Relaxed);
     LAST_RESEED.store(crate::arch::monotonic_now(), Ordering::Relaxed);
+
     if firmware.is_none() && !hardware {
         // Cycle counts across short busy loops, whose timing varies with
         // caches, interrupts and the memory system.

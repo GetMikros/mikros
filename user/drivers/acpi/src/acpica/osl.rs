@@ -262,6 +262,7 @@ extern "C" fn AcpiOsSignal(function: u32, info: *mut c_void) -> Status {
     if info.is_null() {
         return AE_OK;
     }
+
     match function {
         SIGNAL_FATAL => {
             // SAFETY: ACPICA passes a fatal operation's information.
@@ -346,6 +347,7 @@ extern "C" fn mikros_acpi_print(text: *const c_char) {
     // SAFETY: the glue passes a string that ends with a 0.
     let text = unsafe { CStr::from_ptr(text) }.to_bytes();
     let mut line = LINE.lock();
+
     for piece in text.split_inclusive(|&b| b == b'\n') {
         let ends = piece.last() == Some(&b'\n');
         let piece = if ends {

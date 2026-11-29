@@ -37,6 +37,7 @@ unsafe extern "C" {
 pub fn ranges() {
     let mut ranges = RANGES.lock();
     ranges.clear();
+
     for index in 0.. {
         let mut range = Range {
             base: 0,

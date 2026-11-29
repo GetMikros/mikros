@@ -160,6 +160,7 @@ mod tests {
         });
         assert!(f.smep && f.smap && f.umip && f.pcid && f.fsgsbase && f.avx512f && f.invpcid);
         assert!(f.mce);
+
         let f = Optional::read(|leaf, _| {
             if leaf == 0 {
                 [1, 0, 0, 0]

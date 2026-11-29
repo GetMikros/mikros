@@ -68,6 +68,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
     let mut deps = vec![Vec::new(); services.len()];
     let mut idle = vec![None; services.len()];
     let mut needed = Vec::new();
+
     for (i, s) in services.iter().enumerate() {
         if count[s.name.as_str()] > 1 {
             state[i] = State::Blocked;
@@ -120,6 +121,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
         .collect();
     let rest = (0..services.len()).filter(|i| !first_ones.contains(i));
     let scan: Vec<usize> = first_ones.iter().copied().chain(rest).collect();
+
     'scan: loop {
         for &i in &scan {
             if state[i] != State::Pending {
@@ -175,6 +177,7 @@ fn resolve(
             None => return Err(Blocked::NoFirst),
         }
     }
+
     for name in &s.after {
         let Some(&j) = index.get(name.as_str()) else {
             return Err(if count.contains_key(name.as_str()) {

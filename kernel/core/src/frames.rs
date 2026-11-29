@@ -277,6 +277,7 @@ mod tests {
             frames.alloc_contiguous(10, 8, u64::MAX),
             Some(16 * PAGE_SIZE)
         );
+
         assert_eq!(
             frames.alloc_contiguous(512, 512, u64::MAX),
             Some(512 * PAGE_SIZE)

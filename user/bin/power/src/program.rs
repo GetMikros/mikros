@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail(FAILURE, "cannot reach the service directory");
     };
+
     let client = match directory.connect_unless_denied(CONTROL) {
         Ok(Some(client)) => client,
         Ok(None) => return fail(FAILURE, "not authorized"),

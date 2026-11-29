@@ -17,6 +17,7 @@ const LIST_SYSTEM: [&str; 3] = [
     "system.permissions.request",
     "system.gpu_priority.use",
 ];
+
 /// The permissions that neither a grant list nor a program manifest's
 /// `admin` and `user` entries may hold.
 const RESERVED: [&str; 11] = [
@@ -96,6 +97,7 @@ pub fn check_grant(name: &str, source: Source) -> Result<(), Rejected> {
         return Err(Rejected::Reserved);
     }
     let scope = name.split('.').next().unwrap_or_default();
+
     match (source, scope) {
         (Source::Program, _) => Ok(()),
         (Source::List { greeter }, "admin") if greeter => Err(Rejected::Greeter),

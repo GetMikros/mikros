@@ -10,6 +10,7 @@
  * last bus. Returns an ACPI_STATUS, AE_NOT_FOUND past the last range or
  * without an MCFG. */
 UINT32 mikros_acpi_ecam(UINT32 index, UINT64 *base, UINT16 *segment, UINT8 *first, UINT8 *last)
+
 {
     ACPI_TABLE_HEADER *table;
     ACPI_STATUS status = AcpiGetTable(ACPI_SIG_MCFG, 1, &table);

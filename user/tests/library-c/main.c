@@ -20,6 +20,7 @@ int main(void)
 	if (found != greet)
 		return 3;
 	found(second, sizeof second);
+
 	if (strcmp(second, "hello from a library, call 2") != 0)
 		return 4;
 	if (dlopen("libmissing.1.dlib", RTLD_NOW) || !dlerror())

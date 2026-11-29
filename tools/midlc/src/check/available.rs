@@ -39,6 +39,7 @@ pub(super) fn window(
         added: 0,
         removed: u64::MAX,
     });
+
     let Some(Available {
         added,
         deprecated,

@@ -166,6 +166,7 @@ mod tests {
             assert_eq!((u64_at(array, 32), u64_at(array, 40)), (2048, 4095));
             assert_eq!(&array[56..58], [b'E', 0]);
         }
+
         assert_eq!(
             (u64_at(&d, 512 + 40), u64_at(&d, 512 + 48)),
             (34, last - 33)

@@ -245,6 +245,7 @@ impl Budget {
             };
             (read(&self.kernel), read(&self.pages))
         };
+
         let mut record = [0u8; INFO_BUDGET_SIZE];
         let mut put = |at: usize, v: u64| record[at..at + 8].copy_from_slice(&v.to_le_bytes());
         put(0x00, kernel.0);

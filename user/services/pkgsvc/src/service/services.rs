@@ -57,6 +57,7 @@ pub fn make_folders(root: &Root, id: &str) -> Result<(), Status> {
 /// its package's ID and the path of its manifest from the root.
 fn all(root: &Root) -> Result<Vec<(String, String, String)>, Status> {
     let mut found = Vec::new();
+
     for (folder, kind, _) in place::folders(&Scope::Global) {
         for id in root.folders(&folder)? {
             if !mikros_mika::id::is_valid(&id) {

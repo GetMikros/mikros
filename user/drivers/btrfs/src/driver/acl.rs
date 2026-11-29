@@ -65,6 +65,7 @@ impl Open {
     /// which `None` removes, and sets the mode from an access list.
     fn set_list(&self, default: bool, list: Option<Vec<Entry>>) -> Result<(), Error> {
         let mut lists = self.lists()?;
+
         match default {
             true => {
                 write(&self.node, DEFAULT, list.as_deref())?;
@@ -190,6 +191,7 @@ impl Connection {
             admin: q.admin,
             portable_checksum: Checksum::new(&q.portable_checksum).ok_or(Error::Invalid)?,
         };
+
         self.fs.serve(
             q.node,
             self.open.clone(),

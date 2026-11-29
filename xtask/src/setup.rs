@@ -38,6 +38,7 @@ pub fn run(args: &Args) -> Result<()> {
                 );
                 missing.push(tool);
             }
+
             Status::Missing if tool.min_version == Version(0, 0, 0) => {
                 println!("missing  {} ({})", tool.name, tool.program);
                 missing.push(tool);

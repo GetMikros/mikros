@@ -25,6 +25,7 @@ fn serve(channel: Handle) -> Result {
         let len = if body == b"small" { 200 } else { request.len };
         reply[..request.len].copy_from_slice(&request.bytes[..request.len]);
         // SAFETY: the pointers and lengths describe `reply` and the
+
         // request's handles.
         let status = unsafe {
             sys::channel_write(

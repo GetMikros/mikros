@@ -90,6 +90,7 @@ pub fn members(app: &SystemApp, dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     let checksum = mikros_mika::format::checksum_text(&package.checksum(None));
     let text = manifest(app, &checksum)?;
+
     let at = dir.join(app.id).join("manifest.yaml");
     if fs::read(&at).ok().as_deref() != Some(text.as_bytes()) {
         fs::create_dir_all(at.parent().context("a manifest in a folder")?)?;

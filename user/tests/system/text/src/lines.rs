@@ -109,6 +109,7 @@ fn uniq_merges() -> Result<(), Failure> {
         "      2 a\n      1 b\n      1 A\n      2 c\n",
     )?;
     let got = run_with(&uniq, &["-d"], Some(input))?;
+
     wrote(&got, "only repeated lines", "a\nc\n")?;
     let got = run_with(&uniq, &["-u", "-i"], Some(input))?;
     // A is not next to the lines a, so it is unique too.

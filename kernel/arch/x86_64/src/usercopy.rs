@@ -12,6 +12,7 @@ use kernel_core::status::Error;
 
 // Copies RDX bytes from RSI to RDI and returns 0 in RAX, or 1 after a
 // fault. When ECX is not zero, SMAP is on and user accesses are allowed
+
 // only between STAC and CLAC.
 global_asm!(
     ".global user_copy",

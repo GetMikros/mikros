@@ -65,6 +65,7 @@ pub fn haze(
         return Vec::new();
     }
     let (w, h) = (width.div_ceil(SCALE), height.div_ceil(SCALE));
+
     let mut small = reduce(pixels, width, height, stride);
     for _ in 0..3 {
         small = blur(&small, w, h, 1, w);
@@ -125,6 +126,7 @@ fn blur(src: &[[f32; 3]], length: usize, lines: usize, step: usize, next: usize)
         let i = i.clamp(0, length as isize - 1) as usize;
         src[line * next + i * step]
     };
+
     for line in 0..lines {
         let mut sum = [0.0; 3];
         for i in -(RADIUS as isize)..=RADIUS as isize {
@@ -205,6 +207,7 @@ mod tests {
             })
             .collect();
         let hazed = haze(&wallpaper, width, height, width, Scheme::Dark);
+
         let row: Vec<u32> = hazed[..width].iter().map(|p| p & 0xff).collect();
         assert_eq!(row[0], 0);
         assert_eq!(row[width - 1], 61);

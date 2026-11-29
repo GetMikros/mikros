@@ -19,6 +19,7 @@ pub fn main() -> ExitCode {
         }
         failed = true;
     }
+
     for error in &written.errors {
         complain(&COMMAND, &run, error);
         failed = true;

@@ -30,6 +30,7 @@ fn start(machine: &MachineArgs, dir: &Path, store: &[u8]) -> Result<Child> {
     crate::test::scratch_disks(&log)?;
     let mut machine = machine.clone();
     machine.gpu = qemu::Gpu::Basic;
+
     let args = crate::test::test_args(
         qemu::args(
             &machine,

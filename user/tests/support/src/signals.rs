@@ -58,6 +58,7 @@ extern "sysv64" fn signal_handler(signo: u64, info: u64, context: u64) {
     for (slot, value) in SIGNAL_ARGS.iter().zip([signo, info, context]) {
         slot.store(value, Ordering::Release);
     }
+
     let from = (context - 72) as *const u64;
     for i in 0..33 {
         // SAFETY: the frame lies on this thread's stack from 72 bytes

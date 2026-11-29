@@ -32,6 +32,7 @@ fn manages_subvolumes() {
     start();
     let image = Image::new("subvolumes", 256 << 20, &[]);
     Disk::add(c"subvolumes", image.open(), false).unwrap();
+
     {
         let mount = Mount::new(c"/dev/subvolumes", false, None).unwrap();
         let root = mount.root().unwrap();

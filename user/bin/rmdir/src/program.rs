@@ -26,6 +26,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),

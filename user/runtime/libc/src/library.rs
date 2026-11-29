@@ -79,6 +79,7 @@ fn runpath(runpath: &str, origin: Option<&str>) -> String {
     let Some(origin) = origin.or(program.as_deref()) else {
         return String::new();
     };
+
     // The folder of the object, as an absolute path.
     let Some(object) = fs::normalize(&fs::cwd(), origin.as_bytes()) else {
         return String::new();

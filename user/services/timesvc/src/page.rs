@@ -44,6 +44,7 @@ impl Page {
         // SAFETY: the kernel just created the handle for us.
         let memory = unsafe { OwnedHandle::from_raw(raw) };
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         let mapped =
             unsafe { sys::vm_map(process, PERM_READ | PERM_WRITE, 0, raw, 0, SIZE, &mut at) };

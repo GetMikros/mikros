@@ -35,6 +35,7 @@ pub fn parse(text: &[u8], user: bool) -> Result<Values, String> {
     }
     let at =
         |line: usize, column: usize, what: &str| format!("line {line}, column {column}: {what}");
+
     let root =
         mikros_yaml::parse(text).map_err(|e| at(e.line, e.column, &format!("{:?}", e.kind)))?;
     let map = root.map().map_err(|e| at(e.line, e.column, "not a map"))?;

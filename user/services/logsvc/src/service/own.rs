@@ -53,6 +53,7 @@ async fn owned(directory: &DirectoryAsyncClient, reactor: &Reactor, app_id: &str
         return Vec::new();
     }
     let installer = InstallerAsyncClient::new(client, reactor.clone());
+
     let mut owned = Vec::new();
     let mut after = String::new();
     loop {

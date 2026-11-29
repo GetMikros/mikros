@@ -46,6 +46,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
+
     let mut manager = match init::Manager::new(startup, reactor, spawner) {
         Ok(manager) => manager,
         Err(status) => {

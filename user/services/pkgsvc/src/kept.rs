@@ -82,6 +82,7 @@ mod tests {
             &current,
             &set(&["org.glfw.dev:3/glfw"])
         ));
+
         assert!(!still_needed(
             "org.glfw.dev",
             &kept,

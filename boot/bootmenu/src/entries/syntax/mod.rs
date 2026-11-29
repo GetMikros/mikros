@@ -18,6 +18,7 @@ pub struct Line<'a> {
 /// lines.
 pub fn content_lines(text: &str) -> Result<Vec<Line<'_>>, Error> {
     let mut lines = Vec::new();
+
     for (index, raw) in text.split('\n').enumerate() {
         let number = index + 1;
         let raw = raw.strip_suffix('\r').unwrap_or(raw);

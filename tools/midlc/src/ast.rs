@@ -69,6 +69,7 @@ pub enum DeclKind {
         underlying: TypeRef,
         members: Vec<ValueMember>,
     },
+
     Bits {
         strictness: Strictness,
         underlying: TypeRef,

@@ -51,6 +51,7 @@ pub fn modules(image: &[u8]) -> Result<Vec<Module<'_>>, Error> {
     }
     let count = u32_at(image, 12).ok_or(Error::Header)?;
     let mut modules = Vec::new();
+
     for i in 0..count {
         let module = (|| {
             let e = HEADER.checked_add(i.checked_mul(ENTRY)?)?;
@@ -94,6 +95,7 @@ mod tests {
         index[12..16].copy_from_slice(&(modules.len() as u32).to_le_bytes());
         let mut contents = Vec::new();
         let mut path_at = HEADER + ENTRY * modules.len();
+
         for (i, (path, data)) in modules.iter().enumerate() {
             let offset = if data.is_empty() {
                 0

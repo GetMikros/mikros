@@ -23,6 +23,7 @@ pub fn optional(
     let boot_time = boot_time
         .and_then(|t| i64::try_from(t).ok())
         .and_then(|t| Some((t, t.checked_mul(NANOS_PER_SECOND)?)));
+
     let present = [
         (framebuffer.is_some(), flags::FRAMEBUFFER_PRESENT),
         (rng_seed.is_some(), flags::RNG_SEED_VALID),

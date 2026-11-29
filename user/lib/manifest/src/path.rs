@@ -18,6 +18,7 @@ pub fn normalize(path: &str) -> Option<String> {
             part => parts.push(part),
         }
     }
+
     let mut out = String::new();
     for part in &parts {
         out.push('/');
@@ -77,6 +78,7 @@ mod tests {
             assert!(overlaps(yes, data), "{yes}");
             assert!(overlaps(data, yes), "{yes}");
         }
+
         for no in [
             "/system/state/accounts2",
             "/system/state/account",

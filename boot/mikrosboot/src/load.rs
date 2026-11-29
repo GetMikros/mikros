@@ -91,6 +91,7 @@ mod tests {
                     flags: PF_W,
                 },
             ],
+
             version: (1, 0),
             relocatable: true,
             relocations: vec![Relocation {

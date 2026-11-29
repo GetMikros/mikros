@@ -58,6 +58,7 @@ impl Local {
         if year > 2107 {
             return Stamp::new(2107, 12, 31, 23, 59, 59, 990);
         }
+
         let (h, m, s) = (time / 3600, time / 60 % 60, time % 60);
         Stamp::new(
             year as u32,

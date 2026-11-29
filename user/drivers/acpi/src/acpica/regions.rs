@@ -59,6 +59,7 @@ extern "C" fn mikros_acpi_region_refused(
         // SAFETY: the glue passes a string that ends with a 0.
         unsafe { CStr::from_ptr(path) }.to_string_lossy()
     };
+
     let space = match space {
         SPACE_MEMORY => "SystemMemory",
         SPACE_IO => "SystemIO",

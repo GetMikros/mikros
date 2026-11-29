@@ -44,6 +44,7 @@ pub fn pinned_with(
     // SAFETY: the kernel just created the handle for us.
     let mem = unsafe { OwnedHandle::from_raw(mem) };
     let mut pmt = 0;
+
     // SAFETY: the out pointer is valid for the call.
     kernel(unsafe {
         sys::bti_pin(

@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the file to encode or decode, or - for standard input",
     )],
+
     options: &[
         Opt::both("decode", 'd', "decode instead of encoding"),
         Opt::both(

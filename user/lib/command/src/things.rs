@@ -156,6 +156,7 @@ impl Directory {
         let client = DevicesClient::new(client);
         let mut names: Vec<String> = Vec::new();
         let mut after: Option<String> = None;
+
         loop {
             let Ok(page) = client.list(None, after.clone(), deadline) else {
                 return names;

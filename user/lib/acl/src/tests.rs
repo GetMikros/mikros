@@ -38,6 +38,7 @@ fn checks_and_orders_lists() {
     assert_eq!(checked(&no_mask), None);
     let mut lone_mask = from_mode(0o644);
     lone_mask.push(Entry::new(Tag::Mask, 0, READ));
+
     assert_eq!(checked(&lone_mask), None);
     // Duplicates, missing entries, IDs on unnamed entries, other bits.
     let mut twice = owner_user_app();

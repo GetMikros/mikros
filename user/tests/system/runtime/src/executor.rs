@@ -62,6 +62,7 @@ pub fn executor_waits_on_objects(s: &Own) -> Result {
         unsafe { sys::object_signal(event, 0, USER0) };
         reactor.signals(event, USER0).await
     });
+
     ensure(
         "observing the event",
         signalled.is_ok_and(|o| o & USER0 != 0),
@@ -146,6 +147,7 @@ pub fn executor_waits_on_objects(s: &Own) -> Result {
         }
         Poll::Pending
     }));
+
     if let Some(e) = failed {
         return Err(e);
     }

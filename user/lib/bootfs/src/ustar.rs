@@ -169,6 +169,7 @@ mod tests {
         let all: Vec<Entry> = entries(&image).collect();
         assert_eq!(all.len(), 4);
         let kinds: Vec<Kind> = all.iter().map(Entry::kind).collect();
+
         assert_eq!(
             kinds,
             [Kind::Directory, Kind::File, Kind::Symlink, Kind::HardLink]

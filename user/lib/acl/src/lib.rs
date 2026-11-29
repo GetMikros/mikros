@@ -316,6 +316,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Entry>> {
         return None;
     }
     let mut entries = Vec::with_capacity(raws.len());
+
     for raw in raws {
         let tag = u16::from_le_bytes([raw[0], raw[1]]);
         let bits = u16::from_le_bytes([raw[2], raw[3]]);

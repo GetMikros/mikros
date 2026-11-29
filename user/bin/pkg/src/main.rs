@@ -30,6 +30,7 @@ fn main() -> std::process::ExitCode {
         complain(&COMMAND, &run, message);
         mikros_cli::INVALID
     };
+
     let code = match request::read(&run) {
         Ok(Request::Pack {
             folder,

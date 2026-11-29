@@ -31,6 +31,7 @@ struct probe {
 	struct zwlr_layer_shell_v1 *layer_shell;
 	struct zwp_keyboard_shortcuts_inhibit_manager_v1 *inhibit_manager;
 	struct wl_seat *seat;
+
 	struct wl_data_device_manager *data_manager;
 	struct wl_keyboard *keyboard;
 	struct wl_data_device *data_device;
