@@ -39,27 +39,31 @@ struct Run {
 }
 
 fn main() {
+    #[rustfmt::skip]
     let checks: &[(&str, Check)] = &[
         ("date_writes_times", date_writes_times),
         ("date_writes_now", date_writes_now),
         ("date_reads_a_file", date_reads_a_file),
         ("date_refuses_bad_dates", date_refuses_bad_dates),
+
         ("env_writes_the_environment", env_writes_the_environment),
         ("env_runs_a_command", env_runs_a_command),
         ("env_names_what_is_missing", env_names_what_is_missing),
+
         ("sleep_waits", sleep_waits),
         ("sleep_refuses_bad_durations", sleep_refuses_bad_durations),
         ("true_and_false_exit", true_and_false_exit),
+
         ("timeout_lets_a_command_end", timeout_lets_a_command_end),
         ("timeout_ends_a_command", timeout_ends_a_command),
-        (
-            "timeout_refuses_bad_arguments",
-            timeout_refuses_bad_arguments,
-        ),
+        ("timeout_refuses_bad_arguments", timeout_refuses_bad_arguments),
+
         ("uptime_writes_the_time_up", uptime_writes_the_time_up),
         ("uptime_bad_arguments", uptime_bad_arguments),
+
         ("hostname_writes_the_name", hostname_writes_the_name),
         ("hostname_takes_no_operand", hostname_takes_no_operand),
+
         ("uname_writes_the_fields", uname_writes_the_fields),
         ("uname_bad_arguments", uname_bad_arguments),
         ("whoami_names_the_user", whoami_names_the_user),
@@ -159,17 +163,13 @@ fn date_writes_times() -> Result<(), Failure> {
     )?;
     let at = "@1794733687";
 
+    #[rustfmt::skip]
     let forms: [(&[&str], &str); 5] = [
         (&["-u", "-d", at], "2026-11-15 09:08:07 UTC\n"),
         (&["-u", "-d", at, "-I"], "2026-11-15\n"),
-        (
-            &["-u", "-d", at, "-Iseconds"],
-            "2026-11-15T09:08:07+00:00\n",
-        ),
-        (
-            &["-u", "-d", at, "--rfc-3339=seconds"],
-            "2026-11-15 09:08:07+00:00\n",
-        ),
+        (&["-u", "-d", at, "-Iseconds"], "2026-11-15T09:08:07+00:00\n"),
+
+        (&["-u", "-d", at, "--rfc-3339=seconds"], "2026-11-15 09:08:07+00:00\n"),
         (&["-u", "-d", at, "-R"], "Sun, 15 Nov 2026 09:08:07 +0000\n"),
     ];
 

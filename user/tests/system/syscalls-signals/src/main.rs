@@ -16,31 +16,19 @@ use mikros_test::*;
 mikros_rt::managed_main!(main);
 
 fn main(m: &Managed) -> i64 {
-    mikros_test::run(
-        m,
-        &[
-            ("signal_frame", signal_frame),
-            ("alternate_signal_stacks", alternate_signal_stacks),
-            (
-                "reset_handler_discards_ignored",
-                reset_handler_discards_ignored,
-            ),
-            (
-                "queued_signals_of_ended_thread",
-                queued_signals_of_ended_thread,
-            ),
-            (
-                "signal_interrupts_and_restarts",
-                signal_interrupts_and_restarts,
-            ),
-            ("call_interrupted_by_signal", call_interrupted_by_signal),
-            (
-                "process_signal_interrupts_one_wait",
-                process_signal_interrupts_one_wait,
-            ),
-            ("temporary_mask_ends_a_wait", temporary_mask_ends_a_wait),
-        ],
-    )
+    #[rustfmt::skip]
+    let checks: &[Check] = &[
+        ("signal_frame", signal_frame),
+        ("alternate_signal_stacks", alternate_signal_stacks),
+        ("reset_handler_discards_ignored", reset_handler_discards_ignored),
+        ("queued_signals_of_ended_thread", queued_signals_of_ended_thread),
+        ("signal_interrupts_and_restarts", signal_interrupts_and_restarts),
+        ("call_interrupted_by_signal", call_interrupted_by_signal),
+        ("process_signal_interrupts_one_wait", process_signal_interrupts_one_wait),
+        ("temporary_mask_ends_a_wait", temporary_mask_ends_a_wait),
+    ];
+
+    mikros_test::run(m, checks)
 }
 
 /// The calling thread's mask.

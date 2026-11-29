@@ -6,23 +6,25 @@
  * the desktop run looks for on the screen. With the arguments
  * `--login <name> <password>`, it then logs that user in through
  * Login, and with `--then <name> <password>` after those, it logs that
- * second user in when the key L is pressed. Then it serves the connection until the compositor closes it.
- * Once the seat has a keyboard, it takes the keyboard's keymap and key
+ * second user in when the key L is pressed. Then it serves the
+ * connection until the compositor closes it. */
+
+/* Once the seat has a keyboard, it takes the keyboard's keymap and key
  * repeat, and when the toplevel has the keyboard's focus and the key K is
  * pressed, after the repeat of 25 keys per second after 600 ms that the
  * compositor gives without a setting, it presents a frame of a second
- * colour.
- *
- * With the argument `--control`, as a part of the system app
+ * colour. */
+
+/* With the argument `--control`, as a part of the system app
  * system.mikros.shell_probe in a user session, it shows nothing and only
  * connects to the service manager's Control, which needs a user
  * permission whose question the compositor cancels: it exits with 0 when
  * the connection is refused and with 70 when it is not. With
  * `--wallpaper [file]`, as that app's desktop part, it hands the
  * compositor a wallpaper (wallpaper.c), and with `--panel`, as its
- * taskbar part, it shows a panel of haze (panel.c).
- *
- * It exits with the number of the step that failed, if one does. */
+ * taskbar part, it shows a panel of haze (panel.c). */
+
+/* It exits with the number of the step that failed, if one does. */
 
 #include <mikros/midl/mikros.session.h>
 #include <mikros/services.h>

@@ -15,20 +15,17 @@ use mikros_test::*;
 mikros_rt::managed_main!(main);
 
 fn main(m: &Managed) -> i64 {
-    mikros_test::run(
-        m,
-        &[
-            ("own_endpoints_not_sent", own_endpoints_not_sent),
-            ("channel_errors", channel_errors),
-            (
-                "channel_read_into_a_full_table",
-                channel_read_into_a_full_table,
-            ),
-            ("failed_outputs", failed_outputs),
-            ("undefined_options_refused", undefined_options_refused),
-            ("syscall_clears_flags", syscall_clears_flags),
-        ],
-    )
+    #[rustfmt::skip]
+    let checks: &[Check] = &[
+        ("own_endpoints_not_sent", own_endpoints_not_sent),
+        ("channel_errors", channel_errors),
+        ("channel_read_into_a_full_table", channel_read_into_a_full_table),
+        ("failed_outputs", failed_outputs),
+        ("undefined_options_refused", undefined_options_refused),
+        ("syscall_clears_flags", syscall_clears_flags),
+    ];
+
+    mikros_test::run(m, checks)
 }
 
 /// A channel's own endpoints cannot be sent through it, by a write or a
@@ -156,6 +153,7 @@ fn channel_errors(s: &Own) -> Result {
     let at = map(s.process, create_memory(big)?, big)?;
 
     // SAFETY: the bytes and handles lie in mapped memory.
+    #[rustfmt::skip]
     let refused = unsafe {
         [
             (
@@ -163,16 +161,19 @@ fn channel_errors(s: &Own) -> Result {
                 sys::channel_write(a, at as *const u8, 65537, core::ptr::null(), 0),
                 OUT_OF_RANGE,
             ),
+
             (
                 "refusing 65 handles",
                 sys::channel_write(a, at as *const u8, 1, many.as_ptr(), 65),
                 OUT_OF_RANGE,
             ),
+
             (
                 "refusing a handle twice",
                 sys::channel_write(a, at as *const u8, 1, [event, event].as_ptr(), 2),
                 INVALID_ARGS,
             ),
+
             (
                 "refusing the channel's own handle",
                 sys::channel_write(a, at as *const u8, 1, &a, 1),
@@ -362,6 +363,7 @@ fn undefined_options_refused(s: &Own) -> Result {
     let undefined = 1 << 31;
 
     // SAFETY: the out pointers are valid for the calls.
+    #[rustfmt::skip]
     let statuses = unsafe {
         [
             ("creating an event", sys::event_create(1, out)),
@@ -369,13 +371,12 @@ fn undefined_options_refused(s: &Own) -> Result {
             ("creating a port", sys::port_create(1, out)),
             ("creating a pager", sys::pager_create(1, out)),
             ("creating a timeline", sys::timeline_create(0, 1, out)),
+
             ("creating a channel", sys::channel_create(1, out, out1)),
             ("creating a stream", sys::stream_create(1, out, out1)),
-            (
-                "creating a memory object",
-                sys::mem_create(PAGE_SIZE, undefined, out),
-            ),
+            ("creating a memory object", sys::mem_create(PAGE_SIZE, undefined, out)),
             ("cloning", sys::mem_clone(mem, undefined, 0, PAGE_SIZE, out)),
+
             (
                 "creating a paged object",
                 sys::pager_create_memory(pager, port, 0, PAGE_SIZE, undefined, out),
@@ -384,17 +385,10 @@ fn undefined_options_refused(s: &Own) -> Result {
                 "creating an exception channel",
                 sys::exception_channel_create(s.process, undefined, out),
             ),
+
             (
                 "mapping",
-                sys::vm_map(
-                    s.process,
-                    PERM_READ | 1 << 3,
-                    0,
-                    mem,
-                    0,
-                    PAGE_SIZE,
-                    &mut addr,
-                ),
+                sys::vm_map(s.process, PERM_READ | 1 << 3, 0, mem, 0, PAGE_SIZE, &mut addr),
             ),
         ]
     };
@@ -420,7 +414,6 @@ fn syscall_clears_flags(_: &Own) -> Result {
     const HANDLE_CLOSE: i64 = 1;
     let status: i64;
     // SAFETY: closing handle 0 only fails. The block steps over the red
-
     // zone before it pushes, and clears the flags again before it ends.
     unsafe {
         core::arch::asm!(
@@ -429,10 +422,12 @@ fn syscall_clears_flags(_: &Own) -> Result {
             "or qword ptr [rsp], {set}",
             "popfq",
             "syscall",
+
             "pushfq",
             "and qword ptr [rsp], {clear}",
             "popfq",
             "add rsp, 128",
+
             set = in(reg) FLAGS,
             clear = in(reg) !FLAGS,
             inlateout("rax") HANDLE_CLOSE => status,
@@ -441,6 +436,7 @@ fn syscall_clears_flags(_: &Own) -> Result {
             out("r11") _,
         )
     };
+
     // SAFETY: the call takes no pointers.
     let plain = unsafe { sys::handle_close(0) };
     ensure("making the call", status == plain)

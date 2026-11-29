@@ -17,29 +17,21 @@ use mikros_test::*;
 mikros_rt::managed_main!(main);
 
 fn main(m: &Managed) -> i64 {
-    mikros_test::run(
-        m,
-        &[
-            ("cpu_count_and_affinity", cpu_count_and_affinity),
-            ("affinity_is_read_back", affinity_is_read_back),
-            (
-                "signal_reaches_other_processor",
-                signal_reaches_other_processor,
-            ),
-            ("killed_as_it_sleeps", killed_as_it_sleeps),
-            ("sleeper_runs_beside_spinner", sleeper_runs_beside_spinner),
-            ("yield_hands_over", yield_hands_over),
-            ("futexes_across_processors", futexes_across_processors),
-            (
-                "clock_agrees_across_processors",
-                clock_agrees_across_processors,
-            ),
-            (
-                "threads_run_on_every_processor",
-                threads_run_on_every_processor,
-            ),
-        ],
-    )
+    #[rustfmt::skip]
+    let checks: &[Check] = &[
+        ("cpu_count_and_affinity", cpu_count_and_affinity),
+        ("affinity_is_read_back", affinity_is_read_back),
+        ("signal_reaches_other_processor", signal_reaches_other_processor),
+
+        ("killed_as_it_sleeps", killed_as_it_sleeps),
+        ("sleeper_runs_beside_spinner", sleeper_runs_beside_spinner),
+        ("yield_hands_over", yield_hands_over),
+        ("futexes_across_processors", futexes_across_processors),
+        ("clock_agrees_across_processors", clock_agrees_across_processors),
+        ("threads_run_on_every_processor", threads_run_on_every_processor),
+    ];
+
+    mikros_test::run(m, checks)
 }
 
 /// The processor count is between 1 and 256, a mask that selects no
@@ -185,18 +177,18 @@ extern "sysv64" fn yield_partner(rounds: u64, _: u64) -> ! {
     unreachable!("thread_exit returned");
 }
 
+// The rounds are counted in yields, not in time, so that the host pausing
+// an emulated processor does not fail them. A round is quick when the turn
+// comes back within `QUICK_YIELDS` yields; were the partner to run only
+// once this thread's slice of 4 ms ended, a round would take hundreds. At
+// least `QUICK` of the rounds after the first `WARMUP` must be quick: the
+// partner may start on another processor and move only as it yields, and
+// other threads on processor 0 may run in between.
+
 /// `thread_yield` returns OK, and lets another runnable thread on the same
 /// processor run before the caller's slice ends. This thread and a partner,
 /// both on processor 0, hand a turn back and forth, each yielding while it
 /// waits for the other.
-///
-/// The rounds are counted in yields, not in time, so that the host pausing
-/// an emulated processor does not fail them. A round is quick when the turn
-/// comes back within `QUICK_YIELDS` yields; were the partner to run only
-/// once this thread's slice of 4 ms ended, a round would take hundreds. At
-/// least `QUICK` of the rounds after the first `WARMUP` must be quick: the
-/// partner may start on another processor and move only as it yields, and
-/// other threads on processor 0 may run in between.
 fn yield_hands_over(s: &Own) -> Result {
     const ROUNDS: u32 = 200;
 
@@ -244,23 +236,23 @@ fn yield_hands_over(s: &Own) -> Result {
     ensure("ending the partner", ended)
 }
 
+// The rounds are measured in the spinner's loops, not in time, so that
+// the host pausing an emulated processor does not fail them: a paused
+// spinner does not loop either. Its loop rate is the highest of
+// `WINDOWS` windows of 4 ms, since a pause only lowers a window's rate.
+// A round is quick when the spinner loops less than 2 ms' worth, half a
+// slice, or `SLOWER` times that in a fuzz build, between the signal and
+// the start of the handler. At least `QUICK` of the ten rounds after the
+// first must be quick: a spinner paused for longer than a slice may meet
+// its timer at once as it resumes, and so look quick without the signal
+// interrupting it, but not in most rounds.
+
 /// A signal sent to a thread that spins in user mode on another processor
 /// runs its handler at once, not only when the thread's time slice ends.
 /// A slice of a thread alone lasts 4 ms. A first round is not timed: it
 /// also runs the handler's code and its return for the first time, which
 /// an emulator such as QEMU without KVM takes milliseconds to translate.
 /// Each round starts once the spinner spins again.
-///
-/// The rounds are measured in the spinner's loops, not in time, so that
-/// the host pausing an emulated processor does not fail them: a paused
-/// spinner does not loop either. Its loop rate is the highest of
-/// `WINDOWS` windows of 4 ms, since a pause only lowers a window's rate.
-/// A round is quick when the spinner loops less than 2 ms' worth, half a
-/// slice, or `SLOWER` times that in a fuzz build, between the signal and
-/// the start of the handler. At least `QUICK` of the ten rounds after the
-/// first must be quick: a spinner paused for longer than a slice may meet
-/// its timer at once as it resumes, and so look quick without the signal
-/// interrupting it, but not in most rounds.
 ///
 /// The spinner ends and the action is restored whether the rounds passed
 /// or not, so that a failure leaves nothing behind for later tests.

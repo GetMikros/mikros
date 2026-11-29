@@ -59,23 +59,12 @@ pub fn names_and_types(dir: &Folder) -> Result<(), Failure> {
     let run_ = run(FIND, &["-L", &root, "-type", "f", "-name", "l"])?;
     found(&run_, &root, "-type f through the link with -L", &["/l"])?;
 
-    let run_ = run(
-        FIND,
-        &[
-            &root,
-            "-mindepth",
-            "1",
-            "-maxdepth",
-            "1",
-            "(",
-            "-type",
-            "d",
-            "-o",
-            "-name",
-            "b*",
-            ")",
-        ],
-    )?;
+    #[rustfmt::skip]
+    let arguments = [
+        root.as_str(), "-mindepth", "1", "-maxdepth", "1",
+        "(", "-type", "d", "-o", "-name", "b*", ")",
+    ];
+    let run_ = run(FIND, &arguments)?;
 
     found(
         &run_,
@@ -217,19 +206,11 @@ pub fn delete(dir: &Folder) -> Result<(), Failure> {
 pub fn unreadable_folder(dir: &Folder) -> Result<(), Failure> {
     let root = tree(dir, "find-unreadable")?;
     fs::create_dir_all(format!("{root}/gone/x")).map_err(|_| failed("making gone"))?;
+
+    #[rustfmt::skip]
     let arguments = [
-        root.as_str(),
-        "-name",
-        "gone",
-        "-exec",
-        FIND,
-        "{}",
-        "-delete",
-        ";",
-        "-o",
-        "-name",
-        "*.txt",
-        "-print",
+        root.as_str(), "-name", "gone", "-exec", FIND, "{}", "-delete", ";",
+        "-o", "-name", "*.txt", "-print",
     ];
     let run_ = run(FIND, &arguments)?;
 
@@ -264,30 +245,18 @@ pub fn unreadable_folder(dir: &Folder) -> Result<(), Failure> {
 pub fn bad_arguments(dir: &Folder) -> Result<(), Failure> {
     let root = dir.at("");
 
-    for (arguments, what, holds) in [
-        (
-            &["-nope"][..],
-            "an unknown primary",
-            "unknown primary -nope",
-        ),
+    #[rustfmt::skip]
+    let cases = [
+        (&["-nope"][..], "an unknown primary", "unknown primary -nope"),
         (&["-type", "x"][..], "an unknown type", "-type"),
-        (
-            &["-exec", "ls"][..],
-            "an -exec without its end",
-            "-exec needs",
-        ),
+        (&["-exec", "ls"][..], "an -exec without its end", "-exec needs"),
+
         (&["(", "-print"][..], "a ( without )", "( has no )"),
-        (
-            &["-print", "x"][..],
-            "a path after the expression",
-            "paths must come before",
-        ),
-        (
-            &["--nope"][..],
-            "an unknown option",
-            "unknown option --nope",
-        ),
-    ] {
+        (&["-print", "x"][..], "a path after the expression", "paths must come before"),
+        (&["--nope"][..], "an unknown option", "unknown option --nope"),
+    ];
+
+    for (arguments, what, holds) in cases {
         let mut all = vec![root.as_str()];
 
         all.extend_from_slice(arguments);

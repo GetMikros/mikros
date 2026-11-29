@@ -39,16 +39,19 @@ struct Run {
 }
 
 fn main() {
+    #[rustfmt::skip]
     let checks: &[(&str, Check)] = &[
         ("devices_lists", devices_lists),
         ("devices_class", devices_class),
         ("devices_json", devices_json),
         ("devices_help", devices_help),
         ("devices_bad_arguments", devices_bad_arguments),
+
         ("clear_clears", clear_clears),
         ("clear_bad_arguments", clear_bad_arguments),
         ("less_copies", less_copies),
         ("less_bad_arguments", less_bad_arguments),
+
         ("ps_lists", ps_lists),
         ("ps_json", ps_json),
         ("ps_bad_arguments", ps_bad_arguments),
@@ -56,21 +59,22 @@ fn main() {
         ("power_bad_arguments", power_bad_arguments),
         ("logs_not_authorized", logs_not_authorized),
         ("logs_bad_arguments", logs_bad_arguments),
+
         ("services_lists", services_lists),
         ("services_json", services_json),
         ("services_not_authorized", services_not_authorized),
         ("services_bad_arguments", services_bad_arguments),
+
         ("permissions_deny_and_list", permissions_deny_and_list),
-        (
-            "permissions_refuses_bad_grants",
-            permissions_refuses_bad_grants,
-        ),
+        ("permissions_refuses_bad_grants", permissions_refuses_bad_grants),
         ("permissions_not_authorized", permissions_not_authorized),
         ("permissions_bad_arguments", permissions_bad_arguments),
+
         ("accounts_lists", accounts_lists),
         ("accounts_needs_a_terminal", accounts_needs_a_terminal),
         ("accounts_unknown_user", accounts_unknown_user),
         ("accounts_bad_arguments", accounts_bad_arguments),
+
         ("ls_lists_a_folder", ls_lists_a_folder),
         ("ls_long_lines_and_json", ls_long_lines_and_json),
         ("ls_names_what_is_missing", ls_names_what_is_missing),
@@ -618,11 +622,13 @@ fn accounts_unknown_user() -> Result<(), Failure> {
 /// option of another subcommand, an invalid name and an empty full name
 /// are refused with status 2.
 fn accounts_bad_arguments() -> Result<(), Failure> {
+    #[rustfmt::skip]
     let refused: [&[&str]; 7] = [
         &["rename", "a"],
         &["add"],
         &["delete", "a", "b"],
         &["kind", "a", "root"],
+
         &["delete", "a", "--admin"],
         &["add", "Not-Valid"],
         &["full-name", "a", ""],

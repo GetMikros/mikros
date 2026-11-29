@@ -60,25 +60,23 @@ impl Folder {
 }
 
 fn main() {
+    #[rustfmt::skip]
     let checks: &[(&str, Check)] = &[
         ("pwd_writes_the_folder", pwd_writes_the_folder),
         ("pwd_bad_arguments", pwd_bad_arguments),
         ("realpath_resolves", realpath_resolves),
-        (
-            "realpath_names_what_is_missing",
-            realpath_names_what_is_missing,
-        ),
+        ("realpath_names_what_is_missing", realpath_names_what_is_missing),
+
         ("readlink_reads_links", readlink_reads_links),
         ("readlink_refuses_files", readlink_refuses_files),
         ("basename_strips", basename_strips),
         ("basename_bad_arguments", basename_bad_arguments),
         ("dirname_strips", dirname_strips),
         ("dirname_bad_arguments", dirname_bad_arguments),
-        (
-            "mktemp_makes_files_and_folders",
-            mktemp_makes_files_and_folders,
-        ),
+
+        ("mktemp_makes_files_and_folders", mktemp_makes_files_and_folders),
         ("mktemp_refuses", mktemp_refuses),
+
         ("find_names_and_types", find::names_and_types),
         ("find_sizes_and_empty", find::sizes_and_empty),
         ("find_exec", find::exec),

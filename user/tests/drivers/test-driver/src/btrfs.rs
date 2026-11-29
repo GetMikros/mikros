@@ -27,25 +27,30 @@ const PUBLISH_LIMIT: i64 = 60_000_000_000;
 /// More entries than one `ReadDirectory` returns.
 const MANY: usize = 70;
 
-/// Whether the file system behaves: it is a writable btrfs whose root,
-/// which can be synced, holds the top-level directories of the system's
-/// layout and `usr`, the current system version, which cannot be written,
-/// created, removed or renamed, each listed with its attributes when
-/// asked; `@system/current` is a link to a system version, which is
-/// followed to a directory of a system image; `..` and missing names are
-/// refused; a file made in a new directory is written, appended to and
-/// read back, with its attributes; memory objects of the file share its
-/// pages, or copy them; a watch of the directory hears of a file made,
-/// written, renamed and removed; a link within the directory is followed,
-/// one that leads out of it comes back as a redirect, and both read as
-/// their targets; a hard link names the same node and can be renamed; a
-/// new file shares the data of a range of another; names that differ in
-/// case are found case-insensitively, and taken for CREATE; a connection
-/// opened case-insensitively stays so; byte-range locks of two
-/// connections behave; its subvolumes are listed, made, snapshotted, made
-/// writable and removed; a directory of more entries than one reply holds
-/// lists each once; names taken and paths through files are refused; and
-/// what was made is removed again.
+// What it checks: the file system is a writable btrfs whose
+// root, which can be synced, holds the top-level directories of the
+// system's layout and `usr`, the current system version, which cannot be
+// written, created, removed or renamed, each listed with its attributes
+// when asked; `@system/current` is a link to a system version, which is
+// followed to a directory of a system image; `..` and missing names are
+// refused.
+
+// A file made in a new directory is written, appended to and read back,
+// with its attributes; memory objects of the file share its pages, or
+// copy them; a watch of the directory hears of a file made, written,
+// renamed and removed; a link within the directory is followed, one that
+// leads out of it comes back as a redirect, and both read as their
+// targets; a hard link names the same node and can be renamed; a new
+// file shares the data of a range of another.
+
+// Names that differ in case are found case-insensitively, and taken for
+// CREATE; a connection opened case-insensitively stays so; byte-range
+// locks of two connections behave; its subvolumes are listed, made,
+// snapshotted, made writable and removed; a directory of more entries
+// than one reply holds lists each once; names taken and paths through
+// files are refused; and what was made is removed again.
+
+/// Whether the file system behaves in all the ways checked below.
 pub async fn works(
     directory: &DirectoryAsyncClient,
     reactor: &Reactor,
@@ -68,23 +73,19 @@ async fn check(
     expect(attributes.r#type == NodeType::Directory)?;
     let top = names(&root).await.must()?;
 
-    for dir in [
-        "system",
-        "@system",
-        "config",
-        "state",
-        "logs",
-        "drivers",
-        "libraries",
-        "apps",
-        "public",
-        "users",
-    ] {
+    #[rustfmt::skip]
+    let dirs = [
+        "system", "@system", "config", "state", "logs",
+        "drivers", "libraries", "apps", "public", "users",
+    ];
+
+    for dir in dirs {
         expect(
             top.iter()
                 .any(|(n, t)| n == dir && *t == NodeType::Directory),
         )?;
     }
+
     let listed = ok(root.read_directory(0, true).await)?.entries;
     expect(!listed.is_empty())?;
     for entry in listed {
@@ -689,19 +690,16 @@ async fn subvolumes(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Opti
     };
     let listed = list_all(&subvolumes).await.must()?;
 
-    for path in [
-        "@system",
-        "config",
-        "state",
-        "logs",
-        "drivers",
-        "libraries",
-        "apps",
-        "public",
-        "users",
-    ] {
+    #[rustfmt::skip]
+    let paths = [
+        "@system", "config", "state", "logs", "drivers",
+        "libraries", "apps", "public", "users",
+    ];
+
+    for path in paths {
         expect(has(&listed, path, false))?;
     }
+
     expect(
         listed
             .iter()

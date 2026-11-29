@@ -18,47 +18,35 @@ use mikros_test::*;
 mikros_rt::managed_main!(main);
 
 fn main(m: &Managed) -> i64 {
-    mikros_test::run(
-        m,
-        &[
-            ("pagers", pagers),
-            ("pager_operations", pager_operations),
-            ("lending_frames", lending_frames),
-            ("cloning_paged_objects", cloning_paged_objects),
-            ("cloning_absent_pages", cloning_absent_pages),
-            ("cloning_mapped_origin", cloning_mapped_origin),
-            (
-                "writes_wait_for_recorded_lent_pages",
-                writes_wait_for_recorded_lent_pages,
-            ),
-            (
-                "cloning_lent_pages_under_writes",
-                cloning_lent_pages_under_writes,
-            ),
-            ("unreferenced_objects", unreferenced_objects),
-            ("writebacks_and_discards", writebacks_and_discards),
-            ("large_pager_operations", large_pager_operations),
-            ("paged_outputs", paged_outputs),
-            ("access_flag_cleared_on_entry", access_flag_cleared_on_entry),
-            (
-                "seal_and_revoke_wait_for_supply",
-                seal_and_revoke_wait_for_supply,
-            ),
-            (
-                "faults_on_failed_revoked_and_cut_pages",
-                faults_on_failed_revoked_and_cut_pages,
-            ),
-            ("seal_waits_for_outputs", seal_waits_for_outputs),
-            ("evict_waits_for_outputs", evict_waits_for_outputs),
-            ("supply_waits_for_outputs", supply_waits_for_outputs),
-            ("lend_waits_for_outputs", lend_waits_for_outputs),
-            ("clone_waits_for_outputs", clone_waits_for_outputs),
-            (
-                "map_checks_again_after_waiting",
-                map_checks_again_after_waiting,
-            ),
-        ],
-    )
+    #[rustfmt::skip]
+    let checks: &[Check] = &[
+        ("pagers", pagers),
+        ("pager_operations", pager_operations),
+        ("lending_frames", lending_frames),
+        ("cloning_paged_objects", cloning_paged_objects),
+        ("cloning_absent_pages", cloning_absent_pages),
+        ("cloning_mapped_origin", cloning_mapped_origin),
+
+        ("writes_wait_for_recorded_lent_pages", writes_wait_for_recorded_lent_pages),
+        ("cloning_lent_pages_under_writes", cloning_lent_pages_under_writes),
+        ("unreferenced_objects", unreferenced_objects),
+        ("writebacks_and_discards", writebacks_and_discards),
+
+        ("large_pager_operations", large_pager_operations),
+        ("paged_outputs", paged_outputs),
+        ("access_flag_cleared_on_entry", access_flag_cleared_on_entry),
+        ("seal_and_revoke_wait_for_supply", seal_and_revoke_wait_for_supply),
+        ("faults_on_failed_revoked_and_cut_pages", faults_on_failed_revoked_and_cut_pages),
+        ("seal_waits_for_outputs", seal_waits_for_outputs),
+        ("evict_waits_for_outputs", evict_waits_for_outputs),
+        ("supply_waits_for_outputs", supply_waits_for_outputs),
+        ("lend_waits_for_outputs", lend_waits_for_outputs),
+        ("clone_waits_for_outputs", clone_waits_for_outputs),
+
+        ("map_checks_again_after_waiting", map_checks_again_after_waiting),
+    ];
+
+    mikros_test::run(m, checks)
 }
 
 const IO: i64 = -28;
@@ -84,7 +72,6 @@ fn pagers(s: &Own) -> Result {
     spawn2(s, pager_thread, u64::from(port), u64::from(mem))?;
     let at = map(s.process, mem, 2 * PAGE_SIZE)?;
     // SAFETY: the mapping covers both pages; reading them waits for the
-
     // pager.
     let (first, second) = unsafe {
         (
@@ -377,7 +364,6 @@ fn lending_frames(s: &Own) -> Result {
     // SAFETY: the call takes no pointers.
     unsafe { sys::vm_unmap(s.process, at, PAGE_SIZE) };
     // Unmapped, but writes through the lent pages would still change it
-
     // (MIKSPEC-0006.R53).
     ensure(
         "refusing a write seal while frames are lent",
@@ -476,7 +462,6 @@ fn cloning_paged_objects(s: &Own) -> Result {
     // SAFETY: the call takes no pointers.
     unsafe { sys::vm_unmap(s.process, at, PAGE_SIZE) };
     // A page that the object discards stays with the clone, and is
-
     // requested again for the object.
     let third = clone_of("cloning a third time")?;
     // The page is dirty, which only a discard drops.
@@ -1102,10 +1087,12 @@ fn access_flag_cleared_on_entry(s: &Own) -> Result {
             "pushfq",
             "bts qword ptr [rsp], 18",
             "popfq",
+
             "mov {byte}, byte ptr [{addr}]",
             "pushfq",
             "btr qword ptr [rsp], 18",
             "popfq",
+
             addr = in(reg) at + PAGE_SIZE,
             byte = out(reg_byte) byte,
         );
