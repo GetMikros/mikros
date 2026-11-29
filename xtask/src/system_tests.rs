@@ -43,6 +43,7 @@ pub fn run(
     timeout: Duration,
 ) -> Result<usize> {
     let built = build::build_tests(kind)?;
+
     run_with(
         &built,
         &built.system_image,
@@ -66,6 +67,7 @@ pub fn run_with(
     timeout: Duration,
 ) -> Result<usize> {
     fs::create_dir_all(dir)?;
+
     image::create_with_system(kind, built, system, &dir.join("disk.img"), "selftest")?;
     let log = dir.join("serial.log");
     let mut qemu = scenario::start_on(machine, processor, dir, false, &|_| Ok(()), &[], false)?;
@@ -78,6 +80,7 @@ pub fn run_with(
         }
         let serial = fs::read_to_string(&log).unwrap_or_default();
         let written = selftest_lines(&serial).count();
+
         if written > lines {
             (lines, progress) = (written, Instant::now());
         }
@@ -93,6 +96,7 @@ pub fn run_with(
             break Ok(());
         }
         let allowed = timeout + TEST_TIME.mul_f64(factor(&serial).unwrap_or(0.0));
+
         if counted.is_none() && now > progress + allowed {
             break Err(anyhow::anyhow!(
                 "selftest wrote nothing for {} s",
@@ -113,6 +117,7 @@ pub fn run_with(
                 "the session manager did not mark the boot good"
             )),
         });
+
     result.with_context(|| {
         format!(
             "the system tests failed; serial output in {}",
@@ -132,6 +137,7 @@ fn verdict(serial: &str) -> Result<usize, String> {
         .iter()
         .filter_map(|l| l.strip_prefix("FAIL "))
         .collect();
+
     if !failed.is_empty() {
         return Err(format!("failed: {}", failed.join("; ")));
     }

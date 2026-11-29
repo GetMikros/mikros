@@ -5,6 +5,7 @@
 //!   `test=root-disk`, until the process manager has switched to the root
 //!   and serves `/system/boot/efi`;
 //! - the fresh GUIDs run: the root disk run behind an NVMe controller with
+
 //!   `renew_guids` in `boot.conf`, after which the disk has new partition
 //!   GUIDs and `boot.conf` asks for none;
 //! - the dirty ESP run: the root disk run behind an NVMe controller with
@@ -21,6 +22,7 @@
 //!   `test=bus-restart`, whose restart probe kills the PCI bus driver
 //!   below the mounted root, and then the drivers of the disk
 //!   controllers, the root's among them, mid-write, until the probe finds
+
 //!   the other drivers still running and the writes on the root intact;
 //! - the ACPI restart run: the test init serves `tests/acpi-restart.img`
 //!   with `test=acpi-restart`, whose restart probe kills the ACPI server
@@ -45,6 +47,7 @@ use std::time::{Duration, Instant};
 /// the boot disk.
 struct Runs {
     name: &'static str,
+
     scenario: &'static str,
     passed: &'static str,
     also: &'static [&'static str],
@@ -86,6 +89,7 @@ const BUS_RESTART: Runs = Runs {
     // The restarted PCI bus driver takes the BAR sizes of the functions
     // whose drivers run on from the device manager, without sizing them.
     also: &["pci-bus: took the BAR sizes of "],
+
     disks: &[
         ("virtio", Disk::Virtio),
         ("nvme", Disk::Nvme),
@@ -99,6 +103,7 @@ const BUS_RESTART: Runs = Runs {
 /// output.
 fn verdict(code: Option<i32>, serial: &str, passed: &str, also: &[&str]) -> Result<(), String> {
     crate::test::verdict(code, serial)?;
+
     if let Some(line) = core::iter::once(&passed)
         .chain(also)
         .find(|l| !serial.contains(*l))
@@ -119,6 +124,7 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     run_all(&ROOT_DISK, machine, kind, built, dir, timeout)?;
+
     run_all(
         &ROOT_CLONE,
         machine,
@@ -161,6 +167,7 @@ fn run_all(
 ) -> Result<()> {
     for &(name, disk) in runs.disks {
         let dir = dir.join(name);
+
         fs::create_dir_all(&dir)?;
         image::create_with(kind, built, &dir.join("disk.img"), runs.scenario, &[])?;
         let mut machine = machine.clone();
@@ -182,6 +189,7 @@ fn boot(
 ) -> Result<()> {
     let what = runs.name;
     let log = dir.join("serial.log");
+
     // The AHCI scratch disk's image, written with the scratch disks,
     // becomes a copy of the boot disk. Its driver is in the boot image,
     // unlike xhci, which the test image's root does not have.
@@ -214,6 +222,7 @@ fn boot(
         );
     };
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+
     if let Err(why) = verdict(status.code(), &serial, runs.passed, runs.also) {
         bail!(
             "the {name} {what} run failed: {why}; serial output in {}",
@@ -247,6 +256,7 @@ pub fn run_fresh_guids(
     timeout: Duration,
 ) -> Result<()> {
     let dir = dir.join("nvme");
+
     fs::create_dir_all(&dir)?;
     let disk = dir.join("disk.img");
     let extra = format!("{} {}", FRESH_GUIDS.scenario, image::RENEW_GUIDS);
@@ -266,6 +276,7 @@ pub fn run_fresh_guids(
     if !all_new {
         bail!("the boot did not renew every GUID: {before:?} became {after:?}");
     }
+
     let conf = after.boot_conf(&disk)?;
     let left = conf.split_ascii_whitespace().find(|w| {
         *w == image::RENEW_GUIDS
@@ -303,6 +314,7 @@ pub fn run_dirty_esp(
     timeout: Duration,
 ) -> Result<()> {
     let dir = dir.join("nvme");
+
     fs::create_dir_all(&dir)?;
     let disk = dir.join("disk.img");
     image::create_with(kind, built, &disk, DIRTY_ESP.scenario, &[])?;
@@ -333,6 +345,7 @@ pub fn run_boot_disk_missing(
     timeout: Duration,
 ) -> Result<()> {
     let dir = dir.join("nvme");
+
     fs::create_dir_all(&dir)?;
     let disk = dir.join("disk.img");
     // The scenario waits for the root longer than the device manager
@@ -355,6 +368,7 @@ pub fn run_boot_disk_missing(
         }
         std::thread::sleep(Duration::from_millis(200));
     };
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     if !stopped {
@@ -373,6 +387,7 @@ fn leave_esp_dirty(path: &Path) -> Result<()> {
     const CLEAN: u32 = 0x0800_0000;
     let table = Table::read(path)?;
     let esp = image::ESP_TYPE.to_bytes_le();
+
     let Some((_, _, (first, _))) = table.partitions.iter().find(|(kind, _, _)| *kind == esp) else {
         bail!("{} has no EFI system partition", path.display());
     };
@@ -387,6 +402,7 @@ fn leave_esp_dirty(path: &Path) -> Result<()> {
     let fat_sectors = u64::from(u32::from_le_bytes(
         boot[36..40].try_into().expect("4 bytes"),
     ));
+
     for n in 0..fats {
         let at = start + (reserved + n * fat_sectors) * sector + 4;
         let mut entry = [0u8; 4];
@@ -417,6 +433,7 @@ impl Table {
         let file = fs::File::open(path)?;
         let sector = image::gpt::SECTOR;
         let last = file.metadata()?.len() / sector - 1;
+
         let read = |at: u64, len: usize| -> Result<Vec<u8>> {
             let mut bytes = vec![0u8; len];
             file.read_exact_at(&mut bytes, at)?;
@@ -435,11 +452,13 @@ impl Table {
                 .filter(|e| e[..16] != [0; 16])
                 .map(|e| (guid(e), guid(&e[16..]), (u64_at(e, 32), u64_at(e, 40))))
                 .collect();
+
             Ok(Table {
                 disk: guid(&header[56..]),
                 partitions,
             })
         };
+
         let (primary, backup) = (table(1)?, table(last)?);
         if primary != backup {
             bail!(
@@ -461,6 +480,7 @@ impl Table {
             .iter()
             .find(|(kind, _, _)| *kind == esp)
             .ok_or_else(|| anyhow::anyhow!("{} has no EFI system partition", path.display()))?;
+
         let sector = image::gpt::SECTOR;
         let mut bytes = vec![0u8; ((last - first + 1) * sector) as usize];
         fs::File::open(path)?.read_exact_at(&mut bytes, first * sector)?;
@@ -481,6 +501,7 @@ mod tests {
     #[test]
     fn needs_the_passed_code_and_line() {
         let passed = crate::test::PASSED;
+
         for runs in [&ROOT_DISK, &BUS_RESTART, &ACPI_RESTART] {
             let line = runs.passed;
             let all = core::iter::once(line)
@@ -490,6 +511,7 @@ mod tests {
             let also = runs.also;
             assert_eq!(verdict(Some(passed), &all, line, also), Ok(()));
             assert!(verdict(Some(passed), "SCENARIO root-disk FAILED", line, also).is_err());
+
             assert!(verdict(Some(passed + 2), &all, line, also).is_err());
             assert!(verdict(None, &all, line, also).is_err());
             let panicked = format!("{all}\nKERNEL PANIC: page fault");

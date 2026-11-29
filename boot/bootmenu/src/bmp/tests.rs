@@ -11,6 +11,7 @@ fn bmp(
     rows: &[&[u8]],
 ) -> Vec<u8> {
     let header_size: u32 = if masks.is_some() { 56 } else { 40 };
+
     let pixel_offset = 14 + header_size + 4 * palette.len() as u32;
     let mut out = Vec::new();
     out.extend_from_slice(b"BM");
@@ -32,11 +33,13 @@ fn bmp(
     out.extend_from_slice(&[0; 12]);
     out.extend_from_slice(&(palette.len() as u32).to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
+
     if let Some(masks) = masks {
         for m in masks {
             out.extend_from_slice(&m.to_le_bytes());
         }
     }
+
     for c in palette {
         out.extend_from_slice(&c.to_le_bytes());
     }
@@ -60,6 +63,7 @@ fn reads_bottom_up_24bit_images() {
             &[255, 0, 0, 255, 255, 255, 0, 0],
         ],
     );
+
     let image = decode(&data).unwrap();
     assert_eq!((image.width, image.height), (2, 2));
     assert_eq!(
@@ -118,6 +122,7 @@ fn scales_large_images_down_keeping_the_aspect_ratio() {
             0xff000000,
         ],
     };
+
     let small = image.fit_within(2);
     assert_eq!((small.width, small.height), (2, 1));
     assert_eq!(small.pixels, [0xff808080, 0xff000000]);

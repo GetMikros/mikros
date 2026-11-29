@@ -28,6 +28,7 @@ fn variable(name: &str, vendor: Uuid, attributes: u32, time: [u8; 16], data: &[u
     let mut out = START_ID.to_le_bytes().to_vec();
     out.extend_from_slice(&[VAR_ADDED, 0]);
     out.extend_from_slice(&attributes.to_le_bytes());
+
     out.extend_from_slice(&0u64.to_le_bytes());
     out.extend_from_slice(&time);
     out.extend_from_slice(&0u32.to_le_bytes());
@@ -49,6 +50,7 @@ pub fn enroll(template: &[u8], cert: &[u8], unix: u64) -> Result<Vec<u8>> {
         bail!("the variable store has no firmware volume header");
     }
     let header = usize::from(u16::from_le_bytes([store[48], store[49]]));
+
     if store.get(header..header + 16) != Some(&AUTHENTICATED_STORE.to_bytes_le()[..]) {
         bail!("the variable store does not hold authenticated variables");
     }
@@ -70,6 +72,7 @@ pub fn enroll(template: &[u8], cert: &[u8], unix: u64) -> Result<Vec<u8>> {
         [0; 16],
         &[1],
     ));
+
     let end = start + variables.len();
     let size = u32::from_le_bytes(store[header + 16..header + 20].try_into()?) as usize;
     if end > header + size {
@@ -108,6 +111,7 @@ mod tests {
                 .chunks(2)
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
+
             names.push(String::from_utf16(&name).unwrap());
             let data = &store[at + 60 + name_size..][..data_size];
             if names.len() <= 3 {
@@ -118,6 +122,7 @@ mod tests {
             }
             at = (at + 60 + name_size + data_size).next_multiple_of(4);
         }
+
         assert_eq!(names, ["PK", "KEK", "db", "SecureBootEnable"]);
         assert!(store[at..].iter().all(|&b| b == 0xff));
     }

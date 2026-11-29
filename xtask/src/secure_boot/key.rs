@@ -55,6 +55,7 @@ pub fn default_dir() -> Result<PathBuf> {
 pub fn load_or_create(dir: &Path) -> Result<Key> {
     let key_path = dir.join(KEY_FILE);
     let cert_path = dir.join(CERT_FILE);
+
     if !key_path.exists() && !cert_path.exists() {
         create(dir)?;
         println!(
@@ -73,6 +74,7 @@ fn load(dir: &Path) -> Result<Key> {
         .with_context(|| format!("reading the signing key {}", key_path.display()))?;
     let private = PrivateKey::from_pkcs8_pem(&pem)
         .map_err(|e| anyhow::anyhow!("{} is not a PKCS #8 RSA key: {e}", key_path.display()))?;
+
     let pem = fs::read(&cert_path)
         .with_context(|| format!("reading the certificate {}", cert_path.display()))?;
     let (label, cert) = pem_rfc7468::decode_vec(&pem)
@@ -90,6 +92,7 @@ fn load(dir: &Path) -> Result<Key> {
             key_path.display()
         );
     }
+
     Ok(Key {
         private,
         cert,
@@ -105,6 +108,7 @@ fn cert_fields(cert: &[u8]) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>)> {
     let tbs = der::Reader(certificate.content).expect(der::SEQUENCE)?;
     let mut fields = der::Reader(tbs.content);
     fields.expect(0xa0)?;
+
     let serial = fields.expect(der::INTEGER)?.raw.to_vec();
     fields.expect(der::SEQUENCE)?;
     let issuer = fields.expect(der::SEQUENCE)?.raw.to_vec();
@@ -128,6 +132,7 @@ fn create(dir: &Path) -> Result<()> {
         .mode(0o700)
         .create(dir)
         .with_context(|| format!("creating {}", dir.display()))?;
+
     let mut rng = getrandom::SysRng;
     let private = PrivateKey::new(&mut rng, BITS)?;
     let mut serial = [0u8; 16];
@@ -147,6 +152,7 @@ fn create(dir: &Path) -> Result<()> {
         .open(&key_path)
         .and_then(|mut f| f.write_all(pem.as_bytes()))
         .with_context(|| format!("writing {}", key_path.display()))?;
+
     let pem = pem_rfc7468::encode_string("CERTIFICATE", LineEnding::LF, &cert)
         .map_err(|e| anyhow::anyhow!("encoding the certificate: {e}"))?;
     let cert_path = dir.join(CERT_FILE);
@@ -162,6 +168,7 @@ fn certificate(key: &PrivateKey, serial: &[u8], now: u64) -> Result<Vec<u8>> {
         &der::utf8(SUBJECT),
     ])])]);
     let public = spki(key)?;
+
     let bit_string = der::Reader(&public)
         .expect(der::SEQUENCE)
         .and_then(|s| {
@@ -170,6 +177,7 @@ fn certificate(key: &PrivateKey, serial: &[u8], now: u64) -> Result<Vec<u8>> {
             r.expect(0x03)
         })?
         .content;
+
     // The key identifier is the first 160 bits of the SHA-256 digest of the
     // public key's bits.
     let key_id = &Sha256::digest(&bit_string[1..])[..20];
@@ -205,6 +213,7 @@ fn certificate(key: &PrivateKey, serial: &[u8], now: u64) -> Result<Vec<u8>> {
         &public,
         &extensions,
     ]);
+
     let signature = key.pkcs1v15_sign::<Sha256>(&tbs)?;
     Ok(der::seq(&[
         &tbs,
@@ -240,6 +249,7 @@ pub(crate) mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = TempDir::new("signing-key");
         let first = load_or_create(&dir.0).unwrap();
+
         let mode = fs::metadata(dir.0.join(KEY_FILE))
             .unwrap()
             .permissions()
@@ -263,6 +273,7 @@ pub(crate) mod tests {
         let key = load_or_create(&dir.0).unwrap();
         let certificate = der::Reader(&key.cert).expect(der::SEQUENCE).unwrap();
         let mut parts = der::Reader(certificate.content);
+
         let tbs = parts.expect(der::SEQUENCE).unwrap();
         parts.expect(der::SEQUENCE).unwrap();
         let signature = parts.expect(0x03).unwrap();
@@ -279,6 +290,7 @@ pub(crate) mod tests {
         let validity = fields.expect(der::SEQUENCE).unwrap();
         let subject = fields.next().unwrap().raw;
         assert_eq!(issuer, subject);
+
         assert!(subject.ends_with(SUBJECT.as_bytes()));
         let mut times = der::Reader(validity.content);
         let from = times.next().unwrap().content;

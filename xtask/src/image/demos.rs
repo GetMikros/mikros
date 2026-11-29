@@ -36,6 +36,7 @@ pub fn collect(dir: &Path) -> Result<Vec<Demo>> {
         bail!("{} is not a directory", dir.display());
     }
     let mut files = BTreeMap::new();
+
     for entry in sorted(dir)? {
         let name = file_name(&entry)?;
         if !FOLDERS.contains(&name.as_str()) {
@@ -58,6 +59,7 @@ pub fn collect(dir: &Path) -> Result<Vec<Demo>> {
             bail!("{other} and {at} differ only in case");
         }
     }
+
     Ok(files
         .into_iter()
         .map(|(at, source)| Demo { at, source })
@@ -97,6 +99,7 @@ fn collect_folder(
             if at.starts_with("libraries") {
                 check_library(&entry, &name)?;
             }
+
             if at.starts_with("libraries") || at.starts_with("bin") {
                 check_abi_note(&entry)?;
             }
@@ -126,6 +129,7 @@ fn file_name(path: &Path) -> Result<String> {
         .and_then(|n| n.to_str())
         .with_context(|| format!("{} has a name that is not UTF-8", path.display()))?;
     let allowed = |c: char| c.is_ascii_alphanumeric() || "._+-".contains(c);
+
     if name.is_empty() || name.starts_with('.') || !name.chars().all(allowed) {
         bail!(
             "{} has a name of other characters than letters, digits and ._+-, or starts with a dot",
@@ -144,6 +148,7 @@ fn check_library(path: &Path, name: &str) -> Result<()> {
             path.display()
         );
     }
+
     let found = crate::build_systems::soname(path)?;
     check_soname(name, found.as_deref())
         .with_context(|| format!("{}: link it with -Wl,-soname,{name}", path.display()))
@@ -184,6 +189,7 @@ mod tests {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = fs::remove_dir_all(&dir);
+
         for file in files {
             let path = dir.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();

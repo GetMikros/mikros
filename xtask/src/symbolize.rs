@@ -58,6 +58,7 @@ fn symbolize(log: &str, mut places: impl FnMut(&str, u64) -> Vec<Place>) -> Stri
     for line in log.split_inclusive('\n') {
         let text = line.trim_end_matches(['\r', '\n']);
         let ending = &line[text.len()..];
+
         if text.contains("KERNEL PANIC: ") {
             report = Some(String::new());
         } else if text == "END KERNEL PANIC" {
@@ -69,6 +70,7 @@ fn symbolize(log: &str, mut places: impl FnMut(&str, u64) -> Vec<Place>) -> Stri
                 // A return address follows the call, which may be the
                 // last instruction of an inlined function.
                 let found = places(build, address.wrapping_sub(1));
+
                 if let Some((first, outer)) = found.split_first() {
                     out.push_str(&format!("#{number} {}{ending}", first.describe()));
                     for place in outer {
@@ -92,6 +94,7 @@ fn debug_file(build: &str) -> Option<PathBuf> {
         return None;
     }
     let target = crate::workspace_root().join("target").join(KERNEL_TARGET);
+
     fs::read_dir(target)
         .ok()?
         .flatten()
@@ -116,6 +119,7 @@ fn shorten(path: &str) -> String {
 /// The places of `address` in the kernel that `loader` reads.
 fn find(loader: &addr2line::Loader, address: u64) -> Vec<Place> {
     let mut places = Vec::new();
+
     if let Ok(mut frames) = loader.find_frames(address) {
         while let Ok(Some(frame)) = frames.next() {
             let function = frame
@@ -123,6 +127,7 @@ fn find(loader: &addr2line::Loader, address: u64) -> Vec<Place> {
                 .as_ref()
                 .and_then(|f| f.demangle().ok())
                 .map_or("??".to_owned(), |f| f.into_owned());
+
             let location = frame.location.as_ref();
             places.push(Place {
                 function,
@@ -148,6 +153,7 @@ pub fn run(args: &Args) -> Result<()> {
     let log = fs::read(&args.log).with_context(|| format!("reading {}", args.log.display()))?;
     let log = String::from_utf8_lossy(&log);
     let mut loaders: HashMap<String, Option<addr2line::Loader>> = HashMap::new();
+
     let out = symbolize(&log, |build, address| {
         let loader = loaders.entry(build.to_owned()).or_insert_with(|| {
             let loader = debug_file(build).and_then(|p| addr2line::Loader::new(p).ok());
@@ -158,6 +164,7 @@ pub fn run(args: &Args) -> Result<()> {
         });
         loader.as_ref().map_or(Vec::new(), |l| find(l, address))
     });
+
     print!("{out}");
     Ok(())
 }
@@ -184,6 +191,7 @@ mod tests {
                    #1 0xffffffff80000100\r\n\
                    END KERNEL PANIC\r\n\
                    #2 0xffffffff80000043\r\n";
+
         let mut asked = Vec::new();
         let out = symbolize(log, |build, address| {
             asked.push((build.to_owned(), address));
@@ -200,6 +208,7 @@ mod tests {
                 ("ab12".into(), 0xffff_ffff_8000_00ff)
             ]
         );
+
         assert_eq!(
             out,
             "boot\r\n\

@@ -36,6 +36,7 @@ pub fn dynamic(data: &[u8]) -> Result<Dynamic> {
             continue;
         };
         let strings = sections.strings(endian, data, link)?;
+
         for entry in entries {
             let tag = entry.d_tag(endian);
             if tag != object::elf::DT_SONAME && tag != object::elf::DT_NEEDED {
@@ -45,6 +46,7 @@ pub fn dynamic(data: &[u8]) -> Result<Dynamic> {
                 .get(entry.d_val(endian) as u32)
                 .map_err(|()| anyhow::anyhow!("has a bad dynamic string"))?;
             let name = String::from_utf8_lossy(name).into_owned();
+
             if tag == object::elf::DT_SONAME {
                 found.soname = Some(name);
             } else {
@@ -63,6 +65,7 @@ pub fn dynamic_symbols(data: &[u8]) -> Result<Symbols> {
         .map_err(|_| anyhow::anyhow!("is no ELF file"))?;
     let endian = header.endian()?;
     let sections = header.sections(endian, data)?;
+
     let mut found = Symbols::default();
     let Some(table) = sections
         .symbols(endian, data, object::elf::SHT_DYNSYM)
@@ -80,6 +83,7 @@ pub fn dynamic_symbols(data: &[u8]) -> Result<Symbols> {
         if name.is_empty() {
             continue;
         }
+
         if symbol.st_shndx(endian) != object::elf::SHN_UNDEF {
             found.defined.push(name);
         } else if symbol.st_bind() != object::elf::STB_WEAK {
@@ -114,6 +118,7 @@ pub fn abi_levels(data: &[u8]) -> Result<(u32, u32)> {
                 ) else {
                     bail!("has an ABI note that is not two 32-bit levels");
                 };
+
                 let (minimum, target) = (u32::from_le_bytes(minimum), u32::from_le_bytes(target));
                 if target < minimum {
                     bail!(
@@ -143,6 +148,7 @@ pub mod fixtures {
     /// ABI note of the levels `abi` if it has them.
     pub fn note_elf(abi: Option<(u32, u32)>) -> Vec<u8> {
         let mut note = Vec::new();
+
         if let Some((minimum, target)) = abi {
             for word in [7u32, 8, 1] {
                 note.extend(word.to_le_bytes());
@@ -166,6 +172,7 @@ pub mod fixtures {
         file.extend(1u16.to_le_bytes()); // e_phnum
         file.extend(64u16.to_le_bytes()); // e_shentsize
         file.extend([0u8; 4]); // e_shnum, e_shstrndx
+
         file.extend(4u32.to_le_bytes()); // p_type: PT_NOTE
         file.extend(4u32.to_le_bytes()); // p_flags
         file.extend(120u64.to_le_bytes()); // p_offset
@@ -201,6 +208,7 @@ pub mod fixtures {
             at
         };
         let mut dynamic = Vec::new();
+
         let entry = |tag: u64, value: u64, dynamic: &mut Vec<u8>| {
             dynamic.extend(tag.to_le_bytes());
             dynamic.extend(value.to_le_bytes());
@@ -216,6 +224,7 @@ pub mod fixtures {
         }
         entry(0, 0, &mut dynamic); // DT_NULL
         let mut table = vec![0u8; 24]; // the null symbol
+
         for Symbol(name, defined, weak) in symbols {
             let at = add(name, &mut strings);
             table.extend((at as u32).to_le_bytes());
@@ -246,6 +255,7 @@ pub mod fixtures {
         let sections_at = table_at + table.len();
         let mut file = vec![0x7f, b'E', b'L', b'F', 2, 1, 1];
         file.resize(16, 0);
+
         file.extend(3u16.to_le_bytes()); // e_type
         file.extend(0x3eu16.to_le_bytes()); // e_machine
         file.extend(1u32.to_le_bytes()); // e_version
@@ -260,6 +270,7 @@ pub mod fixtures {
         file.extend(64u16.to_le_bytes()); // e_shentsize
         file.extend(4u16.to_le_bytes()); // e_shnum
         file.extend(1u16.to_le_bytes()); // e_shstrndx: `.dynstr`, whose first byte is empty
+
         if phnum > 0 {
             file.extend(4u32.to_le_bytes()); // p_type: PT_NOTE
             file.extend(4u32.to_le_bytes()); // p_flags
@@ -284,6 +295,7 @@ pub mod fixtures {
             header.extend(2u64.to_le_bytes()); // sh_flags: SHF_ALLOC
             header.extend(0u64.to_le_bytes()); // sh_addr
             header.extend((at as u64).to_le_bytes());
+
             header.extend((size as u64).to_le_bytes());
             header.extend(link.to_le_bytes());
             header.extend(info.to_le_bytes());
@@ -291,6 +303,7 @@ pub mod fixtures {
             header.extend(entsize.to_le_bytes());
             header
         };
+
         file.extend(section(3, strings_at, strings.len(), 0, 0, 0)); // SHT_STRTAB
         file.extend(section(6, dynamic_at, dynamic.len(), 1, 0, 16)); // SHT_DYNAMIC
         file.extend(section(11, table_at, table.len(), 1, 1, 24)); // SHT_DYNSYM
@@ -311,6 +324,7 @@ mod tests {
             &[],
             None,
         );
+
         let found = dynamic(&data).unwrap();
         assert_eq!(found.soname.as_deref(), Some("libx.dlib"));
         assert_eq!(found.needed, ["libc.dlib", "libwayland.dlib"]);
@@ -332,6 +346,7 @@ mod tests {
             ],
             None,
         );
+
         let found = dynamic_symbols(&data).unwrap();
         assert_eq!(found.defined, ["defined", "weak_definition"]);
         assert_eq!(found.undefined, ["needed"]);
@@ -346,6 +361,7 @@ mod tests {
             abi_levels(&dynamic_elf(None, &[], &[], Some((1, 3)))).unwrap(),
             (1, 3)
         );
+
         let error = |data: &[u8]| format!("{:#}", abi_levels(data).unwrap_err());
         assert!(error(&note_elf(None)).contains("no ABI note"));
         assert!(error(&note_elf(Some((5, 2)))).contains("below its minimum"));

@@ -7,6 +7,7 @@
 //!
 //! It holds the musl headers in `include/`, with the generated
 //! `<mikros/syscalls.h>`, `<mikros/abi.h>`, `<mikros/process.h>`,
+
 //! `<mikros/services.h>` and
 //! `<mikros/startup.h>` in `include/mikros/`, and the C bindings that
 //! midlc generates for the libraries in `midl/` in
@@ -26,6 +27,7 @@
 //! `x86_64-unknown-mikros.meson`, whose pkg-config looks in the
 //! sysroot alone, and the CMake toolchain file
 //! `x86_64-unknown-mikros.cmake`, with the CMake platform module
+
 //! `share/cmake/Platform/Mikros.cmake`. They select these compilers and
 //! this sysroot, and work with the Meson and CMake that `crate::meson`
 //! and `crate::cmake` patch, which name a shared library
@@ -92,6 +94,7 @@ fn make() -> Result<PathBuf> {
     check_llvm(&llvm::tool("ld.lld"))?;
     check_driver()?;
     let sysroot = dir();
+
     // The libraries lay in lib/ before they moved to libraries/.
     let old = sysroot.join("lib");
     if old.is_dir() {
@@ -139,6 +142,7 @@ fn make() -> Result<PathBuf> {
     // musl's libraries with the builtins.
     crate::musl::install_headers(&cfg, &sysroot)?;
     llvm::build_builtins(&sysroot)?;
+
     let layer = mikros_layer(false)?;
     let shared_layer = exported_object(&mikros_layer(true)?)?;
     let abi_note = crate::workspace_root().join("target/musl/abi-note.o");
@@ -154,6 +158,7 @@ fn make() -> Result<PathBuf> {
     // Every executable and shared library links crti.o, and so gets the
     // ABI note.
     let crti = lib.join("crti.o");
+
     crate::port::run(
         Command::new(llvm::tool("ld.lld"))
             .arg("-r")
@@ -163,6 +168,7 @@ fn make() -> Result<PathBuf> {
             .arg(fresh(&crti)),
     )
     .context("adding the ABI note to crti.o")?;
+
     keep_if_unchanged(&crti)?;
     copy(&musl.crtn, &lib.join("crtn.o"))?;
     assemble(&cfg, "user/runtime/libc/crt/crt1.S", &lib.join("crt1.o"))?;
@@ -177,6 +183,7 @@ fn make() -> Result<PathBuf> {
 /// configured again when the soname changes, do.
 fn forget_other_c_library(sysroot: &Path) -> Result<()> {
     let record = sysroot.join(".mikros-libc-soname");
+
     if fs::read_to_string(&record).ok().as_deref() == Some(crate::musl::SONAME) {
         return Ok(());
     }
@@ -200,6 +207,7 @@ fn assemble(cfg: &Path, source: &str, object: &Path) -> Result<()> {
             .arg(fresh(object)),
     )
     .with_context(|| format!("assembling {source}"))?;
+
     keep_if_unchanged(object)
 }
 
@@ -223,6 +231,7 @@ fn mikros_layer(shared: bool) -> Result<PathBuf> {
         .arg(&target_dir)
         .arg("--target")
         .arg(root.join(crate::build::USER_TARGET));
+
     if shared {
         command.args(["--features", "shared"]);
     }
@@ -238,6 +247,7 @@ fn mikros_layer(shared: bool) -> Result<PathBuf> {
 fn exported_object(archive: &Path) -> Result<PathBuf> {
     let object = archive.with_extension("o");
     let linked = fresh(&object);
+
     crate::port::run(
         Command::new(llvm::tool("ld.lld"))
             .args(["-r", "--whole-archive"])
@@ -257,6 +267,7 @@ fn exported_object(archive: &Path) -> Result<PathBuf> {
             .arg(&linked),
     )
     .context("hiding the Rust symbols of the Mikros layer")?;
+
     keep_if_unchanged(&object)?;
     Ok(object)
 }
@@ -268,12 +279,14 @@ fn combine(to: &Path, from: &[&Path]) -> Result<()> {
     for archive in from {
         script += &format!("addlib {}\n", archive.display());
     }
+
     script += "save\nend\n";
     let mut child = Command::new(llvm::tool("llvm-ar"))
         .arg("-M")
         .stdin(std::process::Stdio::piped())
         .spawn()
         .context("running llvm-ar")?;
+
     child
         .stdin
         .take()
@@ -326,6 +339,7 @@ fn keep_if_unchanged(path: &Path) -> Result<()> {
 fn midl_headers(dir: &Path) -> Result<()> {
     let root = crate::workspace_root().join("midl");
     let mut sources = Vec::new();
+
     for library in fs::read_dir(&root).context("reading midl/")? {
         for file in fs::read_dir(library?.path())? {
             let path = file?.path();
@@ -344,6 +358,7 @@ fn midl_headers(dir: &Path) -> Result<()> {
         .collect();
     let model = midlc::compile(&sources, None).map_err(|e| anyhow::anyhow!("{e}"))?;
     let headers = midlc::c::generate(&model);
+
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -406,6 +421,7 @@ fn library_packages(sysroot: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(sysroot.join("libraries")) else {
         return Vec::new();
     };
+
     let mut ids: Vec<String> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.path().join("pkgconfig").is_dir())
@@ -424,6 +440,7 @@ fn pkg_config_dirs(packages: &[String]) -> Vec<String> {
         "libraries/pkgconfig".to_owned(),
         "share/pkgconfig".to_owned(),
     ];
+
     dirs.extend(
         packages
             .iter()
@@ -482,6 +499,7 @@ fn cmake_toolchain(llvm: &str, packages: &[String]) -> String {
         .map(|d| format!("${{CMAKE_CURRENT_LIST_DIR}}/{d}"))
         .collect();
     let libdir = libdir.join(":");
+
     let header = format!(
         "# The Mikros target for CMake, written by cargo xtask sysroot, for the
 # CMake with the Mikros patches that cargo xtask builds:
@@ -581,6 +599,7 @@ fn check_llvm(tool: &Path) -> Result<()> {
         .arg("--version")
         .output()
         .with_context(|| format!("running {shown} --version"))?;
+
     let text = String::from_utf8_lossy(&output.stdout);
     match crate::tools::Version::find_in(&text) {
         Some(found) if found == LLVM => Ok(()),
@@ -603,6 +622,7 @@ fn check_driver() -> Result<()> {
         .context("running clang -###")?;
 
     let text = String::from_utf8_lossy(&output.stderr);
+
     for wanted in [
         "\"-mrelocation-model\" \"pic\"",
         "\"-stack-protector\" \"2\"",
@@ -615,6 +635,7 @@ fn check_driver() -> Result<()> {
             bail!("clang for {TRIPLE} lacks {wanted}:\n{text}");
         }
     }
+
     Ok(())
 }
 
@@ -658,6 +679,7 @@ mod tests {
     fn build_system_files_select_mikros_and_the_compilers() {
         let packages = ["org.glfw.dev".to_owned()];
         let cross = meson_cross("../llvm/bin", "../cmake/install/bin/cmake", &packages);
+
         for line in [
             "c = ['@DIRNAME@/../llvm/bin/clang', '--config=@DIRNAME@/x86_64-unknown-mikros.cfg']",
             "sys_root = '@DIRNAME@'",
@@ -680,6 +702,7 @@ mod tests {
         ] {
             assert!(toolchain.lines().any(|l| l == line), "{line}");
         }
+
         for line in [
             "set(CMAKE_SHARED_LIBRARY_SUFFIX \".dlib\")",
             "set(CMAKE_STATIC_LIBRARY_SUFFIX \".slib\")",
@@ -701,6 +724,7 @@ mod tests {
         ] {
             fs::create_dir_all(dir.join(d)).unwrap();
         }
+
         let found = library_packages(&dir);
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, ["org.b.lib", "org.glfw.dev"]);

@@ -6,6 +6,7 @@
 //! connection reaches the ACPI server's events only once the server
 //! serves it, a little after the service manager logs that it watches. The service
 //! manager then stops every service and powers the machine off through
+
 //! the ACPI server, after which QEMU exits by itself. The device manager,
 //! which runs the PCI bus driver with the drivers of the disks, their
 //! partitions and the USB disk below it, must have removed every device
@@ -33,6 +34,7 @@ const READY: [&str; 3] = [
     "power-probe: running until it is stopped",
     ", part-1, as ",
 ];
+
 /// The lines the serial port must show, in this order, before QEMU exits:
 /// the services stop in the reverse of their start order, the probe
 /// first and the permission broker last.
@@ -94,6 +96,7 @@ const LOG_STOPPED: &str = "stopped service logsvc";
 /// How long the runner waits for the service manager to see a press of
 /// the button before it presses it again, and how often it presses.
 const PRESS_WAIT: Duration = Duration::from_secs(5);
+
 const PRESSES: u32 = 6;
 /// The device manager's lines once it got `TERM`, and once it removed
 /// the devices, and how it logs a device it added or removed.
@@ -127,6 +130,7 @@ fn removals(serial: &str) -> Result<(), String> {
         .find(REMOVED_ALL)
         .map(|at| start + at)
         .ok_or("the device manager did not log that it removed the devices")?;
+
     if serial
         .find("stopped service devicemgr")
         .is_none_or(|s| s < end)
@@ -145,6 +149,7 @@ fn removals(serial: &str) -> Result<(), String> {
         Some((here, line))
     }) {
         let stopping = at_line >= start;
+
         if let Some(at) = line.find(ADDED) {
             let rest = &line[at + ADDED.len()..];
             let Some(device) = id(rest) else { continue };
@@ -152,6 +157,7 @@ fn removals(serial: &str) -> Result<(), String> {
             devices.insert(device, (parent, rest.contains(ACPI_DEVICE)));
         } else if let Some(at) = line.find(REMOVED) {
             let device = id(&line[at + REMOVED.len()..]).ok_or("a removal without a device")?;
+
             if !stopping {
                 devices.remove(&device);
             } else if order.contains(&device) {
@@ -180,6 +186,7 @@ fn removals(serial: &str) -> Result<(), String> {
             (false, None) => return Err(format!("device {device} was not removed")),
             _ => {}
         }
+
         let parent_at = parent.and_then(|p| order.iter().position(|&d| d == p));
         if let (Some(at), Some(parent_at)) = (at, parent_at)
             && parent_at < at
@@ -187,6 +194,7 @@ fn removals(serial: &str) -> Result<(), String> {
             return Err(format!("device {device} was removed after its parent"));
         }
     }
+
     if let Some(device) = order.iter().find(|d| !devices.contains_key(d)) {
         return Err(format!("device {device}, which was not there, was removed"));
     }
@@ -199,6 +207,7 @@ fn verdict(exited: bool, serial: &str) -> Result<(), String> {
     if serial.contains(PANIC_LINE) {
         return Err("the kernel panicked".into());
     }
+
     let mut rest = serial;
     for line in SHUTDOWN {
         match rest.find(line) {
@@ -213,6 +222,7 @@ fn verdict(exited: bool, serial: &str) -> Result<(), String> {
     if serial.contains(PREPARE_FAILED) {
         return Err("the preparation for S5 failed".into());
     }
+
     if serial.contains(LOG_STOPPED) {
         return Err("the log service was stopped".into());
     }
@@ -233,6 +243,7 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     image::create_with(kind, built, &dir.join("disk.img"), "test=power-off", &[])?;
     let log = dir.join("serial.log");
     let socket = scenario::monitor_socket(dir);
@@ -246,6 +257,7 @@ pub fn run(
         for line in READY {
             scenario::wait_for_line(&log, line, &mut qemu, deadline)?;
         }
+
         for press in 1..=PRESSES {
             scenario::monitor(&socket, "system_powerdown")?;
             let until = (Instant::now() + PRESS_WAIT).min(deadline);
@@ -277,6 +289,7 @@ pub fn run(
             log.display()
         )
     })?;
+
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
     if let Err(why) = verdict(status.success(), &serial) {
         bail!(
@@ -357,6 +370,7 @@ mod tests {
         assert!(err(&[3, 6, 7, 5, 4, 1]).contains("device 7, which was not there"));
         // A device added while the others are removed must go too.
         let late = "device-manager: added device 8, part-3, as storage:partition, under 5";
+
         let with_late =
             |order: &[u64]| devices(order).replace(STOPPING, &format!("{STOPPING}\n{late}"));
         assert_eq!(removals(&shutdown(&with_late(&[3, 8, 6, 5, 4, 1]))), Ok(()));

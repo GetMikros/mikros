@@ -88,6 +88,7 @@ fn run(program: &str, arguments: &[&str]) -> Result<Run, Failure> {
         .stderr(Stdio::piped())
         .output()
         .map_err(|_| failed("running the command"))?;
+
     Ok(Run {
         status: output.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -100,6 +101,7 @@ fn run(program: &str, arguments: &[&str]) -> Result<Run, Failure> {
 fn ensure(run: &Run, what: &'static str, ok: bool) -> Result<(), Failure> {
     match ok {
         true => Ok(()),
+
         false => {
             // What the command wrote, to tell why in the serial log.
             eprintln!("out: {:?}\nerr: {:?}", run.out, run.err);
@@ -118,6 +120,7 @@ fn refuses(program: &str, name: &str, refused: &[&[&str]]) -> Result<(), Failure
         let run = run(program, arguments)?;
         ensure(&run, "refusing the arguments", run.status == 2)?;
         ensure(&run, "writing nothing", run.out.is_empty())?;
+
         ensure(
             &run,
             "naming the command",
@@ -156,6 +159,7 @@ fn date_writes_times() -> Result<(), Failure> {
         "succeeding",
         format.status == 0 && format.err.is_empty(),
     )?;
+
     ensure(
         &format,
         "the format",
@@ -180,6 +184,7 @@ fn date_writes_times() -> Result<(), Failure> {
     let given = run(DATE, &["-u", "-d", "2026-11-15 10:08:07+01:00", "+%s"])?;
     ensure(&given, "a date with an offset", given.out == "1794733687\n")?;
     let json = run(DATE, &["-u", "-d", at, "--json"])?;
+
     ensure(
         &json,
         "the object",
@@ -211,6 +216,7 @@ fn date_reads_a_file() -> Result<(), Failure> {
         .ok()
         .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok());
     let run = run(DATE, &["-r", file.to_str().unwrap_or_default(), "+%s"])?;
+
     let _ = std::fs::remove_dir_all(&dir);
     ensure(&run, "succeeding with -r", run.status == 0)?;
     let expected = modified.map(|m| format!("{}\n", m.as_secs()));
@@ -232,6 +238,7 @@ fn date_refuses_bad_dates() -> Result<(), Failure> {
         &["-R", "-I"],
         &["-Ihours"],
     ];
+
     refuses(DATE, "date", &refused)?;
     let missing = run(DATE, &["-r", "/no/such/file"])?;
     ensure(&missing, "failing on a missing file", missing.status == 1)?;
@@ -253,6 +260,7 @@ fn env_writes_the_environment() -> Result<(), Failure> {
     )?;
     ensure(&lines, "the variables", lines.out == "A=1\nB=x=y\n")?;
     let null = run(ENV, &["-i", "-0", "A=1", "B=2"])?;
+
     ensure(
         &null,
         "the variables ended by NUL",
@@ -276,6 +284,7 @@ fn env_runs_a_command() -> Result<(), Failure> {
         .lines()
         .filter(|l| !l.starts_with("TMPDIR="))
         .collect();
+
     ensure(
         &run,
         "running env in env",
@@ -292,6 +301,7 @@ fn env_runs_a_command() -> Result<(), Failure> {
     let path = dir.to_str().unwrap_or_default();
     // date finds `f` by its relative path only in the folder.
     let moved = self::run(ENV, &["-C", path, DATE, "-r", "f", "+%s"])?;
+
     let _ = std::fs::remove_dir_all(&dir);
     ensure(&moved, "running in the folder", moved.status == 0)?;
     let expected = modified.map(|m| format!("{}\n", m.as_secs()));
@@ -335,6 +345,7 @@ fn true_and_false_exit() -> Result<(), Failure> {
         for arguments in [&[][..], &["-x", "--nope", "word"]] {
             let run = run(program, arguments)?;
             ensure(&run, "the status", run.status == status)?;
+
             ensure(
                 &run,
                 "writing nothing",
@@ -349,6 +360,7 @@ fn true_and_false_exit() -> Result<(), Failure> {
         "showing the usage",
         help.status == 0 && help.out.starts_with("Usage: true"),
     )?;
+
     // false keeps its status after its help.
     let help = run(FALSE, &["--help"])?;
     ensure(
@@ -366,6 +378,7 @@ fn timeout_lets_a_command_end() -> Result<(), Failure> {
         "succeeding",
         ended.status == 0 && ended.err.is_empty(),
     )?;
+
     let failed = run(TIMEOUT, &["5s", FALSE])?;
     ensure(&failed, "the command's status", failed.status == 1)?;
     let forever = run(TIMEOUT, &["0", SLEEP, "0.1"])?;
@@ -383,6 +396,7 @@ fn timeout_ends_a_command() -> Result<(), Failure> {
         "ending it early",
         started.elapsed() < Duration::from_secs(10),
     )?;
+
     let killed = self::run(TIMEOUT, &["-s", "KILL", "0.2", SLEEP, "30"])?;
     ensure(&killed, "exiting with 124 after KILL", killed.status == 124)?;
     let preserved = self::run(TIMEOUT, &["--preserve-status", "0.2", SLEEP, "30"])?;
@@ -402,6 +416,7 @@ fn timeout_refuses_bad_arguments() -> Result<(), Failure> {
         &["-k", "x", "1", TRUE],
         &["1"],
     ];
+
     refuses(TIMEOUT, "timeout", &refused)?;
     let missing = run(TIMEOUT, &["1", "/no/such/program"])?;
     ensure(&missing, "failing with 127", missing.status == 127)?;
@@ -424,6 +439,7 @@ fn uptime_writes_the_time_up() -> Result<(), Failure> {
             && shaped(&line.out[..12], "99:99:99 up ")
             && !line.out.contains("load"),
     )?;
+
     let pretty = run(UPTIME, &["-p"])?;
     ensure(
         &pretty,
@@ -444,6 +460,7 @@ fn uptime_writes_the_time_up() -> Result<(), Failure> {
         .nth(1)
         .and_then(|rest| rest.split(',').next())
         .and_then(|n| n.parse::<u64>().ok());
+
     ensure(
         &json,
         "the object",
@@ -467,6 +484,7 @@ fn hostname_writes_the_name() -> Result<(), Failure> {
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         && !name.starts_with('-')
         && !name.ends_with('-');
+
     ensure(&run, "a valid host name", valid)?;
     let short = self::run(HOSTNAME, &["-s"])?;
     ensure(&short, "the same short name", short.out == run.out)?;
@@ -488,6 +506,7 @@ fn uname_writes_the_fields() -> Result<(), Failure> {
         plain.status == 0 && plain.err.is_empty(),
     )?;
     ensure(&plain, "the system's name", plain.out == "Mikros\n")?;
+
     let some = run(UNAME, &["-o", "-pms"])?;
     ensure(
         &some,
@@ -506,6 +525,7 @@ fn uname_writes_the_fields() -> Result<(), Failure> {
             && fields[2] == fields[3]
             && fields[4..] == ["x86_64", "x86_64", "Mikros"],
     )?;
+
     let release = run(UNAME, &["-r"])?;
     ensure(
         &release,
@@ -538,6 +558,7 @@ fn whoami_names_the_user() -> Result<(), Failure> {
         "succeeding",
         plain.status == 0 && plain.err.is_empty(),
     )?;
+
     let name = plain.out.strip_suffix('\n').unwrap_or_default();
     ensure(
         &plain,
@@ -552,6 +573,7 @@ fn whoami_names_the_user() -> Result<(), Failure> {
         .strip_prefix(&prefix)
         .and_then(|rest| rest.strip_suffix("}\n"))
         .and_then(|id| id.parse::<u32>().ok());
+
     ensure(
         &json,
         "the name and an ID",

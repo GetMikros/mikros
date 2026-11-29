@@ -11,6 +11,7 @@ pub const SET: u8 = 0x31;
 pub fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
     let len = content.len();
+
     if len < 0x80 {
         out.push(len as u8);
     } else {
@@ -49,6 +50,7 @@ pub fn context(n: u8, parts: &[&[u8]]) -> Vec<u8> {
 pub fn oid(arcs: &[u64]) -> Vec<u8> {
     let mut content = Vec::new();
     let first = [arcs[0] * 40 + arcs[1]];
+
     for &arc in first.iter().chain(&arcs[2..]) {
         let mut groups = vec![(arc & 0x7f) as u8];
         let mut rest = arc >> 7;
@@ -107,6 +109,7 @@ pub fn time(unix: u64, years: u64) -> Vec<u8> {
         day = 28;
     }
     let secs = unix % 86400;
+
     let clock = format!(
         "{month:02}{day:02}{:02}{:02}{:02}Z",
         secs / 3600,
@@ -127,6 +130,7 @@ pub fn date(days: u64) -> (u64, u64, u64) {
     let era = z / 146_097;
     let doe = z % 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
@@ -160,6 +164,7 @@ impl<'a> Reader<'a> {
         let input = self.0;
         let (&tag, rest) = input.split_first().ok_or_else(too_short)?;
         let (&first, rest) = rest.split_first().ok_or_else(too_short)?;
+
         let (len, rest) = if first < 0x80 {
             (usize::from(first), rest)
         } else {
@@ -227,6 +232,7 @@ mod tests {
         let sequence = outer.expect(SEQUENCE).unwrap();
         assert!(outer.0.is_empty());
         let mut inner = Reader(sequence.content);
+
         assert_eq!(inner.expect(INTEGER).unwrap().content, [5]);
         let data = inner.expect(4).unwrap();
         assert_eq!(data.content.len(), 300);

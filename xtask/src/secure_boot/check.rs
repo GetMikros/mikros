@@ -42,6 +42,7 @@ fn start(machine: &MachineArgs, dir: &Path, store: &[u8]) -> Result<Child> {
         &log,
         false,
     );
+
     Command::new(qemu::QEMU)
         .args(args)
         .spawn()
@@ -72,6 +73,7 @@ fn refused(machine: &MachineArgs, dir: &Path, store: &[u8], timeout: Duration) -
     let mut qemu = start(machine, dir, store)?;
     let log = dir.join("serial.log");
     let result = scenario::wait_for_line(&log, DENIED, &mut qemu, Instant::now() + timeout);
+
     stop(qemu);
     let serial = result?;
     if serial.contains(KERNEL_STARTS) {
@@ -90,12 +92,14 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     let firmware = firmware::secure_boot_paths();
+
     if !firmware.code.exists() {
         bail!("the Secure Boot firmware is missing; fetch it with `cargo xtask setup`");
     }
     // The key of the run stays out of the checkout and is removed after it.
     let key_dir = std::env::temp_dir().join(format!("mikros-secure-boot-{}", std::process::id()));
     let _ = fs::remove_dir_all(&key_dir);
+
     let key = key::load_or_create(&key_dir);
     let _ = fs::remove_dir_all(&key_dir);
     let key = key?;

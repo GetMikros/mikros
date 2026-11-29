@@ -26,6 +26,7 @@ pub struct Partition {
 pub fn layout(sizes: &[u64]) -> (Vec<(u64, u64)>, u64) {
     let mut next = ALIGN;
     let mut places = Vec::new();
+
     for size in sizes {
         let sectors = size.div_ceil(SECTOR).div_ceil(ALIGN) * ALIGN;
         places.push((next, next + sectors - 1));
@@ -41,6 +42,7 @@ fn entry_array(partitions: &[Partition]) -> Vec<u8> {
         e[0..16].copy_from_slice(&p.type_guid.to_bytes_le());
         e[16..32].copy_from_slice(&p.guid.to_bytes_le());
         e[32..40].copy_from_slice(&p.first_lba.to_le_bytes());
+
         e[40..48].copy_from_slice(&p.last_lba.to_le_bytes());
         for (j, unit) in p.name.encode_utf16().take(36).enumerate() {
             e[56 + 2 * j..58 + 2 * j].copy_from_slice(&unit.to_le_bytes());
@@ -60,6 +62,7 @@ fn header(
     h[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
     h[12..16].copy_from_slice(&92u32.to_le_bytes());
     h[24..32].copy_from_slice(&my_lba.to_le_bytes());
+
     h[32..40].copy_from_slice(&alternate_lba.to_le_bytes());
     h[40..48].copy_from_slice(&(2 + ENTRY_SECTORS).to_le_bytes());
     h[48..56].copy_from_slice(&(sectors - 2 - ENTRY_SECTORS).to_le_bytes());
@@ -82,6 +85,7 @@ pub fn write(
     partitions: &[Partition],
 ) -> io::Result<()> {
     let mut mbr = [0u8; SECTOR as usize];
+
     let entry = &mut mbr[446..462];
     entry[1..4].copy_from_slice(&[0, 2, 0]);
     entry[4] = 0xee;
@@ -95,6 +99,7 @@ pub fn write(
     let crc = crc32fast::hash(&array);
     let last = sectors - 1;
     let backup_entries = last - ENTRY_SECTORS;
+
     let writes: [(u64, &[u8]); 5] = [
         (0, &mbr),
         (1, &header(disk_guid, sectors, (1, last, 2), crc)),
@@ -105,6 +110,7 @@ pub fn write(
             &header(disk_guid, sectors, (last, 1, backup_entries), crc),
         ),
     ];
+
     for (lba, bytes) in writes {
         disk.seek(SeekFrom::Start(lba * SECTOR))?;
         disk.write_all(bytes)?;
@@ -136,6 +142,7 @@ mod tests {
     fn writes_valid_primary_and_backup_tables() {
         let (places, sectors) = layout(&[1 << 20]);
         let type_guid = Uuid::parse_str("c12a7328-f81f-11d2-ba4b-00a0c93ec93b").unwrap();
+
         let part = Partition {
             type_guid,
             guid: Uuid::from_u128(7),
@@ -150,6 +157,7 @@ mod tests {
         assert_eq!(&d[510..512], [0x55, 0xaa]);
         assert_eq!(d[446 + 4], 0xee);
         let last = sectors - 1;
+
         for (lba, my, alt, entries) in [(1, 1, last, 2), (last, last, 1, last - 32)] {
             let h = &d[(lba * SECTOR) as usize..][..512];
             assert_eq!(&h[0..8], b"EFI PART");
@@ -158,6 +166,7 @@ mod tests {
                 (my, alt, entries)
             );
             let mut copy = h[..92].to_vec();
+
             copy[16..20].fill(0);
             assert_eq!(u32_at(h, 16), crc32fast::hash(&copy), "header CRC");
             let array = &d[(entries * SECTOR) as usize..][..16384];

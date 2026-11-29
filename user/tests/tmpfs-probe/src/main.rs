@@ -47,6 +47,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     let reactor = executor.reactor().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor, |_| {}));
+
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -62,6 +63,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Some(root) = root(&directory).and_then(|fs| own_directory(&fs)) else {
         return 1;
     };
+
     match budgets(&root, &directory, budget)
         .and_then(|()| acls(&root))
         .and_then(|()| exchanges(&root))
@@ -129,6 +131,7 @@ fn acls(root: &NodeClient) -> Result<(), i64> {
     use OpenFlags as F;
     let mkdir = flags(&[F::CREATE, F::DIRECTORY]);
     let (dir, _, _) = open(root, "acls", mkdir, RW).map_err(|_| 70)?;
+
     let (file, _, _) = open(&dir, "f", F::CREATE, RW).map_err(|_| 70)?;
     let of_mode = || {
         alloc::vec![
@@ -152,6 +155,7 @@ fn acls(root: &NodeClient) -> Result<(), i64> {
             entry(T::Other, 0, NONE),
         ]
     };
+
     let mut reversed = list();
     reversed.reverse();
     expect(set_acl(&file, false, &reversed) == Ok(()), 73)?;
@@ -181,6 +185,7 @@ fn acls(root: &NodeClient) -> Result<(), i64> {
     )?;
     let (mine, _, _) = open(&ada, "mine", F::CREATE, RW).map_err(|_| 82)?;
     let owner = ok(mine.get_attributes(FOREVER)).ok_or(82)?.attributes.owner;
+
     expect(owner == 1000, 82)?;
     expect(ok(mine.set_owner(1001, FOREVER)).is_none(), 83)?;
     // The owner sets the list of its own file; another user may not.
@@ -232,6 +237,7 @@ fn open(
     rights: Rights,
 ) -> Result<(NodeClient, NodeType, Option<String>), Option<Error>> {
     let (node, server) = endpoints::<Node>().map_err(|_| None)?;
+
     match dir.open(path.into(), flags, 0o640, rights, server, FOREVER) {
         Ok(Ok(opened)) => Ok((NodeClient::new(node), opened.r#type, opened.redirect)),
         Ok(Err(e)) => Err(Some(e)),
@@ -276,6 +282,7 @@ fn budgets(
     parent: Option<sys::Handle>,
 ) -> Result<(), i64> {
     use OpenFlags as F;
+
     const SAME_RIGHTS: u32 = 1 << 31;
     const DUPLICATE: u32 = 1 << 0;
     const TRANSFER: u32 = 1 << 1;
@@ -295,6 +302,7 @@ fn budgets(
     let (charged, _, _) = open(root, "charged", mkdir, RW).map_err(|_| 52)?;
     let (sub, _, _) = open(&charged, "sub", mkdir, RW).map_err(|_| 52)?;
     let (plain, _, _) = open(root, "plain", flags(&[F::CREATE]), RW).map_err(|_| 52)?;
+
     let set = |path: &str, rights: u32| {
         let budget = copy(budget.raw(), rights).ok_or(None)?;
         match temporary.set_budget(path.into(), budget, FOREVER) {
@@ -313,6 +321,7 @@ fn budgets(
         set("tmpfs-probe/missing", SAME_RIGHTS) == Err(Some(Error::NotFound)),
         54,
     )?;
+
     expect(
         set("tmpfs-probe/plain", SAME_RIGHTS) == Err(Some(Error::NotDirectory)),
         55,
@@ -329,12 +338,14 @@ fn budgets(
     expect(ok(file.write(2 * PAGE, three, FOREVER)).is_none(), 60)?;
     drop(file);
     expect(ok(sub.unlink("f".into(), false, FOREVER)).is_some(), 61)?;
+
     // The server lets go of the file once it sees the connection close.
     for _ in 0..100 {
         if pages(budget.raw()) == Some(0) {
             return Ok(());
         }
         let mut now = 0;
+
         // SAFETY: the out pointer is valid for the call.
         unsafe { sys::clock_get_monotonic(&mut now) };
         // SAFETY: the call takes no pointers.
@@ -364,6 +375,7 @@ fn exchanges(root: &NodeClient) -> Result<(), i64> {
         let (file, _, _) = open(dir, name, OpenFlags(0), Rights::READ).ok()?;
         ok(file.read(0, 8, FOREVER)).map(|r| r.data)
     };
+
     expect(read(&a, "one").as_deref() == Some(&b"2"[..]), 91)?;
     expect(read(&b, "two").as_deref() == Some(&b"1"[..]), 91)?;
     let token = ok(b.get_token(FOREVER)).ok_or(92)?.token;
@@ -384,6 +396,7 @@ const SETTLES: usize = 200;
 fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
     use OpenFlags as F;
     let (file, _, _) = open(root, "run", F::CREATE, RWX).map_err(|_| 100)?;
+
     expect(ok(file.write(0, b"hello".to_vec(), FOREVER)).is_some(), 100)?;
     let rights = Rights(Rights::READ.0 | Rights::EXECUTE.0);
     let (runner, server) = endpoints::<Node>().map_err(|_| 100)?;
@@ -402,6 +415,7 @@ fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
         expect(matches!(writable, Ok(Err(Error::Busy))), code)
     };
     busy(102)?;
+
     // Reading, and a private copy, are not kept from.
     expect(
         ok(file.read(0, 5, FOREVER)).ok_or(103)?.data == b"hello",
@@ -420,6 +434,7 @@ fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
     // SAFETY: the page mapped at `view` is unmapped once.
     unsafe { sys::vm_unmap(process, view, PAGE) };
     let mut changed = false;
+
     for _ in 0..SETTLES {
         if ok(file.write(0, b"J".to_vec(), FOREVER)).is_some() {
             changed = true;
@@ -438,6 +453,7 @@ fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
     expect(matches!(refused, Ok(Err(Error::Busy))), 106)?;
     drop(writable);
     let mut given = false;
+
     for _ in 0..SETTLES {
         if ok(runner.get_memory_object(MemoryFlags::EXECUTE, FOREVER)).is_some() {
             given = true;
