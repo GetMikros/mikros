@@ -11,6 +11,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Command,
         "name=value settings, then the command to run and its arguments",
     )],
+
     options: &[
         Opt::both("ignore-environment", 'i', "start with an empty environment"),
         Opt::both("unset", 'u', "remove the variable from the environment")
@@ -22,6 +23,7 @@ pub static COMMAND: Spec = Spec {
             "end each variable written with NUL, not a line feed",
         ),
     ],
+
     stops: true,
     ..Spec::new(
         "env",
@@ -51,6 +53,7 @@ pub fn plan(run: &Run) -> Result<Plan, String> {
     let mut operands = run.operands.iter();
     let mut set = Vec::new();
     let mut command = Vec::new();
+
     for operand in operands.by_ref() {
         match operand.split_once('=') {
             Some(("", _)) => return Err(format!("cannot set {operand:?}: no variable name")),
@@ -71,6 +74,7 @@ pub fn plan(run: &Run) -> Result<Plan, String> {
         null: run.has("-0"),
         command,
     };
+
     if plan.null && !plan.command.is_empty() {
         return Err("-0 cannot be used with a command".into());
     }
@@ -88,6 +92,7 @@ pub fn apply(current: Vec<(OsString, OsString)>, plan: &Plan) -> Vec<(OsString, 
         true => Vec::new(),
         false => current,
     };
+
     vars.retain(|(name, _)| !plan.unset.iter().any(|u| name == u.as_str()));
     for (name, value) in &plan.set {
         match vars.iter_mut().find(|(n, _)| n == name.as_str()) {
@@ -103,6 +108,7 @@ pub fn apply(current: Vec<(OsString, OsString)>, plan: &Plan) -> Vec<(OsString, 
 pub fn written(vars: &[(OsString, OsString)], null: bool) -> Vec<u8> {
     let end = if null { b'\0' } else { b'\n' };
     let mut out = Vec::new();
+
     for (name, value) in vars {
         out.extend_from_slice(name.as_encoded_bytes());
         out.push(b'=');
@@ -148,6 +154,7 @@ mod tests {
             plan.set,
             [("B".into(), "1".into()), ("C".into(), String::new())]
         );
+
         assert_eq!(plan.command, ["ls", "-l", "D=2"]);
         // Options end at the first operand.
         let plan = super::plan(&run(&["X=1", "-i"])).unwrap();

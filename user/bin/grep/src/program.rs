@@ -39,6 +39,7 @@ pub fn main() -> ExitCode {
         complain(&COMMAND, &run, message);
         ExitCode::from(INVALID)
     };
+
     let mut options = match Options::of(&run) {
         Ok(options) => options,
         Err(why) => return invalid(&why),
@@ -58,12 +59,14 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     if !run.has("-e") && !run.has("-f") {
         if operands.is_empty() {
             return invalid("missing operand <pattern>");
         }
         patterns.extend(operands.remove(0).split('\n').map(String::from));
     }
+
     let matcher = match Matcher::new(&patterns, search::settings(&run)) {
         Ok(matcher) => matcher,
         Err(why) => return invalid(&why),
@@ -86,6 +89,7 @@ pub fn main() -> ExitCode {
         true => Paint::never(),
         false => Paint::stdout(&run),
     };
+
     let mut grep = Grep {
         run: &run,
         matcher,
@@ -107,6 +111,7 @@ pub fn main() -> ExitCode {
         }
         grep.out.flush()
     });
+
     if let Err(e) = written
         && e.kind() != io::ErrorKind::BrokenPipe
     {
@@ -124,6 +129,7 @@ fn read_patterns(name: &str) -> io::Result<Vec<String>> {
         "-" => io::stdin().lock().read_to_end(&mut bytes)?,
         path => File::open(path)?.read_to_end(&mut bytes)?,
     };
+
     let text = String::from_utf8_lossy(&bytes);
     let text = text.strip_suffix('\n').unwrap_or(&text);
     match text.is_empty() && bytes.is_empty() {
@@ -161,6 +167,7 @@ impl<W: Write> Grep<'_, W> {
                         false => format!("{operand}/"),
                     },
                 };
+
                 self.folder(path, &prefix)?;
             } else if self.wanted(operand) {
                 self.file(path, operand)?;
@@ -188,6 +195,7 @@ impl<W: Write> Grep<'_, W> {
                 return Ok(());
             }
         };
+
         let mut names: Vec<String> = Vec::new();
         for entry in entries {
             match entry {
@@ -205,6 +213,7 @@ impl<W: Write> Grep<'_, W> {
                 Ok(m) if m.file_type().is_symlink() => fs::metadata(&path),
                 other => other,
             };
+
             match metadata {
                 Ok(m) if m.is_dir() => self.folder(&path, &format!("{shown}/"))?,
                 Ok(_) if self.wanted(&shown) => self.file(&path, &shown)?,
@@ -232,6 +241,7 @@ impl<W: Write> Grep<'_, W> {
     /// Fails only when writing fails.
     fn input(&mut self, reader: &mut impl io::BufRead, name: &str, path: &str) -> io::Result<()> {
         let input = Input { name, path };
+
         let found = search::search(
             reader,
             &input,
@@ -241,6 +251,7 @@ impl<W: Write> Grep<'_, W> {
             &mut self.out,
             &mut self.json,
         );
+
         let selected = match found {
             Ok(selected) => selected,
             Err(Failed::Write(e)) => return Err(e),
@@ -259,6 +270,7 @@ impl<W: Write> Grep<'_, W> {
             }
         }
         let o = &self.options;
+
         let listed = (o.files_with && selected > 0) || (o.files_without && selected == 0);
         if listed {
             let name = self.paint.entry(name);

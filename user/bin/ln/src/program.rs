@@ -15,6 +15,7 @@ pub fn main() -> ExitCode {
         complain(&COMMAND, &run, "-r needs -s");
         return ExitCode::from(INVALID);
     }
+
     let links = linking::plan(&run.operands, run.value("-t"), run.has("-T"), |name| {
         match run.has("-n") {
             true => fs::symlink_metadata(name),
@@ -22,6 +23,7 @@ pub fn main() -> ExitCode {
         }
         .is_ok_and(|m| m.is_dir())
     });
+
     let links = match links {
         Ok(links) => links,
         Err(Wrong::Usage(why)) => {
@@ -42,6 +44,7 @@ pub fn main() -> ExitCode {
             failed = true;
         } else if run.has("-v") {
             let shown = target(&run, link);
+
             let kind = match run.has("-s") {
                 true => paint.target_type(&link.name, &shown),
                 false => paint.entry_type(&link.target),
@@ -68,6 +71,7 @@ fn target(run: &Run, link: &Link) -> String {
         return link.target.clone();
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+
     let resolve = |path: &Path| {
         let path = linking::normalized(&cwd, path);
         fs::canonicalize(&path).unwrap_or(path)
@@ -86,6 +90,7 @@ fn create(run: &Run, link: &Link) -> Result<(), String> {
         if existing.is_dir() {
             return Err(format!("cannot overwrite folder {name}"));
         }
+
         let same = !run.has("-s")
             && fs::metadata(&link.target)
                 .is_ok_and(|t| t.dev() == existing.dev() && t.ino() == existing.ino());
@@ -94,6 +99,7 @@ fn create(run: &Run, link: &Link) -> Result<(), String> {
         }
         fs::remove_file(name).map_err(|e| format!("cannot remove {name}: {e}"))?;
     }
+
     let made = match run.has("-s") {
         true => std::os::unix::fs::symlink(target(run, link), name),
         false => fs::hard_link(&link.target, name),

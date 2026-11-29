@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
     };
     let state = RandomState::new();
     let mut count = 0u64;
+
     let mut random = || {
         count += 1;
         let mut hasher = state.build_hasher();
@@ -50,6 +51,7 @@ pub fn main() -> ExitCode {
                     Err(_) => ExitCode::from(FAILURE),
                 };
             }
+
             Err(e) if e.kind() == ErrorKind::AlreadyExists => last = Some(e),
             Err(e) => {
                 last = Some(e);
@@ -78,6 +80,7 @@ fn make(path: &Path, folder: bool, dry: bool) -> std::io::Result<()> {
             Err(e) => Err(e),
         };
     }
+
     match folder {
         true => DirBuilder::new().mode(0o700).create(path),
         false => OpenOptions::new()

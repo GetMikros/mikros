@@ -63,6 +63,7 @@ impl Plan {
                 .collect(),
             None => "X".repeat(self.xs),
         };
+
         let name = format!("{}{filled}{}", self.head, self.suffix);
         match &self.folder {
             Some(folder) => folder.join(name),
@@ -81,6 +82,7 @@ pub fn plan(run: &Run, tmpdir: Option<&str>) -> Result<Plan, String> {
         return Err(format!("the suffix {suffix} has a /"));
     }
     let head = template.trim_end_matches('X');
+
     let xs = template.len() - head.len();
     if xs < LEAST {
         return Err(format!(
@@ -104,12 +106,14 @@ pub fn plan(run: &Run, tmpdir: Option<&str>) -> Result<Plan, String> {
                 "with -p, the template {template} must not be absolute"
             ));
         }
+
         temporary()
     } else if given.is_some_and(|t| t.contains('/')) {
         None
     } else {
         temporary()
     };
+
     Ok(Plan {
         folder,
         head: head.into(),
@@ -141,6 +145,7 @@ mod tests {
         assert_eq!(folder(&[], Some("")), at("/tmp"));
         assert_eq!(folder(&[], Some("/t")), at("/t"));
         assert_eq!(folder(&["a.XXX"], Some("/t")), at("/t"));
+
         assert_eq!(folder(&["-p", "/p", "a.XXX"], Some("/t")), at("/p"));
         assert_eq!(folder(&["-t", "a.XXX"], Some("/t")), at("/t"));
         assert_eq!(folder(&["-t", "-p", "/p", "a.XXX"], Some("/t")), at("/p"));
@@ -160,6 +165,7 @@ mod tests {
             why(&["aXXXb"]),
             "the template aXXXb does not end in at least 3 X"
         );
+
         assert_eq!(
             why(&["-t", "d/aXXX"]),
             "with -t, the template d/aXXX must have no /"
@@ -177,6 +183,7 @@ mod tests {
         assert_eq!((plan.head.as_str(), plan.xs), ("aXb", 4));
         assert_eq!(plan.path(None), PathBuf::from("/p/aXbXXXX.txt"));
         let mut n = 0u64;
+
         let mut next = || {
             n += 1;
             n * 26

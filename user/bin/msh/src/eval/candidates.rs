@@ -42,6 +42,7 @@ impl<S: System> Shell<S> {
                 {
                     return lines.clone();
                 }
+
                 let ran = self.completing(|s| s.eval(&source.expr).ok().map(|v| lines_of(&v)));
                 let Some(Some(lines)) = ran else {
                     return Vec::new();
@@ -51,6 +52,7 @@ impl<S: System> Shell<S> {
                 }
                 lines
             }
+
             Request::Program { name, words } => self.complete_program(name, words),
         }
     }
@@ -76,6 +78,7 @@ impl<S: System> Shell<S> {
             background: false,
             deadline: Some(Instant::now() + COMPLETION_TIME),
         };
+
         match self.system.run(run) {
             Ok(ran) => String::from_utf8_lossy(&ran.output)
                 .lines()
@@ -93,6 +96,7 @@ impl<S: System> Shell<S> {
         let deadline = Instant::now() + COMPLETION_TIME;
         let (status, line, command) = (self.status(), self.line, self.command.clone());
         let before = self.deadline.replace(deadline);
+
         self.captures.push(Vec::new());
         let result = f(self);
         self.captures.pop();

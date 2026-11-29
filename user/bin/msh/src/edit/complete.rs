@@ -6,6 +6,7 @@
 //! variable, and one that starts with `-` an option that the command
 //! declares: a function's flags, a script's `param` options, a built-in
 //! command's own, or those that `extern` declares for the command and the
+
 //! subcommands its words name. Other words take what their declared type
 //! gives, and files where nothing is declared. An alias at the start of
 //! a command is read as the words it stands for. A file or command name
@@ -63,6 +64,7 @@ pub trait Sources {
     /// text.
     fn variables(&self) -> Vec<(String, String)>;
     fn environment(&self) -> Vec<(String, String)>;
+
     /// The options that the script at `path` declares.
     fn params(&self, path: &str) -> Option<Vec<Param>>;
     /// The current folder, which suggestions from the history prefer
@@ -81,6 +83,7 @@ pub trait Sources {
     fn subcommands(&self, _name: &str, _path: &[String]) -> Vec<String> {
         Vec::new()
     }
+
     /// The words that the alias `name` stands for, if it is one.
     fn alias(&self, _name: &str) -> Option<Vec<String>> {
         None
@@ -89,6 +92,7 @@ pub trait Sources {
     fn aliases(&self) -> Vec<String> {
         Vec::new()
     }
+
     /// The names of the system's things of kind `thing`.
     fn things(&self, _thing: Thing) -> Vec<String> {
         Vec::new()
@@ -119,6 +123,7 @@ pub enum Taken {
 /// takes a value takes the next word.
 pub struct Walk {
     name: String,
+
     path: Vec<String>,
     declared: Option<Rc<Extern>>,
     /// The positional arguments taken since the last subcommand.
@@ -165,6 +170,7 @@ impl Walk {
         if self.position == 0 {
             let mut path = self.path.clone();
             path.push(word.to_owned());
+
             if sources
                 .subcommands(&self.name, &self.path)
                 .iter()
@@ -176,6 +182,7 @@ impl Walk {
                 return Taken::Subcommand;
             }
         }
+
         self.position += 1;
         let declared = self.declared.as_ref();
         Taken::Value(declared.and_then(|d| d.positional_type(self.position - 1).cloned()))
@@ -238,6 +245,7 @@ fn words(before: &str) -> (Vec<(usize, String)>, Option<char>) {
                 quote = Some(c);
                 current.get_or_insert((i, String::new()));
             }
+
             (None, '|' | ';' | '&' | '(' | ')' | '{' | '}' | '\n') => {
                 words.clear();
                 current = None;
@@ -246,6 +254,7 @@ fn words(before: &str) -> (Vec<(usize, String)>, Option<char>) {
             (None, c) => current.get_or_insert((i, String::new())).1.push(c),
         }
     }
+
     words.push(current.unwrap_or((before.len(), String::new())));
     (words, quote)
 }
@@ -274,6 +283,7 @@ fn quoted(name: &str, open: Option<char>, done: bool) -> String {
         text.chars()
             .any(|c| c.is_whitespace() || QUOTED.contains(c))
     };
+
     if open.is_none() && !needs(name) {
         return name.to_owned();
     }
@@ -290,6 +300,7 @@ fn quoted(name: &str, open: Option<char>, done: bool) -> String {
         None => '\'',
     };
     let mut text = String::from(quote);
+
     for c in name.chars() {
         if quote == '"' && matches!(c, '"' | '$' | '{' | '\\') {
             text.push('\\');
@@ -340,6 +351,7 @@ pub fn expanded(word: &str, sources: &dyn Sources) -> Option<String> {
             .find(|(n, _)| n == name)
             .map(|(_, v)| v),
     };
+
     let name_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
     // A value that ends in `/` before a `/`, such as a home folder `/`,
     // gives one.
@@ -369,6 +381,7 @@ pub fn expanded(word: &str, sources: &dyn Sources) -> Option<String> {
             name = format!("env.{}", &var[..length]);
             used += 1 + length;
         }
+
         if name.is_empty() {
             out.push('$');
             rest = after;
@@ -408,6 +421,7 @@ pub fn complete(line: &str, cursor: usize, sources: &dyn Sources) -> Completion 
 /// does.
 pub fn complete_on_tab(line: &str, cursor: usize, sources: &mut dyn Sources) -> Completion {
     let (mut completion, pending) = gather(line, cursor, &*sources);
+
     if let Some(pending) = pending {
         for request in &pending.requests {
             let lines = sources.run(request);
@@ -443,6 +457,7 @@ fn ran(lines: &[String], program: bool, word: &str, open: Option<char>) -> Vec<C
         .iter()
         .map(|line| match line.split_once('\t') {
             Some((value, description)) if program => (value, Some(description)),
+
             _ => (line.as_str(), None),
         })
         .filter(|(value, _)| !value.is_empty() && value.starts_with(word))
@@ -463,6 +478,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
     let raw = &line[start..cursor];
     let index = words.len() - 1;
     let mut first = 0;
+
     while first < index && COMMAND_KEYWORDS.contains(&words[first].1.as_str()) {
         first += 1;
     }
@@ -495,6 +511,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
             true => words[first..index].to_vec(),
             false => unaliased(&words[first..index], sources),
         };
+
         let mut walk = Walk::new(&command[0].1, sources);
         for (_, arg) in &command[1..] {
             walk.take(arg, sources);
@@ -528,6 +545,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
                 .filter(|s| s.starts_with(&word))
                 .map(|s| candidate(s.clone(), s, Some("subcommand"), true))
                 .collect();
+
             match (kind, found.is_empty()) {
                 (Some(ParamType::From(source)), _) => requests.push(Request::From(source)),
                 (Some(kind), _) => found.extend(by_type(&kind, &word, raw, sources, open)),
@@ -564,6 +582,7 @@ fn unaliased(command: &[(usize, String)], sources: &dyn Sources) -> Vec<(usize, 
 /// with their descriptions.
 fn declared_options(word: &str, declared: &Extern) -> Vec<Candidate> {
     let mut found = Vec::new();
+
     for option in &declared.options {
         for text in option.forms().into_iter().filter(|t| t.starts_with(word)) {
             found.push(candidate(
@@ -594,6 +613,7 @@ fn by_type(
             .into_iter()
             .filter(|c| !c.done)
             .collect(),
+
         ParamType::File | ParamType::Path | ParamType::Bool => files(word, raw, sources, open),
 
         ParamType::Command => quote_names(commands(word, sources, false), open),
@@ -602,6 +622,7 @@ fn by_type(
             .filter(|c| c.starts_with(word))
             .map(|c| candidate(c.clone(), c.clone(), None, true))
             .collect(),
+
         ParamType::Thing(thing) => {
             let names = sources.things(*thing);
             let found = names
@@ -623,6 +644,7 @@ fn variables(word: &str, sources: &dyn Sources) -> Vec<Candidate> {
             false => line.to_owned(),
         }
     };
+
     if let Some(prefix) = word.strip_prefix("$env.") {
         return sources
             .environment()
@@ -645,6 +667,7 @@ fn variables(word: &str, sources: &dyn Sources) -> Vec<Candidate> {
             candidate(text.clone(), text, Some(&short(&value)), true)
         })
         .collect();
+
     if "env".starts_with(prefix) {
         found.push(candidate("$env.".into(), "$env.".into(), None, false));
     }
@@ -661,6 +684,7 @@ fn commands(word: &str, sources: &dyn Sources, aliases: bool) -> Vec<Candidate> 
     };
     let functions = sources.functions().into_iter().map(|(n, _)| n);
     let builtins = crate::eval::builtins::names().into_iter().map(String::from);
+
     let programs = sources.programs();
     aliases
         .into_iter()
@@ -677,6 +701,7 @@ fn commands(word: &str, sources: &dyn Sources, aliases: bool) -> Vec<Candidate> 
 fn last_part(raw: &str) -> usize {
     let mut quote = None;
     let mut at = 0;
+
     for (i, c) in raw.char_indices() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
@@ -693,6 +718,7 @@ fn last_part(raw: &str) -> usize {
 fn unquoted(raw: &str) -> String {
     let mut quote = None;
     let mut out = String::new();
+
     for c in raw.chars() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
@@ -714,6 +740,7 @@ fn unquoted(raw: &str) -> String {
 fn files(word: &str, raw: &str, sources: &dyn Sources, open: Option<char>) -> Vec<Candidate> {
     let full = match open {
         Some('\'') => Some(collapsed(word)),
+
         _ => expanded(word, sources),
     };
 
@@ -722,6 +749,7 @@ fn files(word: &str, raw: &str, sources: &dyn Sources, open: Option<char>) -> Ve
     };
     let at = word.rfind('/');
     let last = &word[at.map_or(0, |at| at + 1)..];
+
     if full != word && (last.contains('$') || word == "~") {
         return match sources.entries(&full) {
             Some(_) => vec![candidate(
@@ -739,6 +767,7 @@ fn files(word: &str, raw: &str, sources: &dyn Sources, open: Option<char>) -> Ve
     let kept = collapsed(&raw[..cut]);
     let inner = unquoted(&raw[cut..]);
     let inner_folder = &inner[..inner.rfind('/').map_or(0, |at| at + 1)];
+
     let full_folder = match full.rfind('/') {
         Some(at) => &full[..=at],
         None => "",
@@ -752,6 +781,7 @@ fn files(word: &str, raw: &str, sources: &dyn Sources, open: Option<char>) -> Ve
     let Some(entries) = sources.entries(listed) else {
         return Vec::new();
     };
+
     entries
         .into_iter()
         .filter(|(name, _)| name.starts_with(prefix))
@@ -805,6 +835,7 @@ fn options(word: &str, command: &[(usize, String)], sources: &dyn Sources) -> Ve
     } else if let Some(params) = script(command).and_then(|s| sources.params(s)) {
         for param in params {
             let text = format!("--{}", param.name);
+
             found.push(candidate(text.clone(), text, Some(&describe(&param)), true));
         }
     } else {
@@ -817,6 +848,7 @@ fn options(word: &str, command: &[(usize, String)], sources: &dyn Sources) -> Ve
             ));
         }
     }
+
     found.retain(|c| c.text.starts_with(word));
     found
 }
@@ -862,6 +894,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         fn subcommands(&self, name: &str, path: &[String]) -> Vec<String> {
             Declarations::parse(DECLARED).subcommands(name, path)
         }
+
         fn alias(&self, name: &str) -> Option<Vec<String>> {
             let words: &[&str] = match name {
                 "gr" => &["vcs", "remote"],
@@ -890,6 +923,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 "src" => &[("main.rs", false), ("mod", true)],
                 "/" => &[("usr", true), ("Users", true)],
                 "odd/My Docs" => &[("inner", true)],
+
                 "odd" => &[
                     ("My Docs", true),
                     ("a b.txt", false),
@@ -908,6 +942,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         fn functions(&self) -> Vec<(String, Vec<String>)> {
             vec![("deploy".into(), vec!["dry".into(), "target".into()])]
         }
+
         fn variables(&self) -> Vec<(String, String)> {
             vec![
                 ("status".into(), "0".into()),
@@ -916,6 +951,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 ("o".into(), "odd".into()),
             ]
         }
+
         fn environment(&self) -> Vec<(String, String)> {
             vec![
                 ("PATH".into(), "/usr/bin".into()),
@@ -930,6 +966,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
             }
             let block =
                 parse("param --count: int = 3\nparam --out: path\nparam --fast: bool").ok()?;
+
             Some(
                 block
                     .statements
@@ -965,6 +1002,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         fn programs(&self) -> Vec<String> {
             Fake.programs()
         }
+
         fn functions(&self) -> Vec<(String, Vec<String>)> {
             Fake.functions()
         }
@@ -1002,6 +1040,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                     &["main", "mine", "feature/x", "with\ttab"]
                 }
                 Request::From(_) => &[],
+
                 Request::Program { .. } => &[
                     "termite\tan insect",
                     "test",
@@ -1011,6 +1050,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                     "",
                 ],
             };
+
             lines.iter().map(|l| l.to_string()).collect()
         }
     }
@@ -1044,6 +1084,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         assert_eq!(c.candidates[0].text, "notes.txt");
         assert!(c.candidates[0].done);
         assert_eq!(texts("cat "), ["notes.txt", "src/"]);
+
         assert_eq!(texts("cat ."), [".hidden"]);
         assert_eq!(texts("cd /U"), ["/Users/"]);
         let c = complete("cat src/", 8, &Fake);
@@ -1068,6 +1109,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         assert_eq!(texts("cd ~"), ["~/"]);
         assert_eq!(texts("cd $env.HOME"), ["$env.HOME/"]);
         assert_eq!(texts("cd $env.HO"), ["$env.HOME/"]);
+
         assert_eq!(texts("cd $he"), ["$here/"]);
         // A variable that names no folder is done, and a blank follows.
         assert!(complete("print $sta", 10, &Fake).candidates[0].done);
@@ -1087,6 +1129,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         assert_eq!(texts("git push o"), ["origin"]);
         assert_eq!(texts("git push --force o"), ["origin"]);
         assert!(texts("git push origin ").is_empty());
+
         // An option's value by the option's type.
         assert_eq!(texts("git push --repo "), ["src/"]);
         assert_eq!(texts("cd "), ["src/"]);
@@ -1107,6 +1150,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         assert_eq!(texts("vcs -C src remote a"), ["add"]);
         // Its own options, and those of the command above it.
         assert_eq!(texts("vcs remote add -"), ["--verbose", "-C", "-f", "-v"]);
+
         let c = complete("vcs remote add -f", 17, &Fake);
         assert_eq!(c.candidates[0].description.as_deref(), Some("fetch it"));
         // The value of an option that has only a short form.
@@ -1139,6 +1183,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         let [Request::From(source)] = asked.as_slice() else {
             panic!("{asked:?}")
         };
+
         assert!(!source.cached);
         // Lines are taken whole, and a value that ends in `/` goes on.
         assert_eq!(tab_texts("scm checkout f"), ["feature/x"]);
@@ -1167,6 +1212,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
             .iter()
             .map(|c| (c.text.as_str(), c.description.as_deref(), c.done))
             .collect();
+
         assert_eq!(
             shown,
             [
@@ -1190,6 +1236,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 words: vec!["--json".into(), String::new()],
             }]
         );
+
         let (found, _) = tab("tool stop --f");
         let shown: Vec<_> = found.iter().map(|c| c.text.as_str()).collect();
         assert_eq!(shown, ["--force"]);
@@ -1208,6 +1255,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         assert_eq!(texts("gr "), ["add"]);
         assert_eq!(texts("gr add -"), ["--verbose", "-C", "-f", "-v"]);
         let (_, asked) = tab("ts l");
+
         assert_eq!(
             asked,
             [Request::Program {
@@ -1215,6 +1263,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 words: vec!["stop".into(), "l".into()],
             }]
         );
+
         assert_eq!(texts("ts l"), ["logsvc"]);
         // After `run` and `exec`, and as a value, a name is no alias.
         assert!(!texts("run gr").contains(&"gr".to_string()));
@@ -1234,6 +1283,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         // A word that starts with a quote is completed inside it.
         assert_eq!(texts("cat 'odd/p"), ["'odd/plain'"]);
         assert_eq!(texts("cat \"odd/$"), ["\"odd/\\$x\\{y}\""]);
+
         // A folder's quote is closed before its `/`, and a word whose
         // quote was closed goes on quoted anew.
         assert_eq!(texts("cd 'odd/M"), ["'odd/My Docs'/"]);
@@ -1261,6 +1311,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         assert_eq!(texts("./go.msh --c"), ["--count"]);
         let c = complete("msh go.msh --", 13, &Fake);
         let shown: Vec<_> = c.candidates.iter().map(|c| c.description.clone()).collect();
+
         assert_eq!(
             shown,
             [
@@ -1269,6 +1320,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 Some("path".to_string())
             ]
         );
+
         assert_eq!(texts("print -"), ["--n", "-n"]);
         assert_eq!(texts("kill -T"), ["-TERM", "-TSTP"]);
         // A path option's value is a file; an int's has no candidates.

@@ -19,6 +19,7 @@ pub enum Outcome {
     Continue,
     /// Enter: the line is done.
     Accept(String),
+
     /// Ctrl-C: the line is dropped.
     Cancel,
     /// Ctrl-D on an empty line: the input ends.
@@ -47,6 +48,7 @@ pub struct Editor {
     /// While browsing the history: the entry shown, and the line typed
     /// before, whose start the entries shown begin with.
     browse: Option<(usize, String)>,
+
     kill: String,
     /// Whether the last key killed text, which the next kill joins.
     killed: bool,
@@ -66,6 +68,7 @@ impl Editor {
             line: Line::default(),
             history: history.iter().map(|e| e.line.clone()).collect(),
             entries: history,
+
             browse: None,
             kill: String::new(),
             killed: false,
@@ -99,6 +102,7 @@ impl Editor {
         {
             return outcome;
         }
+
         if self.menu.is_some()
             && let Some(outcome) = self.menu_key(key)
         {
@@ -117,6 +121,7 @@ impl Editor {
             self.tab(sources);
             return Outcome::Continue;
         }
+
         let killing = matches!(
             key,
             Key::Ctrl('k' | 'u' | 'w') | Key::Alt('d') | Key::AltBackspace
@@ -136,6 +141,7 @@ impl Editor {
             Key::Ctrl('d') if l.text().is_empty() => return Outcome::Eof,
             Key::Ctrl('d') | Key::Delete => l.delete(),
             Key::Ctrl('l') => return Outcome::Clear,
+
             Key::Backspace => l.backspace(),
             Key::Left | Key::Ctrl('b') => l.left(),
             Key::Right | Key::Ctrl('f') => l.right(),
@@ -153,6 +159,7 @@ impl Editor {
                 let cut = l.kill_to_start();
                 self.keep(cut, true);
             }
+
             Key::Ctrl('w') => {
                 let cut = l.kill_blank_word();
                 self.keep(cut, true);
@@ -170,6 +177,7 @@ impl Editor {
                 let kill = self.kill.clone();
                 self.line.insert(&kill);
             }
+
             // In an entry of several lines, they move between its lines,
             // and from its first or last on through the history.
             Key::Up | Key::Ctrl('p') => {
@@ -183,6 +191,7 @@ impl Editor {
                     self.newer();
                 }
             }
+
             Key::Ctrl('r') => {
                 self.search = Some(Search {
                     query: String::new(),
@@ -200,6 +209,7 @@ impl Editor {
     fn tab(&mut self, sources: &mut dyn Sources) {
         let found = complete_on_tab(self.line.text(), self.line.cursor(), sources);
         let typed = self.line.cursor() - found.start;
+
         match found.candidates.as_slice() {
             [] => {}
             [one] => {
@@ -208,6 +218,7 @@ impl Editor {
                     self.line.insert(" ");
                 }
             }
+
             many => {
                 let prefix = common_prefix(many.iter().map(|c| c.text.as_str()));
                 if prefix.len() > typed {
@@ -230,6 +241,7 @@ impl Editor {
             Key::Down if menu.selected.is_none() => menu.select(1),
             Key::Down => menu.select(columns),
             Key::Up => menu.select(-columns),
+
             Key::Enter if menu.selected.is_some() => {
                 let done = menu.chosen().is_some_and(|c| c.done);
                 self.menu = None;
@@ -238,6 +250,7 @@ impl Editor {
                 }
                 return Some(Outcome::Continue);
             }
+
             Key::Escape | Key::Ctrl('g') => {
                 self.menu = None;
                 return Some(Outcome::Continue);
@@ -264,10 +277,12 @@ impl Editor {
     /// it goes on without being looked for again.
     pub fn suggestion(&mut self, sources: &dyn Sources) -> String {
         let text = self.line.text();
+
         if self.menu.is_some() || self.search.is_some() || !self.line.at_end() || text.is_empty() {
             self.suggested = None;
             return String::new();
         }
+
         if let Some((line, suggestion)) = &self.suggested
             && let Some(typed) = text.strip_prefix(line.as_str())
             && let Some(rest) = suggestion.strip_prefix(typed)
@@ -300,6 +315,7 @@ impl Editor {
             return entry.line[text.len()..].to_owned();
         }
         let found = complete(text, text.len(), sources);
+
         let word = &text[found.start..];
         match found.candidates.as_slice() {
             [one] if !word.is_empty() && one.text.starts_with(word) && one.text != word => {
@@ -319,11 +335,13 @@ impl Editor {
             } else {
                 ""
             };
+
             return vec![format!(
                 "{dim}{failing}bck-i-search:{NORMAL} {}_",
                 search.query
             )];
         }
+
         match &mut self.menu {
             Some(menu) => menu.rows(width, height, dim),
             None => Vec::new(),
@@ -345,6 +363,7 @@ impl Editor {
     /// `prefix` does and differs from the line shown.
     fn browse_from(&self, from: isize, step: isize, prefix: &str) -> Option<usize> {
         let mut at = from;
+
         while at >= 0 && (at as usize) < self.history.len() {
             let entry = &self.history[at as usize];
             if entry.starts_with(prefix) && entry != self.line.text() {
@@ -370,6 +389,7 @@ impl Editor {
         let Some((at, typed)) = self.browse.clone() else {
             return;
         };
+
         match self.browse_from(at as isize + 1, 1, &typed) {
             Some(next) => {
                 // Further presses go down through its lines.
@@ -377,6 +397,7 @@ impl Editor {
                 self.line.first_line_end();
                 self.browse = Some((next, typed));
             }
+
             None => {
                 self.line.set(&typed);
                 self.browse = None;
@@ -404,12 +425,14 @@ impl Editor {
                 let found = self.find(&query, from);
                 self.show(found);
             }
+
             Key::Backspace => {
                 search.query.pop();
                 let query = search.query.clone();
                 let found = self.find(&query, None);
                 self.show(found);
             }
+
             Key::Ctrl('r') => {
                 let (query, from) = (search.query.clone(), search.found);
                 if let Some(from) = from.and_then(|f| f.checked_sub(1)) {
@@ -426,6 +449,7 @@ impl Editor {
                 self.search = None;
                 return Some(Outcome::Cancel);
             }
+
             _ => {
                 self.search = None;
                 return None;
@@ -440,6 +464,7 @@ impl Editor {
             return;
         };
         search.found = found;
+
         let text = match found {
             Some(at) => self.history[at].clone(),
             None => search.before.text().to_owned(),
@@ -453,6 +478,7 @@ impl Editor {
 /// words recorded as naming files or folders name ones there.
 fn valid_here(entry: &Entry, sources: &dyn Sources) -> bool {
     let mut words = entry.line.split_whitespace();
+
     if words.next() == Some("cd")
         && let Some(target) = words.next().map(|w| w.trim_matches(['\'', '"']))
         && !target.starts_with(['/', '~', '-', '$'])
@@ -494,6 +520,7 @@ mod tests {
         fn functions(&self) -> Vec<(String, Vec<String>)> {
             Vec::new()
         }
+
         fn variables(&self) -> Vec<(String, String)> {
             Vec::new()
         }
@@ -524,6 +551,7 @@ mod tests {
         e.key(Key::Ctrl('d'), &mut Nothing);
         typed(&mut e, "pwd");
         e.key(Key::Ctrl('k'), &mut Nothing);
+
         assert_eq!(
             e.key(Key::Enter, &mut Nothing),
             Outcome::Accept("pwd".into())
@@ -542,6 +570,7 @@ mod tests {
         e.key(Key::Ctrl('w'), &mut Nothing);
         assert_eq!(e.line().text(), "echo ");
         e.key(Key::Ctrl('a'), &mut Nothing);
+
         e.key(Key::Ctrl('y'), &mut Nothing);
         assert_eq!(e.line().text(), "one twoecho ");
         // Another key in between starts a new kill.
@@ -559,6 +588,7 @@ mod tests {
         e.key(Key::Up, &mut Nothing);
         e.key(Key::Up, &mut Nothing);
         assert_eq!((e.line().text(), e.line().cursor()), (entry, entry.len()));
+
         // Up goes to the same column of the line above, or its end.
         e.key(Key::Up, &mut Nothing);
         assert_eq!(e.line().cursor(), "if x {\n ".len());
@@ -577,6 +607,7 @@ mod tests {
         e.key(Key::Ctrl('n'), &mut Nothing);
         assert_eq!(e.line().cursor(), entry.len());
         e.key(Key::Down, &mut Nothing);
+
         assert_eq!(e.line().text(), "ls");
         // Enter takes the whole entry.
         e.key(Key::Up, &mut Nothing);
@@ -596,6 +627,7 @@ mod tests {
         e.key(Key::Down, &mut Nothing);
         e.key(Key::Down, &mut Nothing);
         assert_eq!(e.line().text(), "");
+
         typed(&mut e, "ls");
         e.key(Key::Up, &mut Nothing);
         e.key(Key::Up, &mut Nothing);
@@ -613,6 +645,7 @@ mod tests {
         typed(&mut e, "pw");
         e.key(Key::Ctrl('r'), &mut Nothing);
         typed(&mut e, "make");
+
         assert_eq!(e.line().text(), "make run");
         e.key(Key::Ctrl('r'), &mut Nothing);
         assert_eq!(e.line().text(), "make test");
@@ -628,6 +661,7 @@ mod tests {
         e.key(Key::Ctrl('r'), &mut Nothing);
         typed(&mut e, "ls");
         e.key(Key::Ctrl('e'), &mut Nothing);
+
         typed(&mut e, " -l");
         assert!(e.search().is_none());
         assert_eq!(
@@ -650,6 +684,7 @@ mod tests {
         fn programs(&self) -> Vec<String> {
             vec!["tool".into()]
         }
+
         fn functions(&self) -> Vec<(String, Vec<String>)> {
             Vec::new()
         }
@@ -670,6 +705,7 @@ mod tests {
         ) -> Option<std::rc::Rc<crate::ast::Extern>> {
             crate::eval::declarations::Declarations::parse("extern tool() complete").get(name, path)
         }
+
         fn run(&mut self, _: &super::super::complete::Request) -> Vec<String> {
             self.ran += 1;
             vec!["start\tstarts it".into()]
@@ -683,6 +719,7 @@ mod tests {
         for c in "tool st".chars() {
             e.key(Key::Char(c), &mut sources);
         }
+
         // Suggestions run nothing.
         assert_eq!(e.suggestion(&sources), "");
         e.key(Key::End, &mut sources);
@@ -706,6 +743,7 @@ mod tests {
         fn functions(&self) -> Vec<(String, Vec<String>)> {
             Vec::new()
         }
+
         fn variables(&self) -> Vec<(String, String)> {
             Vec::new()
         }
@@ -730,6 +768,7 @@ mod tests {
         press(&mut e, &[Key::Tab]);
         assert_eq!(e.line().text(), "cat notes.txt ");
         typed(&mut e, "ne");
+
         press(&mut e, &[Key::Tab]);
         assert_eq!(e.line().text(), "cat notes.txt news/");
         let mut e = editor(&[]);
@@ -745,6 +784,7 @@ mod tests {
         press(&mut e, &[Key::Enter]);
         assert!(e.menu().is_none());
         assert_eq!(e.line().text(), "print ");
+
         // A key that the menu does not use closes it and edits.
         let mut e = editor(&[]);
         typed(&mut e, "cat n");
@@ -762,6 +802,7 @@ mod tests {
         assert_eq!(e.line().text(), "ls /usr/bin");
         assert_eq!(e.suggestion(&Files), "");
         let mut e = editor(&[]);
+
         typed(&mut e, "less not");
         assert_eq!(e.suggestion(&Files), "es.txt");
         press(&mut e, &[Key::Left]);
@@ -786,6 +827,7 @@ mod tests {
         fn functions(&self) -> Vec<(String, Vec<String>)> {
             Vec::new()
         }
+
         fn variables(&self) -> Vec<(String, String)> {
             Vec::new()
         }
@@ -808,6 +850,7 @@ mod tests {
                 _ => None,
             }
         }
+
         fn programs(&self) -> Vec<String> {
             Vec::new()
         }
@@ -821,6 +864,7 @@ mod tests {
         fn environment(&self) -> Vec<(String, String)> {
             Vec::new()
         }
+
         fn params(&self, _path: &str) -> Option<Vec<Param>> {
             None
         }
@@ -850,6 +894,7 @@ mod tests {
             entry("cd src", Some("/elsewhere"), &["src"]),
             entry("ls", None, &[]),
         ];
+
         let mut e = Editor::new(entries);
         // The entry of another folder, whose cd target is not here, is
         // not suggested.
@@ -863,6 +908,7 @@ mod tests {
         // An entry made here comes before a newer one from elsewhere
         // whose paths are not here.
         let mut e = Editor::new(e.entries.clone());
+
         typed(&mut e, "cat n");
         assert_eq!(e.suggestion(&InDeveloper), "otes.txt");
         // An entry without a folder counts as from elsewhere.
@@ -881,6 +927,7 @@ mod tests {
         typed(&mut e, "-t");
         assert_eq!(e.suggestion(&sources), "ool");
         assert_eq!(sources.0.get(), 1);
+
         // Another character looks for a suggestion again.
         typed(&mut e, "x");
         assert_eq!(e.suggestion(&sources), "");
@@ -903,6 +950,7 @@ mod tests {
             super::super::render::visible(&below[0]),
             "failing bck-i-search: q_"
         );
+
         press(&mut e, &[Key::Escape]);
         typed(&mut e, "pr");
         press(&mut e, &[Key::Tab]);

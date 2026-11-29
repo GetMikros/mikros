@@ -42,6 +42,7 @@ impl Pattern {
                     i += 1;
                     tokens.push(Token::Char(chars[i]));
                 }
+
                 '[' => match set(&chars, i + 1) {
                     Some((token, next)) => {
                         tokens.push(token);
@@ -52,6 +53,7 @@ impl Pattern {
                 },
                 c => tokens.push(Token::Char(c)),
             }
+
             i += 1;
         }
         Pattern { tokens, fold }
@@ -64,6 +66,7 @@ impl Pattern {
         let (mut p, mut t) = (0, 0);
         // Where the last `*` is, and where in the text it stops for now.
         let mut star: Option<(usize, usize)> = None;
+
         while t < text.len() {
             if tokens.get(p) == Some(&Token::Any) {
                 star = Some((p, t));
@@ -73,6 +76,7 @@ impl Pattern {
                 t += 1;
             } else if let Some((at, from)) = star {
                 p = at + 1;
+
                 t = from + 1;
                 star = Some((at, from + 1));
             } else {
@@ -85,15 +89,18 @@ impl Pattern {
     /// Whether `token`, not `*`, matches `c`.
     fn one(&self, token: &Token, c: char) -> bool {
         let same = |a: char, b: char| a == b || (self.fold && lower(a) == lower(b));
+
         match token {
             Token::Char(k) => same(*k, c),
             Token::One => true,
             Token::Any => false,
+
             Token::Set(negated, members) => {
                 let forms = match self.fold {
                     true => vec![c, lower(c), upper(c)],
                     false => vec![c],
                 };
+
                 let inside = members.iter().any(|m| {
                     forms.iter().any(|&c| match m {
                         Member::Range(lo, hi) => (*lo..=*hi).contains(&c),
@@ -122,6 +129,7 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
     if negated {
         i += 1;
     }
+
     let first = i;
     let mut members = Vec::new();
     // One character of the set, escaped or not, and where it ends.
@@ -137,6 +145,7 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
         if c == ']' && i > first {
             return Some((Token::Set(negated, members), i + 1));
         }
+
         if c == '['
             && chars.get(i + 1) == Some(&':')
             && let Some(end) = (i + 2..chars.len().saturating_sub(1))
@@ -154,6 +163,7 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
                 members.push(Member::Range(lo, hi));
                 i = after;
             }
+
             _ => {
                 members.push(Member::Range(lo, lo));
                 i = next;
@@ -171,6 +181,7 @@ fn class(name: &str, c: char) -> bool {
         "cntrl" => c.is_control(),
         "digit" => c.is_ascii_digit(),
         "graph" => !c.is_control() && !c.is_whitespace(),
+
         "lower" => c.is_lowercase(),
         "print" => !c.is_control(),
         "punct" => c.is_ascii_punctuation(),
@@ -192,6 +203,7 @@ mod tests {
         assert!(m("a?c", "abc") && !m("a?c", "ac"));
         assert!(m("*", "") && m("**a*", "xa") && m("*a*b", "aab"));
         assert!(m("[abc]x", "bx") && !m("[!abc]x", "bx") && m("[^a]x", "bx"));
+
         assert!(m("[a-c]", "b") && !m("[a-c]", "d") && m("[]]", "]") && m("[!]]", "a"));
         assert!(m("[[:digit:]]*", "7z") && !m("[[:upper:]]", "a"));
         assert!(m("\\*", "*") && !m("\\*", "a") && m("[", "[") && m("a[b", "a[b"));
