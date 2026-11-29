@@ -18,6 +18,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::NotUtf8 => write!(f, "boot.conf is not valid UTF-8"),
+
             Error::TooLong(len) => {
                 write!(
                     f,
@@ -38,6 +39,7 @@ pub fn from_load_options(options: &[u8]) -> Option<String> {
         .iter()
         .map(|&c| u16::from_le_bytes(c));
     let mut text = String::new();
+
     for unit in units {
         if unit == 0 {
             return (!text.is_empty()).then_some(text);
@@ -84,6 +86,7 @@ pub fn gpt_partition_guid(kind: u8, sub: u8, data: &[u8]) -> Option<[u8; 16]> {
 /// lowercase digits.
 pub fn guid_text(guid: &[u8; 16]) -> String {
     let g = guid;
+
     alloc::format!(
         "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
         g[3],
@@ -112,6 +115,7 @@ pub fn with_esp(cmdline: String, partition: Option<[u8; 16]>) -> String {
     let Some(guid) = partition else {
         return cmdline;
     };
+
     if cmdline
         .split_ascii_whitespace()
         .any(|option| option.starts_with("esp="))
@@ -166,6 +170,7 @@ pub fn parse_guid(text: &str) -> Option<[u8; 16]> {
     }
     let digits: alloc::vec::Vec<u8> = text.bytes().filter(|&b| b != b'-').collect();
     let mut value = [0u8; 16];
+
     for (i, pair) in digits.as_chunks::<2>().0.iter().enumerate() {
         let hex = core::str::from_utf8(pair).ok()?;
         value[i] = u8::from_str_radix(hex, 16).ok()?;
@@ -173,6 +178,7 @@ pub fn parse_guid(text: &str) -> Option<[u8; 16]> {
     if digits.len() != 32 || !digits.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
+
     // The first three fields are stored little-endian.
     value[..4].reverse();
     value[4..6].reverse();
@@ -214,6 +220,7 @@ pub fn with_root(cmdline: String, guid: &[u8; 16]) -> String {
     {
         return cmdline;
     }
+
     append(
         cmdline,
         &alloc::format!("root=PARTUUID={}", guid_text(guid)),
@@ -285,6 +292,7 @@ pub fn with_system(cmdline: &str, version: &str) -> String {
         let end = rest
             .find(|c: char| c.is_ascii_whitespace())
             .unwrap_or(rest.len());
+
         let option = &rest[..end];
         rest = &rest[end..];
         if option.starts_with("system=") {
@@ -314,6 +322,7 @@ mod tests {
             from_load_options(&options).as_deref(),
             Some("root=bootfs quiet")
         );
+
         options.extend_from_slice(&[1, 2, 3]);
         assert_eq!(
             from_load_options(&options).as_deref(),
@@ -362,6 +371,7 @@ mod tests {
             video_mode("quiet video=1920x1080 root=x"),
             Some((1920, 1080))
         );
+
         assert_eq!(
             video_mode("video=800x600 video=1024x768"),
             Some((1024, 768))
@@ -379,6 +389,7 @@ mod tests {
         d.extend_from_slice(&1u32.to_le_bytes());
         d.extend_from_slice(&2048u64.to_le_bytes());
         d.extend_from_slice(&4096u64.to_le_bytes());
+
         // 01234567-89ab-cdef-0123-456789abcdef as GPT stores it.
         d.extend_from_slice(&[
             0x67, 0x45, 0x23, 0x01, 0xab, 0x89, 0xef, 0xcd, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
@@ -395,6 +406,7 @@ mod tests {
             guid.map(|g| guid_text(&g)).as_deref(),
             Some("01234567-89ab-cdef-0123-456789abcdef")
         );
+
         assert_eq!(
             gpt_partition_guid(4, 1, &hard_drive(1)),
             None,
@@ -413,6 +425,7 @@ mod tests {
             alloc::format!("root=bootfs {esp}")
         );
         assert_eq!(with_esp(String::new(), guid), esp);
+
         let given = String::from("quiet esp=PARTUUID=x");
         assert_eq!(
             with_esp(given.clone(), guid),
@@ -458,6 +471,7 @@ mod tests {
             "root=PARTUUID=00000000-0000-0000-0000-000000000000 root=PARTUUID={guid}"
         );
         assert_eq!(root_partition(&line), Some(Ok(parse_guid(guid).unwrap())));
+
         assert_eq!(root_partition("root=PARTUUID=x"), Some(Err(InvalidGuid)));
         assert_eq!(
             root_partition(&alloc::format!("root=PARTUUID={guid} root=other")),
@@ -475,6 +489,7 @@ mod tests {
             with_root(String::from("quiet"), &guid),
             alloc::format!("quiet {root}")
         );
+
         assert_eq!(with_root(String::from("root=x"), &guid), "root=x");
         assert_eq!(
             with_root(String::from("myroot=x"), &guid),
@@ -502,6 +517,7 @@ mod tests {
             with_boot_disk(String::new(), at),
             alloc::format!("boot_disk={at}")
         );
+
         assert_eq!(
             with_boot_disk(String::from("quiet"), at),
             alloc::format!("quiet boot_disk={at}")

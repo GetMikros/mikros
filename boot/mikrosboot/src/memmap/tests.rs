@@ -34,6 +34,7 @@ fn translates_firmware_types() {
         (13, Kind::Reserved),
         (14, Kind::Reserved),
     ];
+
     for (uefi_type, kind) in expected {
         assert_eq!(firmware_kind(uefi_type, 0), kind, "type {uefi_type}");
     }
@@ -52,6 +53,7 @@ fn gives_every_runtime_range_a_runtime_kind() {
         (10, Kind::FirmwareRuntime),
         (14, Kind::FirmwareRuntime),
     ];
+
     for (uefi_type, kind) in expected {
         let attribute = EFI_MEMORY_RUNTIME | 0xF;
         assert_eq!(
@@ -84,6 +86,7 @@ fn overlays_split_ranges_and_fill_gaps() {
     map.push_firmware(0, 10, 2, 0).unwrap();
     map.push_firmware(20 * P, 5, 7, 0).unwrap();
     map.sort().unwrap();
+
     map.overlay(Region {
         start: 3 * P,
         pages: 2,
@@ -99,6 +102,7 @@ fn overlays_split_ranges_and_fill_gaps() {
 
     map.overlay(Region::covering(40 * P + 16, P, Kind::Framebuffer))
         .unwrap();
+
     assert_eq!(
         list(&map),
         [
@@ -121,6 +125,7 @@ fn merges_adjacent_ranges_of_one_kind() {
     }
     map.sort().unwrap();
     map.merge();
+
     assert_eq!(
         list(&map),
         [
@@ -137,6 +142,7 @@ fn reports_a_full_buffer() {
     let mut map = Map::new(&mut buf);
     map.push_firmware(0, 10, 7, 0).unwrap();
     map.sort().unwrap();
+
     map.overlay(Region {
         start: 2 * P,
         pages: 1,
@@ -165,6 +171,7 @@ fn checks_the_direct_map_limit() {
     map.push_firmware(limit - P, 1, 7, 0).unwrap();
     map.push_firmware(limit, 1, 11, 0).unwrap();
     map.sort().unwrap();
+
     assert_eq!(
         map.check_direct_map_limit(limit),
         Ok(()),

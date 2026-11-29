@@ -24,6 +24,7 @@ pub fn build_id() -> &'static [u8] {
     // SAFETY: the linker script places the build ID note, and nothing
     // else, between the two symbols in the read-only segment.
     let note = unsafe { core::slice::from_raw_parts(start, end as usize - start as usize) };
+
     let word = |at: usize| {
         note.get(at..at + 4)
             .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
@@ -39,6 +40,7 @@ pub fn build_id() -> &'static [u8] {
 fn registers() -> [(&'static str, u64); 22] {
     let mut gp = [0u64; 16];
     let (rip, rflags): (u64, u64);
+
     // SAFETY: the stores go to `gp`, which has room for 16 values; reading
     // the instruction pointer and the flags has no side effects. RAX holds
     // the address of `gp`, so its stored value is that.
@@ -53,6 +55,7 @@ fn registers() -> [(&'static str, u64); 22] {
             in("rax") gp.as_mut_ptr(),
             options(nostack, preserves_flags),
         );
+
         asm!("lea {}, [rip]", out(reg) rip, options(nomem, nostack, preserves_flags));
         asm!("pushfq", "pop {}", out(reg) rflags, options(preserves_flags));
     }
@@ -122,6 +125,7 @@ fn stop_others() {
     }
     let me = crate::percpu::index() as usize;
     let others = || crate::tlb::RUNNING.iter().filter(move |&cpu| cpu != me);
+
     for cpu in others() {
         if let Some(data) = crate::percpu::of(cpu) {
             crate::apic::send_ipi(data.apic_id.load(Ordering::Relaxed), crate::apic::ICR_NMI);
@@ -162,6 +166,7 @@ fn linked(address: u64) -> u64 {
 fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> ! {
     // SAFETY: disabling interrupts touches no memory.
     unsafe { asm!("cli", options(nomem, nostack)) };
+
     // Only the first processor to panic writes a report. The others,
     // stopped by its NMI or panicking themselves, stop without one, as
     // does a panic while the report is written.
@@ -185,6 +190,7 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
     } else {
         0
     };
+
     #[rustfmt::skip]
     let stacks = [
         (
@@ -208,6 +214,7 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
     let read = |address: u64| unsafe { (address as *const u64).read() };
     // The records the log writer had not written out yet come first.
     kernel_core::log::flush_for_panic(&mut crate::serial::write);
+
     let _ = panic::write(
         &mut Serial,
         "\r\n",
@@ -228,12 +235,14 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
             "\n",
             Report {
                 title,
+
                 build_id: build_id(),
                 cpu: crate::percpu::index(),
                 registers,
                 frames: backtrace::frames(rbp, stack, read).map(linked),
             },
         );
+
         #[cfg(feature = "diag")]
         let _ = others::write(&mut screen, "\n");
     });
@@ -360,6 +369,7 @@ pub mod others {
                 write!(out, " did not stop{newline}")?;
                 continue;
             }
+
             let s = &STATES[cpu];
             let (rip, rbp) = (s.rip.load(Ordering::Relaxed), s.rbp.load(Ordering::Relaxed));
             if s.cs.load(Ordering::Relaxed) & 3 != 0 {
@@ -380,6 +390,7 @@ pub mod others {
                     super::STACK_END.load(Ordering::Relaxed),
                 ),
             ];
+
             let stack = crate::backtrace::stack_of(rbp, &stacks).unwrap_or((0, 0));
             // SAFETY: `frames` only reads 8-byte aligned words inside a
             // processor's stack, which is mapped.
@@ -413,6 +424,7 @@ pub mod others {
                     c => self.0.write_char(c)?,
                 }
             }
+
             Ok(())
         }
     }

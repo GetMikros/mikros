@@ -35,6 +35,7 @@ impl Partition {
         if self.first_lba > self.last_lba || self.last_lba > last_lba {
             return None;
         }
+
         let block = u64::from(block_size);
         let start = self.first_lba.checked_mul(block)?;
         let size = (self.last_lba - self.first_lba + 1).checked_mul(block)?;
@@ -48,6 +49,7 @@ pub enum Error {
     Io(IoError),
     /// Neither the primary nor the backup table is valid.
     NoTable,
+
     /// No partition matches, or more than one does; with the partition
     /// GUIDs of the Mikros root partitions.
     NotOne {
@@ -74,6 +76,7 @@ impl fmt::Display for Error {
             Error::NoTable => {
                 return write!(f, "the boot disk has no valid GUID partition table");
             }
+
             Error::NotOne {
                 wanted: Some(guid),
                 candidates,
@@ -89,6 +92,7 @@ impl fmt::Display for Error {
                 write!(f, "the boot disk has no Mikros root partition")?;
                 candidates
             }
+
             Error::NotOne { candidates, .. } => {
                 write!(f, "the boot disk has more than one Mikros root partition")?;
                 candidates
@@ -150,6 +154,7 @@ pub fn raw(
 ) -> Result<Option<Raw>, IoError> {
     let block = u64::from(block_size);
     let mut header = vec![0; block_size as usize];
+
     disk.read(lba * block, &mut header)?;
     let size = u32_at(&header, 12);
     if &header[..8] != SIGNATURE || size < HEADER_MIN || size > block_size {
@@ -179,6 +184,7 @@ pub fn raw(
     if crc32(&entries) != u32_at(&header, 88) {
         return Ok(None);
     }
+
     Ok(Some(Raw {
         header_at: lba * block,
         header,
@@ -200,12 +206,14 @@ fn table(
     let Some(raw) = raw(disk, block_size, last_lba, lba)? else {
         return Ok(None);
     };
+
     let partitions = raw
         .entries
         .chunks_exact(raw.entry_size)
         .filter(|e| e[..16] != [0; 16])
         .map(|e| Partition {
             type_guid: e[..16].try_into().expect("16 bytes"),
+
             guid: e[16..32].try_into().expect("16 bytes"),
             first_lba: u64_at(e, 32),
             last_lba: u64_at(e, 40),
@@ -224,6 +232,7 @@ pub fn partitions(
     if block_size < 512 || last_lba < 2 {
         return Err(Error::NoTable);
     }
+
     if let Some(found) = table(disk, block_size, last_lba, 1)? {
         return Ok(found);
     }
@@ -238,11 +247,13 @@ pub fn system_partition(
 ) -> Result<Partition, Error> {
     let found: Vec<&Partition> = match wanted {
         Some(guid) => partitions.iter().filter(|p| p.guid == guid).collect(),
+
         None => partitions
             .iter()
             .filter(|p| p.type_guid == ROOT_TYPE)
             .collect(),
     };
+
     match found[..] {
         [one] => Ok(*one),
         _ => Err(Error::NotOne {

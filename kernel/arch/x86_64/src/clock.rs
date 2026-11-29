@@ -29,11 +29,13 @@ impl TscLeaves {
             [0; 3]
         };
         let leaf16_eax = if basic_max >= 0x16 { cpuid(0x16)[0] } else { 0 };
+
         let ext7_edx = if ext_max >= 0x8000_0007 {
             cpuid(0x8000_0007)[3]
         } else {
             0
         };
+
         TscLeaves {
             basic_max,
             ext_max,
@@ -72,6 +74,7 @@ pub fn measured_hz(ticks: u64, reference_ticks: u64, reference_hz: u64) -> u64 {
 pub fn tsc_scale(hz: u64) -> (u32, u32) {
     let hz = u128::from(hz.max(1));
     let mut shift = 63;
+
     loop {
         let mult = ((1_000_000_000u128 << shift) + hz / 2) / hz;
         if mult <= u128::from(u32::MAX) || shift == 0 {
@@ -117,6 +120,7 @@ pub const CLOCK_PAGE_SIZE: usize = 0x28;
 pub fn clock_page(tsc: Option<(u32, u32, u64, i64)>) -> [u8; CLOCK_PAGE_SIZE] {
     let mut page = [0u8; CLOCK_PAGE_SIZE];
     page[0x04..0x08].copy_from_slice(&1u32.to_le_bytes());
+
     if let Some((mult, shift, tsc_base, ns_base)) = tsc {
         page[0x08..0x0C].copy_from_slice(&1u32.to_le_bytes());
         page[0x10..0x14].copy_from_slice(&mult.to_le_bytes());
@@ -142,6 +146,7 @@ mod tests {
             ((false, false, true), Some(PmTimer)),
             ((false, false, false), None),
         ];
+
         for ((tsc, hpet, pm), expected) in cases {
             assert_eq!(clock_source(tsc, hpet, pm), expected, "{tsc} {hpet} {pm}");
         }
@@ -167,6 +172,7 @@ mod tests {
             page[..0x10],
             [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
+
         assert!(page[0x10..].iter().all(|&b| b == 0));
         let page = clock_page(Some((7, 3, 0x1122, -5)));
         assert_eq!(page[0x08..0x0C], 1u32.to_le_bytes());

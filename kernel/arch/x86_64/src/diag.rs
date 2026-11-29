@@ -23,6 +23,7 @@ pub fn records(out: &mut dyn Write, wait: bool) -> fmt::Result {
         write!(out, "{b:02x}")?;
     }
     out.write_char('\n')?;
+
     if let Some((classes, pages)) = crate::heap::usage(wait) {
         for (size, used) in classes {
             writeln!(out, "H\t{size}\t{used}")?;
@@ -45,6 +46,7 @@ pub fn records(out: &mut dyn Write, wait: bool) -> fmt::Result {
         let pinned = PINNED.load(Ordering::Relaxed);
         writeln!(out, "F\t{total}\t{free}\t{pinned}")?;
     }
+
     if let Some((used, size)) = crate::space::dynamic_use(wait) {
         writeln!(out, "D\t{used}\t{size}")?;
     }
@@ -54,6 +56,7 @@ pub fn records(out: &mut dyn Write, wait: bool) -> fmt::Result {
             writeln!(out, "S\t{cpu}\t{}", u8::from(pending))?;
         }
     }
+
     crate::iommu::domains(wait, &mut |device, domain, pages| {
         writeln!(out, "I\t{device:#06x}\t{domain}\t{pages}")
     })

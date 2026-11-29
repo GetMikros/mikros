@@ -76,6 +76,7 @@ pub fn entries(table: &[u8]) -> impl Iterator<Item = Entry> + Clone + '_ {
         Some(h) => (u32_at(h, 4) as usize, (u32_at(h, 8) as usize).max(1)),
         None => (0, 1),
     };
+
     (0..count)
         .map(move |i| HEADER + i * size)
         .take_while(|&at| at + DESCRIPTOR_MIN <= table.len())
@@ -127,6 +128,7 @@ pub fn regions(
         let in_code = firmware
             .clone()
             .any(|(start, pages, kind)| kind == RUNTIME_SERVICES_CODE && e.within(start, pages));
+
         in_code.then(|| Region {
             start: e.start,
             pages: e.pages,
@@ -146,6 +148,7 @@ pub(crate) fn table(
     let mut t = alloc::vec![0u8; HEADER];
     t[0..4].copy_from_slice(&version.to_le_bytes());
     t[4..8].copy_from_slice(&(entries.len() as u32).to_le_bytes());
+
     t[8..12].copy_from_slice(&size.to_le_bytes());
     for &(kind, start, pages, attribute) in entries {
         let mut d = alloc::vec![0u8; (size as usize).max(DESCRIPTOR_MIN)];
@@ -184,6 +187,7 @@ mod tests {
     #[test]
     fn reads_versions_1_and_2_only() {
         let entries = [(5, 16 * P, 2, EFI_MEMORY_RO), (5, 18 * P, 3, EFI_MEMORY_XP)];
+
         for (version, size, usable) in
             [(1, 48, true), (2, 40, true), (3, 48, false), (1, 32, false)]
         {
@@ -203,6 +207,7 @@ mod tests {
                 Entry {
                     start: 16 * P,
                     pages: 2,
+
                     attribute: EFI_MEMORY_RO
                 },
                 Entry {
@@ -234,6 +239,7 @@ mod tests {
             attribute: 0,
         };
         let fw = firmware();
+
         let check = |entries: &[Entry]| usable(entries.iter().copied(), fw.into_iter());
         assert!(check(&[entry(16 * P, 16), entry(32 * P, 4)]));
         assert!(check(&[]));
@@ -255,11 +261,13 @@ mod tests {
             Entry {
                 start: 18 * P,
                 pages: 3,
+
                 attribute: EFI_MEMORY_XP | EFI_MEMORY_RO,
             },
             Entry {
                 start: 21 * P,
                 pages: 1,
+
                 attribute: 0,
             },
             Entry {
@@ -281,6 +289,7 @@ mod tests {
                 },
                 Region {
                     start: 18 * P,
+
                     pages: 3,
                     kind: Kind::FirmwareRuntime
                 },

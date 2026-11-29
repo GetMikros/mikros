@@ -46,6 +46,7 @@ impl Flags {
         if self.writable {
             bits |= WRITABLE;
         }
+
         if !self.executable {
             bits |= NO_EXECUTE;
         }
@@ -60,6 +61,7 @@ impl Flags {
         if pat & 1 != 0 {
             bits |= PWT;
         }
+
         if pat & 2 != 0 {
             bits |= PCD;
         }
@@ -130,6 +132,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             let next = Self::new_table(tables)?;
             tables.table(root)[i] = next | PRESENT | WRITABLE;
         }
+
         Ok(Mapper {
             tables,
             root,
@@ -147,6 +150,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             let entry = tables.table(kernel_root)[i];
             tables.table(root)[i] = entry;
         }
+
         Ok(Mapper {
             tables,
             root,
@@ -199,6 +203,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                         if other & HUGE != 0 {
                             return Err(Error::AlreadyMapped(virt));
                         }
+
                         other & ADDR_MASK
                     }
                 }
@@ -223,6 +228,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
     /// that the missing entry would cover.
     fn walk(&mut self, virt: u64) -> Result<(u64, usize, u64), u64> {
         let mut table = self.root;
+
         for level in (0..=3).rev() {
             let i = index(virt, level);
             let entry = self.tables.table(table)[i];
@@ -230,6 +236,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             if entry & PRESENT == 0 {
                 return Err(span);
             }
+
             if level == 0 || (level < 3 && entry & HUGE != 0) {
                 return Ok((table, i, span));
             }
@@ -243,6 +250,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
     /// level.
     fn deepest_table(&mut self, virt: u64) -> (u64, u32) {
         let mut table = self.root;
+
         for level in (1..=3).rev() {
             let entry = self.tables.table(table)[index(virt, level)];
             if entry & PRESENT == 0 || (level < 3 && entry & HUGE != 0) {
@@ -288,6 +296,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 if v % page != 0 || size - done < page {
                     return Err(Error::PartOfLargePage(v));
                 }
+
                 if apply {
                     let entry = core::mem::take(&mut self.tables.table(table)[i]);
                     unmapped(v, entry & ADDR_MASK & !(page - 1), page);
@@ -343,6 +352,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
         mut unmapped: impl FnMut(u64, u64),
     ) -> Result<Option<u64>, Error> {
         let end = virt.wrapping_add(size);
+
         let mut v = virt;
         let mut visited = 0;
 
@@ -375,6 +385,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 } else {
                     // Skip the rest of the range the missing entry covers.
                     let next = (v | (span - 1)).wrapping_add(1);
+
                     let left = end.wrapping_sub(v);
                     v = if next.wrapping_sub(v) >= left {
                         end
@@ -382,6 +393,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                         next
                     };
                 }
+
                 if v == end || index(v, level) == 0 {
                     break;
                 }
@@ -399,6 +411,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             if level > 0 {
                 for i in 0..512 {
                     let entry = tables.table(table)[i];
+
                     if entry & PRESENT != 0 && entry & HUGE == 0 {
                         walk(tables, entry & ADDR_MASK, level - 1, free);
                     }
@@ -406,6 +419,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             }
             free(table);
         }
+
         for i in 0..256 {
             let entry = core::mem::take(&mut self.tables.table(self.root)[i]);
             if entry & PRESENT != 0 {
@@ -444,6 +458,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 }
                 let child = entry & ADDR_MASK;
                 let start = base + i as u64 * span;
+
                 let range = (from.max(start), to.min(start + span - 1));
                 if level > 1 {
                     trim(tables, child, level - 1, range, take);
@@ -462,6 +477,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
         if virt > last {
             return cleared;
         }
+
         for i in index(virt, 3)..=index(last, 3) {
             let entry = self.tables.table(self.root)[i];
             if entry & PRESENT == 0 {
@@ -470,6 +486,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             let child = entry & ADDR_MASK;
             let start = i as u64 * (1 << 39);
             let range = (virt.max(start), last.min(start + (1 << 39) - 1));
+
             trim(self.tables, child, 2, range, &mut take);
             if self.tables.table(child).iter().all(|&e| e & PRESENT == 0) && take(child) {
                 self.tables.table(self.root)[i] = 0;
@@ -483,9 +500,11 @@ impl<'t, T: Tables> Mapper<'t, T> {
     /// alignment allows. All three are multiples of the page size.
     pub fn map(&mut self, virt: u64, phys: u64, size: u64, flags: Flags) -> Result<(), Error> {
         let mut done = 0;
+
         while done < size {
             let (v, p, left) = (virt.wrapping_add(done), phys + done, size - done);
             let fits = |page: u64| v % page == 0 && p % page == 0 && left >= page;
+
             let (level, page) = if self.gib_pages && fits(GIB_1) {
                 (2, GIB_1)
             } else if fits(MIB_2) {
@@ -496,6 +515,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             self.map_page(v, p, level, flags)?;
             done += page;
         }
+
         Ok(())
     }
 }
@@ -541,6 +561,7 @@ mod tests {
                 return Ok(Some(v));
             }
             visited += 1;
+
             match mapper.walk(v) {
                 Ok((_, _, page)) if page != PAGE_SIZE => return Err(Error::PartOfLargePage(v)),
                 Ok((table, i, _)) => {
@@ -548,6 +569,7 @@ mod tests {
                     seen.push((v, entry & ADDR_MASK));
                     v = v.wrapping_add(PAGE_SIZE);
                 }
+
                 Err(span) => {
                     let next = (v | (span - 1)).wrapping_add(1);
                     v = if next.wrapping_sub(v) >= end.wrapping_sub(v) {
@@ -568,6 +590,7 @@ mod tests {
             if entry & PRESENT == 0 {
                 return None;
             }
+
             if level == 0 || entry & HUGE != 0 {
                 return Some((entry, 1 << (12 + 9 * level)));
             }
@@ -600,6 +623,7 @@ mod tests {
         let mut m = Mapper::new(&mut pool, true).unwrap();
         let small = 0xffff_c000_0000_3000;
         m.map(small, 0x7000, PAGE_SIZE, KERNEL_DATA).unwrap();
+
         let large = 0xffff_8000_4000_0000;
         m.map(large, 0x8000_0000, GIB_1, KERNEL_DATA).unwrap();
         assert_eq!(m.translate(small + 0x12), Some(0x7012));
@@ -635,6 +659,7 @@ mod tests {
             Policy::Uncached,
             Policy::UncachedDevice,
         ];
+
         for (i, policy) in policies.into_iter().enumerate() {
             let flags = Flags {
                 policy,
@@ -667,6 +692,7 @@ mod tests {
         mapper
             .map(dm, 0, GIB_1 + MIB_2 + PAGE_SIZE, KERNEL_DATA)
             .unwrap();
+
         assert_eq!(
             mapper.map(dm + GIB_1, 0, PAGE_SIZE, KERNEL_DATA),
             Err(Error::AlreadyMapped(dm + GIB_1))
@@ -691,6 +717,7 @@ mod tests {
         let mut pool = Pool(Vec::new());
         let kernel = Mapper::new(&mut pool, false).unwrap().root();
         let mut m = Mapper::user(&mut pool, kernel).unwrap();
+
         let flags = Flags {
             writable: true,
             executable: false,
@@ -707,6 +734,7 @@ mod tests {
         // A table that still maps a page stays.
         m.unmap(a, PAGE_SIZE, |_, _, _| {}).unwrap();
         let mut freed = Vec::new();
+
         assert_eq!(
             m.unlink_empty(a, PAGE_SIZE, |t| {
                 freed.push(t);
@@ -726,6 +754,7 @@ mod tests {
         });
         assert_eq!(freed.len(), 3);
         assert_eq!(cleared[0], 1);
+
         assert_eq!(m.translate(c), Some(0x5000));
         assert_eq!(tables, pool_len(&m));
         // The kernel half is never visited.
@@ -752,6 +781,7 @@ mod tests {
             .map(base, 0x20_0000, MIB_2 + 2 * PAGE_SIZE, KERNEL_DATA)
             .unwrap();
         let mut seen = Vec::new();
+
         assert_eq!(
             mapper.unmap(base, PAGE_SIZE, |v, p, size| seen.push((v, p, size))),
             Err(Error::PartOfLargePage(base))
@@ -776,6 +806,7 @@ mod tests {
                 (base + MIB_2, 0x40_0000, PAGE_SIZE)
             ]
         );
+
         let root = mapper.root();
         assert_eq!(leaf(&mut pool, root, base), None);
         assert_eq!(leaf(&mut pool, root, base + MIB_2), None);
@@ -808,6 +839,7 @@ mod tests {
             .unwrap();
         m.map(slot + 0x4000_0000, 0x4000_0000, 2 << 20, KERNEL_DATA)
             .unwrap();
+
         m.map(next, 0x9000, PAGE_SIZE, KERNEL_DATA).unwrap();
         m.clear_kernel_slot(slot + 0x1234);
         for root in [kernel, user] {
@@ -835,6 +867,7 @@ mod tests {
             0x7F_FFFF_F000,
             0x7FFF_FFFF_E000,
         ];
+
         let range = (0x1_0000, 0x7FFF_FFFF_F000 - 0x1_0000);
 
         for limit in [1, 2, 3, 7, 64, 511, 512, 513, 5000, usize::MAX] {
@@ -849,6 +882,7 @@ mod tests {
                         let phys = 0x1000_0000 + n as u64 * PAGE_SIZE;
                         mapper.map(page, phys, PAGE_SIZE, USER_DATA).unwrap();
                     }
+
                     if huge {
                         mapper
                             .map(0x20_0000_0000, 0x4000_0000, 2 << 20, USER_DATA)
@@ -863,6 +897,7 @@ mod tests {
                         } else {
                             mapper.unmap_present_some(v, size, limit, |v, p| seen.push((v, p)))
                         };
+
                         steps.push(step);
                         at = step.ok().flatten();
                     }
@@ -881,6 +916,7 @@ mod tests {
         let mut mapper = Mapper::user(&mut pool, kernel).unwrap();
         let base = 0x40_0000;
         mapper.map(base, 0x9000, PAGE_SIZE, USER_DATA).unwrap();
+
         mapper
             .map(base + 2 * PAGE_SIZE, 0xA000, PAGE_SIZE, USER_DATA)
             .unwrap();
@@ -902,6 +938,7 @@ mod tests {
         let next = mapper
             .unmap_present_some(base + 2 * PAGE_SIZE, PAGE_SIZE, 2, |v, p| seen.push((v, p)))
             .unwrap();
+
         assert_eq!(next, None);
         assert_eq!(seen, [(base, 0x9000), (base + 2 * PAGE_SIZE, 0xA000)]);
         mapper.map(base, 0x9000, PAGE_SIZE, USER_DATA).unwrap();
@@ -922,6 +959,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(seen, [(0x7FFF_FFFF_E000, 0xB000)]);
+
         let mut freed = Vec::new();
         mapper.free_lower_half(|t| freed.push(t));
         // Two hierarchies of a PDPT, a directory and a page table each.
@@ -951,6 +989,7 @@ mod tests {
             }
             Some(phys)
         }
+
         fn free(&mut self, phys: u64) {
             self.freed.push(phys);
         }
@@ -967,6 +1006,7 @@ mod tests {
         // The page before a 2 MiB boundary makes the tables down to the
         // page table below it; the one after it needs a table of its own.
         let virt = 0xFFFF_C000_0200_0000u64;
+
         m.map(virt - PAGE_SIZE, 0x5000, PAGE_SIZE, KERNEL_DATA)
             .unwrap();
         let (directory, level) = m.deepest_table(virt);
@@ -982,6 +1022,7 @@ mod tests {
             freed: Vec::new(),
         };
         let mut m = Mapper::existing(&mut racing, root, true);
+
         m.map(virt + PAGE_SIZE, 0x7000, PAGE_SIZE, KERNEL_DATA)
             .unwrap();
         // Both pages are reachable, and the table that lost is given back.

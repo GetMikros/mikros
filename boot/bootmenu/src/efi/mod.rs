@@ -18,6 +18,7 @@ use bootmenu::input::{self, Action, Event, Input};
 use bootmenu::load::{self, ENTRIES_PATH, Loaded, ReadError};
 use bootmenu::menu::{Item, Menu};
 use bootmenu::pointer;
+
 use bootmenu::session::{self, Exit, KeyStroke};
 use bootmenu::text::Text;
 use core::time::Duration;
@@ -38,6 +39,7 @@ fn read_file(volume: Result<&mut FileSystem, String>, path: &str) -> Result<Vec<
     let volume = volume.map_err(ReadError::Other)?;
     let name = CString16::try_from(path)
         .map_err(|_| ReadError::Other(String::from("the path is not valid")))?;
+
     volume.read(name.as_ref()).map_err(|err| match err {
         uefi::fs::Error::Io(err) => match err.uefi_error.status() {
             Status::NOT_FOUND => ReadError::NotFound,
@@ -106,6 +108,7 @@ impl session::Keyboard for Keyboard {
             Key::Special(scan) => (scan.0, 0),
             Key::Printable(c) => (0, u16::from(c)),
         };
+
         Some(KeyStroke {
             scan_code,
             unicode_char,
@@ -132,6 +135,7 @@ fn next_events(timer: Option<&uefi::Event>, pointers: &mut Pointers) -> Vec<Even
                 // SAFETY: the clone is only used for this wait, while the
                 // timer event is still open.
                 let timer = timer.map(|t| unsafe { t.unsafe_clone() });
+
                 let has_timer = timer.is_some();
                 let events: Vec<uefi::Event> = core::iter::once(key)
                     .chain(timer)
@@ -188,6 +192,7 @@ fn show(menu: &mut Menu, mut screen: Screen, text: &mut Text, default: usize) ->
                 Action::Activate(item) => break 'outer item,
             }
         }
+
         if menu.countdown.is_none()
             && let Some(event) = timer.take()
         {
@@ -197,6 +202,7 @@ fn show(menu: &mut Menu, mut screen: Screen, text: &mut Text, default: usize) ->
             redraw(menu, &input, text, &mut canvas, &mut screen);
         }
     };
+
     if let Some(event) = timer {
         let _ = boot::close_event(event);
     }
@@ -255,6 +261,7 @@ pub fn run() -> Status {
     // protocol drops every open of it by the same image, which would leave
     // this one closed underneath.
     let mut file_system = image_file_system();
+
     let mut loaded = load_config(file_system.as_mut().map_err(|s| *s));
     drop(file_system);
     let volume = launch::boot_volume();
@@ -271,6 +278,7 @@ pub fn run() -> Status {
     let Some(mut text) = Text::new() else {
         return Status::LOAD_ERROR;
     };
+
     let mut firmware = Firmware {
         text: &mut text,
         volume,

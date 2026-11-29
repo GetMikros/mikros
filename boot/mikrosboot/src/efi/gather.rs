@@ -9,6 +9,7 @@ use mikrosboot::bootlist::Module;
 use mikrosboot::display::{self, ModeInfo, Output, PciLocation, Pixels};
 use mikrosboot::elf::{self, Kernel};
 use mikrosboot::firmware::{self, RSDP_SIZE};
+
 use mikrosboot::{cmdline, load, placement};
 use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams, ScopedProtocol};
 use uefi::fs::FileSystem;
@@ -33,6 +34,7 @@ pub struct Gathered {
     pub system: System,
     pub modules: Vec<Module>,
     pub cmdline: String,
+
     pub framebuffer: Option<Framebuffer>,
     /// The PCI function that provides the framebuffer, when one was found.
     pub framebuffer_pci: Option<PciLocation>,
@@ -65,6 +67,7 @@ fn command_line(fs: &mut FileSystem) -> Result<(String, Handle), Failure> {
     let step = "finding the command line";
     let image = boot::open_protocol_exclusive::<LoadedImage>(boot::image_handle())
         .map_err(|e| Failure::new(step, alloc::format!("{e}")))?;
+
     let device = image
         .device()
         .ok_or_else(|| Failure::new(step, "the bootloader has no device"))?;
@@ -87,6 +90,7 @@ fn command_line(fs: &mut FileSystem) -> Result<(String, Handle), Failure> {
     let options = image
         .load_options_as_bytes()
         .and_then(cmdline::from_load_options);
+
     let line = cmdline::compose(conf, options);
     cmdline::check_len(&line).map_err(|e| Failure::new(step, e))?;
     // The firmware's device path still names the partition's old GUID.
@@ -108,6 +112,7 @@ fn renew_guids(
     conf: &str,
 ) -> (String, Option<Vec<mikrosboot::gpt::renew::Renamed>>) {
     let renewed = cmdline::renewed(conf);
+
     let rng = boot::get_handle_for_protocol::<Rng>()
         .ok()
         .and_then(|handle| boot::open_protocol_exclusive::<Rng>(handle).ok());
@@ -116,6 +121,7 @@ fn renew_guids(
         None => Err(String::from("there is no EFI_RNG_PROTOCOL")),
         Some(mut rng) => {
             let mut random = |bytes: &mut [u8]| rng.get_rng(None, bytes).is_ok();
+
             let write_conf = || {
                 let name = CString16::try_from(BOOT_CONF_PATH).map_err(|_| "bad path")?;
                 let text = alloc::format!("{renewed}\n");
@@ -125,6 +131,7 @@ fn renew_guids(
             super::partition::renew_guids(device, &mut random, write_conf)
         }
     };
+
     match result {
         Ok(renamed) => (renewed, Some(renamed)),
         Err(why) => {
@@ -145,6 +152,7 @@ fn boot_partition(image: &LoadedImage) -> Option<[u8; 16]> {
         agent: boot::image_handle(),
         controller: None,
     };
+
     // SAFETY: GetProtocol takes the protocol from no driver, and the
     // path is dropped before boot services end.
     let path = unsafe {
@@ -161,12 +169,14 @@ fn open_gop() -> Option<(Handle, ScopedProtocol<GraphicsOutput>)> {
         // and its console output handle is either null or a valid handle.
         unsafe { Handle::from_ptr(st.as_ref().stdout_handle) }
     });
+
     let open = |handle: Handle| {
         let params = OpenProtocolParams {
             handle,
             agent: boot::image_handle(),
             controller: None,
         };
+
         // SAFETY: GetProtocol does not take ownership, so the console driver
         // keeps using the protocol until boot services end.
         unsafe {
@@ -175,6 +185,7 @@ fn open_gop() -> Option<(Handle, ScopedProtocol<GraphicsOutput>)> {
         .ok()
         .map(|gop| (handle, gop))
     };
+
     display::find(console, open, || {
         boot::get_handle_for_protocol::<GraphicsOutput>().ok()
     })
@@ -238,6 +249,7 @@ impl Output for Gop {
         let (width, height) = info.resolution();
         let mut buffer = self.gop.frame_buffer();
         let as_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+
         Some(display::Mode {
             phys_base: buffer.as_mut_ptr() as u64,
             size: buffer.size() as u64,
@@ -256,6 +268,7 @@ fn framebuffer(cmdline: &str) -> Result<(Option<Framebuffer>, Option<PciLocation
     let Some((handle, gop)) = open_gop() else {
         return Ok((None, None));
     };
+
     let modes = gop.modes().collect();
     let framebuffer =
         display::framebuffer(&mut Gop { gop, modes }, cmdline::video_mode(cmdline))
@@ -274,9 +287,11 @@ fn rsdp() -> Result<u64, Failure> {
     })
     .filter(|&a| a != 0)
     .ok_or_else(|| Failure::new(step, "the firmware has no ACPI 2.0 table"))?;
+
     // SAFETY: boot services identity-map memory, and the configuration table
     // entry points at the RSDP, which is at least RSDP_SIZE bytes long.
     let head = unsafe { core::slice::from_raw_parts(address as *const u8, RSDP_SIZE) };
+
     let length = u32::from_le_bytes([head[20], head[21], head[22], head[23]]) as usize;
     let len = if length > RSDP_SIZE && length <= RSDP_MAX {
         length
@@ -312,6 +327,7 @@ fn random_words() -> Vec<u64> {
     let rng = boot::get_handle_for_protocol::<Rng>()
         .ok()
         .and_then(|handle| boot::open_protocol_exclusive::<Rng>(handle).ok());
+
     if rng.is_some_and(|mut rng| rng.get_rng(None, &mut bytes).is_ok()) {
         return bytes
             .as_chunks::<8>()
@@ -320,6 +336,7 @@ fn random_words() -> Vec<u64> {
             .map(|c| u64::from_le_bytes(*c))
             .collect();
     }
+
     if core::arch::x86_64::__cpuid(1).ecx & (1 << 30) == 0 {
         return Vec::new();
     }
@@ -336,6 +353,7 @@ fn random_words() -> Vec<u64> {
 #[target_feature(enable = "rdrand")]
 unsafe fn rdrand_words() -> Vec<u64> {
     let mut words = Vec::new();
+
     for _ in 0..placement::WORDS {
         let mut word = 0;
         if !(0..10).any(|_| core::arch::x86_64::_rdrand64_step(&mut word) == 1) {
@@ -368,6 +386,7 @@ pub fn gather() -> Result<Gathered, Failure> {
     let found = partition::find(device, cmdline)?;
     let kernel_file = found.kernel;
     let range_start = boot_protocol::x86_64::KERNEL_RANGE_START;
+
     let kernel = elf::check(&kernel_file, range_start)
         .map_err(|e| Failure::new("checking the kernel", e))?;
     let layout = load::layout(&kernel);
@@ -385,6 +404,7 @@ pub fn gather() -> Result<Gathered, Failure> {
         system: found.volume,
         modules: found.modules,
         cmdline,
+
         framebuffer,
         framebuffer_pci,
         rsdp: rsdp()?,

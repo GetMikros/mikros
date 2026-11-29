@@ -54,6 +54,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
     }
     let pixel_offset = u32_at(data, 10)? as usize;
     let header_size = u32_at(data, 14)? as usize;
+
     if header_size < 40 {
         return Err(Error::Unsupported);
     }
@@ -76,12 +77,14 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
         (BI_RGB, 16) => (0x7c00, 0x03e0, 0x001f, 0),
         (BI_RGB, 32) => (0x00ff_0000, 0x0000_ff00, 0x0000_00ff, 0),
         (BI_RGB, 1 | 4 | 8 | 24) => (0, 0, 0, 0),
+
         (BI_BITFIELDS, 16 | 32) => {
             let alpha = if header_size >= 56 {
                 u32_at(data, 54 + 12)?
             } else {
                 0
             };
+
             (
                 u32_at(data, 54)?,
                 u32_at(data, 58)?,
@@ -98,6 +101,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
         } else {
             colors_used.min(1 << bits)
         };
+
         let start = 14 + header_size;
         (0..count)
             .map(|i| u32_at(data, start + 4 * i).map(|c| 0xff00_0000 | (c & 0x00ff_ffff)))
@@ -122,6 +126,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
                     let index = usize::from(byte >> shift) & ((1 << bits) - 1);
                     *palette.get(index).ok_or(Error::Unsupported)?
                 }
+
                 24 => {
                     let p = &line[x * 3..x * 3 + 3];
                     0xff00_0000 | u32::from(p[2]) << 16 | u32::from(p[1]) << 8 | u32::from(p[0])
@@ -138,6 +143,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
                             line[x * 4 + 3],
                         ])
                     };
+
                     let (r, g, b, a) = masks;
                     let alpha = if a == 0 { 255 } else { channel(value, a) };
                     u32::from(alpha) << 24
@@ -164,6 +170,7 @@ impl Image {
         if self.width <= max && self.height <= max {
             return self;
         }
+
         let (width, height) = if self.width >= self.height {
             (max, (self.height * max / self.width).max(1))
         } else {
@@ -176,12 +183,14 @@ impl Image {
                 y * self.height / height,
                 ((y + 1) * self.height / height).max(y * self.height / height + 1),
             );
+
             for x in 0..width {
                 let (x0, x1) = (
                     x * self.width / width,
                     ((x + 1) * self.width / width).max(x * self.width / width + 1),
                 );
                 let mut sum = [0u64; 4];
+
                 for sy in y0..y1 {
                     for sx in x0..x1 {
                         let p = self.pixels[sy * self.width + sx];
@@ -190,6 +199,7 @@ impl Image {
                         }
                     }
                 }
+
                 let n = ((y1 - y0) * (x1 - x0)) as u64;
                 let avg = |i: usize| ((sum[i] + n / 2) / n) as u32;
                 pixels.push(avg(0) << 24 | avg(1) << 16 | avg(2) << 8 | avg(3));

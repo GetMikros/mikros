@@ -13,12 +13,14 @@ pub enum Event {
     Down,
     /// Up: to the previous row of cards, or from the buttons to the last.
     Up,
+
     /// Enter or Space.
     Activate,
     /// Any other key.
     OtherKey,
     /// The pointer moved to (x, y) on the screen.
     PointerMoved(i32, i32),
+
     /// The primary button went down.
     PointerPressed,
     /// The primary button went up.
@@ -107,6 +109,7 @@ impl Input {
                 Some((item, _)) => Action::Activate(item),
                 None => Action::None,
             },
+
             Event::OtherKey | Event::Second => Action::None,
             Event::PointerMoved(x, y) => {
                 self.pointer = Some((x, y));
@@ -120,6 +123,7 @@ impl Input {
                 self.pressed = self.item_under_pointer(menu);
                 Action::None
             }
+
             Event::PointerReleased => {
                 let pressed = self.pressed.take();
                 match pressed {
@@ -148,6 +152,7 @@ impl Input {
                 *seconds -= 1;
                 Action::Redraw
             }
+
             Some(_) => {
                 menu.countdown = None;
                 Action::Activate(Item::Card(self.countdown_entry))
@@ -165,6 +170,7 @@ fn move_focus(menu: &mut Menu, step: isize) -> Action {
         return Action::None;
     }
     let count = items.len() as isize;
+
     let current = menu
         .focus
         .and_then(|(item, _)| items.iter().position(|&i| i == item));
@@ -187,6 +193,7 @@ fn move_vertically(menu: &mut Menu, down: bool, width: i32, height: i32) -> Acti
     let Some((item, _)) = menu.focus else {
         return move_focus(menu, if down { 1 } else { -1 });
     };
+
     let grid = menu.grid(width, height);
     let center = |item| {
         let (x, _, w, _) = menu.bounds(item, width, height);
@@ -209,10 +216,12 @@ fn move_vertically(menu: &mut Menu, down: bool, width: i32, height: i32) -> Acti
                 false => None,
             }
         }
+
         Item::Button(_) if down => None,
         Item::Button(_) if menu.cards.is_empty() => None,
         Item::Button(_) => nearest(grid.rows - 1, center(item)).map(Item::Card),
     };
+
     match target {
         Some(target) => {
             menu.focus = Some((target, FocusSource::Keyboard));

@@ -63,6 +63,7 @@ fn elf(entry: u64, phs: &[Ph], notes: &[u8]) -> Vec<u8> {
     f[32..40].copy_from_slice(&64u64.to_le_bytes());
     f[54..56].copy_from_slice(&56u16.to_le_bytes());
     f[56..58].copy_from_slice(&(phs.len() as u16).to_le_bytes());
+
     for (i, p) in phs.iter().enumerate() {
         let h = &mut f[64 + 56 * i..][..56];
         h[0..4].copy_from_slice(&p.kind.to_le_bytes());
@@ -73,6 +74,7 @@ fn elf(entry: u64, phs: &[Ph], notes: &[u8]) -> Vec<u8> {
         h[40..48].copy_from_slice(&p.mem_size.to_le_bytes());
         h[48..56].copy_from_slice(&p.align.to_le_bytes());
     }
+
     f[NOTE_AT as usize..][..notes.len()].copy_from_slice(notes);
     f
 }
@@ -138,6 +140,7 @@ fn refuses_bad_load_segments() {
         Err(Error::BadSegment(1))
     );
     let outside = load(R, 0x2fff, START + 0x1fff, 2, 2);
+
     assert_eq!(
         check(&kernel(&[text(), outside]), START),
         Err(Error::BadSegment(1))
@@ -154,6 +157,7 @@ fn refuses_bad_load_segments() {
         Err(Error::OutsideKernelRange(1))
     );
     let past_top = load(R, 0x2000, u64::MAX - 0xfff, 0, 0x2000);
+
     assert_eq!(
         check(&kernel(&[text(), past_top]), START),
         Err(Error::OutsideKernelRange(1))
@@ -173,6 +177,7 @@ fn refuses_overlaps_wx_and_bad_entries() {
         Err(Error::Overlap(0, 1))
     );
     let wx = load(R | PF_W | PF_X, 0x2000, START + 0x2000, 0x10, 0x10);
+
     assert_eq!(
         check(&kernel(&[text(), wx]), START),
         Err(Error::WritableAndExecutable(1))
@@ -189,6 +194,7 @@ fn checks_the_version_note() {
     let n = note(2, 3);
     let newer = elf(START, &[text(), note_ph(n.len())], &n);
     assert_eq!(check(&newer, START), Err(Error::WrongVersion(2, 3)));
+
     let n = note(1, 7);
     let minor = elf(START, &[text(), note_ph(n.len())], &n);
     assert_eq!(check(&minor, START).unwrap().version, (1, 7));
@@ -228,6 +234,7 @@ fn dyn_kernel(entries: &[(u64, u64)], table: &[[u64; 3]], more: &[Ph]) -> Vec<u8
     let dynamic = Ph {
         kind: PT_DYNAMIC,
         flags: R,
+
         offset: DYNAMIC_AT,
         vaddr: 0,
         file_size: 16 * (entries.len() as u64 + 1),
@@ -244,6 +251,7 @@ fn dyn_kernel(entries: &[(u64, u64)], table: &[[u64; 3]], more: &[Ph]) -> Vec<u8
         f[at..at + 8].copy_from_slice(&tag.to_le_bytes());
         f[at + 8..at + 16].copy_from_slice(&value.to_le_bytes());
     }
+
     for (i, words) in table.iter().enumerate() {
         for (j, word) in words.iter().enumerate() {
             let at = TABLE_AT + 24 * i + 8 * j;
@@ -270,11 +278,13 @@ fn accepts_a_position_independent_kernel() {
     ];
     let k = check(&dyn_kernel(&table_entries(2), &table, &[]), START).unwrap();
     assert!(k.relocatable);
+
     assert_eq!(
         k.relocations,
         [
             Relocation {
                 offset: START + 0x1100,
+
                 addend: START + 0x10
             },
             Relocation {
@@ -283,6 +293,7 @@ fn accepts_a_position_independent_kernel() {
             },
         ]
     );
+
     let none = check(&dyn_kernel(&[], &[], &[]), START).unwrap();
     assert!(none.relocations.is_empty());
 }
@@ -297,6 +308,7 @@ fn refuses_position_independent_kernels_with_other_relocations() {
         f
     };
     assert_eq!(check(&without, START), Err(Error::DynamicSegments(0)));
+
     let second = Ph {
         kind: PT_DYNAMIC,
         flags: R,
@@ -306,6 +318,7 @@ fn refuses_position_independent_kernels_with_other_relocations() {
         mem_size: 0,
         align: 8,
     };
+
     assert_eq!(
         check(&dyn_kernel(&entries, &[good], &[second]), START),
         Err(Error::DynamicSegments(2))
@@ -318,6 +331,7 @@ fn refuses_position_independent_kernels_with_other_relocations() {
         (DT_PLTRELSZ, 24),
     ] {
         let entries = [entries[0], entries[1], entries[2], other];
+
         assert_eq!(
             check(&dyn_kernel(&entries, &[good], &[]), START),
             Err(Error::BadRelocations),
@@ -325,6 +339,7 @@ fn refuses_position_independent_kernels_with_other_relocations() {
             other.0
         );
     }
+
     let wide = [entries[0], entries[1], (DT_RELAENT, 32)];
     assert_eq!(
         check(&dyn_kernel(&wide, &[good], &[]), START),
@@ -339,6 +354,7 @@ fn refuses_position_independent_kernels_with_other_relocations() {
     let absolute = rela(START + 0x1100, 1, START);
     let named = rela(START + 0x1100, 1 << 32 | R_X86_64_RELATIVE, START);
     let outside = rela(START + 0x300c, R_X86_64_RELATIVE, START);
+
     for (i, bad) in [absolute, named, outside].into_iter().enumerate() {
         assert_eq!(
             check(&dyn_kernel(&table_entries(2), &[good, bad], &[]), START),

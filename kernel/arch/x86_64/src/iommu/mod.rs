@@ -72,6 +72,7 @@ impl Config {
         f: impl FnOnce(*mut u32) -> T,
     ) -> Option<T> {
         let (bus, device, function) = ((rid >> 8) as u8, (rid >> 3 & 0x1F) as u8, (rid & 7) as u8);
+
         let phys = self
             .0
             .iter()
@@ -116,6 +117,7 @@ impl Config {
         } else {
             at + 8
         };
+
         self.write32(segment, rid, data, u32::from(vector));
         let header = self.read32(segment, rid, at);
         self.write32(segment, rid, at, header | 1 << 16);
@@ -138,6 +140,7 @@ impl Config {
                     // Functions other than 0 exist only on multi-function
                     // devices, which bit 7 of the header type marks.
                     let multi = self.read32(segment, first, 0x0C) >> 16 & 0x80 != 0;
+
                     for function in 0..if multi { 8 } else { 1 } {
                         let rid = first | function;
                         if self.read32(segment, rid, 0) & 0xFFFF != 0xFFFF {
@@ -147,6 +150,7 @@ impl Config {
                 }
             }
         }
+
         found
     }
 }
@@ -176,6 +180,7 @@ pub fn init(info: &BootInfo) {
     let mem = DirectMem(info);
     let tables = Tables::new(&mem, info.firmware_table_phys).unwrap_or_else(|e| panic!("{e}"));
     let found = |signature| tables.find(signature).unwrap_or_else(|e| panic!("{e}"));
+
     let config =
         Config(found(*b"MCFG").map_or(Vec::new(), |m| kernel_core::acpi::ecams(m).collect()));
     let result = match (found(*b"DMAR"), found(*b"IVRS")) {
@@ -195,6 +200,7 @@ pub fn init(info: &BootInfo) {
                 Units::Vtd(v) => (v.units.len(), "VT-d"),
                 Units::Amd(a) => (a.units.len(), "AMD-Vi"),
             };
+
             let remapped = if iommu.remapping == Remapping::Off {
                 "not "
             } else {
@@ -230,6 +236,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             .filter_map(|s| s.resolve(segment, config))
             .collect()
     };
+
     let mut iommu = Iommu {
         units: Units::Vtd(Vtd {
             units: Vec::new(),
@@ -247,6 +254,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             segment,
             base,
             include_all,
+
             scopes,
         } = s
         {
@@ -267,6 +275,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
                 targets: resolve(*segment, scopes),
                 aliases,
             });
+
             match vtd::Unit::new(*base) {
                 Ok(unit) => v.units.push(unit),
                 Err(e) => {
@@ -283,6 +292,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
                 segment,
                 base,
                 limit,
+
                 scopes,
             } = s
             {
@@ -293,6 +303,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
                 }
             }
         }
+
         let Units::Vtd(v) = &mut iommu.units else {
             unreachable!()
         };
@@ -315,6 +326,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             iommu.remapping = Remapping::Vtd;
             v.wide = wide;
         }
+
         for unit in &v.units {
             unit.report_faults(
                 crate::apic::IOMMU_FAULT_VECTOR,
@@ -353,6 +365,7 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
         // Memory reserved for every device is given to each function
         // that configuration space shows.
         let mut present: Option<Vec<u16>> = None;
+
         for r in ivrs::reserved(ivrs) {
             let devices: Vec<u16> = match r.devices {
                 Devices::All => present
@@ -376,6 +389,7 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
             }
             iommu.remapping = Remapping::Amd;
         }
+
         for cover in &a.covers {
             let vector = crate::apic::IOMMU_FAULT_VECTOR;
             if !config.enable_msi(cover.segment, cover.device, vector) {
@@ -429,6 +443,7 @@ impl Iommu {
                 let i = dmar::covering(&v.covers, rid)?;
                 Some(Unit::Vtd(&mut v.units[i], rid))
             }
+
             Units::Amd(a) => {
                 let i = a.covers.iter().position(|c| c.covers(rid))?;
                 Some(Unit::Amd(a.units.get_mut(i)?, rid as u16))
@@ -469,6 +484,7 @@ impl Iommu {
             let Some(mut unit) = self.unit(id) else {
                 continue;
             };
+
             let mut page = base / PAGE_SIZE * PAGE_SIZE;
             while page < end {
                 unit.map(page, read, write)?;
@@ -499,6 +515,7 @@ pub fn domains(
         true => Some(IOMMU.lock()),
         false => IOMMU.try_lock(),
     };
+
     let Some(Some(iommu)) = iommu.as_deref() else {
         return Ok(());
     };
@@ -535,6 +552,7 @@ pub fn map(rid: u64, phys: u64, read: bool, write: bool) -> Result<(), Error> {
     if let Some(mut unit) = own.and_then(|id| iommu.unit(id)) {
         unit.map(phys, read, write)?;
     }
+
     if let Some(mut unit) = alias.and_then(|id| iommu.unit(id))
         && let Err(e) = unit.map(phys, read, write)
     {
@@ -567,6 +585,7 @@ pub fn sync(rid: u64) -> Result<(), Error> {
     let Some(iommu) = iommu.as_mut() else {
         return Ok(());
     };
+
     for id in iommu.ids(rid).into_iter().flatten() {
         if let Some(mut unit) = iommu.unit(id) {
             unit.sync()?;
@@ -587,6 +606,7 @@ pub fn remapping() -> Remapping {
 /// carry, from the DMAR or IVRS table.
 pub fn io_apic_source(id: u8) -> Option<u64> {
     let iommu = IOMMU.lock();
+
     match &iommu.as_ref()?.units {
         Units::Vtd(v) => v.covers.iter().find_map(|u| {
             u.targets.iter().find_map(|t| match t {
@@ -594,6 +614,7 @@ pub fn io_apic_source(id: u8) -> Option<u64> {
                 _ => None,
             })
         }),
+
         Units::Amd(a) => a.covers.iter().find_map(|u| {
             let device = u.io_apics.iter().find(|(i, _)| *i == id)?.1;
             Some(u64::from(u.segment) << 16 | u64::from(device))
@@ -610,6 +631,7 @@ pub fn io_apic_source(id: u8) -> Option<u64> {
 /// unless interrupts are remapped.
 pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> {
     let mut guard = IOMMU.lock();
+
     let Some(iommu) = guard.as_mut() else {
         return Ok(());
     };
@@ -624,6 +646,7 @@ pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> 
                 Some(level) => {
                     let id = u64::from(id);
                     let destination = if v.wide { id } else { id << 8 };
+
                     let low =
                         1 | u64::from(level) << 4 | u64::from(vector) << 16 | destination << 32;
                     // Verify the full 16-bit source ID.
@@ -631,6 +654,7 @@ pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> 
                 }
                 None => [0, 0],
             };
+
             let index = u16::from(vector - DEVICE_VECTORS.start);
             v.units
                 .iter_mut()
@@ -641,6 +665,7 @@ pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> 
             let Some(i) = a.covers.iter().position(|c| c.covers(source)) else {
                 return Err(Error::NotSupported);
             };
+
             // Remapping on, fixed delivery in physical mode.
             let entry = match level {
                 Some(_) => 1 | (id & 0xFF) << 8 | u32::from(vector) << 16,
@@ -673,6 +698,7 @@ fn log_fault(source: u64, addr: u64, write: bool, now: i64) {
             oldest.map_or(0, |(i, _)| i)
         }
     };
+
     let (rid, last) = logged[slot];
     if rid == source && now.saturating_sub(last) < FAULT_LOG_INTERVAL {
         return;
@@ -703,6 +729,7 @@ pub fn fault_interrupt() {
                 unit.take_faults(|sid, addr, write| log_fault(segment | sid, addr, write, now));
             }
         }
+
         Units::Amd(a) => {
             for (unit, covers) in a.units.iter().zip(&a.covers) {
                 let segment = u64::from(covers.segment) << 16;
