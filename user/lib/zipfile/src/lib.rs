@@ -20,6 +20,7 @@ pub const TIMESTAMP: u16 = 0x5455;
 /// The flags of encryption, of a data descriptor after the data, and of
 /// names in UTF-8.
 pub const ENCRYPTED: u16 = 1;
+
 pub const DESCRIBED: u16 = 1 << 3;
 pub const UTF8: u16 = 1 << 11;
 pub const STORED: u16 = 0;
@@ -41,6 +42,7 @@ pub struct Record {
     pub method: u16,
     pub time: u16,
     pub date: u16,
+
     pub crc: u32,
     pub compressed: u64,
     pub size: u64,
@@ -84,6 +86,7 @@ impl Record {
 /// The extra fields of `extra`, by ID; those cut short are left out.
 pub fn fields(extra: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     let mut rest = extra;
+
     std::iter::from_fn(move || {
         if rest.len() < 4 {
             return None;
@@ -123,6 +126,7 @@ pub fn read_at<F: Read + Seek>(file: &mut F, offset: u64, count: u64) -> Result<
     file.seek(SeekFrom::Start(offset))
         .map_err(|e| format!("cannot read the archive: {e}"))?;
     let mut bytes = Vec::new();
+
     file.take(count)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("cannot read the archive: {e}"))?;
@@ -143,6 +147,7 @@ pub fn read<F: Read + Seek>(file: &mut F) -> Result<Directory, String> {
     let found = (0..tail.len().saturating_sub(21)).rev().find(|&i| {
         u32_at(&tail, i) == END && i + 22 + usize::from(u16_at(&tail, i + 20)) <= tail.len()
     });
+
     let i = found.ok_or_else(not_zip)?;
     let at = length - tail_length + i as u64;
     let end = &tail[i..i + 22];
@@ -161,6 +166,7 @@ pub fn read<F: Read + Seek>(file: &mut F) -> Result<Directory, String> {
             if u32_at(&record, 0) != END64 || u32_at(&locator, 16) > 1 {
                 return Err(not_zip());
             }
+
             disks = (
                 u16::try_from(u32_at(&record, 16)).unwrap_or(u16::MAX),
                 u16::try_from(u32_at(&record, 20)).unwrap_or(u16::MAX),
@@ -182,6 +188,7 @@ pub fn read<F: Read + Seek>(file: &mut F) -> Result<Directory, String> {
     let bytes = read_at(file, start, size)?;
     let mut records = Vec::new();
     let mut rest = &bytes[..];
+
     for _ in 0..count {
         let (record, used) = parse(rest).ok_or_else(not_zip)?;
         records.push(record);
@@ -215,6 +222,7 @@ fn parse(bytes: &[u8]) -> Option<(Record, usize)> {
         method: u16_at(bytes, 10),
         time: u16_at(bytes, 12),
         date: u16_at(bytes, 14),
+
         crc: u32_at(bytes, 16),
         compressed: u64::from(u32_at(bytes, 20)),
         size: u64::from(u32_at(bytes, 24)),
@@ -234,6 +242,7 @@ fn parse(bytes: &[u8]) -> Option<(Record, usize)> {
             continue;
         }
         let mut at = 0;
+
         let mut next = |field: &mut u64| -> Option<()> {
             if *field == 0xffff_ffff {
                 *field = u64_at(data.get(at..at + 8)?, 0);
@@ -259,6 +268,7 @@ struct Tm {
     min: c_int,
     hour: c_int,
     mday: c_int,
+
     mon: c_int,
     year: c_int,
     wday: c_int,
@@ -280,6 +290,7 @@ pub fn from_dos(time: u16, date: u16) -> i64 {
         min: c_int::from((time >> 5) & 0x3f),
         hour: c_int::from(time >> 11),
         mday: c_int::from(date & 0x1f),
+
         mon: c_int::from((date >> 5) & 0x0f) - 1,
         year: c_int::from(date >> 9) + 80,
         wday: 0,
@@ -288,6 +299,7 @@ pub fn from_dos(time: u16, date: u16) -> i64 {
         gmtoff: 0,
         zone: std::ptr::null(),
     };
+
     // SAFETY: the pointer is valid for the call.
     unsafe { mktime(&mut tm) }
 }
@@ -302,6 +314,7 @@ pub fn to_dos(seconds: i64) -> (u16, u16) {
     }
     // SAFETY: `localtime_r` filled it in.
     let tm = unsafe { tm.assume_init() };
+
     if tm.year < 80 {
         return (0, 0x21);
     }
@@ -328,6 +341,7 @@ mod tests {
         bytes.extend(DEFLATED.to_le_bytes());
         bytes.extend([0, 0, 0x21, 0]);
         bytes.extend(7u32.to_le_bytes());
+
         let (small, extra) = match big {
             true => {
                 let mut extra = Vec::new();
@@ -349,6 +363,7 @@ mod tests {
         bytes.extend(0u16.to_le_bytes());
         bytes.extend(0u16.to_le_bytes());
         bytes.extend((0o100640u32 << 16).to_le_bytes());
+
         bytes.extend(small.to_le_bytes());
         bytes.extend(name.as_bytes());
         bytes.extend(extra);
@@ -379,6 +394,7 @@ mod tests {
         bytes.extend(&records);
         bytes.extend(end(2, records.len() as u32, 100));
         let directory = read(&mut io::Cursor::new(&bytes)).unwrap();
+
         assert_eq!(
             (directory.start, directory.end),
             (100, 100 + records.len() as u64)
@@ -394,6 +410,7 @@ mod tests {
         assert_eq!(a.mode(), Some(0o100640));
         assert_eq!(a.modified(), 1_700_000_000);
         assert!(!a.is_folder() && !a.is_link());
+
         assert_eq!(
             (big.size, big.compressed, big.offset),
             (5 << 32, 6 << 32, 7 << 32)
@@ -413,6 +430,7 @@ mod tests {
         bytes.extend([0; 8]);
         bytes.extend(1u64.to_le_bytes());
         bytes.extend(1u64.to_le_bytes());
+
         bytes.extend((records.len() as u64).to_le_bytes());
         bytes.extend(0u64.to_le_bytes());
         bytes.extend(LOCATOR64.to_le_bytes());
@@ -437,6 +455,7 @@ mod tests {
         // A directory beyond its end record.
         let mut bytes = records.clone();
         bytes.extend(end(1, records.len() as u32 + 1, 0));
+
         assert!(read(&mut io::Cursor::new(&bytes)).is_err());
         // Several disks.
         let mut bytes = records.clone();

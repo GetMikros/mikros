@@ -71,6 +71,7 @@ pub fn unsignalled<R>(call: impl FnOnce() -> R) -> R {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn mikros_executable_path(buf: *mut u8, len: usize) -> i64 {
     let pid = PID.load(Ordering::Relaxed);
+
     let info = match unsignalled(|| launcher().get_info(pid, FOREVER)) {
         Ok(Ok(reply)) => reply.info,
         Ok(Err(status)) => return -errno::from_status(i64::from(status.into_raw())),
@@ -90,6 +91,7 @@ pub struct CProcessInfo {
     pid: i32,
     parent: i32,
     process_group: i32,
+
     session: i32,
     login_session: u32,
     user: u32,
@@ -129,6 +131,7 @@ unsafe extern "C" fn mikros_process_list(pids: *mut i32, max: usize) -> isize {
     let Ok(listed) = unsignalled(|| launcher().list(FOREVER)) else {
         return failed(EIO) as isize;
     };
+
     for (i, &pid) in listed.pids.iter().take(max).enumerate() {
         // SAFETY: the caller gives room for `max` IDs, and `i` is below.
         unsafe { *pids.add(i) = pid as i32 };
@@ -148,6 +151,7 @@ unsafe extern "C" fn mikros_process_info(pid: i32, out: *mut CProcessInfo) -> i3
     let Ok(pid) = u32::try_from(pid) else {
         return failed(ESRCH) as i32;
     };
+
     let info = match unsignalled(|| launcher().get_info(pid, FOREVER)) {
         Ok(Ok(reply)) => reply.info,
         Ok(Err(Status::NotFound | Status::AccessDenied)) => return failed(ESRCH) as i32,
@@ -161,6 +165,7 @@ unsafe extern "C" fn mikros_process_info(pid: i32, out: *mut CProcessInfo) -> i3
     out.parent = info.parent as i32;
     out.process_group = info.process_group as i32;
     out.session = info.session as i32;
+
     out.login_session = info.login_session;
     out.user = info.user;
     out.koid = info.koid;
@@ -228,6 +233,7 @@ pub fn setpgid(pid: i64, pgid: i64) -> i64 {
     if pgid < 0 {
         return -EINVAL;
     }
+
     let pid = match pid {
         0 => PID.load(Ordering::Relaxed),
         pid => match u32::try_from(pid) {
@@ -235,6 +241,7 @@ pub fn setpgid(pid: i64, pgid: i64) -> i64 {
             Err(_) => return -ESRCH,
         },
     };
+
     let Ok(group) = u32::try_from(if pgid == 0 { i64::from(pid) } else { pgid }) else {
         return -EINVAL;
     };
@@ -267,6 +274,7 @@ fn kill_all(signo: i64) -> i64 {
             Err(_) => return -EIO,
         }
     }
+
     match (signalled, refused) {
         (true, _) => 0,
         (false, true) => -EPERM,
@@ -281,6 +289,7 @@ pub fn kill(pid: i64, signo: i64) -> i64 {
     if !(0..=64).contains(&signo) {
         return -EINVAL;
     }
+
     let group = match pid {
         1.. => None,
         0 => match info(0) {
@@ -302,6 +311,7 @@ pub fn kill(pid: i64, signo: i64) -> i64 {
             .kill_group(group, signo, FOREVER)
             .map(|r| r.map(drop)),
     });
+
     match result {
         Ok(Ok(())) => 0,
         Ok(Err(status)) => -kill_error(status),

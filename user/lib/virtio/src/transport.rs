@@ -21,6 +21,7 @@ const DRIVER_FEATURE: u64 = 0x0C;
 const CONFIG_MSIX_VECTOR: u64 = 0x10;
 const DEVICE_STATUS: u64 = 0x14;
 const CONFIG_GENERATION: u64 = 0x15;
+
 const QUEUE_SELECT: u64 = 0x16;
 const QUEUE_SIZE: u64 = 0x18;
 const QUEUE_MSIX_VECTOR: u64 = 0x1A;
@@ -39,6 +40,7 @@ const FAILED: u8 = 128;
 /// The ISR status bits of a used ring update and a configuration change.
 const ISR_QUEUE: u8 = 1 << 0;
 const ISR_CONFIG: u8 = 1 << 1;
+
 /// How long the INTx task waits after an acknowledgement failed, for a
 /// `Reconnect` to bring a channel that takes it.
 const ACK_RETRY: i64 = 10 * 1_000_000;
@@ -59,6 +61,7 @@ type Bus = Rc<RefCell<Rc<DeviceAsyncClient>>>;
 pub struct Transport {
     device: Bus,
     reactor: Reactor,
+
     bti: OwnedHandle,
     structures: Rc<Structures>,
     queues: Vec<Rc<Queue>>,
@@ -136,6 +139,7 @@ impl Transport {
             if common.read8(DEVICE_STATUS) & FEATURES_OK == 0 {
                 return Err(Error::FeaturesRefused);
             }
+
             let interrupts = match device.enable_msi(u32::from(queues) + 1).await {
                 Ok(Ok(enabled)) => Interrupts::Msi(enabled.interrupts),
                 _ => match device.get_interrupt().await {
@@ -144,6 +148,7 @@ impl Transport {
                     Err(_) => return Err(Error::Channel),
                 },
             };
+
             let vectors = match &interrupts {
                 Interrupts::Msi(list) => list.len() as u16,
                 Interrupts::Intx(_) => 0,
@@ -164,6 +169,7 @@ impl Transport {
                 common.write16(QUEUE_SIZE, size);
                 let (mut queue, [desc, driver, used]) =
                     Queue::new(index, size, dma, &bti, process)?;
+
                 common.write64(QUEUE_DESC, desc);
                 common.write64(QUEUE_DRIVER, driver);
                 common.write64(QUEUE_DEVICE, used);
@@ -191,6 +197,7 @@ impl Transport {
         };
         let config_changes = Rc::new(ConfigChanges::default());
         let device = Rc::new(RefCell::new(device));
+
         let kept = watch(
             &device,
             &structures,
@@ -211,6 +218,7 @@ impl Transport {
             _interrupts: kept,
             config_changes,
         });
+
         Ok(Started {
             transport,
             features,
@@ -250,6 +258,7 @@ impl Transport {
             if count > seen {
                 return Poll::Ready(count);
             }
+
             self.config_changes
                 .waiting
                 .borrow_mut()
@@ -316,6 +325,7 @@ async fn reset(structures: &Structures, reactor: &Reactor) -> Result<(), Error> 
     let common = &structures.common;
     common.write8(DEVICE_STATUS, 0);
     let deadline = now() + RESET_LIMIT;
+
     while common.read8(DEVICE_STATUS) != 0 {
         if now() >= deadline {
             return Err(Error::ResetTimedOut);
@@ -334,6 +344,7 @@ fn negotiate(structures: &Structures, wanted: u64) -> Result<u64, Error> {
         common.write32(DEVICE_FEATURE_SELECT, half);
         offered |= u64::from(common.read32(DEVICE_FEATURE)) << (32 * half);
     }
+
     if offered & F_VERSION_1 == 0 {
         return Err(Error::NotModern);
     }
@@ -373,6 +384,7 @@ fn watch(
                 let config = (vector == 0).then(|| config_changes.clone());
                 let raw = interrupt.raw();
                 let reactor = reactor.clone();
+
                 spawner.spawn(async move {
                     while reactor.signals(raw, SIGNALED).await.is_ok() {
                         // SAFETY: the call takes no pointers.
@@ -380,6 +392,7 @@ fn watch(
                         for queue in &mine {
                             queue.process_used();
                         }
+
                         if let Some(changes) = &config {
                             changes.add();
                         }
@@ -403,6 +416,7 @@ fn watch(
                             queue.process_used();
                         }
                     }
+
                     if isr & ISR_CONFIG != 0 {
                         changes.add();
                     }
@@ -414,6 +428,7 @@ fn watch(
                     }
                 }
             });
+
             alloc::vec![event]
         }
     }

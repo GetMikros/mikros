@@ -29,6 +29,7 @@ pub const KIND_HANDLE: u32 = 10;
 pub const KIND_TERMINAL: u32 = 8;
 /// The bits of a startup handle's `id` that hold its descriptor number.
 pub const ID_FD: u32 = (1 << 24) - 1;
+
 /// The object types of a memory object and of a channel.
 const TYPE_MEMORY: u32 = 3;
 const TYPE_CHANNEL: u32 = 4;
@@ -48,6 +49,7 @@ pub enum Description {
     File(Node),
     /// A connection to a directory, with the state of its listing.
     Directory(Node, Lock<crate::dir::Listing>),
+
     /// An epoll instance, which stays in the process.
     Epoll(crate::epoll::Epoll),
     /// A timer descriptor, which stays in the process.
@@ -73,6 +75,7 @@ pub enum Description {
 pub struct Node {
     /// The connection, which carries one call at a time.
     pub node: Lock<NodeClient>,
+
     /// The absolute path it was opened with, which paths relative to the
     /// descriptor are resolved against.
     pub path: alloc::string::String,
@@ -126,6 +129,7 @@ pub fn insert(description: Arc<Description>, close_on_exec: bool, from: usize) -
     if fd >= FDS_MAX {
         return -EMFILE;
     }
+
     if table.len() <= fd {
         table.resize_with(fd + 1, || None);
     }
@@ -142,6 +146,7 @@ pub fn insert(description: Arc<Description>, close_on_exec: bool, from: usize) -
 pub fn close(fd: i64) -> i64 {
     let removed = {
         let mut table = TABLE.lock();
+
         let Ok(fd) = usize::try_from(fd) else {
             return -EBADF;
         };
@@ -150,6 +155,7 @@ pub fn close(fd: i64) -> i64 {
         }
         table.get_mut(fd).and_then(Option::take)
     };
+
     match removed {
         Some(_) => 0,
         None => -EBADF,
@@ -165,6 +171,7 @@ pub fn duplicate_to(from: i64, to: i64, close_on_exec: bool) -> i64 {
     let Some(slot) = usize::try_from(to).ok().filter(|&to| to < FDS_MAX) else {
         return -EBADF;
     };
+
     let old = {
         let mut table = TABLE.lock();
         if table.len() <= slot {
@@ -176,6 +183,7 @@ pub fn duplicate_to(from: i64, to: i64, close_on_exec: bool) -> i64 {
             close_on_exec,
         })
     };
+
     drop(old);
     to
 }
@@ -197,6 +205,7 @@ pub fn set_close_on_exec(fd: i64, value: bool) -> i64 {
         .ok()
         .and_then(|fd| table.get_mut(fd))
         .and_then(Option::as_mut);
+
     match entry {
         Some(entry) => {
             entry.close_on_exec = value;
@@ -223,6 +232,7 @@ pub fn install(handles: &mut Vec<StartupHandle>) {
             HandleRole::Stdin => Some(0),
             HandleRole::Stdout => Some(1),
             HandleRole::Stderr => Some(2),
+
             HandleRole::User
                 if matches!(
                     kind,
@@ -236,6 +246,7 @@ pub fn install(handles: &mut Vec<StartupHandle>) {
             {
                 None
             }
+
             _ => {
                 i += 1;
                 continue;
@@ -279,6 +290,7 @@ fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
                 node.get_attributes(i64::MAX),
                 Ok(Ok(r)) if r.attributes.r#type == NodeType::Directory
             );
+
             // The path it was opened with is not passed, so paths are
             // not resolved relative to it.
             let node = Node {
@@ -287,12 +299,14 @@ fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
                 device: 0,
                 flags: AtomicU32::new(0),
             };
+
             Some(if directory {
                 Description::Directory(node, Lock::new(crate::dir::Listing::default()))
             } else {
                 Description::File(node)
             })
         }
+
         _ => None,
     }
 }
@@ -301,6 +315,7 @@ fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
 /// on `exec`.
 pub fn snapshot() -> Vec<(usize, Arc<Description>, bool)> {
     let table = TABLE.lock();
+
     table
         .iter()
         .enumerate()
@@ -319,6 +334,7 @@ pub fn shared_handle(description: &Description) -> Option<(mikros_rt::sys::Handl
         // Only the token goes to another process, which makes its own
         // connection to the terminal service.
         Description::Terminal(t) => Some((t.token.raw(), KIND_TERMINAL)),
+
         Description::File(node) | Description::Directory(node, _) => {
             Some((node.node.lock().channel().ok()?, KIND_FILE))
         }
@@ -348,6 +364,7 @@ extern "C" fn mikros_fd_handle(fd: i32) -> i64 {
     let Some((handle, _)) = get(fd.into()).as_deref().and_then(shared_handle) else {
         return -EBADF;
     };
+
     let mut out = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { mikros_rt::sys::handle_duplicate(handle, SAME_RIGHTS, &mut out) };
@@ -374,6 +391,7 @@ fn object_type(handle: mikros_rt::sys::Handle) -> Result<Option<u32>, i64> {
     let status = unsafe {
         mikros_rt::sys::object_get_info(handle, INFO_BASIC, record.as_mut_ptr(), 24, &mut len)
     };
+
     match status {
         mikros_rt::OK if len >= 24 => Ok(Some(u32::from_le_bytes(
             record[16..20].try_into().expect("4 bytes"),
@@ -394,6 +412,7 @@ extern "C" fn mikros_fd_from_handle(handle: mikros_rt::sys::Handle, kind: u32) -
         Ok(object) => object,
         Err(e) => return crate::process::failed(e) as i32,
     };
+
     let fits = match kind {
         KIND_FILE | KIND_CHANNEL => object == Some(TYPE_CHANNEL),
         KIND_STREAM => object == Some(TYPE_STREAM),
@@ -403,6 +422,7 @@ extern "C" fn mikros_fd_from_handle(handle: mikros_rt::sys::Handle, kind: u32) -
         KIND_WATCH => false,
         _ => false,
     };
+
     let free = TABLE.lock().iter().filter(|e| e.is_some()).count() < FDS_MAX;
     if !fits {
         return crate::process::failed(EINVAL) as i32;
@@ -420,6 +440,7 @@ extern "C" fn mikros_fd_from_handle(handle: mikros_rt::sys::Handle, kind: u32) -
         ))),
         _ => inherited(owned, kind),
     };
+
     match description {
         Some(description) => {
             let fd = insert(Arc::new(description), false, 0);
@@ -443,6 +464,7 @@ extern "C" fn mikros_handle_from_fd(fd: i32, out: *mut mikros_rt::sys::Handle) -
     let Some(description) = get(fd.into()) else {
         return crate::process::failed(EBADF) as i32;
     };
+
     let handle = match &*description {
         Description::Stream(h) | Description::Channel(h) | Description::Handle(h) => h.raw(),
         Description::Memory(m) => m.object.raw(),
@@ -455,6 +477,7 @@ extern "C" fn mikros_handle_from_fd(fd: i32, out: *mut mikros_rt::sys::Handle) -
     let mut copy = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { mikros_rt::sys::handle_duplicate(handle, SAME_RIGHTS, &mut copy) };
+
     if status != mikros_rt::OK {
         return crate::process::failed(EINVAL) as i32;
     }
@@ -494,6 +517,7 @@ pub fn pipe(fds: *mut [i32; 2], flags: u32) -> i64 {
         return -EINVAL;
     }
     let (mut a, mut b) = (0, 0);
+
     // SAFETY: the out pointers are valid for the call.
     let status = unsafe { mikros_rt::sys::stream_create(0, &mut a, &mut b) };
     if status != mikros_rt::OK {
@@ -508,6 +532,7 @@ pub fn pipe(fds: *mut [i32; 2], flags: u32) -> i64 {
         return read;
     }
     let write = insert(Arc::new(Description::Stream(b)), cloexec, 0);
+
     if write < 0 {
         close(read);
         return write;

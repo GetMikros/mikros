@@ -16,6 +16,7 @@ pub fn reason(bytes: &[u8], permission: &str) -> Option<String> {
     if !permission.starts_with("user.") {
         return None;
     }
+
     let root = mikros_yaml::parse(bytes).ok()?;
     let entries = root.map().ok()?;
     let reasons = entries.get("reasons")?.map().ok()?;
@@ -58,12 +59,14 @@ mod tests {
         let long = format!("reasons:\n  user.camera.use: {}\n", "a".repeat(257));
         assert_eq!(reason(long.as_bytes(), "user.camera.use"), None);
         let fits = format!("reasons:\n  user.camera.use: {}\n", "a".repeat(256));
+
         assert_eq!(
             reason(fits.as_bytes(), "user.camera.use").map(|r| r.len()),
             Some(256)
         );
         let control = "reasons:\n  user.camera.use: \"a\\tb\"\n";
         assert_eq!(reason(control.as_bytes(), "user.camera.use"), None);
+
         // Not a map, or not YAML.
         assert_eq!(reason(b"reasons: [a, b]\n", "user.camera.use"), None);
         assert_eq!(reason(b"reasons: x\n", "user.camera.use"), None);

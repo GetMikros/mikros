@@ -4,6 +4,7 @@
 //! A library is named by its file name, a bare name, or as
 //! `<id>:<path>`, the ID of a library package and the library's path in
 //! it without `.dlib`, which is the file `<id>/<path>.dlib` of a folder.
+
 //! Either is looked for first in the `DT_RUNPATH` entries of the objects
 //! that need it, of which only those that start with `$ORIGIN` and name a
 //! folder within the program's package are kept, `$ORIGIN` being the
@@ -43,6 +44,7 @@ pub fn install(bundle: Option<&str>, program: &str) {
 /// returns its size with the NUL.
 fn copy_out(path: &str, buf: *mut u8, len: usize) -> usize {
     let size = path.len() + 1;
+
     if !buf.is_null() && size <= len {
         // SAFETY: the caller passes `len` bytes at `buf`, and the path
         // with its NUL fits in them.
@@ -60,6 +62,7 @@ fn runpath_entry(entry: &str, origin: &str, bundle: &str) -> Option<String> {
     let rest = entry
         .strip_prefix("${ORIGIN}")
         .or_else(|| entry.strip_prefix("$ORIGIN"))?;
+
     if !(rest.is_empty() || rest.starts_with('/')) || rest.contains('$') {
         return None;
     }
@@ -88,6 +91,7 @@ fn runpath(runpath: &str, origin: Option<&str>) -> String {
         Some(0) | None => "/",
         Some(at) => &object[..at],
     };
+
     let dirs: Vec<String> = runpath
         .split(':')
         .filter_map(|e| runpath_entry(e, folder, bundle))
@@ -127,6 +131,7 @@ unsafe extern "C" fn __mikros_runpath(
             (!origin.is_null()).then(|| CStr::from_ptr(origin).to_str().unwrap_or("")),
         )
     };
+
     copy_out(&runpath(path, origin), buf, len)
 }
 
@@ -154,5 +159,6 @@ extern "C" fn __mikros_library_path(kind: c_int, buf: *mut u8, len: usize) -> us
 unsafe extern "C" fn __mikros_library_file(name: *const c_char, buf: *mut u8, len: usize) -> usize {
     // SAFETY: the caller passes a NUL-terminated string.
     let name = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
+
     package_file(name).map_or(0, |file| copy_out(&file, buf, len))
 }

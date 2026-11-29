@@ -21,6 +21,7 @@ const MFD_ALLOW_SEALING: u32 = 2;
 /// The `F_SEAL_` bits, which are the kernel's seal bits in the same order.
 pub const F_SEAL_SEAL: u32 = 1;
 const F_SEAL_SHRINK: u32 = 2;
+
 const F_SEAL_GROW: u32 = 4;
 const F_SEAL_WRITE: u32 = 8;
 const SEALS: u32 = F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE;
@@ -47,6 +48,7 @@ pub struct Memory {
 fn info(object: Handle) -> Option<(u64, u32)> {
     let mut record = [0u8; INFO_MEMORY_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -57,6 +59,7 @@ fn info(object: Handle) -> Option<(u64, u32)> {
             &mut len,
         )
     };
+
     if status != mikros_rt::OK || (len as usize) < INFO_MEMORY_SIZE {
         return None;
     }
@@ -92,6 +95,7 @@ impl Memory {
         let size = self.state.lock().size;
         let count = size.saturating_sub(offset).min(len);
         let mut done = 0;
+
         while done < count {
             let n = (count - done).min(CHUNK);
             // SAFETY: the caller's buffer holds `len` bytes, and `done + n`
@@ -99,6 +103,7 @@ impl Memory {
             let status = unsafe {
                 sys::mem_read(self.object.raw(), offset + done, buf.add(done as usize), n)
             };
+
             if status != mikros_rt::OK {
                 return -errno::from_status(status);
             }
@@ -113,6 +118,7 @@ impl Memory {
         let Some(end) = offset.checked_add(len) else {
             return -EINVAL;
         };
+
         if end > self.state.lock().size {
             let grown = self.resize(end, false);
             if grown < 0 {
@@ -128,6 +134,7 @@ impl Memory {
             let status = unsafe {
                 sys::mem_write(self.object.raw(), offset + done, buf.add(done as usize), n)
             };
+
             if status != mikros_rt::OK {
                 return -errno::from_status(status);
             }
@@ -142,6 +149,7 @@ impl Memory {
     /// checked first, as `ftruncate` does.
     fn resize(&self, size: u64, seals: bool) -> i64 {
         let mut state = self.state.lock();
+
         if seals && let Some((_, sealed)) = info(self.object.raw()) {
             let shrinking = size < state.size && sealed & F_SEAL_SHRINK != 0;
             let growing = size > state.size && sealed & F_SEAL_GROW != 0;
@@ -160,9 +168,11 @@ impl Memory {
                 return -errno::from_status(status);
             }
         }
+
         if size < state.size {
             let zeros = [0u8; 512];
             let mut at = size;
+
             while at < pages {
                 let n = (pages - at).min(zeros.len() as u64);
                 // SAFETY: the pointer and length describe `zeros`.
@@ -173,6 +183,7 @@ impl Memory {
                 at += n;
             }
         }
+
         state.size = size;
         0
     }
@@ -213,6 +224,7 @@ impl Memory {
             crate::io::SEEK_END => state.size as i64,
             _ => return -EINVAL,
         };
+
         match base.checked_add(offset).filter(|&o| o >= 0) {
             Some(o) => {
                 state.offset = o as u64;
@@ -251,12 +263,14 @@ impl Memory {
             let mut out = 0;
             // SAFETY: the out pointer is valid for the call.
             let status = unsafe { sys::handle_duplicate(self.object.raw(), 1 << 31, &mut out) };
+
             if status != mikros_rt::OK {
                 return Err(errno::from_status(status));
             }
             // SAFETY: the kernel just created the handle for us.
             return Ok(unsafe { OwnedHandle::from_raw(out) });
         }
+
         let len = len.checked_next_multiple_of(PAGE_SIZE).ok_or(EINVAL)?;
         let mut out = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -279,6 +293,7 @@ pub fn create(name: *const u8, flags: u32) -> i64 {
     if flags & !(MFD_CLOEXEC | MFD_ALLOW_SEALING) != 0 {
         return -EINVAL;
     }
+
     let mut raw = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::mem_create(PAGE_SIZE, RESIZABLE, &mut raw) };
@@ -295,6 +310,7 @@ pub fn create(name: *const u8, flags: u32) -> i64 {
             return -errno::from_status(status);
         }
     }
+
     let memory = Memory {
         object,
         state: Lock::new(State { size: 0, offset: 0 }),

@@ -25,6 +25,7 @@ pub const AT_SYMLINK_NOFOLLOW: i64 = 0x100;
 const AT_SYMLINK_FOLLOW: i64 = 0x400;
 const AT_EMPTY_PATH: i64 = 0x1000;
 const UTIME_NOW: i64 = 0x3fff_ffff;
+
 const UTIME_OMIT: i64 = 0x3fff_fffe;
 const PERMISSIONS: u32 = 0o7777;
 const NANOSECONDS: i64 = 1_000_000_000;
@@ -61,6 +62,7 @@ fn parent(dirfd: i64, path: *const u8) -> Result<(NodeClient, String), i64> {
         0 => ("/", &full[1..]),
         at => (&full[..at], &full[at + 1..]),
     };
+
     if name.is_empty() {
         // `/` itself.
         return Err(EROFS);
@@ -68,6 +70,7 @@ fn parent(dirfd: i64, path: *const u8) -> Result<(NodeClient, String), i64> {
     if fs::folder_names(folder).is_some() {
         return Err(EROFS);
     }
+
     let c = fs::connect(folder, O_DIRECTORY, 0, Some(Rights::READ | Rights::WRITE))?;
     if c.kind != NodeType::Directory {
         return Err(ENOTDIR);
@@ -81,6 +84,7 @@ fn parent(dirfd: i64, path: *const u8) -> Result<(NodeClient, String), i64> {
 fn node_at(dirfd: i64, path: *const u8, nofollow: bool, rights: Rights) -> Result<NodeClient, i64> {
     // SAFETY: musl passes a NUL-terminated path.
     let bytes = unsafe { fs::c_path(path) }?;
+
     let full = fs::absolute(dirfd, bytes)?;
     if fs::folder_names(&full).is_some() {
         return Err(EROFS);
@@ -97,6 +101,7 @@ fn node_of(fd: i64, rights: Rights) -> Result<NodeClient, i64> {
             done(node.node.lock().clone(server, rights, FOREVER))?;
             Ok(NodeClient::new(client))
         }
+
         Some(Description::Folder(_)) => Err(EROFS),
         Some(_) => Err(EINVAL),
         None => Err(EBADF),
@@ -113,6 +118,7 @@ pub fn mkdirat(dirfd: i64, path: *const u8, mode: u32) -> i64 {
         })?;
         let (_node, server) = endpoints::<NodeProtocol>().map_err(|_| errno::ENOMEM)?;
         let flags = OpenFlags::CREATE | OpenFlags::EXCLUSIVE | OpenFlags::DIRECTORY;
+
         let opened = folder.open(
             name,
             flags,
@@ -156,6 +162,7 @@ pub fn renameat(olddirfd: i64, old: *const u8, newdirfd: i64, new: *const u8, fl
     if flags != 0 {
         return -EINVAL;
     }
+
     result((|| {
         let (from, name) = parent(olddirfd, old)?;
         let (to, new_name) = parent(newdirfd, new)?;
@@ -173,6 +180,7 @@ pub fn linkat(olddirfd: i64, old: *const u8, newdirfd: i64, new: *const u8, flag
     if flags != 0 {
         return -errno::ENOTSUP;
     }
+
     result((|| {
         let (from, name) = parent(olddirfd, old)?;
         let (to, new_name) = parent(newdirfd, new)?;
@@ -216,6 +224,7 @@ pub fn truncate(path: *const u8, size: i64) -> i64 {
     let Ok(size) = u64::try_from(size) else {
         return -EINVAL;
     };
+
     result((|| {
         // SAFETY: musl passes a NUL-terminated path.
         let bytes = unsafe { fs::c_path(path) }?;
@@ -231,6 +240,7 @@ pub fn ftruncate(fd: i64, size: i64) -> i64 {
     let Ok(size) = u64::try_from(size) else {
         return -EINVAL;
     };
+
     match fd::get(fd).as_deref() {
         Some(Description::File(node)) => {
             result(done(node.node.lock().truncate(size, FOREVER)).map(drop))
@@ -262,6 +272,7 @@ pub fn utimensat(dirfd: i64, path: *const u8, times: *const Timespec, flags: i64
         let given = unsafe { times.as_ref().map(|t| [t, &*times.add(1)]) };
         let mut mask = AttributeMask(0);
         let mut values = [0; 2];
+
         for (i, bit) in [AttributeMask::ACCESSED, AttributeMask::MODIFIED]
             .into_iter()
             .enumerate()
@@ -269,6 +280,7 @@ pub fn utimensat(dirfd: i64, path: *const u8, times: *const Timespec, flags: i64
             values[i] = match given.map(|t| (t[i].sec, t[i].nsec)) {
                 // Now is known only once the time service gave the time.
                 None | Some((_, UTIME_NOW)) => crate::clock::realtime()?,
+
                 Some((_, UTIME_OMIT)) => continue,
                 Some((_, nsec)) if !(0..NANOSECONDS).contains(&nsec) => return Err(EINVAL),
                 Some((sec, nsec)) => sec * NANOSECONDS + nsec,
@@ -296,6 +308,7 @@ pub struct Statfs {
     blocks: u64,
     free: u64,
     available: u64,
+
     files: u64,
     free_files: u64,
     fsid: [i32; 2],
@@ -322,6 +335,7 @@ fn statfs_of(node: &NodeClient, out: *mut Statfs) -> Result<(), i64> {
     }
     let info = done(node.query_filesystem(FOREVER))?.info;
     let size = u64::from(info.block_size.max(1));
+
     let st = Statfs {
         kind: magic(&info.r#type),
         block_size: size,
@@ -329,6 +343,7 @@ fn statfs_of(node: &NodeClient, out: *mut Statfs) -> Result<(), i64> {
         free: info.free_bytes / size,
         available: info.free_bytes / size,
         files: 0,
+
         free_files: 0,
         fsid: [0; 2],
         name_max: NAME_MAX,
@@ -336,6 +351,7 @@ fn statfs_of(node: &NodeClient, out: *mut Statfs) -> Result<(), i64> {
         flags: ST_VALID | if info.read_only { ST_RDONLY } else { 0 },
         spare: [0; 4],
     };
+
     // SAFETY: musl passes a `struct statfs` to fill.
     unsafe { out.write(st) };
     Ok(())
@@ -370,6 +386,7 @@ const VOLUMES: &str = "/volumes/";
 unsafe extern "C" fn __mikros_volume_path(path: *mut u8, len: usize, cap: usize) -> usize {
     // SAFETY: the caller passes `len` bytes of path at `path`.
     let bytes = unsafe { core::slice::from_raw_parts(path, len) };
+
     let Some(rest) = core::str::from_utf8(bytes)
         .ok()
         .and_then(|p| p.strip_prefix(VOLUMES))
@@ -389,6 +406,7 @@ unsafe extern "C" fn __mikros_volume_path(path: *mut u8, len: usize, cap: usize)
         Ok(id) if !id.is_empty() && id != name => id,
         _ => return len,
     };
+
     let named = alloc::format!("{VOLUMES}{id}{tail}");
     if named.len() >= cap {
         return usize::MAX;
@@ -423,6 +441,7 @@ pub fn fchownat(dirfd: i64, path: *const u8, uid: u32, gid: u32, flags: i64) -> 
     }
     // SAFETY: musl passes a NUL-terminated path.
     let empty = flags & AT_EMPTY_PATH != 0 && !path.is_null() && unsafe { *path } == 0;
+
     if empty {
         return fchown(dirfd, uid, gid);
     }

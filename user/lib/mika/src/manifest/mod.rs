@@ -45,6 +45,7 @@ pub struct Manifest {
     pub recordings: Vec<String>,
     pub checksum: Option<String>,
     pub signature: Option<String>,
+
     pub executable: Option<String>,
     pub portable: bool,
     pub installable: bool,
@@ -126,6 +127,7 @@ impl Manifest {
         let Ok(root) = mikros_yaml::parse(bytes) else {
             return error("manifest", "is not YAML with a map at its root");
         };
+
         let Ok(map) = root.map() else {
             return error("manifest", "is not a map");
         };
@@ -149,6 +151,7 @@ impl Manifest {
             Some("driver") => Some(Kind::Driver),
             Some(_) => return error("kind", "is not app, library or driver"),
         };
+
         let version = match map.get("version") {
             None => None,
             Some(n) => match Version::parse(&string(n, "version")?) {
@@ -164,6 +167,7 @@ impl Manifest {
             Some(n) => paths(n, key),
         };
         let checksum = text("checksum")?;
+
         if let Some(sum) = &checksum {
             let hex = sum.strip_prefix("sha256:").unwrap_or("");
             let lower = hex
@@ -176,6 +180,7 @@ impl Manifest {
                 );
             }
         }
+
         let global = match text("install")?.as_deref() {
             None | Some("global") => true,
             Some("local") => false,
@@ -186,10 +191,12 @@ impl Manifest {
             return error("install", "is local for a driver");
         }
         let mut needs = Vec::new();
+
         if let Some(n) = map.get("needs") {
             let Value::Map(entries) = &n.value else {
                 return error("needs", "is not a map");
             };
+
             for entry in entries {
                 if !id::is_valid(&entry.key) {
                     return error("needs", "names something that is not a package ID");
@@ -214,6 +221,7 @@ impl Manifest {
                         path: path(item, "components")?,
                         optional: false,
                     },
+
                     Ok(entry) => {
                         let Some(at) = entry.get("path") else {
                             return error("components", "holds a map without a path");
@@ -225,6 +233,7 @@ impl Manifest {
                                 "has optional that is not true or false",
                             ))?,
                         };
+
                         Component {
                             path: path(at, "components")?,
                             optional,
@@ -241,6 +250,7 @@ impl Manifest {
             let Ok(list) = n.list() else {
                 return error("bins", "is not a list");
             };
+
             for item in list {
                 let Ok(bin) = item.map() else {
                     return error("bins", "holds something that is not a map");
@@ -249,6 +259,7 @@ impl Manifest {
                     return error("bins", "holds a command without name or path");
                 };
                 let name = string(name, "bins")?;
+
                 if !is_command(&name) {
                     return error("bins", "names a command that is not a command's name");
                 }
@@ -280,6 +291,7 @@ impl Manifest {
             recordings: list("recordings")?,
             checksum,
             signature: one_path("signature")?,
+
             executable: one_path("executable")?,
             portable: boolean(map.get("portable"), "portable")?,
             installable: boolean(map.get("installable"), "installable")?,
@@ -299,6 +311,7 @@ impl Manifest {
         let Some(kind) = self.kind else {
             return error("kind", "is missing");
         };
+
         if self.version.is_none() {
             return error("version", "is missing");
         }
@@ -315,6 +328,7 @@ impl Manifest {
         if kind == Kind::App && self.executable.is_none() {
             return error("executable", "is missing");
         }
+
         if kind == Kind::Driver && self.driver.is_none() {
             return error("driver", "is missing");
         }
@@ -329,6 +343,7 @@ impl Manifest {
     pub fn check_package(&self, package: &format::Package) -> Result<(), Error> {
         self.check()?;
         let checksum = format::checksum_text(&package.checksum(self.signature.as_deref()));
+
         if self.checksum.as_deref() != Some(checksum.as_str()) {
             return error("checksum", "does not match the package");
         }
@@ -349,6 +364,7 @@ impl Manifest {
             .chain(self.bins.iter().map(|b| &b.path))
             .chain(self.services.iter().map(|s| &s.1))
             .chain(&self.driver);
+
         for path in named {
             if path == MANIFEST || !file(path) {
                 return error("manifest", "names a file that the package does not hold");

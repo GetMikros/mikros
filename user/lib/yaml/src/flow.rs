@@ -12,6 +12,7 @@ impl Parser<'_> {
         let (line, column) = (self.line, self.column());
         let open = self.peek();
         self.bump();
+
         let value = if open == Some(b'[') {
             Value::List(self.flow_list()?)
         } else {
@@ -43,6 +44,7 @@ impl Parser<'_> {
                     });
                 };
                 self.bump();
+
                 let value = self.flow_value()?;
                 let entry = Entry {
                     key,
@@ -72,6 +74,7 @@ impl Parser<'_> {
             }
             let (line, column) = (self.line + 1, self.column() + 1);
             let key = self.flow_node()?;
+
             let Value::Scalar(key, _) = key.value else {
                 return Err(Error {
                     line,
@@ -79,6 +82,7 @@ impl Parser<'_> {
                     kind: ErrorKind::NonScalarKey,
                 });
             };
+
             if entries.iter().any(|e| e.key == key) {
                 return Err(Error {
                     line,
@@ -94,6 +98,7 @@ impl Parser<'_> {
             } else {
                 self.empty()
             };
+
             entries.push(Entry {
                 key,
                 line,
@@ -128,6 +133,7 @@ impl Parser<'_> {
     /// bracket `close`, and then `false`.
     fn flow_next(&mut self, close: u8) -> Result<bool, Error> {
         self.flow_space()?;
+
         match self.peek() {
             Some(b',') => {
                 self.bump();
@@ -147,6 +153,7 @@ impl Parser<'_> {
             match self.peek() {
                 None => return Err(self.error(ErrorKind::Unterminated)),
                 Some(b' ' | b'\t' | b'\n') => self.bump(),
+
                 Some(b'#') if self.column() == 0 || is_space(self.peek_back_byte()) => {
                     while !matches!(self.peek(), None | Some(b'\n')) {
                         self.bump();
@@ -201,6 +208,7 @@ impl Parser<'_> {
                         self.reset(mark);
                         break;
                     }
+
                     if breaks == 1 {
                         text.push(' ');
                     } else {

@@ -45,6 +45,7 @@ fn reads_every_key() {
         path: path.into(),
         optional,
     };
+
     assert_eq!(
         m.components,
         [
@@ -66,6 +67,7 @@ fn needs_only_an_id_to_parse_and_more_to_check() {
     let packed = "id: org.example.x\nkind: library\nversion: 0.1.0\n";
     let m = Manifest::parse(packed.as_bytes()).unwrap();
     assert_eq!(m.check().unwrap_err().key, "name");
+
     // An app needs an executable and a driver its manifest.
     let app = FULL.replace("executable: bin/editor\n", "");
     assert_eq!(
@@ -88,6 +90,7 @@ fn needs_only_an_id_to_parse_and_more_to_check() {
             .key,
         "driver"
     );
+
     let system = FULL.replace("org.example.editor", "system.editor");
     assert_eq!(
         Manifest::parse(system.as_bytes())
@@ -145,6 +148,7 @@ fn checks_a_package_against_its_manifest() {
     );
     b.file(MANIFEST, text.as_bytes().to_vec(), false);
     let bytes = b.finish();
+
     let package = format::Package::open(&bytes[..]).unwrap();
     let m = Manifest::parse(text.as_bytes()).unwrap();
     assert!(m.check_package(&package).is_ok());

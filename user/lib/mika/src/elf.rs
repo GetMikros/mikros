@@ -66,6 +66,7 @@ pub fn names(file: &[u8]) -> Option<Names> {
     let phentsize = u16_at(file, 0x36)? as usize;
     let phnum = u16_at(file, 0x38)? as usize;
     let mut segments = Vec::with_capacity(phnum);
+
     for i in 0..phnum {
         let at = phoff.checked_add(i.checked_mul(phentsize)?)?;
         segments.push(Segment {
@@ -75,6 +76,7 @@ pub fn names(file: &[u8]) -> Option<Names> {
             filesz: u64_at(file, at + 32)?,
         });
     }
+
     let dynamic = segments.iter().find(|s| s.kind == PT_DYNAMIC)?;
     let mut entries = Vec::new();
     let mut at = dynamic.offset as usize;
@@ -99,6 +101,7 @@ pub fn names(file: &[u8]) -> Option<Names> {
         String::from_utf8(rest[..len].to_vec()).ok()
     };
     let mut names = Names::default();
+
     for (tag, v) in &entries {
         match *tag {
             DT_NEEDED => names.needed.push(string(*v)?),
@@ -124,6 +127,7 @@ mod tests {
             at
         };
         let mut dynamic: Vec<(u64, u64)> = needed.iter().map(|n| (DT_NEEDED, add(n))).collect();
+
         if let Some(soname) = soname {
             dynamic.push((DT_SONAME, add(soname)));
         }
@@ -145,6 +149,7 @@ mod tests {
         f[0x20..0x28].copy_from_slice(&phoff.to_le_bytes());
         f[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
         f[0x38..0x3a].copy_from_slice(&2u16.to_le_bytes());
+
         for (kind, offset, size) in [(PT_LOAD, 0, total), (PT_DYNAMIC, dyn_at, dyn_len)] {
             let mut ph = alloc::vec![0u8; 56];
             ph[..4].copy_from_slice(&kind.to_le_bytes());
@@ -153,6 +158,7 @@ mod tests {
             ph[32..40].copy_from_slice(&size.to_le_bytes());
             f.extend(ph);
         }
+
         for (tag, value) in dynamic {
             f.extend(tag.to_le_bytes());
             f.extend(value.to_le_bytes());
@@ -167,6 +173,7 @@ mod tests {
             &["org.glfw.dev:3/glfw", "libfreetype.6.dlib"],
             Some("org.example.lib:x"),
         );
+
         assert_eq!(
             names(&file),
             Some(Names {

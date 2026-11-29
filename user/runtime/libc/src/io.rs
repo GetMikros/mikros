@@ -51,6 +51,7 @@ pub fn read(fd: i64, buf: *mut u8, len: u64) -> i64 {
             let mut actual = 0;
             // SAFETY: musl passes a buffer of `len` bytes.
             let status = unsafe { sys::stream_read(stream.raw(), buf, len, &mut actual) };
+
             match status {
                 SHOULD_WAIT => {
                     if let Err(e) = wait(stream.raw(), READABLE | PEER_CLOSED) {
@@ -71,6 +72,7 @@ pub fn read(fd: i64, buf: *mut u8, len: u64) -> i64 {
                 Err(_) => -EIO,
             }
         }
+
         Description::Directory(..) | Description::Folder(_) => -EISDIR,
         Description::Epoll(_) => -EINVAL,
         Description::Timer(timer) => crate::timerfd::read(timer, buf, len),
@@ -108,12 +110,14 @@ pub fn write(fd: i64, buf: *const u8, len: u64) -> i64 {
             let mut actual = 0;
             // SAFETY: musl passes a buffer of `len` bytes.
             let status = unsafe { sys::stream_write(stream.raw(), buf, len, &mut actual) };
+
             match status {
                 SHOULD_WAIT => {
                     if let Err(e) = wait(stream.raw(), WRITABLE | PEER_CLOSED) {
                         return -e;
                     }
                 }
+
                 STATUS_PEER_CLOSED => {
                     // The calling thread gets SIGPIPE, as the write fails.
                     if let Some(thread) = crate::thread::current() {
@@ -159,6 +163,7 @@ pub fn pread(fd: i64, buf: *mut u8, len: u64, offset: i64) -> i64 {
                 Err(_) => -EIO,
             }
         }
+
         Description::Memory(m) => m.pread(buf, len, offset),
         Description::Directory(..) | Description::Folder(_) => -EISDIR,
         Description::Stream(_)
@@ -177,6 +182,7 @@ pub fn pwrite(fd: i64, buf: *const u8, len: u64, offset: i64) -> i64 {
     let Ok(offset) = u64::try_from(offset) else {
         return -EINVAL;
     };
+
     match &*description {
         Description::File(node) => match node.node.lock().write(offset, copy_in(buf, len), FOREVER)
         {
@@ -185,6 +191,7 @@ pub fn pwrite(fd: i64, buf: *const u8, len: u64, offset: i64) -> i64 {
             Err(_) => -EIO,
         },
         Description::Memory(m) => m.pwrite(buf, len, offset),
+
         Description::Directory(..) | Description::Folder(_) => -EISDIR,
         Description::Stream(_)
         | Description::Terminal(_)
@@ -214,6 +221,7 @@ pub fn lseek(fd: i64, offset: i64, whence: i64) -> i64 {
         },
         Description::Directory(_, listing) => crate::dir::seek(listing, offset, whence),
         Description::Folder(folder) => crate::dir::seek(&folder.listing, offset, whence),
+
         Description::Memory(m) => m.seek(offset, whence),
         Description::Stream(_)
         | Description::Terminal(_)
@@ -243,6 +251,7 @@ pub fn vectored(fd: i64, iov: *const Iovec, count: i64, writing: bool) -> i64 {
         } else {
             read(fd, v.base, v.len)
         };
+
         if done < 0 {
             return if total > 0 { total } else { done };
         }

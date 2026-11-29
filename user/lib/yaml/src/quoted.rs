@@ -25,6 +25,7 @@ impl Parser<'_> {
                     self.bump();
                     self.bump();
                 }
+
                 b if b == quote => {
                     self.bump();
                     return Ok(text);
@@ -38,12 +39,14 @@ impl Parser<'_> {
                         text.push_str(&self.text[start..self.pos]);
                     }
                 }
+
                 Some(b'\n') => {
                     if self.at_document_marker_after_break() {
                         return Err(self.error(ErrorKind::Unterminated));
                     }
                     self.fold(&mut text);
                 }
+
                 Some(_) => {
                     text.extend(self.char());
                     self.bump();
@@ -73,6 +76,7 @@ impl Parser<'_> {
                 self.bump();
             }
         }
+
         if breaks == 1 {
             text.push(' ');
         } else {
@@ -84,6 +88,7 @@ impl Parser<'_> {
     fn escape(&mut self, text: &mut String) -> Result<(), crate::Error> {
         let at = self.mark();
         self.bump();
+
         let simple = match self.peek() {
             Some(b'0') => Some('\0'),
             Some(b'a') => Some('\x07'),
@@ -94,6 +99,7 @@ impl Parser<'_> {
             Some(b'f') => Some('\x0c'),
             Some(b'r') => Some('\r'),
             Some(b'e') => Some('\x1b'),
+
             Some(b' ') => Some(' '),
             Some(b'"') => Some('"'),
             Some(b'/') => Some('/'),
@@ -115,6 +121,7 @@ impl Parser<'_> {
             Some(b'x') => 2,
             Some(b'u') => 4,
             Some(b'U') => 8,
+
             Some(b'\n') => {
                 // An escaped line break joins the lines without a space,
                 // but blank lines after it still count.
@@ -122,6 +129,7 @@ impl Parser<'_> {
                 while is_space(self.peek()) {
                     self.bump();
                 }
+
                 if self.peek() == Some(b'\n') {
                     let mut rest = String::new();
                     self.fold(&mut rest);
@@ -130,6 +138,7 @@ impl Parser<'_> {
                 }
                 return Ok(());
             }
+
             _ => {
                 self.reset(at);
                 return Err(self.error(ErrorKind::BadEscape));
@@ -142,6 +151,7 @@ impl Parser<'_> {
             .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
             .and_then(|h| u32::from_str_radix(h, 16).ok())
             .and_then(char::from_u32);
+
         let Some(c) = c else {
             self.reset(at);
             return Err(self.error(ErrorKind::BadEscape));
