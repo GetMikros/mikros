@@ -40,6 +40,7 @@ pub struct Own {
     pub process: Handle,
     pub thread: Handle,
     pub clock_page: Handle,
+
     /// The service directory, through which it connects to services.
     pub directory: Handle,
     /// The directory of its namespace's `/tmp`, or 0 when it has none.
@@ -52,11 +53,13 @@ impl Own {
     /// The handles of the process whose startup transfer is `managed`.
     pub fn of(managed: &mikros_rt::Managed) -> Own {
         let header = &managed.header;
+
         Own {
             process: header.process.raw(),
             thread: header.thread.raw(),
             clock_page: header.clock_page.raw(),
             directory: header.directory.handle().raw(),
+
             tmp: managed
                 .namespace
                 .iter()

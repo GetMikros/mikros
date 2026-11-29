@@ -50,6 +50,7 @@ fn choose_kind(
     if current.kind == kind {
         return Some(Choice::Keep);
     }
+
     let mut best: Option<ModeInfo> = None;
     for mode in modes.into_iter().filter(|m| m.kind == kind) {
         if best.is_none_or(|b| mode.width * mode.height > b.width * b.height) {

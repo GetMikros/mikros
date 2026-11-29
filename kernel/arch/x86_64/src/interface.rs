@@ -219,6 +219,7 @@ impl Arch for X86 {
         for &(start, end) in open.iter() {
             crate::gdt::set_ports(start, end, false);
         }
+
         open.clear();
         // `enable_ioports` made room for every range when it was granted,
         // so pushing them does not allocate.

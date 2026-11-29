@@ -27,6 +27,7 @@ static RUNS: Lock<BTreeMap<u64, Run>> = Lock::new(BTreeMap::new());
 pub fn track(start: u64, len: u64, source: Arc<OwnedHandle>, offset: u64) {
     let mut runs = RUNS.lock();
     forget_in(&mut runs, start, len);
+
     runs.insert(
         start,
         Run {
@@ -52,11 +53,13 @@ pub fn within(start: u64, len: u64) -> Vec<Run> {
 /// The parts of the runs that overlap `start..start + len`, cut to it.
 fn overlapping(runs: &BTreeMap<u64, Run>, start: u64, len: u64) -> Vec<Run> {
     let end = start.saturating_add(len);
+
     runs.values()
         .filter(|run| run.start < end && run.start + run.len > start)
         .map(|run| {
             let from = run.start.max(start);
             let to = (run.start + run.len).min(end);
+
             Run {
                 start: from,
                 len: to - from,
@@ -94,6 +97,7 @@ fn forget_in(runs: &mut BTreeMap<u64, Run>, start: u64, len: u64) {
                 Run {
                     start: end,
                     len: run.start + run.len - end,
+
                     source: run.source.clone(),
                     offset: run.offset + (end - run.start),
                 },

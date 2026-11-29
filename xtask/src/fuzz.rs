@@ -52,6 +52,7 @@ fn cargo_fuzz(dir: &Path, target: &str, extra: &[String]) -> Result<()> {
         .args(extra)
         .status()
         .context("failed to run cargo fuzz; install it with `cargo xtask setup`")?;
+
     if !status.success() {
         bail!("fuzz target {target} failed");
     }
@@ -68,6 +69,7 @@ pub fn run(args: &Args) -> Result<()> {
             names.join(", ")
         );
     };
+
     cargo_fuzz(
         dir,
         target,
@@ -80,6 +82,7 @@ pub fn replay_corpora() -> Result<()> {
     for (dir, target) in all_targets()? {
         let corpus = dir.join("corpus").join(&target);
         println!("replaying {}", corpus.display());
+
         cargo_fuzz(
             &dir,
             &target,

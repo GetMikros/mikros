@@ -106,6 +106,7 @@ pub async fn find(device: &DeviceAsyncClient, process: sys::Handle) -> Result<St
                         length,
                     });
                 }
+
                 _ => {}
             }
         }
@@ -118,6 +119,7 @@ pub async fn find(device: &DeviceAsyncClient, process: sys::Handle) -> Result<St
     }
     let mut mapped = mapped.into_iter();
     let mut take = || mapped.next().expect("four structures");
+
     Ok(Structures {
         common: take(),
         notify: take(),
@@ -139,6 +141,7 @@ async fn map(
         Ok(Err(status)) => return Err(Error::Bus(status)),
         Err(_) => return Err(Error::Channel),
     };
+
     Mmio::map(
         process,
         &bar.resource,

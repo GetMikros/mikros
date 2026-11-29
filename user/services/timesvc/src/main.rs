@@ -55,6 +55,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor.clone(), |_| {}));
+
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -68,6 +69,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         h.role == HandleRole::User && h.id == PLATFORM_INFO_ID
     });
     let boot = info.as_ref().and_then(|info| boot_time(info.raw()));
+
     let offset = match boot.and_then(|seconds| seconds.checked_mul(clock::NANOS_PER_SECOND)) {
         Some(offset) => offset,
         None => {
@@ -84,6 +86,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let directory = DirectoryAsyncClient::new(managed.header.directory, reactor.clone());
+
     let broker = executor.block_on(async {
         let (client, server) = endpoints::<Broker>().ok()?;
         let connected = directory
@@ -102,6 +105,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             // the server end closes the connection.
             if c.instance.is_none() && c.protocol == CLOCK {
                 let end = ServerEnd::new(c.server);
+
                 spawner.spawn(clock::serve(time.clone(), end, reactor.clone(), c.client));
             }
         }
@@ -117,6 +121,7 @@ fn boot_time(info: sys::Handle) -> Option<i64> {
         let status = unsafe { sys::mem_read(info, at, buf.as_mut_ptr(), buf.len() as u64) };
         (status == mikros_rt::OK).then_some(())
     };
+
     let mut flags = [0u8; 4];
     read(FLAGS, &mut flags)?;
     if u32::from_le_bytes(flags) & BOOT_TIME_VALID == 0 {

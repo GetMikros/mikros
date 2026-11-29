@@ -74,6 +74,7 @@ pub fn parse_all(file: &str, text: &str) -> (Option<ast::File>, Vec<Error>) {
         Ok(tokens) => tokens,
         Err(e) => return (None, vec![e]),
     };
+
     let lines = text.lines().count().max(1);
     let end = Span {
         file: file.to_string(),

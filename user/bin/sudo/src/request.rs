@@ -16,6 +16,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Operand::any("arguments", Kind::Text, "the command's arguments"),
     ],
+
     stops: true,
     ..Spec::new(
         "sudo",

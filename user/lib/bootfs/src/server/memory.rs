@@ -43,6 +43,7 @@ pub(super) fn copy_bytes(bytes: &[u8], len: u64) -> Result<OwnedHandle, Status> 
     let mut raw = 0;
     // SAFETY: the out pointer is valid for the call.
     let mem = owned(unsafe { sys::mem_create(len, 0, &mut raw) }, raw)?;
+
     // SAFETY: the pointer describes `bytes`.
     let status = unsafe { sys::mem_write(mem.raw(), 0, bytes.as_ptr(), bytes.len() as u64) };
     if status != mikros_rt::OK {
@@ -66,6 +67,7 @@ impl Fs {
             size,
             (size as u64).next_multiple_of(PAGE_SIZE),
         )?;
+
         replace(mem, rights)
     }
 
@@ -79,6 +81,7 @@ impl Fs {
         rights: u32,
     ) -> Result<OwnedHandle, Status> {
         let len = (size as u64).next_multiple_of(PAGE_SIZE);
+
         let raw = self.pager.object(node, len)?;
         let mut out = 0;
         // SAFETY: the out pointer is valid for the call.

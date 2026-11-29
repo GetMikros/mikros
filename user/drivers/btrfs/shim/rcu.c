@@ -9,6 +9,7 @@
  * grace periods that follow their call_rcu().
  */
 #include <linux/rcupdate.h>
+
 #include <linux/sched.h>
 #include <linux/sched/task.h>
 #include <linux/slab.h>
@@ -50,6 +51,7 @@ static void see(struct task_struct *task, void *arg)
 	if (task == current || READ_ONCE(task->__state) == TASK_DEAD ||
 	    !refcount_inc_not_zero(&task->usage))
 		return;
+
 	if (snap->count == snap->room) {
 		put_task_struct(task);
 		snap->room = 0;
@@ -87,6 +89,7 @@ static void grace_period(void)
 			put_task_struct(snap.seen[i].task);
 		kfree(snap.seen);
 	}
+
 	do {
 		left = 0;
 		for (i = 0; i < snap.count; i++) {
@@ -101,11 +104,13 @@ static void grace_period(void)
 							 __ATOMIC_ACQUIRE) != s->quiescent;
 			left += !s->out;
 		}
+
 		if (left) {
 			mikros_sleep(&nap, 0, mikros_host_monotonic() + sleep * NSEC_PER_MSEC);
 			sleep = min(sleep * 2, 10u);
 		}
 	} while (left);
+
 	for (i = 0; i < snap.count; i++)
 		put_task_struct(snap.seen[i].task);
 	kfree(snap.seen);
@@ -144,6 +149,7 @@ void kvfree_call_rcu(struct rcu_head *head, void *ptr)
 	}
 	/* The head lies in the memory: the callback frees `ptr` itself. */
 	spin_lock(&queue_lock);
+
 	head->func = (rcu_callback_t)ptr;
 	head->next = NULL;
 	*queue_tail = head;
@@ -183,6 +189,7 @@ static void rcu_thread(void *arg)
 		queue = NULL;
 		queue_tail = &queue;
 		spin_unlock(&queue_lock);
+
 		if (!batch) {
 			mikros_sleep(&queue_changed, seq, MIKROS_HOST_FOREVER);
 			continue;
@@ -200,6 +207,7 @@ static void rcu_thread(void *arg)
 				func(batch);
 			count++;
 		}
+
 		WRITE_ONCE(done, done + count);
 		__atomic_fetch_add(&done_changed, 1, __ATOMIC_RELEASE);
 		mikros_wake(&done_changed, INT_MAX);

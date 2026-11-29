@@ -37,6 +37,7 @@ fuzz_target!(|cases: Vec<Case>| {
         let rights = c.rights.map_or(default_rights(kind), |r| r & ALL);
         let object: Arc<dyn Object> = Arc::new(Plain(Header::new(kind)));
         let h = table.insert(object, rights, None).unwrap();
+
         let accepted: Vec<ObjectType> =
             c.accepted.iter().take(4).map(|&k| TYPES[usize::from(k) % TYPES.len()]).collect();
         let type_ok = accepted.is_empty() || accepted.contains(&kind);

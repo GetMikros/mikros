@@ -32,6 +32,7 @@ struct Thread {
     owned: bool,
     /// The alternate signal stack, as base and size, or zeros.
     altstack: (u64, u64),
+
     /// The stack pointer the thread started with, or 0 for the first.
     start: usize,
     /// The thread pointer, which is the address of musl's thread.
@@ -69,6 +70,7 @@ fn tls() -> usize {
 pub fn set_tid_address(clear: usize, first: u32) -> i64 {
     let tp = tls();
     let mut threads = THREADS.lock();
+
     if let Some(t) = threads.iter_mut().find(|t| t.tls == tp && !t.ended) {
         t.clear = clear;
         // The dynamic linker first calls it before the startup transfer
@@ -206,6 +208,7 @@ extern "C" fn __mikros_clone(
     // SAFETY: the name is empty, and the out pointer is valid.
     let status =
         unsafe { sys::thread_create(syscall::process(), core::ptr::null(), 0, &mut handle) };
+
     if status != mikros_rt::OK {
         return -errno::from_status(status) as i32;
     }
@@ -222,6 +225,7 @@ extern "C" fn __mikros_clone(
     };
     // The entry pops the function and its argument.
     let sp = (stack & !15) - 16;
+
     THREADS.lock().push(Thread {
         tid,
         handle,
@@ -242,6 +246,7 @@ extern "C" fn __mikros_clone(
     let entry = thread_entry as *const () as u64;
     // SAFETY: starting a thread takes no pointers of ours.
     let status = unsafe { sys::thread_start(handle, entry, sp as u64, tls as u64, 0) };
+
     if status != mikros_rt::OK {
         THREADS.lock().retain(|t| t.tls != tls);
         // SAFETY: closing takes no pointers.
@@ -302,6 +307,7 @@ fn forget(detached: bool) -> usize {
         thread.ended = true;
         return core::mem::take(&mut thread.clear);
     }
+
     let thread = threads.swap_remove(at);
     if thread.owned {
         // SAFETY: closing takes no pointers; the thread runs on.

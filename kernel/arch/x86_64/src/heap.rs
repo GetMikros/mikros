@@ -109,6 +109,7 @@ unsafe impl GlobalAlloc for KernelHeap {
         if crate::fuzz::alloc_fails(crate::fuzz::HEAP) {
             return core::ptr::null_mut();
         }
+
         #[cfg(not(feature = "diag"))]
         let block = self.0.lock().alloc(layout);
 
@@ -120,6 +121,7 @@ unsafe impl GlobalAlloc for KernelHeap {
                 let mut heap = self.0.lock();
                 (heap.alloc(layout), heap.fault.take())
             };
+
             if let Some(fault) = fault {
                 panic!("{fault} allocating {layout:?}");
             }
@@ -136,6 +138,7 @@ unsafe impl GlobalAlloc for KernelHeap {
             {
                 let deferred = {
                     let mut heap = self.0.lock();
+
                     // SAFETY: the caller passes a block from `alloc` with
                     // its layout.
                     unsafe { heap.free(block, layout) };
@@ -153,6 +156,7 @@ unsafe impl GlobalAlloc for KernelHeap {
                     unsafe { heap.free(block, layout) };
                     (heap.fault.take(), heap.pages_mut().take_deferred())
                 };
+
                 give_back(deferred);
                 if let Some(fault) = fault {
                     panic!("{fault} freeing {layout:?}");

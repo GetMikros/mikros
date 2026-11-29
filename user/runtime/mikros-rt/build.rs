@@ -20,9 +20,11 @@ fn main() {
 fn system_libraries(root: &Path) {
     println!("cargo:rerun-if-changed={}", root.display());
     let mut sources = Vec::new();
+
     for library in std::fs::read_dir(root).unwrap_or_else(|e| panic!("midl: {e}")) {
         let library = library.unwrap_or_else(|e| panic!("midl: {e}")).path();
         println!("cargo:rerun-if-changed={}", library.display());
+
         for file in std::fs::read_dir(&library).unwrap_or_else(|e| panic!("midl: {e}")) {
             let path = file.unwrap_or_else(|e| panic!("midl: {e}")).path();
             if path.extension().is_some_and(|e| e == "midl") {
@@ -40,6 +42,7 @@ fn system_libraries(root: &Path) {
         .map(|(p, t)| (p.as_str(), t.as_str()))
         .collect();
     let model = midlc::compile(&sources, None).unwrap_or_else(|e| panic!("{e}"));
+
     let options = midlc::rust::Options {
         kernel: "crate::midl".into(),
     };

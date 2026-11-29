@@ -10,6 +10,7 @@ pub fn memory_map(info: &BootInfo) -> impl Iterator<Item = MemoryMapEntry> + Clo
         .ok()
         .flatten()
         .unwrap_or_else(|| panic!("the memory map size is invalid"));
+
     let address = info.direct_map_base + info.memory_map_phys;
     // SAFETY: the bootloader places the memory map in BootloaderReclaimable
     // memory covered by the direct map, and nothing frees that memory
@@ -32,6 +33,7 @@ pub fn start(mut info: BootInfo) -> ! {
     // SAFETY: this runs once, on the boot processor, on the kernel's
     // tables and stack, with interrupts disabled.
     unsafe { crate::arch::early_setup(&mut info) };
+
     crate::wait::init();
     crate::sync::set_preempt_hook(crate::sched::preempt_point);
     // SAFETY: once, on the boot processor, after `early_setup`.
@@ -49,6 +51,7 @@ pub fn start(mut info: BootInfo) -> ! {
     // SAFETY: once; the initial process has the memory map and the
     // command line in its startup message, and nothing reads them after.
     let free = unsafe { crate::arch::boot_memory_reclaim(&info) };
+
     log!(
         Info,
         "kernel page tables active, {} MiB of memory free",

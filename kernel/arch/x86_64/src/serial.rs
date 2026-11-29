@@ -31,6 +31,7 @@ pub fn init() {
     // kernel uses; if no UART is there, the accesses have no effect.
     unsafe {
         out8(SCRATCH, 0x5A);
+
         if in8(SCRATCH) != 0x5A {
             return;
         }
@@ -45,6 +46,7 @@ pub fn init() {
         out8(DIVISOR_LOW, low);
         out8(DIVISOR_HIGH, high);
         out8(LINE_CONTROL, EIGHT_N_ONE);
+
         // Enable and clear the FIFOs.
         out8(FIFO_CONTROL, 0x07);
         // Data terminal ready and request to send, without the interrupt
@@ -85,6 +87,7 @@ pub fn write(bytes: &[u8]) {
                 break 'bytes;
             }
         }
+
         // SAFETY: as above.
         unsafe { out8(DATA, b) };
     }

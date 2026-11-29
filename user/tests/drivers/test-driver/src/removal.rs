@@ -37,6 +37,7 @@ pub async fn works(
     if !matches!(connected, Ok(Ok(_))) {
         return false;
     }
+
     let broker = BrokerAsyncClient::new(ClientEnd::new(client.into_handle()), reactor.clone());
     let grant = Grant {
         user,
@@ -51,6 +52,7 @@ pub async fn works(
     let Ok((client, server)) = endpoints::<Removal>() else {
         return false;
     };
+
     let connected = directory
         .connect(REMOVAL.into(), None, server.into_handle())
         .await;
@@ -65,6 +67,7 @@ pub async fn works(
     };
     let usb_only = listed.len() <= 1 && listed.iter().all(|d| d.serial == "mikros");
     let refused = matches!(removal.eject(device).await, Ok(Err(Status::NotFound)));
+
     if !(usb_only && refused) {
         mikros_rt::log!(
             Error,

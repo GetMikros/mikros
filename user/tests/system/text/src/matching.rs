@@ -55,6 +55,7 @@ fn grep_names_a_missing_file() -> Result<(), Failure> {
     let missing = path("grep-nothing");
     let found = run(GREP, &["cherry", &missing, &fruit])?;
     refused(&found, "failing with 2", "grep", 2)?;
+
     ensure(
         &found,
         "naming the missing file",
@@ -86,6 +87,7 @@ fn grep_searches_folders() -> Result<(), Failure> {
         what: "making a folder for the check",
         status: -1,
     })?;
+
     file("grep-tree/a/x.txt", b"needle\n")?;
     file("grep-tree/b.log", b"needle\n")?;
     let found = run(GREP, &["-r", "--include", "*.txt", "needle", &tree])?;

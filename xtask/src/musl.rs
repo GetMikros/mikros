@@ -63,6 +63,7 @@ pub fn build(cfg: &Path, extra: &[&Path]) -> Result<Built> {
             fs::remove_file(&shared)?;
         }
     }
+
     let jobs = format!(
         "-j{}",
         std::thread::available_parallelism().map_or(1, |n| n.get())
@@ -104,6 +105,7 @@ fn configured(cfg: &Path) -> Result<PathBuf> {
     let source = patched_source(&archive, &port)?;
     let build = dir().join("build");
     let clang = crate::llvm::tool("clang");
+
     let cc = format!("{} --config={}", clang.display(), cfg.display());
     let ldflags = format!("-Wl,-soname,{SONAME}");
     let options = [
@@ -117,6 +119,7 @@ fn configured(cfg: &Path) -> Result<PathBuf> {
     // A build configured otherwise is configured again.
     let stamp = format!("{cc}\n{ldflags}\n{}", options.join("\n"));
     let configured = build.join(".mikros-configure");
+
     if fs::read_to_string(&configured).ok() != Some(stamp.clone()) {
         fs::create_dir_all(&build)?;
         run(Command::new(source.join("configure"))
@@ -127,6 +130,7 @@ fn configured(cfg: &Path) -> Result<PathBuf> {
             .env("AR", crate::llvm::tool("llvm-ar"))
             .env("RANLIB", crate::llvm::tool("llvm-ranlib")))
         .context("configuring musl")?;
+
         fs::write(&configured, stamp)?;
     }
     Ok(build)

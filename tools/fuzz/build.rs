@@ -11,6 +11,7 @@ fn main() {
     let midl = root.join("../../midl");
     println!("cargo::rerun-if-changed={}", midl.display());
     let mut paths = Vec::new();
+
     for library in std::fs::read_dir(&midl).expect("midl/ exists") {
         let library = library.expect("midl/ is readable").path();
         if library.is_dir() {
@@ -34,6 +35,7 @@ fn main() {
         .map(String::as_str)
         .zip(texts.iter().map(String::as_str))
         .collect();
+
     let model = midlc::compile(&sources, None).unwrap_or_else(|e| panic!("{e}"));
     let options = midlc::rust::Options {
         kernel: "crate::mock".into(),
@@ -46,10 +48,12 @@ fn main() {
     let mut count = 0;
     for library in &model.libraries {
         let module = library.name.replace('.', "::");
+
         for decl in &library.decls {
             if let midlc::model::DeclKind::Protocol(_) = decl.kind {
                 let name = &decl.name;
                 writeln!(names, "    \"{}.{name}\",", library.name).unwrap();
+
                 writeln!(
                     arms,
                     "        {count} => {{\n            let server = crate::midl::{module}::{name}Server::new(ServerEnd::new(end));\n            while let Ok(Some(_)) = server.try_next() {{}}\n        }}"

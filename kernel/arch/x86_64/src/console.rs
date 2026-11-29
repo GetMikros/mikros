@@ -57,6 +57,7 @@ pub fn init(info: &BootInfo) {
         return;
     }
     let fb = &info.framebuffer;
+
     let layout = Layout {
         width: fb.width as usize,
         height: fb.height as usize,
@@ -72,6 +73,7 @@ pub fn init(info: &BootInfo) {
     };
     state.console.clear(&mut state.framebuffer);
     let mut after = 0;
+
     while let Some(record) = crate::log::next_after(after) {
         let line = kernel_core::log::line(&record, b"\n");
         state.console.write(line.as_bytes(), &mut state.framebuffer);
@@ -89,6 +91,7 @@ pub fn write(line: &[u8]) {
     if !READY.load(Ordering::Acquire) {
         return;
     }
+
     GATE.draw(|| {
         // SAFETY: a drawing the gate lets through has exclusive use of the
         // state, which READY says is set.
@@ -127,6 +130,7 @@ pub fn panic_screen(report: impl FnOnce(&mut dyn fmt::Write)) {
     if !READY.load(Ordering::Acquire) {
         return;
     }
+
     // SAFETY: the processor runs nothing else once it panics. A panic
     // while a line was being drawn leaves that drawing unfinished for
     // good, so the state is not used from there again.

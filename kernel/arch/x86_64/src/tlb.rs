@@ -77,6 +77,7 @@ static SENDER: SpinLock<()> = SpinLock::new(kernel_core::lock_order::TLB_SENDER,
 /// the tables must be made first.
 pub fn shootdown(space: u64, start: u64, len: u64, free: bool, targets: &CpuMask) {
     let me = percpu::index() as usize;
+
     if targets.iter().all(|cpu| cpu == me) {
         return;
     }
@@ -97,6 +98,7 @@ pub fn shootdown(space: u64, start: u64, len: u64, free: bool, targets: &CpuMask
             apic::ICR_FIXED | u32::from(SHOOTDOWN_VECTOR),
         );
     }
+
     while REQUEST.left.load(Ordering::Acquire) != 0 {
         service();
         core::hint::spin_loop();
@@ -119,6 +121,7 @@ pub fn service() {
     if space == KERNEL {
         let start = REQUEST.start.load(Ordering::Relaxed);
         let len = REQUEST.len.load(Ordering::Relaxed);
+
         if len / PAGE_SIZE <= PAGES_ONE_BY_ONE {
             for page in (start..start + len).step_by(PAGE_SIZE as usize) {
                 crate::cpu::invlpg(page);

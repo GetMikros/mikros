@@ -12,6 +12,7 @@ mod apic;
 use kernel_core::aspace;
 #[cfg(any(target_os = "none", test))]
 mod backtrace;
+
 #[cfg(target_os = "none")]
 mod bti;
 #[cfg(any(target_os = "none", test))]
@@ -28,6 +29,7 @@ mod control;
 use kernel_core::coverage;
 #[cfg(all(target_os = "none", feature = "fuzz"))]
 mod coverage_hook;
+
 #[cfg(target_os = "none")]
 mod cpu;
 #[cfg(feature = "diag")]
@@ -43,6 +45,7 @@ mod exception;
 mod features;
 #[cfg(all(target_os = "none", feature = "fuzz"))]
 use kernel_core::fuzz;
+
 #[cfg(any(target_os = "none", test))]
 #[cfg_attr(test, allow(dead_code))]
 mod gdt;
@@ -60,6 +63,7 @@ mod interrupt;
 mod iommu;
 #[cfg(target_os = "none")]
 use kernel_core::ktimer;
+
 #[cfg(target_os = "none")]
 use kernel_core::log;
 #[cfg(target_os = "none")]
@@ -75,6 +79,7 @@ mod page_tables;
 use kernel_core::pager;
 #[cfg(target_os = "none")]
 mod isolation;
+
 #[cfg(any(target_os = "none", test))]
 mod mitigations;
 #[cfg(any(target_os = "none", test))]
@@ -90,6 +95,7 @@ use kernel_core::port;
 use kernel_core::process;
 #[cfg(target_os = "none")]
 use kernel_core::publish;
+
 #[cfg(target_os = "none")]
 use kernel_core::random;
 #[cfg(target_os = "none")]
@@ -105,6 +111,7 @@ use kernel_core::signal;
 mod signal_frame;
 #[cfg(target_os = "none")]
 mod smp;
+
 #[cfg(target_os = "none")]
 mod space;
 #[cfg(target_os = "none")]
@@ -122,6 +129,7 @@ use kernel_core::timeline;
 mod timer;
 #[cfg(target_os = "none")]
 mod tlb;
+
 #[cfg(target_os = "none")]
 mod uefi;
 #[cfg(target_os = "none")]

@@ -57,6 +57,7 @@ pub fn executor_waits_on_objects(s: &Own) -> Result {
         let observed = r.signals(event, USER0).await;
         d.set(observed.is_ok_and(|o| o & USER0 != 0));
     });
+
     let signalled = ex.block_on(async {
         // SAFETY: the call takes no pointers.
         unsafe { sys::object_signal(event, 0, USER0) };
@@ -67,6 +68,7 @@ pub fn executor_waits_on_objects(s: &Own) -> Result {
         "observing the event",
         signalled.is_ok_and(|o| o & USER0 != 0),
     )?;
+
     ex.block_on(poll_fn(|cx| {
         if done.get() {
             Poll::Ready(())
@@ -84,6 +86,7 @@ pub fn executor_waits_on_objects(s: &Own) -> Result {
     let first = ex.block_on(poll_fn(|cx| {
         Poll::Ready(pending.as_mut().poll(cx).is_pending())
     }));
+
     drop(pending);
     ensure("waiting before the signal", first)?;
     // SAFETY: the call takes no pointers.
@@ -99,6 +102,7 @@ pub fn executor_waits_on_objects(s: &Own) -> Result {
     check("creating a channel", unsafe {
         sys::channel_create(0, &mut a, &mut b)
     })?;
+
     // SAFETY: the pointer describes one byte; no handles are sent.
     check("writing", unsafe {
         sys::channel_write(a, [1u8].as_ptr(), 1, core::ptr::null(), 0)
@@ -133,10 +137,12 @@ pub fn executor_waits_on_objects(s: &Own) -> Result {
     WOKEN_ELSEWHERE.store(false, Ordering::Release);
     let mut started = false;
     let mut failed = None;
+
     ex.block_on(poll_fn(|cx| {
         if WOKEN_ELSEWHERE.load(Ordering::Acquire) {
             return Poll::Ready(());
         }
+
         if !started {
             started = true;
             let waker = Box::into_raw(Box::new(cx.waker().clone())) as u64;

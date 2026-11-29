@@ -17,6 +17,7 @@ pub enum FatType {
 pub struct Layout {
     pub fat_type: FatType,
     pub sector_size: u32,
+
     pub cluster_size: u32,
     /// The first FAT, the size of each, how many there are, and the
     /// active one when mirroring is off.
@@ -32,6 +33,7 @@ pub struct Layout {
     pub root_cluster: u32,
     /// The data region, which holds cluster 2 first.
     pub data_start: u64,
+
     pub clusters: u32,
     /// The FSInfo sector of FAT32, when there is one.
     pub fs_info: Option<u64>,
@@ -58,6 +60,7 @@ impl Layout {
         if sector.len() < 512 || sector[510..512] != [0x55, 0xAA] {
             return Err(Error::Invalid);
         }
+
         if !(sector[0] == 0xEB && sector[2] == 0x90 || sector[0] == 0xE9) {
             return Err(Error::Invalid);
         }
@@ -72,6 +75,7 @@ impl Layout {
         let total32 = u64::from(u32_at(sector, 32));
         let sizes = [512, 1024, 2048, 4096];
         let cluster_size = sector_size * per_cluster;
+
         if !sizes.contains(&sector_size)
             || !per_cluster.is_power_of_two()
             || per_cluster > 128
@@ -99,6 +103,7 @@ impl Layout {
             return Err(Error::Invalid);
         }
         let clusters = (total - data_sector) / u64::from(per_cluster);
+
         let fat_type = match clusters {
             0 => return Err(Error::Invalid),
             1..4085 => FatType::Fat12,
@@ -115,6 +120,7 @@ impl Layout {
         if !fat32 && root_entries == 0 || clusters > 0x0FFF_FFF5 {
             return Err(Error::Invalid);
         }
+
         let entry_bits = match fat_type {
             FatType::Fat12 => 12,
             FatType::Fat16 => 16,
@@ -134,6 +140,7 @@ impl Layout {
                 }
                 active_fat = Some(active);
             }
+
             root_cluster = u32_at(sector, 44);
             if root_cluster < 2 || u64::from(root_cluster) >= clusters + 2 {
                 return Err(Error::Invalid);
@@ -161,6 +168,7 @@ impl Layout {
             fats,
             active_fat,
             root_start: (reserved + u64::from(fats) * fat_sectors) * s,
+
             root_entries,
             root_cluster,
             data_start: data_sector * s,

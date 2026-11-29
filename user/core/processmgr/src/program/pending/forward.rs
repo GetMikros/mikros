@@ -85,6 +85,7 @@ pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) 
                     .await,
             ),
         ),
+
         R::Clone(q, r) => r.reply(s, flat(b.clone(q.node, q.rights).await)),
         R::Sync(_, r) => r.reply(s, flat(b.sync().await)),
         R::QueryFilesystem(_, r) => r.reply(s, flat(b.query_filesystem().await)),
@@ -97,6 +98,7 @@ pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) 
         R::GetRevocableMemoryObject(q, r) => {
             r.reply(s, flat(b.get_revocable_memory_object(q.flags).await))
         }
+
         R::SetOwner(q, r) => r.reply(s, flat(b.set_owner(q.owner).await)),
         R::GetAcl(q, r) => r.reply(s, flat(b.get_acl(q.default).await)),
         R::Access(_, r) => r.reply(s, flat(b.access().await)),
@@ -112,6 +114,7 @@ pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) 
             ),
         ),
         R::Lock(q, r) => r.reply(s, flat(b.lock(q.kind, q.start, q.length, q.wait).await)),
+
         R::Unlock(q, r) => r.reply(s, flat(b.unlock(q.start, q.length).await)),
         R::ReadLink(_, r) => r.reply(s, flat(b.read_link().await)),
         R::Seek(q, r) => r.reply(s, flat(b.seek(q.offset, q.origin).await)),
@@ -129,6 +132,7 @@ pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) 
         R::Link(q, r) => r.reply(s, flat(b.link(q.name, q.target, q.new_name).await)),
         R::CreateSymlink(q, r) => r.reply(s, flat(b.create_symlink(q.name, q.target).await)),
         R::Watch(q, r) => r.reply(s, flat(b.watch(q.mask, q.cookie, q.watcher).await)),
+
         R::Unwatch(q, r) => r.reply(s, flat(b.unwatch(q.cookie).await)),
         R::BindSocket(q, r) => r.reply(s, flat(b.bind_socket(q.name, q.mode, q.listener).await)),
         R::ConnectSocket(q, r) => r.reply(

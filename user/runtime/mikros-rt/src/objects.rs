@@ -79,6 +79,7 @@ const SEAL_SHRINK: u32 = 1 << 1;
 pub fn mappable_size(memory: Handle) -> Option<u64> {
     let mut record = [0u8; INFO_MEMORY_SIZE];
     let len = info(memory, INFO_MEMORY, &mut record).ok()?;
+
     if len < INFO_MEMORY_SIZE {
         return None;
     }
@@ -114,6 +115,7 @@ pub fn write_memory(memory: Handle, offset: u64, data: &[u8]) -> Result<(), Stat
 /// length the kernel gave.
 pub fn info(handle: Handle, topic: u32, record: &mut [u8]) -> Result<usize, Status> {
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let s = unsafe {
         sys::object_get_info(
@@ -124,6 +126,7 @@ pub fn info(handle: Handle, topic: u32, record: &mut [u8]) -> Result<usize, Stat
             &mut len,
         )
     };
+
     status(s)?;
     Ok(len as usize)
 }

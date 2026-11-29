@@ -7,6 +7,7 @@
  * drivers to bind them to.
  */
 #include <linux/device.h>
+
 #include <linux/device/class.h>
 #include <linux/kobject.h>
 #include <linux/slab.h>
@@ -107,6 +108,7 @@ struct device *device_create(const struct class *cls, struct device *parent, dev
 	dev->parent = parent;
 	dev->release = device_create_release;
 	dev_set_drvdata(dev, drvdata);
+
 	va_start(args, fmt);
 	ret = kobject_set_name_vargs(&dev->kobj, fmt, args);
 	va_end(args);

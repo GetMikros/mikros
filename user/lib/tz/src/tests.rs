@@ -97,6 +97,7 @@ fn reads_footer_rules() {
         Rule::parse("CET-1CEST,M3.5.0,M10.5.0/3"),
         Some(Rule {
             standard: 3600,
+
             daylight: Some((
                 7200,
                 Date::Month(3, 5, 0),
@@ -114,6 +115,7 @@ fn reads_footer_rules() {
             daylight: None
         })
     );
+
     assert_eq!(
         Rule::parse("<+0330>-3:30"),
         Some(Rule {

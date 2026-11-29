@@ -33,6 +33,7 @@ impl Description {
                 .find(|p| p.key == key)
                 .map(|p| p.value.as_str())
         };
+
         let decimal = |key: &str| get(key)?.parse::<u64>().ok();
         let mask = |key: &str| {
             let digits = get(key)?.strip_prefix("0x")?;
@@ -48,6 +49,7 @@ impl Description {
             height: u32::try_from(decimal("height")?).ok()?,
             stride: u32::try_from(decimal("stride")?).ok()?,
             format: u32::try_from(decimal("format")?).ok()?,
+
             masks: [
                 mask("red_mask")?,
                 mask("green_mask")?,
@@ -55,6 +57,7 @@ impl Description {
                 mask("reserved_mask")?,
             ],
         };
+
         // Every pixel is 4 bytes, and the visible lines fit in the size.
         let needed = u64::from(d.stride) * u64::from(d.height) * 4;
         (d.width > 0 && d.height > 0 && d.stride >= d.width && needed <= d.size).then_some(d)
@@ -78,6 +81,7 @@ impl Framebuffer {
     ) -> Option<Framebuffer> {
         let [red, green, blue, _] = description.masks;
         let converter = Converter::new(description.format, red, green, blue)?;
+
         let len = description.size.next_multiple_of(PAGE_SIZE);
         let mapping = Mapping::new(process, PERM_READ | PERM_WRITE, memory.raw(), 0, len).ok()?;
         Some(Framebuffer {
@@ -100,6 +104,7 @@ impl Framebuffer {
         if y >= d.height {
             return;
         }
+
         // The line and pixel lie within the mapping, which
         // `Description::from` checked against the size.
         let line = u64::from(y) * u64::from(d.stride) * 4;

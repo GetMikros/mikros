@@ -21,6 +21,7 @@ fn menu() -> Menu {
             card("Beta", None, 0xf59e0b),
             card("Gamma", Some("Third"), 0x10b981),
         ],
+
         buttons: vec![Power::Restart, Power::ShutDown, Power::FirmwareSettings],
         notice: None,
         focus: Some((Item::Card(0), FocusSource::Keyboard)),
@@ -42,6 +43,7 @@ fn lit(canvas: &Canvas, (x, y, w, h): Rect) -> bool {
 #[test]
 fn orders_items_cards_then_buttons() {
     let m = menu();
+
     assert_eq!(
         m.items(),
         [
@@ -61,6 +63,7 @@ fn lays_out_rows_around_the_center() {
     assert_eq!(m.bounds(Item::Card(0), W, H), (691, 419, 162, 162));
     assert_eq!(m.bounds(Item::Card(1), W, H), (879, 419, 162, 162));
     assert_eq!(m.bounds(Item::Card(2), W, H), (1067, 419, 162, 162));
+
     assert_eq!(
         m.bounds(Item::Button(Power::Restart), W, H),
         (844, 646, 56, 56)
@@ -105,6 +108,7 @@ fn draws_keyboard_focus_in_the_accent_color() {
         BACKGROUND,
         "no ring on the second card"
     );
+
     assert_eq!(
         canvas.get(772, 477),
         Color(0x3b82f6),
@@ -165,6 +169,7 @@ fn draws_the_empty_card_with_the_notice() {
         focus: None,
         countdown: None,
     };
+
     let canvas = render(&m);
     assert_eq!(canvas.get(960, 450), SURFACE, "inside the card");
     assert_eq!(canvas.get(680, 500), BORDER, "card border");
@@ -180,6 +185,7 @@ fn draws_icons_in_place_of_the_tile() {
         height: 36,
         pixels: vec![0xffff0000; 72 * 36],
     });
+
     let canvas = render(&m);
     let (x, y, w, _) = m.bounds(Item::Card(0), W, H);
     let (left, top) = ((x + w / 2 - 36) as usize, (y + 22) as usize);
@@ -194,6 +200,7 @@ fn draws_icons_in_place_of_the_tile() {
         Color(0xff0000),
         "no letter"
     );
+
     assert_eq!(
         canvas.get(left + 36, top + 10),
         BACKGROUND,
@@ -219,6 +226,7 @@ fn fills_centered_rows() {
     let grid = m.grid(1000, H);
     assert_eq!((grid.per_row, grid.rows, grid.shown), (5, 2, 2));
     let (x0, y0, _, _) = m.bounds(Item::Card(0), 1000, H);
+
     let (x4, y4, _, _) = m.bounds(Item::Card(4), 1000, H);
     let (x5, y5, _, _) = m.bounds(Item::Card(5), 1000, H);
     let (x6, _, _, _) = m.bounds(Item::Card(6), 1000, H);
@@ -243,6 +251,7 @@ fn scrolls_rows_to_the_focus() {
     let mut m = cards(7);
     let (w, h) = (300, 800);
     let grid = m.grid(w, h);
+
     assert!(grid.shown < grid.rows);
     assert_eq!(grid.first, 0);
     m.focus = Some((Item::Card(6), FocusSource::Keyboard));
@@ -261,6 +270,7 @@ fn scrolls_rows_to_the_focus() {
         m.item_at(150, y0 + 10, w, h) != Some(Item::Card(0)),
         "scrolled away"
     );
+
     m.focus = Some((Item::Button(Power::Restart), FocusSource::Keyboard));
     assert_eq!(
         m.grid(w, h).first,

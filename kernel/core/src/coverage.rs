@@ -30,6 +30,7 @@ impl Buffer {
             mem.unpin_all();
             return Err(Error::NoMemory);
         };
+
         Ok(Buffer {
             mem,
             area,

@@ -55,6 +55,7 @@ pub fn has_framebuffer(device: &Device, boot: Option<&BootDisplay>) -> bool {
             .hardware_ids
             .iter()
             .any(|id| id == PLATFORM_BOOT_FRAMEBUFFER);
+
     let function = boot.is_some_and(|boot| {
         boot.given.get() == Given::Function
             && device.parent == Some(boot.host)

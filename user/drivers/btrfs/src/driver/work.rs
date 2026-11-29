@@ -68,6 +68,7 @@ pub async fn blocking<T: Send + 'static>(
     call: impl FnOnce() -> T + Send + 'static,
 ) -> T {
     let packets = reactor.packets();
+
     let (port, key) = (reactor.port(), packets.key());
     let done = Arc::new(Spin::new(None));
     let result = done.clone();
@@ -84,6 +85,7 @@ pub async fn blocking<T: Send + 'static>(
         let work = unsafe { Box::from_raw(arg) };
         work();
     }
+
     loop {
         if let Some(value) = done.lock().take() {
             return value;

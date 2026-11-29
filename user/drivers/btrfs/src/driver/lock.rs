@@ -17,6 +17,7 @@ impl Connection {
     /// does.
     pub(crate) async fn lock(&self, q: NodeLockRequest) -> Result<(), Error> {
         self.file()?;
+
         let exclusive = match q.kind {
             LockKind::Shared => false,
             LockKind::Exclusive => true,
@@ -34,6 +35,7 @@ impl Connection {
                 return Poll::Ready(Err(Error::Io));
             }
             let waker = q.wait.then_some(cx.waker());
+
             match self
                 .fs
                 .try_lock(&self.open, self.owner, exclusive, range, waker)
@@ -86,6 +88,7 @@ impl Fs {
         waker: Option<&Waker>,
     ) -> bool {
         let mut locks = open.locks.borrow_mut();
+
         let conflicts = locks.iter().any(|l| {
             l.owner != owner && l.start < end && start < l.end && (exclusive || l.exclusive)
         });
@@ -97,6 +100,7 @@ impl Fs {
             return false;
         }
         cut(&mut locks, owner, start, end);
+
         locks.push(Lock {
             owner,
             exclusive,
@@ -119,6 +123,7 @@ impl Fs {
 /// `start..end`, keeping what lies outside.
 fn cut(locks: &mut Vec<Lock>, owner: u64, start: u64, end: u64) {
     let mut kept = Vec::with_capacity(locks.len());
+
     for lock in locks.drain(..) {
         if lock.owner != owner || lock.end <= start || end <= lock.start {
             kept.push(lock);
@@ -127,6 +132,7 @@ fn cut(locks: &mut Vec<Lock>, owner: u64, start: u64, end: u64) {
         if lock.start < start {
             kept.push(Lock { end: start, ..lock });
         }
+
         if end < lock.end {
             kept.push(Lock { start: end, ..lock });
         }

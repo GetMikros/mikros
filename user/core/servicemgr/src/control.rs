@@ -14,6 +14,7 @@ use mikros_rt::interfaces::mikros::service::{
 /// Serves `Control` on `end` until it closes.
 pub fn serve(dir: Rc<Dir>, end: ServerEnd<Control>) {
     let spawner = dir.spawner().clone();
+
     spawner.spawn(async move {
         let server = ControlAsyncServer::new(end, dir.reactor().clone());
         while let Ok(ControlRequest::Shutdown(q, r)) = server.next().await {
@@ -21,6 +22,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<Control>) {
                 Some(shutdown) => shutdown(q.kind).await,
                 None => Err(Status::BadState),
             };
+
             let _ = r.reply(
                 server.server(),
                 shut_down.map(|()| ControlShutdownResponse {}),

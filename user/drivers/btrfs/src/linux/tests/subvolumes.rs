@@ -39,6 +39,7 @@ fn manages_subvolumes() {
         let dir = root.create(b"d", Kind::Directory, 0o755).unwrap();
         dir.create_subvolume(b"a").unwrap();
         assert_eq!(dir.create_subvolume(b"a"), Err(EEXIST));
+
         {
             let a = dir.lookup(b"a").unwrap();
             let file = a.create(b"f", Kind::File, 0o644).unwrap();
@@ -58,6 +59,7 @@ fn manages_subvolumes() {
             one.len() < 2
         })
         .unwrap();
+
         assert_eq!((one.len(), cursor), (2, all[0].1));
         let mut rest = Vec::new();
         root.subvolumes(&mut cursor, |_, id, _| {

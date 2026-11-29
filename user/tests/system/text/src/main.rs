@@ -48,6 +48,7 @@ fn main() {
     let folder = base();
     let made = std::fs::create_dir_all(&folder);
     let mut checks: Vec<(&str, Check)> = Vec::new();
+
     checks.extend(streams::checks());
     checks.extend(lines::checks());
     checks.extend(numbers::checks());
@@ -67,6 +68,7 @@ fn main() {
             failed = Some(number as i32 + 1);
         }
     }
+
     let _ = std::fs::remove_dir_all(&folder);
     if let Some(number) = failed {
         std::process::exit(number);
@@ -111,6 +113,7 @@ pub fn run(program: &str, arguments: &[&str]) -> Result<Run, Failure> {
 /// its standard input, until it exits.
 pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Result<Run, Failure> {
     let failed = |what| Failure { what, status: -1 };
+
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(if input.is_some() {
@@ -131,6 +134,7 @@ pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Resu
     let output = child
         .wait_with_output()
         .map_err(|_| failed("waiting for the command"))?;
+
     Ok(Run {
         status: output.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -144,6 +148,7 @@ pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Resu
 pub fn ensure(run: &Run, what: &'static str, ok: bool) -> Result<(), Failure> {
     match ok {
         true => Ok(()),
+
         false => {
             // What the command wrote, to tell why in the serial log.
             eprintln!("out: {:?}\nerr: {:?}", run.out, run.err);

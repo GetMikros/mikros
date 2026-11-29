@@ -26,6 +26,7 @@ fn reported(source: Source) -> bool {
 fn word(source: Source) -> Option<u64> {
     let value: u64;
     let ok: u8;
+
     // SAFETY: the instruction is reported by CPUID; it only writes the
     // output register and the flags.
     unsafe {
@@ -57,6 +58,7 @@ fn read(source: Source, out: &mut [u8; WORDS * 8]) -> usize {
         return 0;
     }
     let mut len = 0;
+
     for _ in 0..WORDS {
         if let Some(w) = (0..TRIES).find_map(|_| word(source)) {
             out[len..len + 8].copy_from_slice(&w.to_le_bytes());
@@ -75,6 +77,7 @@ pub fn present() -> bool {
 /// returns how many bytes it filled. `out` holds at least 64 bytes.
 pub fn seed(out: &mut [u8]) -> usize {
     let mut len = 0;
+
     for source in [Source::Rdseed, Source::Rdrand] {
         let mut words = [0u8; WORDS * 8];
         let got = read(source, &mut words);

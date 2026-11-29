@@ -32,6 +32,7 @@ impl Contiguous {
         below_4g: bool,
     ) -> Result<Contiguous, Status> {
         let size = size.max(1).next_multiple_of(PAGE);
+
         let options = if below_4g { BELOW_4G } else { 0 };
         let mut mem = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -40,6 +41,7 @@ impl Contiguous {
         // SAFETY: the kernel just created the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         kernel(unsafe {
             sys::vm_map(
@@ -65,6 +67,7 @@ impl Contiguous {
                 &mut pmt,
             )
         });
+
         if let Err(status) = pinned {
             // SAFETY: the range was mapped above and nothing refers to it.
             unsafe { sys::vm_unmap(process, at, size) };
@@ -76,6 +79,7 @@ impl Contiguous {
         let mut physical = 0;
         // SAFETY: the out pointer is valid for the call.
         kernel(unsafe { sys::mem_get_physical(mem.raw(), &mut physical) })?;
+
         let memory = Contiguous {
             at,
             physical,

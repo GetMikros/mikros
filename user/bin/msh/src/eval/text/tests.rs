@@ -18,6 +18,7 @@ fn reads_tables_and_patterns() {
         ok(&format!("{table} | table | get NAME | print")),
         "ann\nbob\n"
     );
+
     assert_eq!(
         ok(&format!(
             "{table} | table | where {{ ($it.KIND == 'dir') }} | get SIZE | print"
@@ -31,6 +32,7 @@ fn reads_tables_and_patterns() {
         ),
         "ann1\nbob22\n"
     );
+
     assert_eq!(
         ok("echo \"id 7\\nno\\nid 12\" | match 'id (?P<n>\\d+)' | get n | print"),
         "7\n12\n"
@@ -48,6 +50,7 @@ fn works_on_lists_and_records() {
         ok("([{n: 2} {n: 1}]) | sort-by n | get n | print"),
         "1\n2\n"
     );
+
     assert_eq!(
         ok("([1 2 3 4]) | where { ($it % 2 == 0) } | print"),
         "2\n4\n"
@@ -66,6 +69,7 @@ fn works_on_lists_and_records() {
         ok("([{k: 'x', v: 1} {k: 'y', v: 2} {k: 'x', v: 3}]) | group-by k | get x | get v | print"),
         "1\n3\n"
     );
+
     // Blocks read and change the variables around them.
     assert_eq!(
         ok("let total = 0\n([1 2 3]) | each { total = $total + $it }\nprint $total"),
@@ -79,6 +83,7 @@ fn reads_and_writes_json() {
         ok("echo '{\"a\": [1, 2.5, null], \"b\": \"x\"}' | from json | get a.1 | print"),
         "2.5\n"
     );
+
     assert_eq!(
         ok("({a: [1 true]}) | to json | print"),
         "{\"a\":[1,true]}\n"
@@ -101,6 +106,7 @@ fn takes_a_single_record_as_a_list_that_holds_it() {
     assert_eq!(out("$r | where { $it.size > 9mb } | len | print"), "0\n");
     assert_eq!(out("$r | each { $it.name } | print"), "a\n");
     assert_eq!(out("$r | first | get name | print"), "a\n");
+
     assert_eq!(out("$r | first 5 | len | print"), "1\n");
     assert_eq!(out("$r | skip | len | print"), "0\n");
     assert_eq!(out("$r | uniq | len | print"), "1\n");

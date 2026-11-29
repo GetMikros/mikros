@@ -38,6 +38,7 @@ pub fn pinned_with(
     below_4g: bool,
 ) -> Result<(OwnedHandle, OwnedHandle), Status> {
     let options = if below_4g { BELOW_4G } else { 0 };
+
     let mut mem = 0;
     // SAFETY: the out pointer is valid for the call.
     kernel(unsafe { sys::mem_create_pinned(dma.raw(), size, options, &mut mem) })?;
@@ -56,6 +57,7 @@ pub fn pinned_with(
             &mut pmt,
         )
     })?;
+
     // SAFETY: the kernel just created the handle for us.
     Ok((mem, unsafe { OwnedHandle::from_raw(pmt) }))
 }
@@ -64,6 +66,7 @@ pub fn pinned_with(
 /// contiguous memory object `mem`.
 pub fn pages(mem: &OwnedHandle, count: u64) -> Result<Vec<u64>, Status> {
     let mut pages = vec![0u64; count as usize];
+
     for (i, chunk) in pages.chunks_mut(512).enumerate() {
         // SAFETY: the pointer describes `chunk`.
         kernel(unsafe {
@@ -75,5 +78,6 @@ pub fn pages(mem: &OwnedHandle, count: u64) -> Result<Vec<u64>, Status> {
             )
         })?;
     }
+
     Ok(pages)
 }

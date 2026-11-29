@@ -38,6 +38,7 @@ pub async fn serve_provider(
         }
         let end = ServerEnd::<BlockDevice>::new(request.server);
         let (disk, partition, writers) = (disk.clone(), partition.clone(), writers.clone());
+
         let task = open(
             disk,
             partition,
@@ -69,6 +70,7 @@ async fn open(
             let _ = responder.reply(server.server(), Err(Status::AlreadyExists));
             continue;
         }
+
         let _ = responder.reply(server.server(), Ok(BlockDeviceOpenResponse {}));
         let closer = writers.clone();
         let closed = move || {
@@ -88,6 +90,7 @@ async fn open(
             spawner.clone(),
             closed,
         );
+
         spawner.spawn(task);
     }
 }

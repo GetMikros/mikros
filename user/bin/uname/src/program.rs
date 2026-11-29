@@ -25,6 +25,7 @@ pub fn main() -> ExitCode {
         complain(&COMMAND, &run, message);
         ExitCode::from(FAILURE)
     };
+
     let node = match json || fields.contains(&Field::Node) {
         true => match host_name() {
             Ok(node) => node,
@@ -42,6 +43,7 @@ pub fn main() -> ExitCode {
         false => None,
     };
     let facts = Facts { node, version };
+
     let text = match json {
         true => system::json(&facts),
         false => system::line(&fields, &facts),

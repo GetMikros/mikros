@@ -14,6 +14,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     match std::io::stdout().write_all(text.as_bytes()) {
         Ok(()) => ExitCode::from(SUCCESS),
         Err(e) => {

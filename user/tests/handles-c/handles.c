@@ -29,6 +29,7 @@ int main(void)
 	mikros_handle_t ours, theirs;
 	if (mikros_channel_create(0, &ours, &theirs) != 0)
 		return 10;
+
 	int channel = mikros_fd_from_handle(ours, CHANNEL);
 	if (channel < 0)
 		return 11;
@@ -45,6 +46,7 @@ int main(void)
 	if (write(channel, "x", 1) != -1 || errno != EINVAL)
 		return 16;
 	int epoll = epoll_create1(0);
+
 	struct epoll_event e = {.events = EPOLLIN};
 	struct epoll_event got;
 	if (epoll < 0 || epoll_ctl(epoll, EPOLL_CTL_ADD, channel, &e) ||
@@ -72,6 +74,7 @@ int main(void)
 	if (mikros_event_create(0, &other) != 0)
 		return 30;
 	if (mikros_fd_from_handle(other, MEMORY) != -1 || errno != EINVAL)
+
 		return 31;
 	if (mikros_fd_from_handle(other, 6) != -1 || errno != EINVAL)
 		return 32;
@@ -101,6 +104,7 @@ int main(void)
 		return 50;
 	if (mikros_handle_from_fd(channel, &h) != 0 || mikros_handle_close(h))
 		return 51;
+
 	if (mikros_handle_from_fd(held, &h) != 0 || mikros_handle_close(h))
 		return 52;
 	int file = open("/system/bin", O_RDONLY | O_DIRECTORY);

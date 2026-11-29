@@ -71,6 +71,7 @@ impl Show {
             ),
             None => None,
         };
+
         let summarize = run.has("-s");
         if summarize && run.has("-a") {
             return Err("-s and -a cannot be given together".into());
@@ -86,6 +87,7 @@ impl Show {
         } else {
             Unit::Kibibytes
         };
+
         Ok(Show {
             all: run.has("-a"),
             total: run.has("-c"),
@@ -150,6 +152,7 @@ mod tests {
         assert_eq!(plain.depth, None);
         assert!(plain.shows(5, true) && !plain.shows(1, false) && plain.shows(0, false));
         let summary = show(&["-s"]).unwrap();
+
         assert!(summary.shows(0, true) && !summary.shows(1, true));
         let deep = show(&["-a", "-d", "1"]).unwrap();
         assert!(deep.shows(1, false) && !deep.shows(2, true));
@@ -173,6 +176,7 @@ mod tests {
         assert_eq!(shown(4096, Unit::Kibibytes), "4");
         assert_eq!(shown(4096, Unit::Mebibytes), "1");
         assert_eq!(shown(4096, Unit::Human), "4.0K");
+
         assert_eq!(
             line(8192, "a/b", Unit::Kibibytes, Paint::never()),
             "8\ta/b\n"

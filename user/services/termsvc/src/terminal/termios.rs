@@ -11,6 +11,7 @@ pub const VEOF: usize = 4;
 pub const VTIME: usize = 5;
 pub const VMIN: usize = 6;
 pub const VSTART: usize = 8;
+
 pub const VSTOP: usize = 9;
 pub const VSUSP: usize = 10;
 pub const VEOL: usize = 11;
@@ -28,6 +29,7 @@ pub const IGNBRK: u32 = 0o1;
 #[allow(dead_code)]
 pub const BRKINT: u32 = 0o2;
 pub const ISTRIP: u32 = 0o40;
+
 pub const INLCR: u32 = 0o100;
 pub const IGNCR: u32 = 0o200;
 pub const ICRNL: u32 = 0o400;
@@ -89,6 +91,7 @@ impl Default for Attributes {
         let mut cc = [0u8; NCCS];
         cc[VINTR] = ctrl(b'c');
         cc[VQUIT] = ctrl(b'\\');
+
         cc[VERASE] = 0x7F;
         cc[VKILL] = ctrl(b'u');
         cc[VEOF] = ctrl(b'd');
@@ -102,6 +105,7 @@ impl Default for Attributes {
         cc[VDISCARD] = ctrl(b'o');
         cc[VWERASE] = ctrl(b'w');
         cc[VLNEXT] = ctrl(b'v');
+
         Attributes {
             input_flags: ICRNL | IXON,
             output_flags: OPOST | ONLCR,

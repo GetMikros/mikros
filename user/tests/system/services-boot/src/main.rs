@@ -33,6 +33,7 @@ fn attempts_need_their_permission(s: &Own) -> Result {
         what: "making a channel",
         status: 0,
     })?;
+
     let connected = s.services().connect(
         "mikros.boot.Attempts".into(),
         None,

@@ -225,6 +225,7 @@ int input_clipboard(struct probe *p)
 	wl_data_source_offer(source, "text/plain");
 	wl_data_device_set_selection(p->data_device, source, 0);
 	if (!until(p, &p->selection_offered))
+
 		return fail(30, "no selection came");
 	if (!p->selection_text)
 		return fail(31, "the offer of the selection has no text/plain");
@@ -247,6 +248,7 @@ int input_clipboard(struct probe *p)
 			have += (size_t)n;
 		}
 	}
+
 	close(fds[0]);
 	if (strcmp(text, CLIPBOARD) != 0)
 		return fail(34, "the clipboard gave \"%s\"", text);

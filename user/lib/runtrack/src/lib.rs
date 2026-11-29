@@ -4,6 +4,7 @@
 //! tell it when the object is unreferenced, which the object only becomes
 //! when every handle and mapping of it is gone, and only the server can
 //! give a new one.
+
 //!
 //! The state is that of one paged object, or of the objects of one file
 //! taken as one. After the server gave a handle it registers a wait for
@@ -27,6 +28,7 @@ pub struct Tracker {
     /// A handle with `EXECUTE` was given, and the object has not been seen
     /// unreferenced since a handle was last given.
     executing: bool,
+
     /// A handle with `WRITE` was given, and the object has not been seen
     /// unreferenced with nothing dirty since.
     writable: bool,
@@ -86,6 +88,7 @@ impl Tracker {
         match self.registered {
             Some(r) if r.key == key => {
                 self.registered = None;
+
                 if r.given == self.given {
                     self.unreferenced = true;
                     self.executing = false;
@@ -94,6 +97,7 @@ impl Tracker {
                     Packet::Again(next_key)
                 }
             }
+
             _ => Packet::Unknown,
         }
     }
@@ -151,6 +155,7 @@ mod tests {
         t.register(1);
         // Another handle, which needs no new registration while one waits.
         assert!(!t.gave(false, false));
+
         assert_eq!(t.packet(1, 2), Packet::Again(2));
         assert!(t.busy_for_change());
         t.register(2);
@@ -164,6 +169,7 @@ mod tests {
         t.gave(true, false);
         t.register(1);
         t.gave(false, false);
+
         // The packet is stale and the server fails to register again.
         assert_eq!(t.packet(1, 2), Packet::Again(2));
         // The next handle makes the server register a wait.
@@ -190,6 +196,7 @@ mod tests {
         t.register(1);
         assert!(t.busy_for_execute(true));
         assert_eq!(t.packet(1, 2), Packet::Unreferenced);
+
         // Unreferenced, but pages are still dirty.
         assert!(t.busy_for_execute(false));
         t.settle(false);

@@ -12,6 +12,7 @@ impl Area {
     /// taken away, in order.
     pub fn of(region: &[(bool, Rect)]) -> Area {
         let mut area = Area::default();
+
         for &(add, rect) in region {
             match add {
                 true => area.add(rect),
@@ -76,6 +77,7 @@ fn outside(rect: Rect, cut: Rect) -> Vec<Rect> {
         (rect.x, y0, x0, y1),
         (x1, y0, right, y1),
     ];
+
     parts
         .into_iter()
         .filter(|&(l, t, r, b)| r > l && b > t)
@@ -116,6 +118,7 @@ mod tests {
             (false, rect(2, 2, 4, 4)),
             (true, rect(5, 5, 10, 10)),
         ]);
+
         // The second square overlaps 25 pixels of the first, one of them in
         // the hole.
         assert_eq!(size(&area), 100 - 16 + 100 - 24);

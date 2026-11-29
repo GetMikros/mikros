@@ -26,6 +26,7 @@ pub async fn may_manage(
     // App number 0 is no app.
     let app_id = match subject.app {
         0 => alloc::string::String::new(),
+
         n => match numbers.app_id(n).await {
             Ok(Ok(r)) => r.app_id,
             _ => return false,
@@ -51,12 +52,14 @@ pub fn to_midl(entries: &[Entry]) -> Vec<AclEntry> {
         .map(|e| AclEntry {
             tag: match e.tag {
                 Tag::Owner => AclTag::Owner,
+
                 Tag::User => AclTag::User,
                 Tag::Group => AclTag::Group,
                 Tag::App => AclTag::App,
                 Tag::Mask => AclTag::Mask,
                 Tag::Other => AclTag::Other,
             },
+
             id: e.id,
             rights: Rights(e.rights),
         })
@@ -67,6 +70,7 @@ pub fn to_midl(entries: &[Entry]) -> Vec<AclEntry> {
 /// order, or `INVALID` when they form none.
 pub fn from_midl(entries: &[AclEntry]) -> Result<Vec<Entry>, Error> {
     let mut list = Vec::with_capacity(entries.len());
+
     for e in entries {
         let tag = match e.tag {
             AclTag::Owner => Tag::Owner,
@@ -77,6 +81,7 @@ pub fn from_midl(entries: &[AclEntry]) -> Result<Vec<Entry>, Error> {
             AclTag::Other => Tag::Other,
             AclTag::Unknown(_) => return Err(Error::Invalid),
         };
+
         list.push(Entry::new(tag, e.id, e.rights.0));
     }
     crate::checked(&list).ok_or(Error::Invalid)
