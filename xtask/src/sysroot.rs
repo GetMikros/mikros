@@ -106,19 +106,25 @@ fn make() -> Result<PathBuf> {
     write(&cfg, driver_config().as_bytes())?;
     let llvm = llvm_from_sysroot()?;
     let packages = library_packages(&sysroot);
-    for (file, contents) in [
+
+    #[rustfmt::skip]
+    let tool_files = [
         (
             meson_cross_file(),
             meson_cross(&llvm, &from_sysroot(&crate::cmake::program())?, &packages),
         ),
+
         (cmake_toolchain_file(), cmake_toolchain(&llvm, &packages)),
+
         (
             sysroot.join("share/cmake/Platform/Mikros.cmake"),
             CMAKE_PLATFORM.to_owned(),
         ),
-    ] {
+    ];
+    for (file, contents) in tool_files {
         write(&file, contents.as_bytes())?;
     }
+
     let header = sysroot.join("include/mikros/syscalls.h");
     write(&header, syscalls_header()?.as_bytes())?;
     midl_headers(&sysroot.join("include/mikros/midl"))?;
@@ -426,6 +432,14 @@ fn pkg_config_dirs(packages: &[String]) -> Vec<String> {
     dirs
 }
 
+/// The machine section of the Meson cross file.
+const MESON_HOST_MACHINE: &str = "[host_machine]
+system = 'mikros'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+";
+
 fn meson_cross(llvm: &str, cmake: &str, packages: &[String]) -> String {
     let tool = |name: &str| format!("'@DIRNAME@/{llvm}/{name}'");
     let libdir: Vec<String> = pkg_config_dirs(packages)
@@ -451,12 +465,7 @@ pkg-config = 'pkg-config'
 sys_root = '@DIRNAME@'
 pkg_config_libdir = [{}]
 
-[host_machine]
-system = 'mikros'
-cpu_family = 'x86_64'
-cpu = 'x86_64'
-endian = 'little'
-",
+{MESON_HOST_MACHINE}",
         compiler("clang"),
         compiler("clang++"),
         tool("llvm-ar"),
@@ -473,7 +482,7 @@ fn cmake_toolchain(llvm: &str, packages: &[String]) -> String {
         .map(|d| format!("${{CMAKE_CURRENT_LIST_DIR}}/{d}"))
         .collect();
     let libdir = libdir.join(":");
-    format!(
+    let header = format!(
         "# The Mikros target for CMake, written by cargo xtask sysroot, for the
 # CMake with the Mikros patches that cargo xtask builds:
 #   cmake -DCMAKE_TOOLCHAIN_FILE=<sysroot>/{TRIPLE}.cmake ...
@@ -482,27 +491,39 @@ fn cmake_toolchain(llvm: &str, packages: &[String]) -> String {
 set(CMAKE_SYSTEM_NAME Mikros)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 list(APPEND CMAKE_MODULE_PATH \"${{CMAKE_CURRENT_LIST_DIR}}/share/cmake\")
+"
+    );
 
-set(CMAKE_SYSROOT \"${{CMAKE_CURRENT_LIST_DIR}}\")
-set(CMAKE_FIND_ROOT_PATH \"${{CMAKE_CURRENT_LIST_DIR}}\")
+    let roots = "
+set(CMAKE_SYSROOT \"${CMAKE_CURRENT_LIST_DIR}\")
+set(CMAKE_FIND_ROOT_PATH \"${CMAKE_CURRENT_LIST_DIR}\")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
-# pkg-config finds the files of the sysroot alone, with their paths below
+";
+
+    let pkg_config = format!(
+        "# pkg-config finds the files of the sysroot alone, with their paths below
 # it.
 set(ENV{{PKG_CONFIG_LIBDIR}} \"{libdir}\")
 set(ENV{{PKG_CONFIG_SYSROOT_DIR}} \"${{CMAKE_CURRENT_LIST_DIR}}\")
-# find_package finds the packages of share/cmake by itself, but not those
+"
+    );
+
+    let finders = "# find_package finds the packages of share/cmake by itself, but not those
 # of libraries/cmake, so each of these is named, by its folder.
-file(GLOB _MIKROS_PACKAGES LIST_DIRECTORIES true \"${{CMAKE_CURRENT_LIST_DIR}}/libraries/cmake/*\")
+file(GLOB _MIKROS_PACKAGES LIST_DIRECTORIES true \"${CMAKE_CURRENT_LIST_DIR}/libraries/cmake/*\")
 foreach(_mikros_package IN LISTS _MIKROS_PACKAGES)
-  if(IS_DIRECTORY \"${{_mikros_package}}\")
-    get_filename_component(_mikros_name \"${{_mikros_package}}\" NAME)
-    set(${{_mikros_name}}_DIR \"${{_mikros_package}}\" CACHE PATH \"A CMake package of the sysroot\")
+  if(IS_DIRECTORY \"${_mikros_package}\")
+    get_filename_component(_mikros_name \"${_mikros_package}\" NAME)
+    set(${_mikros_name}_DIR \"${_mikros_package}\" CACHE PATH \"A CMake package of the sysroot\")
   endif()
 endforeach()
+";
 
+    let compilers = format!(
+        "
 get_filename_component(_MIKROS_LLVM \"${{CMAKE_CURRENT_LIST_DIR}}/{llvm}\" ABSOLUTE)
 set(_MIKROS_CONFIG \"--config=${{CMAKE_CURRENT_LIST_DIR}}/{TRIPLE}.cfg\")
 set(CMAKE_C_COMPILER \"${{_MIKROS_LLVM}}/clang\" \"${{_MIKROS_CONFIG}}\")
@@ -511,34 +532,47 @@ set(CMAKE_ASM_COMPILER \"${{_MIKROS_LLVM}}/clang\" \"${{_MIKROS_CONFIG}}\")
 set(CMAKE_AR \"${{_MIKROS_LLVM}}/llvm-ar\")
 set(CMAKE_RANLIB \"${{_MIKROS_LLVM}}/llvm-ranlib\")
 "
-    )
+    );
+
+    format!("{header}{roots}{pkg_config}{finders}{compilers}")
 }
 
 /// The CMake platform module of Mikros, which the toolchain file
 /// selects.
-const CMAKE_PLATFORM: &str = r#"# The Mikros platform for CMake, written by cargo xtask sysroot.
+#[rustfmt::skip]
+const CMAKE_PLATFORM: &str = concat!(
+    r#"# The Mikros platform for CMake, written by cargo xtask sysroot.
 set(CMAKE_SHARED_LIBRARY_PREFIX "lib")
 set(CMAKE_SHARED_LIBRARY_SUFFIX ".dlib")
 set(CMAKE_SHARED_MODULE_PREFIX "lib")
 set(CMAKE_SHARED_MODULE_SUFFIX ".dlib")
-set(CMAKE_STATIC_LIBRARY_PREFIX "lib")
+"#,
+
+    r#"set(CMAKE_STATIC_LIBRARY_PREFIX "lib")
 set(CMAKE_STATIC_LIBRARY_SUFFIX ".slib")
 set(CMAKE_FIND_LIBRARY_PREFIXES "lib")
 set(CMAKE_FIND_LIBRARY_SUFFIXES ".dlib" ".slib")
-# A library is named lib<name>.dlib, which is also its soname, whatever
+"#,
+
+    r#"# A library is named lib<name>.dlib, which is also its soname, whatever
 # versions the project gives it.
 set(CMAKE_PLATFORM_NO_VERSIONED_SONAME 1)
 set(CMAKE_SHARED_LIBRARY_SONAME_C_FLAG "-Wl,-soname,")
 set(CMAKE_SHARED_LIBRARY_RUNTIME_C_FLAG "-Wl,-rpath,")
 set(CMAKE_SHARED_LIBRARY_RUNTIME_C_FLAG_SEP ":")
-set(CMAKE_SHARED_LIBRARY_RPATH_ORIGIN_TOKEN "\$ORIGIN")
+"#,
+
+    r#"set(CMAKE_SHARED_LIBRARY_RPATH_ORIGIN_TOKEN "\$ORIGIN")
 set(CMAKE_EXE_EXPORTS_C_FLAG "-Wl,--export-dynamic")
-# The C library has the dynamic loading functions.
+"#,
+
+    r#"# The C library has the dynamic loading functions.
 set(CMAKE_DL_LIBS "")
 include(Platform/UnixPaths)
 # The libraries of the sysroot, and of /system, lie in libraries/.
 list(PREPEND CMAKE_SYSTEM_LIBRARY_PATH /libraries)
-"#;
+"#,
+);
 
 /// Fails unless `tool --version` reports the pinned LLVM release.
 fn check_llvm(tool: &Path) -> Result<()> {
@@ -560,16 +594,11 @@ fn check_llvm(tool: &Path) -> Result<()> {
 /// stack protector, linked by LLD as a position-independent executable
 /// with the Mikros interpreter.
 fn check_driver() -> Result<()> {
+    let target = format!("--target={TRIPLE}");
+    let args = [target.as_str(), "-###", "-x", "c", "-", "-o", "a.out"];
+
     let output = Command::new(llvm::tool("clang"))
-        .args([
-            &format!("--target={TRIPLE}"),
-            "-###",
-            "-x",
-            "c",
-            "-",
-            "-o",
-            "a.out",
-        ])
+        .args(args)
         .output()
         .context("running clang -###")?;
 
@@ -593,16 +622,19 @@ fn check_driver() -> Result<()> {
 /// directory of the file, which is the sysroot. The rest of the target's
 /// settings are the defaults of Clang's Mikros toolchain.
 fn driver_config() -> String {
-    [
+    #[rustfmt::skip]
+    let lines = [
         "# The Mikros target, written by cargo xtask sysroot.",
         &format!("--target={TRIPLE}"),
+
         "-march=x86-64-v3",
         "--sysroot=<CFGDIR>",
+
         // libc++'s headers, which come before the C library's.
         "-cxx-isystem <CFGDIR>/include/c++/v1",
         "",
-    ]
-    .join("\n")
+    ];
+    lines.join("\n")
 }
 
 #[cfg(test)]
