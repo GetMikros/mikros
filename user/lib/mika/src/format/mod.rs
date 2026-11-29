@@ -120,6 +120,7 @@ fn stays_within(path: &str, target: &str) -> bool {
         return false;
     }
     let mut depth = path.split('/').count() - 1;
+
     for component in target.split('/') {
         match component {
             "" | "." => {}
@@ -146,6 +147,7 @@ impl Package {
     /// read.
     pub fn open<S: Source + ?Sized>(source: &S) -> Result<Package> {
         let len = source.size();
+
         let mut header = [0u8; HEADER];
         source.read_at(0, &mut header)?;
         if &header[..8] != MAGIC {
@@ -163,6 +165,7 @@ impl Package {
             .and_then(|n| n.checked_add(index_offset))
             .filter(|&end| end <= len)
             .ok_or(Error::Invalid("an index outside the file"))?;
+
         if strings_offset > len {
             return invalid("paths outside the file");
         }
@@ -176,6 +179,7 @@ impl Package {
             if path_offset + path_len as u64 > len {
                 return invalid("a path outside the file");
             }
+
             let mut path = vec![0u8; path_len];
             source.read_at(path_offset, &mut path)?;
             let path =
@@ -189,6 +193,7 @@ impl Package {
             {
                 return invalid("paths out of order, or twice");
             }
+
             let kind = match raw[0x20] {
                 1 => Kind::File,
                 2 => Kind::Folder,
@@ -211,6 +216,7 @@ impl Package {
                 flags: u16_at(raw, 0x22),
                 sha256: raw[0x28..0x48].try_into().unwrap(),
             };
+
             if entry.kind != Kind::Folder {
                 let end = entry.data_offset.checked_add(entry.stored_size);
                 if end.is_none_or(|end| end > len) {
@@ -221,6 +227,7 @@ impl Package {
             if entry.kind == Kind::Folder && entry.sha256 != [0; 32] {
                 return invalid("a folder with a checksum");
             }
+
             if entry.kind == Kind::File && !entry.compressed {
                 if !entry.data_offset.is_multiple_of(ALIGN) {
                     return invalid("file data that is not page-aligned");
@@ -237,6 +244,7 @@ impl Package {
             Some(e) if e.kind == Kind::File => {}
             _ => return invalid("no manifest.yaml at the root"),
         }
+
         for entry in package.entries.iter().filter(|e| e.kind == Kind::Symlink) {
             let target = package.read(source, entry)?;
             let target = core::str::from_utf8(&target)
@@ -264,6 +272,7 @@ impl Package {
         let size = usize::try_from(entry.size).map_err(|_| Error::Io)?;
         let mut stored = vec![0u8; usize::try_from(entry.stored_size).map_err(|_| Error::Io)?];
         source.read_at(entry.data_offset, &mut stored)?;
+
         let contents = match entry.compressed {
             false => stored,
             true => decompress(&stored, size)?,
@@ -278,6 +287,7 @@ impl Package {
     /// manifest and `signature`, the signature file that it names.
     pub fn checksum(&self, signature: Option<&str>) -> [u8; 32] {
         let mut sum = Sha256::new();
+
         for entry in &self.entries {
             if entry.path == MANIFEST || Some(entry.path.as_str()) == signature {
                 continue;
@@ -297,6 +307,7 @@ fn decompress(stored: &[u8], size: usize) -> Result<Vec<u8>> {
     use ruzstd::io::Read;
     let mut input = stored;
     let mut decoder = FrameDecoder::new();
+
     decoder
         .init(&mut input)
         .map_err(|_| Error::Invalid("compressed data that is not a zstd frame"))?;
@@ -315,6 +326,7 @@ fn decompress(stored: &[u8], size: usize) -> Result<Vec<u8>> {
             Ok(n) => at += n,
         }
     }
+
     let rest = decoder.can_collect();
     if at != size || rest != 0 {
         return invalid("a zstd frame of another size");
@@ -361,6 +373,7 @@ impl Builder {
         let mut sorted: Vec<&(String, Kind, u16, Vec<u8>)> = self.entries.iter().collect();
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         let mut sum = Sha256::new();
+
         for (path, kind, flags, contents) in sorted {
             if path == MANIFEST || Some(path.as_str()) == signature {
                 continue;
@@ -369,6 +382,7 @@ impl Builder {
                 Kind::Folder => [0; 32],
                 _ => Sha256::digest(contents).into(),
             };
+
             sum.update(path.as_bytes());
             sum.update([0, kind.byte()]);
             sum.update(flags.to_le_bytes());
@@ -385,6 +399,7 @@ impl Builder {
         let count = self.entries.len();
         let index_offset = HEADER;
         let strings_offset = index_offset + ENTRY * count;
+
         let mut strings = Vec::new();
         let mut offsets = Vec::with_capacity(count);
         for (path, ..) in &self.entries {
@@ -401,6 +416,7 @@ impl Builder {
                 Kind::File => data_at.next_multiple_of(ALIGN),
                 Kind::Symlink => data_at,
             };
+
             if *kind != Kind::Folder {
                 data.push((offset, contents));
                 data_at = offset + contents.len() as u64;
@@ -430,6 +446,7 @@ impl Builder {
         bytes.extend_from_slice(&(index_offset as u64).to_le_bytes());
         bytes.extend_from_slice(&(strings_offset as u64).to_le_bytes());
         bytes.extend_from_slice(&index);
+
         bytes.extend_from_slice(&strings);
         for (offset, contents) in data {
             bytes.resize(offset as usize, 0);

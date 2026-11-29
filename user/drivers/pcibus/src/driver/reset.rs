@@ -15,6 +15,7 @@ const INTERRUPT_LINE: u16 = 0x3C;
 /// control register, and the bridge control register's `Secondary Bus
 /// Reset`.
 const PCIE_INITIATE_FLR: u32 = 1 << 15;
+
 const AF_INITIATE_FLR: u32 = 1 << 0;
 const SECONDARY_BUS_RESET: u32 = 1 << 6;
 /// The power states in the power management control register.
@@ -34,6 +35,7 @@ const MS: i64 = 1_000_000;
 /// applies, and with `TIMED_OUT` when the function does not come back.
 pub async fn reset(bus: &Bus, function: &Function) -> Result<(), Status> {
     let at = function.at;
+
     let mut config = &bus.ecam;
     let command = config.read(at, COMMAND, 2);
     let decoding = u32::from(COMMAND_IO | COMMAND_MEMORY | COMMAND_BUS_MASTER);
@@ -50,6 +52,7 @@ pub async fn reset(bus: &Bus, function: &Function) -> Result<(), Status> {
             ready(bus, function).await
         }
     };
+
     if result.is_ok() {
         for (i, bar) in bars.iter().enumerate() {
             config.write(at, BAR0 + 4 * i as u16, 4, *bar);
@@ -81,6 +84,7 @@ async fn start(bus: &Bus, function: &Function, method: Reset) {
             sleep(bus, 10 * MS).await;
             config.write(at, cap + 4, 2, control & !POWER_STATE);
         }
+
         Reset::SecondaryBus(bridge) => {
             let control = config.read(bridge, BRIDGE_CONTROL, 2);
             config.write(bridge, BRIDGE_CONTROL, 2, control | SECONDARY_BUS_RESET);
@@ -94,6 +98,7 @@ async fn start(bus: &Bus, function: &Function, method: Reset) {
 /// that of Configuration Request Retry Status.
 async fn ready(bus: &Bus, function: &Function) -> Result<(), Status> {
     let deadline = now() + 1000 * MS;
+
     loop {
         if (&bus.ecam).read(function.at, VENDOR_ID, 2) != RETRY {
             return Ok(());

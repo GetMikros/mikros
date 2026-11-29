@@ -15,6 +15,7 @@ use mikros_rt::interfaces::mikros::service::DirectoryAsyncClient;
 use mikros_rt::interfaces::mikros::terminal::{
     Factory, FactoryAsyncClient, MasterAsyncClient, WindowSize,
 };
+
 use mikros_rt::sys;
 use std::cell::{Cell, RefCell};
 use std::future::{Future, poll_fn};
@@ -65,6 +66,7 @@ impl Term {
         changed: Rc<Notify>,
     ) -> Option<Rc<Term>> {
         let (client, server) = endpoints::<Factory>().ok()?;
+
         match directory
             .connect(FACTORY.into(), None, server.into_handle())
             .await
@@ -78,6 +80,7 @@ impl Term {
             Ok(Ok(opened)) => opened,
             _ => return None,
         };
+
         Some(Rc::new(Term {
             master: opened.master,
             token: opened.terminal,
@@ -132,6 +135,7 @@ impl Term {
                         return;
                     }
                 }
+
                 _ => return,
             }
         }
@@ -166,6 +170,7 @@ impl Term {
                     if !responses.is_empty() {
                         self.type_in(&reactor, &responses).await;
                     }
+
                     let since = *pending.get_or_insert_with(crate::program::now);
                     if crate::program::now() - since >= DRAW_INTERVAL {
                         pending = None;
@@ -184,6 +189,7 @@ impl Term {
                         self.changed.notify();
                     }
                 }
+
                 SHOULD_WAIT => {
                     if reactor
                         .signals(self.master.raw(), READABLE | PEER_CLOSED)
@@ -212,6 +218,7 @@ impl Term {
 /// a turn before the task goes on.
 async fn yield_now() {
     let mut yielded = false;
+
     poll_fn(|cx| {
         if yielded {
             Poll::Ready(())
@@ -228,6 +235,7 @@ async fn yield_now() {
 async fn readable_by(reactor: &Reactor, stream: sys::Handle, deadline: i64) -> bool {
     let mut signals = pin!(reactor.signals(stream, READABLE | PEER_CLOSED));
     let mut sleep = pin!(reactor.sleep_until(deadline));
+
     poll_fn(|cx| {
         if signals.as_mut().poll(cx).is_ready() {
             Poll::Ready(true)

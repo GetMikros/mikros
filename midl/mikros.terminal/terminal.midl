@@ -29,6 +29,7 @@ protocol Terminal {
     @6 SetForeground(terminal base.Token, pgid u32) -> () error base.Status;
     @7 MakeControlling(terminal base.Token) -> () error base.Status;
     @8 Drain(terminal base.Token) -> () error base.Status;
+
     @9 Flush(terminal base.Token, queues Queue) -> () error base.Status;
     @10 SendBreak(terminal base.Token) -> () error base.Status;
     @11 Read(terminal base.Token, count u32, deadline base.MonotonicTime)

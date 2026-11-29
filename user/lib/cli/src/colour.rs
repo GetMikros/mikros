@@ -19,6 +19,7 @@ pub enum Role {
     Number,
     /// Free text, such as full names and messages.
     String,
+
     /// Text that a search matched.
     Match,
     /// Failures, denied and failed states, the severity `ERROR`.
@@ -39,6 +40,7 @@ impl Role {
             Role::Path(EntryType::Executable) => Some("1;32"),
             Role::Path(EntryType::Link) => Some("36"),
             Role::Path(EntryType::Dangling) => Some("31"),
+
             Role::Path(EntryType::Other) | Role::Number | Role::String => None,
             Role::Match => Some("1;31"),
             Role::Error => Some("31"),
@@ -60,6 +62,7 @@ pub enum EntryType {
     Folder,
     /// A file whose stored mode has an execute bit.
     Executable,
+
     /// A symbolic link whose target exists.
     Link,
     /// A symbolic link whose target does not exist.
@@ -211,6 +214,7 @@ mod tests {
         assert_eq!(on.paint(Role::Path(EntryType::Other), "a"), "a");
         assert_eq!(on.paint(Role::Number, "7"), "7");
         assert_eq!(on.paint(Role::String, "s"), "s");
+
         assert_eq!(on.paint(Role::Match, "m"), "\x1b[1;31mm\x1b[0m");
         assert_eq!(on.paint(Role::Error, "e"), "\x1b[31me\x1b[0m");
         assert_eq!(on.paint(Role::Warning, "w"), "\x1b[33mw\x1b[0m");
@@ -238,6 +242,7 @@ mod tests {
         let file = root.join("file");
         fs::write(&file, "").unwrap();
         let run = root.join("run");
+
         fs::write(&run, "").unwrap();
         fs::set_permissions(&run, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink("file", root.join("link")).unwrap();
@@ -255,6 +260,7 @@ mod tests {
         );
         assert_eq!(EntryType::of_target(&file, &root), EntryType::Folder);
         let on = Paint::new(Some("always"), false, None);
+
         assert_eq!(
             on.entry(&root),
             format!("\x1b[1;34m{}\x1b[0m", root.display())

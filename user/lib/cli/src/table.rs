@@ -15,6 +15,7 @@ pub fn columns(header: &[&str], rows: &[Vec<Cell>], right: &[bool], paint: Paint
         .iter()
         .map(|h| (h.to_string(), Some(Role::Secondary)))
         .collect();
+
     let all: Vec<&Vec<Cell>> = std::iter::once(&header).chain(rows).collect();
     let widths: Vec<usize> = (0..header.len())
         .map(|c| {
@@ -33,6 +34,7 @@ pub fn columns(header: &[&str], rows: &[Vec<Cell>], right: &[bool], paint: Paint
                 Some(role) => paint.paint(*role, cell),
                 None => cell.clone(),
             };
+
             if c > 0 {
                 text.push_str("  ");
             }
@@ -42,6 +44,7 @@ pub fn columns(header: &[&str], rows: &[Vec<Cell>], right: &[bool], paint: Paint
                 (false, false) => text.push_str(&(shown + &pad)),
             }
         }
+
         text.push('\n');
     }
     text
@@ -80,6 +83,7 @@ mod tests {
             plain,
             "NAME     PID  STATE\nlogsvc     7  running\ntermsvc   12  -\n"
         );
+
         let on = Paint::new(Some("always"), false, None);
         let coloured = columns(&["NAME", "PID", "STATE"], &rows, &[false, true, false], on);
         let first = coloured.lines().nth(1).unwrap();

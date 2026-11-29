@@ -34,6 +34,7 @@ pub fn main() -> ExitCode {
             unsafe { umask(mask) };
             Some(mode.apply(0o777, true, mask))
         }
+
         Some((text, None)) => {
             complain(&COMMAND, &run, &format!("invalid mode {text}"));
             return ExitCode::from(INVALID);
@@ -46,6 +47,7 @@ pub fn main() -> ExitCode {
         mode,
         failed: false,
     };
+
     for operand in &run.operands {
         let path = Path::new(operand);
         match run.has("-p") {
@@ -55,6 +57,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     match maker.failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),
@@ -65,6 +68,7 @@ impl Maker<'_> {
     /// Creates `path` and the folders above it that are missing.
     fn with_parents(&mut self, path: &Path) {
         let all = prefixes(path);
+
         for (i, folder) in all.iter().enumerate() {
             if fs::metadata(folder).is_ok_and(|m| m.is_dir()) {
                 continue;
@@ -83,6 +87,7 @@ impl Maker<'_> {
         let made = DirBuilder::new()
             .mode(mode.unwrap_or(0o777) & 0o777)
             .create(path);
+
         match made {
             Ok(()) => {}
             Err(e)
@@ -102,6 +107,7 @@ impl Maker<'_> {
                 .paint(Role::Path(EntryType::Folder), &shown.to_string());
             let _ = writeln!(std::io::stdout(), "created folder {path}");
         }
+
         if let Some(mode) = mode
             && let Err(e) = fs::set_permissions(path, Permissions::from_mode(mode))
         {

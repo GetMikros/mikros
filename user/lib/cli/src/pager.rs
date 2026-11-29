@@ -57,6 +57,7 @@ fn window() -> Option<(usize, usize)> {
     use mikros_rt::interfaces::mikros::service::DirectoryClient;
     use mikros_rt::interfaces::mikros::terminal::{Terminal, TerminalClient};
     use std::os::mikros::io::AsHandleExt;
+
     const TERMINAL: &str = "mikros.terminal.Terminal";
     const SAME_RIGHTS: u32 = 1 << 31;
     const FOREVER: i64 = i64::MAX;
@@ -76,6 +77,7 @@ fn window() -> Option<(usize, usize)> {
     // SAFETY: the kernel just made the handle for us.
     let directory = DirectoryClient::new(ClientEnd::new(unsafe { OwnedHandle::from_raw(raw) }));
     let (client, server) = endpoints::<Terminal>().ok()?;
+
     match directory.connect(TERMINAL.into(), None, server.into_handle(), FOREVER) {
         Ok(Ok(_)) => {}
         _ => return None,

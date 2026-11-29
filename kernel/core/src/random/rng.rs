@@ -48,6 +48,7 @@ impl Rng {
         let mut h = Blake2s256::new();
         h.update(DOMAIN);
         h.update(self.key);
+
         for input in inputs {
             h.update((input.len() as u64).to_le_bytes());
             h.update(input);
@@ -71,6 +72,7 @@ impl Rng {
         // Each key is used for one request only, so the nonce can be
         // fixed.
         let mut cipher = ChaCha20::new(&self.key.into(), &[0u8; 12].into());
+
         let mut next = [0u8; 32];
         cipher.apply_keystream(&mut next);
         out.fill(0);
@@ -99,6 +101,7 @@ mod tests {
         let nonce = [0, 0, 0, 0, 0, 0, 0, 0x4a, 0, 0, 0, 0];
         let mut c = ChaCha20::new(&key.into(), &nonce.into());
         let mut block = [0u8; 128];
+
         c.apply_keystream(&mut block);
         assert_eq!(
             block[64..80],
@@ -147,6 +150,7 @@ mod tests {
             assert_ne!(a, b);
             a
         };
+
         let base = output(&[b"ab", b"c"]);
         assert_eq!(base, output(&[b"ab", b"c"]));
         assert_ne!(base, output(&[b"a", b"bc"]));

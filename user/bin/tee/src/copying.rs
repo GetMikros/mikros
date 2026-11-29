@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to write besides standard output",
     )],
+
     options: &[
         Opt::both("append", 'a', "add to the files rather than replace them"),
         Opt::both("ignore-interrupts", 'i', "ignore the interrupt signal"),
@@ -55,6 +56,7 @@ pub fn copy<W: Write>(input: &mut impl Read, outputs: &mut [Output<W>], pipes: b
         if outputs.iter().all(|o| o.writer.is_none()) {
             return copied;
         }
+
         let n = match input.read(&mut buffer) {
             Ok(0) => return copied,
             Ok(n) => n,
@@ -73,6 +75,7 @@ pub fn copy<W: Write>(input: &mut impl Read, outputs: &mut [Output<W>], pipes: b
                 continue;
             };
             output.writer = None;
+
             match (e.kind() == io::ErrorKind::BrokenPipe, pipes) {
                 (true, true) => {}
                 (true, false) => {
@@ -154,6 +157,7 @@ mod tests {
                 writer: Some(Vec::new()),
             },
         ];
+
         let copied = copy(&mut &b"some text\n"[..], &mut outputs, false);
         assert!(copied.failed.is_empty() && copied.read.is_none() && !copied.closed);
         for o in &outputs {
@@ -177,6 +181,7 @@ mod tests {
         let full = io::ErrorKind::StorageFull;
         let mut outputs = vec![output("-", 5, pipe), output("f", 100, full)];
         let copied = copy(&mut Pieces(vec![1; 20], 5), &mut outputs, false);
+
         assert!(copied.closed && copied.failed.is_empty());
         assert_eq!(taken(&outputs), [None, Some(5)]);
         let mut outputs = vec![output("-", 5, pipe), output("f", 100, full)];

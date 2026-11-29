@@ -26,6 +26,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 deadlines.insert(deadline, n as u16).unwrap();
                 model.push((deadline, n as u16));
             }
+
             Op::PopExpired(now) => {
                 let now = i64::from(now);
                 // The earliest expired item, the first inserted among
@@ -36,6 +37,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     .filter(|&(_, &(d, _))| d != INFINITE && d <= now)
                     .min_by_key(|&(i, &(d, _))| (d, i))
                     .map(|(i, _)| i);
+
                 let popped = deadlines.pop_expired(now);
                 assert_eq!(popped, expected.map(|i| model.remove(i).1));
             }

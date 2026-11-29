@@ -69,6 +69,7 @@ impl Cell {
 /// emoji, and 1 for the rest.
 pub fn columns(c: char) -> usize {
     let c = c as u32;
+
     const ZERO: &[(u32, u32)] = &[
         (0x0300, 0x036F),
         (0x0483, 0x0489),

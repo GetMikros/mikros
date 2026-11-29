@@ -53,6 +53,7 @@ impl Parser<'_> {
         }
         let start = self.pos;
         let hex = self.peek() == Some('0') && matches!(self.peek_at(1), Some('x' | 'X'));
+
         if hex {
             self.pos += 2;
             let digits = self.take_while(|c| c.is_ascii_hexdigit() || c == '_');
@@ -60,6 +61,7 @@ impl Parser<'_> {
             if digits.is_empty() || !ends(self.peek()) {
                 return Err(self.error_at(start, "a hexadecimal number needs digits"));
             }
+
             return i64::from_str_radix(&digits, 16)
                 .map(Literal::Int)
                 .map_err(|_| self.error_at(start, "the number is too large"));
@@ -73,6 +75,7 @@ impl Parser<'_> {
             text.push_str(&self.take_while(|c| c.is_ascii_digit() || c == '_'));
             float = true;
         }
+
         if matches!(self.peek(), Some('e' | 'E'))
             && (self.peek_at(1).is_some_and(|c| c.is_ascii_digit())
                 || (matches!(self.peek_at(1), Some('+' | '-'))
@@ -80,6 +83,7 @@ impl Parser<'_> {
         {
             text.push('e');
             self.pos += 1;
+
             if let Some(sign @ ('+' | '-')) = self.peek() {
                 text.push(sign);
                 self.pos += 1;
@@ -96,6 +100,7 @@ impl Parser<'_> {
         let value: f64 = text
             .parse()
             .map_err(|_| self.error_at(start, "not a number"))?;
+
         let scaled = |per: i64| -> Result<i64> {
             let v = value * per as f64;
             if v.is_finite() && v.abs() < 9.2e18 {
@@ -114,6 +119,7 @@ impl Parser<'_> {
                     .map_err(|_| self.error_at(start, "the number is too large")),
             };
         }
+
         if let Some((_, per)) = SIZES.iter().find(|(u, _)| *u == unit) {
             return scaled(*per).map(Literal::Size);
         }
@@ -142,6 +148,7 @@ impl Parser<'_> {
             p.pos += n;
             text.parse().unwrap_or(0)
         };
+
         let year = num(self, 4);
         self.pos += 1;
         let month = num(self, 2);
@@ -158,6 +165,7 @@ impl Parser<'_> {
             }
             self.pos += 1;
             minute = num(self, 2);
+
             if self.peek() == Some(':') && digits(self, 1, 2) {
                 self.pos += 1;
                 second = num(self, 2);
@@ -174,6 +182,7 @@ impl Parser<'_> {
                     self.pos += 1;
                     offset = Some(0);
                 }
+
                 Some(sign @ ('+' | '-')) if digits(self, 1, 2) && self.peek_at(3) == Some(':') => {
                     self.pos += 1;
                     let h = num(self, 2);
@@ -196,6 +205,7 @@ impl Parser<'_> {
         {
             return Err(self.error_at(start, "not a valid date"));
         }
+
         let local = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
         let seconds = local - i64::from(offset.unwrap_or(0));
         Ok(Some(Date {

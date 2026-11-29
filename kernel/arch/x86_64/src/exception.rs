@@ -53,6 +53,7 @@ pub fn before_user_return(frame: &mut Frame) -> bool {
         raise_with_code(frame, kind::DEBUG, rip, u64::from(idt::DEBUG));
         reported = true;
     }
+
     reported |= end_if_requested(frame, &thread);
     if let Some(context) = thread.take_sigreturn() {
         crate::signal_frame::sigreturn(frame, context);
@@ -71,6 +72,7 @@ pub fn before_user_return(frame: &mut Frame) -> bool {
 /// that `frame` may have changed.
 pub fn stay_suspended(frame: &mut Frame, thread: &alloc::sync::Arc<sched::Thread>) -> bool {
     let mut suspended = end_if_requested(frame, thread);
+
     while suspend(thread, frame) {
         suspended = true;
         crate::signal_frame::deliver(frame);
@@ -96,6 +98,7 @@ fn end_if_requested(frame: &mut Frame, thread: &alloc::sync::Arc<sched::Thread>)
     if !thread.take_exit_request() {
         return false;
     }
+
     let process = thread.process().cloned();
     let report = process.is_some_and(|p| p.debug_events()) && thread.state() != sched::DEAD;
     if report {
@@ -112,6 +115,7 @@ pub fn withdraw_report(thread: &sched::Thread) {
         return;
     };
     let koid = thread.header().koid();
+
     let report = channel.unwrite(|m| {
         m.handles
             .first()
@@ -128,6 +132,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
     let Some(process) = thread.process().cloned() else {
         crate::panic::exception(frame);
     };
+
     let Some(channel) = process.exception_channel() else {
         // Thread events are reported only on a channel.
         if kind == kind::THREAD_STARTING || kind == kind::THREAD_EXITING {
@@ -146,6 +151,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         // Taken whether or not a kill cancels the report.
         report_id: thread.next_report_id(),
     };
+
     thread.x86().set_exception_frame(frame);
     if !sched::enter_exception(&thread, kind) {
         thread.x86().set_exception_frame(core::ptr::null_mut());
@@ -172,6 +178,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         return;
     }
     let why = sched::wait_exception(&thread);
+
     thread.x86().set_exception_frame(core::ptr::null_mut());
     match why {
         sched::HANDLER_GONE => process.terminate(EXIT_CODE),

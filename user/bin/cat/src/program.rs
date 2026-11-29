@@ -41,6 +41,7 @@ pub fn main() -> ExitCode {
                 }
             },
         };
+
         match copied {
             Ok(()) => {}
             Err(Stop::Read(e)) => fail(&run, &format!("cannot read {operand}: {e}"), &mut failed),
@@ -82,6 +83,7 @@ fn copy(
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) => return Err(Stop::Read(e)),
         };
+
         let written = match show.plain() {
             true => out.write_all(&buffer[..count]),
             false => {

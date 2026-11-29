@@ -57,6 +57,7 @@ struct region {
 /* Fails an access of `region` whose resource `status` refused, logging
  * the region the first time. */
 static ACPI_STATUS refuse(struct region *region, INT32 status)
+
 {
     if (!region->logged) {
         region->logged = TRUE;
@@ -64,6 +65,7 @@ static ACPI_STATUS refuse(struct region *region, INT32 status)
         ACPI_NAMESPACE_NODE *node = object->Region.Node;
         UINT32 size = AcpiNsBuildNormalizedPath(node, NULL, 0, TRUE);
         char *path = ACPI_ALLOCATE_ZEROED(size);
+
         if (path) {
             AcpiNsBuildNormalizedPath(node, path, size, TRUE);
         }
@@ -84,6 +86,7 @@ static ACPI_STATUS setup(ACPI_ADR_SPACE_SETUP inner, ACPI_HANDLE handle, UINT32 
     if (function == ACPI_REGION_DEACTIVATE) {
         struct region *region = *region_context;
         ACPI_STATUS status = AE_OK;
+
         if (region) {
             if (inner) {
                 status = inner(handle, function, handler_context, &region->inner);
@@ -96,6 +99,7 @@ static ACPI_STATUS setup(ACPI_ADR_SPACE_SETUP inner, ACPI_HANDLE handle, UINT32 
             }
             ACPI_FREE(region);
         }
+
         *region_context = NULL;
         return status;
     }
@@ -105,6 +109,7 @@ static ACPI_STATUS setup(ACPI_ADR_SPACE_SETUP inner, ACPI_HANDLE handle, UINT32 
         return AE_NO_MEMORY;
     }
     region->object = handle;
+
     if (inner) {
         ACPI_STATUS status = inner(handle, function, handler_context, &region->inner);
         if (ACPI_FAILURE(status)) {
@@ -140,6 +145,7 @@ static UINT8 *memory_at(struct region *region, UINT64 address, UINT32 bytes, ACP
             return pages->at + (address - pages->start);
         }
     }
+
     UINT64 at;
     INT32 status = mikros_acpi_hold_memory(address, bytes, &at);
     if (status) {
@@ -153,6 +159,7 @@ static UINT8 *memory_at(struct region *region, UINT64 address, UINT32 bytes, ACP
         *refused = AE_NO_MEMORY;
         return NULL;
     }
+
     pages->start = ACPI_ROUND_DOWN(address, ACPI_DEFAULT_PAGE_SIZE);
     pages->end = ACPI_ROUND_UP(address + bytes, ACPI_DEFAULT_PAGE_SIZE);
     pages->at = (UINT8 *)ACPI_TO_POINTER(at) - (address - pages->start);
@@ -169,6 +176,7 @@ static ACPI_STATUS memory_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address
         return AE_AML_OPERAND_VALUE;
     }
     UINT32 bytes = width / 8;
+
     if (address + bytes < address) {
         return AE_AML_ILLEGAL_ADDRESS;
     }
@@ -187,6 +195,7 @@ static ACPI_STATUS memory_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address
         case 16:
             *value = *(volatile UINT16 *)at;
             break;
+
         case 32:
             *value = *(volatile UINT32 *)at;
             break;
@@ -204,6 +213,7 @@ static ACPI_STATUS memory_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address
         case 16:
             *(volatile UINT16 *)at = (UINT16)*value;
             break;
+
         case 32:
             *(volatile UINT32 *)at = (UINT32)*value;
             break;
@@ -211,6 +221,7 @@ static ACPI_STATUS memory_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address
             *(volatile UINT64 *)at = *value;
             break;
         }
+
         return AE_OK;
     default:
         return AE_BAD_PARAMETER;
@@ -221,6 +232,7 @@ static ACPI_STATUS io_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address, UI
                               UINT64 *value, void *handler_context, void *region_context)
 {
     struct region *region = region_context;
+
     /* Other widths and ports past the last are ACPICA's to refuse. */
     if ((width == 8 || width == 16 || width == 32) && address + width / 8 <= 0x10000) {
         INT32 status = mikros_acpi_hold_ports(address, width / 8);
@@ -236,6 +248,7 @@ static ACPI_STATUS io_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address, UI
  * a default handler. */
 static ACPI_STATUS install(ACPI_ADR_SPACE_TYPE space, ACPI_ADR_SPACE_HANDLER handler,
                            ACPI_ADR_SPACE_SETUP setup)
+
 {
     ACPI_STATUS status = AcpiInstallAddressSpaceHandler(ACPI_ROOT_OBJECT, space, handler, setup,
                                                         NULL);
@@ -243,6 +256,7 @@ static ACPI_STATUS install(ACPI_ADR_SPACE_TYPE space, ACPI_ADR_SPACE_HANDLER han
         return status;
     }
     ACPI_OPERAND_OBJECT *root = AcpiNsGetAttachedObject(AcpiGbl_RootNode);
+
     ACPI_OPERAND_OBJECT *installed =
         root ? AcpiEvFindRegionHandler(space, root->CommonNotify.Handler) : NULL;
     if (!installed) {

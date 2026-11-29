@@ -55,6 +55,7 @@ impl Compositor {
                 let asked = broker
                     .request(identity, PERMISSION.into(), String::new())
                     .await;
+
                 matches!(asked, Ok(Ok(r)) if r.decision == Decision::Allowed)
             }
             _ => false,
@@ -70,6 +71,7 @@ impl Compositor {
                 .borrow_mut()
                 .answer_layer_question(&mut importer, client, allowed);
         }
+
         self.flush(client);
         self.changed.notify();
     }
@@ -85,6 +87,7 @@ impl Compositor {
             );
             return;
         };
+
         if !matches!(broker.watch_confirmed(PERMISSION.into()).await, Ok(Ok(_))) {
             mikros_rt::log!(Error, "compositor: watching {PERMISSION} failed");
             return;
@@ -101,6 +104,7 @@ impl Compositor {
                 .filter(|(_, i)| i.user == e.user && i.app_id == e.app_id)
                 .map(|(&c, _)| c)
                 .collect();
+
             for client in clients {
                 self.server.borrow_mut().revoke_layer_permission(client);
                 self.flush(client);

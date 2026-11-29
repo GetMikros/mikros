@@ -42,6 +42,7 @@ fuzz_target!(|ops: Vec<Op>| {
             Op::Insert { page, pages, offset } => {
                 let (page, pages) = (u64::from(page) % PAGES, u64::from(pages) % 8 + 1);
                 let free = (page..page + pages).all(|p| !model.contains_key(&p));
+
                 let region = Region {
                     start: page * PAGE_SIZE,
                     len: pages * PAGE_SIZE,
@@ -70,6 +71,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 let expected = (start..end).filter(|p| model.remove(p).is_some()).count() as u64;
                 assert_eq!(pages, expected);
             }
+
             Op::Inherit { page, pages, value } => {
                 let (start, end) = (u64::from(page) % PAGES, u64::from(page) % PAGES + u64::from(pages) % 16);
                 let mapped = (start..end).all(|p| model.contains_key(&p));
@@ -88,6 +90,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 let mapped = (start..end).all(|p| model.contains_key(&p));
                 let fits = (start..end).all(|p| model.get(&p).is_none_or(|m| perms & !max(m.0) == 0));
                 let result = regions.set_perms(start * PAGE_SIZE, end * PAGE_SIZE, perms, |_| allow, None);
+
                 let expected = if !mapped {
                     Err(Error::NotFound)
                 } else if !fits || (!allow && start < end) {
@@ -95,6 +98,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 } else {
                     Ok(())
                 };
+
                 assert_eq!(result, expected);
                 if result.is_ok() {
                     for p in start..end {
@@ -123,6 +127,7 @@ fuzz_target!(|ops: Vec<Op>| {
                         assert!(first + pages <= PAGES);
                         assert!((first..first + pages).all(|p| !model.contains_key(&p)));
                     }
+
                     Err(_) if exhausted => {}
                     Err(_) => {
                         let fits = (0..=PAGES - pages).any(|f| (f..f + pages).all(|p| !model.contains_key(&p)));
@@ -140,6 +145,7 @@ fuzz_target!(|ops: Vec<Op>| {
             assert!(r.start >= previous_end && r.len > 0);
             previous_end = r.end();
         }
+
         for p in 0..PAGES + 16 {
             let found = regions
                 .find(p * PAGE_SIZE)

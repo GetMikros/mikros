@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
                 Vec::new()
             }
         };
+
         for (root, connection) in entries {
             // What does not answer, or holds no space, such as `/dev`, is
             // no volume.
@@ -48,6 +49,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     let text = match json {
         true => table::json(&volumes),
         false => table::text(&volumes, run.has("-h"), Paint::stdout(&run)),
@@ -68,6 +70,7 @@ fn query(path: &Path) -> Result<Volume, String> {
 /// The volume at `path`, whose connection is `node`.
 fn describe(path: &Path, node: &node::NodeClient) -> Result<Volume, String> {
     let info = node::filesystem(node).map_err(|e| table::words(&format!("{e:?}")))?;
+
     Ok(Volume {
         path: path.display().to_string(),
         kind: info.r#type,
@@ -86,6 +89,7 @@ fn holder(path: &Path) -> Result<Volume, String> {
     let device = fs::metadata(&absolute).map_err(|e| e.to_string())?.dev();
     let volume = query(&absolute)?;
     let mut root = absolute.clone();
+
     while let Some(parent) = root.parent() {
         let same_entry = fs::metadata(parent).is_ok_and(|m| m.dev() == device);
         let same = same_entry && query(parent).is_ok_and(|v| holds_same(&v, &volume));
@@ -94,6 +98,7 @@ fn holder(path: &Path) -> Result<Volume, String> {
         }
         root = parent.to_path_buf();
     }
+
     Ok(Volume {
         path: root.display().to_string(),
         ..volume
@@ -114,6 +119,7 @@ fn holds_same(a: &Volume, b: &Volume) -> bool {
 /// before it, as the C library resolves paths.
 fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::from("/");
+
     for component in path.components() {
         match component {
             Component::ParentDir => {

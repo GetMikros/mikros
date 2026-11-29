@@ -59,6 +59,7 @@ fn components(pieces: &[Piece]) -> Vec<Vec<Token>> {
                         }
                         '*' => Token::Any,
                         '?' => Token::One,
+
                         '[' => match class(&chars[i + 1..]) {
                             Some((token, used)) => {
                                 i += used + 1;
@@ -96,6 +97,7 @@ fn class(chars: &[char]) -> Option<(Token, usize)> {
             return Some((Token::Class { negated, items }, i + 1));
         }
         first = false;
+
         if chars.get(i + 1) == Some(&'-') && chars.get(i + 2).is_some_and(|&e| e != ']') {
             items.push((c, chars[i + 2]));
             i += 3;
@@ -121,6 +123,7 @@ fn match_at(tokens: &[Token], name: &[char]) -> bool {
     match tokens.split_first() {
         None => name.is_empty(),
         Some((Token::Any, rest)) => (0..=name.len()).any(|skip| match_at(rest, &name[skip..])),
+
         Some((token, rest)) => match name.split_first() {
             None => false,
             Some((&c, name_rest)) => {
@@ -132,6 +135,7 @@ fn match_at(tokens: &[Token], name: &[char]) -> bool {
                     }
                     Token::Any => unreachable!("handled above"),
                 };
+
                 ok && match_at(rest, name_rest)
             }
         },
@@ -176,6 +180,7 @@ pub fn expand(pieces: &[Piece], folders: &dyn Folders) -> Result<Vec<String>, St
                 Piece::Literal(t) | Piece::Pattern(t) => t.as_str(),
             })
             .collect();
+
         return Err(format!("no file matches `{text}`"));
     }
     Ok(found)
@@ -196,6 +201,7 @@ fn walk(prefix: &str, components: &[Vec<Token>], folders: &dyn Folders, found: &
         return;
     };
     let folder = if prefix.is_empty() { "." } else { prefix };
+
     if matches!(first.as_slice(), [Token::Any, Token::Any]) {
         // `**`: this folder and every folder below it, not hidden ones.
         walk(prefix, rest, folders, found);
@@ -210,6 +216,7 @@ fn walk(prefix: &str, components: &[Vec<Token>], folders: &dyn Folders, found: &
     if let Some(name) = literal(first) {
         // A component without wildcards must exist, but is not listed.
         let path = join(prefix, &name);
+
         if rest.is_empty() {
             let parent = folders.entries(folder).unwrap_or_default();
             if parent.iter().any(|(n, _)| *n == name) {
@@ -220,6 +227,7 @@ fn walk(prefix: &str, components: &[Vec<Token>], folders: &dyn Folders, found: &
         }
         return;
     }
+
     for (name, is_folder) in folders.entries(folder).unwrap_or_default() {
         if matches(first, &name) && (rest.is_empty() || is_folder) {
             walk(&join(prefix, &name), rest, folders, found);

@@ -15,10 +15,12 @@ pub fn main() -> ExitCode {
         true => None,
         false => logical(),
     };
+
     let path = match logical {
         Some(pwd) => pwd,
         None => match std::env::current_dir().and_then(fs::canonicalize) {
             Ok(path) => path.to_string_lossy().into_owned(),
+
             Err(e) => {
                 complain(
                     &COMMAND,
@@ -48,6 +50,7 @@ fn logical() -> Option<String> {
     if std::env::current_dir().is_ok_and(|c| c.as_os_str() == pwd.as_str()) {
         return Some(pwd);
     }
+
     let named = fs::metadata(&pwd).ok()?;
     let current = fs::metadata(".").ok()?;
     let same = named.is_dir()

@@ -4,6 +4,7 @@
 //! `mikros.fs.Filesystem`. `Start` fails with `NOT_SUPPORTED` for a
 //! partition that does not hold a valid volume of the format it serves.
 //! `Stop` writes what remains and marks the volume as shut down cleanly.
+
 //! `Reconnect` gives the partition's new channel after its driver
 //! restarted, on which the requests that had not completed go again.
 //! `ResetChild` and `ConnectChild` fail with `NOT_SUPPORTED`.
@@ -20,6 +21,7 @@ use alloc::rc::Rc;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverRequest, DriverServer, DriverStartRequest, DriverStartResponse,
     DriverStopResponse,
@@ -49,6 +51,7 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let reactor = executor.reactor().clone();
+
     let spawner = executor.spawner().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor.clone(), |_| {}));
     let Ok(mut managed) = received else {
@@ -66,6 +69,7 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
     };
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverServer::new(end);
+
     let process = managed.header.process.raw();
     let directory = DirectoryClient::new(managed.header.directory);
     if !driver::END.init() {
@@ -93,9 +97,11 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
                 ) {
                     Ok((fs, manager)) => {
                         let _ = responder.reply(&server, Ok(DriverStartResponse {}));
+
                         spawner.spawn(publish(fs.clone(), manager));
                         break fs;
                     }
+
                     Err(status) => responder.reply(&server, Err(status)),
                 }
             }
@@ -110,6 +116,7 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
             DriverRequest::PrepareShutdown(_, responder) => {
                 responder.reply(&server, Err(Status::NotSupported))
             }
+
             DriverRequest::ResetChild(_, responder) => {
                 responder.reply(&server, Err(Status::NotSupported))
             }
@@ -126,6 +133,7 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
     executor.block_on(async {
         let _ = reactor.signals(driver::END.event(), driver::ENDING).await;
     });
+
     if driver::END.how() == driver::STOPPED {
         fs.unmount();
         driver::END.unmounted();
@@ -161,6 +169,7 @@ fn start<F: Format>(
         .properties
         .iter()
         .any(|p| p.key == BOOT_ESP && p.value == "true");
+
     let id = request
         .device
         .properties
@@ -178,6 +187,7 @@ fn start<F: Format>(
             mikros_fat::Error::Invalid => Status::NotSupported,
             _ => Status::Internal,
         })?;
+
     if volume.healed() {
         mikros_rt::log!(
             Warning,
@@ -197,6 +207,7 @@ fn start<F: Format>(
         reactor.clone(),
         spawner.clone(),
     ));
+
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
     Ok((fs, manager))
 }

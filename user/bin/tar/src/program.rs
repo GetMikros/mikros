@@ -10,6 +10,7 @@ use crate::header::Entry;
 use crate::inside::{Space, Target, Volume};
 use crate::listing;
 use crate::reader::{self, Next, Reader};
+
 use flate2::{Compression, write::GzEncoder};
 use mikros_cli::{FAILURE, INVALID, Paint, Run, SUCCESS, complain, start};
 use mikros_command::node;
@@ -28,6 +29,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let ok = match mode {
         Mode::Create => create(&run),
         Mode::Extract => extract(&run),
@@ -58,6 +60,7 @@ impl<'a> Told<'a> {
             true => Paint::stderr(run),
             false => Paint::stdout(run),
         };
+
         Told {
             run,
             verbose: run.has("-v"),
@@ -93,6 +96,7 @@ impl Report for Told<'_> {
 fn create(run: &Run) -> bool {
     let to_stdout = archive(run).is_none();
     let mut told = Told::new(run, to_stdout);
+
     let out: Box<dyn Write> = match archive(run) {
         Some(path) => match File::create(path) {
             Ok(file) => Box::new(io::BufWriter::with_capacity(64 * 1024, file)),
@@ -103,6 +107,7 @@ fn create(run: &Run) -> bool {
         },
         None => Box::new(io::BufWriter::new(io::stdout())),
     };
+
     let key = archive(run)
         .and_then(|path| std::fs::metadata(path).ok())
         .map(|m| (m.dev(), m.ino()));
@@ -115,6 +120,7 @@ fn create(run: &Run) -> bool {
     let from = run.value("-C").map(PathBuf::from);
     let mut creator = Creator::new(out, &mut select, &mut told, key);
     let mut written = Ok(());
+
     for operand in &run.operands {
         let path = match &from {
             Some(from) => from.join(operand),
@@ -125,6 +131,7 @@ fn create(run: &Run) -> bool {
             break;
         }
     }
+
     let written = written.and_then(|()| creator.finish().map(drop));
     if let Err(e) = written {
         told.error(&format!("cannot write the archive: {e}"));
@@ -144,6 +151,7 @@ fn input(run: &Run, told: &mut Told) -> Option<Box<dyn Read>> {
         },
         None => Box::new(io::stdin()),
     };
+
     match reader::unpacked(raw) {
         Ok(input) => Some(input),
         Err(e) => {
@@ -159,6 +167,7 @@ fn extract(run: &Run) -> bool {
         return false;
     };
     let root = run.value("-C").unwrap_or(".");
+
     let target = match Target::new(Path::new(root)) {
         Ok(target) => target,
         Err(e) => {
@@ -173,6 +182,7 @@ fn extract(run: &Run) -> bool {
         false => Existing::Replace,
     };
     let mut reader = Reader::new(input, true);
+
     let ok = extract::extract(
         &mut reader,
         &target,
@@ -193,6 +203,7 @@ fn list(run: &Run) -> bool {
     let mut reader = Reader::new(input, false);
     let mut entries: Vec<Entry> = Vec::new();
     let mut broken = None;
+
     loop {
         match reader.next() {
             Ok(Next::End) => break,
@@ -213,6 +224,7 @@ fn list(run: &Run) -> bool {
     if let Err(e) = io::stdout().write_all(text.as_bytes()) {
         told.error(&format!("cannot write the list: {e}"));
     }
+
     if let Some(why) = broken {
         told.error(&why);
     }
@@ -236,6 +248,7 @@ impl Space for Volumes {
             .find(|n| !n.is_empty())
             .cloned()
             .unwrap_or_else(|| shown.to_string());
+
         Ok(Volume {
             name,
             total: info.total_bytes,

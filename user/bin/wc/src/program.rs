@@ -18,6 +18,7 @@ pub fn main() -> ExitCode {
         false => vec!["-".into()],
     };
     let mut failed = false;
+
     let mut rows: Vec<(String, Counts)> = Vec::new();
     for operand in &operands {
         match count(operand) {
@@ -40,6 +41,7 @@ pub fn main() -> ExitCode {
                     (name, *counts)
                 })
                 .collect();
+
             if operands.len() > 1 {
                 let mut total = Counts::default();
                 rows.iter().for_each(|(_, c)| total.add(c));
@@ -69,6 +71,7 @@ fn count(operand: &str) -> io::Result<Counts> {
     };
     let mut counter = Counter::default();
     let mut buffer = vec![0; 64 * 1024];
+
     loop {
         match input.read(&mut buffer) {
             Ok(0) => return Ok(counter.finish()),

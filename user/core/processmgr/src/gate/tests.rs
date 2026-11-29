@@ -63,6 +63,7 @@ fn revoking_ends_every_phase_and_asks_no_more() {
         if steps >= 2 {
             m.ended::<i32>(Answer::Allowed);
         }
+
         let out = m.revoke::<i32>();
         assert_eq!(out.len(), usize::from(steps == 1));
         assert!(out.iter().all(|(_, o)| *o == Outcome::Denied));
@@ -96,6 +97,7 @@ fn eight_permissions_get_a_pending_entry() {
     let names: Vec<&str> = PENDING.iter().map(|(p, _)| *p).collect();
     assert!(!names.contains(&"user.full_disk.access"));
     assert!(!names.contains(&"user.network_volumes.access"));
+
     assert_eq!(
         PENDING
             .iter()
@@ -112,6 +114,7 @@ fn the_quick_calls_keep_their_answers_unless_revoked_after_forwarding() {
     m.arrive(1);
     assert!(m.unanswered());
     m.ended::<i32>(Answer::Allowed);
+
     assert!(!m.unanswered());
     m.revoke::<i32>();
     assert!(!m.unanswered());
@@ -132,6 +135,7 @@ fn routes_the_calls_of_a_gate_connection() {
     // With a subject and no answer, the quick calls answer at once and
     // the others wait, the waiting lock apart from the rest.
     assert_eq!(route(Restrict, true, true), Route::Restrict);
+
     assert_eq!(route(Quick, true, true), Route::Fixed);
     assert_eq!(route(WaitingLock, true, true), Route::Alone);
     assert_eq!(route(Other, true, true), Route::Lane);

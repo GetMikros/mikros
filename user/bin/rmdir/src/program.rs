@@ -10,6 +10,7 @@ pub fn main() -> ExitCode {
     let run = start(&COMMAND, &mikros_command::list);
     let paint = Paint::stdout(&run);
     let mut failed = false;
+
     for operand in &run.operands {
         for folder in folders(operand, run.has("-p")) {
             if let Err(e) = std::fs::remove_dir(&folder) {
@@ -17,6 +18,7 @@ pub fn main() -> ExitCode {
                 failed = true;
                 break;
             }
+
             if run.has("-v") {
                 let _ = writeln!(
                     std::io::stdout(),
