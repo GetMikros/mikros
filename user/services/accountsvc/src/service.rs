@@ -22,10 +22,8 @@ use mikros_userdb::{Attempts, Kind, LAST_ID, Refusal, Users, hash, valid_name};
 /// accounts need; an administrator may allow the second.
 const AUTHENTICATE: &str = "system.users.authenticate";
 const MANAGE: &str = "admin.accounts.manage";
-/// The app IDs of the setup programs, the text one and the graphical one,
-/// which may create the first administrator whatever their user ID
-/// (MIKSPEC-0056.R20).
-const SETUP: [&str; 2] = ["system.setup", "system.desktop_setup"];
+/// The app ID that may create the first administrator.
+const SETUP: &str = "system.setup";
 const SECOND: i64 = 1_000_000_000;
 
 pub struct Service {
@@ -151,9 +149,8 @@ impl Service {
         if !valid_name(name) || full_name.is_empty() || password.0.is_empty() {
             return Err(Status::InvalidArgs);
         }
-        let first = |users: &Users| {
-            users.is_empty() && SETUP.contains(&client.app_id.as_str()) && kind == Kind::Admin
-        };
+        let first =
+            |users: &Users| users.is_empty() && client.app_id == SETUP && kind == Kind::Admin;
         let setup = first(&self.store.users());
         if !setup
             && !self
