@@ -14,6 +14,9 @@ const SHA256: &str = "6f1f9c588eb4a5c718d9e8f93b782685e5c7fec872cf05e8e687805359
 #[derive(clap::Args)]
 pub struct Args {}
 
+/// The number of foldings in a group of the table, set apart by a blank line.
+const GROUP: usize = 10;
+
 /// The generated table's path.
 fn table() -> PathBuf {
     crate::workspace_root().join("user/lib/casefold/src/table.rs")
@@ -73,10 +76,14 @@ fn generate(text: &str) -> Result<String> {
          pub const UNICODE_VERSION: &str = \"{VERSION}\";\n\
          \n\
          /// The simple case foldings, status C and S, by code point.\n\
+         #[rustfmt::skip]\n\
          pub static FOLDINGS: [(u32, u32); {}] = [",
         mappings.len()
     )?;
-    for (from, to) in mappings {
+    for (n, (from, to)) in mappings.into_iter().enumerate() {
+        if n > 0 && n % GROUP == 0 {
+            out.push('\n');
+        }
         writeln!(out, "    (0x{from:04X}, 0x{to:04X}),")?;
     }
     writeln!(out, "];")?;
