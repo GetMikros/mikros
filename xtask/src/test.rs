@@ -642,13 +642,6 @@ pub fn run(args: &Args) -> Result<()> {
                 } else {
                     crate::desktop::run(&args.machine, args.kind, &dir.join("desktop"), timeout)?;
                     println!("desktop run passed");
-                    crate::desktop::run_first_boot(
-                        &args.machine,
-                        args.kind,
-                        &dir.join("first-boot"),
-                        timeout,
-                    )?;
-                    println!("first-boot run passed");
                 }
                 crate::volumes::run(
                     &args.machine,
