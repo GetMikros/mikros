@@ -38,6 +38,7 @@ impl MapOptions {
         let perms = options & PERMS;
         let inheritance = (options & INHERITANCE_MASK) >> INHERITANCE_SHIFT;
         let specific = options & SPECIFIC != 0;
+
         let below_4g = options & BELOW_4G != 0;
         let unreadable = perms & (PERM_WRITE | PERM_EXECUTE) != 0 && perms & PERM_READ == 0;
         let refused = !write_execute && perms & PERM_WRITE != 0 && perms & PERM_EXECUTE != 0;
@@ -56,6 +57,7 @@ impl MapOptions {
         {
             return Err(Error::InvalidArgs);
         }
+
         Ok(MapOptions {
             perms,
             specific,
@@ -91,6 +93,7 @@ impl MapOptions {
     /// The rights the memory object's handle needs for the permissions.
     pub fn rights(&self) -> u32 {
         let mut needed = 0;
+
         for (perm, right) in [
             (PERM_READ, rights::READ),
             (PERM_WRITE, rights::WRITE),
@@ -184,6 +187,7 @@ pub struct Region<M, R = ()> {
     pub offset: u64,
     /// The permission bits of `vm_map`.
     pub perms: u32,
+
     /// The permissions the rights of the handle that made the mapping
     /// allow, which `vm_protect` may not go beyond.
     pub max: u32,
@@ -226,6 +230,7 @@ pub struct Regions<M, R = ()> {
     /// which is as many as there can be, so that removing regions never
     /// allocates.
     below: Gaps,
+
     above: Gaps,
     /// The range the regions lie in and the line that `choose` can keep
     /// a range below, all page-aligned.
@@ -260,6 +265,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
                 .iter()
                 .all(|v| v.is_multiple_of(PAGE_SIZE))
         );
+
         let mut regions = Regions {
             map: nodes::map(),
             below: Gaps::new(),
@@ -269,6 +275,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             high,
             removing: Vec::new(),
         };
+
         regions.reserve_gaps(0)?;
         regions.relink(low, high, true);
         Ok(regions)
@@ -306,6 +313,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
                 }
             }
         };
+
         let mut gap = |start: u64, end: u64| {
             put(below, start, end.min(*line));
             put(above, start.max(*line), end);
@@ -327,6 +335,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             .range(..start)
             .next_back()
             .map_or(self.low, |(_, r)| r.end());
+
         let to = self
             .map
             .range(end..)
@@ -339,6 +348,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
     /// regions, for tests and fuzzing.
     pub fn check_gaps(&self) {
         let mut expected = [Vec::new(), Vec::new()];
+
         let mut gap = |start: u64, end: u64| {
             for (i, (a, b)) in [(start, end.min(self.line)), (start.max(self.line), end)]
                 .into_iter()
@@ -356,6 +366,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             at = r.end();
         }
         gap(at, self.high);
+
         for (gaps, mut expected) in [&self.below, &self.above].into_iter().zip(expected) {
             let mut listed = gaps.check();
             listed.sort_unstable();
@@ -409,6 +420,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         if self.overlaps(region.start, region.len) {
             return Err(Error::AlreadyExists);
         }
+
         self.reserve_gaps(1)?;
         let _claim = nodes::claim_insert()?;
         let (from, to) = self.window(region.start, region.end());
@@ -437,11 +449,14 @@ impl<M: Clone, R: Record> Regions<M, R> {
             match self.find(at) {
                 Some(r) if r.start != at => {
                     let charge = Charge::new(budget)?;
+
                     Ok(Some((charge, r.record.split(at)?)))
                 }
+
                 _ => Ok(None),
             }
         };
+
         let first = split(start)?;
         let second = if end != start { split(end)? } else { None };
         Ok([first, second])
@@ -467,6 +482,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         let r = self.find(addr).expect("a region to split");
         debug_assert!(r.start != addr);
         let head_len = addr - r.start;
+
         let tail = Region {
             start: addr,
             len: r.len - head_len,
@@ -479,6 +495,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             charge,
             record,
         };
+
         let start = r.start;
         self.map.get_mut(&start).expect("found above").len = head_len;
         self.map.insert(addr, tail);
@@ -523,6 +540,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         if blocks {
             self.removing.push((self.low, self.high));
         }
+
         Removal {
             id,
             start: self.low,
@@ -552,10 +570,12 @@ impl<M: Clone, R: Record> Regions<M, R> {
                 to = r.start;
                 break;
             }
+
             if r.removal == 0 {
                 r.removal = removal.id;
             }
         }
+
         removal.cursor = to;
         Some((from, to))
     }
@@ -600,6 +620,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         budget: Option<&Arc<Budget>>,
     ) -> Result<Vec<Region<M, R>>, Error> {
         let mut parts = Vec::new();
+
         parts
             .try_reserve(self.map.len() + 2)
             .map_err(|_| Error::NoMemory)?;
@@ -630,6 +651,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             if at >= end {
                 return Ok(None);
             }
+
             let r = self.find(at).ok_or(Error::NotFound)?;
             *refused |= !ok(r);
             at = r.end();
@@ -647,6 +669,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         ok: impl Fn(&Region<M, R>) -> bool,
     ) -> Result<(), Error> {
         let mut refused = false;
+
         self.check_range(start, end, usize::MAX, ok, &mut refused)?;
         if refused {
             return Err(Error::AccessDenied);
@@ -666,6 +689,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         budget: Option<&Arc<Budget>>,
     ) -> Result<(), Error> {
         let splits = self.charge_splits(start, end, budget)?;
+
         if splits.iter().any(Option::is_some) {
             let _claim = self.claim_splits()?;
             self.split_ends(start, end, splits);
@@ -687,6 +711,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         if at >= end {
             return None;
         }
+
         for (seen, r) in self.map.range_mut(at..end).map(|(_, r)| r).enumerate() {
             if seen == limit {
                 return Some(r.start);
@@ -709,6 +734,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         budget: Option<&Arc<Budget>>,
     ) -> Result<(), Error> {
         self.check_all(start, end, |_| true)?;
+
         self.split_range(start, end, budget)?;
         self.change_some(start, end, usize::MAX, |r| r.inheritance = inheritance);
         Ok(())
@@ -728,6 +754,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         budget: Option<&Arc<Budget>>,
     ) -> Result<(), Error> {
         let ok = |r: &Region<M, R>| perms & !r.max == 0 && allowed(r);
+
         self.check_all(start, end, ok)?;
         self.split_range(start, end, budget)?;
         self.change_some(start, end, usize::MAX, |r| r.set_perms(perms));
@@ -767,6 +794,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         }
         // Rejection sampling keeps the choice uniform.
         let limit = u64::MAX - u64::MAX % total;
+
         let r = loop {
             let r = random()?;
             if r < limit {
@@ -794,6 +822,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             return self.below.place(n, r);
         }
         r -= below;
+
         let above = self.above.places(n);
         if r < above {
             return self.above.place(n, r);
@@ -810,6 +839,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             return None;
         }
         let (a, b) = self.window(self.line, self.line);
+
         let (a, b, line) = (a / PAGE_SIZE, b / PAGE_SIZE, self.line / PAGE_SIZE);
         // A start `p` crosses when `p < line < p + n` and fits when
         // `a <= p` and `p + n <= b`.
@@ -832,6 +862,7 @@ mod tests {
             offset,
             perms: 1,
             max: PERM_READ | PERM_WRITE,
+
             inheritance: 0,
             mem: 7,
             removal: 0,
@@ -855,6 +886,7 @@ mod tests {
         r.insert(region(P, 2 * P, 0)).unwrap();
         r.insert(region(4 * P, P, 0)).unwrap();
         r.insert(region(6 * P, P, 0)).unwrap();
+
         let at = |start, end| -> std::vec::Vec<u64> {
             r.overlapping(start, end).map(|r| r.start).collect()
         };
@@ -870,6 +902,7 @@ mod tests {
         let mut r = empty();
         r.insert(region(0, 4 * P, 0)).unwrap();
         r.insert(region(6 * P, P, 0)).unwrap();
+
         assert_eq!(
             r.set_perms(3 * P, 7 * P, 3, |_| true, None),
             Err(Error::NotFound)
@@ -878,6 +911,7 @@ mod tests {
             r.set_perms(P, 2 * P, 5, |_| true, None),
             Err(Error::AccessDenied)
         );
+
         assert_eq!(
             r.set_perms(P, 2 * P, 3, |_| false, None),
             Err(Error::AccessDenied)
@@ -907,6 +941,7 @@ mod tests {
             Err(Error::NoResources)
         );
         assert_eq!(starts(&r).len(), 1);
+
         // One split fits.
         r.set_inheritance(0, P, 1, Some(&budget)).unwrap();
         assert_eq!(starts(&r).len(), 2);
@@ -926,6 +961,7 @@ mod tests {
                 Err(Error::InvalidArgs)
             );
         }
+
         assert_eq!(MapOptions::parse_protection(7, true), Ok(7));
         assert_eq!(
             MapOptions::parse_protection(6, true),
@@ -944,6 +980,7 @@ mod tests {
             ok(PERM_READ | PERM_EXECUTE, 0).rights(),
             rights::READ | rights::EXECUTE
         );
+
         assert!(bad(PERM_WRITE, 0) && bad(PERM_EXECUTE, 0));
         assert!(bad(PERMS, 0) && bad(1 << 3, 0) && bad(1 << 12, 0));
         assert!(bad(0, P) && bad(SPECIFIC, P + 1) && bad(SPECIFIC | BELOW_4G, P));
@@ -972,6 +1009,7 @@ mod tests {
         r.insert(region(2 * P, 4 * P, 10 * P)).unwrap();
         r.insert(region(8 * P, 2 * P, 0)).unwrap();
         let removed = r.remove(3 * P, 9 * P, 1, None).unwrap();
+
         assert_eq!(
             removed
                 .iter()
@@ -991,6 +1029,7 @@ mod tests {
         let mut first = r.begin_removal(3 * P, 5 * P, 1, None).unwrap();
         assert_eq!(r.mark_some(&mut first, usize::MAX), Some((3 * P, 5 * P)));
         assert_eq!(r.mark_some(&mut first, usize::MAX), None);
+
         // The part being removed keeps its range but cannot be found,
         // changed or mapped over; the rest of the region stays.
         assert!(r.find(3 * P).is_none() && r.find(2 * P).is_some());
@@ -1009,6 +1048,7 @@ mod tests {
         // Another removal leaves it to the first.
         let other = r.remove(2 * P, 6 * P, 2, None).unwrap();
         assert_eq!(starts_of(&other), [(2 * P, P, 0), (5 * P, P, 3 * P)]);
+
         assert_eq!(starts(&r), [(3 * P, 2 * P, P)]);
         assert_eq!(r.next_marked(&first, 3 * P, 5 * P), Some((3 * P, 2 * P)));
         let part = r.take_marked(&first, 3 * P, 5 * P).unwrap();
@@ -1029,6 +1069,7 @@ mod tests {
         // Steps of two regions each stop at the start of the next one.
         let mut refused = false;
         assert_eq!(r.check_range(0, P, 2, |_| false, &mut refused), Ok(None));
+
         assert!(refused);
         assert_eq!(
             r.check_range(0, 3 * P, 2, |_| true, &mut refused),
@@ -1047,6 +1088,7 @@ mod tests {
         assert!(r.iter().all(|r| r.inheritance == 1));
         let mut removal = r.begin_removal(P, 10 * P, 1, None).unwrap();
         let mut steps = vec![];
+
         while let Some((from, to)) = r.mark_some(&mut removal, 2) {
             let mut taken = 0;
             while r.take_marked(&removal, from, to).is_some() {
@@ -1074,6 +1116,7 @@ mod tests {
             r.set_inheritance(5 * P, 7 * P, 1, None),
             Err(Error::NotFound)
         );
+
         assert_eq!(starts(&r), [(2 * P, 2 * P, 0), (4 * P, 2 * P, 0)]);
         r.set_inheritance(3 * P, 5 * P, 2, None).unwrap();
         let got: Vec<_> = r.iter().map(|r| (r.start, r.len, r.inheritance)).collect();
@@ -1113,12 +1156,14 @@ mod tests {
         let counts = std::rc::Rc::new(std::cell::Cell::new((1, 0)));
         let mut r: Regions<u8, Counted> = Regions::new(0, 64 * P, 1 << 40).unwrap();
         let region = region(2 * P, 6 * P, 0);
+
         r.insert(Region {
             start: region.start,
             len: region.len,
             offset: region.offset,
             perms: region.perms,
             max: region.max,
+
             inheritance: region.inheritance,
             mem: region.mem,
             removal: 0,
@@ -1147,6 +1192,7 @@ mod tests {
         r.insert(region(2 * P, P, 0)).unwrap();
         r.insert(region(5 * P, P, 0)).unwrap();
         r.check_gaps();
+
         let all = |r: &Regions<u8>, len: u64, below: bool| {
             let total = r.places(len / P, below);
             let mut got: std::vec::Vec<_> = (0..total)
@@ -1155,6 +1201,7 @@ mod tests {
             got.sort_unstable();
             got
         };
+
         assert_eq!(all(&r, 2 * P, false), [3 * P, 6 * P]);
         assert_eq!(all(&r, P, false), [P, 3 * P, 4 * P, 6 * P, 7 * P]);
         assert_eq!(all(&r, P, true), [P, 3 * P]);
@@ -1196,6 +1243,7 @@ mod tests {
         for step in 0..600 {
             let at = (4 + next() % 156) * P;
             let len = (1 + next() % 6) * P;
+
             match next() % 4 {
                 0 | 1 => {
                     let _ = r.insert(region(at, len, 0));
@@ -1217,6 +1265,7 @@ mod tests {
                 );
             }
             r.check_gaps();
+
             for pages in [1, 2, 5, 40] {
                 for below in [false, true] {
                     let total = r.places(pages, below);

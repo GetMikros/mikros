@@ -46,6 +46,7 @@ impl Pager {
     pub fn add(&self, mem: &Arc<MemoryObject>) -> Result<(), Error> {
         let mut objects = self.objects.lock();
         let Objects { list, next } = &mut *objects;
+
         for _ in 0..2 {
             if list.is_empty() {
                 break;
@@ -57,6 +58,7 @@ impl Pager {
                 *next = i + 1;
             }
         }
+
         list.try_reserve(1).map_err(|_| Error::NoMemory)?;
         list.push(Arc::downgrade(mem));
         Ok(())
@@ -69,6 +71,7 @@ impl Drop for Pager {
         // objects are visited with a reschedule check every `ITEM_STEP`
         // when no lock is held.
         let objects = core::mem::take(&mut self.objects.lock().list);
+
         for (i, mem) in objects.iter().filter_map(Weak::upgrade).enumerate() {
             mem.pager_gone();
             if (i + 1) % ITEM_STEP == 0 {
@@ -130,6 +133,7 @@ pub fn stop_waiting(koid: u64, thread: &Arc<Thread>) {
 /// when no lock is held; one that registers meanwhile saw the change.
 pub fn wake(koid: u64, first: u64, end: u64) {
     let mut from = 0;
+
     loop {
         let more = {
             let waiters = WAITERS.lock();
@@ -142,6 +146,7 @@ pub fn wake(koid: u64, first: u64, end: u64) {
             }
             step.next().is_some()
         };
+
         if !more {
             return;
         }

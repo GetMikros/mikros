@@ -8,6 +8,7 @@
 //! virtual time. A thread that stops takes its lag with it, and the
 //! virtual time moves so that the others' lags still add up to zero; a
 //! thread that starts again brings its lag back if it was not positive.
+
 //!
 //! A thread is eligible while its lag is not negative. It asks for a
 //! request, its part of the scheduling period, and its virtual deadline
@@ -70,6 +71,7 @@ pub struct Entity {
     v: i128,
     /// Its virtual deadline while it is runnable.
     vd: i128,
+
     /// What it asked for its current run.
     request: i64,
     /// Its lag when it last stopped, in nanoseconds with `SHIFT`
@@ -116,6 +118,7 @@ pub struct Fair<T: Copy + PartialEq> {
     total: u64,
     /// The running thread, which `pick` took.
     running: Option<(T, Entity)>,
+
     /// The running thread again, when it was made runnable again before
     /// it stopped, to be queued instead of stopping.
     rewoken: Option<T>,
@@ -205,6 +208,7 @@ impl<T: Copy + PartialEq> Fair<T> {
         let share = (i128::from(period) * i128::from(entity.weight) / i128::from(total)) as i64;
         entity.request = share.clamp(MIN_SLICE, REQUEST_MAX);
         entity.vd = entity.v + virt(entity.request, entity.weight);
+
         let deadline = self.elapsed + wait_limit(n);
         self.queue.push_back(Queued {
             id,
@@ -226,6 +230,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             self.rewoken = Some(id);
             return false;
         }
+
         let mut entity = entity;
         let lag = if entity.ran && entity.lag <= 0 {
             entity.lag
@@ -260,6 +265,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             self.requeue(id);
             return None;
         }
+
         let (_, mut entity) = self.running.take()?;
         entity.lag = self.lag_of(&entity);
         let rest = self.runnable_weight();
@@ -289,6 +295,7 @@ impl<T: Copy + PartialEq> Fair<T> {
         let q = self.queue.remove(i).expect("found above");
         self.total -= q.entity.weight;
         let mut entity = q.entity;
+
         let lag = self.lag_of(&entity);
         let rest = self.runnable_weight();
         self.on_stop(lag, rest);
@@ -307,6 +314,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             return false;
         };
         let lag = self.lag_of(&entity);
+
         let rest = self.runnable_weight();
         self.on_stop(lag, rest);
         entity.weight = weight;
@@ -331,6 +339,7 @@ impl<T: Copy + PartialEq> Fair<T> {
     /// thread must have been queued again or stopped first.
     pub fn pick(&mut self) -> Option<(T, Entity)> {
         debug_assert!(self.running.is_none());
+
         let due = self
             .queue
             .iter()
@@ -338,6 +347,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             .filter(|(_, q)| q.deadline <= self.elapsed)
             .min_by_key(|(_, q)| q.deadline)
             .map(|(i, _)| i);
+
         let i = due.or_else(|| {
             self.queue
                 .iter()
@@ -356,6 +366,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                 .min_by_key(|(_, q)| q.entity.v)
                 .map(|(i, _)| i)
         })?;
+
         let q = self.queue.remove(i).expect("found above");
         self.total -= q.entity.weight;
         let mut entity = q.entity;
@@ -427,6 +438,7 @@ mod tests {
         let n = priorities.len();
         let mut fair = Fair::new();
         let mut ran = vec![0i64; n];
+
         let mut last_end = vec![0i64; n];
         let mut max_gap = vec![0i64; n];
         for (i, &p) in priorities.iter().enumerate() {
@@ -446,6 +458,7 @@ mod tests {
             last_end[id] = now;
             fair.charge(slice);
             check_lags(&fair, 0..n as u32);
+
             fair.requeue(id as u32);
             for (j, &p) in priorities.iter().enumerate() {
                 let share = (i128::from(now) * i128::from(weight(p)) / i128::from(total)) as i64;
@@ -479,6 +492,7 @@ mod tests {
             seed ^= seed << 17;
             seed
         };
+
         for _ in 0..50 {
             let n = 1 + (next() % 24) as usize;
             let priorities: Vec<u32> = (0..n).map(|_| (next() % 32) as u32).collect();
@@ -493,6 +507,7 @@ mod tests {
         let (id, _) = fair.pick().unwrap();
         let slice = fair.slice();
         let ran = ran.map_or(slice, |r| r.min(slice));
+
         fair.charge(ran);
         if block {
             (id, ran, fair.stop())
@@ -521,6 +536,7 @@ mod tests {
                 fair.requeue(id);
                 None
             };
+
             if let Some(e) = sleeping.take() {
                 fair.enqueue(3, e);
             }
@@ -537,6 +553,7 @@ mod tests {
         // Thread 1 runs a little and blocks, then thread 2 runs alone for
         // a second.
         let (first, _, _) = run(&mut fair, Some(1_000), true);
+
         let blocked = if first == 1 { 1 } else { 2 };
         let stopped = fair.lag(blocked);
         assert!(stopped.is_none());
@@ -552,6 +569,7 @@ mod tests {
         ahead.lag = -2_000_000 << SHIFT;
         fair.enqueue(blocked, ahead);
         let lag = fair.lag(blocked).unwrap();
+
         assert!((-2_000_000..-900_000).contains(&lag), "lag {lag}");
         let _ = fair.remove(blocked);
         let mut behind = ahead;
@@ -570,6 +588,7 @@ mod tests {
         // Three threads run whole slices and block; the fourth waits no
         // more than one period.
         let mut waited = 0;
+
         let mut ran_ids = Vec::new();
         for _ in 0..3 {
             let (id, ran, _) = run(&mut fair, None, true);
@@ -592,6 +611,7 @@ mod tests {
         let queued = (1..=3).find(|&id| fair.lag(id).is_some()).unwrap();
         let before = fair.lag(queued).unwrap();
         assert!(fair.reweigh(queued, weight(25)));
+
         // The thread keeps its lag up to the share of it that the moved
         // virtual time takes back.
         let after = fair.lag(queued).unwrap();
@@ -611,6 +631,7 @@ mod tests {
         for id in [1, 2, 3] {
             fair.enqueue(id, Entity::new(16));
         }
+
         for _ in 0..10 {
             run(&mut fair, None, false);
         }
@@ -629,6 +650,7 @@ mod tests {
         fair.requeue(id);
         // The heavier thread now gets the larger share.
         let mut ran = [0i64; 4];
+
         for _ in 0..3000 {
             let (id, ran_now, _) = run(&mut fair, None, false);
             ran[id as usize] += ran_now;
@@ -647,6 +669,7 @@ mod tests {
         fair.enqueue(1, Entity::new(16));
         let (id, _) = fair.pick().unwrap();
         fair.charge(1_000);
+
         // Woken while it still runs, as by an interrupt before it
         // switched out.
         fair.enqueue(id, Entity::new(16));
@@ -665,6 +688,7 @@ mod tests {
         // One of the same weight gets the same request from a later
         // virtual time, so a later virtual deadline.
         assert!(!fair.enqueue(2, Entity::new(16)));
+
         // A heavier one gets an earlier one.
         assert!(fair.enqueue(3, Entity::new(31)));
         // One that stopped ahead of its share is not eligible.
@@ -711,6 +735,7 @@ mod tests {
             .enumerate()
         {
             let mut fair = Fair::new();
+
             for (id, &p) in priorities.iter().enumerate() {
                 fair.enqueue(id as u32, Entity::new(p));
             }
@@ -725,6 +750,7 @@ mod tests {
                 } else {
                     repeats = 0;
                 }
+
                 last = Some(id);
                 // Runs of 1 µs to 20 µs that vary from turn to turn.
                 fair.charge(1_000 + (step * 7_919) % 19_000);

@@ -31,6 +31,7 @@ pub enum Absent {
 struct Writeback {
     first: u64,
     end: u64,
+
     recorded: Map<u64, u64>,
     written: Set<u64>,
     /// The page from which recording goes on, while it does.
@@ -53,6 +54,7 @@ impl Writeback {
 #[derive(Debug)]
 pub struct Paging {
     track_dirty: bool,
+
     /// Whether writes to pages that a writeback recorded wait until it
     /// ends, as `STABLE` asks.
     stable: bool,
@@ -67,6 +69,7 @@ pub struct Paging {
     /// The page ranges that `DISCARD` calls are removing, over which no
     /// writeback begins meanwhile.
     discarding: Vec<(u64, u64)>,
+
     revoked: bool,
     pager_gone: bool,
     /// The budget the entries are charged to, if any, and how many are
@@ -84,6 +87,7 @@ impl Paging {
             stable: false,
             generations: nodes::map(),
             next_generation: 0,
+
             requested: nodes::set(),
             failed: nodes::set(),
             dirty: nodes::set(),
@@ -116,6 +120,7 @@ impl Paging {
             .iter()
             .map(|w| w.recorded.len() + w.written.len())
             .sum();
+
         (2 * self.generations.len()
             + self.requested.len()
             + self.failed.len()
@@ -190,6 +195,7 @@ impl Paging {
             Absent::Wait
         } else {
             let _claim = nodes::claim_insert()?;
+
             self.reserve(1)?;
             self.requested.insert(index);
             Absent::Request
@@ -207,6 +213,7 @@ impl Paging {
         if self.present(index) {
             return Ok(false);
         }
+
         let _claim = nodes::claim_insert()?;
         self.reserve(2)?;
         self.requested.remove(&index);
@@ -224,6 +231,7 @@ impl Paging {
     /// requests it again.
     pub fn fail(&mut self, first: u64, end: u64) -> Result<(), Error> {
         let mut result = Ok(());
+
         for index in first..end {
             if !self.present(index) {
                 self.requested.remove(&index);
@@ -235,6 +243,7 @@ impl Paging {
                 self.failed.insert(index);
             }
         }
+
         self.settle();
         result
     }
@@ -288,6 +297,7 @@ impl Paging {
             (w.recording.is_some() && w.overlaps(first, end))
                 || w.recorded.range(first..end).next().is_some()
         });
+
         if involved {
             return Err(Error::BadState);
         }
@@ -321,6 +331,7 @@ impl Paging {
         let _claim = nodes::claim(2 * INSERT)?;
         self.reserve(2)?;
         self.dirty.insert(index);
+
         if let Some(w) = self
             .writebacks
             .iter_mut()
@@ -354,6 +365,7 @@ impl Paging {
     /// Fails with `NoMemory` without room for them.
     pub fn dirty_ranges(&self, first: u64, end: u64) -> Result<Vec<(u64, u64)>, Error> {
         let mut ranges: Vec<(u64, u64)> = Vec::new();
+
         for &index in self.dirty.range(first..end) {
             match ranges.last_mut() {
                 Some(r) if r.1 == index => r.1 += 1,
@@ -382,6 +394,7 @@ impl Paging {
     /// while a discard removes pages of it.
     pub fn writeback_open(&mut self, first: u64, end: u64) -> Result<(), Error> {
         self.need_dirty_tracking()?;
+
         if self.writebacks.iter().any(|w| w.overlaps(first, end)) {
             return Err(Error::BadState);
         }
@@ -392,6 +405,7 @@ impl Paging {
         self.writebacks
             .try_reserve(1)
             .map_err(|_| Error::NoMemory)?;
+
         self.writebacks.push(Writeback {
             first,
             end,
@@ -428,6 +442,7 @@ impl Paging {
         let Some(at) = self.writeback_at(first, end) else {
             return Err(Error::BadState);
         };
+
         let w = &self.writebacks[at];
         let Some(from) = w.recording else {
             return Ok((Vec::new(), true));
@@ -445,6 +460,7 @@ impl Paging {
             seen += 1;
             next = index + 1;
             cursor = next;
+
             if let Some(&generation) = self.generations.get(&index) {
                 let Ok(_claim) = nodes::claim_insert() else {
                     failed = Some(Error::NoMemory);
@@ -454,6 +470,7 @@ impl Paging {
                     failed = Some(Error::NoMemory);
                     break;
                 }
+
                 if let Err(e) = self.reserve(1) {
                     failed = Some(e);
                     break;
@@ -481,6 +498,7 @@ impl Paging {
     /// `writeback_finish`.
     pub fn writeback_close(&mut self, first: u64, end: u64, persisted: bool) -> Result<(), Error> {
         self.need_dirty_tracking()?;
+
         match self
             .writeback_at(first, end)
             .map(|at| &mut self.writebacks[at])
@@ -512,6 +530,7 @@ impl Paging {
                 self.dirty.remove(&index);
             }
         }
+
         let ended = w.recorded.is_empty();
         if ended {
             self.writebacks.swap_remove(at);
@@ -525,6 +544,7 @@ impl Paging {
     pub fn writeback_begin(&mut self, first: u64, end: u64) -> Result<Vec<u64>, Error> {
         self.writeback_open(first, end)?;
         let mut all = Vec::new();
+
         loop {
             let (pages, done) = self.writeback_record(first, end, usize::MAX)?;
             all.extend(pages);
@@ -583,6 +603,7 @@ mod tests {
         let small = Budget::child(&root, 3 * STATE_ENTRY_COST, UNLIMITED, None).unwrap();
         let used = |b: &Budget| u64::from_le_bytes(b.info()[8..16].try_into().unwrap());
         let mut p = Paging::new(true).charged_to(small.clone());
+
         assert_eq!(p.absent(0), Ok(Absent::Request));
         assert_eq!(used(&small), STATE_ENTRY_COST);
         // The request makes way for the present page.
@@ -597,6 +618,7 @@ mod tests {
         assert_eq!(p.absent(2), Err(Error::NoResources));
         assert_eq!(used(&small), 3 * STATE_ENTRY_COST);
         p.removed(0);
+
         assert_eq!(p.absent(2), Ok(Absent::Request));
         assert_eq!(used(&small), 2 * STATE_ENTRY_COST);
         p.withdraw(2);
@@ -612,6 +634,7 @@ mod tests {
         assert_eq!(p.absent(2), Ok(Absent::Request));
         p.fail(0, 4).unwrap();
         assert!(p.present(1));
+
         assert_eq!(p.absent(2), Ok(Absent::Failed));
         // Supplying a failed page makes it present again.
         p.supply(2).unwrap();
@@ -640,6 +663,7 @@ mod tests {
         p.written(1).unwrap();
         p.written(3).unwrap();
         assert_eq!(p.dirty_ranges(0, 4), Ok(vec![(0, 2), (3, 4)]));
+
         assert_eq!(p.writeback_begin(0, 2), Ok(vec![0, 1]));
         assert_eq!(p.writeback_begin(0, 4), Err(Error::BadState));
         assert!(!p.writable_without_fault(0) && !p.evictable(0));
@@ -662,6 +686,7 @@ mod tests {
         p.writeback_begin(0, 2).unwrap();
         // Page 0 is removed and recreated, as by a shrink and a regrow.
         p.removed(0);
+
         p.supply(0).unwrap();
         p.written(0).unwrap();
         p.writeback_end(0, 2, true).unwrap();
@@ -683,6 +708,7 @@ mod tests {
         assert_eq!(p.writeback_record(0, 4, 3), Ok((vec![0, 1, 2], false)));
         // Recording is not done, so the writeback cannot end yet.
         assert_eq!(p.writeback_close(0, 4, true), Err(Error::BadState));
+
         assert_eq!(p.writeback_record(0, 4, 3), Ok((vec![3], true)));
         p.writeback_close(0, 4, true).unwrap();
         assert_eq!(p.writeback_close(0, 4, true), Err(Error::BadState));
@@ -718,6 +744,7 @@ mod tests {
         assert_eq!(p.writeback_begin(4, 6), Ok(vec![4, 5]));
         // Overlapping ranges, and the same range again, are refused.
         assert_eq!(p.writeback_begin(1, 3), Err(Error::BadState));
+
         assert_eq!(p.writeback_begin(0, 2), Err(Error::BadState));
         assert_eq!(p.writeback_begin(2, 4), Ok(vec![2, 3]));
         // Each ends by its own range only.
@@ -741,6 +768,7 @@ mod tests {
             p.written(0).unwrap();
             p.writeback_begin(0, 2).unwrap();
         }
+
         assert!(!plain.write_waits(0));
         // Only the dirty page was recorded, so only it waits.
         assert!(stable.write_waits(0) && !stable.write_waits(1));
@@ -758,6 +786,7 @@ mod tests {
         p.writeback_begin(0, 2).unwrap();
         assert_eq!(p.discard_begin(1, 3), Err(Error::BadState));
         p.discard_begin(2, 4).unwrap();
+
         // No writeback begins over a range being discarded.
         assert_eq!(p.writeback_begin(3, 4), Err(Error::ShouldWait));
         p.removed(2);
