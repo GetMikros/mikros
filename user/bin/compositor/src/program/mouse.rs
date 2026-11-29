@@ -56,6 +56,7 @@ impl Compositor {
         accepted: bool,
     ) {
         let device = DeviceAsyncClient::new(device, self.reactor.clone());
+
         let Ok(info) = device.get_info().await else {
             return;
         };
@@ -69,6 +70,7 @@ impl Compositor {
             info.relative_axes & (1 << REL_X) != 0 && info.relative_axes & (1 << REL_Y) != 0;
         let axis = |code| info.absolute_axes.iter().find(|a| a.code == code).cloned();
         let absolute = axis(ABS_X).zip(axis(ABS_Y));
+
         let pointer = relative || absolute.is_some();
         if pointer {
             mikros_rt::log!(Info, "compositor: reading the pointer {instance}");
@@ -89,6 +91,7 @@ impl Compositor {
                     (EV_REL, REL_Y) => report.dy += event.value,
                     (EV_REL, REL_WHEEL) => report.wheel += event.value,
                     (EV_REL, REL_HWHEEL) => report.hwheel += event.value,
+
                     (EV_ABS, ABS_X | ABS_Y) => {
                         let Some((x_info, y_info)) = &absolute else {
                             continue;
@@ -111,6 +114,7 @@ impl Compositor {
                             keyed = true;
                         }
                     }
+
                     (EV_SYN, SYN_REPORT) if pointer => {
                         self.apply(&instance, std::mem::take(&mut report), time);
                     }
@@ -127,6 +131,7 @@ impl Compositor {
             keys.release_all(&self, time);
             self.flush_all();
         }
+
         // The buttons that a pointer holds are released when it is gone
         // (MIKSPEC-0066.R39).
         if pointer {
@@ -144,6 +149,7 @@ impl Compositor {
         {
             let mut server = self.server.borrow_mut();
             let (x, y) = (server.pointer.x, server.pointer.y);
+
             let moved =
                 report.dx != 0 || report.dy != 0 || report.x.is_some() || report.y.is_some();
             if moved {
@@ -151,6 +157,7 @@ impl Compositor {
                 let y = report.y.unwrap_or(y + f64::from(report.dy));
                 server.pointer_motion(x, y, time);
             }
+
             for (button, pressed) in report.buttons {
                 server.pointer_button_of(device, button, pressed, time);
             }

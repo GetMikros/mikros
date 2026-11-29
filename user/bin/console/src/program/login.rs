@@ -66,6 +66,7 @@ async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option
                 write(console, vt, b"\r\n");
                 return Some(String::from_utf8_lossy(&line).into_owned());
             }
+
             0x7F | 0x08 => {
                 // Whole UTF-8 sequences are erased.
                 while let Some(last) = line.pop() {
@@ -87,6 +88,7 @@ async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option
                 line.clear();
             }
             b if b < 0x20 => {}
+
             b if line.len() < max => {
                 line.push(b);
                 if echo {
@@ -110,6 +112,7 @@ async fn show_terminal(console: &Rc<Console>, vt: &Vt) -> Option<Rc<Term>> {
         console.changed.clone(),
     )
     .await?;
+
     console
         .spawner
         .spawn(term.clone().pump(console.reactor.clone()));
@@ -129,6 +132,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
                     vt.ended.notify();
                 }
             }
+
             TextLoginEvent::OnAuthorize(e) => console.apply(Event::Asked(Request {
                 request: e.request,
                 console: e.console,
@@ -150,6 +154,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
                 name: String::new(),
                 ask: true,
             })),
+
             TextLoginEvent::OnAuthorizeEnded(e) => console.apply(Event::Ended(e.request)),
             TextLoginEvent::OnHandover(e) => {
                 let index = usize::from(e.console).wrapping_sub(1);
@@ -186,6 +191,7 @@ async fn session_terminal(console: &Console, vt: &Vt) -> Option<Rc<Term>> {
         console.changed.clone(),
     )
     .await;
+
     if term.is_none() {
         write(console, vt, b"No terminal for the session.\r\n");
     }
@@ -199,6 +205,7 @@ async fn show_session(console: &Console, vt: &Vt, term: Rc<Term>) -> bool {
     console
         .spawner
         .spawn(term.clone().pump(console.reactor.clone()));
+
     console.show(vt, View::Terminal(term.clone()), true);
     if !session_ended(console, vt).await {
         return false;
@@ -219,6 +226,7 @@ async fn handed_over(console: &Console, vt: &Vt, text_login: &TextLoginAsyncClie
     let Some(token) = term.token() else {
         return true;
     };
+
     match text_login.login_handover(vt.number, handover, token).await {
         Ok(Ok(_)) => show_session(console, vt, term).await,
         Ok(Err(status)) => {
@@ -240,6 +248,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             eprintln!("console: the session manager does not answer");
             return;
         };
+
         if setup.needed && vt.number != SETUP_CONSOLE {
             // Only the log shows until setup on console 1 has finished.
             vt.log_only.set(true);
@@ -250,6 +259,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
                 .await;
             continue;
         }
+
         if vt.log_only.replace(false) {
             vt.with_screen(|s| s.touch());
             console.changed.notify();
@@ -267,6 +277,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             term.close();
             continue;
         }
+
         let greeting = format!("{GREETING} (console {})\r\n\r\nlogin: ", vt.number);
         prompt(&console, vt, &greeting);
         let typed = match read_line(&console, vt, true, NAME_MAX).await {
@@ -285,6 +296,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             }
             continue;
         };
+
         if name.is_empty() {
             continue;
         }
@@ -299,6 +311,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
                     return;
                 }
             }
+
             Ok(Err(Status::AccessDenied)) => {
                 write(&console, vt, b"\r\nLogin incorrect\r\n");
                 console
@@ -320,6 +333,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
                     .await
                     .ok();
             }
+
             Err(_) => return,
         }
     }

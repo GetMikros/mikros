@@ -41,6 +41,7 @@ pub enum Failure {
     Denied,
     /// The user has a desktop already.
     Running,
+
     /// The user's session could not be started.
     Start,
     /// The login service does not answer.
@@ -57,6 +58,7 @@ impl Failure {
         match self {
             Failure::Denied => "The password is not right.",
             Failure::Running => "This user has a desktop running already.",
+
             Failure::Start => "The session could not be started.",
             Failure::Unavailable => "The login service does not answer.",
             Failure::NoUsers => "There is no user to log in.",
@@ -80,6 +82,7 @@ pub fn collect_users(
 ) -> Result<Vec<User>, Failure> {
     let mut users = Vec::new();
     let mut after = 0;
+
     for _ in 0..PAGES_MAX {
         let (more, last) = page(after).ok_or(Failure::Unavailable)?;
         // A last ID that does not advance would repeat the page.
@@ -124,6 +127,7 @@ const WEEKDAYS: [&str; 7] = [
     "Friday",
     "Saturday",
 ];
+
 const MONTHS: [&str; 12] = [
     "January",
     "February",
@@ -208,6 +212,7 @@ mod tests {
             Some((page.iter().map(|(_, n)| user(n, n)).collect(), last))
         })
         .unwrap();
+
         assert_eq!(
             users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(),
             ["a", "b", "c"]
@@ -227,6 +232,7 @@ mod tests {
             n += 1;
             (n == 1).then(|| (vec![user("a", "a")], 1))
         });
+
         assert_eq!(result, Err(Failure::Unavailable));
         // Pages that advance without end stop at the limit.
         let mut pages = 0;
@@ -276,6 +282,7 @@ mod tests {
             minute: 5,
         };
         assert_eq!(later.date_line(), "Sunday, December 1");
+
         assert_eq!(later.time_line(), "14:05");
         // A broken-down time that is none shows nothing.
         let none = Moment {

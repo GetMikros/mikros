@@ -22,6 +22,7 @@ struct Ui {
     /// Whether a restart or a shutdown is under way, which a second click
     /// does not start again.
     powering: Cell<bool>,
+
     /// The date and the time of day, as the lines that the screen shows.
     date: State<String>,
     time: State<String>,
@@ -55,6 +56,7 @@ impl Ui {
         let service = Service::start(|event| {
             elegance::post_to_ui_thread(move || deliver(event));
         });
+
         let ui = Rc::new(Ui {
             users: State::new(Vec::new()),
             selected: State::new(0),
@@ -67,6 +69,7 @@ impl Ui {
             ticks: Cell::new(0),
             service,
         });
+
         ui.tick();
         UI.with(|slot| *slot.borrow_mut() = Some(ui.clone()));
         ui
@@ -79,6 +82,7 @@ impl Ui {
         if ticks % ZONE_EVERY == 1 {
             clock::refresh();
         }
+
         let (date, time) = clock::now().map_or_else(Default::default, |moment| {
             (moment.date_line(), moment.time_line())
         });
@@ -109,11 +113,13 @@ impl Ui {
         if !model::may_log_in(users.len(), index, &password, self.busy.get()) {
             return;
         }
+
         // The state's own copy is overwritten; the copy that goes to the
         // service is consumed by the call, which this program cannot wipe.
         self.password.update(model::wipe);
         self.message.set(String::new());
         self.busy.set(true);
+
         let sent = self.ask(Request::Login {
             name: users[index].name.clone(),
             password,
@@ -156,6 +162,7 @@ fn deliver(event: Event) {
                 String::new()
             });
         }
+
         Event::Users(Err(failure)) => ui.message.set(failure.message().to_owned()),
         Event::Login(result) => {
             ui.busy.set(false);
@@ -173,6 +180,7 @@ fn deliver(event: Event) {
 fn Chip(index: usize, user: User, selected: State<usize>) -> impl IntoView {
     let name = user.label().to_owned();
     let initial = user.initial();
+
     elg! {
         VStack(spacing: 10) {
             ZStack {
@@ -183,6 +191,7 @@ fn Chip(index: usize, user: User, selected: State<usize>) -> impl IntoView {
                     .opacity(move || if selected.get() == index { 1.0 } else { 0.0 })
             }
             .frame(84, 84)
+
             Text(name).font(Font::system(15.0, .medium)).foreground_style(Color::rgba(255, 255, 255, 0.9))
         }
         .padding(8)
@@ -197,6 +206,7 @@ fn Screen() -> impl IntoView {
     // The field's edits go through a setter that overwrites the value that
     // they replace; the value that the field hands over is kept as it is.
     let state = ui.password;
+
     let password = Binding::new(
         move || state.get(),
         move |text: String| {
@@ -206,6 +216,7 @@ fn Screen() -> impl IntoView {
             });
         },
     );
+
     let (date, time) = (ui.date, ui.time);
     let focus = State::new(true);
     let submit = ui.clone();
@@ -233,6 +244,7 @@ fn Screen() -> impl IntoView {
                     .on_key_press_capture(.down, move || selected.set(model::step(selected.get(), users.get().len(), true)))
                     .frame(width: 280)
                     .padding(top: 12)
+
                 Text(move || message.get())
                     .font(Font::system(15.0, .regular))
                     .foreground_style(Color::hex(0xFF8A80))
@@ -246,6 +258,7 @@ fn Screen() -> impl IntoView {
                 HStack(spacing: 12) {
                     Spacer()
                     Button("Restart", move || restart.power(Power::Restart))
+
                     Button("Shut down", move || shut_down.power(Power::ShutDown))
                 }
                 .padding(24)
@@ -255,6 +268,7 @@ fn Screen() -> impl IntoView {
         .background(Color::hex(0x1B2230))
         .on_appear(move || {
             start.ask(Request::Users);
+
             // The timer ends with the view, so the handle is not kept.
             let again = tick.clone();
             let _ = every(1.0, move || again.tick());

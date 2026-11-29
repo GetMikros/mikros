@@ -76,6 +76,7 @@ impl Encoder {
                 self.group(&group, out);
             }
         }
+
         let (groups, rest) = bytes.as_chunks::<3>();
         for group in groups {
             self.group(group, out);
@@ -101,12 +102,14 @@ impl Encoder {
             group.get(1).copied().unwrap_or(0),
             group.get(2).copied().unwrap_or(0),
         ];
+
         let sextets = [
             b[0] >> 2,
             (b[0] & 0x03) << 4 | b[1] >> 4,
             (b[1] & 0x0f) << 2 | b[2] >> 6,
             b[2] & 0x3f,
         ];
+
         for (i, sextet) in sextets.into_iter().enumerate() {
             let c = match i <= group.len() {
                 true => ALPHABET[usize::from(sextet)],
@@ -154,6 +157,7 @@ impl Decoder {
             let value = match c {
                 b'A'..=b'Z' => c - b'A',
                 b'a'..=b'z' => c - b'a' + 26,
+
                 b'0'..=b'9' => c - b'0' + 52,
                 b'+' => 62,
                 b'/' => 63,
@@ -162,6 +166,7 @@ impl Decoder {
                 _ if self.ignore => continue,
                 _ => return Err(Invalid),
             };
+
             self.group.push(value);
             if self.group.len() == 4 {
                 let group = std::mem::take(&mut self.group);
@@ -187,6 +192,7 @@ fn decode(group: &[u8], out: &mut Vec<u8>) -> Result<(), Invalid> {
     if padding > 2 || group[..4 - padding].contains(&64) {
         return Err(Invalid);
     }
+
     let v = |i: usize| match group[i] {
         64 => 0,
         v => u32::from(v),

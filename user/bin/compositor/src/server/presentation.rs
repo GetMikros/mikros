@@ -41,6 +41,7 @@ impl Server {
             wp_presentation::Request::Destroy => {
                 self.client_mut(request).destroy(request.object);
             }
+
             wp_presentation::Request::Feedback { surface, callback } => {
                 let c = self.client_mut(request);
                 let Resource::Surface(surface_id) =
@@ -50,6 +51,7 @@ impl Server {
                 };
                 let interface = &wp_presentation_feedback::INTERFACE;
                 c.create(callback, interface, request.version, Resource::Feedback)?;
+
                 self.presentation
                     .asked
                     .entry(surface_id)
@@ -72,6 +74,7 @@ impl Server {
         discarded: Vec<(ClientId, ObjectId)>,
     ) {
         self.discard_listed(discarded);
+
         if replaced {
             self.discard_feedback(surface);
         }
@@ -93,6 +96,7 @@ impl Server {
         shown: Vec<(SurfaceId, Vec<(ClientId, ObjectId)>)>,
     ) {
         self.discard_listed(discarded);
+
         for (surface, feedback) in shown {
             self.discard_feedback(surface);
             if !feedback.is_empty() {
@@ -121,6 +125,7 @@ impl Server {
         {
             if let Some(c) = self.clients.get_mut(&client) {
                 wp_presentation_feedback::send_discarded(&mut c.out, feedback);
+
                 c.destroy(feedback);
             }
         }
@@ -147,6 +152,7 @@ impl Server {
                 .unwrap_or_default()
             {
                 let outputs = self.objects_of(client, Resource::Output);
+
                 let Some(c) = self.clients.get_mut(&client) else {
                     continue;
                 };
@@ -167,6 +173,7 @@ impl Server {
                     seq_lo,
                     flags,
                 );
+
                 c.destroy(feedback);
             }
         }
@@ -208,6 +215,7 @@ mod tests {
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(&mut server, 2, &wp_presentation::INTERFACE, 4);
+
         client.bind(&mut server, 2, &wl_compositor::INTERFACE, 3);
         client.bind(&mut server, 2, &wl_output::INTERFACE, 7);
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(5))]);
@@ -236,6 +244,7 @@ mod tests {
                 1 => &wl_display::EVENTS,
                 2 => &wl_registry::EVENTS,
                 4 => &wp_presentation::EVENTS,
+
                 7 => &wl_output::EVENTS,
                 8 | 9 => &wp_presentation_feedback::EVENTS,
                 _ => &wl_callback::EVENTS,
@@ -277,6 +286,7 @@ mod tests {
                 Arg::Uint(0)
             ]
         );
+
         // Told once.
         server.frame_presented(6_000_000_000);
         assert!(events(&mut server, &client).is_empty());
@@ -290,6 +300,7 @@ mod tests {
         commit(&mut server, id, false);
         feedback(&mut server, &client, 9);
         commit(&mut server, id, true);
+
         let sent = events(&mut server, &client);
         assert_eq!(
             sent.iter().map(|e| (e.0, e.1)).collect::<Vec<_>>(),
@@ -307,6 +318,7 @@ mod tests {
         feedback(&mut server, &client, 8);
         commit(&mut server, id, false);
         server.surfaces.get_mut(&id).unwrap().current.buffer = None;
+
         server.frame_presented(1_000_000_000);
         let sent = events(&mut server, &client);
         assert_eq!(

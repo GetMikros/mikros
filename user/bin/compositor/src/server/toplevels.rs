@@ -72,6 +72,7 @@ impl Server {
                 "get_toplevel_list needs the role menubar, taskbar or capture-picker",
             ));
         }
+
         let interface = &mikros_toplevel_list_v1::INTERFACE;
         c.create(id, interface, request.version, Resource::ToplevelList)?;
         self.toplevels
@@ -91,6 +92,7 @@ impl Server {
         match resource {
             Resource::ToplevelList => {
                 let key = (request.client, request.object);
+
                 match mikros_toplevel_list_v1::Request::decode(request.opcode, args)
                     .map_err(invalid)?
                 {
@@ -103,6 +105,7 @@ impl Server {
                             mikros_toplevel_list_v1::send_finished(&mut c.out, request.object);
                         }
                     }
+
                     mikros_toplevel_list_v1::Request::Destroy => {
                         self.toplevels.lists.remove(&key);
                         self.client_mut(request).destroy(request.object);
@@ -121,6 +124,7 @@ impl Server {
                             seat,
                             &wl_seat::INTERFACE,
                         )?;
+
                         if let Some(xdg) =
                             self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut())
                         {
@@ -137,6 +141,7 @@ impl Server {
                         }
                     }
                     mikros_toplevel_handle_v1::Request::Close => self.close_window(surface),
+
                     mikros_toplevel_handle_v1::Request::SetMinimizeTarget { surface, .. } => {
                         self.client_mut(request).resource(
                             request.object,
@@ -144,6 +149,7 @@ impl Server {
                             &wl_surface::INTERFACE,
                         )?;
                     }
+
                     mikros_toplevel_handle_v1::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
@@ -184,6 +190,7 @@ impl Server {
         let xdg = s.xdg.as_ref();
         let mut state = Vec::new();
         let window = self.windows().into_iter().find(|w| w.surface == surface);
+
         if self.keyboard_focus() == Some(surface) {
             state.push(FOCUSED);
         }
@@ -200,6 +207,7 @@ impl Server {
         if window.is_some_and(|w| w.attention) {
             state.push(ATTENTION);
         }
+
         Info {
             title: xdg.map(|x| x.title.clone()).unwrap_or_default(),
             app_id: self
@@ -232,6 +240,7 @@ impl Server {
                 .iter()
                 .find(|(_, o)| o.resource == Resource::Output)
                 .map(|(&id, _)| id);
+
             // The windows that are gone.
             let gone: Vec<SurfaceId> = list
                 .handles
@@ -248,11 +257,13 @@ impl Server {
             }
             // New windows get handles before any of them tells its parent.
             let mut created = Vec::new();
+
             for &surface in &windows {
                 if list.handles.contains_key(&surface) {
                     continue;
                 }
                 let c = self.clients.get_mut(client).expect("a client of a list");
+
                 let object = c.create_server(
                     &mikros_toplevel_handle_v1::INTERFACE,
                     1,
@@ -272,6 +283,7 @@ impl Server {
                 let Some(handle) = list.handles.get_mut(&surface) else {
                     continue;
                 };
+
                 let told = handle.told.clone().unwrap_or_default();
                 if handle.told.as_ref() == Some(&info) {
                     continue;
@@ -289,6 +301,7 @@ impl Server {
                     let state: Vec<u8> = info.state.iter().flat_map(|v| v.to_ne_bytes()).collect();
                     mikros_toplevel_handle_v1::send_state(&mut c.out, o, &state);
                 }
+
                 if let (true, Some(out)) = (
                     handle.told.is_none() || told.output != info.output,
                     info.output,
@@ -332,6 +345,7 @@ mod tests {
             imports: Default::default(),
         };
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
+
         client.bind(&mut server, 2, &wl_output::INTERFACE, 4);
         client.bind(&mut server, 2, &mikros_shell_v1::INTERFACE, 5);
         client.bind(&mut server, 2, &wl_seat::INTERFACE, 7);
@@ -377,6 +391,7 @@ mod tests {
         assert_eq!(new.len(), 2);
         let handles = of_handles(&all);
         assert_eq!(handles.len(), 2);
+
         for events in handles.values() {
             let opcodes: Vec<u16> = events.iter().map(|e| e.0).collect();
             // title, app_id, state, output, parent, done.
@@ -397,6 +412,7 @@ mod tests {
         events(&mut server, &client);
         server.focus_keyboard(Some(2));
         server.update_toplevel_lists();
+
         let all = events(&mut server, &client);
         let handles = of_handles(&all);
         assert_eq!(handles.len(), 1);
@@ -425,6 +441,7 @@ mod tests {
         server.update_toplevel_lists();
         let all = events(&mut server, &client);
         let handles: Vec<ObjectId> = of_handles(&all).keys().copied().collect();
+
         // Minimize window 1's handle: it is not shown, and its state says so.
         client.send(&mut server, handles[0], 1, vec![]);
         assert!(server.surfaces[&1].xdg.as_ref().unwrap().minimized);
@@ -442,6 +459,7 @@ mod tests {
         assert_eq!(server.windows().last().unwrap().surface, 1);
         // Stop.
         client.send(&mut server, 6, 0, vec![]);
+
         let all = events(&mut server, &client);
         assert!(all.iter().any(|e| (e.0, e.1) == (6, 1)));
         server.surfaces.remove(&2);
@@ -469,6 +487,7 @@ mod tests {
             imports: Default::default(),
         };
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
+
         client.bind(&mut server, 2, &mikros_shell_v1::INTERFACE, 5);
         client.send(&mut server, 5, 2, vec![Arg::NewId(NewId(6))]);
         assert_eq!(

@@ -17,6 +17,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let operands: Vec<String> = match run.operands.is_empty() {
         true => vec!["-".into()],
         false => run.operands.clone(),
@@ -33,6 +34,7 @@ pub fn main() -> ExitCode {
                 }
                 return ExitCode::from(FAILURE);
             }
+
             Err(Failure::Input(e)) => {
                 complain(&COMMAND, &run, &format!("{operand}: {e}"));
                 failed = true;
@@ -68,11 +70,13 @@ fn cut_file(operand: &str, cut: &Cut, out: &mut impl Write) -> Result<(), Failur
     let mut input = BufReader::with_capacity(64 * 1024, input);
     let mut line = Vec::new();
     let mut written = Vec::new();
+
     loop {
         line.clear();
         if input.read_until(b'\n', &mut line).map_err(Failure::Input)? == 0 {
             return Ok(());
         }
+
         if line.last() == Some(&b'\n') {
             line.pop();
         }

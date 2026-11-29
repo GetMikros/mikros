@@ -33,6 +33,7 @@ pub enum Event {
     Asked(Request),
     /// `OnAuthorizeEnded`.
     Ended(u32),
+
     /// A key that the input router gave the request.
     Key(u32, SecureKey),
     /// The reply to `Answer`: whether the credentials were refused; the
@@ -70,6 +71,7 @@ impl Console {
                     self.show_next();
                 }
             }
+
             Event::Ended(request) => {
                 self.auth
                     .pending
@@ -87,6 +89,7 @@ impl Console {
                 };
                 drop(key);
                 self.changed.notify();
+
                 match step {
                     Step::Nothing => {}
                     Step::Cancel => {
@@ -97,6 +100,7 @@ impl Console {
                             });
                         }
                     }
+
                     Step::Answer(name, password) => self.answer(request, name, password),
                     Step::AnswerAsk(allowed) => self.answer_ask(request, allowed),
                 }
@@ -109,6 +113,7 @@ impl Console {
                 if let Some(prompt) = self.auth.shown.borrow_mut().as_mut() {
                     prompt.failed();
                 }
+
                 // The client learns the answer now, and may write at
                 // once: the lines go first.
                 self.keep_lines();
@@ -119,6 +124,7 @@ impl Console {
                     console.apply(Event::FailureShown(request));
                 });
             }
+
             Event::FailureShown(request) if shown == Some(request) => self.end_prompt(),
             Event::Key(..) | Event::Answered(..) | Event::FailureShown(_) => {}
         }
@@ -167,6 +173,7 @@ impl Console {
         let Some(vt) = self.vt_of(request.console).cloned() else {
             return self.show_next();
         };
+
         let id = request.request;
         let prompt = vt.with_screen(|s| {
             let (cols, rows) = (s.cols(), s.rows());
@@ -199,6 +206,7 @@ impl Console {
     fn end_prompt(&self) {
         self.keep_lines();
         self.router.borrow_mut().set_owner(Owner::Terminal, now());
+
         let prompt = self.auth.shown.borrow_mut().take();
         drop(prompt);
         self.with_screen(|s| s.touch());

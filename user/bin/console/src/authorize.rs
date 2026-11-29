@@ -30,6 +30,7 @@ pub struct Request {
     pub app_id: String,
     /// The service that asks for the app, or empty.
     pub via: String,
+
     /// The action, or the permission of an `OnAsk`.
     pub action: String,
     pub reason: String,
@@ -67,6 +68,7 @@ pub struct Prompt {
     /// cursor's own row.
     prompt_row: usize,
     on_cursor_row: bool,
+
     typed: String,
     password: String,
     field: Field,
@@ -126,6 +128,7 @@ impl Prompt {
             .flat_map(|r| (0..cols).map(move |c| (r, c)))
             .map(|(r, c)| cell(r, c))
             .collect();
+
         let (row, col) = (cursor.0.min(rows.saturating_sub(1)), cursor.1);
         let empty = background[row * cols..(row + 1) * cols]
             .iter()
@@ -136,6 +139,7 @@ impl Prompt {
             true => Field::Name,
             false => Field::Password,
         };
+
         Prompt {
             request,
             background,
@@ -144,6 +148,7 @@ impl Prompt {
             prompt_row: if on_cursor_row { row } else { row + 1 },
             on_cursor_row,
             typed: String::new(),
+
             password: String::new(),
             field,
             waiting: false,
@@ -164,6 +169,7 @@ impl Prompt {
             return Step::Nothing;
         }
         self.stale = true;
+
         // Escape alone cancels; other escape sequences, such as those of
         // the arrows, do nothing.
         if bytes == [0x1b] {
@@ -193,6 +199,7 @@ impl Prompt {
                     };
                     return Step::Answer(name, self.password.clone());
                 }
+
                 '\x7f' | '\x08' => {
                     text.pop();
                 }
@@ -214,6 +221,7 @@ impl Prompt {
                 'n' | 'N' | '\r' | '\n' => false,
                 _ => continue,
             };
+
             if c.is_alphabetic() {
                 self.typed.push(c);
             }
@@ -253,11 +261,13 @@ impl Prompt {
         let sudo = r.action == ADMIN_RUN;
         let prefix = if sudo { SUDO_PREFIX } else { PREFIX };
         let mut lines = Vec::new();
+
         if r.ask {
             let answer = match self.typed.is_empty() {
                 true => String::new(),
                 false => format!(" {}", self.typed),
             };
+
             let line = format!(
                 "{PREFIX}{} wants {}: {} {ASK}{answer}",
                 self.who(),
@@ -285,11 +295,13 @@ impl Prompt {
             false => &r.name,
         };
         let mut cursor = lines.len().checked_sub(1);
+
         if self.field == Field::Password {
             let stars = "*".repeat(self.password.chars().count());
             lines.push(format!("{prefix}password for {name}: {stars}"));
             cursor = Some(lines.len() - 1);
         }
+
         if self.failed {
             lines.push(format!("{prefix}{FAILED}"));
         }
@@ -306,6 +318,7 @@ impl Prompt {
         let (lines, cursor_line) = self.lines();
         let mut wrapped: Vec<String> = Vec::new();
         let mut cursor = None;
+
         for (i, line) in lines.iter().enumerate() {
             let rows_of = wrap(line, cols);
             if Some(i) == cursor_line {
@@ -314,6 +327,7 @@ impl Prompt {
             }
             wrapped.extend(rows_of);
         }
+
         // The lines that fit, the last ones, and how far the screen
         // scrolls up for them.
         let skip = wrapped.len().saturating_sub(rows);
@@ -346,6 +360,7 @@ impl Prompt {
                 screen.set_cell(row, c, cell);
             }
         }
+
         match cursor {
             Some((line, col)) if line >= skip => {
                 let row = top + line - skip;
@@ -365,6 +380,7 @@ impl Prompt {
         if std::mem::replace(&mut self.kept, true) {
             return None;
         }
+
         let (lines, _) = self.lines();
         let start = if self.on_cursor_row { "\r" } else { "\r\n" };
         Some(format!("{start}{}\r\n", lines.join("\r\n")))
@@ -416,6 +432,7 @@ mod tests {
         assert_eq!(p.type_bytes(b"x\x7fa"), Step::Nothing);
         assert_eq!(p.type_bytes(b"\r"), Step::Nothing);
         assert_eq!(p.type_bytes(b"s3cret"), Step::Nothing);
+
         assert_eq!(
             p.type_bytes(b"\r"),
             Step::Answer("ada".into(), "s3cret".into())
@@ -465,6 +482,7 @@ mod tests {
             shown[1],
             "[authorize] system.power wants admin.power.control: power off"
         );
+
         assert_eq!(shown[2], "[authorize] name: ad");
         assert_eq!(shown[3], "");
         assert_eq!(screen.cell(2, 0).attrs & DIM, 0);
@@ -483,6 +501,7 @@ mod tests {
         let mut p = prompt("ada", 5, (4, 3));
         p.type_bytes(b"pw");
         let shown = rows(&p.screen());
+
         assert_eq!(
             &shown[..3],
             ["x".repeat(80), "x".repeat(80), "x".repeat(80)]
@@ -501,6 +520,7 @@ mod tests {
         p.type_bytes(b"pw\r");
         p.failed();
         let screen = p.screen();
+
         assert_eq!(rows(&screen)[3], "[authorize] authorization failed");
         assert_eq!(screen.cursor(), None);
         assert_eq!(
@@ -508,6 +528,7 @@ mod tests {
             "\r[authorize] system.power wants admin.power.control: power off\r\n\
              [authorize] password for ada: **\r\n[authorize] authorization failed\r\n"
         );
+
         assert_eq!(p.take_transcript(), None);
         let mut below = prompt("ada", 1, (0, 4));
         assert!(
@@ -529,6 +550,7 @@ mod tests {
         let mut p = sudo("sip");
         p.type_bytes(b"pw");
         let shown = rows(&p.screen());
+
         assert_eq!(shown[1], "[sudo] password for sip: **");
         assert_eq!(shown[2], "");
         let mut p = sudo("");
@@ -551,6 +573,7 @@ mod tests {
             request.reason = "take a photo".into();
             Prompt::new(request, 80, 6, (1, 0), |_, _| Cell::default())
         };
+
         let line = "[authorize] system.power wants user.camera.use: take a photo [y/N]";
         let mut p = ask();
         assert_eq!(p.type_bytes(b"x\x1b[A"), Step::Nothing);
@@ -564,6 +587,7 @@ mod tests {
         assert_eq!(p.take_transcript().unwrap(), format!("\r{line} y\r\n"));
         let mut p = ask();
         assert_eq!(p.type_bytes(b"N"), Step::AnswerAsk(false));
+
         assert_eq!(rows(&p.screen())[1], format!("{line} N"));
         let mut p = ask();
         assert_eq!(p.type_bytes(b"\r"), Step::AnswerAsk(false));

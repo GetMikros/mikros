@@ -53,6 +53,7 @@ impl LogPane {
     pub fn screen(&self, cols: usize, rows: usize) -> Screen {
         let mut screen = Screen::new(cols, rows);
         screen.write(b"\x1b[?25l");
+
         for (row, (_, line)) in self.tail.borrow().last(rows).enumerate() {
             screen.write(format!("\x1b[{};1H", row + 1).as_bytes());
             screen.write(mikros_logview::fit(line, cols, columns).as_bytes());
@@ -68,6 +69,7 @@ pub async fn follow(console: Rc<Console>) {
     let Ok((client, server)) = endpoints::<Reader>() else {
         return;
     };
+
     match console
         .directory
         .connect(READER.into(), None, server.into_handle())
@@ -88,6 +90,7 @@ pub async fn follow(console: Rc<Console>) {
         return;
     }
     let pane = &console.log;
+
     loop {
         let after = pane.tail.borrow().latest();
         let Ok(read) = reader.read(after, BATCH).await else {
@@ -98,6 +101,7 @@ pub async fn follow(console: Rc<Console>) {
         }
         pane.take(&read.records);
     }
+
     console.changed.notify();
     while let Ok(ReaderEvent::OnRecords(event)) = reader.next_event().await {
         pane.take(&event.records);

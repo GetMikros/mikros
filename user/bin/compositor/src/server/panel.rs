@@ -35,6 +35,7 @@ pub struct PanelState {
     pub edge: Edge,
     pub thickness: u32,
     pub exclusive: bool,
+
     /// The size of the last configure, once one was sent, and the serials
     /// of every configure sent.
     sent_size: Option<(u32, u32)>,
@@ -74,6 +75,7 @@ impl PanelState {
             Edge::Bottom => (0, screen.1 - height),
             Edge::Right => (screen.0 - width, 0),
         };
+
         Rect {
             x,
             y,
@@ -93,6 +95,7 @@ impl Server {
         let decoded = mikros_panel_v1::Request::decode(request.opcode, args)
             .map_err(|e| ProtocolError::invalid_method(request.object, format!("{e:?}")))?;
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
+
         if matches!(decoded, mikros_panel_v1::Request::Destroy) {
             if let Some(surface) = self.surfaces.get_mut(&id) {
                 surface.panel = None;
@@ -119,6 +122,7 @@ impl Server {
             mikros_panel_v1::Request::SetExclusive { exclusive } => {
                 panel.exclusive = exclusive == 1;
             }
+
             mikros_panel_v1::Request::AckConfigure { serial } => {
                 if !panel.sent.contains(&serial) {
                     let code = mikros_panel_v1::error::INVALID_SERIAL;
@@ -127,6 +131,7 @@ impl Server {
                         "an acknowledged serial that no configure carried",
                     ));
                 }
+
                 panel.configured = true;
             }
         }
@@ -145,6 +150,7 @@ impl Server {
         edge: u32,
     ) -> Result<(), ProtocolError> {
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
+
         let edge = Edge::of(edge).ok_or_else(|| {
             error(
                 mikros_shell_v1::error::INVALID_EDGE,
@@ -158,6 +164,7 @@ impl Server {
             Role::Panel => s.panel.is_none(),
             Role::Toplevel | Role::Cursor | Role::Subsurface | Role::Layer | Role::Popup => false,
         };
+
         if !free {
             let code = mikros_shell_v1::error::SURFACE_HAS_ROLE;
             return Err(error(
@@ -176,6 +183,7 @@ impl Server {
         let Some(s) = self.surfaces.get(&id) else {
             return Ok(());
         };
+
         match &s.panel {
             Some(panel) if !panel.configured && s.pending.buffer.is_some() => {
                 Err(ProtocolError::new(
@@ -205,6 +213,7 @@ impl Server {
         let Some(panel) = surface.panel.as_mut() else {
             return;
         };
+
         let size = panel.size(screen);
         if panel.sent_size == Some(size) && !always {
             return;
@@ -229,6 +238,7 @@ impl Server {
             self.pointer.x = f64::from(screen.0 / 2);
             self.pointer.y = f64::from(screen.1 / 2);
         }
+
         self.screen = Some(screen);
         let panels: Vec<SurfaceId> = self
             .surfaces
@@ -262,6 +272,7 @@ mod tests {
         client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
         client.bind(server, 2, &wl_output::INTERFACE, 4);
+
         client.bind(server, 2, &mikros_shell_v1::INTERFACE, 5);
         client.send(server, 3, 0, vec![Arg::NewId(NewId(6))]);
         let args = vec![
@@ -281,6 +292,7 @@ mod tests {
             7 => &mikros_panel_v1::EVENTS,
             _ => &wl_registry::EVENTS,
         });
+
         events
             .into_iter()
             .filter(|e| (e.0, e.1) == (7, 0))
@@ -300,6 +312,7 @@ mod tests {
         let client = panel(&mut server, &["taskbar"], 2);
         client.send(&mut server, 7, 0, vec![Arg::Uint(48)]);
         client.send(&mut server, 6, 6, vec![]);
+
         assert_eq!(client.error(&mut server), None);
         let sent = configures(&mut server, &client);
         assert_eq!(sent.len(), 1);
@@ -314,6 +327,7 @@ mod tests {
         client.send(&mut server, 7, 2, vec![Arg::Uint(serial)]);
         let panel = the_panel(&server);
         assert!(panel.configured);
+
         let place = Rect {
             x: 0,
             y: 752,
@@ -336,6 +350,7 @@ mod tests {
             width,
             height,
         };
+
         assert_eq!(state.place((1280, 800)), rect(1240, 0, 40, 800));
         state.edge = Edge::Top;
         assert_eq!(state.place((1280, 800)), rect(0, 0, 1280, 40));
@@ -373,6 +388,7 @@ mod tests {
         let client = panel(&mut server, &["taskbar"], 2);
         get_panel(&mut server, &client, 8);
         assert_eq!(client.error(&mut server), has_role);
+
         // After its panel object is destroyed, the surface may get another.
         let mut server = Server::new();
         let client = panel(&mut server, &["taskbar"], 2);
@@ -393,6 +409,7 @@ mod tests {
         assert_eq!(client.error(&mut server), Some(invalid_serial));
         let mut server = Server::new();
         server.set_screen((1280, 800));
+
         let client = panel(&mut server, &["taskbar"], 2);
         client.bind(&mut server, 2, &mikros_buffer_v1::INTERFACE, 9);
         let mut token = vec![Arg::NewId(NewId(10)), Arg::Fd(Fd(40))];
@@ -412,6 +429,7 @@ mod tests {
         client.send(&mut server, 6, 0, vec![]);
         client.send(&mut server, 7, 3, vec![]);
         assert_eq!(client.error(&mut server), None);
+
         let client = panel(&mut server, &["taskbar"], 2);
         client.send(&mut server, 6, 0, vec![]);
         client.send(&mut server, 7, 0, vec![Arg::Uint(48)]);

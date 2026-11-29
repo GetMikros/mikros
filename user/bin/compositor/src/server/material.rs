@@ -42,6 +42,7 @@ impl Server {
                 else {
                     unreachable!("surfaces are wl_surface objects");
                 };
+
                 if self.surface_mut(surface)?.material.is_some() {
                     return Err(ProtocolError::new(
                         request.object,
@@ -49,6 +50,7 @@ impl Server {
                         "a second material object of a surface",
                     ));
                 }
+
                 let interface = &mikros_surface_material_v1::INTERFACE;
                 let c = self.client_mut(request);
                 c.create(id, interface, request.version, Resource::Material(surface))?;
@@ -63,6 +65,7 @@ impl Server {
                     mikros_surface_material_v1::Request::SetRegion { material, region } => {
                         self.set_material(request, surface, material, region)
                     }
+
                     mikros_surface_material_v1::Request::Destroy => {
                         if let Some(s) = self.surfaces.get_mut(&surface)
                             && s.material == Some(request.object)
@@ -74,6 +77,7 @@ impl Server {
                     }
                 }
             }
+
             _ => unreachable!("material_request handles materials"),
         }
     }
@@ -86,6 +90,7 @@ impl Server {
         region: u32,
     ) -> Result<(), ProtocolError> {
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
+
         if material > BLUR {
             let code = mikros_surface_material_v1::error::INVALID_MATERIAL;
             return Err(error(code, "a material that is none, haze or blur"));
@@ -102,6 +107,7 @@ impl Server {
         let materials = &mut surface.pending.materials;
         materials.haze.cut(&area);
         materials.blur.cut(&area);
+
         match material {
             HAZE => materials.haze = area,
             BLUR => materials.blur = area,
@@ -127,6 +133,7 @@ mod tests {
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
         client.bind(server, 2, &mikros_material_v1::INTERFACE, 4);
         client.send(server, 3, 0, vec![Arg::NewId(NewId(5))]);
+
         client.send(
             server,
             4,
@@ -160,6 +167,7 @@ mod tests {
         set(&mut server, &client, 7, HAZE, [0, 0, 100, 40]);
         assert_eq!(client.error(&mut server), None);
         let (pending, current) = materials(&server);
+
         assert!(pending.haze.contains(99, 39));
         assert!(current.haze.is_empty());
         client.send(&mut server, 5, 6, vec![]);
@@ -178,6 +186,7 @@ mod tests {
         let (pending, _) = materials(&server);
         assert!(pending.blur.contains(10, 10));
         assert!(!pending.haze.contains(10, 10));
+
         assert!(pending.haze.contains(60, 10));
         assert!(!pending.haze.contains(95, 10));
         let rect = Rect {
@@ -205,6 +214,7 @@ mod tests {
         let again = || vec![Arg::NewId(NewId(7)), Arg::Object(Some(5))];
         client.send(&mut server, 4, 0, again());
         let exists = mikros_material_v1::error::SURFACE_EXISTS;
+
         assert_eq!(client.error(&mut server), Some(exists));
         // Once the first is destroyed, the surface may get another.
         let mut server = Server::new();
@@ -221,6 +231,7 @@ mod tests {
         client.send(&mut server, 5, 0, vec![]);
         set(&mut server, &client, 7, HAZE, [0, 0, 10, 10]);
         let no_surface = mikros_surface_material_v1::error::NO_SURFACE;
+
         assert_eq!(client.error(&mut server), Some(no_surface));
         let client = surface(&mut server);
         client.send(&mut server, 5, 0, vec![]);

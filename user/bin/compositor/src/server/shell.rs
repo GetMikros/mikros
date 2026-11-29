@@ -36,6 +36,7 @@ impl Server {
             "",
             wl_output::transform::NORMAL as i32,
         );
+
         let current = wl_output::mode::CURRENT | wl_output::mode::PREFERRED;
         wl_output::send_mode(&mut c.out, output, current, width, height, 60_000);
         if version >= 2 {
@@ -67,6 +68,7 @@ impl Server {
             mikros_shell_v1::Request::decode(request.opcode, args).map_err(|e: DecodeError| {
                 ProtocolError::invalid_method(request.object, format!("{e:?}"))
             })?;
+
         let forbidden = |message: &str| {
             ProtocolError::new(request.object, mikros_shell_v1::error::FORBIDDEN, message)
         };
@@ -83,6 +85,7 @@ impl Server {
                 else {
                     unreachable!("buffers are wl_buffer objects");
                 };
+
                 // The compositor's own memory for the copy may run out.
                 if !imports.set_wallpaper(id) {
                     return Err(ProtocolError::new(
@@ -105,6 +108,7 @@ impl Server {
                 if !c.has_role("menubar") && !c.has_role("taskbar") {
                     return Err(forbidden("get_panel needs the role menubar or taskbar"));
                 }
+
                 c.resource(request.object, output, &wl_output::INTERFACE)?;
                 let Resource::Surface(surface) =
                     c.resource(request.object, surface, &wl_surface::INTERFACE)?
@@ -124,6 +128,7 @@ impl Server {
                 self.choose_in_switcher(index);
                 Ok(())
             }
+
             // Requests that are not served yet end the connection with
             // wl_display's error for that, rather than doing nothing.
             _ => Err(ProtocolError::new(
@@ -197,6 +202,7 @@ mod tests {
         set_wallpaper(&mut server, &desktop);
         assert_eq!(desktop.error(&mut server), None);
         assert_eq!(desktop.imports.borrow().wallpapers.len(), 1);
+
         let events = desktop.events(&mut server, &|id| match id {
             3 => &wl_output::EVENTS,
             4 => &mikros_buffer_v1::EVENTS,
@@ -213,6 +219,7 @@ mod tests {
         let shell = component(&mut server, &["menubar"]);
         globals(&mut server, &shell);
         shell.bind(&mut server, 2, &mikros_shell_v1::INTERFACE, 3);
+
         // logout, request 8, which the compositor does not serve yet.
         shell.send(&mut server, 3, 8, vec![]);
         assert_eq!(
@@ -227,6 +234,7 @@ mod tests {
         let taskbar = component(&mut server, &["taskbar"]);
         globals(&mut server, &taskbar);
         set_wallpaper(&mut server, &taskbar);
+
         assert_eq!(
             taskbar.error(&mut server),
             Some(mikros_shell_v1::error::FORBIDDEN)

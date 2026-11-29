@@ -23,6 +23,7 @@ const SHELL_OVERRIDE: &str = "/system/config/desktop/shell.yaml";
 const SYSTEM_APPS: &str = "/system/apps";
 /// The `USER` startup handle IDs of a part's channels.
 const WAYLAND_ID: u32 = 1;
+
 const LOGIN_ID: u32 = 3;
 /// The user ID that makes a child run as the caller's user.
 const CALLER_USER: u32 = u32::MAX;
@@ -63,6 +64,7 @@ fn package_of(key: &str) -> Result<String, Missing> {
         Err(_) => (SHELL, std::fs::read(SHELL).map_err(|_| Missing::NoPackage)?),
     };
     let root = mikros_yaml::parse(&text).map_err(|e| yaml_error(path, e))?;
+
     let map = root.map().map_err(|e| yaml_error(path, e))?;
     let package = map.get(key).ok_or(Missing::NoPackage)?;
     package
@@ -80,6 +82,7 @@ pub fn session_packages() -> Vec<(&'static str, Result<String, Missing>)> {
         .filter_map(|key| match package_of(key) {
             // A picker that no package provides leaves its role empty.
             Err(Missing::NoPackage) if key != "shell" => None,
+
             found => Some((key, found)),
         })
         .collect()
@@ -103,6 +106,7 @@ pub fn parts_of(package: &str) -> Result<Vec<Part>, Missing> {
     let path = root.join("manifest.yaml");
     let shown = path.display().to_string();
     let text = std::fs::read(&path).map_err(|e| Missing::Manifest(format!("{shown}: {e}")))?;
+
     let manifest = mikros_yaml::parse(&text).map_err(|e| yaml_error(&shown, e))?;
     let map = manifest.map().map_err(|e| yaml_error(&shown, e))?;
     let parts = match map.get("shell_parts") {
@@ -123,6 +127,7 @@ pub fn parts_of(package: &str) -> Result<Vec<Part>, Missing> {
                 .map_err(|e| yaml_error(&shown, e))?,
             None => Vec::new(),
         };
+
         let executable = part
             .get("executable")
             .ok_or_else(|| Missing::Manifest(format!("{shown}: a part without an executable")))?
@@ -139,6 +144,7 @@ pub fn parts_of(package: &str) -> Result<Vec<Part>, Missing> {
                 .map_err(|e| yaml_error(&shown, e))?,
             None => Vec::new(),
         };
+
         found.push(Part {
             app_id: package.into(),
             executable: root.join(executable),
@@ -159,6 +165,7 @@ fn block(arguments: &[String], environment: &[String]) -> Option<OwnedHandle> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&(arguments.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&(environment.len() as u32).to_le_bytes());
+
     for a in arguments.iter().chain(environment) {
         bytes.extend_from_slice(a.as_bytes());
         bytes.push(0);
@@ -177,6 +184,7 @@ pub fn launcher(reactor: &Reactor) -> Result<LauncherAsyncClient, String> {
     let mut copy = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { mikros_rt::sys::handle_duplicate(raw, SAME_RIGHTS, &mut copy) };
+
     if status != mikros_rt::OK {
         return Err(format!("no Launcher connection: {status}"));
     }
@@ -194,6 +202,7 @@ pub async fn start(
     login: Option<OwnedHandle>,
 ) -> Result<u32, String> {
     let path = part.executable.display().to_string();
+
     let mut arguments = vec![path.clone()];
     arguments.extend(part.arguments.iter().cloned());
     let environment = [format!("MIKROS_SHELL_ROLE={}", part.roles.join(" "))];
@@ -211,6 +220,7 @@ pub async fn start(
             handle: login,
         });
     }
+
     let request = SpawnRequest {
         path,
         arguments,
@@ -222,6 +232,7 @@ pub async fn start(
         working_directory: None,
         umask: u32::MAX,
     };
+
     match launcher.spawn(request).await {
         Ok(Ok(spawned)) => Ok(spawned.pid),
         other => Err(format!("Spawn: {other:?}")),

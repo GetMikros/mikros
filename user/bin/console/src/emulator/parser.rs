@@ -24,6 +24,7 @@ pub enum Action {
     Print(char),
     /// A C0 control character, such as LF or BS.
     Execute(u8),
+
     /// A control sequence: its private marker or intermediate bytes,
     /// its parameters, each with its subparameters after `:`, missing
     /// ones as `None`, and its final byte.
@@ -33,6 +34,7 @@ pub enum Action {
         sub: Vec<Vec<Option<u32>>>,
         last: u8,
     },
+
     /// An escape sequence: its intermediate bytes and final byte.
     Esc { intermediates: Vec<u8>, last: u8 },
     /// An operating system command's text.
@@ -47,6 +49,7 @@ enum State {
     CsiEntry,
     CsiParam,
     CsiIntermediate,
+
     CsiIgnore,
     Osc,
     /// After ESC within an OSC or a device control string, which ESC \
@@ -67,6 +70,7 @@ pub struct Parser {
     sub: Vec<Vec<Option<u32>>>,
     /// The parameter being read, and whether it is a subparameter.
     current: Option<u32>,
+
     in_sub: bool,
     osc: Vec<u8>,
     /// A UTF-8 sequence being decoded: its value so far and how many
@@ -91,6 +95,7 @@ impl Parser {
             intermediates: Vec::new(),
             params: Vec::new(),
             sub: Vec::new(),
+
             current: None,
             in_sub: false,
             osc: Vec::new(),
@@ -122,6 +127,7 @@ impl Parser {
             if b & 0xC0 == 0x80 {
                 self.utf8 = self.utf8 << 6 | u32::from(b & 0x3F);
                 self.pending -= 1;
+
                 if self.pending == 0 {
                     let c = Some(self.utf8)
                         .filter(|&v| v >= self.minimum)
@@ -131,6 +137,7 @@ impl Parser {
                 }
                 return;
             }
+
             self.pending = 0;
             act(Action::Print(REPLACEMENT));
         }
@@ -141,6 +148,7 @@ impl Parser {
                 self.state = State::Ground;
                 return;
             }
+
             ESC if !matches!(self.state, State::Osc | State::Ignored) => {
                 self.clear();
                 self.state = State::Escape;
@@ -152,6 +160,7 @@ impl Parser {
         match self.state {
             State::Ground => self.ground(b, act),
             State::Escape => self.escape(b, act),
+
             State::EscapeIntermediate => match b {
                 0x00..=0x1F => act(Action::Execute(b)),
                 0x20..=0x2F => self.intermediate(b),
@@ -173,6 +182,7 @@ impl Parser {
                 0x40..=0x7E => self.dispatch(b, act),
                 _ => {}
             },
+
             State::CsiIgnore => match b {
                 0x00..=0x1F => act(Action::Execute(b)),
                 0x40..=0x7E => self.state = State::Ground,
@@ -184,6 +194,7 @@ impl Parser {
                     self.state = State::Ground;
                     act(Action::Osc(core::mem::take(&mut self.osc)));
                 }
+
                 ESC => {
                     self.string = State::Osc;
                     self.state = State::StringEscape;
@@ -192,6 +203,7 @@ impl Parser {
                 _ if self.osc.len() < OSC_MAX => self.osc.push(b),
                 _ => {}
             },
+
             State::Ignored => match b {
                 ESC => {
                     self.string = State::Ignored;
@@ -209,6 +221,7 @@ impl Parser {
                 if was == State::Osc {
                     act(Action::Osc(core::mem::take(&mut self.osc)));
                 }
+
                 if b != b'\\' {
                     self.clear();
                     self.state = State::Escape;
@@ -253,6 +266,7 @@ impl Parser {
                 self.intermediate(b);
                 self.state = State::EscapeIntermediate;
             }
+
             0x30..=0x7E => {
                 self.state = State::Ground;
                 act(Action::Esc {
@@ -273,6 +287,7 @@ impl Parser {
     fn csi(&mut self, b: u8, act: &mut impl FnMut(Action)) {
         match b {
             0x00..=0x1F => act(Action::Execute(b)),
+
             b'0'..=b'9' => {
                 self.state = State::CsiParam;
                 let digit = u32::from(b - b'0');
@@ -283,6 +298,7 @@ impl Parser {
                     .saturating_add(digit);
                 self.current = Some(value.min(65535));
             }
+
             b';' => {
                 self.state = State::CsiParam;
                 self.end_param();
@@ -300,6 +316,7 @@ impl Parser {
                 self.state = State::CsiParam;
             }
             b'<'..=b'?' => self.state = State::CsiIgnore,
+
             0x20..=0x2F => {
                 self.end_param();
                 self.intermediate(b);
@@ -316,6 +333,7 @@ impl Parser {
     /// Ends the parameter or subparameter being read.
     fn end_param(&mut self) {
         let value = self.current.take();
+
         if self.in_sub {
             if let Some(last) = self.sub.last_mut()
                 && last.len() < PARAMS_MAX
@@ -335,6 +353,7 @@ impl Parser {
             self.params.clear();
             self.sub.clear();
         }
+
         act(Action::Csi {
             intermediates: core::mem::take(&mut self.intermediates),
             params: core::mem::take(&mut self.params),

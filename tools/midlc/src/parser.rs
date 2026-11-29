@@ -20,6 +20,7 @@ pub fn parse(tokens: Vec<(Token, Span)>, end: Span) -> Result<File, Error> {
 pub fn parse_all(tokens: Vec<(Token, Span)>, end: Span) -> (Option<File>, Vec<Error>) {
     let mut p = Parser { tokens, at: 0, end };
     let mut errors = Vec::new();
+
     let header = (|| {
         let attrs = p.attributes()?;
         p.keyword("library")?;
@@ -56,6 +57,7 @@ pub fn parse_all(tokens: Vec<(Token, Span)>, end: Span) -> (Option<File>, Vec<Er
             }
         }
     }
+
     let file = File {
         attrs,
         library,
@@ -94,6 +96,7 @@ impl Parser {
                     self.at += 1;
                     return;
                 }
+
                 Token::Ident(word)
                     if after && span.col == 1 && DECLARATION_WORDS.contains(&word.as_str()) =>
                 {
@@ -102,6 +105,7 @@ impl Parser {
                 Token::Doc(_) | Token::Punct('@') if after && span.col == 1 => return,
                 _ => {}
             }
+
             self.at += 1;
         }
     }
@@ -209,6 +213,7 @@ impl Parser {
                     attrs.doc.push(line.clone());
                     self.at += 1;
                 }
+
                 Some(Token::Punct('@')) if matches!(self.peek_at(1), Some(Token::Ident(_))) => {
                     self.at += 1;
                     let (name, span) = self.ident()?;
@@ -220,6 +225,7 @@ impl Parser {
                     }
                     attrs.available = Some(self.available()?);
                 }
+
                 _ => return Ok(attrs),
             }
         }
@@ -228,6 +234,7 @@ impl Parser {
     fn available(&mut self) -> Result<Available, Error> {
         let mut available = Available::default();
         self.punct('(')?;
+
         loop {
             let (key, span) = self.ident()?;
             self.punct('=')?;
@@ -238,6 +245,7 @@ impl Parser {
                 "removed" => &mut available.removed,
                 _ => return Err(span.error(format!("unknown `@available` argument `{key}`"))),
             };
+
             if slot.replace(value).is_some() {
                 return Err(span.error(format!("`{key}` given twice")));
             }
@@ -245,6 +253,7 @@ impl Parser {
                 break;
             }
         }
+
         self.punct(')')?;
         Ok(available)
     }
@@ -273,10 +282,12 @@ impl Parser {
                     value: self.constant()?,
                 }
             }
+
             "alias" => {
                 self.punct('=')?;
                 DeclKind::Alias(self.type_ref()?)
             }
+
             "type" => {
                 self.punct('=')?;
                 self.type_body()?
@@ -308,12 +319,14 @@ impl Parser {
                 self.punct(':')?;
                 let underlying = self.type_ref()?;
                 let members = self.braced(Self::value_member)?;
+
                 match kind.as_str() {
                     "enum" => DeclKind::Enum {
                         strictness,
                         underlying,
                         members,
                     },
+
                     _ => DeclKind::Bits {
                         strictness,
                         underlying,
@@ -374,6 +387,7 @@ impl Parser {
         let (ordinal, _) = self.int()?;
         self.punct(':')?;
         let (name, span) = self.ident()?;
+
         Ok(OrdinalMember {
             attrs,
             ordinal,
@@ -401,6 +415,7 @@ impl Parser {
         self.punct('@')?;
         let (ordinal, _) = self.int()?;
         let after = self.strictness();
+
         if before.is_some() && after.is_some() {
             return self.fail("one strict or flexible modifier");
         }
@@ -421,6 +436,7 @@ impl Parser {
             } else {
                 None
             };
+
             MethodKind::TwoWay {
                 request: arguments,
                 response,
@@ -444,6 +460,7 @@ impl Parser {
     fn parameters(&mut self) -> Result<Vec<Member>, Error> {
         self.punct('(')?;
         let mut members = Vec::new();
+
         while !self.eat_punct(')') {
             members.push(self.struct_member()?);
             if !self.eat_punct(',') {
@@ -466,6 +483,7 @@ impl Parser {
             }
             self.punct('>')?;
         }
+
         let optional = self.eat_punct('?');
         Ok(TypeRef {
             name,
@@ -484,6 +502,7 @@ impl Parser {
         if !self.is_punct('|') {
             return Ok(Param::Type(first));
         }
+
         if !first.params.is_empty() || first.optional {
             return self.fail("a name");
         }
@@ -506,6 +525,7 @@ impl Parser {
                     span,
                 })
             }
+
             Some(Token::Int(value)) => {
                 self.at += 1;
                 Ok(Constant::Int {
@@ -523,6 +543,7 @@ impl Parser {
                 self.at += 1;
                 Ok(Constant::Bool(s == "true", span))
             }
+
             Some(Token::Ident(_)) => {
                 let mut names = vec![self.path()?];
                 while self.eat_punct('|') {

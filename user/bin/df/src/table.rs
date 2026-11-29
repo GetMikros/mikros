@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "show the volumes that hold these paths",
     )],
+
     options: &[
         Opt::both("human-readable", 'h', "show sizes with K, M and G"),
         Opt::both(
@@ -34,6 +35,7 @@ pub struct Volume {
     pub path: String,
     /// The type of its file system.
     pub kind: String,
+
     pub label: String,
     pub id: String,
     /// Its size and free space, in bytes.
@@ -81,6 +83,7 @@ fn bytes(bytes: u64, human: bool) -> Cell {
 /// The volumes in aligned columns under a header line.
 pub fn text(volumes: &[Volume], human: bool, paint: Paint) -> String {
     let size = if human { "SIZE" } else { "1K-BLOCKS" };
+
     let header = [
         "PATH",
         "TYPE",
@@ -107,6 +110,7 @@ pub fn text(volumes: &[Volume], human: bool, paint: Paint) -> String {
             ]
         })
         .collect();
+
     let right = [false, false, false, false, true, true, true, false];
     columns(&header, &rows, &right, paint)
 }
@@ -152,6 +156,7 @@ pub fn json(volumes: &[Volume]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -168,12 +173,14 @@ mod tests {
                 id: "4f2a".into(),
                 size: 10 << 30,
                 free: 4 << 30,
+
                 read_only: true,
             },
             Volume {
                 path: "/tmp".into(),
                 kind: "tmpfs".into(),
                 label: String::new(),
+
                 id: String::new(),
                 size: 1 << 20,
                 free: 1 << 19,
@@ -190,6 +197,7 @@ mod tests {
             lines[0],
             "PATH     TYPE   LABEL   ID    1K-BLOCKS     USED     FREE  READ-ONLY"
         );
+
         assert_eq!(
             lines[1],
             "/system  btrfs  Mikros  4f2a   10485760  6291456  4194304  yes"

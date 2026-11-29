@@ -51,6 +51,7 @@ fn at(line: usize, column: usize, what: &str) -> String {
 pub fn repeat_values(map: &mikros_yaml::Map) -> Result<(Option<u32>, Option<u32>), String> {
     let value = |key: &str, min: i64, max: i64| match map.get(key) {
         None => Ok(None),
+
         Some(node) => match node.integer(min, max) {
             Ok(value) => Ok(Some(value as u32)),
             Err(_) => Err(at(
@@ -60,6 +61,7 @@ pub fn repeat_values(map: &mikros_yaml::Map) -> Result<(Option<u32>, Option<u32>
             )),
         },
     };
+
     Ok((
         value("repeat_rate", 0, 100)?,
         value("repeat_delay", 100, 2000)?,
@@ -78,6 +80,7 @@ pub fn parse(text: &[u8]) -> Result<(Settings, Vec<String>), String> {
     {
         return Ok((settings, Vec::new()));
     }
+
     let root =
         mikros_yaml::parse(text).map_err(|e| at(e.line, e.column, &format!("{:?}", e.kind)))?;
     let map = root.map().map_err(|e| at(e.line, e.column, "not a map"))?;
@@ -100,6 +103,7 @@ pub fn parse(text: &[u8]) -> Result<(Settings, Vec<String>), String> {
             )
         })
         .collect();
+
     let layout = &mut settings.layout;
     let fields = [
         ("model", &mut layout.model),
@@ -116,6 +120,7 @@ pub fn parse(text: &[u8]) -> Result<(Settings, Vec<String>), String> {
             *field = text.into();
         }
     }
+
     let (rate, delay) = repeat_values(&map)?;
     let repeat = &mut settings.repeat;
     repeat.rate = rate.unwrap_or(repeat.rate);
@@ -157,6 +162,7 @@ mod tests {
                 delay: 2000
             }
         );
+
         for text in [
             &b"repeat_rate: 101\n"[..],
             b"repeat_rate: -1\n",
