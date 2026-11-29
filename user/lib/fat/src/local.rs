@@ -37,6 +37,7 @@ impl Local {
     pub fn to_utc(&self, stamp: Stamp) -> i64 {
         let (year, month, day, hour, minute, second, ms) = stamp.parts();
         let date = mikros_tz::days(i64::from(year), month, day);
+
         let local = date * DAY + i64::from(hour * 3600 + minute * 60 + second);
         let seconds = match &self.0 {
             Some(zone) => zone.utc_of_local(local),
@@ -51,6 +52,7 @@ impl Local {
         let seconds = utc.div_euclid(NS) + i64::from(self.offset_at(utc));
         let ms = utc.rem_euclid(NS) / 1_000_000;
         let (year, month, day) = mikros_tz::civil(seconds.div_euclid(DAY));
+
         let time = seconds.rem_euclid(DAY);
         if year < 1980 {
             return Stamp::new(1980, 1, 1, 0, 0, 0, 0);
@@ -99,6 +101,7 @@ mod tests {
         let summer = utc(2024, 7, 15, 12, 0) + 1_230_000_000;
         let stamp = berlin.to_stamp(summer);
         assert_eq!(stamp.parts(), (2024, 7, 15, 14, 0, 1, 230));
+
         assert_eq!(berlin.to_utc(stamp), summer);
         let kolkata = local(KOLKATA);
         assert_eq!(kolkata.offset_at(winter), 5 * 3600 + 30 * 60);

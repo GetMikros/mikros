@@ -10,6 +10,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::task::Waker;
+
 use mikros_fat::{Local, Stamp};
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
@@ -67,6 +68,7 @@ pub struct Fs<F: Format> {
     /// The pager of the paged objects of files, and those objects with
     /// their sizes, by node.
     pub pager: OwnedHandle,
+
     pub paged: RefCell<BTreeMap<u64, (OwnedHandle, u64, u64)>>,
     /// How the paged objects are in use, by node.
     pub trackers: RefCell<BTreeMap<u64, mikros_runtrack::Tracker>>,
@@ -82,12 +84,14 @@ pub struct Fs<F: Format> {
 /// The protocol's error for a volume's.
 pub fn error(e: mikros_fat::Error) -> Error {
     use mikros_fat::Error as E;
+
     match e {
         E::Io => Error::Io,
         E::Invalid => Error::Invalid,
         E::NotFound => Error::NotFound,
         E::Exists => Error::Exists,
         E::NotDirectory => Error::NotDirectory,
+
         E::IsDirectory => Error::IsDirectory,
         E::NotEmpty => Error::NotEmpty,
         E::NoSpace => Error::NoSpace,
@@ -115,6 +119,7 @@ impl<F: Format> Fs<F> {
             tokens: RefCell::new(BTreeMap::new()),
             pager,
             paged: RefCell::new(BTreeMap::new()),
+
             trackers: RefCell::new(BTreeMap::new()),
             clock,
             quick_disconnect,
@@ -133,6 +138,7 @@ impl<F: Format> Fs<F> {
         if !self.quick_disconnect {
             return call();
         }
+
         self.volume.borrow_mut().begin_change().map_err(error)?;
         let result = call();
         self.volume.borrow_mut().end_change().map_err(error)?;
@@ -164,6 +170,7 @@ impl<F: Format> Fs<F> {
         {
             open.refs += 1;
         }
+
         let task = node::serve(self.clone(), end, target, rights, append, bound);
         self.spawner.spawn(task);
     }
@@ -175,6 +182,7 @@ impl<F: Format> Fs<F> {
             return;
         };
         self.unlock(id, owner, (0, u64::MAX));
+
         let mut nodes = self.nodes.borrow_mut();
         if let Some(open) = nodes.get_mut(&id) {
             open.refs -= 1;
@@ -195,6 +203,7 @@ impl<F: Format> Fs<F> {
         }
         let id = self.next.get();
         self.next.set(id + 1);
+
         nodes.insert(
             id,
             Open {
@@ -216,6 +225,7 @@ impl<F: Format> Fs<F> {
         f: impl FnOnce(&mut F, &mut F::Node) -> Result<R, mikros_fat::Error>,
     ) -> Result<R, Error> {
         let mut nodes = self.nodes.borrow_mut();
+
         let open = nodes.get_mut(&id).ok_or(Error::NotFound)?;
         if open.removed {
             return Err(Error::NotFound);
@@ -267,6 +277,7 @@ impl<F: Format> Fs<F> {
         waker: Option<&Waker>,
     ) -> Result<bool, Error> {
         let mut nodes = self.nodes.borrow_mut();
+
         let open = nodes.get_mut(&id).ok_or(Error::NotFound)?;
         if open.removed {
             return Err(Error::NotFound);
@@ -281,6 +292,7 @@ impl<F: Format> Fs<F> {
             }
             return Ok(false);
         }
+
         cut(&mut open.locks, owner, start, end);
         open.locks.push(Lock {
             owner,
@@ -331,6 +343,7 @@ impl<F: Format> Fs<F> {
         let event = unsafe { OwnedHandle::from_raw(raw) };
         let koid = koid(&event).ok_or(Error::Io)?;
         let mut token = 0;
+
         // SAFETY: the out pointer is valid for the call.
         if unsafe { sys::handle_duplicate(event.raw(), TOKEN_RIGHTS, &mut token) } != mikros_rt::OK
         {
@@ -355,6 +368,7 @@ impl<F: Format> Fs<F> {
         let mut volume = self.volume.borrow_mut();
         let cluster = u64::from(volume.cluster_size());
         let free = u64::from(volume.free_clusters().map_err(error)?);
+
         Ok(FilesystemInfo {
             r#type: volume.kind().into(),
             block_size: volume.cluster_size(),
@@ -375,6 +389,7 @@ impl<F: Format> Fs<F> {
                 let allocated = volume.allocated_dir(root).map_err(error)?;
                 // The root's times are those of FAT's first date, in UTC.
                 let epoch = Local::utc().to_utc(Stamp::default());
+
                 Ok(Attributes {
                     r#type: NodeType::Directory,
                     mode: 0o755,
@@ -382,6 +397,7 @@ impl<F: Format> Fs<F> {
                     size: allocated,
                     allocated,
                     links: 1,
+
                     inode: 1,
                     created: epoch,
                     modified: epoch,
@@ -409,6 +425,7 @@ impl<F: Format> Fs<F> {
 /// `start..end`, keeping what lies outside.
 fn cut(locks: &mut Vec<Lock>, owner: u64, start: u64, end: u64) {
     let mut kept = Vec::with_capacity(locks.len());
+
     for lock in locks.drain(..) {
         if lock.owner != owner || lock.end <= start || end <= lock.start {
             kept.push(lock);
@@ -417,6 +434,7 @@ fn cut(locks: &mut Vec<Lock>, owner: u64, start: u64, end: u64) {
         if lock.start < start {
             kept.push(Lock { end: start, ..lock });
         }
+
         if end < lock.end {
             kept.push(Lock { start: end, ..lock });
         }
@@ -444,6 +462,7 @@ pub fn node_attributes<F: Format>(
         mode: if directory { 0o755 } else { 0o644 },
         owner: 0,
         size: if directory { allocated } else { F::size(node) },
+
         allocated,
         links: 1,
         inode: 2 + volume.entry_offset(node)? / 32,
@@ -458,6 +477,7 @@ pub fn node_attributes<F: Format>(
 fn koid(handle: &OwnedHandle) -> Option<u64> {
     let mut record = [0u8; 24];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -468,6 +488,7 @@ fn koid(handle: &OwnedHandle) -> Option<u64> {
             &mut len,
         )
     };
+
     let id = u64::from_le_bytes(record[..8].try_into().ok()?);
     (status == mikros_rt::OK).then_some(id)
 }
@@ -488,6 +509,7 @@ pub async fn serve_provider<F: Format>(fs: Rc<Fs<F>>, end: ServerEnd<Provider>) 
 /// read-only volume fails with `READ_ONLY`.
 async fn serve_filesystem<F: Format>(fs: Rc<Fs<F>>, end: ServerEnd<Filesystem>) {
     let server = FilesystemAsyncServer::new(end, fs.reactor.clone());
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -499,6 +521,7 @@ async fn serve_filesystem<F: Format>(fs: Rc<Fs<F>>, end: ServerEnd<Filesystem>) 
                     r.reply(s, Ok(FilesystemGetRootResponse {}))
                 }
             }
+
             FilesystemRequest::QueryFilesystem(_, r) => r.reply(
                 s,
                 fs.info()

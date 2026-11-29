@@ -14,6 +14,7 @@ use crate::lock::Lock;
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
+
 use alloc::vec::Vec;
 use core::sync::atomic::AtomicU32;
 use mikros_rt::interfaces::__midl::endpoints;
@@ -31,6 +32,7 @@ pub const O_TRUNC: u32 = 0o1000;
 pub const O_APPEND: u32 = 0o2000;
 pub const O_NONBLOCK: u32 = 0o4000;
 pub const O_DIRECTORY: u32 = 0o200000;
+
 pub const O_NOFOLLOW: u32 = 0o400000;
 pub const O_CLOEXEC: u32 = 0o2000000;
 /// The descriptor that `openat` resolves relative paths against the
@@ -75,6 +77,7 @@ extern "C" fn mikros_namespace_entry(
     directory: *mut mikros_rt::sys::Handle,
 ) -> i32 {
     let namespace = NAMESPACE.lock();
+
     let Some((name, node)) = namespace.get(index) else {
         return crate::process::failed(errno::ENOENT) as i32;
     };
@@ -90,6 +93,7 @@ extern "C" fn mikros_namespace_entry(
     let Ok(handle) = node.lock().channel() else {
         return crate::process::failed(errno::EIO) as i32;
     };
+
     // SAFETY: the caller gives `len` bytes at `path`, of which the name
     // and its NUL take fewer, and a handle at `directory`.
     unsafe {
@@ -107,6 +111,7 @@ pub fn normalize(base: &str, path: &[u8]) -> Option<String> {
     let path = core::str::from_utf8(path).ok()?;
     let mut parts: Vec<&str> = Vec::new();
     let start = if path.starts_with('/') { "" } else { base };
+
     for part in start.split('/').chain(path.split('/')) {
         match part {
             "" | "." => {}
@@ -139,6 +144,7 @@ pub fn cwd() -> String {
 fn entry(path: &str) -> Option<(String, Arc<Lock<NodeClient>>, String, u64)> {
     let namespace = NAMESPACE.lock();
     let mut best: Option<(usize, &Entry)> = None;
+
     for (i, e) in namespace.iter().enumerate() {
         let prefix = e.0.as_str();
         let below = prefix == "/"
@@ -150,6 +156,7 @@ fn entry(path: &str) -> Option<(String, Arc<Lock<NodeClient>>, String, u64)> {
             best = Some((i, e));
         }
     }
+
     let (i, (prefix, node)) = best?;
     let rest = path[prefix.len()..].trim_start_matches('/');
     // Each entry is a device of its own, numbered from 1.
@@ -181,6 +188,7 @@ pub fn folder_names(path: &str) -> Option<Vec<String>> {
         "/" => String::from("/"),
         path => format!("{path}/"),
     };
+
     let mut names: Vec<String> = namespace
         .iter()
         .filter_map(|(prefix, _)| prefix.strip_prefix(base.as_str()))
@@ -218,6 +226,7 @@ pub unsafe fn c_path<'a>(path: *const u8) -> Result<&'a [u8], i64> {
     if path.is_null() {
         return Err(errno::EFAULT);
     }
+
     // SAFETY: the caller passes a NUL-terminated string.
     let bytes = unsafe { core::ffi::CStr::from_ptr(path.cast()) }.to_bytes();
     if bytes.len() >= PATH_MAX {
@@ -237,6 +246,7 @@ pub fn absolute(dirfd: i64, path: &[u8]) -> Result<String, i64> {
     } else {
         match fd::get(dirfd).as_deref() {
             Some(Description::Directory(node, _)) => node.path.clone(),
+
             Some(Description::Folder(folder)) => folder.path.clone(),
             Some(_) => return Err(ENOTDIR),
             None => return Err(errno::EBADF),
@@ -258,6 +268,7 @@ fn rights(flags: u32) -> Rights {
 
 fn open_flags(flags: u32) -> OpenFlags {
     let mut out = OpenFlags(0);
+
     for (bit, flag) in [
         (O_CREAT, OpenFlags::CREATE),
         (O_EXCL, OpenFlags::EXCLUSIVE),
@@ -270,6 +281,7 @@ fn open_flags(flags: u32) -> OpenFlags {
             out = out | flag;
         }
     }
+
     out
 }
 
@@ -319,6 +331,7 @@ pub fn connect(
                 {
                     rights = Rights(rights.0 & !Rights::EXECUTE.0);
                 }
+
                 Ok(Err(e)) => return Err(errno::from_fs(e)),
                 Ok(Ok(Some((_, Some(target))))) => {
                     // A target that is not absolute is relative to the
@@ -331,6 +344,7 @@ pub fn connect(
                     let node = NodeClient::new(client);
                     return Ok(Connection { node, kind, device });
                 }
+
                 Ok(Ok(None)) => {
                     // The entry itself, which `Open` does not name.
                     if flags & O_CREAT != 0 && flags & O_EXCL != 0 {
@@ -338,6 +352,7 @@ pub fn connect(
                     }
                     let node = NodeClient::new(client);
                     let kind = NodeType::Directory;
+
                     return Ok(Connection { node, kind, device });
                 }
             }
@@ -366,6 +381,7 @@ pub fn open_description(
     // SAFETY: musl passes a NUL-terminated path.
     let bytes = unsafe { c_path(path) }?;
     let path = absolute(dirfd, bytes)?;
+
     if let Some(mut names) = folder_names(&path) {
         if writes(flags) {
             return Err(EROFS);
@@ -385,6 +401,7 @@ pub fn open_description(
         device,
         flags: AtomicU32::new(flags & !(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC)),
     };
+
     Ok(Arc::new(match kind {
         NodeType::Directory => Description::Directory(node, Lock::new(Listing::default())),
         _ if flags & O_DIRECTORY != 0 => return Err(ENOTDIR),
@@ -400,6 +417,7 @@ pub fn getcwd(buf: *mut u8, size: u64) -> i64 {
     if buf.is_null() {
         return -errno::EFAULT;
     }
+
     if (size as usize) < len {
         return -errno::ERANGE;
     }
@@ -418,6 +436,7 @@ pub fn directory_at(base: &str, path: &[u8]) -> Result<String, i64> {
     if folder_names(&path).is_some() {
         return Ok(path);
     }
+
     match connect(&path, O_DIRECTORY, 0, Some(Rights(0))) {
         Ok(c) if c.kind == NodeType::Directory => Ok(path),
         Ok(_) => Err(ENOTDIR),
@@ -444,6 +463,7 @@ pub fn chdir(path: *const u8) -> i64 {
         *CWD.lock() = path;
         return 0;
     }
+
     match connect(&path, O_DIRECTORY, 0, Some(Rights(0))) {
         Ok(c) if c.kind == NodeType::Directory => {
             *CWD.lock() = path;
@@ -461,6 +481,7 @@ pub fn fchdir(fd: i64) -> i64 {
             *CWD.lock() = node.path.clone();
             0
         }
+
         Some(Description::Folder(folder)) => {
             *CWD.lock() = folder.path.clone();
             0
@@ -477,6 +498,7 @@ pub fn readlink(dirfd: i64, path: *const u8, buf: *mut u8, size: u64) -> i64 {
     if size == 0 || size > i64::MAX as u64 {
         return -EINVAL;
     }
+
     // SAFETY: musl passes a NUL-terminated path.
     let path = match unsafe { c_path(path) }.and_then(|p| absolute(dirfd, p)) {
         Ok(path) => path,
@@ -496,6 +518,7 @@ pub fn readlink(dirfd: i64, path: *const u8, buf: *mut u8, size: u64) -> i64 {
         Ok(Err(e)) => return -errno::from_fs(e),
         Err(_) => return -errno::EIO,
     };
+
     let len = target.len().min(size as usize);
     // SAFETY: musl passes `size` bytes, and `len` is at most that.
     unsafe { core::ptr::copy_nonoverlapping(target.as_ptr(), buf, len) };
@@ -517,6 +540,7 @@ pub fn access(dirfd: i64, path: *const u8, amode: i64, flag: i64) -> i64 {
         return -EINVAL;
     }
     let mut rights = 0;
+
     for (bit, right) in [
         (R_OK, Rights::READ),
         (W_OK, Rights::WRITE),
@@ -532,6 +556,7 @@ pub fn access(dirfd: i64, path: *const u8, amode: i64, flag: i64) -> i64 {
     } else {
         0
     };
+
     // SAFETY: musl passes a NUL-terminated path.
     let connected = unsafe { c_path(path) }
         .and_then(|p| absolute(dirfd, p))
@@ -541,6 +566,7 @@ pub fn access(dirfd: i64, path: *const u8, amode: i64, flag: i64) -> i64 {
             Some(_) => Ok(()),
             None => connect(&p, follow, 0, Some(Rights(rights))).map(drop),
         });
+
     match connected {
         Ok(_) => 0,
         Err(e) => -e,

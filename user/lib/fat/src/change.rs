@@ -22,6 +22,7 @@ impl<D: Device> Volume<D> {
         now: Stamp,
     ) -> Result<Node, Error> {
         self.check_writable()?;
+
         check_name(name)?;
         match self.find(dir, name) {
             Ok(_) => return Err(Error::Exists),
@@ -48,6 +49,7 @@ impl<D: Device> Volume<D> {
             }
             short.cluster = cluster;
         }
+
         let cluster = short.cluster;
         let inserted = self.insert(dir, name, short);
         if inserted.is_err() && directory {
@@ -70,6 +72,7 @@ impl<D: Device> Volume<D> {
     fn init_directory(&mut self, cluster: u32, parent: Dir, short: &Short) -> Result<(), Error> {
         self.zero_cluster(cluster)?;
         let at = self.layout.cluster_start(cluster);
+
         let mut dot = Short {
             name: *b".          ",
             cluster,
@@ -102,6 +105,7 @@ impl<D: Device> Volume<D> {
             let at = self.slot_at(dir, first + i as u32)?.ok_or(Error::Io)?;
             self.disk.write(at, slot)?;
         }
+
         let slot = first + slots.len() as u32 - 1;
         let near = (short.cluster, 0);
         Ok(Node {
@@ -131,6 +135,7 @@ impl<D: Device> Volume<D> {
     fn short_names(&mut self, dir: Dir) -> Result<Vec<[u8; 11]>, Error> {
         let mut names = Vec::new();
         let mut slot = 0;
+
         while let Some(at) = self.slot_at(dir, slot)? {
             match Slot::parse(&self.read_slot(at)?) {
                 Slot::End => break,
@@ -150,6 +155,7 @@ impl<D: Device> Volume<D> {
         loop {
             let at = match self.slot_at(dir, slot)? {
                 Some(at) => at,
+
                 None => {
                     let Dir::Cluster(first) = dir else {
                         return Err(Error::NoSpace);
@@ -173,6 +179,7 @@ impl<D: Device> Volume<D> {
             } else {
                 run = 0;
             }
+
             slot += 1;
         }
     }
@@ -210,6 +217,7 @@ impl<D: Device> Volume<D> {
             (false, true) => return Err(Error::NotDirectory),
             _ => {}
         }
+
         if let Some(sub) = node.as_dir(self.root())
             && !self.is_empty(sub)?
         {
@@ -232,6 +240,7 @@ impl<D: Device> Volume<D> {
         new_name: &str,
     ) -> Result<Node, Error> {
         self.check_writable()?;
+
         check_name(new_name)?;
         let node = self.find(from, name)?;
         let moved_dir = node.as_dir(self.root());
@@ -251,6 +260,7 @@ impl<D: Device> Volume<D> {
                 }
                 self.remove(to, &existing.name, existing.is_directory())?;
             }
+
             Err(Error::NotFound) => {}
             Err(e) => return Err(e),
         }
@@ -259,6 +269,7 @@ impl<D: Device> Volume<D> {
         // two names rather than none.
         let inserted = self.insert(to, new_name, node.entry.clone())?;
         self.release(&node)?;
+
         if let Some(moved) = moved_dir
             && from != to
             && let Dir::Cluster(cluster) = moved
@@ -279,6 +290,7 @@ impl<D: Device> Volume<D> {
             let at = self
                 .slot_at(Dir::Cluster(cluster), slot)?
                 .ok_or(Error::Io)?;
+
             match Slot::parse(&self.read_slot(at)?) {
                 Slot::Short(short) if short.name == *b"..         " => return Ok(at),
                 Slot::End => break,
@@ -291,6 +303,7 @@ impl<D: Device> Volume<D> {
     /// Whether `dir` is `ancestor` or lies below it.
     fn is_within(&mut self, dir: Dir, ancestor: Dir) -> Result<bool, Error> {
         let mut current = dir;
+
         for _ in 0..self.layout.clusters {
             if current == ancestor {
                 return Ok(true);
@@ -298,6 +311,7 @@ impl<D: Device> Volume<D> {
             let Dir::Cluster(cluster) = current else {
                 return Ok(false);
             };
+
             if current == self.root() {
                 return Ok(false);
             }
@@ -308,6 +322,7 @@ impl<D: Device> Volume<D> {
                 c => Dir::Cluster(c),
             };
         }
+
         Err(Error::Io)
     }
 }

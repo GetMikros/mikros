@@ -31,6 +31,7 @@ fn deadline(timeout: *const Timeout) -> Result<i64, i64> {
     }
     // SAFETY: musl passes a `struct timespec` or null.
     let t = unsafe { &*timeout };
+
     if t.sec < 0 || !(0..NANOSECONDS).contains(&t.nsec) {
         return Err(EINVAL);
     }
@@ -46,6 +47,7 @@ fn wake(addr: *const u32, count: i64) -> i64 {
         c if c >= i64::from(i32::MAX) => u32::MAX,
         c => c as u32,
     };
+
     let mut woken = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::futex_wake(addr, count, &mut woken) };
@@ -63,6 +65,7 @@ pub fn futex(addr: *const u32, op: i64, val: i64, timeout: *const Timeout, val3:
             errno::result(unsafe { sys::futex_wait(addr, val as u32, deadline) }, 0)
         }
         FUTEX_WAKE => wake(addr, val),
+
         // The requeue count comes in the place of the timeout.
         FUTEX_REQUEUE => wake(addr, val.saturating_add(timeout as i64)),
         FUTEX_CMP_REQUEUE => {

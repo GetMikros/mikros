@@ -20,6 +20,7 @@ const UNREFERENCED: u32 = 1 << 8;
 const PAGER_READ: u32 = 1;
 const OP_FAIL: u32 = 1;
 const OP_EVICT: u32 = 2;
+
 const PAGE: u64 = 4096;
 /// Handle rights.
 const DUPLICATE: u32 = 1 << 0;
@@ -65,6 +66,7 @@ impl<F: Format> Fs<F> {
         // SAFETY: the out pointer is valid for the call.
         let mem = owned(F::NAME, unsafe { sys::mem_create(len, 0, &mut raw) }, raw)?;
         let mut data = vec![0u8; len as usize];
+
         let n = self.with_node(id, |volume, node| volume.read(node, at, &mut data))?;
         // SAFETY: the pointer describes the first `n` bytes of `data`.
         let status = unsafe { sys::mem_write(mem.raw(), 0, data.as_ptr(), n as u64) };
@@ -81,6 +83,7 @@ impl<F: Format> Fs<F> {
         let size = self.with_node(id, |_, node| Ok(F::size(node)))?;
         let len = size.next_multiple_of(PAGE).max(PAGE);
         let copy = self.contents(id, 0, len)?;
+
         let mut raw = 0;
         // SAFETY: the out pointer is valid for the call.
         let clone = owned(
@@ -88,6 +91,7 @@ impl<F: Format> Fs<F> {
             unsafe { sys::mem_clone(copy.raw(), 0, 0, len, &mut raw) },
             raw,
         )?;
+
         let mut out = 0;
         // SAFETY: the out pointer is valid for the call; the kernel closes
         // the old handle.
@@ -124,6 +128,7 @@ impl<F: Format> Fs<F> {
                         &mut raw,
                     )
                 };
+
                 let mem = owned(F::NAME, created, raw)?;
                 self.hold(id);
                 let raw = mem.raw();
@@ -162,6 +167,7 @@ impl<F: Format> Fs<F> {
         let Some((mem, _, packets)) = paged.get(&id) else {
             return;
         };
+
         let key = key.unwrap_or(*packets);
         // SAFETY: the call takes no pointers.
         let status =
@@ -178,6 +184,7 @@ impl<F: Format> Fs<F> {
         let Some(tracker) = trackers.get_mut(&id) else {
             return;
         };
+
         let Some(key) = self.paged.borrow().get(&id).map(|(_, _, key)| *key) else {
             return;
         };
@@ -213,6 +220,7 @@ async fn supply<F: Format>(fs: Rc<Fs<F>>, packets: Packets, id: u64) {
         let word =
             |at: usize| u64::from_le_bytes(packet.payload[at..at + 8].try_into().expect("8 bytes"));
         let command = u32::from_le_bytes(packet.payload[..4].try_into().expect("4 bytes"));
+
         if packet.kind == PACKET_SIGNAL {
             fs.unreferenced(id);
             continue;
@@ -233,6 +241,7 @@ async fn supply<F: Format>(fs: Rc<Fs<F>>, packets: Packets, id: u64) {
             // SAFETY: the call takes no pointers.
             Err(_) => unsafe { sys::pager_op(fs.pager.raw(), mem, OP_FAIL, at, len) },
         };
+
         if status != mikros_rt::OK {
             mikros_rt::log!(Error, "{}: supplying a page failed: {status}", F::NAME);
         }

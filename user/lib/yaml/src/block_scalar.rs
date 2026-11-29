@@ -33,6 +33,7 @@ impl Parser<'_> {
             }
             self.bump();
         }
+
         let chomp = chomp.unwrap_or(Chomp::Clip);
         self.header_end()?;
         // An indicator counts from the parent's indentation.
@@ -48,6 +49,7 @@ impl Parser<'_> {
                 self.bump();
             }
             let spaces = self.pos - start;
+
             match self.peek() {
                 None => {
                     if spaces > indent.unwrap_or(usize::MAX) {
@@ -55,6 +57,7 @@ impl Parser<'_> {
                     }
                     break;
                 }
+
                 Some(b'\n') => {
                     let extra = indent.filter(|&i| spaces > i);
                     lines.push(extra.map_or("", |i| &text[start + i..self.pos]));
@@ -72,6 +75,7 @@ impl Parser<'_> {
             while !matches!(self.peek(), None | Some(b'\n')) {
                 self.bump();
             }
+
             lines.push(&text[start + need..self.pos]);
             if self.peek().is_none() {
                 break;
@@ -83,6 +87,7 @@ impl Parser<'_> {
         let trailing = lines.iter().rev().take_while(|l| l.is_empty()).count();
         let body = &lines[..lines.len() - trailing];
         let mut value = if folded { fold(body) } else { body.join("\n") };
+
         match chomp {
             Chomp::Strip => {}
             Chomp::Clip if body.is_empty() => {}
@@ -103,6 +108,7 @@ impl Parser<'_> {
                 self.bump();
             }
         }
+
         match self.peek() {
             None => Ok(()),
             Some(b'\n') => {
@@ -128,6 +134,7 @@ fn fold(lines: &[&str]) -> String {
             continue;
         }
         let indented = |l: &str| l.starts_with([' ', '\t']);
+
         match previous {
             None => (0..blanks).for_each(|_| text.push('\n')),
             Some(p) if !indented(p) && !indented(line) && blanks == 0 => text.push(' '),
@@ -136,6 +143,7 @@ fn fold(lines: &[&str]) -> String {
             }
             Some(_) => (0..=blanks).for_each(|_| text.push('\n')),
         }
+
         text.push_str(line);
         previous = Some(line);
         blanks = 0;

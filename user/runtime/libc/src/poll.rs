@@ -27,6 +27,7 @@ pub const POLLERR: i16 = 0x008;
 pub const POLLOUT: i16 = 0x004;
 pub const POLLHUP: i16 = 0x010;
 pub const POLLNVAL: i16 = 0x020;
+
 pub const POLLRDNORM: i16 = 0x040;
 pub const POLLWRNORM: i16 = 0x100;
 /// The events that ask for input, and for output.
@@ -76,6 +77,7 @@ fn stream_events(events: i16, observed: u32) -> i16 {
     if observed & input != 0 {
         revents |= events & INPUT;
     }
+
     if observed & (WRITABLE | crate::terminal::USER1) != 0 {
         revents |= events & OUTPUT;
     }
@@ -106,6 +108,7 @@ pub fn poll(fds: *mut Pollfd, nfds: u64, timeout_ms: i64) -> i64 {
         Ok(deadline) => deadline,
         Err(e) => return -e,
     };
+
     let fds: &mut [Pollfd] = if nfds == 0 {
         &mut []
     } else {
@@ -125,6 +128,7 @@ pub fn ppoll(
 ) -> i64 {
     // SAFETY: musl passes a mask or null.
     let mask = unsafe { mask.as_ref() }.copied();
+
     if nfds > NFDS_MAX {
         return -EINVAL;
     }
@@ -169,6 +173,7 @@ fn select_until(
     let Some(n) = usize::try_from(n).ok().filter(|&n| n <= SET_WORDS * 64) else {
         return -EINVAL;
     };
+
     let deadline = match deadline {
         Ok(deadline) => deadline,
         Err(e) => return -e,
@@ -182,6 +187,7 @@ fn select_until(
             .is_some_and(|s| s[fd / 64] >> (fd % 64) & 1 != 0)
     };
     let mut fds = Vec::new();
+
     for fd in 0..n {
         let wanted = (0..3)
             .filter(|&i| has(&sets[i], fd))
@@ -202,6 +208,7 @@ fn select_until(
     if fds.iter().any(|f| f.revents & POLLNVAL != 0) {
         return -EBADF;
     }
+
     for set in sets.iter_mut().flatten() {
         **set = [0; SET_WORDS];
     }
@@ -216,6 +223,7 @@ fn select_until(
     let mut count = 0;
     for f in &fds {
         let fd = f.fd as usize;
+
         for (i, set) in sets.iter_mut().enumerate() {
             if let Some(set) = set
                 && f.events & events[i] != 0
@@ -241,6 +249,7 @@ pub fn select(n: i64, r: *mut FdSet, w: *mut FdSet, e: *mut FdSet, tv: *const Ti
     let deadline = match unsafe { tv.as_ref() } {
         None => Ok(FOREVER),
         Some(t) if t.sec < 0 || !(0..1_000_000).contains(&t.usec) => Err(EINVAL),
+
         Some(t) => crate::clock::monotonic().map(|now| {
             now.saturating_add(
                 t.sec
@@ -267,6 +276,7 @@ pub fn pselect6(
     let mask = unsafe { data.as_ref() }
         .filter(|d| d[0] != 0)
         .map(|d| unsafe { *(d[0] as *const u64) });
+
     select_until(n, [r, w, e], timespec_deadline(ts), mask)
 }
 
@@ -278,6 +288,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
     let mut port = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::port_create(0, &mut port) };
+
     if status != mikros_rt::OK {
         return -errno::from_status(status);
     }
@@ -307,6 +318,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
             Description::Stream(stream) | Description::Channel(stream) => {
                 (stream.raw(), signals(entry.events))
             }
+
             // A handle descriptor is never ready.
             Description::Handle(_) => continue,
             Description::Epoll(epoll) if entry.events & INPUT != 0 => {
@@ -326,6 +338,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
                     continue;
                 }
             },
+
             // Files and memory objects are always ready.
             Description::File(..)
             | Description::Directory(..)
@@ -359,6 +372,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
         }
         // SAFETY: the pointer refers to a whole packet.
         let status = unsafe { sys::port_wait(waits.port.raw(), until, packet.as_mut_ptr()) };
+
         match status {
             mikros_rt::OK => {
                 let key = u64::from_le_bytes(packet[..8].try_into().expect("8 bytes"));
@@ -370,6 +384,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
                 waits.ended(key);
                 until = 0;
             }
+
             TIMED_OUT => break,
             status => return -errno::from_status(status),
         }
@@ -404,6 +419,7 @@ impl Drop for Waits {
             let handle = match &**description {
                 Description::Stream(stream) | Description::Channel(stream) => stream.raw(),
                 Description::Epoll(epoll) => epoll.port().raw(),
+
                 Description::Timer(timer) => timer.timer.raw(),
                 Description::Terminal(t) => match t.readiness() {
                     Ok(event) => event,
@@ -411,6 +427,7 @@ impl Drop for Waits {
                 },
                 _ => continue,
             };
+
             if *pending {
                 // SAFETY: the call takes no pointers. A wait that ended
                 // meanwhile has nothing to cancel.

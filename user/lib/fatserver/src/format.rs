@@ -32,6 +32,7 @@ pub trait Format: Sized + 'static {
         quick: bool,
         heal: bool,
     ) -> Result<Self, Error>;
+
     /// Whether a volume mounted with `heal` was not shut down cleanly.
     fn healed(&self) -> bool {
         false
@@ -43,6 +44,7 @@ pub trait Format: Sized + 'static {
     fn sync(&mut self) -> Result<(), Error>;
     fn read_only(&self) -> bool;
     fn root(&self) -> Self::Dir;
+
     /// The type of the file system that `QueryFilesystem` reports.
     fn kind(&self) -> &'static str;
     fn cluster_size(&self) -> u32;
@@ -59,6 +61,7 @@ pub trait Format: Sized + 'static {
     ) -> Result<(Vec<Self::Node>, u32), Error>;
     fn find(&mut self, dir: Self::Dir, name: &str) -> Result<Self::Node, Error>;
     fn read(&mut self, node: &mut Self::Node, offset: u64, buf: &mut [u8]) -> Result<usize, Error>;
+
     fn write(
         &mut self,
         node: &mut Self::Node,
@@ -66,6 +69,7 @@ pub trait Format: Sized + 'static {
         data: &[u8],
         now: Self::Stamp,
     ) -> Result<(), Error>;
+
     fn truncate(&mut self, node: &mut Self::Node, size: u64, now: Self::Stamp)
     -> Result<(), Error>;
     fn set_times(
@@ -83,6 +87,7 @@ pub trait Format: Sized + 'static {
         now: Self::Stamp,
     ) -> Result<Self::Node, Error>;
     fn remove(&mut self, dir: Self::Dir, name: &str, directory: bool) -> Result<(), Error>;
+
     fn rename(
         &mut self,
         from: Self::Dir,
@@ -90,6 +95,7 @@ pub trait Format: Sized + 'static {
         to: Self::Dir,
         new_name: &str,
     ) -> Result<Self::Node, Error>;
+
     /// The bytes that the clusters of `dir` take.
     fn allocated_dir(&mut self, dir: Self::Dir) -> Result<u64, Error>;
     /// The bytes that the clusters of `node` take.
@@ -106,6 +112,7 @@ pub trait Format: Sized + 'static {
     fn place(node: &Self::Node) -> (Self::Dir, u32);
     fn is_directory(node: &Self::Node) -> bool;
     fn size(node: &Self::Node) -> u64;
+
     /// When `node` was created, modified and accessed, in UTC
     /// nanoseconds since 1970, with local times in `local`.
     fn times(node: &Self::Node, local: &Local) -> [i64; 3];

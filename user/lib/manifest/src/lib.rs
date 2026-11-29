@@ -58,6 +58,7 @@ const PROVIDES_KEYS: &[&str] = &["protocol", "permission"];
 const PACKAGE_PROVIDES_KEYS: &[&str] = &["protocol", "permission", "own_app", "allow"];
 /// `priority` when the manifest leaves it out.
 pub const PRIORITY_DEFAULT: i64 = 16;
+
 /// `stop_timeout`, in seconds, when the manifest leaves it out.
 pub const STOP_TIMEOUT_DEFAULT: u64 = 10;
 const SUFFIX: &str = ".yaml";
@@ -76,6 +77,7 @@ pub struct Service {
     pub binary: String,
     pub provides: Vec<Provide>,
     pub after: Vec<String>,
+
     pub start: Start,
     pub restart: Restart,
     pub boot_handles: Vec<BootHandle>,
@@ -154,6 +156,7 @@ pub enum ErrorKind {
     Yaml(mikros_yaml::ErrorKind),
     /// A key that a manifest must have is absent.
     Missing(&'static str),
+
     /// `name` is not lowercase kebab-case.
     BadName,
     /// A service's or driver's folder is not named by the app ID of
@@ -168,6 +171,7 @@ pub enum ErrorKind {
     BadRestart,
     /// `boot_handles` holds a value that names no boot handle.
     BadBootHandle,
+
     /// A program's `app_id` does not start with `system.`, or is one that
     /// no program manifest may name.
     BadAppId,
@@ -196,6 +200,7 @@ pub enum ErrorKind {
     /// `system`, `admin` and `user`, or a service or driver manifest one
     /// of the scope `user`.
     BadScope,
+
     /// A grant list or a program manifest holds more names than it may.
     TooManyPermissions,
     /// A package's service provides a protocol whose name does not start
@@ -233,6 +238,7 @@ pub fn parse(folder: &str, bytes: &[u8]) -> Result<Manifest, Error> {
     if !is_kebab_case(name) {
         return Err(error(name_node, ErrorKind::BadName));
     }
+
     if folder.strip_prefix(SERVICE_PREFIX) != Some(name) {
         return Err(error(name_node, ErrorKind::FileName));
     }
@@ -272,6 +278,7 @@ fn package_service(id: &str, key: &str, bytes: &[u8], strict: bool) -> Result<Ma
     let name_node = map
         .get("name")
         .ok_or(error(&root, ErrorKind::Missing("name")))?;
+
     let name = name_node.string()?;
     if !is_kebab_case(name) {
         return Err(error(name_node, ErrorKind::BadName));
@@ -286,6 +293,7 @@ fn package_service(id: &str, key: &str, bytes: &[u8], strict: bool) -> Result<Ma
             .strip_prefix(package.as_str())
             .is_some_and(|b| !b.is_empty())
     };
+
     let manifest = parse_service(
         &root,
         alloc::format!("{id}.{key}"),
@@ -314,6 +322,7 @@ fn package_service(id: &str, key: &str, bytes: &[u8], strict: bool) -> Result<Ma
             .iter()
             .any(|scope| p.starts_with(scope))
     };
+
     if strict && manifest.service.permissions.iter().any(reserved) {
         let node = map.get("permissions").unwrap_or(&root);
         return Err(error(node, ErrorKind::ReservedPermission));
@@ -331,6 +340,7 @@ fn parse_service(
     package: bool,
 ) -> Result<Manifest, Error> {
     let map = root.map()?;
+
     let mut unknown = unknown_keys(map, KEYS);
     let required = |key| map.get(key).ok_or(error(root, ErrorKind::Missing(key)));
     let binary_node = required("binary")?;
@@ -345,6 +355,7 @@ fn parse_service(
         "on-demand" => Start::OnDemand,
         _ => return Err(error(start_node, ErrorKind::BadStart)),
     };
+
     let restart = match map.get("restart") {
         None => Restart::Never,
         Some(node) => match node.string()? {
@@ -379,6 +390,7 @@ fn parse_service(
             ),
             false => (false, Vec::new()),
         };
+
         provides.push(Provide {
             protocol: protocol.string()?.into(),
             permission: entry
@@ -402,6 +414,7 @@ fn parse_service(
             _ => return Err(error(item, ErrorKind::BadBootHandle)),
         });
     }
+
     let priority = match map.get("priority") {
         None => PRIORITY_DEFAULT,
         Some(node) => node.integer(i64::MIN, i64::MAX)?,
@@ -421,6 +434,7 @@ fn parse_service(
         start,
         restart,
         boot_handles,
+
         permissions: match package {
             true => permissions(map)?,
             false => service_permissions(map)?,
@@ -446,6 +460,7 @@ const RESERVED_PERMISSIONS: [&str; 1] = ["system.log_sources.create"];
 /// is invalid.
 fn permissions(map: Map<'_>) -> Result<Vec<String>, Error> {
     let mut permissions = Vec::new();
+
     for item in list(map, "permissions")? {
         let permission = item.string()?;
         if RESERVED_PERMISSIONS.contains(&permission) {

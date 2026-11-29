@@ -59,6 +59,7 @@ pub fn install(
     time_page: Option<Handle>,
 ) {
     PROCESS.store(process, Ordering::Relaxed);
+
     DIRECTORY.store(directory, Ordering::Relaxed);
     THREAD.store(thread, Ordering::Relaxed);
     if let Some(addr) = map(process, clock_page) {
@@ -91,6 +92,7 @@ pub fn gettime(clock: i64, ts: *mut Timespec) -> i64 {
         CLOCK_THREAD_CPUTIME_ID => cpu_time(THREAD.load(Ordering::Relaxed), INFO_THREAD),
         _ => Err(EINVAL),
     };
+
     match ns {
         Ok(ns) => {
             // SAFETY: musl passes a timespec to store the time in.
@@ -102,6 +104,7 @@ pub fn gettime(clock: i64, ts: *mut Timespec) -> i64 {
             };
             0
         }
+
         Err(e) => -e,
     }
 }
@@ -133,6 +136,7 @@ pub fn nanosleep(clock: i64, flags: i64, req: *const Timespec, rem: *mut Timespe
         if clock != CLOCK_MONOTONIC && clock != CLOCK_REALTIME {
             return Err(EINVAL);
         }
+
         let ns = nanos(req)?;
         let now = monotonic()?;
         let absolute = flags & TIMER_ABSTIME != 0;
@@ -145,9 +149,11 @@ pub fn nanosleep(clock: i64, flags: i64, req: *const Timespec, rem: *mut Timespe
         // SAFETY: the call takes no pointers.
         match unsafe { sys::thread_sleep(deadline) } {
             mikros_rt::OK => Ok(0),
+
             INTERRUPTED => {
                 if !absolute && !rem.is_null() {
                     let left = deadline.saturating_sub(monotonic()?).max(0);
+
                     // SAFETY: musl passes room for the time left.
                     unsafe {
                         rem.write(Timespec {
@@ -158,6 +164,7 @@ pub fn nanosleep(clock: i64, flags: i64, req: *const Timespec, rem: *mut Timespe
                 }
                 Err(EINTR)
             }
+
             status => Err(errno::from_status(status)),
         }
     };
@@ -183,6 +190,7 @@ fn consistent<T>(page: u64, read: impl Fn() -> T) -> T {
         let before = u32_at(page, 0);
         fence(Ordering::Acquire);
         let value = read();
+
         fence(Ordering::Acquire);
         if before % 2 == 0 && u32_at(page, 0) == before {
             return value;
@@ -195,6 +203,7 @@ fn consistent<T>(page: u64, read: impl Fn() -> T) -> T {
 /// stamp counter, and from `clock_get_monotonic` otherwise.
 pub fn monotonic() -> Result<i64, i64> {
     let page = CLOCK_PAGE.load(Ordering::Acquire);
+
     if page != 0 {
         let fields = consistent(page, || {
             (
@@ -205,6 +214,7 @@ pub fn monotonic() -> Result<i64, i64> {
                 u64_at(page, 0x20) as i64,
             )
         });
+
         if let (SOURCE_TSC, mult, shift, tsc_base, ns_base) = fields {
             // SAFETY: RDTSC has no preconditions.
             let tsc = unsafe { core::arch::x86_64::_rdtsc() };
@@ -241,6 +251,7 @@ fn acquire() -> Result<u64, i64> {
     if ACQUIRING.swap(true, Ordering::Acquire) {
         return Err(EAGAIN);
     }
+
     let fetched = fetch_time_page();
     if let Ok(addr) = fetched {
         TIME_PAGE.store(addr, Ordering::Release);
@@ -256,6 +267,7 @@ fn connect_clock() -> Result<ClockClient, i64> {
     if raw == 0 {
         return Err(EAGAIN);
     }
+
     // SAFETY: the directory handle stays open for as long as the
     // process runs; the client is never dropped, so it never closes it.
     let directory = ManuallyDrop::new(DirectoryClient::new(ClientEnd::new(unsafe {
@@ -270,6 +282,7 @@ fn connect_clock() -> Result<ClockClient, i64> {
     }
     // SAFETY: the channel was just created for us.
     let (ours, theirs) = unsafe { (OwnedHandle::from_raw(ours), OwnedHandle::from_raw(theirs)) };
+
     match directory.connect(CLOCK_PROTOCOL.into(), None, theirs, FOREVER) {
         Ok(Ok(_)) => {}
         Ok(Err(Status::NotFound)) => return Err(EAGAIN),
@@ -295,6 +308,7 @@ fn cpu_time(handle: Handle, topic: u32) -> Result<i64, i64> {
     };
     let mut record = [0u8; 0x28];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -329,6 +343,7 @@ static TIMEZONE: Lock<Option<String>> = Lock::new(None);
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __mikros_timezone(name: *mut u8, len: usize, refresh: i32) -> i32 {
     let mut known = TIMEZONE.lock();
+
     if refresh != 0 || known.is_none() {
         let asked = connect_clock()
             .ok()
@@ -346,6 +361,7 @@ unsafe extern "C" fn __mikros_timezone(name: *mut u8, len: usize, refresh: i32) 
     if !safe || zone.len() >= len || name.is_null() {
         return -1;
     }
+
     // SAFETY: musl passes `len` bytes at `name`, of which the zone's
     // name and its NUL take fewer.
     unsafe {

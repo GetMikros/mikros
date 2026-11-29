@@ -19,6 +19,7 @@ impl<D: Device> Volume<D> {
     /// last.
     fn chain_end(&mut self, first: u32) -> Result<(u32, u32), Error> {
         let (mut count, mut last) = (1, first);
+
         while let Some(next) = table::next(&mut self.disk, &self.layout, last)? {
             count += 1;
             last = next;
@@ -47,6 +48,7 @@ impl<D: Device> Volume<D> {
                     table::set(&mut self.disk, &self.layout, after, Entry::Next(cluster))?;
                 }
                 self.hint = cluster + 1;
+
                 if let Some(free) = &mut self.free {
                     *free -= 1;
                 }
@@ -60,12 +62,14 @@ impl<D: Device> Volume<D> {
     pub(crate) fn free_chain(&mut self, first: u32) -> Result<(), Error> {
         let mut cluster = Some(first);
         let mut count = 0;
+
         while let Some(c) = cluster {
             cluster = table::next(&mut self.disk, &self.layout, c)?;
             table::set(&mut self.disk, &self.layout, c, Entry::Free)?;
             if let Some(free) = &mut self.free {
                 *free += 1;
             }
+
             count += 1;
             if count > self.layout.clusters {
                 return Err(Error::Io);
@@ -87,6 +91,7 @@ impl<D: Device> Volume<D> {
         if start == at && end == at + data.len() as u64 {
             return self.disk.write_direct(at, data);
         }
+
         let mut whole = vec![0u8; (end - start) as usize];
         self.disk.read_direct(start, &mut whole)?;
         let from = (at - start) as usize;
@@ -106,6 +111,7 @@ impl<D: Device> Volume<D> {
                 (have, Some(last))
             }
         };
+
         while have < count {
             let cluster = self.allocate(last)?;
             if last.is_none() {
@@ -142,6 +148,7 @@ impl<D: Device> Volume<D> {
         now: Stamp,
     ) -> Result<(), Error> {
         self.check_writable()?;
+
         if node.is_directory() {
             return Err(Error::IsDirectory);
         }
@@ -163,12 +170,14 @@ impl<D: Device> Volume<D> {
             self.zero_range(node, size, offset)?;
         }
         let mut done = 0;
+
         while done < data.len() {
             let (at, n) = self.extent(node, offset + done as u64, data.len() - done)?;
             self.write_bytes(at, &data[done..done + n])?;
             done += n;
         }
         node.entry.size = end.max(size) as u32;
+
         node.entry.modified = Stamp {
             hundredths: 0,
             ..now
@@ -182,6 +191,7 @@ impl<D: Device> Volume<D> {
     /// `now`.
     pub fn truncate(&mut self, node: &mut Node, size: u64, now: Stamp) -> Result<(), Error> {
         self.check_writable()?;
+
         if node.is_directory() {
             return Err(Error::IsDirectory);
         }
@@ -195,6 +205,7 @@ impl<D: Device> Volume<D> {
             let grown = self.grow(node, clusters);
             self.write_entry(node)?;
             grown?;
+
             self.zero_range(node, old, size)?;
         } else if node.entry.cluster != 0 {
             if clusters == 0 {
@@ -202,6 +213,7 @@ impl<D: Device> Volume<D> {
                 node.entry.cluster = 0;
                 node.entry.size = 0;
                 self.write_entry(node)?;
+
                 self.free_chain(first)?;
             } else {
                 let last = self.cluster_at(node.entry.cluster, clusters - 1, (0, 0))?;
@@ -231,6 +243,7 @@ impl<D: Device> Volume<D> {
         modified: Option<Stamp>,
     ) -> Result<(), Error> {
         self.check_writable()?;
+
         if let Some(accessed) = accessed {
             node.entry.accessed = accessed.date;
         }

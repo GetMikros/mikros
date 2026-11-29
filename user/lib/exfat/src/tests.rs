@@ -43,6 +43,7 @@ impl Device for Mem {
             "unaligned write"
         );
         let at = offset as usize;
+
         self.0
             .get_mut(at..at + data.len())
             .ok_or(Error::Io)?
@@ -72,6 +73,7 @@ fn mkfs(size: usize, args: &[&str]) -> Vec<u8> {
         .arg(&path)
         .output()
         .expect("mkfs.exfat, from exfatprogs, runs");
+
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     assert!(
@@ -96,12 +98,14 @@ fn finds_the_layout_that_mkfs_writes() {
         let bytes = mkfs(size, args);
         let layout = Layout::parse(main_region(&bytes), 0, size as u64).unwrap();
         assert_eq!((layout.sector_size, layout.cluster_size), (512, cluster));
+
         assert_eq!(
             (layout.total_bytes, layout.region, layout.active),
             (size as u64, 0, 0)
         );
         assert!(layout.is_data(layout.root_cluster));
         assert!(!layout.is_data(1) && !layout.is_data(layout.clusters + 2));
+
         let heap_end = layout.cluster_start(layout.clusters + 2);
         assert!(layout.fat_start < layout.heap_start && heap_end <= size as u64);
         // A partition smaller than the volume does not hold it.
@@ -120,6 +124,7 @@ fn checks_the_boot_region_and_finds_its_backup() {
     assert!(Layout::parse(main_region(&bytes), 0, size).is_ok());
     // A byte of the boot code lies inside it.
     bytes[200] ^= 0xFF;
+
     assert_eq!(
         Layout::parse(main_region(&bytes), 0, size),
         Err(Error::Invalid)
@@ -142,6 +147,7 @@ fn fsck(bytes: &[u8]) {
         .arg(&path)
         .output()
         .expect("fsck.exfat, from exfatprogs, runs");
+
     std::fs::remove_file(&path).unwrap();
     let text = format!(
         "{}{}",
@@ -179,6 +185,7 @@ impl Builder {
         let layout = Layout::parse(&bytes[..12 * 4096], 0, bytes.len() as u64).unwrap();
         let root = layout.cluster_start(layout.root_cluster) as usize;
         let (mut bitmap, mut table) = (0, Vec::new());
+
         for e in bytes[root..root + layout.cluster_size as usize].chunks(32) {
             let (first, len) = entry::extent(e);
             let at = layout.cluster_start(first.max(2)) as usize;
@@ -188,6 +195,7 @@ impl Builder {
                 _ => {}
             }
         }
+
         Builder {
             upcase: Upcase::parse(&table),
             bytes,
@@ -226,6 +234,7 @@ impl Builder {
                 c += 1;
                 continue;
             }
+
             self.mark(c);
             taken.push(c);
             c += step;
@@ -275,6 +284,7 @@ impl Builder {
     fn file(&mut self, dir: u32, name: &str, data: &[u8], valid: usize, step: u32) -> u32 {
         let size = self.layout.cluster_size as usize;
         let clusters = self.take(data.len().div_ceil(size), step);
+
         for (i, &c) in clusters.iter().enumerate() {
             let part = &data[i * size..((i + 1) * size).min(data.len())];
             self.cluster(c)[..part.len()].copy_from_slice(part);
@@ -289,6 +299,7 @@ impl Builder {
             created: stamp(),
             modified: stamp(),
             accessed: stamp(),
+
             // fsck.exfat wants an empty file to have no flag for clusters
             // in a row.
             flags: ALLOCATION_POSSIBLE
@@ -297,6 +308,7 @@ impl Builder {
                 } else {
                     0
                 },
+
             valid_size: valid as u64,
             first_cluster: clusters.first().copied().unwrap_or(0),
             size: data.len() as u64,
@@ -311,6 +323,7 @@ impl Builder {
         let c = self.take(1, 0)[0];
         self.cluster(c).fill(0);
         let size = u64::from(self.layout.cluster_size);
+
         let set = Set {
             attributes: DIRECTORY,
             created: stamp(),
@@ -322,6 +335,7 @@ impl Builder {
             size,
             name: units(name),
         };
+
         self.add(dir, &set);
         c
     }
@@ -364,6 +378,7 @@ fn mounts_what_mkfs_formats() {
         let mut volume = Volume::mount(Mem::new(bytes.clone()), size as u64, false).unwrap();
         let layout = volume.layout().clone();
         assert_eq!(layout.sector_size, 512);
+
         assert_eq!(layout.region, 0);
         assert_eq!(
             volume.label().unwrap().as_deref(),
@@ -392,6 +407,7 @@ fn marks_the_volume_dirty_while_mounted_for_writing() {
     volume.unmount().unwrap();
     assert!(volume.read_only());
     let bytes = volume.into_device().0;
+
     assert!(!dirty(&bytes));
     fsck(&bytes);
     // Quick disconnect marks it only between begin_change and end_change.
@@ -410,6 +426,7 @@ fn mounts_a_dirty_volume_read_only_without_writing() {
     let size = bytes.len() as u64;
     let device = Mem::new(bytes.clone());
     let writes = device.1.clone();
+
     let mut volume = Volume::mount(device, size, true).unwrap();
     assert!(volume.read_only());
     volume.begin_change().unwrap();
@@ -429,6 +446,7 @@ fn falls_back_to_the_backup_boot_region_read_only() {
     let writes = device.1.clone();
     let mut volume = Volume::mount(device, size, true).unwrap();
     assert_eq!(volume.layout().region, 12);
+
     assert!(volume.read_only());
     assert_eq!(volume.label().unwrap().as_deref(), Some("BACKUP"));
     volume.unmount().unwrap();
@@ -448,6 +466,7 @@ fn reads_files_in_a_row_and_in_chains() {
     let root = b.layout.root_cluster;
     let row = pattern(3 * cluster + 100, 1);
     let chained = pattern(4 * cluster + 7, 2);
+
     let half = pattern(2 * cluster, 3);
     b.file(root, "Row.bin", &row, row.len(), 0);
     b.file(root, "Chained.bin", &chained, chained.len(), 2);
@@ -479,6 +498,7 @@ fn reads_files_in_a_row_and_in_chains() {
             let n = volume.read(&mut node, offset, &mut buf).unwrap();
             assert_eq!(buf[..n], data[offset as usize..offset as usize + n]);
         }
+
         assert_eq!(
             volume
                 .read(&mut node, data.len() as u64, &mut [0u8; 8])
@@ -505,6 +525,7 @@ fn reads_files_in_a_row_and_in_chains() {
     assert_eq!(volume.allocated_dir(sub).unwrap(), cluster as u64);
     let mut inner = volume.find(sub, "Inner.TXT").unwrap();
     assert_eq!(read_all(&mut volume, &mut inner), b"hello from inside");
+
     let offset = volume.entry_offset(&inner).unwrap();
     assert_eq!(offset, volume.layout().cluster_start(dir.set.first_cluster));
     assert_eq!(volume.find(sub, "missing").err(), Some(Error::NotFound));
@@ -521,6 +542,7 @@ fn finds_nothing_on_an_empty_volume() {
     let mut volume = Volume::mount(Mem::new(bytes), size, false).unwrap();
     // The root holds only the bitmap, the up-case table and the label.
     assert_eq!(volume.list(Dir::Root, 0, 10).unwrap().0.len(), 0);
+
     let missing = volume.find(Dir::Root, "anything");
     assert_eq!(missing.err(), Some(Error::NotFound));
     let too_long = volume.find(Dir::Root, &"x".repeat(256));
@@ -536,6 +558,7 @@ fn finds_entries_in_subdirectories() {
     let sub = b.dir(root, "Sub Dir");
     let deeper = b.dir(sub, "deeper");
     b.file(deeper, "leaf.txt", b"leaf", 4, 0);
+
     fsck(&b.bytes);
     let size = b.bytes.len() as u64;
     let mut volume = Volume::mount(Mem::new(b.bytes), size, false).unwrap();
@@ -551,6 +574,7 @@ fn finds_entries_in_subdirectories() {
     let leaf = volume.find(deeper, "LEAF.TXT").unwrap();
     assert_eq!((leaf.name.as_str(), leaf.size()), ("leaf.txt", 4));
     assert!(leaf.as_dir().is_none());
+
     let Dir::Sub(first) = deeper else {
         panic!("{deeper:?} is the root");
     };
@@ -567,6 +591,7 @@ fn compares_names_through_the_up_case_table() {
     b.file(root, "Ärger über Öl.txt", b"1", 1, 0);
     b.file(root, long, b"2", 1, 0);
     fsck(&b.bytes);
+
     let size = b.bytes.len() as u64;
     let mut volume = Volume::mount(Mem::new(b.bytes), size, false).unwrap();
     let node = volume.find(Dir::Root, "ärger ÜBER öl.TXT").unwrap();
@@ -582,6 +607,7 @@ fn compares_names_through_the_up_case_table() {
         Some(Error::NotFound)
     );
     let too_long = "x".repeat(256);
+
     assert_eq!(
         volume.find(Dir::Root, &too_long).err(),
         Some(Error::NameTooLong)
@@ -597,6 +623,7 @@ fn lists_in_steps_and_leaves_out_damaged_sets() {
     let mut b = Builder::new(mkfs(8 * MIB, &[]));
     let root = b.layout.root_cluster;
     let mut slots = Vec::new();
+
     for i in 0..5 {
         slots.push(b.file(root, &format!("file {i}"), b"x", 1, 0));
         // The set of "file 1" holds one more secondary entry than its
@@ -615,6 +642,7 @@ fn lists_in_steps_and_leaves_out_damaged_sets() {
     let first: Vec<String> = first.into_iter().map(|n| n.name).collect();
     assert_eq!(first, ["file 0", "file 1"]);
     let (rest, end) = volume.list(Dir::Root, next, 10).unwrap();
+
     let rest: Vec<String> = rest.into_iter().map(|n| n.name).collect();
     assert_eq!(rest, ["file 3", "file 4"]);
     assert!(volume.list(Dir::Root, end, 10).unwrap().0.is_empty());
@@ -651,6 +679,7 @@ fn truncates_files_in_a_row_and_in_chains() {
     let cluster = u64::from(volume.layout().cluster_size);
     let free = volume.free_clusters();
     let mut a = volume.find(Dir::Root, "a").unwrap();
+
     let mut b = volume.find(Dir::Root, "b").unwrap();
     volume.truncate(&mut a, 2 * cluster + 1, stamp()).unwrap();
     assert!(a.set.contiguous());
@@ -669,6 +698,7 @@ fn truncates_files_in_a_row_and_in_chains() {
     volume.truncate(&mut a, 2 * cluster, stamp()).unwrap();
     assert_eq!(volume.free_clusters(), free - 3);
     volume.truncate(&mut b, 0, stamp()).unwrap();
+
     assert_eq!((volume.allocated(&b).unwrap(), b.set.first_cluster), (0, 0));
     // Two seconds later, in UTC.
     let later = Stamp {
@@ -676,6 +706,7 @@ fn truncates_files_in_a_row_and_in_chains() {
         increment: 0,
         utc_offset: 0x80,
     };
+
     volume.set_times(&mut b, Some(later), Some(later)).unwrap();
     let mut volume = remount(volume);
     assert_eq!(volume.free_clusters(), free - 2);
@@ -696,6 +727,7 @@ fn refuses_to_truncate_when_read_only_or_full() {
     let refused = volume.truncate(&mut f, 10, stamp());
     assert_eq!(refused.err(), Some(Error::ReadOnly));
     let mut volume = mount_writable(volume.into_device().0);
+
     let mut f = volume.find(Dir::Root, "f").unwrap();
     let free = volume.free_clusters();
     let cluster = u64::from(volume.layout().cluster_size);
@@ -720,6 +752,7 @@ fn writes_files_and_zeroes_what_lies_before_their_data() {
     volume
         .write(&mut b, 0, &pattern(cluster, 3), stamp())
         .unwrap();
+
     // Past the end of a, across a chain that now starts.
     let more = pattern(2 * cluster, 4);
     volume
@@ -742,6 +775,7 @@ fn writes_files_and_zeroes_what_lies_before_their_data() {
     let mut a = volume.find(Dir::Root, "a.bin").unwrap();
     assert_eq!(read_all(&mut volume, &mut a), expected);
     assert_eq!(a.modified(), stamp());
+
     let mut b = volume.find(Dir::Root, "b.bin").unwrap();
     assert_eq!(read_all(&mut volume, &mut b), pattern(cluster, 3));
     let mut c = volume.find(Dir::Root, "c").unwrap();
@@ -761,6 +795,7 @@ fn creates_files_and_directories() {
     let mut volume = Volume::mount(Mem::new(bytes), size, false).unwrap();
     let refused = volume.create(Dir::Root, "f", false, stamp());
     assert_eq!(refused.err(), Some(Error::ReadOnly));
+
     let mut volume = mount_writable(volume.into_device().0);
     let free = volume.free_clusters();
     let docs = volume.create(Dir::Root, "Docs", true, stamp()).unwrap();
@@ -777,6 +812,7 @@ fn creates_files_and_directories() {
     assert_eq!(create(&"x".repeat(255)), None);
     let mut volume = remount(volume);
     let docs = volume.find(Dir::Root, "docs").unwrap();
+
     assert_eq!(
         (docs.created(), docs.attributes() & DIRECTORY),
         (stamp(), DIRECTORY)
@@ -792,6 +828,7 @@ fn grows_directories_a_cluster_at_a_time() {
     for (args, files) in [(&["-c", "512"][..], 3), (&[][..], 100)] {
         let mut volume = mount_writable(mkfs(8 * MIB, args));
         let sub = volume.create(Dir::Root, "sub", true, stamp()).unwrap();
+
         let sub = sub.as_dir().unwrap();
         let name = |i: usize| format!("{i:03}{}", " long name".repeat(25 - i % 25));
         for dir in [Dir::Root, sub] {
@@ -799,6 +836,7 @@ fn grows_directories_a_cluster_at_a_time() {
                 volume.create(dir, &name(i), false, stamp()).unwrap();
             }
         }
+
         let cluster = u64::from(volume.layout().cluster_size);
         assert!(volume.allocated_dir(sub).unwrap() > cluster);
         let mut volume = remount(volume);
@@ -816,6 +854,7 @@ fn removes_and_renames() {
     let docs = volume.create(Dir::Root, "Docs", true, stamp()).unwrap();
     let docs = docs.as_dir().unwrap();
     volume.create(docs, "note.txt", false, stamp()).unwrap();
+
     let mut top = volume.create(Dir::Root, "Top.txt", false, stamp()).unwrap();
     volume.write(&mut top, 0, b"top", stamp()).unwrap();
     let mut remove = |name: &str, directory: bool| volume.remove(Dir::Root, name, directory).err();
@@ -830,6 +869,7 @@ fn removes_and_renames() {
         .unwrap();
     assert_eq!(renamed.name, "TOP.txt");
     assert_eq!(names(&mut volume, Dir::Root), ["Docs", "TOP.txt"]);
+
     // Into a directory, over a file there.
     let mut other = volume.create(docs, "other.txt", false, stamp()).unwrap();
     volume.write(&mut other, 0, b"replaced", stamp()).unwrap();
@@ -845,6 +885,7 @@ fn removes_and_renames() {
     volume.rename(Dir::Root, "Docs", sub, "Docs").unwrap();
     let into_itself = volume.rename(sub, "Docs", docs, "inner");
     assert_eq!(into_itself.err(), Some(Error::Invalid));
+
     volume
         .create(docs, "after the move", false, stamp())
         .unwrap();
@@ -860,6 +901,7 @@ fn removes_and_renames() {
     let mut volume = mount_writable(volume.into_device().0);
     let sub = volume.find(Dir::Root, "sub").unwrap().as_dir().unwrap();
     let docs = volume.find(sub, "docs").unwrap().as_dir().unwrap();
+
     for name in expected {
         volume.remove(docs, name, false).unwrap();
     }
@@ -886,6 +928,7 @@ fn writes_local_time_with_its_offset_and_reads_by_the_offset() {
     let utc = (mikros_tz::days(2024, 1, 15) * 86_400 + 12 * 3600) * NS + NS / 4;
     let kolkata = zone(KOLKATA);
     let stamp = Stamp::of_utc(utc, &kolkata);
+
     // 17:30 local time, 22 steps of 15 minutes ahead of UTC.
     assert_eq!(stamp.utc_offset, 0x80 | 22);
     assert_eq!(stamp.offset_minutes(), Some(330));
@@ -906,6 +949,7 @@ fn writes_local_time_with_its_offset_and_reads_by_the_offset() {
         utc_offset: 0,
         ..stamp
     };
+
     assert_eq!(bare.to_utc(&kolkata), utc);
     assert_eq!(bare.to_utc(&Local::utc()), utc + 330 * 60 * NS);
     // An offset that is no whole number of steps stays invalid: Kolkata's

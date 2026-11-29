@@ -16,6 +16,7 @@ pub(crate) const LONG_NAME: u8 = READ_ONLY | HIDDEN | SYSTEM | VOLUME_ID;
 /// The first byte of a free entry, and of the free entry that ends the
 /// directory.
 pub(crate) const FREE: u8 = 0xE5;
+
 pub(crate) const END: u8 = 0x00;
 /// Characters of a name in one long-name entry, and the most entries
 /// one name takes.
@@ -48,6 +49,7 @@ impl Stamp {
         ms: u32,
     ) -> Stamp {
         let year = year.clamp(1980, 2107) - 1980;
+
         Stamp {
             date: (year << 9 | month << 5 | day) as u16,
             time: (hour << 11 | minute << 5 | (second / 2)) as u16,
@@ -59,6 +61,7 @@ impl Stamp {
     pub fn parts(&self) -> (u32, u32, u32, u32, u32, u32, u32) {
         let (d, t) = (u32::from(self.date), u32::from(self.time));
         let extra = u32::from(self.hundredths.min(199));
+
         (
             1980 + (d >> 9),
             (d >> 5 & 0xF).max(1),
@@ -102,6 +105,7 @@ impl Short {
                 time: u16_at(14),
                 hundredths: b[13],
             },
+
             accessed: u16_at(18),
             modified: Stamp {
                 date: u16_at(24),
@@ -122,6 +126,7 @@ impl Short {
         b[11] = self.attributes;
         b[12] = self.case;
         b[13] = self.created.hundredths;
+
         b[14..16].copy_from_slice(&self.created.time.to_le_bytes());
         b[16..18].copy_from_slice(&self.created.date.to_le_bytes());
         b[18..20].copy_from_slice(&self.accessed.to_le_bytes());
@@ -144,6 +149,7 @@ impl Short {
                 .iter()
                 .rposition(|&c| c != b' ')
                 .map_or(&bytes[..0], |end| &bytes[..=end]);
+
             text.iter()
                 .map(|&c| {
                     let c = if c < 0x80 { c as char } else { '\u{FFFD}' };
@@ -151,6 +157,7 @@ impl Short {
                 })
                 .collect()
         };
+
         let mut name = part(&self.name[..8], self.case & LOWER_BASE != 0);
         let ext = part(&self.name[8..], self.case & LOWER_EXT != 0);
         if !ext.is_empty() {
@@ -166,6 +173,7 @@ pub(crate) enum Slot {
     /// The end of the directory: this slot and all after it are free.
     End,
     Free,
+
     /// A long-name entry: its order number, whether it is the last
     /// (first stored), its checksum and its 13 code units.
     Long {
@@ -182,6 +190,7 @@ impl Slot {
         match b[0] {
             END => Slot::End,
             FREE => Slot::Free,
+
             first if b[11] & 0x3F == LONG_NAME => {
                 let mut units = [0u16; PER_ENTRY];
                 for (unit, &at) in units.iter_mut().zip(&UNITS) {
@@ -194,6 +203,7 @@ impl Slot {
                     units,
                 }
             }
+
             _ => Slot::Short(Short::parse(b)),
         }
     }
@@ -233,6 +243,7 @@ impl LongName {
     ) {
         if last {
             self.reset();
+
             if order == 0 || usize::from(order) * PER_ENTRY > NAME_UNITS_MAX + PER_ENTRY {
                 return;
             }
@@ -257,6 +268,7 @@ impl LongName {
         let matches = complete && self.checksum == checksum(&short.name);
         let units = core::mem::take(&mut self.units);
         self.reset();
+
         if !matches {
             return None;
         }
