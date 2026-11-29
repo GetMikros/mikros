@@ -46,6 +46,7 @@ pub(crate) fn raw<D: Device>(disk: &mut Disk<D>, layout: &Layout, n: u32) -> Res
     let start = layout.fat_start + read_fat(layout) * layout.fat_size;
     disk.read(start + at, &mut bytes[..len])?;
     let value = u32::from_le_bytes(bytes);
+
     Ok(match layout.fat_type {
         FatType::Fat12 if n % 2 == 1 => value >> 4,
         FatType::Fat12 => value & 0xFFF,
@@ -63,6 +64,7 @@ pub(crate) fn set_raw<D: Device>(
     value: u32,
 ) -> Result<(), Error> {
     let (at, len) = place(layout, n);
+
     let fats: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7];
     let fats = match layout.active_fat {
         Some(active) => &fats[usize::from(active)..=usize::from(active)],
@@ -74,6 +76,7 @@ pub(crate) fn set_raw<D: Device>(
         let mut bytes = [0u8; 4];
         disk.read(where_, &mut bytes[..len])?;
         let old = u32::from_le_bytes(bytes);
+
         let new = match layout.fat_type {
             FatType::Fat12 if n % 2 == 1 => old & 0x000F | (value & 0xFFF) << 4,
             FatType::Fat12 => old & 0xF000 | value & 0xFFF,
@@ -96,14 +99,17 @@ pub(crate) fn count_free<D: Device>(disk: &mut Disk<D>, layout: &Layout) -> Resu
     let width = match layout.fat_type {
         FatType::Fat12 => {
             let mut free = 0;
+
             for cluster in 2..layout.clusters + 2 {
                 free += u32::from(get(disk, layout, cluster)? == Entry::Free);
             }
             return Ok(free);
         }
+
         FatType::Fat16 => 2,
         FatType::Fat32 => 4,
     };
+
     let start = layout.fat_start + read_fat(layout) * layout.fat_size;
     // Entries 2 to clusters + 1 count, in whole sectors from the first.
     let entries = u64::from(layout.clusters) + 2;
@@ -115,6 +121,7 @@ pub(crate) fn count_free<D: Device>(disk: &mut Disk<D>, layout: &Layout) -> Resu
         let len = (end - at).min(COUNT_CHUNK as u64) as usize;
         disk.read_direct(start + at, &mut buf[..len])?;
         let first = at / width;
+
         for (i, entry) in buf[..len].chunks_exact(width as usize).enumerate() {
             let n = first + i as u64;
             if n < 2 || n >= entries {
@@ -127,6 +134,7 @@ pub(crate) fn count_free<D: Device>(disk: &mut Disk<D>, layout: &Layout) -> Resu
             };
             free += u32::from(value == 0);
         }
+
         at += len as u64;
     }
     Ok(free)
@@ -143,11 +151,13 @@ pub(crate) fn get<D: Device>(
         return Err(Error::Io);
     }
     let value = raw(disk, layout, cluster)?;
+
     let (bad, end) = match layout.fat_type {
         FatType::Fat12 => (0xFF7, 0xFF8),
         FatType::Fat16 => (0xFFF7, 0xFFF8),
         FatType::Fat32 => (0x0FFF_FFF7, 0x0FFF_FFF8),
     };
+
     Ok(match value {
         0 => Entry::Free,
         v if v >= end => Entry::End,
@@ -168,6 +178,7 @@ pub(crate) fn set<D: Device>(
     if !layout.is_data(cluster) {
         return Err(Error::Io);
     }
+
     let value = match entry {
         Entry::Free => 0,
         Entry::Next(next) => next,
@@ -191,6 +202,7 @@ pub(crate) fn next<D: Device>(
 ) -> Result<Option<u32>, Error> {
     match get(disk, layout, cluster)? {
         Entry::Next(next) => Ok(Some(next)),
+
         Entry::End => Ok(None),
         Entry::Free | Entry::Bad => Err(Error::Io),
     }
@@ -214,6 +226,7 @@ pub(crate) fn set_clean<D: Device>(
     let Some(bit) = clean_bit(layout.fat_type) else {
         return Ok(());
     };
+
     let value = raw(disk, layout, 1)?;
     let value = if clean { value | bit } else { value & !bit };
     set_raw(disk, layout, 1, value)

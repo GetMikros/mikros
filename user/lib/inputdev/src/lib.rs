@@ -15,6 +15,7 @@ use core::pin::pin;
 use core::task::Poll;
 use mikros_evdev::{Event, State, Stream};
 use mikros_rt::exec::{Reactor, Spawner};
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::driver::DeviceManagerAsyncClient;
@@ -60,6 +61,7 @@ impl<B: Backend + 'static> InputDevice<B> {
     /// axes at 0.
     pub fn new(info: DeviceInfo, backend: B, reactor: Reactor) -> Rc<InputDevice<B>> {
         let axes: Vec<u16> = info.absolute_axes.iter().map(|a| a.code).collect();
+
         Rc::new(InputDevice {
             info,
             backend,
@@ -83,6 +85,7 @@ impl<B: Backend + 'static> InputDevice<B> {
         spawner: &Spawner,
     ) -> Result<(), Status> {
         let (client, server) = endpoints::<Provider>().map_err(|_| Status::NoResources)?;
+
         match manager.publish_service(CLASS.into(), client).await {
             Ok(Ok(_)) => {}
             Ok(Err(status)) => return Err(status),
@@ -99,6 +102,7 @@ impl<B: Backend + 'static> InputDevice<B> {
         for event in group {
             inner.state.apply(event);
         }
+
         if let Some((server, stream)) = &mut inner.reader {
             let group = &group[..group.len().min(BATCH_MAX)];
             stream.send(group, |g| {
@@ -125,6 +129,7 @@ impl<B: Backend + 'static> InputDevice<B> {
                 self.answer(&server, request).await;
             }
         };
+
         match &revoke {
             Some(event) => {
                 let revoked = self.reactor.signals(event.raw(), SIGNALED);
@@ -153,6 +158,7 @@ impl<B: Backend + 'static> InputDevice<B> {
                     .iter()
                     .map(|&(code, value)| AbsValue { code, value })
                     .collect();
+
                 responder.reply(
                     s,
                     DeviceGetStateResponse {
@@ -175,6 +181,7 @@ impl<B: Backend + 'static> InputDevice<B> {
                 };
                 responder.reply(s, result)
             }
+
             // No driver serving through this crate drives vibration motors.
             DeviceRequest::Rumble(_, responder) => responder.reply(s, Err(Status::NotSupported)),
         };
@@ -192,6 +199,7 @@ fn copy(info: &DeviceInfo) -> DeviceInfo {
         event_types: info.event_types,
         keys: info.keys,
         relative_axes: info.relative_axes,
+
         absolute_axes: info
             .absolute_axes
             .iter()
@@ -202,6 +210,7 @@ fn copy(info: &DeviceInfo) -> DeviceInfo {
                 resolution: a.resolution,
             })
             .collect(),
+
         leds: info.leds,
     }
 }
@@ -220,6 +229,7 @@ fn wire(event: &Event) -> proto::Event {
 async fn first<A: Future, B: Future>(a: A, b: B) {
     let mut a = pin!(a);
     let mut b = pin!(b);
+
     poll_fn(|cx| {
         if a.as_mut().poll(cx).is_ready() || b.as_mut().poll(cx).is_ready() {
             Poll::Ready(())
@@ -237,6 +247,7 @@ async fn serve_provider<B: Backend + 'static>(
     spawner: Spawner,
 ) {
     let provider = ProviderAsyncServer::new(end, device.reactor.clone());
+
     while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
         // Dropping the server end of another protocol closes it.
         if c.protocol == PROTOCOL {
@@ -252,6 +263,7 @@ async fn serve_input<B: Backend + 'static>(
     spawner: Spawner,
 ) {
     let server = InputAsyncServer::new(end, device.reactor.clone());
+
     while let Ok(InputRequest::Open(request, responder)) = server.next().await {
         let result = if device.inner.borrow().reader.is_some() {
             Err(Status::AlreadyExists)
@@ -262,10 +274,12 @@ async fn serve_input<B: Backend + 'static>(
                 request.device,
                 device.reactor.clone(),
             ));
+
             device.inner.borrow_mut().reader = Some((reader.clone(), Stream::new()));
             spawner.spawn(device.clone().serve_device(reader, request.revoke));
             Ok(InputOpenResponse {})
         };
+
         let _ = responder.reply(server.server(), result);
     }
 }

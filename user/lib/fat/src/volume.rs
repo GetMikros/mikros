@@ -30,6 +30,7 @@ pub struct Node {
     /// The directory that holds the entry, the slot of its short entry
     /// and the slot of its first long-name entry.
     pub parent: Dir,
+
     pub slot: u32,
     pub first_slot: u32,
     pub(crate) entry: Short,
@@ -91,6 +92,7 @@ pub struct Volume<D> {
     /// progress, as `begin_change` and `end_change` mark it, rather than
     /// from mounting to `unmount`.
     pub(crate) quick: bool,
+
     /// The free clusters, once counted, and where to look for one next.
     pub(crate) free: Option<u32>,
     pub(crate) hint: u32,
@@ -145,6 +147,7 @@ impl<D: Device> Volume<D> {
         heal: bool,
     ) -> Result<Volume<D>, Error> {
         let mut disk = Disk::new(device, 512);
+
         let mut boot = [0u8; 512];
         disk.read(0, &mut boot)?;
         let layout = Layout::parse(&boot, size)?;
@@ -161,6 +164,7 @@ impl<D: Device> Volume<D> {
             hint: 2,
             dirty,
         };
+
         if writable && !quick {
             table::set_clean(&mut volume.disk, &volume.layout, false)?;
             volume.disk.device.flush()?;
@@ -197,6 +201,7 @@ impl<D: Device> Volume<D> {
         if !self.writable {
             return Ok(());
         }
+
         self.write_fs_info()?;
         self.disk.device.flush()?;
         table::set_clean(&mut self.disk, &self.layout, true)?;
@@ -257,6 +262,7 @@ impl<D: Device> Volume<D> {
         let mut sector = [0u8; 512];
         self.disk.read(at, &mut sector)?;
         let u32_at = |b: &[u8], i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+
         if u32_at(&sector, 0) != FS_INFO_LEAD
             || u32_at(&sector, 484) != FS_INFO_STRUCT
             || u32_at(&sector, 508) != FS_INFO_TRAIL
@@ -282,8 +288,10 @@ impl<D: Device> Volume<D> {
     ) -> Result<u32, Error> {
         let (mut cluster, mut at) = match near {
             (c, i) if c >= 2 && i <= index => (c, i),
+
             _ => (first, 0),
         };
+
         // The first cluster comes from a directory entry, which the FAT's
         // checks of the chain do not cover.
         if !self.layout.is_data(cluster) {
@@ -302,15 +310,18 @@ impl<D: Device> Volume<D> {
     /// end.
     pub(crate) fn slot_at(&mut self, dir: Dir, slot: u32) -> Result<Option<u64>, Error> {
         let byte = u64::from(slot) * ENTRY as u64;
+
         match dir {
             Dir::Root if slot < self.layout.root_entries => Ok(Some(self.layout.root_start + byte)),
             Dir::Root => Ok(None),
+
             Dir::Cluster(first) => {
                 if !self.layout.is_data(first) {
                     return Err(Error::Io);
                 }
                 let size = u64::from(self.layout.cluster_size);
                 let mut cluster = first;
+
                 for _ in 0..byte / size {
                     match table::next(&mut self.disk, &self.layout, cluster)? {
                         Some(next) => cluster = next,
@@ -335,6 +346,7 @@ impl<D: Device> Volume<D> {
         let root = self.root();
         let mut entry = None;
         let mut slot = 0;
+
         while let Some(at) = self.slot_at(root, slot)? {
             match Slot::parse(&self.read_slot(at)?) {
                 Slot::End => break,
@@ -384,9 +396,11 @@ impl<D: Device> Volume<D> {
                     let named = long.take(&short);
                     let label = short.attributes & VOLUME_ID != 0;
                     let dots = short.name[0] == b'.';
+
                     if !label && !dots {
                         let (name, first_slot) = named.unwrap_or_else(|| (short.display(), slot));
                         let near = (short.cluster, 0);
+
                         nodes.push(Node {
                             name,
                             parent: dir,
@@ -408,11 +422,13 @@ impl<D: Device> Volume<D> {
     /// without regard to case.
     pub fn find(&mut self, dir: Dir, name: &str) -> Result<Node, Error> {
         let mut from = 0;
+
         loop {
             let (nodes, next) = self.list(dir, from, 64)?;
             if nodes.is_empty() {
                 return Err(Error::NotFound);
             }
+
             for node in nodes {
                 if dir::same(&node.name, name) || dir::same(&node.entry.display(), name) {
                     return Ok(node);
@@ -434,6 +450,7 @@ impl<D: Device> Volume<D> {
         if offset >= size || buf.is_empty() {
             return Ok(0);
         }
+
         let len = (size - offset).min(buf.len() as u64) as usize;
         let mut done = 0;
         while done < len {
@@ -453,6 +470,7 @@ impl<D: Device> Volume<D> {
         len: usize,
     ) -> Result<(u64, usize), Error> {
         let size = u64::from(self.layout.cluster_size);
+
         let index = (offset / size) as u32;
         let cluster = self.cluster_at(node.entry.cluster, index, node.near)?;
         node.near = (cluster, index);
@@ -467,6 +485,7 @@ impl<D: Device> Volume<D> {
         let sector = self.disk.sector();
         let start = at - at % sector;
         let end = (at + buf.len() as u64).next_multiple_of(sector);
+
         if start == at && end == at + buf.len() as u64 {
             return self.disk.read_direct(at, buf);
         }
@@ -498,6 +517,7 @@ impl<D: Device> Volume<D> {
             return Ok(0);
         }
         let (mut count, mut cluster) = (1u64, first);
+
         while let Some(next) = table::next(&mut self.disk, &self.layout, cluster)? {
             cluster = next;
             count += 1;
@@ -513,6 +533,7 @@ impl<D: Device> Volume<D> {
         let at = self
             .slot_at(node.parent, node.slot)?
             .ok_or(Error::NotFound)?;
+
         match Slot::parse(&self.read_slot(at)?) {
             Slot::Short(short) => {
                 node.entry = short;

@@ -20,6 +20,7 @@ impl Spec {
             let _ = write!(text, " {}", o.shown());
         }
         let _ = write!(text, "\n\n{}\n", here.about);
+
         let column = |rows: &[(String, &str)], text: &mut String| {
             let width = rows
                 .iter()
@@ -40,6 +41,7 @@ impl Spec {
                 .collect();
             column(&rows, &mut text);
         }
+
         text.push_str("\nOptions:\n");
         let rows: Vec<(String, &str)> = self
             .options_at(path)
@@ -73,6 +75,7 @@ impl Spec {
                 items.extend(spec.options.iter().map(|o| o.declared()));
             }
             let _ = write!(text, "extern {name}(");
+
             match items.is_empty() {
                 true => text.push(')'),
                 false => {
@@ -81,6 +84,7 @@ impl Spec {
                     text.push_str("\n)");
                 }
             }
+
             text.push_str(" complete\n");
             for sub in spec.subcommands {
                 levels.push((format!("{name} {}", sub.name), sub));
@@ -102,6 +106,7 @@ pub fn declared(spec: &'static Spec, path: &std::path::Path) -> Result<(), Strin
         return std::fs::write(path, &wanted)
             .map_err(|e| format!("writing {}: {e}", path.display()));
     }
+
     match std::fs::read_to_string(path) {
         Ok(text) if text == wanted => Ok(()),
         Ok(_) => Err(format!(
@@ -154,6 +159,7 @@ mod tests {
              --help          show how to use the command and exit\n  \
              --color <when>  colour the output: auto, always or never\n"
         );
+
         let help = TOOL.help(&[]);
         assert!(help.starts_with("Usage: tool [options] <subcommand>\n\nDoes things.\n\nSubcommands:\n  stop  Stops a service.\n  list  Lists the services.\n"));
         assert!(

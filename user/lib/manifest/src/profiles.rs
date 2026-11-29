@@ -65,6 +65,7 @@ pub fn parse_profiles(bytes: &[u8]) -> Option<ProfilesFile> {
     let map = root.map().ok()?;
     let mut unknown: Vec<String> = map.unknown(&["profiles"]).map(|e| e.key.clone()).collect();
     let mut profiles = Vec::new();
+
     for item in map.get("profiles")?.list().ok()? {
         let entry = item.map().ok()?;
         let known = ["cache", "serial", "partition_guid"];
@@ -72,6 +73,7 @@ pub fn parse_profiles(bytes: &[u8]) -> Option<ProfilesFile> {
         let cache = Cache::from_name(entry.get("cache")?.string().ok()?)?;
         let serial = entry.get("serial").map(|n| n.string());
         let guid = entry.get("partition_guid").map(|n| n.string());
+
         let matches = match (serial, guid) {
             (Some(serial), None) => Match::Serial(serial.ok()?.into()),
             (None, Some(guid)) => Match::PartitionGuid(guid.ok()?.into()),
@@ -94,6 +96,7 @@ pub fn choose_cache(
         .iter()
         .find(|p| match &p.matches {
             Match::Serial(s) => serial == Some(s.as_str()),
+
             Match::PartitionGuid(g) => {
                 partition_guid.is_some_and(|ours| ours.eq_ignore_ascii_case(g))
             }
@@ -120,6 +123,7 @@ profiles:
     fn reads_the_profiles_in_order() {
         let file = parse_profiles(FILE.as_bytes()).unwrap();
         assert!(file.unknown.is_empty());
+
         assert_eq!(
             file.profiles,
             vec![
@@ -129,6 +133,7 @@ profiles:
                 },
                 Profile {
                     matches: Match::PartitionGuid("4E564D65-0000-4000-8000-000000000001".into()),
+
                     cache: Cache::WriteBack,
                 },
                 Profile {
@@ -146,6 +151,7 @@ profiles:
             choose_cache(&profiles, Some("S1"), None),
             Some(Cache::QuickDisconnect)
         );
+
         let guid = "4e564d65-0000-4000-8000-000000000001";
         assert_eq!(
             choose_cache(&profiles, None, Some(guid)),
@@ -170,6 +176,7 @@ profiles:
     cache: write-back
     note: the build disk
 ";
+
         let file = parse_profiles(text.as_bytes()).unwrap();
         assert_eq!(
             file.profiles,
@@ -194,6 +201,7 @@ profiles:
             "profiles:\n  - serial: [S1]\n    cache: write-back\n",
             "profiles: [\n",
         ];
+
         for text in invalid {
             assert_eq!(parse_profiles(text.as_bytes()), None, "{text:?}");
         }

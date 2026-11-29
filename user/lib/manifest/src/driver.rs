@@ -27,6 +27,7 @@ const KEYS: &[&str] = &[
     "needs",
     "boot",
 ];
+
 /// The keys of service manifests that a driver manifest must not have.
 const SERVICE_KEYS: [&str; 5] = ["provides", "after", "start", "restart", "boot_handles"];
 /// The permissions that no driver manifest may list.
@@ -40,6 +41,7 @@ pub struct Driver {
     /// Whether the bootloader loads it as a boot module, for an installed
     /// driver (MIKSPEC-0101.R20).
     pub boot: bool,
+
     pub binary: String,
     pub permissions: Vec<String>,
     pub namespace: Vec<NamespaceEntry>,
@@ -81,6 +83,7 @@ pub fn is_package_id(id: &str) -> bool {
         chars.next().is_some_and(|c| c.is_ascii_lowercase())
             && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
     };
+
     id.len() <= 128
         && id.split('.').count() >= 2
         && id.split('.').all(part)
@@ -134,6 +137,7 @@ fn has_form(mut id: &str, form: &[(&str, usize)]) -> bool {
         let Some(rest) = id.strip_prefix(literal) else {
             return false;
         };
+
         if rest.len() < digits || !rest.as_bytes()[..digits].iter().all(hex) {
             return false;
         }
@@ -171,6 +175,7 @@ pub fn choose<'a>(drivers: &'a [Driver], hardware_ids: &'a [String]) -> Option<C
                     .filter(|d| d.kind == kind && d.matches.contains(id))
                     .filter(|d| !(protected && d.is_installed()))
                     .collect();
+
                 matching
                     .sort_by(|a, b| (a.is_installed(), &a.name).cmp(&(b.is_installed(), &b.name)));
                 let (driver, others) = matching.split_first()?;
@@ -199,6 +204,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
     let mut unknown = unknown_keys(map, KEYS);
     let required = |key| map.get(key).ok_or(error(&root, ErrorKind::Missing(key)));
     let name_node = required("name")?;
+
     let name = name_node.string()?;
     let app_id = match directory.strip_prefix(DRIVER_PREFIX) {
         Some(own) if is_kebab_case(name) && own == name => String::from(directory),
@@ -222,6 +228,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
     // driver, which the name checks above made sure is named by its
     // package ID.
     let installed = directory.strip_prefix(DRIVER_PREFIX).is_none();
+
     for item in list(map, "match")? {
         let id = item.string()?;
         if !is_hardware_id(id) {
@@ -242,6 +249,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
         },
     };
     let mut needs = Vec::new();
+
     for item in list(map, "needs")? {
         needs.push(match item.string()? {
             "dma" => Need::Dma,
@@ -253,6 +261,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
             return Err(error(item, ErrorKind::InstalledNeed));
         }
     }
+
     let priority = match map.get("priority") {
         None => PRIORITY_DEFAULT,
         Some(node) => node.integer(i64::MIN, i64::MAX)?,
@@ -278,6 +287,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
         binary: binary.into(),
         permissions: strings(map, "permissions")?,
         namespace: namespace(map, &mut unknown)?,
+
         priority,
         matches,
         kind,

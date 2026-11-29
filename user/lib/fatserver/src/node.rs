@@ -26,6 +26,7 @@ struct Connection<F: Format> {
     rights: Rights,
     cursor: u64,
     append: bool,
+
     /// Whether the connection has a subject (MIKSPEC-0049.R30), which
     /// nothing here decides by, as FAT and exFAT store no lists.
     bound: bool,
@@ -47,6 +48,7 @@ pub async fn serve<F: Format>(
     bound: bool,
 ) {
     let server = Rc::new(NodeAsyncServer::new(end, fs.reactor.clone()));
+
     let owner = fs.owner();
     let closed = Rc::new(Cell::new(false));
     let mut connection = Connection {
@@ -68,6 +70,7 @@ pub async fn serve<F: Format>(
             NodeRequest::Lock(q, r) if q.wait => {
                 let waiter = Connection {
                     fs: connection.fs.clone(),
+
                     target,
                     rights,
                     cursor: 0,
@@ -76,6 +79,7 @@ pub async fn serve<F: Format>(
                     owner,
                     closed: closed.clone(),
                 };
+
                 let server = server.clone();
                 connection.fs.spawner.spawn(async move {
                     let locked = waiter.lock(q).await;
@@ -99,6 +103,7 @@ pub async fn serve<F: Format>(
 impl<F: Format> Connection<F> {
     fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
+
         // A reply that cannot be sent means that the client went away,
         // which the next read finds.
         let _ = match request {
@@ -109,6 +114,7 @@ impl<F: Format> Connection<F> {
                     attributes.map(|attributes| NodeGetAttributesResponse { attributes }),
                 )
             }
+
             R::SetAttributes(q, r) => {
                 let fs = self.fs.clone();
                 r.reply(s, fs.change(|| self.set_attributes(q)))
@@ -125,6 +131,7 @@ impl<F: Format> Connection<F> {
                     .info()
                     .map(|info| NodeQueryFilesystemResponse { info }),
             ),
+
             R::Read(q, r) => r.reply(
                 s,
                 self.read(q.offset, q.count)
@@ -140,6 +147,7 @@ impl<F: Format> Connection<F> {
                 });
                 r.reply(s, written.map(|written| NodeWriteResponse { written }))
             }
+
             R::Append(q, r) => {
                 let fs = self.fs.clone();
                 let written = fs.change(|| self.write(None, &q.data));
@@ -156,6 +164,7 @@ impl<F: Format> Connection<F> {
                 r.reply(s, truncated.map(|()| NodeTruncateResponse {}))
             }
             R::Seek(q, r) => r.reply(s, self.seek(q.offset, q.origin)),
+
             R::Open(q, r) => {
                 let changes =
                     q.flags.contains(OpenFlags::CREATE) || q.flags.contains(OpenFlags::TRUNCATE);
@@ -178,6 +187,7 @@ impl<F: Format> Connection<F> {
                 let renamed = fs.change(|| self.rename(q));
                 r.reply(s, renamed.map(|()| NodeRenameResponse {}))
             }
+
             R::ReadLink(_, r) => r.reply(s, Err(Error::Invalid)),
             // What the volume cannot hold.
             R::CloneRange(_, r) => r.reply(s, Err(Error::NotSupported)),
@@ -198,6 +208,7 @@ impl<F: Format> Connection<F> {
                     rights: self.rights,
                 }),
             ),
+
             R::GetAcl(q, r) => {
                 let entries = self.fs.attributes(self.target).and_then(|a| {
                     mikros_acl::midl::of_mode(a.mode, a.r#type == NodeType::Directory, q.default)
@@ -216,6 +227,7 @@ impl<F: Format> Connection<F> {
                 self.unlock(q.start, q.length)
                     .map(|()| NodeUnlockResponse {}),
             ),
+
             R::Watch(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Unwatch(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::BindSocket(_, r) => r.reply(s, Err(Error::NotSupported)),
@@ -283,6 +295,7 @@ impl<F: Format> Connection<F> {
             .mask
             .contains(AttributeMask::MODIFIED)
             .then(|| F::stamp(q.modified, &local));
+
         self.fs.with_node(id, |volume, node| {
             volume.set_times(node, accessed, modified)
         })?;
@@ -330,6 +343,7 @@ impl<F: Format> Connection<F> {
         let id = self.file()?;
         self.not_run(id)?;
         let now = self.fs.now();
+
         let written = self
             .fs
             .with_node(id, |volume, node| {
@@ -357,6 +371,7 @@ impl<F: Format> Connection<F> {
         }
         let id = self.file()?;
         self.not_run(id)?;
+
         let now = self.fs.now();
         let truncated = self
             .fs
@@ -373,6 +388,7 @@ impl<F: Format> Connection<F> {
             SeekOrigin::End => self.fs.with_node(id, |_, node| Ok(F::size(node)))?,
             SeekOrigin::Unknown(_) => return Err(Error::Invalid),
         };
+
         let position = i128::from(base) + i128::from(offset);
         self.cursor = u64::try_from(position).map_err(|_| Error::Invalid)?;
         Ok(NodeSeekResponse {
@@ -386,6 +402,7 @@ impl<F: Format> Connection<F> {
     fn memory(&self, flags: MemoryFlags) -> Result<NodeGetMemoryObjectResponse, Error> {
         let read = self.require(Rights::READ).is_ok();
         let may_execute = self.require(Rights::EXECUTE).is_ok();
+
         if !read && !may_execute {
             return Err(Error::AccessDenied);
         }
@@ -399,6 +416,7 @@ impl<F: Format> Connection<F> {
         if write {
             self.require(Rights::WRITE)?;
         }
+
         let memory = if flags.contains(MemoryFlags::PRIVATE) {
             self.fs
                 .private_memory(id, memory::rights(read, write, execute))?
@@ -417,6 +435,7 @@ impl<F: Format> Connection<F> {
     /// `fcntl` does.
     async fn lock(&self, q: NodeLockRequest) -> Result<(), Error> {
         let id = self.file()?;
+
         let exclusive = match q.kind {
             LockKind::Shared => false,
             LockKind::Exclusive => true,
@@ -434,6 +453,7 @@ impl<F: Format> Connection<F> {
                 return Poll::Ready(Err(Error::Io));
             }
             let waker = q.wait.then_some(cx.waker());
+
             match self.fs.try_lock(id, self.owner, exclusive, range, waker) {
                 Ok(true) => Poll::Ready(Ok(())),
                 Ok(false) if q.wait => Poll::Pending,
@@ -457,6 +477,7 @@ impl<F: Format> Connection<F> {
         }
         let mut dir = self.fs.dir(self.target)?;
         let (parts, trailing) = components(&q.path)?;
+
         let Some((&last, within)) = parts.split_last() else {
             // The path names this directory itself.
             self.fs
@@ -466,6 +487,7 @@ impl<F: Format> Connection<F> {
                 redirect: None,
             });
         };
+
         for part in within {
             let mut volume = self.fs.volume.borrow_mut();
             let node = volume.find(dir, part).map_err(fs::error)?;
@@ -480,6 +502,7 @@ impl<F: Format> Connection<F> {
             }
             Ok(node) if want_dir && !F::is_directory(&node) => return Err(Error::NotDirectory),
             Ok(node) => node,
+
             Err(mikros_fat::Error::NotFound) if q.flags.contains(OpenFlags::CREATE) => {
                 self.require_write()?;
                 let directory = q.flags.contains(OpenFlags::DIRECTORY);
@@ -499,12 +522,14 @@ impl<F: Format> Connection<F> {
             NodeType::File
         };
         let target = self.fs.target(node);
+
         if q.flags.contains(OpenFlags::TRUNCATE) && r#type == NodeType::File {
             self.require_write()?;
             let Target::Node(id) = target else {
                 return Err(Error::Io);
             };
             self.not_run(id)?;
+
             let now = self.fs.now();
             let truncated = self
                 .fs
@@ -528,6 +553,7 @@ impl<F: Format> Connection<F> {
     ) -> Result<NodeReadDirectoryResponse, Error> {
         self.require(Rights::READ)?;
         let dir = self.fs.dir(self.target)?;
+
         let Ok(from) = u32::try_from(cookie) else {
             return Ok(NodeReadDirectoryResponse {
                 entries: Vec::new(),
@@ -548,6 +574,7 @@ impl<F: Format> Connection<F> {
                 attributes: attributes.then(|| Box::new(attrs)),
             });
         }
+
         Ok(NodeReadDirectoryResponse {
             entries,
             next: u64::from(next),
@@ -594,6 +621,7 @@ impl<F: Format> Connection<F> {
             self.fs.moved(F::place(&node), &moved);
             return Ok(());
         }
+
         let moved = volume
             .rename(from, &q.name, to, &q.new_name)
             .map_err(fs::error)?;
@@ -631,6 +659,7 @@ fn components(path: &str) -> Result<(Vec<&str>, bool), Error> {
     let trailing = path.ends_with('/');
     let path = path.strip_suffix('/').unwrap_or(path);
     let mut parts = Vec::new();
+
     for part in path.split('/') {
         match part {
             "" => return Err(Error::Invalid),

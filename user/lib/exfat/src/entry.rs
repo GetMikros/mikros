@@ -25,6 +25,7 @@ pub const STREAM: u8 = 0xC0;
 pub const NAME: u8 = 0xC1;
 /// The bit of an entry type that marks the entry in use.
 pub const IN_USE: u8 = 0x80;
+
 /// The UTF-16 code units of a file name entry.
 pub const NAME_UNITS: usize = 15;
 /// The most UTF-16 code units of a name.
@@ -94,6 +95,7 @@ impl Stamp {
             time: self.timestamp as u16,
             hundredths: self.increment,
         };
+
         match self.offset_minutes() {
             Some(minutes) => Local::utc().to_utc(fat) - i64::from(minutes) * NS_PER_MINUTE,
             None => local.to_utc(fat),
@@ -107,6 +109,7 @@ impl Stamp {
         let fat = local.to_stamp(utc);
         let offset = local.offset_at(utc);
         let steps = offset / OFFSET_STEP;
+
         let utc_offset = match offset % OFFSET_STEP == 0 && (-64..64).contains(&steps) {
             true => VALID_OFFSET | (steps as u8 & 0x7F),
             false => 0,
@@ -125,6 +128,7 @@ pub struct Set {
     pub attributes: u16,
     pub created: Stamp,
     pub modified: Stamp,
+
     pub accessed: Stamp,
     pub flags: u8,
     pub valid_size: u64,
@@ -161,6 +165,7 @@ impl Set {
             set[increment_at] = stamp.increment;
             set[offset_at] = stamp.utc_offset;
         }
+
         set[16..20].copy_from_slice(&self.accessed.timestamp.to_le_bytes());
         set[24] = self.accessed.utc_offset;
         let s = &mut set[ENTRY..2 * ENTRY];
@@ -180,6 +185,7 @@ impl Set {
         set[ENTRY + 3] = self.name.len() as u8;
         set[ENTRY + 4..ENTRY + 6].copy_from_slice(&upcase.hash(&self.name).to_le_bytes());
         self.write_fields(&mut set);
+
         for (i, chunk) in self.name.chunks(NAME_UNITS).enumerate() {
             let n = &mut set[(2 + i) * ENTRY..(3 + i) * ENTRY];
             n[0] = NAME;
@@ -210,6 +216,7 @@ pub fn parse(set: &[u8]) -> Option<Set> {
         return None;
     }
     let set = &set[..count * ENTRY];
+
     if u16_at(set, 2) != set_checksum(set) {
         return None;
     }
@@ -231,6 +238,7 @@ pub fn parse(set: &[u8]) -> Option<Set> {
         let take = (units - i * NAME_UNITS).min(NAME_UNITS);
         name.extend((0..take).map(|j| u16_at(entry, 2 + 2 * j)));
     }
+
     let stamp = |at: usize, increment: u8, offset: u8| Stamp {
         timestamp: u32_at(set, at),
         increment,

@@ -44,6 +44,7 @@ impl Fs {
         spawner: Spawner,
     ) -> Result<Rc<Fs>, Status> {
         let image = map(process, image)?;
+
         let tree = Tree::new(image);
         let files = tree
             .nodes
@@ -63,6 +64,7 @@ impl Fs {
                 char::from(*flag)
             );
         }
+
         Ok(Rc::new(Fs {
             tree,
             image,
@@ -113,8 +115,10 @@ impl Fs {
     ) -> bool {
         let node = match path.is_empty() {
             true => Some(0),
+
             false => self.node(path),
         };
+
         match node {
             Some(node) if matches!(self.tree.nodes[node].kind, crate::NodeKind::Directory(_)) => {
                 self.serve(end, node, rights, false);
@@ -147,6 +151,7 @@ impl Fs {
                     false => alloc::format!("{prefix}/{name}"),
                 };
                 let n = &self.tree.nodes[node];
+
                 let kind = match &n.kind {
                     crate::NodeKind::Directory(_) => {
                         pending.push((path.clone(), node));
@@ -157,6 +162,7 @@ impl Fs {
                     }
                     crate::NodeKind::Symlink(target) => ItemKind::Symlink(target.clone()),
                 };
+
                 items.push(Item {
                     path,
                     mode: n.mode,
@@ -227,6 +233,7 @@ impl Fs {
     pub fn executable(self: &Rc<Self>, path: &str) -> Result<Executable, Status> {
         const NOT_FOUND: Status = -25;
         const ACCESS_DENIED: Status = -13;
+
         let node = match self.tree.resolve(0, path.as_bytes(), false) {
             Ok(crate::Resolved::Node(node)) => node,
             _ => return Err(NOT_FOUND),
@@ -241,6 +248,7 @@ impl Fs {
         let rights = memory::rights(true, false, true);
         let top = self.tree.resolve(0, b"system", true);
         let system = matches!(top, Ok(crate::Resolved::Node(top)) if self.tree.contains(top, node));
+
         Ok(Executable {
             file: &self.image[offset..offset + size],
             shared: self.paged_memory(node, size, rights)?,
@@ -259,6 +267,7 @@ impl Fs {
         len: u64,
     ) -> Result<OwnedHandle, Status> {
         let size = executable.file.len();
+
         let start = usize::try_from(from).map_or(size, |f| f.min(size));
         let count = usize::try_from(len).map_or(size - start, |l| l.min(size - start));
         memory::copy(self, executable.offset + start, count, len)
@@ -270,6 +279,7 @@ impl Fs {
 fn map(process: Handle, image: &OwnedHandle) -> Result<&'static [u8], Status> {
     let mut record = [0u8; INFO_MEMORY_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -289,6 +299,7 @@ fn map(process: Handle, image: &OwnedHandle) -> Result<&'static [u8], Status> {
     let mut at = 0;
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let status = unsafe { sys::vm_map(process, PERM_READ, 0, image.raw(), 0, mapped, &mut at) };
+
     if status != mikros_rt::OK {
         return Err(status);
     }

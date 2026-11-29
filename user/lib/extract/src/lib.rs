@@ -4,6 +4,7 @@
 //! An entry's name is split into parts, and refused when it is absolute
 //! or has a `..` part. The parts are then resolved from the folder, one
 //! at a time: a link that is there, whether it was there before or an
+
 //! earlier entry made it, is read and followed only while what it leads
 //! to stays in the folder, and refused otherwise. What is left has no
 //! links in the parts that exist, so that creating the entry there
@@ -48,6 +49,7 @@ pub fn parts(name: &str) -> Result<Vec<String>, String> {
         return Err("its name is absolute".into());
     }
     let mut parts = Vec::new();
+
     for part in name.split('/') {
         match part {
             "" | "." => {}
@@ -92,6 +94,7 @@ pub fn fits(entry: &str, size: u64, volume: &Volume) -> Result<(), String> {
         .free
         .checked_sub(size)
         .is_some_and(|left| u128::from(left) * 20 >= u128::from(volume.total));
+
     match enough {
         true => Ok(()),
         false => Err(format!(
@@ -117,6 +120,7 @@ impl Target {
         if !fs::metadata(root)?.is_dir() {
             return Err(io::Error::from(io::ErrorKind::NotADirectory));
         }
+
         let real = fs::canonicalize(root).ok().map(|real| {
             let text = real.as_os_str().to_string_lossy().into_owned();
             text.split('/')
@@ -145,6 +149,7 @@ impl Target {
         let mut pending: VecDeque<String> = parts.iter().cloned().collect();
         // How many parts at the front of `pending` come from links.
         let mut from_links = 0;
+
         let mut hops = 0;
         let mut missing = false;
         // The last link followed.
@@ -157,6 +162,7 @@ impl Target {
             let linked = from_links > 0;
             from_links -= usize::from(linked);
             let last = !linked && pending.is_empty();
+
             match part.as_str() {
                 "" | "." => continue,
                 ".." => {
@@ -173,6 +179,7 @@ impl Target {
                 continue;
             }
             let path = self.path(&at);
+
             let metadata = match fs::symlink_metadata(&path) {
                 Ok(metadata) => metadata,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -209,6 +216,7 @@ impl Target {
                 next.drain(..real.len());
                 at.clear();
             }
+
             from_links += next.len();
             for part in next.into_iter().rev() {
                 pending.push_front(part);
@@ -238,6 +246,7 @@ impl Target {
         size: u64,
     ) -> Result<(), String> {
         let mut depth = parts.len().saturating_sub(1);
+
         while depth > 0
             && !self
                 .what(&parts[..depth])
@@ -316,6 +325,7 @@ impl Target {
     pub fn modified(&self, parts: &[String], seconds: i64) -> io::Result<()> {
         let path = CString::new(self.path(parts).as_os_str().as_bytes())
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+
         let times = [
             Timespec {
                 sec: 0,
@@ -326,6 +336,7 @@ impl Target {
                 nsec: 0,
             },
         ];
+
         // SAFETY: the path is NUL-terminated and the times are two
         // timespecs.
         let done =
@@ -348,6 +359,7 @@ impl Target {
 pub fn copy(data: &mut dyn Read, out: &mut dyn Write, size: u64) -> Result<(), String> {
     let mut buffer = vec![0; 64 * 1024];
     let mut left = size;
+
     while left > 0 {
         let want = usize::try_from(left).map_or(buffer.len(), |l| l.min(buffer.len()));
         let got = match data.read(&mut buffer[..want]) {
@@ -360,6 +372,7 @@ pub fn copy(data: &mut dyn Read, out: &mut dyn Write, size: u64) -> Result<(), S
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(format!("cannot read its data: {e}")),
         };
+
         out.write_all(&buffer[..got])
             .map_err(|e| format!("cannot write it: {e}"))?;
         left -= got as u64;
@@ -373,6 +386,7 @@ pub fn copy(data: &mut dyn Read, out: &mut dyn Write, size: u64) -> Result<(), S
                     "its data is longer than the {size} bytes that the archive gives"
                 ));
             }
+
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(format!("cannot read its data: {e}")),
         }
@@ -393,6 +407,7 @@ pub mod testing {
         pub fn new(name: &str) -> Scratch {
             static COUNT: AtomicUsize = AtomicUsize::new(0);
             let n = COUNT.fetch_add(1, Ordering::Relaxed);
+
             let path = std::env::temp_dir().join(format!(
                 "mikros-{}-{name}-{}-{n}",
                 env!("CARGO_PKG_NAME"),
@@ -457,6 +472,7 @@ mod tests {
         fs::create_dir_all(root.join("sub/deep")).unwrap();
         symlink("sub", root.join("l")).unwrap();
         symlink("../sub/deep", root.join("sub/up")).unwrap();
+
         symlink("l", root.join("chain")).unwrap();
         symlink(s.join("root/sub"), root.join("abs")).unwrap();
         let t = Target::new(&root).unwrap();
@@ -472,6 +488,7 @@ mod tests {
         );
         // The last part is not followed unless asked.
         assert_eq!(t.resolve(&p(&["l"]), false).unwrap(), p(&["l"]));
+
         assert_eq!(t.resolve(&p(&["l"]), true).unwrap(), p(&["sub"]));
         // Parts that are not there yet stay as they are.
         assert_eq!(
@@ -487,6 +504,7 @@ mod tests {
         fs::create_dir_all(root.join("sub")).unwrap();
         fs::create_dir_all(s.join("outside")).unwrap();
         symlink("..", root.join("up")).unwrap();
+
         symlink("../outside", root.join("rel")).unwrap();
         symlink(s.join("outside"), root.join("abs")).unwrap();
         symlink("/", root.join("slash")).unwrap();
@@ -502,6 +520,7 @@ mod tests {
             assert!(t.resolve(&p(&[name]), true).is_err(), "{name}");
         }
         assert!(t.resolve(&p(&["sub", "deeper", "f"]), false).is_err());
+
         assert!(
             t.resolve(&p(&["loop", "f"]), false)
                 .unwrap_err()
@@ -520,6 +539,7 @@ mod tests {
         symlink(s.join("victim"), root.join("f")).unwrap();
         let t = Target::new(&root).unwrap();
         let at = t.resolve(&p(&["f"]), false).unwrap();
+
         // A file is never opened through the link.
         assert!(t.create(&at).is_err());
         t.clear(&at).unwrap();
@@ -549,6 +569,7 @@ mod tests {
         let f = fs::metadata(root.join("f")).unwrap();
         assert_eq!((f.mode() & 0o7777, f.mtime()), (0o751, 1_000_000));
         let victim = fs::metadata(s.join("victim")).unwrap();
+
         assert_eq!(victim.mode() & 0o7777, 0o600);
         assert_ne!(victim.mtime(), 2_000_000);
         assert_eq!(
@@ -566,6 +587,7 @@ mod tests {
         };
         assert!(fits("a", 50, &volume(1000, 100)).is_ok());
         let why = fits("a", 51, &volume(1000, 100)).unwrap_err();
+
         assert!(
             why.starts_with("a: its 51 bytes") && why.contains("volume disk"),
             "{why}"
@@ -580,6 +602,7 @@ mod tests {
     #[test]
     fn checks_the_volume_of_the_innermost_folder_there() {
         struct Asked(Vec<PathBuf>);
+
         impl Space for Asked {
             fn volume(&mut self, folder: &Path) -> Result<Volume, String> {
                 self.0.push(folder.to_path_buf());
@@ -590,6 +613,7 @@ mod tests {
                 })
             }
         }
+
         let s = Scratch::new("room");
         fs::create_dir_all(s.join("a/b")).unwrap();
         let t = Target::new(&s.0).unwrap();
@@ -608,6 +632,7 @@ mod tests {
         copy(&mut &b"hello"[..], &mut out, 5).unwrap();
         assert_eq!(out, b"hello");
         let mut out = Vec::new();
+
         let why = copy(&mut &b"hello!"[..], &mut out, 5).unwrap_err();
         assert!(why.contains("longer"), "{why}");
         assert_eq!(out, b"hello");

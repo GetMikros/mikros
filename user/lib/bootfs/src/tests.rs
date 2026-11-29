@@ -11,6 +11,7 @@ fn member(name: &str, flag: u8, data: &[u8], link: &str) -> Vec<u8> {
     h[108..116].copy_from_slice(b"0000007\0");
     h[124..136].copy_from_slice(alloc::format!("{:011o}\0", data.len()).as_bytes());
     h[136..148].copy_from_slice(b"00000000011\0");
+
     h[156] = flag;
     h[157..157 + link.len()].copy_from_slice(link.as_bytes());
     h[257..263].copy_from_slice(b"ustar\0");
@@ -65,6 +66,7 @@ fn builds_files_directories_and_links() {
     assert_eq!(node(&t, 0, "usr/bin/ash"), sh);
     assert_eq!(t.nodes[sh].links, 2);
     let bin = node(&t, 0, "usr/bin");
+
     assert_eq!(
         t.nodes[bin].mode, 0o644,
         "the directory member sets attributes"
@@ -85,6 +87,7 @@ fn skips_hard_links_to_missing_members() {
 fn rejects_invalid_paths() {
     let t = sample();
     let long = "x".repeat(NAME_MAX + 1);
+
     for (path, error) in [
         ("", Error::Invalid),
         ("/usr", Error::Invalid),
@@ -96,6 +99,7 @@ fn rejects_invalid_paths() {
     ] {
         assert_eq!(t.resolve(0, path.as_bytes(), false), Err(error), "{path}");
     }
+
     assert_eq!(node(&t, 0, "usr/bin/"), node(&t, 0, "usr/bin"));
 }
 
@@ -117,6 +121,7 @@ fn redirects_links_that_leave_the_directory() {
         redirect(0, "usr/lib/out/passwd"),
         Ok(Resolved::Redirect(b"../../../etc/passwd".to_vec()))
     );
+
     assert_eq!(
         redirect(0, "usr/lib/abs/sh"),
         Ok(Resolved::Redirect(b"/usr/bin/sh".to_vec()))
@@ -178,6 +183,7 @@ fn modules_image(modules: &[(&str, &[u8])]) -> Vec<u8> {
     index[12..16].copy_from_slice(&(modules.len() as u32).to_le_bytes());
     let mut contents = Vec::new();
     let mut path_at = 16 + 24 * modules.len();
+
     for (i, (path, data)) in modules.iter().enumerate() {
         let offset = 4096 + contents.len();
         let e = 16 + 24 * i;
@@ -190,6 +196,7 @@ fn modules_image(modules: &[(&str, &[u8])]) -> Vec<u8> {
         contents.extend_from_slice(data);
         contents.resize(contents.len().next_multiple_of(4096), 0);
     }
+
     index.extend(contents);
     index
 }
@@ -203,6 +210,7 @@ fn shows_boot_modules_in_system() {
         ("bin/processmgr/inner", b"in the way"),
         ("bin", b"in the way too"),
     ]);
+
     let t = Tree::new(&image);
     let pm = node(&t, 0, "system/bin/processmgr");
     assert_eq!(
@@ -222,6 +230,7 @@ fn shows_boot_modules_in_system() {
         assert_eq!(t.nodes[n].mode, 0o555, "{dir}");
     }
     let (root, _) = t.read_directory(0, 0, 10);
+
     assert_eq!(root.len(), 1, "only system");
     assert_eq!(
         t.skipped,

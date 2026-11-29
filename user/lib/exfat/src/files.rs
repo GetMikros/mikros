@@ -19,6 +19,7 @@ impl<D: Device> Volume<D> {
         if offset >= size || buf.is_empty() {
             return Ok(0);
         }
+
         let len = (size - offset).min(buf.len() as u64) as usize;
         let valid = node.set.valid_size.min(size);
         let stored = (valid.saturating_sub(offset) as usize).min(len);
@@ -43,6 +44,7 @@ impl<D: Device> Volume<D> {
         let cluster = u64::from(self.layout.cluster_size);
         let (first, contiguous) = (node.set.first_cluster, node.set.contiguous());
         let index = offset / cluster;
+
         let within = offset % cluster;
         let c = self.cluster_at(first, contiguous, index, &mut node.near)?;
         let n = match contiguous {
@@ -64,6 +66,7 @@ impl<D: Device> Volume<D> {
         if start == at && end == at + buf.len() as u64 {
             return self.disk.read_direct(at, buf);
         }
+
         let mut whole = vec![0u8; (end - start) as usize];
         self.disk.read_direct(start, &mut whole)?;
         let from = (at - start) as usize;
@@ -78,6 +81,7 @@ impl<D: Device> Volume<D> {
         if start == at && end == at + data.len() as u64 {
             return self.disk.write_direct(at, data);
         }
+
         let mut whole = vec![0u8; (end - start) as usize];
         self.disk.read_direct(start, &mut whole)?;
         let from = (at - start) as usize;
@@ -90,6 +94,7 @@ impl<D: Device> Volume<D> {
     fn zero_range(&mut self, node: &mut Node, from: u64, to: u64) -> Result<(), Error> {
         let zeros = vec![0u8; self.layout.cluster_size as usize];
         let mut at = from;
+
         while at < to {
             let len = ((to - at) as usize).min(zeros.len());
             let (place, n) = self.extent(node, at, len)?;
@@ -107,6 +112,7 @@ impl<D: Device> Volume<D> {
         let mut extent = Extent::of(&node.set, cluster);
         let count = size.div_ceil(u64::from(cluster));
         self.grow(&mut extent, count, false)?;
+
         let freed = self.shrink(&mut extent, count)?;
         extent.apply(&mut node.set);
         node.set.size = size;
@@ -127,6 +133,7 @@ impl<D: Device> Volume<D> {
         now: Stamp,
     ) -> Result<(), Error> {
         self.check_writable()?;
+
         if node.is_directory() {
             return Err(Error::IsDirectory);
         }
@@ -142,6 +149,7 @@ impl<D: Device> Volume<D> {
             self.zero_range(node, valid, offset)?;
         }
         let mut done = 0;
+
         while done < data.len() {
             let (at, n) = self.extent(node, offset + done as u64, data.len() - done)?;
             self.write_bytes(at, &data[done..done + n])?;
@@ -174,6 +182,7 @@ impl<D: Device> Volume<D> {
         modified: Option<Stamp>,
     ) -> Result<(), Error> {
         self.check_writable()?;
+
         if let Some(accessed) = accessed {
             node.set.accessed = accessed;
         }

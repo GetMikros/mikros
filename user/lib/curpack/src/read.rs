@@ -16,6 +16,7 @@ impl Pack {
         }
         let size = r.u16()?;
         let count = usize::from(r.u16()?);
+
         if size == 0 || count > MAX_CURSORS {
             return Err(Error::Invalid("the size or the number of cursors"));
         }
@@ -83,6 +84,7 @@ impl<'a> Reader<'a> {
         if count.saturating_mul(each) > self.bytes.len() - self.at {
             return Err(Error::Truncated);
         }
+
         let mut items = Vec::with_capacity(count);
         for _ in 0..count {
             items.push(item(self)?);
@@ -97,6 +99,7 @@ impl<'a> Reader<'a> {
             .to_owned();
         let hotspot = self.point()?;
         let frames = usize::from(self.u16()?);
+
         let frames = self.many(frames, 6, Reader::frame)?;
         Ok(Cursor {
             name,
@@ -117,6 +120,7 @@ impl<'a> Reader<'a> {
         if what & !3 != 0 {
             return Err(Error::Invalid("a path's kind"));
         }
+
         let fill = match what & 1 {
             0 => None,
             _ => Some(Fill {
@@ -139,6 +143,7 @@ impl<'a> Reader<'a> {
                     2 => Join::Bevel,
                     _ => return Err(Error::Invalid("a stroke's join")),
                 },
+
                 cap: match self.u8()? {
                     0 => Cap::Butt,
                     1 => Cap::Round,
@@ -161,6 +166,7 @@ impl<'a> Reader<'a> {
                 _ => return Err(Error::Invalid("a path's verb")),
             })
         })?;
+
         let points = self.u32()? as usize;
         let points = self.many(points, 8, Reader::point)?;
         Ok(Path {
@@ -176,12 +182,14 @@ impl<'a> Reader<'a> {
         if kind == 0 {
             return Ok(Paint::Solid(self.colour()?));
         }
+
         let paint = match kind {
             1 => Paint::Linear {
                 start: self.point()?,
                 end: self.point()?,
                 gradient: self.gradient()?,
             },
+
             2 => Paint::Radial {
                 centre: self.point()?,
                 radius: self.f32()?,
@@ -212,6 +220,7 @@ impl<'a> Reader<'a> {
                 colour: r.colour()?,
             })
         })?;
+
         Ok(Gradient {
             stops,
             spread,
@@ -262,6 +271,7 @@ mod tests {
         // the hotspot, the frame count, the duration and the path count.
         let what = 8 + 6 + 1 + 7 + 8 + 2 + 4 + 2;
         assert_eq!(bytes[what], 3);
+
         let mut changed = bytes.clone();
         changed[what] = 4;
         assert_eq!(Pack::parse(&changed), Err(Error::Invalid("a path's kind")));
