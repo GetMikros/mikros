@@ -48,6 +48,7 @@ fn reads_block_maps_and_lists() {
     assert_eq!(text(&doc, "name"), "boot-fs");
     assert_eq!(strings(get(&doc, "after")), ["one", "two"]);
     assert_eq!(strings(get(&doc, "list")), ["a", "b"]);
+
     let nested = get(&doc, "nested");
     assert_eq!(text(nested, "inner"), "x");
     assert_eq!(text(get(nested, "deeper"), "k"), "v");
@@ -64,6 +65,7 @@ fn reads_compact_maps_in_lists() {
     );
     let items = get(&doc, "provides").list().unwrap();
     assert_eq!(items.len(), 2);
+
     assert_eq!(text(&items[0], "protocol"), "mikros.fs.Node");
     assert_eq!(text(&items[0], "permission"), "files.read");
     assert_eq!(text(&items[1], "protocol"), "x");
@@ -79,6 +81,7 @@ fn keeps_scalars_as_text() {
     assert_eq!(text(&doc, "a"), "no");
     assert_eq!(text(&doc, "b"), "0755");
     assert_eq!(text(&doc, "c"), "1.10");
+
     assert_eq!(get(&doc, "d").boolean(), Ok(true));
     assert_eq!(
         get(&doc, "e").boolean().unwrap_err().kind,
@@ -95,6 +98,7 @@ fn keeps_scalars_as_text() {
         get(&doc, "h").integer(0, 100).unwrap_err().kind,
         ErrorKind::WrongType
     );
+
     assert_eq!(get(&doc, "b").integer(0, 1000), Ok(755));
     assert_eq!(
         get(&doc, "a").list().unwrap_err().kind,
@@ -108,6 +112,7 @@ fn reads_quoted_scalars() {
         "a: 'it''s # not a comment'\nb: \"tab\\there \\u00e9\\x41 \\\"q\\\"\"\nc: \"one\n  two\n\n  three\"\nd: \"joined\\\n   here\"\n'quoted key': 1\n",
     );
     assert_eq!(text(&doc, "a"), "it's # not a comment");
+
     assert_eq!(text(&doc, "b"), "tab\there \u{e9}A \"q\"");
     assert_eq!(text(&doc, "c"), "one two\nthree");
     assert_eq!(text(&doc, "d"), "joinedhere");
@@ -135,6 +140,7 @@ fn reads_flow_collections() {
     assert_eq!(text(&a[2], "k"), "v");
     assert_eq!(strings(get(&a[2], "m")), ["1", "2"]);
     let b = get(&doc, "b");
+
     assert_eq!(text(b, "p"), "q");
     assert!(get(b, "empty").is_absent());
     assert!(get(b, "last").is_absent());
@@ -154,6 +160,7 @@ fn reads_block_scalars() {
     );
     assert_eq!(text(&doc, "lit"), "one\n two\n\nthree\n");
     assert_eq!(text(&doc, "fold"), "one two\nthree\n  kept\nfour\n");
+
     assert_eq!(text(&doc, "strip"), "x");
     assert_eq!(text(&doc, "keep"), "x\n\n");
     assert_eq!(text(&doc, "ind"), " x\n");
@@ -173,6 +180,7 @@ fn rejects_what_files_may_not_use() {
     assert_eq!(kind("a: 1\n---\nb: 2\n"), ErrorKind::MultipleDocuments);
     assert_eq!(kind("a: 1\n...\nb: 2\n"), ErrorKind::MultipleDocuments);
     assert_eq!(kind("a: 1\na: 2\n"), ErrorKind::DuplicateKey);
+
     assert_eq!(kind("[a]: 1\n"), ErrorKind::NonScalarKey);
     assert_eq!(kind("- a\n"), ErrorKind::RootNotMap);
     assert_eq!(kind("text\n"), ErrorKind::RootNotMap);
@@ -194,6 +202,7 @@ fn checks_encoding_and_limits() {
     );
     assert_eq!(parse(b"a: \xff\n").unwrap_err().kind, ErrorKind::NotUtf8);
     let mut deep = "a: ".to_string();
+
     deep.push_str(&"[".repeat(DEPTH_MAX + 1));
     deep.push_str(&"]".repeat(DEPTH_MAX + 1));
     assert_eq!(kind(&deep), ErrorKind::TooDeep);

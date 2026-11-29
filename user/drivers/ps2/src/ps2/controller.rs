@@ -11,6 +11,7 @@ const FROM_SECOND: u8 = 1 << 5;
 const READ_CONFIG: u8 = 0x20;
 const WRITE_CONFIG: u8 = 0x60;
 const DISABLE_SECOND: u8 = 0xA7;
+
 const ENABLE_SECOND: u8 = 0xA8;
 const TEST_SECOND: u8 = 0xA9;
 const SELF_TEST: u8 = 0xAA;
@@ -31,6 +32,7 @@ const SELF_TEST_PASSED: u8 = 0x55;
 const PORT_TEST_PASSED: u8 = 0x00;
 /// Device commands and answers.
 pub const RESET: u8 = 0xFF;
+
 pub const ACK: u8 = 0xFA;
 pub const RESEND: u8 = 0xFE;
 const RESET_PASSED: u8 = 0xAA;
@@ -99,6 +101,7 @@ impl<P: Ports> Controller<P> {
     pub fn init(&mut self, other: &mut impl FnMut(Port, u8)) -> Result<Present, Error> {
         self.controller(DISABLE_FIRST)?;
         self.controller(DISABLE_SECOND)?;
+
         for _ in 0..FLUSH_MAX {
             if self.ports.status() & OUTPUT_FULL == 0 {
                 break;
@@ -121,6 +124,7 @@ impl<P: Ports> Controller<P> {
             first: self.controller_reply(TEST_FIRST)? == PORT_TEST_PASSED,
             second: has_second && self.controller_reply(TEST_SECOND)? == PORT_TEST_PASSED,
         };
+
         if present.first {
             self.controller(ENABLE_FIRST)?;
         }
@@ -171,6 +175,7 @@ impl<P: Ports> Controller<P> {
             if port == Port::Second {
                 self.controller(TO_SECOND)?;
             }
+
             self.write_data(byte)?;
             match self.acknowledgment(port, other) {
                 Some(ACK) => return Ok(()),
@@ -185,6 +190,7 @@ impl<P: Ports> Controller<P> {
     /// such as the scan codes of keys pressed meanwhile, go to `other`.
     fn acknowledgment(&mut self, port: Port, other: &mut impl FnMut(Port, u8)) -> Option<u8> {
         let deadline = self.ports.now() + ACK_TIMEOUT;
+
         while self.ports.now() < deadline {
             match self.poll() {
                 Some((from, answer @ (ACK | RESEND))) if from == port => return Some(answer),
@@ -214,6 +220,7 @@ impl<P: Ports> Controller<P> {
         other: &mut impl FnMut(Port, u8),
     ) -> Option<u8> {
         let deadline = self.ports.now() + timeout;
+
         while self.ports.now() < deadline {
             if let Some((from, byte)) = self.poll() {
                 if from == port {
@@ -238,6 +245,7 @@ impl<P: Ports> Controller<P> {
         if status & OUTPUT_FULL == 0 {
             return None;
         }
+
         let from = if status & FROM_SECOND != 0 {
             Port::Second
         } else {

@@ -91,6 +91,7 @@ impl Zone {
         let mut transitions = Vec::with_capacity(times);
         let index_at = at + times * 8;
         let types_at = index_at + times;
+
         let offset_of = |i: usize| -> Option<i32> {
             if i >= types {
                 return None;
@@ -107,6 +108,7 @@ impl Zone {
         let initial = offset_of(0)?;
         let footer_at = second + 44 + data_len(counts(b, second)?, 8);
         let footer = b.get(footer_at..)?;
+
         let rule = match footer {
             [b'\n', rest @ ..] => {
                 let end = rest.iter().position(|&c| c == b'\n')?;
@@ -119,6 +121,7 @@ impl Zone {
             }
             _ => None,
         };
+
         Some(Zone {
             transitions,
             initial,
@@ -151,6 +154,7 @@ impl Zone {
             self.offset_at(local),
             self.offset_at(local + 86_400),
         ];
+
         let mut best: Option<(i64, i32)> = None;
 
         for offset in candidates {
@@ -162,6 +166,7 @@ impl Zone {
                 }
             }
         }
+
         match best {
             Some((utc, _)) => utc,
             // In a gap, the offset before it.
@@ -177,6 +182,7 @@ impl Rule {
         name(&mut s)?;
         // POSIX offsets are west of UTC; ours are east.
         let standard = -offset(&mut s)?;
+
         if s.is_empty() {
             return Some(Rule {
                 standard,
@@ -193,6 +199,7 @@ impl Rule {
         let (start, start_time) = date(&mut s)?;
         s = s.strip_prefix(b",")?;
         let (end, end_time) = date(&mut s)?;
+
         if !s.is_empty() {
             return None;
         }
@@ -211,6 +218,7 @@ impl Rule {
         // daylight one.
         let begins = start.day(year) * 86_400 + i64::from(start_time) - i64::from(self.standard);
         let ends = end.day(year) * 86_400 + i64::from(end_time) - i64::from(daylight);
+
         let in_daylight = if begins < ends {
             begins <= utc && utc < ends
         } else {
@@ -228,6 +236,7 @@ fn name(s: &mut &[u8]) -> Option<()> {
         *s = &rest[end + 1..];
         return Some(());
     }
+
     let len = s.iter().take_while(|c| c.is_ascii_alphabetic()).count();
     if len < 3 {
         return None;
@@ -254,6 +263,7 @@ fn offset(s: &mut &[u8]) -> Option<i32> {
             *s = &s[1..];
             -1
         }
+
         Some(b'+') => {
             *s = &s[1..];
             1
@@ -281,6 +291,7 @@ fn date(s: &mut &[u8]) -> Option<(Date, i32)> {
             *s = &s[1..];
             Date::Julian(u16::try_from(number(s)?).ok()?)
         }
+
         b'M' => {
             *s = &s[1..];
             let m = number(s)?;
@@ -288,6 +299,7 @@ fn date(s: &mut &[u8]) -> Option<(Date, i32)> {
             let w = number(s)?;
             *s = s.strip_prefix(b".")?;
             let d = number(s)?;
+
             if !(1..=12).contains(&m) || !(1..=5).contains(&w) || d > 6 {
                 return None;
             }
@@ -331,6 +343,7 @@ impl Date {
                 } else {
                     days(year, u32::from(m) + 1, 1)
                 };
+
                 // Week 5 is the last of the month.
                 while day >= next {
                     day -= 7;
@@ -364,6 +377,7 @@ pub fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
+
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;

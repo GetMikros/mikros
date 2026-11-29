@@ -24,6 +24,7 @@ const CBW_SIZE: u32 = 31;
 const CSW_SIZE: u32 = 13;
 /// Where the wrappers and the driver's own data lie in its page.
 const CBW_AT: u64 = 0;
+
 const CSW_AT: u64 = 64;
 pub const DATA_AT: u64 = 1024;
 pub const DATA_MAX: u32 = 3072;
@@ -39,6 +40,7 @@ const COMMAND_LIMIT: i64 = 20_000 * MS;
 const RECONNECT_LIMIT: i64 = 15_000 * MS;
 /// How often a command goes on a new channel before it fails.
 const CHANNELS_MAX: u32 = 3;
+
 /// How often a command whose transfer timed out is sent again before the
 /// reset recovery.
 const RESENDS_MAX: u32 = 2;
@@ -73,6 +75,7 @@ pub enum Data<'a> {
     None,
     /// `length` bytes from the device into the driver's page.
     In(u32),
+
     /// From the device into, or to the device from (`write`), the bytes
     /// at `offset` in a client's buffer.
     Buffer {
@@ -91,6 +94,7 @@ pub struct Bot {
     interface: RefCell<Rc<InterfaceAsyncClient>>,
     channels: Cell<u64>,
     closed: Cell<Option<u64>>,
+
     reactor: Reactor,
     pub number: u8,
     bulk_in: u8,
@@ -134,6 +138,7 @@ impl Bot {
             closed: Cell::new(None),
             reactor: reactor.clone(),
             number,
+
             bulk_in,
             bulk_out,
             page,
@@ -166,6 +171,7 @@ impl Bot {
     ) -> Result<T, Status> {
         match reply {
             Ok(result) => result,
+
             Err(_) => {
                 self.closed.set(Some(channel));
                 Err(Status::PeerClosed)
@@ -205,11 +211,13 @@ impl Bot {
     ) -> Result<Vec<u8>, Status> {
         let setup = Setup {
             request_type,
+
             request,
             value: 0,
             index: u16::from(self.number),
             length,
         };
+
         let channel = self.channels.get();
         let sent = self
             .interface()
@@ -236,6 +244,7 @@ impl Bot {
         length: u32,
     ) -> Result<u32, Status> {
         let buffer = duplicate(memory)?;
+
         let channel = self.channels.get();
         let sent = self
             .interface()
@@ -272,6 +281,7 @@ impl Bot {
         loop {
             let channel = self.channels.get();
             let result = self.command_once(lun, command, data).await;
+
             if result == Err(Failure::Transport(Status::TimedOut)) {
                 if resends < RESENDS_MAX {
                     resends += 1;
@@ -282,6 +292,7 @@ impl Bot {
                     );
                     continue;
                 }
+
                 let _held = self.lock.lock().await;
                 self.reset_recovery().await;
                 return Err(Failure::Transport(Status::Internal));
@@ -295,6 +306,7 @@ impl Bot {
             {
                 return result;
             }
+
             mikros_rt::log!(
                 Info,
                 "usb-storage: interface {} sends a command again on a new channel",
@@ -313,6 +325,7 @@ impl Bot {
         let _held = self.lock.lock().await;
         let transport = Failure::Transport;
         let tag = self.tag.get().wrapping_add(1);
+
         self.tag.set(tag);
         let (length, input) = match &data {
             Data::None => (0, false),
@@ -336,6 +349,7 @@ impl Bot {
             }
             return Err(transport(status));
         }
+
         let endpoint = if input { self.bulk_in } else { self.bulk_out };
         let moved = match data {
             Data::None => Ok(0),
@@ -354,6 +368,7 @@ impl Bot {
                 self.clear_halt(endpoint).await.map_err(transport)?;
                 0
             }
+
             Err(status) => {
                 if !matches!(status, Status::PeerClosed | Status::TimedOut) {
                     self.reset_recovery().await;
@@ -361,6 +376,7 @@ impl Bot {
                 return Err(transport(status));
             }
         };
+
         // A stalled status stage is retried once after its halt is
         // cleared.
         let mut read = self.bulk(self.bulk_in, &self.page, CSW_AT, CSW_SIZE).await;
@@ -389,6 +405,7 @@ impl Bot {
             self.reset_recovery().await;
             return Err(transport(Status::Internal));
         }
+
         match csw[12] {
             0 => Ok(moved.min(length - le32(8))),
             _ => Err(Failure::Failed),

@@ -35,6 +35,7 @@ impl Pattern {
                     i += 1;
                     tokens.push(Token::Char(chars[i]));
                 }
+
                 '[' => match set(&chars, i + 1) {
                     Some((token, next)) => {
                         tokens.push(token);
@@ -45,6 +46,7 @@ impl Pattern {
                 },
                 c => tokens.push(Token::Char(c)),
             }
+
             i += 1;
         }
         Pattern { tokens }
@@ -64,6 +66,7 @@ impl Pattern {
                 p += 1;
             } else if tokens.get(p).is_some_and(|k| one(k, text[t])) {
                 p += 1;
+
                 t += 1;
             } else if let Some((at, from)) = star {
                 p = at + 1;
@@ -73,6 +76,7 @@ impl Pattern {
                 return false;
             }
         }
+
         tokens[p..].iter().all(|k| *k == Token::Any)
     }
 }
@@ -97,6 +101,7 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
     if negated {
         i += 1;
     }
+
     let first = i;
     let mut ranges = Vec::new();
     // One character of the set, escaped or not, and where it ends.
@@ -112,12 +117,14 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
             return Some((Token::Set(negated, ranges), i + 1));
         }
         let (lo, next) = at(i)?;
+
         match (chars.get(next), chars.get(next + 1)) {
             (Some('-'), Some(&hi)) if hi != ']' => {
                 let (hi, after) = at(next + 1)?;
                 ranges.push((lo, hi));
                 i = after;
             }
+
             _ => {
                 ranges.push((lo, lo));
                 i = next;

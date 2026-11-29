@@ -30,6 +30,7 @@ impl Upcase {
             .map(|&c| u16::from_le_bytes(c))
             .collect();
         let (mut at, mut next) = (0usize, 0usize);
+
         while next < units.len() && at < map.len() {
             if units[next] == IDENTITY_RUN && next + 1 < units.len() {
                 at += usize::from(units[next + 1]);

@@ -17,6 +17,7 @@ pub const MONTH: u8 = 0x08;
 pub const YEAR: u8 = 0x09;
 pub const STATUS_A: u8 = 0x0A;
 pub const STATUS_B: u8 = 0x0B;
+
 /// Status register A's bit that is set while the clock updates its time
 /// registers.
 pub const UPDATE_IN_PROGRESS: u8 = 1 << 7;
@@ -36,6 +37,7 @@ const SECONDS_PER_DAY: i64 = 86_400;
 pub struct Registers {
     pub seconds: u8,
     pub minutes: u8,
+
     pub hours: u8,
     pub weekday: u8,
     pub day: u8,
@@ -94,11 +96,13 @@ fn days_in_month(year: i64, month: u8) -> i64 {
 pub fn decode(registers: &Registers, format: Format) -> Option<i64> {
     let seconds = format.value(registers.seconds)?;
     let minutes = format.value(registers.minutes)?;
+
     let hours = match format.hours_24 {
         true => format.value(registers.hours)?,
         false => {
             let afternoon = registers.hours & PM != 0;
             let hours = format.value(registers.hours & !PM)?;
+
             if !(1..=12).contains(&hours) {
                 return None;
             }
@@ -116,6 +120,7 @@ pub fn decode(registers: &Registers, format: Format) -> Option<i64> {
     if seconds > 59 || minutes > 59 || hours > 23 || year > 99 || century > 99 {
         return None;
     }
+
     if !(1..=12).contains(&month) {
         return None;
     }
@@ -135,6 +140,7 @@ pub fn decode(registers: &Registers, format: Format) -> Option<i64> {
 pub fn encode(seconds: i64, format: Format, century: bool) -> Option<Registers> {
     let days = seconds.div_euclid(SECONDS_PER_DAY);
     let time = seconds.rem_euclid(SECONDS_PER_DAY);
+
     let (year, month, day) = mikros_tz::civil(days);
     let years = if century { 0..=9999 } else { 2000..=2099 };
     if !years.contains(&year) {
@@ -154,6 +160,7 @@ pub fn encode(seconds: i64, format: Format, century: bool) -> Option<Registers> 
             }) | afternoon
         }
     };
+
     Some(Registers {
         seconds: format.register((time % 60) as u8),
         minutes: format.register((time / 60 % 60) as u8),

@@ -79,6 +79,7 @@ pub fn presented(whole: &Rect, src: &Rect, damage: &[Rect], changed: bool) -> Pr
         true => alloc::vec![*whole],
         false => copied(src, damage),
     };
+
     let flush = copies
         .iter()
         .copied()
@@ -110,6 +111,7 @@ impl Lack {
         match (&mut *self, parts) {
             (Lack::Whole, _) => {}
             (me, Lack::Whole) => *me = Lack::Whole,
+
             (Lack::Parts(mine), Lack::Parts(more)) => {
                 mine.extend_from_slice(more);
                 if mine.len() > LACKS_MOST {
@@ -148,6 +150,7 @@ impl Lacking {
     ) -> Presented {
         let parts = match damage.is_empty() {
             true => Lack::Whole,
+
             false => Lack::Parts(damage.iter().filter_map(|d| whole.intersect(d)).collect()),
         };
 
@@ -155,11 +158,13 @@ impl Lacking {
             (true, Some(lack)) => {
                 let mut all = lack.clone();
                 all.add(&parts);
+
                 match all {
                     Lack::Whole => alloc::vec![*whole],
                     Lack::Parts(list) => {
                         let list: Vec<Rect> =
                             list.iter().filter_map(|r| src.intersect(r)).collect();
+
                         match list.is_empty() {
                             true => alloc::vec![*src],
                             false => list,
@@ -181,6 +186,7 @@ impl Lacking {
             self.by_buffer.clear();
         }
         self.by_buffer.insert(buffer, Lack::Parts(Vec::new()));
+
         let flush = copies
             .iter()
             .copied()

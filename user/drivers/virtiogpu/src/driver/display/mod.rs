@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use mikros_display::rects::{Lacking, Rect};
 use mikros_rt::exec::{Reactor, Spawner};
+
 use mikros_rt::hardware::Mapping;
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::mikros::base::Status;
@@ -114,6 +115,7 @@ pub struct Display {
     syncs: RefCell<BTreeMap<u32, Rc<OwnedHandle>>>,
     next_id: Cell<u32>,
     next_commit: Cell<u64>,
+
     /// The buffers that commits in flight show, by commit.
     showing: RefCell<BTreeMap<u64, Vec<u32>>>,
     /// Counts closed connections, so that a commit of a closed one
@@ -139,6 +141,7 @@ impl Display {
     pub fn new(gpu: Rc<Gpu>, outputs: Vec<Output>, reactor: Reactor, spawner: Spawner) -> Display {
         let crtcs = vec![Crtc::default(); outputs.len()];
         let crtcs_len = outputs.len();
+
         Display {
             gpu,
             reactor,
@@ -147,6 +150,7 @@ impl Display {
             crtcs: RefCell::new(crtcs),
             buffers: RefCell::new(BTreeMap::new()),
             syncs: RefCell::new(BTreeMap::new()),
+
             next_id: Cell::new(1),
             next_commit: Cell::new(1),
             showing: RefCell::new(BTreeMap::new()),
@@ -183,6 +187,7 @@ impl Display {
                 max_height: MAX_SIZE,
                 formats: formats(&[XRGB8888, ARGB8888]),
             });
+
             planes.push(Plane {
                 id: cursor_plane(i),
                 r#type: PlaneType::Cursor,
@@ -201,6 +206,7 @@ impl Display {
                 .map(|(i, o)| Connector {
                     id: i as u32 + 1,
                     r#type: ConnectorType::Virtual,
+
                     connected: o.enabled,
                     possible_crtcs: 1 << i,
                     caps: ConnectorCaps(0),
@@ -209,6 +215,7 @@ impl Display {
                     edid: o.edid.clone(),
                 })
                 .collect(),
+
             crtcs: (1..=outputs.len() as u32).collect(),
             planes,
         }
@@ -233,6 +240,7 @@ impl Display {
         format: u32,
     ) -> Result<DumbBuffer, Status> {
         let device_format = device_format(format).ok_or(Status::InvalidArgs)?;
+
         if width == 0 || height == 0 {
             return Err(Status::InvalidArgs);
         }
@@ -260,6 +268,7 @@ impl Display {
     async fn import_memory(&self, q: DisplayImportMemoryRequest) -> Result<u32, Status> {
         let device_format = device_format(q.format).ok_or(Status::InvalidArgs)?;
         let line = q.width.checked_mul(4).ok_or(Status::InvalidArgs)?;
+
         if q.width == 0
             || q.height == 0
             || q.width > MAX_SIZE
@@ -281,6 +290,7 @@ impl Display {
         let process = self.gpu.process();
         let mapping = Mapping::new(process, PERM_READ, q.memory.raw(), first, end - first)
             .map_err(|_| Status::InvalidArgs)?;
+
         let resource = self.gpu.create(q.width, q.height, device_format).await?;
         let source = Source::Imported {
             mapping,
@@ -328,6 +338,7 @@ impl Display {
                 lacking.forget(id);
             }
             let gpu = self.gpu.clone();
+
             self.spawner.spawn(async move {
                 // Only the buffer held its resource.
                 if let Ok(resource) = Rc::try_unwrap(buffer.resource) {
@@ -345,6 +356,7 @@ impl Display {
             b.destroyed = true;
         }
         self.syncs.borrow_mut().clear();
+
         let shown: Vec<usize> = self
             .crtcs
             .borrow()
@@ -364,6 +376,7 @@ impl Display {
             .iter_mut()
             .for_each(Lacking::reset);
         let display = self.clone();
+
         self.spawner.spawn(async move {
             for i in shown {
                 if log != Some(i as u32) {
@@ -373,6 +386,7 @@ impl Display {
                 let hide = protocol::update_cursor(i as u32, 0, 0, 0, (0, 0));
                 let _ = display.gpu.cursor(&hide).await;
             }
+
             display.release_unused();
         });
     }
@@ -409,6 +423,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     resources: display.resources(),
                 },
             ),
+
             DisplayRequest::CreateDumbBuffer(q, r) => {
                 let created = display.create_dumb(q.width, q.height, q.format).await;
                 r.reply(
@@ -416,6 +431,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     created.map(|buffer| DisplayCreateDumbBufferResponse { buffer }),
                 )
             }
+
             // The driver has no render part, so no token is its own.
             DisplayRequest::ImportBuffer(_, r) => r.reply(s, Err(Status::NotFound)),
             DisplayRequest::DestroyBuffer(q) => {
@@ -432,6 +448,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                 display.syncs.borrow_mut().remove(&q.sync);
                 Ok(())
             }
+
             DisplayRequest::Commit(q, r) => {
                 let committed = display.commit(q.commit, &server);
                 r.reply(

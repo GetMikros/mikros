@@ -31,6 +31,7 @@ impl Version {
             Some((core, pre)) => (core, Some(pre)),
             None => (text, None),
         };
+
         let mut parts = core.split('.');
         let major = number(parts.next()?)?;
         let minor = number(parts.next()?)?;
@@ -43,6 +44,7 @@ impl Version {
         // between dots are not empty, as Semantic Versioning orders them.
         let pre = match pre {
             None => None,
+
             Some(pre) => {
                 let chars = pre
                     .chars()
@@ -53,6 +55,7 @@ impl Version {
                 Some(String::from(pre))
             }
         };
+
         Some(Version {
             major,
             minor,
@@ -81,6 +84,7 @@ fn identifier(a: &str, b: &str) -> Ordering {
             .then(|| s.parse::<u64>().ok())
             .flatten()
     };
+
     match (numeric(a), numeric(b)) {
         (Some(x), Some(y)) => x.cmp(&y),
         (Some(_), None) => Ordering::Less,
@@ -99,6 +103,7 @@ impl Ord for Version {
             // A pre-release comes before its release.
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
+
             (Some(a), Some(b)) => {
                 let (mut a, mut b) = (a.split('.'), b.split('.'));
                 loop {
@@ -106,6 +111,7 @@ impl Ord for Version {
                         (None, None) => return Ordering::Equal,
                         (None, Some(_)) => return Ordering::Less,
                         (Some(_), None) => return Ordering::Greater,
+
                         (Some(x), Some(y)) => match identifier(x, y) {
                             Ordering::Equal => {}
                             order => return order,
@@ -140,6 +146,7 @@ impl Range {
     /// The range `text` names, comparisons separated by `,`, or `None`.
     pub fn parse(text: &str) -> Option<Range> {
         let mut comparisons = Vec::new();
+
         for part in text.split(',') {
             let (comparison, rest) = if let Some(rest) = part.strip_prefix(">=") {
                 (Comparison::GreaterOrEqual, rest)
@@ -152,6 +159,7 @@ impl Range {
             } else {
                 (Comparison::Equal, part.strip_prefix('=')?)
             };
+
             comparisons.push((comparison, Version::parse(rest)?));
         }
         Some(Range(comparisons))
@@ -161,6 +169,7 @@ impl Range {
     pub fn contains(&self, version: &Version) -> bool {
         self.0.iter().all(|(comparison, bound)| {
             let order = version.cmp(bound);
+
             match comparison {
                 Comparison::Equal => order == Ordering::Equal,
                 Comparison::Greater => order == Ordering::Greater,
@@ -185,6 +194,7 @@ mod tests {
     fn parses_versions() {
         assert_eq!(v("1.20.3").to_string(), "1.20.3");
         assert_eq!(v("0.0.0-rc.1-x").pre.as_deref(), Some("rc.1-x"));
+
         for bad in [
             "1.2",
             "1.2.3.4",
@@ -217,6 +227,7 @@ mod tests {
             "2.0.0",
             "10.0.0",
         ];
+
         for pair in ordered.windows(2) {
             assert!(v(pair[0]) < v(pair[1]), "{} < {}", pair[0], pair[1]);
         }
@@ -231,6 +242,7 @@ mod tests {
         assert!(!range.contains(&v("2.0.0")));
         // A pre-release of 2.0.0 comes before 2.0.0.
         assert!(range.contains(&v("2.0.0-rc.1")));
+
         assert!(!range.contains(&v("1.1.9")));
         assert!(Range::parse("=1.0.0").unwrap().contains(&v("1.0.0")));
         assert!(Range::parse(">1.0.0").unwrap().contains(&v("1.0.1")));

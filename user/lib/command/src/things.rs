@@ -67,6 +67,7 @@ impl Directory {
         };
         let client = ServicesClient::new(client);
         let mut names: Vec<String> = Vec::new();
+
         loop {
             let Ok(page) = client.list(names.last().cloned(), deadline) else {
                 return names;
@@ -84,6 +85,7 @@ impl Directory {
         };
         let client = AccountsClient::new(client);
         let (mut names, mut after) = (Vec::new(), 0);
+
         while let Ok(page) = client.list_users(after, deadline) {
             let Some(last) = page.users.last().map(|u| u.id) else {
                 break;
@@ -101,10 +103,12 @@ impl Directory {
         let client = InstallerClient::new(client);
         let mut names: Vec<String> = Vec::new();
         let mut after = String::new();
+
         while let Ok(Ok(page)) = client.list(after.clone(), deadline) {
             let Some(last) = page.packages.last().map(|p| p.id.clone()) else {
                 break;
             };
+
             // Libraries and drivers are packages too, but not apps.
             names.extend(
                 page.packages
@@ -123,6 +127,7 @@ impl Directory {
         };
         let client = BrokerClient::new(client);
         let mut names: Vec<String> = Vec::new();
+
         loop {
             let after = names.last().cloned().unwrap_or_default();
             match client.list_permissions(after, deadline) {
@@ -139,6 +144,7 @@ impl Directory {
         let client = VolumesClient::new(client);
         let mut names: Vec<String> = Vec::new();
         let mut after = String::new();
+
         while let Ok(Ok(page)) = client.list(after.clone(), deadline) {
             let Some(last) = page.volumes.last().map(|v| v.id.clone()) else {
                 break;
@@ -165,6 +171,7 @@ impl Directory {
                 .entries
                 .last()
                 .map(|e| format!("{}/{}", e.class, e.name));
+
             names.extend(
                 page.entries
                     .into_iter()

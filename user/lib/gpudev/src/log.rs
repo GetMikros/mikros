@@ -93,6 +93,7 @@ impl Log {
         }
         let size = screen.size();
         let (width, height) = size;
+
         let cols = width as usize / CELL_WIDTH;
         let rows = height as usize / CELL_HEIGHT;
         let tail = self.tail.borrow();
@@ -122,6 +123,7 @@ impl Log {
                 screen.write_row(y, &mut core::iter::repeat_n(BACKGROUND, width as usize));
             }
         }
+
         self.drawn.set(Some(Drawn {
             size,
             top,
@@ -142,6 +144,7 @@ pub async fn follow<B: Backend + 'static>(
     let Ok((client, server)) = endpoints::<Reader>() else {
         return;
     };
+
     // The connection waits while the log service does not run.
     match directory
         .connect(READER.into(), None, server.into_handle())
@@ -162,6 +165,7 @@ pub async fn follow<B: Backend + 'static>(
         return;
     }
     let log = &device.log;
+
     loop {
         let after = log.tail.borrow().latest();
         let Ok(read) = reader.read(after, BATCH).await else {

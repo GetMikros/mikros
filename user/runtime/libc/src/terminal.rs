@@ -26,6 +26,7 @@ const FOREVER: i64 = i64::MAX;
 const SAME_RIGHTS: u32 = 1 << 31;
 /// The most bytes one request carries.
 const TRANSFER_MAX: u64 = 32768;
+
 /// The `ioctl` requests of musl's terminal functions.
 const TCGETS: u64 = 0x5401;
 const TCSETS: u64 = 0x5402;
@@ -43,6 +44,7 @@ const TIOCSWINSZ: u64 = 0x5414;
 const TIOCGPTN: u64 = 0x8004_5430;
 /// `TCFLSH`'s queues.
 const TCIFLUSH: u64 = 0;
+
 const TCOFLUSH: u64 = 1;
 const TCIOFLUSH: u64 = 2;
 /// musl's `struct termios`: four flag words, `c_line`, 32 control
@@ -111,6 +113,7 @@ impl Terminal {
     /// Runs `call` with this process's connection, making it first.
     fn with<T>(&self, call: impl FnOnce(&mut Access) -> T) -> Result<T, i64> {
         let mut access = self.access.lock();
+
         if access.is_none() {
             let raw = crate::startup::directory();
             // The directory connection stays the process's.
@@ -119,6 +122,7 @@ impl Terminal {
                 unsafe { OwnedHandle::from_raw(raw) },
             )));
             let (client, server) = endpoints::<Protocol>().map_err(|_| EIO)?;
+
             match directory.connect(TERMINAL.into(), None, server.into_handle(), FOREVER) {
                 Ok(Ok(_)) => {}
                 _ => return Err(EIO),
@@ -139,6 +143,7 @@ impl Terminal {
         let deadline = self.deadline();
         let count = len.min(TRANSFER_MAX) as u32;
         let read = self.with(|a| a.client.read(token, count, deadline, FOREVER));
+
         match read {
             Ok(Ok(Ok(r))) => {
                 let n = r.data.len().min(len as usize);
@@ -180,6 +185,7 @@ impl Terminal {
                 Ok(Err(_)) => EIO,
                 Err(e) => e,
             };
+
             return if done > 0 { done as i64 } else { -error };
         }
         done as i64
@@ -189,6 +195,7 @@ impl Terminal {
     /// terminal, which has `USER0` for input and `USER1` for output.
     pub fn readiness(&self) -> Result<sys::Handle, i64> {
         let token = self.token()?;
+
         self.with(|a| {
             if a.readiness.is_none() {
                 match a.client.get_readiness(token, FOREVER) {
@@ -223,6 +230,7 @@ pub fn control_standard_input() {
     let Some(description) = crate::fd::get(0) else {
         return;
     };
+
     if let crate::fd::Description::Terminal(terminal) = &*description
         && crate::process::leads_session()
     {
@@ -240,6 +248,7 @@ fn control(
 ) -> Result<i64, i64> {
     let done = |r: Result<Result<(), Status>, _>| match r {
         Ok(Ok(())) => Ok(0),
+
         Ok(Err(status)) => Err(errno(status)),
         Err(_) => Err(EIO),
     };
@@ -265,6 +274,7 @@ fn control(
             {
                 bytes[i * 4..i * 4 + 4].copy_from_slice(&word.to_ne_bytes());
             }
+
             bytes[TERMIOS_CC..TERMIOS_CC + NCCS].copy_from_slice(&a.control_chars);
             bytes[TERMIOS_ISPEED..TERMIOS_ISPEED + 4].copy_from_slice(&a.input_speed.to_ne_bytes());
             bytes[TERMIOS_OSPEED..TERMIOS_OSPEED + 4]
@@ -282,6 +292,7 @@ fn control(
                 |at: usize| u32::from_ne_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
             let mut control_chars = [0u8; NCCS];
             control_chars.copy_from_slice(&bytes[TERMIOS_CC..TERMIOS_CC + NCCS]);
+
             let attributes = Attributes {
                 input_flags: word(0),
                 output_flags: word(4),
@@ -322,6 +333,7 @@ fn control(
                 .make_controlling(token, FOREVER)
                 .map(|r| r.map(|_| ())),
         ),
+
         TIOCGPGRP => match client.get_foreground(token, FOREVER) {
             Ok(Ok(r)) => {
                 // SAFETY: musl passes a `pid_t`.
@@ -342,6 +354,7 @@ fn control(
                     .map(|r| r.map(|_| ())),
             )
         }
+
         TIOCGWINSZ => match client.get_window_size(token, FOREVER) {
             Ok(Ok(r)) => {
                 let s = r.size;
@@ -374,12 +387,14 @@ fn control(
                 width: words[2],
                 height: words[3],
             };
+
             done(
                 client
                     .set_window_size(token, size, FOREVER)
                     .map(|r| r.map(|_| ())),
             )
         }
+
         _ => Err(ENOTTY),
     }
 }

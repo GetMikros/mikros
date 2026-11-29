@@ -58,6 +58,7 @@ pub fn connect(directory: &ClientEnd<Directory>) -> bool {
     // SAFETY: the handle stays the caller's: the client that borrows it
     // is forgotten below, so that it does not close it.
     let raw = unsafe { OwnedHandle::from_raw(directory.handle().raw()) };
+
     let borrowed = DirectoryClient::new(ClientEnd::new(raw));
     let connected = borrowed.connect(WRITER.into(), None, server.into_handle(), FOREVER);
     core::mem::forget(borrowed);
@@ -104,6 +105,7 @@ impl<const N: usize> Write for Message<N> {
 /// one, or else to the log service's `Writer` if it has one.
 pub fn write(severity: Severity, args: fmt::Arguments) {
     let log = LOG.load(Ordering::Relaxed);
+
     if log != 0 {
         let message = Message::<MESSAGE_MAX>::new(args);
         // SAFETY: the pointer and length describe `message.bytes`. A
@@ -116,6 +118,7 @@ pub fn write(severity: Severity, args: fmt::Arguments) {
                 message.len as u64,
             )
         };
+
         return;
     }
     let writer = WRITER_CHANNEL.load(Ordering::Acquire);
@@ -132,6 +135,7 @@ pub fn write(severity: Severity, args: fmt::Arguments) {
         Severity::Warning => service::Severity::Warning,
         Severity::Error => service::Severity::Error,
     };
+
     // SAFETY: the handle is the writer's, which stays open; the client
     // is forgotten below, so that it does not close it.
     let client = WriterClient::new(ClientEnd::new(unsafe { OwnedHandle::from_raw(writer) }));

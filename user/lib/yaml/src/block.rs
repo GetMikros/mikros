@@ -13,6 +13,7 @@ impl Parser<'_> {
         if self.column() == 0 && self.peek() == Some(b'%') {
             return Err(self.error(ErrorKind::Unsupported));
         }
+
         if self.at_marker() && self.peek() == Some(b'-') {
             self.pos += 3;
             self.skip_spaces();
@@ -29,6 +30,7 @@ impl Parser<'_> {
             if self.text[self.pos..].starts_with("...") && self.at_marker() {
                 self.pos += 3;
                 self.skip_spaces();
+
                 if self.skip_to_content()?.is_some() {
                     return Err(self.error(ErrorKind::MultipleDocuments));
                 }
@@ -46,6 +48,7 @@ impl Parser<'_> {
                     ..
                 },
             ) => Ok(root),
+
             _ => Err(Error {
                 line: line + 1,
                 column: column + 1,
@@ -70,6 +73,7 @@ impl Parser<'_> {
             Some(b'[' | b'{') => {
                 let node = self.flow()?;
                 self.skip_spaces();
+
                 if self.peek() == Some(b':') && is_break_or_space(self.peek_at(1)) {
                     return Err(Error {
                         line: line + 1,
@@ -80,6 +84,7 @@ impl Parser<'_> {
                 self.end_line()?;
                 node
             }
+
             Some(b'|' | b'>') => self.block_scalar(parent)?,
             Some(b'?') if is_break_or_space(self.peek_at(1)) => {
                 return Err(self.error(ErrorKind::Unsupported));
@@ -101,6 +106,7 @@ impl Parser<'_> {
                         column: column + 1,
                         value: self.node(Value::Scalar(String::new(), Style::Plain), line, column),
                     };
+
                     self.block_map(column, first)?
                 } else if style == Style::Plain {
                     let text = self.plain_rest(parent, text)?;
@@ -123,6 +129,7 @@ impl Parser<'_> {
         let Some(indent) = self.skip_to_content()? else {
             return Ok(empty);
         };
+
         if self.at_marker() {
             return Ok(empty);
         }
@@ -145,6 +152,7 @@ impl Parser<'_> {
                 Some(entry) => entry,
                 None => self.key()?,
             };
+
             if entries.iter().any(|e| e.key == entry.key) {
                 return Err(Error {
                     line: entry.line,
@@ -163,6 +171,7 @@ impl Parser<'_> {
                 self.node_here(indent as isize, false)?
             };
             entries.push(entry);
+
             match self.peek() {
                 None => break,
                 _ if self.at_marker() => break,
@@ -179,6 +188,7 @@ impl Parser<'_> {
     /// A key of a block mapping at the cursor, which stops on its colon.
     fn key(&mut self) -> Result<Entry, Error> {
         let (line, column) = (self.line, self.column());
+
         match self.peek() {
             Some(b'[' | b'{') => return Err(self.error(ErrorKind::NonScalarKey)),
             Some(b'?') if is_break_or_space(self.peek_at(1)) => {
@@ -219,6 +229,7 @@ impl Parser<'_> {
                 self.skip_spaces();
                 self.node_here(indent as isize, true)?
             };
+
             items.push(item);
             match self.peek() {
                 None => break,
@@ -228,6 +239,7 @@ impl Parser<'_> {
                 _ => return Err(self.error(ErrorKind::Indentation)),
             }
         }
+
         self.depth -= 1;
         Ok(self.node(Value::List(items), line, column))
     }

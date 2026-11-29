@@ -62,6 +62,7 @@ fn detailed(d: &[u8]) -> Option<Timing> {
     let hblank = u32::from(d[3]) | (u32::from(d[4] & 0x0f) << 8);
     let height = u32::from(d[5]) | (u32::from(d[7] & 0xf0) << 4);
     let vblank = u32::from(d[6]) | (u32::from(d[7] & 0x0f) << 8);
+
     let total = u64::from(width + hblank) * u64::from(height + vblank);
     if width == 0 || height == 0 || total == 0 {
         return None;
@@ -80,6 +81,7 @@ fn standard(s: &[u8]) -> Option<Timing> {
         return None;
     }
     let width = (u32::from(s[0]) + 31) * 8;
+
     let height = match s[1] >> 6 {
         0 => width * 10 / 16,
         1 => width * 3 / 4,
@@ -95,6 +97,7 @@ pub fn modes(blob: &[u8]) -> Vec<Timing> {
         return Vec::new();
     };
     let sum = block.iter().fold(0u8, |s, b| s.wrapping_add(*b));
+
     if block[..8] != HEADER || sum != 0 {
         return Vec::new();
     }
@@ -114,6 +117,7 @@ pub fn modes(blob: &[u8]) -> Vec<Timing> {
     let bits = u32::from(block[ESTABLISHED]) << 9
         | u32::from(block[ESTABLISHED + 1]) << 1
         | u32::from(block[ESTABLISHED + 2] >> 7);
+
     for (i, mode) in ESTABLISHED_MODES.iter().enumerate() {
         if bits & (1 << (16 - i)) != 0
             && let Some((w, h, r)) = *mode
@@ -147,6 +151,7 @@ mod tests {
         ];
         b[DESCRIPTORS..DESCRIPTORS + DESCRIPTOR].copy_from_slice(&dtd);
         let mut interlaced = dtd;
+
         interlaced[17] |= 0x80;
         let second = DESCRIPTORS + DESCRIPTOR;
         b[second..second + DESCRIPTOR].copy_from_slice(&interlaced);

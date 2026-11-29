@@ -89,6 +89,7 @@ impl State {
         match event.kind {
             EV_KEY if event.value == 0 => clear_bit(&mut self.keys, event.code),
             EV_KEY => set_bit(&mut self.keys, event.code),
+
             EV_LED if event.code < 16 => {
                 let bit = 1 << event.code;
                 if event.value == 0 {
@@ -97,6 +98,7 @@ impl State {
                     self.leds |= bit;
                 }
             }
+
             EV_ABS => {
                 if let Some(axis) = self.absolute.iter_mut().find(|(c, _)| *c == event.code) {
                     axis.1 = event.value;
@@ -137,6 +139,7 @@ impl Stream {
         let Some(last) = group.last() else {
             return;
         };
+
         if self.dropped {
             let dropped = Event::new(last.timestamp, EV_SYN, SYN_DROPPED, 0);
             if send(&[dropped]).is_err() {

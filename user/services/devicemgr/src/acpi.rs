@@ -30,6 +30,7 @@ impl Memory<'_> {
         let start = phys & !(PAGE_SIZE - 1);
         let end = phys.checked_add(len as u64)?.next_multiple_of(PAGE_SIZE);
         let mut mem = 0;
+
         // SAFETY: the out pointer is valid for the call.
         let status = unsafe {
             sys::mem_create_physical(self.root.raw(), start, end - start, CACHED, &mut mem)
@@ -62,6 +63,7 @@ impl Memory<'_> {
         // below.
         let bytes =
             unsafe { core::slice::from_raw_parts((at as usize + offset) as *const u8, len) };
+
         let copy = bytes.to_vec();
         // SAFETY: the call takes no pointers.
         unsafe { sys::vm_unmap(self.process, at, end - start) };
@@ -91,6 +93,7 @@ impl Memory<'_> {
             Some(xsdt) => (self.table(xsdt)?, 8),
             None => (self.table(u64::from(u32_at(&pointer, 16)?))?, 4),
         };
+
         root[HEADER_SIZE..]
             .chunks_exact(entry)
             .map(|e| match entry {
@@ -114,6 +117,7 @@ pub struct Ecam {
 /// reserved bytes.
 pub fn ecams(mcfg: &[u8]) -> impl Iterator<Item = Ecam> + '_ {
     let (entries, _) = mcfg.get(HEADER_SIZE + 8..).unwrap_or(&[]).as_chunks::<16>();
+
     entries
         .iter()
         .map(|e| Ecam {
@@ -137,6 +141,7 @@ pub fn interrupt_controllers(madt: &[u8]) -> Vec<u64> {
     let mut found = Vec::new();
     let mut local = u32_at(madt, HEADER_SIZE).map(u64::from);
     let mut at = HEADER_SIZE + 8;
+
     while let (Some(&kind), Some(&len)) = (madt.get(at), madt.get(at + 1)) {
         let len = usize::from(len);
         if len < 2 {
@@ -149,6 +154,7 @@ pub fn interrupt_controllers(madt: &[u8]) -> Vec<u64> {
         }
         at += len;
     }
+
     found.extend(local);
     found
 }

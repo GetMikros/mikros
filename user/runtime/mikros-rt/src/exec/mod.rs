@@ -16,6 +16,7 @@ use alloc::rc::Rc;
 use alloc::sync::Arc;
 use alloc::task::Wake;
 use alloc::vec::Vec;
+
 use core::cell::RefCell;
 use core::future::Future;
 use core::pin::Pin;
@@ -97,6 +98,7 @@ impl Executor {
             sleeping: AtomicBool::new(false),
             port: reactor.port(),
         });
+
         Ok(Executor {
             reactor,
             spawner: Spawner {
@@ -126,6 +128,7 @@ impl Executor {
     /// Takes the spawned tasks, which are ready to be polled.
     fn adopt(&mut self) {
         let new = core::mem::take(&mut *self.spawner.new.borrow_mut());
+
         for task in new {
             let id = match self.tasks.iter().position(Option::is_none) {
                 Some(free) => {
@@ -137,6 +140,7 @@ impl Executor {
                     self.tasks.len() - 1
                 }
             };
+
             self.ready.ids.lock().push_back(id);
         }
     }
@@ -156,9 +160,11 @@ impl Executor {
             // already queued, so that tasks that wake themselves do not
             // keep packets from the others.
             let mut round = core::mem::take(&mut *self.ready.ids.lock());
+
             while let Some(id) = round.pop_front() {
                 if id == MAIN {
                     let mut cx = Context::from_waker(&main_waker);
+
                     if let Poll::Ready(out) = main.as_mut().poll(&mut cx) {
                         // The rest of the round stays ready for the next
                         // call.
@@ -199,6 +205,7 @@ impl Executor {
             // A task that has completed may still be woken.
             return;
         };
+
         if task
             .as_mut()
             .poll(&mut Context::from_waker(&waker))
@@ -216,6 +223,7 @@ impl Executor {
             self.ready.sleeping.store(false, Ordering::Release);
             return;
         }
+
         let taken = self.reactor.take(i64::MAX);
         self.ready.sleeping.store(false, Ordering::Release);
         if let Taken::Packet(packet) = taken {

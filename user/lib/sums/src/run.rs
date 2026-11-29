@@ -18,6 +18,7 @@ use std::process::ExitCode;
 pub fn run(algorithm: &'static Algorithm, list: Lister) -> ExitCode {
     let a = algorithm;
     let run = start(a.command, list);
+
     if let Some(why) = refused(&run) {
         complain(a.command, &run, why);
         return ExitCode::from(INVALID);
@@ -38,6 +39,7 @@ pub fn run(algorithm: &'static Algorithm, list: Lister) -> ExitCode {
         }
         failed = true;
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),
@@ -55,6 +57,7 @@ fn refused(run: &Run) -> Option<&'static str> {
         }
         return None;
     }
+
     if CHECKING.iter().any(|o| run.has(o)) {
         return Some("--quiet, --status, --strict and --warn apply only with -c");
     }
@@ -79,6 +82,7 @@ fn hash(a: &Algorithm, run: &Run, operands: &[String], out: &mut dyn Write) -> b
         true => Paint::never(),
         false => Paint::stdout(run),
     };
+
     let form = Form {
         binary: run.has("-b"),
         tag: run.has("--tag"),
@@ -95,6 +99,7 @@ fn hash(a: &Algorithm, run: &Run, operands: &[String], out: &mut dyn Write) -> b
                 failed = true;
             }
             Ok(hash) if json => rows.push((operand.clone(), hash)),
+
             Ok(hash) => {
                 if write(
                     a,
@@ -119,6 +124,7 @@ fn hash(a: &Algorithm, run: &Run, operands: &[String], out: &mut dyn Write) -> b
 fn write(a: &Algorithm, run: &Run, out: &mut dyn Write, bytes: &[u8]) -> bool {
     match out.write_all(bytes) {
         Ok(()) => false,
+
         Err(e) => {
             if e.kind() != io::ErrorKind::BrokenPipe {
                 complain(a.command, run, &format!("standard output: {e}"));
@@ -168,6 +174,7 @@ fn check(a: &Algorithm, run: &Run, lists: &[String], out: &mut dyn Write) -> boo
                         );
                     }
                 }
+
                 failed |= tally.mismatched > 0
                     || tally.unread > 0
                     || (run.has("--strict") && tally.improper > 0);
@@ -187,6 +194,7 @@ fn check_list(
     out: &mut dyn Write,
 ) -> Option<Tally> {
     let paint = Paint::stdout(run);
+
     let quiet = run.has("--quiet");
     let status = run.has("--status");
     let end = if run.has("-z") { b'\0' } else { b'\n' };
@@ -197,10 +205,12 @@ fn check_list(
         if line.first() == Some(&b'#') {
             continue;
         }
+
         let Some(listed) = sums::parse(a, line) else {
             tally.improper += 1;
             if run.has("--warn") {
                 let number = number + 1;
+
                 complain(
                     a.command,
                     run,
@@ -222,6 +232,7 @@ fn check_list(
                 tally.unread += 1;
                 ("FAILED open or read", Role::Error)
             }
+
             Ok(hash) if hash == listed.hash => ("OK", Role::Ok),
             Ok(_) => {
                 tally.mismatched += 1;
@@ -240,6 +251,7 @@ fn check_list(
         if escaped {
             line.push(b'\\');
         }
+
         let kind = paint.entry_type(OsStr::from_bytes(&listed.name));
         line.extend(sums::paint_bytes(paint, Role::Path(kind), &name));
         line.extend_from_slice(b": ");

@@ -12,6 +12,7 @@ impl<'a> Parser<'a> {
         let first = self.peek();
         let next = self.peek_at(1);
         let ends_indicator = |b: Option<u8>| is_break_or_space(b) || (flow && is_flow(b));
+
         let starts = match first {
             Some(b'-' | b'?' | b':') => !ends_indicator(next),
             Some(
@@ -21,6 +22,7 @@ impl<'a> Parser<'a> {
             None | Some(b'\n') => false,
             _ => true,
         };
+
         if !starts {
             return Err(self.error(ErrorKind::Syntax));
         }
@@ -34,6 +36,7 @@ impl<'a> Parser<'a> {
         let text = self.text;
         let start = self.pos;
         let mut end = self.pos;
+
         loop {
             match self.peek() {
                 None | Some(b'\n') => break,
@@ -41,6 +44,7 @@ impl<'a> Parser<'a> {
                 Some(b'#') if is_space(self.peek_back()) => break,
                 b if flow && is_flow(b) => break,
                 Some(b' ' | b'\t') => self.bump(),
+
                 Some(_) => {
                     self.bump();
                     end = self.pos;
@@ -63,6 +67,7 @@ impl<'a> Parser<'a> {
             }
             let mark = self.mark();
             let mut breaks = 0;
+
             while self.peek() == Some(b'\n') {
                 self.bump();
                 breaks += 1;
@@ -81,6 +86,7 @@ impl<'a> Parser<'a> {
             if self.peek() == Some(b':') {
                 return Err(self.error(ErrorKind::Syntax));
             }
+
             if breaks == 1 {
                 text.push(' ');
             } else {

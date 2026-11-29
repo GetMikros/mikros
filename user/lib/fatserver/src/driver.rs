@@ -122,6 +122,7 @@ impl Thread {
             return None;
         }
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         let mapped = unsafe {
             sys::vm_map(
@@ -143,6 +144,7 @@ impl Thread {
         }
         let name = b"fat-driver";
         let mut thread = 0;
+
         // SAFETY: the name and the out pointer are valid for the call.
         let created =
             unsafe { sys::thread_create(process, name.as_ptr(), name.len() as u64, &mut thread) };
@@ -158,6 +160,7 @@ impl Thread {
     /// start.
     pub fn start(self, server: DriverServer, process: sys::Handle) -> bool {
         let serving = Box::into_raw(Box::new((server, process)));
+
         // SAFETY: the stack is mapped and unused, 8 bytes below a 16-byte
         // boundary as a function's entry expects; `serve` takes the box.
         let started = unsafe {
@@ -203,6 +206,7 @@ extern "sysv64" fn serve(serving: u64, _: u64) -> ! {
                 END.advance(2);
                 break;
             }
+
             DriverRequest::Reconnect(request, responder) => {
                 let reconnected = GATE.reconnect(request.bus, process);
                 responder.reply(&server, reconnected.map(|()| DriverReconnectResponse {}))

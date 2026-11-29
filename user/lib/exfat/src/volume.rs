@@ -27,6 +27,7 @@ pub struct Volume<D> {
     pub(crate) bitmap: Bitmap,
     /// Where to look for free clusters next.
     pub(crate) hint: u32,
+
     pub(crate) writable: bool,
     /// Whether the volume is marked dirty only while a change is in
     /// progress, as `begin_change` and `end_change` mark it, rather than
@@ -60,6 +61,7 @@ impl<D: Device> Volume<D> {
         let mut disk = Disk::new(device, BLOCK as u32);
         let layout = boot_region(&mut disk, size)?;
         let clean = layout.flags & boot::VOLUME_DIRTY == 0;
+
         let mut volume = Volume {
             disk,
             writable: writable && clean && layout.region == 0,
@@ -70,6 +72,7 @@ impl<D: Device> Volume<D> {
             quick,
             dirs: BTreeMap::new(),
         };
+
         volume.read_critical()?;
         if volume.writable && !quick {
             volume.set_dirty(true)?;
@@ -84,6 +87,7 @@ impl<D: Device> Volume<D> {
     fn read_critical(&mut self) -> Result<(), Error> {
         let root = self.root_bytes()?;
         let (mut bitmap, mut table) = (None, None);
+
         for e in root.as_chunks::<ENTRY>().0 {
             match e[0] {
                 entry::END => break,
@@ -91,6 +95,7 @@ impl<D: Device> Volume<D> {
                 entry::BITMAP if bitmap.is_none() && e[1] & 1 == self.layout.active => {
                     bitmap = Some(entry::extent(e))
                 }
+
                 entry::UPCASE if table.is_none() => {
                     table = Some((entry::extent(e), entry::table_checksum(e)))
                 }
@@ -107,6 +112,7 @@ impl<D: Device> Volume<D> {
             return Err(Error::Invalid);
         }
         self.upcase = Upcase::parse(&bytes);
+
         let (first, len) = bitmap.ok_or(Error::Invalid)?;
         if len.saturating_mul(8) < u64::from(self.layout.clusters) {
             return Err(Error::Invalid);
@@ -126,6 +132,7 @@ impl<D: Device> Volume<D> {
     ) -> Result<Vec<u8>, Error> {
         let size = self.layout.cluster_size as usize;
         let mut bytes = vec![0u8; clusters.len() * size];
+
         for (chunk, &c) in bytes.chunks_mut(size).zip(clusters) {
             let at = self.layout.cluster_start(c);
             match cached {
@@ -150,6 +157,7 @@ impl<D: Device> Volume<D> {
             false => self.layout.flags & !boot::VOLUME_DIRTY,
         };
         let clusters = u64::from(self.layout.clusters);
+
         let used = clusters - u64::from(self.bitmap.free);
         let mut fields = [0u8; 7];
         self.disk.read(boot::FLAGS_AT as u64, &mut fields)?;
@@ -241,6 +249,7 @@ impl<D: Device> Volume<D> {
         count: Option<u64>,
     ) -> Result<Vec<u32>, Error> {
         let heap = u64::from(self.layout.clusters);
+
         if count == Some(0) {
             return Ok(Vec::new());
         }
@@ -259,6 +268,7 @@ impl<D: Device> Volume<D> {
                 return Err(Error::Io);
             }
             chain.push(at);
+
             if count == Some(chain.len() as u64) {
                 return Ok(chain);
             }
@@ -280,6 +290,7 @@ impl<D: Device> Volume<D> {
         near: &mut (u32, u64),
     ) -> Result<u32, Error> {
         let heap = u64::from(self.layout.clusters);
+
         if index >= heap || !self.layout.is_data(first) {
             return Err(Error::Io);
         }
@@ -295,6 +306,7 @@ impl<D: Device> Volume<D> {
             true => *near,
             false => (first, 0),
         };
+
         while i < index {
             at = self.fat(at)?;
             if !self.layout.is_data(at) {
@@ -309,6 +321,7 @@ impl<D: Device> Volume<D> {
     /// The volume label, or `None` when the volume has none.
     pub fn label(&mut self) -> Result<Option<String>, Error> {
         let root = self.root_bytes()?;
+
         for e in root.as_chunks::<ENTRY>().0 {
             match e[0] {
                 entry::END => break,
@@ -319,6 +332,7 @@ impl<D: Device> Volume<D> {
                 _ => {}
             }
         }
+
         Ok(None)
     }
 }
@@ -342,6 +356,7 @@ fn boot_region<D: Device>(disk: &mut Disk<D>, size: u64) -> Result<Layout, Error
         }
         let mut region = vec![0u8; len as usize];
         disk.read_direct(len, &mut region)?;
+
         if let Ok(layout) = Layout::parse(&region, boot::REGION_SECTORS, size)
             && layout.sector_size == 1 << shift
         {
