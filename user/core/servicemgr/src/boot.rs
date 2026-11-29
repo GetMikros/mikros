@@ -46,6 +46,7 @@ fn priority_resource(
     last: i64,
 ) -> Result<OwnedHandle, sys::Status> {
     let mut out = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe {
         sys::resource_create(
@@ -57,6 +58,7 @@ fn priority_resource(
             &mut out,
         )
     };
+
     if status != mikros_rt::OK {
         return Err(status);
     }
@@ -73,6 +75,7 @@ impl BootHandles {
                 .position(|h| h.role == HandleRole::User && h.id == id)?;
             Some(handles.remove(at).handle)
         };
+
         BootHandles {
             root_resource: take(ROOT_RESOURCE_ID),
             log: take(LOG_ID),
@@ -93,6 +96,7 @@ impl BootHandles {
             );
             return;
         };
+
         match priority_resource(root, PRIORITY_FIRST, PRIORITY_LAST) {
             Ok(priority) => self.priority = Some(priority),
             Err(status) => {
@@ -111,6 +115,7 @@ impl BootHandles {
         if priority < PRIORITY_FIRST {
             return Ok(None);
         }
+
         let own = self
             .priority
             .as_ref()
@@ -148,6 +153,7 @@ impl BootHandles {
                     (&self.platform_info, PLATFORM_INFO_ID, "platform_info")
                 }
             };
+
             let Some(own) = own else {
                 if which == BootHandle::Framebuffer {
                     continue;
@@ -165,6 +171,7 @@ impl BootHandles {
             let mut copy = 0;
             // SAFETY: the out pointer is valid for the call.
             let status = unsafe { sys::handle_duplicate(own.raw(), rights, &mut copy) };
+
             if status != mikros_rt::OK {
                 return Err(format!("duplicating {name}: {status}"));
             }

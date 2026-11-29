@@ -9,6 +9,7 @@ use crate::launch::{self, Started};
 use crate::sources::{SOURCES, Sources};
 use crate::status::State;
 use alloc::boxed::Box;
+
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -24,6 +25,7 @@ use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::endpoints;
 use mikros_rt::interfaces::mikros::acpi::{Acpi, AcpiAsyncClient, AcpiEvent};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     Shutdown as DriverShutdown, ShutdownAsyncClient as DriverShutdownAsyncClient,
     ShutdownKind as DriverShutdownKind,
@@ -41,6 +43,7 @@ const WINDOW: i64 = 60_000_000_000;
 const TERM: u32 = 15;
 const KILL: u32 = 9;
 const POLL: i64 = 10_000_000;
+
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 /// The ACPI server's service, which powers the machine off and restarts
 /// it.
@@ -58,6 +61,7 @@ pub struct Supervisor {
     pub reactor: Reactor,
     /// The service manager's own identity, for its broker connection.
     pub me: ClientIdentity,
+
     /// Where the standard output and error of services go.
     pub sources: Rc<Sources>,
     pub dir: Rc<Dir>,
@@ -72,6 +76,7 @@ pub struct Supervisor {
     /// How many of the services, the first ones, have their manifests
     /// in the boot image.
     pub boot_services: usize,
+
     /// The services that `ServiceControl` stopped, which are not
     /// restarted until it starts them.
     pub held: RefCell<BTreeSet<usize>>,
@@ -106,6 +111,7 @@ pub struct Supervisor {
             mikros_rt::interfaces::mikros::fs::NodeAsyncClient,
         )>,
     >,
+
     /// The tests of an automated run of selftest, none for every test,
     /// which the kernel command line asked for.
     pub selftest: Option<Vec<String>>,
@@ -159,6 +165,7 @@ impl Supervisor {
                     this.active.borrow_mut().insert(i);
                     this.running.borrow_mut().push((i, started.pid));
                     let (pid, streams) = (started.pid, started.streams.take());
+
                     this.watch(i, started);
                     if let Some((output, error)) = streams {
                         let app_id = this.service(i).app_id;
@@ -166,6 +173,7 @@ impl Supervisor {
                     }
                     true
                 }
+
                 Err(why) => {
                     mikros_rt::log!(Error, "service {name} did not start: {why}");
                     this.set_state(i, State::Failed);
@@ -192,6 +200,7 @@ impl Supervisor {
                 broker::start(launcher, boot, reactor, me, service, manifest).await?;
             *self.broker.borrow_mut() = Some(broker.clone());
             self.dir.set_broker(broker.clone());
+
             let others: Vec<usize> = self
                 .active
                 .borrow()
@@ -199,6 +208,7 @@ impl Supervisor {
                 .copied()
                 .filter(|&j| j != i)
                 .collect();
+
             for j in others {
                 if let Err(why) = self.grant(&broker, j).await {
                     mikros_rt::log!(Error, "{why}");
@@ -226,6 +236,7 @@ impl Supervisor {
     fn watch(self: &Rc<Self>, i: usize, started: Started) {
         let service = self.service(i);
         let name = service.name.clone();
+
         let Started {
             process, provider, ..
         } = started;
@@ -247,6 +258,7 @@ impl Supervisor {
             drop(process);
             this.running.borrow_mut().retain(|&(j, _)| j != i);
             let code = ended.map_or(0, |(code, _)| code);
+
             if this.stopping.get() {
                 this.ended(i, code, false);
                 this.set_state(i, State::Exited);
@@ -271,11 +283,13 @@ impl Supervisor {
                     this.active.borrow_mut().remove(&i);
                     this.dir.idle(&name);
                 }
+
                 After::Stop => {
                     this.set_state(i, State::Exited);
                     this.active.borrow_mut().remove(&i);
                     this.dir.never(&name);
                 }
+
                 After::GiveUp => {
                     this.set_state(i, State::Failed);
                     this.active.borrow_mut().remove(&i);
@@ -292,6 +306,7 @@ impl Supervisor {
     fn after(&self, i: usize, (code, signal): (i64, u32)) -> After {
         let service = self.service(i);
         let failed = code != 0 || signal != 0;
+
         let wanted = match service.restart {
             Restart::Always => true,
             Restart::OnFailure => failed,
@@ -307,6 +322,7 @@ impl Supervisor {
         while times.front().is_some_and(|&t| now - t >= WINDOW) {
             times.pop_front();
         }
+
         if times.len() >= RESTARTS_MAX {
             mikros_rt::log!(
                 Error,
@@ -325,6 +341,7 @@ impl Supervisor {
         let Some(i) = self.position(name) else {
             return;
         };
+
         // From now on, it is being started.
         if !self.starting.borrow_mut().insert(i) {
             return;
@@ -347,6 +364,7 @@ impl Supervisor {
                 }
             })
             .await;
+
             if !self.stopping.get() && !self.active.borrow().contains(&i) {
                 self.start_with_after(i, Vec::new()).await;
             }
@@ -379,6 +397,7 @@ impl Supervisor {
             .unwrap_or(i64::MAX)
             .saturating_mul(NANOS_PER_SECOND);
         let _ = self.launcher.kill(pid, TERM).await;
+
         if !self.terminated(i, now().saturating_add(timeout)).await {
             mikros_rt::log!(
                 Warning,
@@ -406,6 +425,7 @@ impl Supervisor {
                 .rev()
                 .find(|&&(i, _)| !self.is_log_service(i))
                 .copied();
+
             let Some((i, pid)) = last else {
                 break;
             };
@@ -430,6 +450,7 @@ impl Supervisor {
             true => DriverShutdownKind::PowerOff,
             false => DriverShutdownKind::Restart,
         };
+
         let set = async {
             let (client, server) = endpoints::<DriverShutdown>().map_err(|_| Status::NoMemory)?;
             self.dir
@@ -438,6 +459,7 @@ impl Supervisor {
             let client = DriverShutdownAsyncClient::new(client, self.reactor.clone());
             client.set_kind(kind).await.map_err(|_| Status::PeerClosed)
         };
+
         if let Err(status) = set.await {
             mikros_rt::log!(
                 Warning,
@@ -452,6 +474,7 @@ impl Supervisor {
         let listed = self.dir.list(&self.me, ACPI).await.ok()?;
         let instance = listed.into_iter().next()?;
         let (client, server) = endpoints::<Acpi>().ok()?;
+
         let connected = self
             .dir
             .connect(&self.me, ACPI.into(), Some(instance), server.into_handle())
@@ -468,6 +491,7 @@ impl Supervisor {
     /// closes.
     pub async fn watch_power_button(self: Rc<Self>) {
         self.dir.published(ACPI).await;
+
         let Some(acpi) = self.connect_acpi().await else {
             mikros_rt::log!(
                 Warning,
@@ -482,6 +506,7 @@ impl Supervisor {
                 continue;
             }
             mikros_rt::log!(Info, "the power button was pressed: shutting down");
+
             // A shutdown returns only when it failed.
             if let Err(status) = self.shutdown(ShutdownKind::PowerOff).await {
                 mikros_rt::log!(
@@ -502,9 +527,11 @@ impl Supervisor {
     pub async fn shutdown(&self, kind: ShutdownKind) -> Result<(), Status> {
         let restart = match kind {
             ShutdownKind::PowerOff => false,
+
             ShutdownKind::Restart => true,
             ShutdownKind::Unknown(_) => return Err(Status::InvalidArgs),
         };
+
         if self.stopping.replace(true) {
             return Err(Status::BadState);
         }
@@ -516,6 +543,7 @@ impl Supervisor {
         self.set_kind(!restart).await;
         mikros_rt::log!(Info, "shutting down: stopping the services");
         self.stop_all().await;
+
         let done = match restart {
             false => acpi.power_off().await.map(|r| r.map(drop)),
             true => acpi.restart().await.map(|r| r.map(drop)),
@@ -547,6 +575,7 @@ impl Supervisor {
                 let Some(j) = this.position(&after) else {
                     continue;
                 };
+
                 let failed = if chain.contains(&j) {
                     Some("waits for itself through after")
                 } else if this.active.borrow().contains(&j) {
@@ -556,6 +585,7 @@ impl Supervisor {
                 } else {
                     None
                 };
+
                 if let Some(why) = failed {
                     mikros_rt::log!(Error, "service {name} did not start: {why}");
                     this.set_state(i, State::Failed);
@@ -563,6 +593,7 @@ impl Supervisor {
                     return false;
                 }
             }
+
             this.start(i).await
         })
     }

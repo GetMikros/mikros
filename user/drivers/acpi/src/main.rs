@@ -31,6 +31,7 @@ use host::Host;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DriverAsyncServer, DriverConnectChildResponse, DriverPrepareShutdownResponse, DriverRequest,
     DriverStartRequest, DriverStartResponse, DriverStopResponse,
@@ -70,6 +71,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverAsyncServer::new(end, reactor.clone());
     let process = managed.header.process.raw();
@@ -89,6 +91,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     };
+
                     match start(request, process, directory, &reactor, &spawner).await {
                         Ok(now) => {
                             started = Some(now);
@@ -115,6 +118,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let kept = crate::acpica::power::keep_firmware_memory(
                         request.firmware_memory,
                     );
+
                     let (held, failed) = crate::acpica::power::hold_operation_regions();
                     mikros_rt::log!(
                         Info,
@@ -176,6 +180,7 @@ async fn start(
         .iter()
         .find(|p| p.key == RSDP)
         .and_then(|p| host::rsdp(&p.value));
+
     let Some(rsdp) = rsdp else {
         mikros_rt::log!(Error, "acpi: the device has no valid rsdp property");
         return Err(Status::InvalidArgs);
@@ -191,6 +196,7 @@ async fn start(
     }
     let acpi = Rc::new(Acpi::new(broker(&directory, reactor).await));
     service::watch_button(acpi.clone(), reactor.clone(), spawner);
+
     // The devices come first, as adding them holds up this thread, so
     // that the service is served as soon as it is published.
     let children = devices::add(host);
@@ -198,6 +204,7 @@ async fn start(
     let published = host
         .manager()
         .publish_service(CLASS.into(), client, FOREVER);
+
     if !matches!(published, Ok(Ok(_))) {
         mikros_rt::log!(Error, "acpi: publishing the acpi service failed");
         return Err(Status::Internal);

@@ -37,6 +37,7 @@ pub async fn follow(supervisor: Rc<Supervisor>) {
     // The disabled services, before any of the root's starts
     // (MIKSPEC-0036.R49).
     let state = NodeAsyncClient::new(state, reactor.clone());
+
     supervisor
         .dir
         .set_disabled(crate::disabled::read(&state, &reactor).await);
@@ -56,6 +57,7 @@ pub async fn follow(supervisor: Rc<Supervisor>) {
     register_programs(&supervisor, &system, &names).await;
     crate::grants::register(&supervisor, &system).await;
     give_drivers(&supervisor, &system, &drivers).await;
+
     start_services(&supervisor, new).await;
     // And those of the packages installed for every user.
     if let Err(e) = crate::packages::changed(&supervisor).await {
@@ -78,6 +80,7 @@ async fn give_drivers(
 ) {
     let given = async {
         let (node, server) = endpoints::<Node>().map_err(|e| alloc::format!("{e:?}"))?;
+
         match system.clone(server, Rights::READ).await {
             Ok(Ok(_)) => {}
             failed => return Err(alloc::format!("opening /system: {failed:?}")),
@@ -94,6 +97,7 @@ async fn give_drivers(
             .dir
             .connect(me, ROOT_DRIVERS.into(), None, server.into_handle())
             .await;
+
         connected.map_err(|status| alloc::format!("connecting: {status:?}"))?;
         let client = RootDriversAsyncClient::new(client, supervisor.reactor.clone());
         match client.root_available(node, folder).await {
@@ -143,6 +147,7 @@ fn usable_permissions(
                     Error,
                     "{path}: {name} is ignored: the broker does not know it"
                 );
+
                 false
             } else {
                 true
@@ -169,6 +174,7 @@ async fn register_programs(
             return;
         }
     };
+
     let Some(broker) = supervisor.broker.borrow().clone() else {
         mikros_rt::log!(
             Error,
@@ -189,6 +195,7 @@ async fn register_programs(
                 continue;
             }
         };
+
         let program = match mikros_manifest::parse_program(&name, &bytes) {
             Ok(manifest) => manifest.program,
             Err(e) => {
@@ -199,6 +206,7 @@ async fn register_programs(
                     e.column,
                     e.kind
                 );
+
                 continue;
             }
         };
@@ -214,6 +222,7 @@ async fn register_programs(
             );
             continue;
         }
+
         let permissions = usable_permissions(&path, program.permissions, &known);
         match broker::grant(&broker, &program.app_id, permissions).await {
             Ok(()) => registered += 1,
@@ -233,6 +242,7 @@ pub async fn start_services(
         return;
     }
     let first = supervisor.services.borrow().len();
+
     let (added, manifests): (Vec<_>, Vec<_>) = new.into_iter().unzip();
     supervisor
         .services
@@ -254,11 +264,13 @@ pub async fn start_services(
             Initially::Idle
         }
     });
+
     mikros_rt::log!(
         Info,
         "read {} more service manifests from the root file system",
         added.len()
     );
+
     for &i in plan.start.iter().filter(|&&i| i >= first) {
         if supervisor.dir.is_disabled(&all[i].name) {
             mikros_rt::log!(Info, "service {} is disabled", all[i].name);

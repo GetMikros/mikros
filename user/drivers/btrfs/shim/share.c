@@ -69,6 +69,7 @@ struct mikros_share {
 	 * for each lent page of it. */
 	struct xarray lent;
 	struct mutex lock;
+
 	/* Whether a writeback window is open, and how many lends are under
 	 * way, which a window waits for. */
 	bool window;
@@ -195,6 +196,7 @@ static int shared_writepages(struct address_space *mapping, struct writeback_con
 	harvest(share, 0, count);
 	/* Every dirty folio goes, so that no page stays recorded unwritten. */
 	wbc->nr_to_write = LONG_MAX;
+
 	ret = btrfs_ops->writepages(mapping, wbc);
 	wbc->nr_to_write = budget - (LONG_MAX - wbc->nr_to_write);
 	waited = filemap_fdatawait_range(mapping, 0, LLONG_MAX);
@@ -227,6 +229,7 @@ int mikros_btrfs_share(struct mikros_node *node, u64 cookie)
 		shared_ops.free_folio = shared_free_folio;
 		shared_ops.writepages = shared_writepages;
 	}
+
 	ret = -EEXIST;
 	if (share_of(mapping) || mapping->a_ops != btrfs_ops)
 		goto unlock;
@@ -246,6 +249,7 @@ int mikros_btrfs_share(struct mikros_node *node, u64 cookie)
 		kfree(share);
 		goto unlock;
 	}
+
 	/* The share stays as long as the inode, which it keeps. */
 	ihold(inode);
 	WRITE_ONCE(mapping->a_ops, &shared_ops);
@@ -278,6 +282,7 @@ int mikros_btrfs_lend_page(struct mikros_node *node, u64 index, void **page)
 		wait_event(share->wait, !READ_ONCE(share->window) && !READ_ONCE(share->held));
 		mutex_lock(&share->lock);
 	}
+
 	share->lending++;
 	mutex_unlock(&share->lock);
 	ret = -ENXIO;
@@ -305,6 +310,7 @@ int mikros_btrfs_lend_page(struct mikros_node *node, u64 index, void **page)
 		ret = xa_err(xa_store(&lent_folios, folio_pfn(folio), share, GFP_KERNEL));
 		if (!ret)
 			ret = xa_err(xa_store(&share->lent, index, folio, GFP_KERNEL));
+
 		if (ret) {
 			folio_put(folio);
 			goto done;
@@ -393,6 +399,7 @@ void mikros_btrfs_unshare(struct mikros_node *node)
 		atomic_long_dec(&lent_pages);
 		folio_put(folio);
 	}
+
 	xa_destroy(&share->lent);
 	iput(mapping->host);
 	kfree(share);
@@ -431,6 +438,7 @@ static bool walk_dirty(struct dirty_walk *w, u64 index)
 			return false;
 		w->n = mikros_host_share_dirty(w->share->cookie, w->next, w->end - w->next,
 					       w->ranges, DIRTY_RANGES);
+
 		w->at = 0;
 		if (w->n < 0) {
 			w->n = 0;
@@ -460,12 +468,14 @@ static unsigned long unpin_locked(struct mikros_share *share, unsigned long max)
 		return 0;
 	if (mikros_host_share_op(share->cookie, SHARE_EVICT, 0, walk.end))
 		return 0;
+
 	xa_for_each(&share->lent, index, folio) {
 		if (freed >= max)
 			break;
 		if (walk_dirty(&walk, index))
 			continue;
 		if (xa_cmpxchg(&share->lent, index, folio, NULL, 0) != folio)
+
 			continue;
 		atomic_long_dec(&lent_pages);
 		folio_put(folio);

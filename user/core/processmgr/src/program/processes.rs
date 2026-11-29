@@ -13,6 +13,7 @@ use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
+
 use core::future::poll_fn;
 use core::task::{Poll, Waker};
 use mikros_bootfs::server::Fs;
@@ -34,6 +35,7 @@ const INFO_PROCESS_SIZE: usize = 0x28;
 /// The signals of a process that has terminated, is stopped, and was
 /// continued.
 const TERMINATED: u32 = 1 << 4;
+
 const SUSPENDED: u32 = 1 << 5;
 const CONTINUED: u32 = 1 << 7;
 /// The process state of a stopped process.
@@ -60,6 +62,7 @@ pub struct Shared {
     /// The process manager's own process, which the files of programs
     /// are mapped into while they are loaded.
     pub process: OwnedHandle,
+
     /// The time service's time page, once it gave it.
     pub time_page: RefCell<Option<OwnedHandle>>,
     pub reactor: Reactor,
@@ -88,6 +91,7 @@ pub struct Shared {
     waiters: RefCell<Vec<Waker>>,
     /// The login sessions sent `KILL`, whose processes may start no more.
     pub killed_sessions: RefCell<BTreeSet<u32>>,
+
     /// The commands, and whether they were read from the root file
     /// system's `/system`.
     pub commands: RefCell<Option<(bool, Rc<crate::program::commands::Commands>)>>,
@@ -107,6 +111,7 @@ pub struct NewProcess {
     /// once namespaces come from it.
     pub programs_first: Option<Rc<Programs>>,
     pub parent: u32,
+
     pub process_group: u32,
     pub session: u32,
     pub app_id: String,
@@ -130,6 +135,7 @@ pub struct NewProcess {
     pub by_service_manager: bool,
     /// The folder it starts in, as its spawner named it, or `/`.
     pub working_directory: String,
+
     /// For a command of a package, the folder of its spawner's that holds
     /// that folder, at its real path, and the rights it has there, which
     /// it gets in its namespace and starts in (MIKSPEC-0101.R44).
@@ -162,6 +168,7 @@ impl Shared {
     ) -> Rc<Shared> {
         Rc::new_cyclic(|me| Shared {
             me: me.clone(),
+
             fs,
             process,
             dev: Dev::new(reactor.clone(), spawner.clone()),
@@ -178,6 +185,7 @@ impl Shared {
             app_budgets: RefCell::new(BTreeMap::new()),
             control: RefCell::new(None),
             identity_setter: Cell::new(None),
+
             permissions: Permissions::default(),
             grants: Default::default(),
             changes: Cell::new(0),
@@ -200,6 +208,7 @@ impl Shared {
         control: &ProcessDirectoryAsyncClient,
     ) -> Result<OwnedHandle, Status> {
         let started = self.start_as(pid, new, control, false).await;
+
         if started.is_err() {
             self.records.borrow_mut().release(pid);
         }
@@ -233,6 +242,7 @@ impl Shared {
         if !self.namespaces.on_root() {
             return Ok(namespace);
         }
+
         let app = self.permissions.app_number(&identity.app_id).await;
         let mut restricted = Vec::with_capacity(namespace.len());
 
@@ -240,6 +250,7 @@ impl Shared {
             let NamespaceEntry { path, directory } = entry;
             let directory = NodeAsyncClient::new(directory, self.reactor.clone());
             let (client, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
+
             let made = directory
                 .restrict(
                     identity.user,
@@ -257,12 +268,14 @@ impl Shared {
                     path,
                     directory: client,
                 }),
+
                 failed => {
                     mikros_rt::log!(
                         Warning,
                         "process-manager: binding {path} of pid {} failed: {failed:?}",
                         identity.pid
                     );
+
                     return Err(match failed {
                         Ok(Err(e)) => crate::program::namespace::status(e),
                         _ => Status::Io,
@@ -285,6 +298,7 @@ impl Shared {
     ) -> Result<OwnedHandle, Status> {
         let name = new.path.rsplit('/').next().unwrap_or("process");
         let budget = self.budget_of(new.user, &new.app_id)?;
+
         let namespaces = self.namespaces.clone();
         let (mut namespace, mut programs, app) = namespaces
             .of(
@@ -309,11 +323,13 @@ impl Shared {
             }
             in_folder = true;
         }
+
         // A portable app's program is found in its package's files first,
         // and an installed app's in its own namespace, such as a package's
         // service that the service manager starts (MIKSPEC-0101.R55).
         let from_package =
             new.portable.as_ref().is_some_and(|p| p.package.is_some()) || app.is_some();
+
         let lookup = start::Lookup {
             first: match from_package {
                 true => Some(&programs),
@@ -333,6 +349,7 @@ impl Shared {
             name,
         )
         .await?;
+
         // The path of the executable, and of its package, in the new
         // namespace, from where its file comes from (MIKSPEC-0034.R46).
         let executable = interpreted
@@ -349,6 +366,7 @@ impl Shared {
             app_id,
             user,
             login_session,
+
             admin,
             arguments,
             mut handles,
@@ -368,6 +386,7 @@ impl Shared {
                 .inspect_err(|_| started.kill())?,
             None => arguments,
         };
+
         // A process with `/tmp` uses its own entry (MIKSPEC-0050.R43).
         let arguments = match namespace.iter().any(|e| e.path == "/tmp") {
             true => start::with_tmpdir(arguments).inspect_err(|_| started.kill())?,
@@ -384,6 +403,7 @@ impl Shared {
                     ("MIKA_MODE", app.mode),
                     ("MIKA_EXECUTABLE", app.executable.as_str()),
                 ];
+
                 if !inherits_app {
                     variables.push(("HOME", app.folder.as_str()));
                     if let Some(cache) = &app.cache {
@@ -393,6 +413,7 @@ impl Shared {
                         working_directory = app.folder.clone();
                     }
                 }
+
                 start::with_variables(arguments, &variables).inspect_err(|_| started.kill())?
             }
             None => arguments,
@@ -409,6 +430,7 @@ impl Shared {
                 .map(|p| p.checksum.clone())
                 .unwrap_or_default(),
         };
+
         let namespace = self
             .restricted(namespace, &identity)
             .await
@@ -417,6 +439,7 @@ impl Shared {
         // Standard output and error for a process started without them.
         let kept = crate::program::output::give(&mut handles, &app_id);
         let forwarded = app_id.clone();
+
         let transferred = self
             .transfer(
                 &started,
@@ -441,6 +464,7 @@ impl Shared {
                 user,
                 login_session,
                 admin,
+
                 rebound: None,
                 budget,
                 path,
@@ -471,6 +495,7 @@ impl Shared {
                 self.spawner.spawn(forward);
                 Ok(started.process)
             }
+
             Err(status) => {
                 started.kill();
                 Err(status)
@@ -486,6 +511,7 @@ impl Shared {
         if let Some(budget) = apps.get(&key) {
             return duplicate(budget.raw(), SAME_RIGHTS);
         }
+
         let user_budget = self.user_budget(user)?;
         let budget = create_budget(user_budget.raw())?;
         let handle = duplicate(budget.raw(), SAME_RIGHTS)?;
@@ -520,6 +546,7 @@ impl Shared {
         control: &ProcessDirectoryAsyncClient,
     ) -> Result<(), Status> {
         let channel = |_| Status::NoResources;
+
         let (launcher, launcher_end) = endpoints::<Launcher>().map_err(channel)?;
         let (directory, directory_end) = endpoints::<Directory>().map_err(channel)?;
         self.spawner
@@ -533,6 +560,7 @@ impl Shared {
             arguments,
             handles,
             launcher,
+
             directory,
             clock_page: self.clock_page.raw(),
             time_page: self.time_page.borrow().as_ref().map(|page| page.raw()),
@@ -542,6 +570,7 @@ impl Shared {
             program,
             bundle,
         })?;
+
         bind(control, identity, directory_end).await?;
         started.complete()
     }
@@ -556,6 +585,7 @@ impl Shared {
         let Ok(watched) = koid(&process) else {
             return;
         };
+
         let (mut stops, mut continues) = (0, 0);
         // The signal awaited besides TERMINATED is the one not set.
         let mut next = SUSPENDED;
@@ -567,6 +597,7 @@ impl Shared {
             if observed & TERMINATED != 0 {
                 break;
             }
+
             let Ok(record) = info::<INFO_PROCESS_SIZE>(&process, INFO_PROCESS) else {
                 return;
             };
@@ -586,6 +617,7 @@ impl Shared {
             // Only the latest change is reported: a stop that a continue
             // followed is not, nor a continue that a stop followed.
             record.stopped = stopped.then(|| word(0x14));
+
             record.continued = !stopped;
             let parent = record.parent;
             if let Some(parent) = records.get(parent).filter(|r| r.exit.is_none()) {
@@ -605,6 +637,7 @@ impl Shared {
         else {
             return;
         };
+
         records.exited(pid, exit);
         // The parent learns of the end with CHLD, unless it ended too.
         if let Some(parent) = records.get(parent).filter(|r| r.exit.is_none()) {
@@ -630,6 +663,7 @@ impl Shared {
         let seen = self.changes.get();
         let timer = self.reactor.sleep_until(deadline);
         let mut timer = core::pin::pin!(timer);
+
         poll_fn(|cx| {
             if self.changes.get() != seen {
                 return Poll::Ready(true);
@@ -637,6 +671,7 @@ impl Shared {
             if timer.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(false);
             }
+
             self.waiters.borrow_mut().push(cx.waker().clone());
             Poll::Pending
         })
@@ -653,6 +688,7 @@ pub async fn bind(
 ) -> Result<(), Status> {
     match control.bind(identity, directory).await {
         Ok(Ok(_)) => Ok(()),
+
         Ok(Err(status)) => Err(status),
         Err(_) => Err(Status::PeerClosed),
     }
@@ -705,6 +741,7 @@ fn exit_of(process: &OwnedHandle) -> Result<Exit, Status> {
 /// another path is kept as it is, normalized.
 fn placed(programs: &Programs, path: &str, app: Option<&App>) -> (String, Option<String>) {
     let normal = mikros_manifest::path::normalize(path).unwrap_or_else(|| String::from(path));
+
     let Some(app) = app else {
         return (normal, None);
     };

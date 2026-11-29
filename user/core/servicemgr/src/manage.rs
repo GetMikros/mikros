@@ -13,6 +13,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use mikros_rt::interfaces::__midl::ServerEnd;
+
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::service::{
     ClientIdentity, PackageServices, PackageServicesAsyncServer, PackageServicesRequest,
@@ -34,9 +35,11 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
         let manage = |call, name: String| {
             let manage = dir.manage();
             let (dir, caller, admin) = (&dir, &caller, &admin);
+
             async move {
                 let own = matches!(call, Call::Start | Call::Stop | Call::Restart)
                     && dir.owns_service(caller, &name).await;
+
                 if !own && !admin.get() {
                     let reason = alloc::format!("control the service {name}");
                     if !dir
@@ -47,6 +50,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
                     }
                     admin.set(true);
                 }
+
                 match manage {
                     Some(manage) => manage(call, name).await,
                     None => Err(Status::BadState),
@@ -63,6 +67,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
                         done.map(|()| ServiceControlStartResponse {}),
                     )
                 }
+
                 ServiceControlRequest::Stop(q, r) => {
                     let done = manage(Call::Stop, q.name).await;
                     r.reply(
@@ -70,6 +75,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
                         done.map(|()| ServiceControlStopResponse {}),
                     )
                 }
+
                 ServiceControlRequest::Restart(q, r) => {
                     let done = manage(Call::Restart, q.name).await;
                     r.reply(
@@ -85,6 +91,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
                         done.map(|()| ServiceControlEnableResponse {}),
                     )
                 }
+
                 ServiceControlRequest::Disable(q, r) => {
                     let done = manage(Call::Disable, q.name).await;
                     r.reply(
@@ -101,6 +108,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
 /// closes: `ServicesChanged` reads the services of packages again.
 pub fn serve_packages(dir: Rc<Dir>, end: ServerEnd<PackageServices>) {
     let spawner = dir.spawner().clone();
+
     spawner.spawn(async move {
         let server = PackageServicesAsyncServer::new(end, dir.reactor().clone());
         while let Ok(PackageServicesRequest::ServicesChanged(_, r)) = server.next().await {
@@ -108,6 +116,7 @@ pub fn serve_packages(dir: Rc<Dir>, end: ServerEnd<PackageServices>) {
                 Some(manage) => manage(Call::ServicesChanged, String::new()).await,
                 None => Err(Status::BadState),
             };
+
             let _ = r.reply(
                 server.server(),
                 done.map(|()| PackageServicesServicesChangedResponse {}),
@@ -126,9 +135,11 @@ impl Supervisor {
         if call == Call::ServicesChanged {
             return crate::packages::changed(self).await;
         }
+
         if matches!(call, Call::Enable | Call::Disable) {
             return self.enable(name, call == Call::Enable).await;
         }
+
         let i = self.position(name).ok_or(Status::NotFound)?;
         if self.removed.borrow().contains(&i) {
             return Err(Status::NotFound);
@@ -151,6 +162,7 @@ impl Supervisor {
                     return Ok(());
                 }
             }
+
             (Call::Start | Call::Restart, None) => {}
             // Answered above.
             (Call::ServicesChanged | Call::Enable | Call::Disable, _) => return Ok(()),
@@ -189,6 +201,7 @@ impl Supervisor {
             true => disabled.remove(name),
             false => disabled.insert(String::from(name)),
         };
+
         if changed {
             crate::disabled::write(&state, &self.reactor, &disabled).await?;
             self.dir.set_disabled(disabled);

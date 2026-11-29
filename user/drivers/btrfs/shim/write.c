@@ -7,6 +7,7 @@
  * one already.
  */
 #include <linux/fs.h>
+
 #include <linux/file.h>
 #include <linux/mount.h>
 #include <linux/uio.h>
@@ -37,6 +38,7 @@ static ssize_t write_at(struct file *file, const void *buf, size_t count, loff_t
 	init_sync_kiocb(&kiocb, file);
 	kiocb.ki_pos = *pos;
 	if (append)
+
 		kiocb.ki_flags |= IOCB_APPEND;
 	iov_iter_kvec(&iter, ITER_SOURCE, &iov, 1, iov.iov_len);
 	file_start_write(file);
@@ -64,6 +66,7 @@ static long write_node(struct mikros_node *node, u64 *offset, const void *buf,
 	file = mikros_node_file(node);
 	ret = PTR_ERR_OR_ZERO(file);
 	if (!ret)
+
 		ret = write_at(file, buf, count, &pos, append);
 	if (ret > 0)
 		*offset = pos - ret;
@@ -123,6 +126,7 @@ long long mikros_btrfs_clone_range(struct mikros_node *dst, u64 dst_offset,
 		goto out;
 	out = mikros_node_file(dst);
 	ret = PTR_ERR_OR_ZERO(out);
+
 	if (ret)
 		goto out;
 	if (!(out->f_mode & FMODE_WRITE)) {
@@ -171,6 +175,7 @@ int mikros_btrfs_set_attributes(struct mikros_node *node, u32 mask, u32 mode,
 		ia.ia_valid |= ATTR_MODE;
 		ia.ia_mode = (mode & S_IALLUGO) | (inode->i_mode & S_IFMT);
 	}
+
 	if (mask & MIKROS_SET_ACCESSED) {
 		ia.ia_valid |= ATTR_ATIME | ATTR_ATIME_SET;
 		ia.ia_atime = timespec(accessed);
@@ -190,6 +195,7 @@ int mikros_btrfs_set_attributes(struct mikros_node *node, u32 mask, u32 mode,
 	}
 	ret = mnt_want_write(node->path.mnt);
 	if (ret)
+
 		goto out;
 	inode_lock(inode);
 	ret = notify_change(&nop_mnt_idmap, dentry, &ia, NULL);
@@ -222,6 +228,7 @@ int mikros_btrfs_sync(struct mikros_node *node)
 		ret = sync_filesystem(sb);
 		up_read(&sb->s_umount);
 	}
+
 	if (adopted)
 		mikros_task_exit();
 	return ret;

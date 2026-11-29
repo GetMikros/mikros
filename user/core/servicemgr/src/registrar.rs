@@ -21,6 +21,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<Registrar>, caller: ClientIdentity) {
 
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 RegistrarRequest::Register(q, r) => {
                     let registered = dir
@@ -33,8 +34,10 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<Registrar>, caller: ClientIdentity) {
                             privileged,
                         )
                         .await;
+
                     r.reply(s, registered.map(|()| RegistrarRegisterResponse {}))
                 }
+
                 RegistrarRequest::Unregister(q, r) => {
                     let removed = dir.unregister(&caller, &q.protocol, &q.instance);
                     r.reply(s, removed.map(|()| RegistrarUnregisterResponse {}))

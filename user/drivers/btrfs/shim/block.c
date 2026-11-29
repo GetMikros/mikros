@@ -7,6 +7,7 @@
  * interrupts would complete them.
  */
 #include <linux/blkdev.h>
+
 #include <linux/bio.h>
 #include <linux/backing-dev.h>
 #include <linux/init_syscalls.h>
@@ -34,6 +35,7 @@ static const struct {
 	[BLK_STS_TARGET]	= { -EREMOTEIO,	"critical target" },
 	[BLK_STS_RESV_CONFLICT]	= { -EBADE,	"reservation conflict" },
 	[BLK_STS_MEDIUM]	= { -ENODATA,	"critical medium" },
+
 	[BLK_STS_PROTECTION]	= { -EILSEQ,	"protection" },
 	[BLK_STS_RESOURCE]	= { -ENOMEM,	"kernel resource" },
 	[BLK_STS_DEV_RESOURCE]	= { -EBUSY,	"device resource" },
@@ -112,6 +114,7 @@ struct blk_plug_cb *blk_check_plugged(blk_plug_cb_fn unplug, void *data, int siz
 			return cb;
 	BUG_ON(size < sizeof(*cb));
 	cb = kzalloc(size, GFP_ATOMIC);
+
 	if (cb) {
 		cb->data = data;
 		cb->callback = unplug;
@@ -165,6 +168,7 @@ void submit_bio_noacct(struct bio *bio)
 		if (!bdev_max_discard_sectors(bdev))
 			return end_bio(bio, BLK_STS_NOTSUPP);
 		break;
+
 	case REQ_OP_WRITE_ZEROES:
 		if (!bdev_get_queue(bdev)->limits.max_write_zeroes_sectors)
 			return end_bio(bio, BLK_STS_NOTSUPP);
@@ -254,6 +258,7 @@ static void disk_io(struct work_struct *work)
 				len += bv.bv_len;
 				continue;
 			}
+
 			if (run) {
 				ret = transfer(disk, write, offset, run, len);
 				if (ret)
@@ -263,6 +268,7 @@ static void disk_io(struct work_struct *work)
 			run = p;
 			len = bv.bv_len;
 		}
+
 		if (!ret && run)
 			ret = transfer(disk, write, offset, run, len);
 	} else if (!ret && bio_op(bio) == REQ_OP_DISCARD) {
@@ -270,6 +276,7 @@ static void disk_io(struct work_struct *work)
 	} else if (!ret) {
 		ret = -EOPNOTSUPP;
 	}
+
 	if (!ret && (bio->bi_opf & REQ_FUA))
 		ret = mikros_host_disk_flush(disk);
 	end_bio(bio, errno_to_blk_status(ret));
@@ -304,6 +311,7 @@ static void set_limits(struct queue_limits *lim, unsigned int block_size, bool d
 	lim->max_segment_size = UINT_MAX;
 	lim->max_segments = BIO_MAX_VECS;
 	lim->logical_block_size = block_size;
+
 	lim->physical_block_size = block_size;
 	lim->io_min = block_size;
 	lim->dma_alignment = SECTOR_SIZE - 1;
@@ -330,6 +338,7 @@ static struct gendisk *alloc_disk(const char *name, void *handle, unsigned int b
 	mutex_init(&q->limits_lock);
 	q->disk = disk;
 	disk->fops = &disk_fops;
+
 	disk->queue = q;
 	disk->private_data = handle;
 	strscpy(disk->disk_name, name);
@@ -345,6 +354,7 @@ static struct gendisk *alloc_disk(const char *name, void *handle, unsigned int b
 	if (!disk->part0)
 		goto put_bdi;
 	if (xa_insert(&disk->part_tbl, 0, disk->part0, GFP_KERNEL))
+
 		goto drop_part0;
 	bdev_set_flag(disk->part0, BD_HAS_SUBMIT_BIO);
 	disk_to_dev(disk)->release = disk_release;
@@ -384,6 +394,7 @@ int mikros_btrfs_add_disk(const char *name, void *handle, u64 size, unsigned int
 	ret = -ENOMEM;
 	disk = alloc_disk(name, handle, block_size, discard);
 	if (!disk)
+
 		goto out;
 	dev = MKDEV(DISK_MAJOR, atomic_inc_return(&next_minor) - 1);
 	disk->major = MAJOR(dev);
@@ -399,6 +410,7 @@ int mikros_btrfs_add_disk(const char *name, void *handle, u64 size, unsigned int
 	if (ret)
 		goto out;
 	bdev_add(disk->part0, dev);
+
 	set_bit(GD_ADDED, &disk->state);
 	snprintf(path, sizeof(path), "/dev/%s", name);
 	ret = init_mknod(path, S_IFBLK | 0600, new_encode_dev(dev));

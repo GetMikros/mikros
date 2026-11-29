@@ -28,6 +28,7 @@ static BOOLEAN names_host_bridge(const ACPI_DEVICE_INFO *info)
     if ((info->Valid & ACPI_VALID_HID) && glue_is_host_bridge(info->HardwareId.String)) {
         return TRUE;
     }
+
     if (info->Valid & ACPI_VALID_CID) {
         for (UINT32 i = 0; i < info->CompatibleIdList.Count; i++) {
             if (glue_is_host_bridge(info->CompatibleIdList.Ids[i].String)) {
@@ -57,6 +58,7 @@ static ACPI_STATUS visit(ACPI_HANDLE handle, UINT32 level, void *context, void *
         ACPI_FREE(info);
         return AE_OK;
     }
+
     const char *hid = (info->Valid & ACPI_VALID_HID) ? info->HardwareId.String : NULL;
     UINT32 sta = status_of(handle);
     BOOLEAN present = (sta & ACPI_STA_DEVICE_PRESENT) && (sta & ACPI_STA_DEVICE_ENABLED);
@@ -77,6 +79,7 @@ static ACPI_STATUS visit(ACPI_HANDLE handle, UINT32 level, void *context, void *
         return AE_OK;
     }
     struct mikros_acpi_device device = { .path = path, .hid = hid };
+
     if (info->Valid & ACPI_VALID_CID) {
         for (UINT32 i = 0; i < info->CompatibleIdList.Count && i < MIKROS_ACPI_CIDS_MAX; i++) {
             device.cids[device.cid_count++] = info->CompatibleIdList.Ids[i].String;

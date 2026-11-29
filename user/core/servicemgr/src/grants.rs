@@ -36,6 +36,7 @@ pub async fn register(supervisor: &Supervisor, system: &NodeAsyncClient) {
             Error,
             "the permission broker is not running; grant lists are not registered"
         );
+
         return;
     };
     register_lists(&supervisor.reactor, system, &broker).await;
@@ -47,6 +48,7 @@ pub async fn register(supervisor: &Supervisor, system: &NodeAsyncClient) {
         if try_done(&broker).await {
             return;
         }
+
         if failed < CALLS {
             let _ = supervisor
                 .reactor
@@ -54,6 +56,7 @@ pub async fn register(supervisor: &Supervisor, system: &NodeAsyncClient) {
                 .await;
         }
     }
+
     mikros_rt::log!(
         Error,
         "the registrations were not ended after {CALLS} failed calls; going on without"
@@ -68,6 +71,7 @@ async fn try_done(broker: &BrokerAsyncClient) -> bool {
             mikros_rt::log!(Error, "ending the registrations failed: {status:?}");
             false
         }
+
         Err(e) => {
             mikros_rt::log!(Error, "ending the registrations failed: {e:?}");
             false
@@ -98,6 +102,7 @@ async fn register_lists(reactor: &Reactor, system: &NodeAsyncClient, broker: &Br
             }
         };
         let manifest = files::join(&files::join(APPS, &id), MANIFEST);
+
         let greeter = match files::read(system, reactor, &manifest, mikros_yaml::SIZE_MAX).await {
             Ok(manifest) => names_role(&manifest, GREETER),
             Err(_) => false,
@@ -122,12 +127,14 @@ async fn register_lists(reactor: &Reactor, system: &NodeAsyncClient, broker: &Br
             .names
             .into_iter()
             .partition(|name| known.binary_search(name).is_ok());
+
         for name in unknown {
             mikros_rt::log!(
                 Error,
                 "{path}: {name} is ignored: the broker does not know it"
             );
         }
+
         match broker.grant_list(id.clone(), names).await {
             Ok(Ok(_)) => {}
             Ok(Err(status)) => mikros_rt::log!(Error, "registering {id}: {status:?}"),
@@ -140,6 +147,7 @@ async fn register_lists(reactor: &Reactor, system: &NodeAsyncClient, broker: &Br
 /// of `ListPermissions` up to the empty one.
 pub async fn known_permissions(broker: &BrokerAsyncClient) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
+
     loop {
         let after = names.last().cloned().unwrap_or_default();
         match broker.list_permissions(after).await {

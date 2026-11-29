@@ -7,6 +7,7 @@
 //! running yet, and fail once it will not run. Named instances are kept
 //! apart: the registrar adds them, and they go when they are
 //! unregistered, when their provider closes, or when the bound
+
 //! connection of the process that registered them closes. The service
 //! manager provides the registrar itself, as `mikros.service.Registrar`,
 //! `mikros.service.Control`, whose `Shutdown` it hands to the
@@ -28,6 +29,7 @@ use core::future::{Future, poll_fn};
 use core::pin::Pin;
 use core::task::{Poll, Waker};
 use mikros_manifest::Service;
+
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
@@ -47,6 +49,7 @@ const REGISTER_PERMISSION: &str = "system.services.create";
 /// The protocol through which the machine is shut down, which the
 /// service manager provides, and the permission it needs.
 pub const CONTROL: &str = "mikros.service.Control";
+
 /// The service manager's list of services, for every process.
 const SERVICES: &str = "mikros.service.Services";
 const CONTROL_PERMISSION: &str = "admin.power.control";
@@ -63,6 +66,7 @@ const WATCHES_MAX: usize = 256;
 const SYSTEM_PREFIX: &str = "system.";
 /// The kind of a driver package in `PackageInfo`.
 const DRIVER_KIND: &str = "driver";
+
 const PACKAGE_SERVICES: &str = "mikros.service.PackageServices";
 /// The only caller of `PackageServices`.
 const INSTALL_SERVICE: &str = "system.pkgsvc";
@@ -89,6 +93,7 @@ pub struct Dir {
     broker: RefCell<Option<Rc<BrokerAsyncClient>>>,
     /// The protocols that manifests provide.
     provided: RefCell<BTreeMap<String, Provided>>,
+
     /// The named instances of each protocol.
     instances: RefCell<BTreeMap<String, BTreeMap<String, Instance>>>,
     /// The connections that watch each protocol.
@@ -108,6 +113,7 @@ pub struct Dir {
     app_of: RefCell<Option<AppOf>>,
     /// The identity each process was bound with last.
     identities: RefCell<BTreeMap<u32, Rc<ClientIdentity>>>,
+
     /// The names of the disabled services (MIKSPEC-0036.R49).
     disabled: RefCell<BTreeSet<String>>,
     /// The root file system's `/system`, `/system/config` and
@@ -141,6 +147,7 @@ enum Provider {
     Idle,
     /// The service manager's own registrar.
     Registrar,
+
     /// The service manager's own `Control`.
     Control,
     /// The service manager's own `Services`.
@@ -217,6 +224,7 @@ impl Dir {
             reactor,
             spawner,
             ready: Cell::new(false),
+
             waiting: RefCell::new(Vec::new()),
             broker: RefCell::new(None),
             provided: RefCell::new(BTreeMap::new()),
@@ -231,6 +239,7 @@ impl Dir {
             manage: RefCell::new(None),
             packages: RefCell::new(None),
             app_of: RefCell::new(None),
+
             identities: RefCell::new(BTreeMap::new()),
             root: RefCell::new(None),
             root_given: Cell::new(false),
@@ -277,6 +286,7 @@ impl Dir {
                 );
                 continue;
             };
+
             let s = &services[i];
             let permission = s
                 .provides
@@ -290,6 +300,7 @@ impl Dir {
                 Initially::Never => Provider::Never,
             };
             let service = s.name.clone();
+
             provided.insert(
                 protocol,
                 Provided {
@@ -325,12 +336,14 @@ impl Dir {
             provider: Provider::Registrar,
         };
         provided.insert(REGISTRAR.into(), registrar);
+
         let control = Provided {
             service: String::new(),
             permission: Some(CONTROL_PERMISSION.into()),
             admits: Vec::new(),
             provider: Provider::Control,
         };
+
         provided.insert(CONTROL.into(), control);
         let services = Provided {
             service: String::new(),
@@ -349,12 +362,14 @@ impl Dir {
             provider: Provider::ServiceControl,
         };
         provided.insert(SERVICE_CONTROL.into(), service_control);
+
         let package_services = Provided {
             service: String::new(),
             permission: None,
             admits: Vec::new(),
             provider: Provider::PackageServices,
         };
+
         provided.insert(PACKAGE_SERVICES.into(), package_services);
         drop(provided);
         self.ready.set(true);
@@ -374,6 +389,7 @@ impl Dir {
         initially: impl Fn(usize) -> Initially,
     ) {
         let mut providers = BTreeMap::<String, Vec<usize>>::new();
+
         for (k, s) in services.iter().enumerate() {
             for p in &s.provides {
                 providers.entry(p.protocol.clone()).or_default().push(k);
@@ -391,6 +407,7 @@ impl Dir {
             };
             let s = &services[*k];
             let provide = s.provides.iter().find(|p| p.protocol == protocol);
+
             let permission = provide.and_then(|p| p.permission.clone());
             // A package's service may admit only its own app, or also
             // the apps it lists (MIKSPEC-0101.R66).
@@ -407,6 +424,7 @@ impl Dir {
                 Initially::Idle => Provider::Idle,
                 Initially::Never => Provider::Never,
             };
+
             provided.insert(
                 protocol,
                 Provided {
@@ -453,6 +471,7 @@ impl Dir {
             return Err(Status::BadState);
         }
         *self.root.borrow_mut() = Some((system, config, drivers, state));
+
         if let Some(waker) = self.root_waiting.borrow_mut().take() {
             waker.wake();
         }
@@ -492,6 +511,7 @@ impl Dir {
             if p.service != service {
                 continue;
             }
+
             let before = core::mem::replace(&mut p.provider, Provider::Running(provider.clone()));
             if let Provider::Waiting(waiting) = before {
                 for (server, client) in waiting {
@@ -537,6 +557,7 @@ impl Dir {
         let Some(app) = self.app_of(name) else {
             return false;
         };
+
         if app == caller.app_id {
             return true;
         }
@@ -658,6 +679,7 @@ impl Dir {
             if self.allowed(caller, Some(CONTROL_PERMISSION)).await {
                 return true;
             }
+
             let Some(broker) = self.broker.borrow().clone() else {
                 return false;
             };
@@ -701,12 +723,14 @@ impl Dir {
                 if !p.admits.is_empty() && !p.admits.contains(&caller.app_id) {
                     return Err(Status::AccessDenied);
                 }
+
                 p.permission.clone()
             } else {
                 let instances = self.instances.borrow();
                 let named = instances.get(&protocol).filter(|i| !i.is_empty());
                 let named = named.ok_or(Status::NotFound)?;
                 let name = instance.as_ref().ok_or(Status::InvalidArgs)?;
+
                 let found = named.get(name).ok_or(Status::NotFound)?;
                 if !found.admits.is_empty() && !found.admits.contains(&caller.app_id) {
                     return Err(Status::AccessDenied);
@@ -745,6 +769,7 @@ impl Dir {
                     p.provider = Provider::Waiting(alloc::vec![(server, client)]);
                     Some(p.service.clone())
                 }
+
                 Provider::Registrar => {
                     drop(provided);
                     let server = ServerEnd::new(server);
@@ -762,11 +787,13 @@ impl Dir {
                     crate::status::serve(self.clone(), ServerEnd::new(server));
                     return Ok(());
                 }
+
                 Provider::ServiceControl => {
                     drop(provided);
                     crate::manage::serve(self.clone(), ServerEnd::new(server), caller.clone());
                     return Ok(());
                 }
+
                 Provider::PackageServices => {
                     drop(provided);
                     if caller.app_id != INSTALL_SERVICE {
@@ -784,6 +811,7 @@ impl Dir {
                         q.provider = Provider::Waiting(Vec::new());
                     }
                 }
+
                 drop(provided);
                 let demand = self.demand.borrow().clone();
                 if let Some(demand) = demand {
@@ -825,6 +853,7 @@ impl Dir {
                 .map(|(name, i)| (name.clone(), i.permission.clone()))
                 .collect()
         };
+
         let mut listed = Vec::new();
         for (name, permission) in named {
             if self.allowed(caller, permission.as_deref()).await {
@@ -840,6 +869,7 @@ impl Dir {
     pub async fn published(&self, protocol: &str) {
         poll_fn(|cx| {
             let instances = self.instances.borrow();
+
             if instances.get(protocol).is_some_and(|i| !i.is_empty()) {
                 return Poll::Ready(());
             }
@@ -875,6 +905,7 @@ impl Dir {
                 return Err(Status::AccessDenied);
             }
             let packages = self.packages().await;
+
             if let Some(driver) = packages
                 .iter()
                 .find(|p| p.id == owner.app_id && p.kind == DRIVER_KIND)
@@ -894,6 +925,7 @@ impl Dir {
         }
         let number = self.registered.get() + 1;
         self.registered.set(number);
+
         let channel = provider.handle().raw();
         let added = Instance {
             permission: permission.clone(),
@@ -912,6 +944,7 @@ impl Dir {
         for waker in self.awaiting.take() {
             waker.wake();
         }
+
         // The instance goes when its provider closes. The channel stays
         // open while the instance is kept, and a later instance of the
         // same name has another number.
@@ -932,6 +965,7 @@ impl Dir {
         instance: &str,
     ) -> Result<(), Status> {
         let instances = self.instances.borrow();
+
         let found = instances
             .get(protocol)
             .and_then(|named| named.get(instance));
@@ -953,6 +987,7 @@ impl Dir {
                 .borrow()
                 .get(protocol)
                 .is_some_and(|named| named.contains_key(instance));
+
         if taken {
             Err(Status::AlreadyExists)
         } else {
@@ -982,6 +1017,7 @@ impl Dir {
         if !named.get(instance).is_some_and(which) {
             return;
         }
+
         let removed = named.remove(instance);
         if named.is_empty() {
             instances.remove(protocol);
@@ -1006,6 +1042,7 @@ impl Dir {
                     .map(|(name, _)| (protocol.clone(), name.clone()))
             })
             .collect();
+
         for (protocol, instance) in owned {
             self.remove(&protocol, &instance, |i| i.owner == pid);
         }
@@ -1016,6 +1053,7 @@ impl Dir {
     /// forgets the closed ones.
     fn tell(&self, protocol: &str, instance: &str, permission: Option<String>, added: bool) {
         let mut tell = Vec::new();
+
         self.watchers.borrow_mut().retain(|w| {
             let Some(server) = w.server.upgrade() else {
                 return false;
@@ -1030,11 +1068,13 @@ impl Dir {
             let (protocol, instance) = (String::from(protocol), String::from(instance));
             let permission = permission.clone();
             let broker = self.broker.borrow().clone();
+
             self.spawner.spawn(async move {
                 if !allowed(broker, &caller, permission.as_deref()).await {
                     return;
                 }
                 let s = server.server();
+
                 let _ = if added {
                     s.send_on_instance_added(protocol, instance)
                 } else {
@@ -1055,6 +1095,7 @@ async fn allowed(
     let Some(permission) = permission else {
         return true;
     };
+
     let Some(broker) = broker else {
         return false;
     };
@@ -1078,6 +1119,7 @@ async fn serve(dir: Rc<Dir>, end: ServerEnd<Directory>, caller: Rc<ClientIdentit
                     let result = dir.connect(&caller, q.protocol, q.instance, q.server).await;
                     r.reply(s, result.map(|()| DirectoryConnectResponse {}))
                 }
+
                 R::List(q, r) => {
                     let result = dir.list(&caller, &q.protocol).await;
                     r.reply(
@@ -1103,11 +1145,13 @@ async fn serve(dir: Rc<Dir>, end: ServerEnd<Directory>, caller: Rc<ClientIdentit
                     } else {
                         dir.watchers.borrow_mut().push(Watcher {
                             protocol: q.protocol,
+
                             caller: caller.clone(),
                             server: Rc::downgrade(&server),
                         });
                         Ok(DirectoryWatchResponse {})
                     };
+
                     r.reply(s, result)
                 }
             };

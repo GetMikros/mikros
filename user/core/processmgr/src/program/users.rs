@@ -38,6 +38,7 @@ async fn connect_to<P>(
 ) -> Option<ClientEnd<P>> {
     let directory = shared.permissions.directory()?;
     let (client, server) = endpoints::<P>().ok()?;
+
     let connected = directory
         .connect(
             protocol.into(),
@@ -76,6 +77,7 @@ pub async fn open_package(
     server: ServerEnd<Node>,
 ) -> Result<Vec<u8>, Status> {
     let installer = installer(shared).await?;
+
     match installer.open(package, server).await {
         Ok(Ok(r)) => Ok(r.manifest),
         Ok(Err(e)) => Err(e),
@@ -101,6 +103,7 @@ pub async fn subvolume(shared: &Shared, path: &str) -> Result<(), Status> {
     let client = connect_to::<Subvolumes>(shared, SUBVOLUMES, Some(ROOT))
         .await
         .ok_or(Status::NotSupported)?;
+
     let subvolumes = SubvolumesAsyncClient::new(client, shared.reactor.clone());
     match subvolumes.create(path.into()).await {
         Ok(Ok(_)) => Ok(()),
@@ -119,12 +122,14 @@ pub async fn name(shared: &Shared, user: u32) -> Result<String, Status> {
         .ok_or(Status::NotFound)?;
     let accounts = AccountsAsyncClient::new(client, shared.reactor.clone());
     let mut after = 0;
+
     loop {
         let users = accounts
             .list_users(after)
             .await
             .map_err(|_| Status::NotFound)?
             .users;
+
         if let Some(found) = users.iter().find(|u| u.id == user) {
             return Ok(found.name.clone());
         }
@@ -146,6 +151,7 @@ pub async fn merged(
         .into_iter()
         .map(|directory| Layer {
             directory,
+
             writable: false,
         })
         .collect();
@@ -162,6 +168,7 @@ pub async fn view(
     let client = connect::<Union>(shared, UNION)
         .await
         .ok_or(Status::NotFound)?;
+
     let union = UnionAsyncClient::new(client, shared.reactor.clone());
     let (view, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
     match union.create(layers, rights, server).await {

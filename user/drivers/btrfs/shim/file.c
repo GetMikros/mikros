@@ -9,6 +9,7 @@
  * runs as one already.
  */
 #include <linux/fs.h>
+
 #include <linux/file.h>
 #include <linux/namei.h>
 #include <linux/mount.h>
@@ -28,6 +29,7 @@ struct mikros_attributes {
 	/* The device of the node's file system, which a subvolume of btrfs
 	 * has one of its own of, as its inode numbers repeat others'. */
 	u32 device;
+
 	u64 size;
 	u64 allocated;
 	u64 links;
@@ -90,6 +92,7 @@ int mikros_btrfs_lookup(struct mikros_node *dir, const char *name, unsigned int 
 	if (ret)
 		goto out;
 	node = mikros_node_new(dir->path.mnt, dentry);
+
 	ret = -ENOMEM;
 	if (!node) {
 		dput(dentry);
@@ -122,6 +125,7 @@ int mikros_btrfs_lookup_cached(struct mikros_node *dir, const char *name, unsign
 	if (memchr(name, '\0', len))
 		goto out;
 	dentry = try_lookup_noperm(&QSTR_LEN(name, len), dir->path.dentry);
+
 	ret = PTR_ERR_OR_ZERO(dentry);
 	if (ret)
 		goto out;
@@ -140,6 +144,7 @@ int mikros_btrfs_lookup_cached(struct mikros_node *dir, const char *name, unsign
 		dput(dentry);
 		goto out;
 	}
+
 	*nodep = node;
 	ret = 0;
 out:
@@ -185,6 +190,7 @@ int mikros_btrfs_get_attributes(struct mikros_node *node, struct mikros_attribut
 		out->group = from_kgid(&init_user_ns, st.gid);
 		out->device = st.dev;
 		out->size = st.size;
+
 		out->allocated = st.blocks * 512;
 		out->links = st.nlink;
 		out->inode = st.ino;
@@ -194,6 +200,7 @@ int mikros_btrfs_get_attributes(struct mikros_node *node, struct mikros_attribut
 		set_time(&out->accessed, st.atime);
 		set_time(&out->changed, st.ctime);
 	}
+
 	if (adopted)
 		mikros_task_exit();
 	return ret;
@@ -216,6 +223,7 @@ struct file *mikros_node_file(struct mikros_node *node)
 		if (IS_ERR(file))
 			file = NULL;
 	}
+
 	if (!file)
 		file = dentry_open(&node->path, O_RDONLY | O_LARGEFILE |
 				   (S_ISDIR(inode->i_mode) ? O_DIRECTORY : 0), current_cred());
@@ -242,6 +250,7 @@ static ssize_t read_at(struct file *file, void *buf, size_t count, loff_t pos, b
 		return ret;
 	init_sync_kiocb(&kiocb, file);
 	kiocb.ki_pos = pos;
+
 	if (nowait)
 		kiocb.ki_flags |= IOCB_NOWAIT;
 	iov_iter_kvec(&iter, ITER_DEST, &iov, 1, iov.iov_len);
@@ -269,6 +278,7 @@ long mikros_btrfs_read(struct mikros_node *node, u64 offset, void *buf, unsigned
 	}
 	file = mikros_node_file(node);
 	ret = PTR_ERR_OR_ZERO(file);
+
 	if (!ret)
 		ret = read_at(file, buf, count, pos, nowait);
 out:
@@ -330,6 +340,7 @@ int mikros_btrfs_read_dir(struct mikros_node *dir, u64 *cookie, mikros_entry_fn 
 	mutex_lock(&dir->lock);
 	pos = vfs_llseek(file, *cookie, SEEK_SET);
 	ret = pos < 0 ? pos : 0;
+
 	if (!ret)
 		ret = iterate_dir(file, &listing.ctx);
 	if (!ret)

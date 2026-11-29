@@ -25,6 +25,7 @@ use core::task::{Poll, Waker};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverConnectChildResponse,
     DriverReconnectResponse, DriverRequest, DriverStartRequest, DriverStartResponse,
@@ -91,6 +92,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -115,6 +117,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             let disks = hba.disks.clone();
                             started = Some(hba);
                             let replied = responder.reply(s, Ok(DriverStartResponse {}));
+
                             let task = add_disks(
                                 disks,
                                 manager,
@@ -125,6 +128,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             spawner.spawn(task);
                             replied
                         }
+
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
@@ -145,6 +149,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -159,6 +164,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     let (devices, server) = (devices.clone(), server.clone());
                     let (reactor, spawner2) = (reactor.clone(), spawner.clone());
+
                     spawner.spawn(async move {
                         let Some(disk) = devices.get(request.device).await else {
                             let _ = responder.reply(server.server(), Err(Status::NotFound));
@@ -169,6 +175,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         mikros_storage::serve_bus(disk, request.bus, writer, reactor, spawner2)
                             .await;
                     });
+
                     Ok(())
                 }
             };
@@ -201,6 +208,7 @@ async fn start(
     spawner: &Spawner,
 ) -> Result<(Started, Rc<DeviceManagerAsyncClient>), Status> {
     let bus_end = request.bus.ok_or(Status::InvalidArgs)?;
+
     let dma = request
         .resources
         .into_iter()
@@ -225,6 +233,7 @@ async fn start(
         below_4g: !caps.addressing_64,
     });
     let mut ports = Vec::new();
+
     for number in crate::driver::hba::ports(&mmio) {
         let port = Port::new(number, mmio.clone(), caps.slots, memory.clone())?;
         port.set_up(reactor, caps.staggered_spin_up)
@@ -244,6 +253,7 @@ async fn start(
         request.manager,
         reactor.clone(),
     ));
+
     interrupts(
         &pci,
         &mmio,
@@ -253,6 +263,7 @@ async fn start(
         &manager,
     )
     .await?;
+
     for port in &ports {
         let (port, reactor, manager) = (port.clone(), reactor.clone(), manager.clone());
         let spin_up = caps.staggered_spin_up;
@@ -273,6 +284,7 @@ async fn start(
         if queued {
             port.set_depth(identity.queue_depth);
         }
+
         disks.push(Rc::new(Disk {
             port: port.clone(),
             identity,
@@ -346,6 +358,7 @@ async fn interrupts(
                     tasks.spawn(async move { port.recover(&reactor, spin_up, &manager).await });
                 }
             }
+
             if !msi {
                 // A failure leaves the event signaled; a `Reconnect`
                 // brings a channel that acknowledges it.
@@ -377,6 +390,7 @@ async fn add_disks(
             key: "location".into(),
             value: format!("sata-{}", disk.port.number),
         });
+
         let device = manager
             .add_device(name, vec![DISK_ID.into()], properties, vec![])
             .await;
@@ -396,6 +410,7 @@ async fn add_disks(
             spawner.spawn(task);
         }
     }
+
     core::future::pending::<()>().await;
     drop(manager);
 }
