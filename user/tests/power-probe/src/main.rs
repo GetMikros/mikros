@@ -29,6 +29,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let log = managed
         .handles
         .iter()
@@ -36,6 +37,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     if let Some(log) = log {
         mikros_rt::log::set_handle(log.handle.raw());
     }
+
     mikros_rt::log!(Info, "power-probe: running until it is stopped");
     loop {
         // SAFETY: the call takes no pointers.

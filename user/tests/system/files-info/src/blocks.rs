@@ -18,6 +18,7 @@ fn dd_copies_blocks() -> Result<(), Failure> {
     let data = pattern(1000);
     let input = dir.write("in", &data)?;
     let output = dir.at("out");
+
     let arguments = [
         format!("if={input}"),
         format!("of={output}"),
@@ -34,6 +35,7 @@ fn dd_copies_blocks() -> Result<(), Failure> {
         "the blocks chosen",
         dir.read("out").as_deref() == Some(&data[100..600]),
     )?;
+
     ensure(
         &run,
         "the records, bytes and time",
@@ -51,6 +53,7 @@ fn dd_streams_and_notrunc() -> Result<(), Failure> {
     let piped = run_with(&utility("dd"), &["bs=100", "status=noxfer"], Some(&data))?;
     ensure(&piped, "succeeding with streams", piped.status == 0)?;
     ensure(&piped, "the input on the output", piped.bytes == data)?;
+
     let records_in = piped.err.lines().next().unwrap_or_default();
     ensure(
         &piped,
@@ -70,6 +73,7 @@ fn dd_streams_and_notrunc() -> Result<(), Failure> {
     ];
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let patched = run(&utility("dd"), &arguments)?;
+
     ensure(
         &patched,
         "succeeding quietly",
@@ -90,6 +94,7 @@ fn dd_names_what_is_wrong() -> Result<(), Failure> {
     let missing = dir.at("nothing");
     let operand = format!("if={missing}");
     let run_ = run(&utility("dd"), &[&operand])?;
+
     ensure(
         &run_,
         "failing and naming the input",
@@ -114,6 +119,7 @@ fn sync_syncs() -> Result<(), Failure> {
         "succeeding with paths",
         named.status == 0 && named.err.is_empty() && named.out.is_empty(),
     )?;
+
     let all = run(&utility("sync"), &[])?;
     ensure(
         &all,
@@ -129,6 +135,7 @@ fn sync_names_what_is_missing() -> Result<(), Failure> {
     let file = dir.write("a", b"")?;
     let missing = dir.at("nothing");
     let run_ = run(&utility("sync"), &[&missing, &file])?;
+
     ensure(
         &run_,
         "failing and naming only the missing path",

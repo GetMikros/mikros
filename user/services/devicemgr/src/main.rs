@@ -7,6 +7,7 @@
 //! platform information names. Each host bridge has the properties
 //! `segment`, `bus_start` and `bus_end` in decimal and `ecam_base` in
 //! hexadecimal with `0x`, and a shared `MMIO` resource covering the
+
 //! configuration space of its buses. After the host bridges, when the
 //! platform information names an RSDP, it adds `acpi` as
 //! `platform:acpi`, with the property `rsdp`, the RSDP's physical address
@@ -30,6 +31,7 @@ mod devices;
 mod drivers;
 mod names;
 mod publish;
+
 mod removal;
 mod root;
 mod serve;
@@ -48,6 +50,7 @@ use devices::Devices;
 use mikros_rt::exec::Executor;
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::__midl::{ClientEnd, ServerEnd, endpoints};
+
 use mikros_rt::interfaces::mikros::fs::NodeAsyncClient;
 use mikros_rt::interfaces::mikros::permissions::{Broker, BrokerAsyncClient};
 use mikros_rt::interfaces::mikros::process::LauncherAsyncClient;
@@ -80,6 +83,7 @@ const HAS_FRAMEBUFFER_PCI: u32 = 1 << 2;
 /// The flag set when an IOMMU isolates DMA.
 const DMA_ISOLATED: u32 = 1 << 3;
 const FRAMEBUFFER_PCI: usize = 0x5C;
+
 /// Where the header holds the framebuffer's description.
 const FRAMEBUFFER: usize = 0x10;
 /// Where the header gives the command line's offset and length, and the
@@ -107,6 +111,7 @@ const KIND_MMIO: u32 = 1;
 const SHARED: u32 = 1 << 0;
 /// The configuration space of one bus, in an ECAM range.
 const BUS_SIZE: u64 = 1 << 20;
+
 /// The hardware ID of the root device that every system has for a render
 /// device without hardware.
 const PLATFORM_BASIC_RENDER: &str = "platform:basic-render";
@@ -122,6 +127,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut executor) = Executor::new() else {
         return PANIC_EXIT_CODE;
     };
+
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor.clone(), |_| {}));
@@ -137,6 +143,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         mikros_rt::log!(Error, "device-manager: no root resource");
         return PANIC_EXIT_CODE;
     };
+
     let framebuffer = take(&mut managed.handles, FRAMEBUFFER_ID);
     let provider = managed
         .handles
@@ -150,6 +157,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         (Some(memory), Some(header)) => command_line(memory, header),
         _ => String::new(),
     };
+
     let (firmware_memory, reserved_memory, acpi_memory) = match (&info_memory, &info) {
         (Some(memory), Some(header)) => (
             memory_ranges(memory, header, &[KIND_ACPI_NVS, KIND_RESERVED]),
@@ -167,6 +175,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let dma_isolated = info
         .as_ref()
         .is_some_and(|i| u32_at(i, FLAGS) & DMA_ISOLATED != 0);
+
     let memory = acpi::Memory {
         root: &root,
         process: managed.header.process.raw(),
@@ -179,6 +188,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     // the configuration space windows, the HPET and the interrupt
     // controllers.
     let mut device_memory: Vec<(u64, u64)> = Vec::new();
+
     for e in mcfg.as_deref().map(acpi::ecams).into_iter().flatten() {
         let buses = u64::from(e.bus_end - e.bus_start) + 1;
         let base = e.base + u64::from(e.bus_start) * BUS_SIZE;
@@ -196,6 +206,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     {
         device_memory.push(page(address));
     }
+
     // The framebuffer's PCI function, when the header names one and an
     // MCFG entry covers it.
     let pci = info
@@ -208,6 +219,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     .any(|e| boot_display::covers(e.segment, e.bus_start, e.bus_end, pci))
             })
         });
+
     let framebuffer_header = info
         .as_ref()
         .filter(|_| framebuffer.is_some() && has_framebuffer);
@@ -221,6 +233,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     {
         add_boot_framebuffer(&mut devices, header);
     }
+
     let hosts = match &mcfg {
         Some(mcfg) => add_host_bridges(&mut devices, &root, mcfg, dma_isolated),
         None => {
@@ -234,6 +247,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         let host = hosts
             .iter()
             .find(|(segment, start, end, _)| boot_display::covers(*segment, *start, *end, pci));
+
         if let Some(&(_, _, _, host)) = host {
             boot_display = Some(boot_display::BootDisplay {
                 name: boot_display::function_name(pci),
@@ -254,6 +268,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             Vec::new(),
         );
     }
+
     // After the ACPI device, so that the devices before it keep their IDs
     // (MIKSPEC-0025.R76).
     devices.add(
@@ -269,6 +284,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             let directory = NodeAsyncClient::new(directory, reactor.clone());
             executor.block_on(drivers::read_all(&directory, at, &reactor))
         }
+
         None => {
             mikros_rt::log!(
                 Error,
@@ -289,6 +305,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         && let Some(header) = framebuffer_header
     {
         boot.given.set(boot_display::Given::Platform);
+
         let id = add_boot_framebuffer(&mut devices, header);
         devices.bind_device(id, &drivers);
     }
@@ -302,6 +319,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let launcher = LauncherAsyncClient::new(header.launcher, reactor.clone());
     let console = log.as_ref().and_then(|l| start::duplicate(l).ok());
     let shared = framebuffer.as_ref().and_then(|f| start::duplicate(f).ok());
+
     let starter = Starter::new(
         launcher,
         broker,
@@ -322,6 +340,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         directory,
         profiles: cache::Profiles::new(&command_line),
         reactor,
+
         spawner: spawner.clone(),
         firmware_memory,
         reserved_memory,
@@ -343,6 +362,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             "device-manager: no provider, so no removal service"
         ),
     }
+
     let bound = manager.devices.borrow().bound();
     for id in bound {
         spawner.spawn(supervise::supervise(manager.clone(), id));
@@ -358,6 +378,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 /// directory refuses it, which is logged.
 async fn connect<P>(directory: &DirectoryAsyncClient, protocol: &str) -> Option<ClientEnd<P>> {
     let (client, server) = endpoints::<P>().ok()?;
+
     match directory
         .connect(protocol.into(), None, server.into_handle())
         .await
@@ -370,6 +391,7 @@ async fn connect<P>(directory: &DirectoryAsyncClient, protocol: &str) -> Option<
             );
             None
         }
+
         Err(e) => {
             mikros_rt::log!(Error, "device-manager: connecting to {protocol}: {e:?}");
             None
@@ -394,6 +416,7 @@ fn add_host_bridges(
         let buses = u64::from(ecam.bus_end - ecam.bus_start) + 1;
         let base = ecam.base + u64::from(ecam.bus_start) * BUS_SIZE;
         let mut resource = 0;
+
         // SAFETY: the out pointer is valid for the call.
         let status = unsafe {
             sys::resource_create(
@@ -405,6 +428,7 @@ fn add_host_bridges(
                 &mut resource,
             )
         };
+
         if status != mikros_rt::OK {
             mikros_rt::log!(
                 Error,
@@ -422,6 +446,7 @@ fn add_host_bridges(
             property("ecam_base", format!("{:#x}", ecam.base)),
             property("dma_isolated", format!("{dma_isolated}")),
         ];
+
         let id = devices.add(
             format!("pci-host-{}", ecam.segment),
             vec!["platform:pci-host-ecam".into()],
@@ -466,6 +491,7 @@ fn command_line(mem: &OwnedHandle, header: &[u8; INFO_HEADER_SIZE]) -> String {
     let offset = u32_at(header, CMDLINE_OFFSET) as u64;
     let len = (u32_at(header, CMDLINE_LEN) as usize).min(CMDLINE_MAX);
     let mut bytes = vec![0u8; len];
+
     // SAFETY: the pointer describes `bytes`.
     let status = unsafe { sys::mem_read(mem.raw(), offset, bytes.as_mut_ptr(), len as u64) };
     if status != mikros_rt::OK {
@@ -484,6 +510,7 @@ fn memory_ranges(
     kinds: &[u32],
 ) -> Vec<(u64, u64)> {
     let offset = u64::from(u32_at(header, MEMORY_MAP_OFFSET));
+
     let count = u32_at(header, MEMORY_MAP_COUNT) as usize;
     let mut entries = vec![0u8; count * MAP_ENTRY_SIZE];
     // SAFETY: the pointer describes `entries`.
@@ -508,6 +535,7 @@ fn memory_ranges(
             (size != 0).then_some((u64_at(e, 0), size))
         })
         .collect();
+
     ranges.sort_unstable();
     let mut merged: Vec<(u64, u64)> = Vec::new();
     for (start, size) in ranges {
@@ -538,6 +566,7 @@ fn framebuffer_properties(header: &[u8]) -> Vec<(String, String)> {
         ("stride", u64::from(u32_at(header, FRAMEBUFFER + 0x18))),
         ("format", u64::from(u32_at(header, FRAMEBUFFER + 0x1C))),
     ];
+
     let masks = [
         ("red_mask", 0x20),
         ("green_mask", 0x24),

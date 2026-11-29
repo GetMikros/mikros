@@ -7,6 +7,7 @@
 //!   manifest in `system/programs/`; a `service` goes to
 //!   `system/services/system.<name>/<name>` with its manifest
 //!   `service.yaml` there; a `driver` goes to
+
 //!   `system/drivers/system.driver.<name>/<name>` with its `driver.yaml`;
 //!   a `test`, a system test, which only test images hold, goes to
 //!   `system/bin/tests/<name>`.
@@ -27,6 +28,7 @@
 //! - `stand_in`: `true` for a stand-in (MIKSPEC-0023.R59), which an image
 //!   of the production kind does not hold.
 //! - `path`: the member name of the program instead, for `init`.
+
 //! - `completions`: the file name, in its package, of the declarations of
 //!   a program's arguments for msh, installed as
 //!   `system/share/msh/completions/<name>.msh`.
@@ -83,6 +85,7 @@ pub struct Component {
     pub role: Role,
     pub image: Image,
     pub runtime: Runtime,
+
     manifest: Option<String>,
     kinds: Option<Vec<String>>,
     editions: Option<Vec<String>>,
@@ -118,6 +121,7 @@ impl Component {
     /// its manifest, each by its name in the image.
     pub fn members(&self, kind: Kind, program: &Path) -> Result<Vec<(String, PathBuf)>> {
         let name = &self.name;
+
         let at = match (&self.path, self.role) {
             (Some(path), _) => path.clone(),
             (None, Role::Driver) => format!("{}/{name}", driver_dir(name)),
@@ -137,6 +141,7 @@ impl Component {
                 format!("{}/service.yaml", service_dir(name)),
                 self.manifest_source(kind, file),
             )),
+
             (Role::Program, Some(file)) => Some((
                 format!("system/programs/{file}"),
                 self.manifest_source(kind, file),
@@ -156,6 +161,7 @@ impl Component {
         for file in &self.config {
             members.push((format!("config/{file}"), self.dir.join(file)));
         }
+
         for path in &self.share {
             members.push((format!("system/share/{path}"), self.dir.join(path)));
         }
@@ -174,6 +180,7 @@ impl Component {
         let diag = self
             .dir
             .join(file.replace(".yaml", &format!(".{}.yaml", Kind::Diag.name())));
+
         if kind == Kind::Diag && diag.is_file() {
             diag
         } else {
@@ -204,6 +211,7 @@ pub fn all() -> Result<Vec<Component>> {
 pub fn std_libraries() -> Result<Vec<String>> {
     let metadata = metadata()?;
     let mut libraries = Vec::new();
+
     for package in metadata["packages"].as_array().context("no packages")? {
         if package["metadata"]["mikros"]["runtime"].as_str() == Some("std") {
             let name = package["name"]
@@ -218,12 +226,14 @@ pub fn std_libraries() -> Result<Vec<String>> {
 pub fn programs() -> Result<Vec<(String, Runtime)>> {
     let metadata = metadata()?;
     let mut programs = Vec::new();
+
     for package in metadata["packages"].as_array().context("no packages")? {
         let runtime = runtime(package)?;
         for target in package["targets"].as_array().context("no targets")? {
             let kinds = target["kind"]
                 .as_array()
                 .context("a target without kinds")?;
+
             if kinds.iter().any(|k| k == "bin") {
                 let name = target["name"].as_str().context("a target without a name")?;
                 programs.push((name.to_owned(), runtime));
@@ -256,6 +266,7 @@ pub(crate) fn metadata() -> Result<Value> {
         .arg(&manifest)
         .output()
         .context("running cargo metadata")?;
+
     if !output.status.success() {
         bail!(
             "cargo metadata for {} failed: {}",
@@ -278,6 +289,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
         let Some(table) = package["metadata"]["mikros"].as_object() else {
             continue;
         };
+
         // A system app is a package of user/apps/ that xtask reads in
         // apps.rs (MIKSPEC-0023.R62).
         if table.get("kind").and_then(Value::as_str) == Some("app") {
@@ -306,6 +318,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
                 "share",
                 "cursors",
             ];
+
             if !keys.contains(&key.as_str()) {
                 bail!("{name}: unknown key `{key}` in [package.metadata.mikros]");
             }
@@ -321,6 +334,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
             Some("test") => Role::Test,
             Some(other) => bail!("{name}: unknown kind `{other}`"),
         };
+
         let image = match text("image")?.as_deref() {
             Some("boot") => Image::Boot,
             Some("system") => Image::System,
@@ -332,6 +346,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
         if role == Role::Test && image != Image::Tests {
             bail!("{name}: a test is in test images only, `image = \"tests\"`");
         }
+
         let kinds = match table.get("kinds") {
             None => None,
             Some(Value::Array(kinds)) => Some(
@@ -352,6 +367,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
                     .map(|e| e.as_str().map(str::to_owned))
                     .collect::<Option<Vec<_>>>()
                     .with_context(|| format!("{name}: `editions` holds a non-string"))?;
+
                 for edition in &editions {
                     if Edition::from_name(edition).is_none() {
                         bail!("{name}: unknown edition `{edition}`");
@@ -367,6 +383,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
             Some(Value::Bool(stand_in)) => *stand_in,
             Some(_) => bail!("{name}: `stand_in` is not true or false"),
         };
+
         let list = |key: &str| -> Result<Vec<String>> {
             match table.get(key) {
                 None => Ok(Vec::new()),
@@ -395,6 +412,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
             runtime,
             manifest: text("manifest")?,
             kinds,
+
             editions,
             stand_in,
             path: text("path")?,
@@ -431,6 +449,7 @@ mod tests {
             package("sessionmgr", serde_json::json!({"kind": "service", "image": "system", "runtime": "rt", "manifest": "s.yaml", "config": ["session.yaml"]})),
             package("compositor", serde_json::json!({"kind": "program", "image": "system", "share": ["desktop/shell.yaml"]})),
         ]});
+
         let components = parse(&metadata).unwrap();
         assert_eq!(components.len(), 7);
 
@@ -442,6 +461,7 @@ mod tests {
                 .map(|(at, _)| at)
                 .collect()
         };
+
         assert_eq!(
             members(0),
             [
@@ -458,6 +478,7 @@ mod tests {
             ]
         );
         assert_eq!(members(2), ["init"]);
+
         assert_eq!(members(3), ["system/bin/msh"]);
         assert_eq!(
             members(4),
@@ -475,6 +496,7 @@ mod tests {
                 "config/session.yaml"
             ]
         );
+
         assert_eq!(
             members(6),
             ["system/bin/compositor", "system/share/desktop/shell.yaml"]
@@ -504,6 +526,7 @@ mod tests {
         let members = components[0]
             .members(Kind::Debug, Path::new("/bin"))
             .unwrap();
+
         assert_eq!(members[0].0, "system/bin/tests/files");
         assert_eq!(members.len(), 1);
         let elsewhere = serde_json::json!({ "packages": [package("files",
@@ -518,6 +541,7 @@ mod tests {
                 serde_json::json!({"kind": "program", "image": "system", "editions": ["desktop"]})),
             package("msh", serde_json::json!({"kind": "program", "image": "system"})),
         ]});
+
         let components = parse(&metadata).unwrap();
         assert!(components[0].in_edition(Edition::Desktop));
         assert!(!components[0].in_edition(Edition::Server));
@@ -533,6 +557,7 @@ mod tests {
             package("msh", serde_json::json!({"kind": "program", "image": "system"})),
         ]});
         let components = parse(&metadata).unwrap();
+
         assert!(components[0].in_kind(Kind::Debug));
         assert!(components[0].in_kind(Kind::Staging));
         assert!(!components[0].in_kind(Kind::Production));

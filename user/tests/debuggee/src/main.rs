@@ -5,6 +5,7 @@
 //! `SYSCALL` as the next instruction. With 3 it reads I/O port 0x80 and
 //! then executes an undefined instruction. With 4 it reads the unmapped
 //! address `UNMAPPED`, with 5 it divides by zero, and with 6 it calls
+
 //! `thread_exit`. With 7 it executes an undefined instruction with
 //! `skip_with_reserved_byte` as the handler of `ILL`, and returns 7 if
 //! that returns. With 8 it waits on the futex at `SHARED`, which its
@@ -30,8 +31,10 @@ fn main(bootstrap: Handle, arg2: u64) -> i64 {
         // SAFETY: the instruction only raises an exception.
         unsafe { core::arch::asm!("ud2") };
     }
+
     if arg2 == 2 {
         static SELECTOR: u16 = 0x23;
+
         // SAFETY: SS is reloaded with the user data selector it already
         // holds, and the system call number is not assigned, so the call
         // only fails.
@@ -54,6 +57,7 @@ fn main(bootstrap: Handle, arg2: u64) -> i64 {
         // undefined instruction does.
         unsafe { core::arch::asm!("in al, 0x80", "ud2", out("al") _) };
     }
+
     if arg2 == 4 {
         // SAFETY: the read only raises an exception, as nothing is mapped
         // at the address.
@@ -70,12 +74,14 @@ fn main(bootstrap: Handle, arg2: u64) -> i64 {
         // SAFETY: the call takes no pointers.
         unsafe { sys::thread_exit() };
     }
+
     if arg2 == 7 {
         const ILL: u32 = 4;
         let handler = skip_with_reserved_byte as *const () as u64;
         let mut action = [0u8; 32];
         action[0x00..0x08].copy_from_slice(&handler.to_le_bytes());
         action[0x10..0x18].copy_from_slice(&handler.to_le_bytes());
+
         // SAFETY: the pointer describes `action`; no old action is wanted.
         unsafe { sys::signal_set_action(ILL, action.as_ptr(), core::ptr::null_mut()) };
         // SAFETY: the instruction only raises an exception, and the handler
@@ -91,6 +97,7 @@ fn main(bootstrap: Handle, arg2: u64) -> i64 {
     if arg2 == 9 {
         return touch_own_pages(bootstrap);
     }
+
     if arg2 == 10 {
         let counter = SHARED as *mut u64;
         loop {
@@ -120,6 +127,7 @@ fn touch_own_pages(bootstrap: Handle) -> i64 {
     // describe them.
     unsafe {
         sys::object_wait_one(bootstrap, READABLE, i64::MAX, &mut observed);
+
         sys::channel_read(
             bootstrap,
             core::ptr::null_mut(),
@@ -132,6 +140,7 @@ fn touch_own_pages(bootstrap: Handle) -> i64 {
         sys::mem_create(size, 0, &mut mem);
         sys::vm_map(process, 3, 0, mem, 0, size, &mut at);
     }
+
     for page in 0..OWN_PAGES {
         // SAFETY: the object is mapped readable and writable at `at`.
         unsafe { ((at + page * 4096) as *mut u8).write_volatile(1) };
@@ -147,6 +156,7 @@ extern "sysv64" fn skip_with_reserved_byte(_signo: u64, _info: u64, context: u64
     // at 0xB0 and the instruction pointer at 0x80 are inside it.
     unsafe {
         (context as *mut u8).add(0xB0).write_volatile(1);
+
         let rip = (context as *mut u64).add(0x80 / 8);
         rip.write_volatile(rip.read_volatile() + 2);
         sys::signal_return(context);

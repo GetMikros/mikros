@@ -42,6 +42,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     let reactor = executor.reactor().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor, |_| {}));
+
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -67,6 +68,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 /// Starts `path` with `app_id` as the caller's user.
 fn spawn(launcher: &LauncherClient, path: &str, app_id: &str) -> Result<u32, Option<Status>> {
     let arguments = arguments(path).ok_or(None)?;
+
     let request = SpawnRequest {
         path: path.into(),
         arguments,
@@ -78,6 +80,7 @@ fn spawn(launcher: &LauncherClient, path: &str, app_id: &str) -> Result<u32, Opt
         working_directory: None,
         umask: u32::MAX,
     };
+
     match launcher.spawn(request, FOREVER) {
         Ok(Ok(spawned)) => Ok(spawned.pid),
         Ok(Err(status)) => Err(Some(status)),
@@ -95,6 +98,7 @@ fn spawn(launcher: &LauncherClient, path: &str, app_id: &str) -> Result<u32, Opt
 /// be.
 fn spawns(launcher: &LauncherClient, entries: &[(String, NodeClient)]) -> Result<(), i64> {
     let pid = spawn(launcher, BINARY, CLI).map_err(|_| 20)?;
+
     let waited = launcher.wait(pid as i32, WaitOptions(0), FOREVER, FOREVER);
     let code = waited.ok().and_then(|w| w.ok()).ok_or(21)?.status.exit_code;
     expect(code == 0, code)?;
@@ -110,6 +114,7 @@ fn spawns(launcher: &LauncherClient, entries: &[(String, NodeClient)]) -> Result
         24,
     )?;
     let entry = |path: &str| entries.iter().find(|(p, _)| p == path).map(|(_, n)| n);
+
     let bin = entry(FOLDER).ok_or(25)?;
     let state = entry("/system/state/namespace-probe").ok_or(25)?;
     copy(bin, "namespace-probe", state, "copy", 0o644).ok_or(25)?;
@@ -123,6 +128,7 @@ fn spawns(launcher: &LauncherClient, entries: &[(String, NodeClient)]) -> Result
 /// Starts `path` with the caller's app ID and user.
 fn spawn_own(launcher: &LauncherClient, path: &str) -> Result<u32, Option<Status>> {
     let arguments = arguments(path).ok_or(None)?;
+
     let request = SpawnRequest {
         path: path.into(),
         arguments,
@@ -134,6 +140,7 @@ fn spawn_own(launcher: &LauncherClient, path: &str) -> Result<u32, Option<Status
         working_directory: None,
         umask: u32::MAX,
     };
+
     match launcher.spawn(request, FOREVER) {
         Ok(Ok(spawned)) => Ok(spawned.pid),
         Ok(Err(status)) => Err(Some(status)),
@@ -147,6 +154,7 @@ fn copy(from: &NodeClient, name: &str, dir: &NodeClient, to: &str, mode: u32) ->
     let create = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
     let target = open_with(dir, to, create, mode, RW).ok()?;
     let mut offset = 0;
+
     loop {
         let data = source.read(offset, 32768, FOREVER).ok()?.ok()?.data;
         if data.is_empty() {
@@ -157,6 +165,7 @@ fn copy(from: &NodeClient, name: &str, dir: &NodeClient, to: &str, mode: u32) ->
             .ok()?
             .ok()?
             .written;
+
         if written as usize != data.len() {
             return None;
         }
@@ -172,6 +181,7 @@ fn arguments(path: &str) -> Option<OwnedHandle> {
     bytes.extend_from_slice(path.as_bytes());
     bytes.push(0);
     let mut mem = 0;
+
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::mem_create(4096, 0, &mut mem) } != mikros_rt::OK {
         return None;
@@ -206,6 +216,7 @@ fn open_with(
     rights: Rights,
 ) -> Result<NodeClient, Option<Error>> {
     let (node, server) = endpoints::<Node>().map_err(|_| None)?;
+
     match dir.open(path.into(), flags, mode, rights, server, FOREVER) {
         Ok(Ok(_)) => Ok(NodeClient::new(node)),
         Ok(Err(e)) => Err(Some(e)),
@@ -220,6 +231,7 @@ fn read(dir: &NodeClient, path: &str) -> Option<Vec<u8>> {
 
 fn check(entries: &[(String, NodeClient)]) -> Result<(), i64> {
     let paths: Vec<&str> = entries.iter().map(|(p, _)| p.as_str()).collect();
+
     expect(
         paths
             == [
@@ -231,6 +243,7 @@ fn check(entries: &[(String, NodeClient)]) -> Result<(), i64> {
             ],
         10,
     )?;
+
     let entry = |path: &str| entries.iter().find(|(p, _)| p == path).map(|(_, n)| n);
     // The root file system serves /system, read only.
     let share = entry("/system/share/probe").ok_or(11)?;
@@ -257,6 +270,7 @@ fn check(entries: &[(String, NodeClient)]) -> Result<(), i64> {
     let state = entry("/system/state/namespace-probe").ok_or(16)?;
     let create = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
     let file = open(state, "state", create, RW).map_err(|_| 16)?;
+
     expect(
         file.write(0, b"ok".to_vec(), FOREVER)
             .ok()
@@ -288,6 +302,7 @@ fn check_cli(entries: &[(String, NodeClient)]) -> Result<(), i64> {
             ],
         30,
     )?;
+
     let entry = |path: &str| entries.iter().find(|(p, _)| p == path).map(|(_, n)| n);
     let system = entry("/system").ok_or(31)?;
     expect(
@@ -314,6 +329,7 @@ fn check_cli(entries: &[(String, NodeClient)]) -> Result<(), i64> {
         35,
     )?;
     let write = open(libraries, "probe.txt", OpenFlags(0), RW);
+
     expect(matches!(write, Err(Some(Error::AccessDenied))), 36)?;
     let tmp = entry("/tmp").ok_or(37)?;
     let create = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);

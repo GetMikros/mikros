@@ -33,6 +33,7 @@ const C_PROGRAM: &str = "/system/bin/term-c";
 const TERMINAL_KIND: u32 = 8;
 const FOREVER: i64 = i64::MAX;
 const SECOND: i64 = 1_000_000_000;
+
 const CALLER_USER: u32 = u32::MAX;
 const SAME_RIGHTS: u32 = 1 << 31;
 const READABLE: u32 = 1 << 0;
@@ -55,6 +56,7 @@ fn reply<T, E: core::fmt::Debug, F: core::fmt::Debug>(
 ) -> Option<T> {
     match r {
         Ok(Ok(t)) => Some(t),
+
         Ok(Err(e)) => {
             mikros_rt::log!(Error, "term-probe: {what} failed: {e:?}");
             None
@@ -104,6 +106,7 @@ fn type_in(master: &OwnedHandle, bytes: &[u8]) -> Option<()> {
             &mut actual,
         )
     };
+
     check(
         "typing on the master stream",
         status == mikros_rt::OK && actual as usize == bytes.len(),
@@ -115,6 +118,7 @@ fn type_in(master: &OwnedHandle, bytes: &[u8]) -> Option<()> {
 fn shown(master: &OwnedHandle, len: usize) -> Vec<u8> {
     let deadline = now() + SECOND;
     let mut got = Vec::new();
+
     while got.len() < len && signals(master, READABLE, deadline) != 0 {
         let mut buffer = [0u8; 256];
         let mut actual = 0;
@@ -127,6 +131,7 @@ fn shown(master: &OwnedHandle, len: usize) -> Vec<u8> {
                 &mut actual,
             )
         };
+
         got.extend_from_slice(&buffer[..actual as usize]);
     }
     got
@@ -143,6 +148,7 @@ fn argument_memory(arguments: &[&str]) -> Option<OwnedHandle> {
         bytes.push(0);
     }
     let mut mem = 0;
+
     let size = (bytes.len() as u64).next_multiple_of(4096);
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::mem_create(size, 0, &mut mem) } != mikros_rt::OK {
@@ -166,6 +172,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     {
         mikros_rt::log::set_handle(log.handle.raw());
     }
+
     let header = managed.header;
     let directory = DirectoryClient::new(header.directory);
     let launcher = LauncherClient::new(header.launcher);
@@ -193,10 +200,12 @@ fn c_program(
 ) -> Option<()> {
     let size = WindowSize {
         rows: 24,
+
         columns: 80,
         width: 0,
         height: 0,
     };
+
     let Ok(Ok(opened)) = factory.open(size, FOREVER) else {
         return failed("the C program's Open");
     };
@@ -210,6 +219,7 @@ fn c_program(
             handle,
         })
     };
+
     let handles = vec![
         standard(HandleRole::Stdin, 0)?,
         standard(HandleRole::Stdout, 1)?,
@@ -227,6 +237,7 @@ fn c_program(
         working_directory: None,
         umask: u32::MAX,
     };
+
     let pid = reply("starting the C program", launcher.spawn(request, FOREVER))?.pid;
     // It names its terminal by the terminal's number.
     let number = terminal.get_number(duplicate(&token)?, FOREVER);
@@ -247,6 +258,7 @@ fn c_program(
     let done = shown(&master, 6);
     let waited = launcher.wait(pid as i32, WaitOptions(0), now() + 10 * SECOND, FOREVER);
     let status = reply("waiting for the C program", waited)?.status;
+
     if status.kind != StatusKind::Exited || status.exit_code != 0 {
         mikros_rt::log!(
             Error,

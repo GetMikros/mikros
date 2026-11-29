@@ -18,6 +18,7 @@ mod pagers;
 mod reports;
 mod signals;
 mod threads;
+
 pub use context::{Context, Own};
 pub use harness::{Check, run};
 pub use helpers::*;
@@ -94,6 +95,7 @@ pub fn exit_qemu(value: u8) -> ! {
     unsafe {
         core::arch::asm!("out dx, al", in("dx") DEBUG_EXIT_PORT, in("al") value, options(nomem, nostack));
     }
+
     loop {
         // SAFETY: the call takes no pointers.
         unsafe { sys::thread_sleep(i64::MAX) };
@@ -129,6 +131,7 @@ pub fn read_message(channel: Handle, ms: i64) -> Result<Message> {
 
     for _ in 0..ms {
         let (mut len, mut count) = (0u64, 0u64);
+
         // SAFETY: the pointers and capacities describe the buffers in `m`.
         let status = unsafe {
             sys::channel_read(
@@ -141,6 +144,7 @@ pub fn read_message(channel: Handle, ms: i64) -> Result<Message> {
                 &mut count,
             )
         };
+
         if status == SHOULD_WAIT {
             sleep_ms(1);
             continue;

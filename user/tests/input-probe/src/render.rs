@@ -55,6 +55,7 @@ pub async fn works(
     display: &DisplayAsyncClient,
 ) -> Option<()> {
     let device = open(directory, reactor, Capabilities::RENDER).await?;
+
     let (_, server) = endpoints::<Display>().ok()?;
     if !matches!(
         device.open_display(server, None).await,
@@ -81,6 +82,7 @@ pub async fn works(
     let Some(memory) = created.memory else {
         return failed("a memory object for a buffer without CPU_VISIBLE");
     };
+
     let info = memory_info(&render).await?;
     if created.buffer == 0
         || info.connection_used != 2 * PAGE_SIZE
@@ -117,6 +119,7 @@ pub async fn works(
         return failed("sharing the buffer's memory through its token");
     }
     let stranger = objects::event(0).ok()?;
+
     if !matches!(
         other.import_buffer(stranger).await,
         Ok(Err(Status::NotFound))
@@ -135,6 +138,7 @@ pub async fn works(
     if !matches!(render.set_priority(RenderPriority::Normal).await, Ok(Ok(_))) {
         return failed("SetPriority NORMAL");
     }
+
     if !matches!(
         render.set_priority(RenderPriority::High).await,
         Ok(Err(Status::AccessDenied))
@@ -165,6 +169,7 @@ async fn imports_memory(render: &RenderAsyncClient) -> Option<()> {
         return failed("ImportMemory");
     };
     let before = memory_info(render).await?;
+
     let Ok(Ok(twice)) = render.import_memory(again).await else {
         return failed("ImportMemory of the same object again");
     };
@@ -185,6 +190,7 @@ async fn imports_memory(render: &RenderAsyncClient) -> Option<()> {
     ) {
         return failed("refusing a memory object that may shrink");
     }
+
     let sealed = objects::memory(size, RESIZABLE).ok()?;
     // SAFETY: the call takes no pointers.
     let status = unsafe { mikros_rt::sys::mem_seal(sealed.raw(), SEAL_SHRINK) };

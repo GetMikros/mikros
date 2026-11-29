@@ -21,6 +21,7 @@ pub struct Entry {
     pub sequence: u64,
     /// The monotonic time it was made at, in nanoseconds.
     pub timestamp: i64,
+
     /// The UTC time it was made at, in nanoseconds since the epoch.
     pub utc: i64,
     pub pid: u32,
@@ -82,6 +83,7 @@ impl Store {
             severity,
             message,
         };
+
         self.bytes += entry.size();
         self.records.push_back(entry);
         while self.bytes > self.limit && self.records.len() > 1 {
@@ -121,6 +123,7 @@ impl Store {
 /// message's backslashes are written as `\\` and its line feeds as `\n`.
 pub fn line(entry: &Entry) -> String {
     let mut line = String::new();
+
     match entry.utc {
         0 => line.push('-'),
         utc => push_utc(&mut line, utc),
@@ -141,6 +144,7 @@ pub fn line(entry: &Entry) -> String {
         entry.pid,
         entry.app_id
     );
+
     for c in entry.message.chars() {
         match c {
             '\\' => line.push_str("\\\\"),
@@ -161,6 +165,7 @@ fn push_utc(out: &mut String, utc: i64) {
     let nanos = utc.rem_euclid(NANOS);
     let (days, time) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     let (year, month, day) = civil(days);
+
     let _ = write!(
         out,
         "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{nanos:09}Z",
@@ -177,6 +182,7 @@ fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let day_of_era = z.rem_euclid(146_097);
+
     let year_of_era =
         (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
@@ -212,6 +218,7 @@ impl Lines {
                 self.line.clear();
                 continue;
             }
+
             self.line.push(byte);
             if self.line.len() == self.max {
                 let at = boundary(&self.line);
@@ -240,12 +247,14 @@ fn boundary(line: &[u8]) -> usize {
     while start > 0 && line[start] & 0xC0 == 0x80 {
         start -= 1;
     }
+
     let len = match line[start] {
         0xF0.. => 4,
         0xE0.. => 3,
         0xC0.. => 2,
         _ => 1,
     };
+
     if start + len <= line.len() {
         line.len()
     } else {

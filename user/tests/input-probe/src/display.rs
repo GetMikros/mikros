@@ -45,6 +45,7 @@ fn commit(flags: CommitFlags, mode: Mode, buffer: u32) -> Commit {
 fn placed(flags: CommitFlags, mode: Mode, buffer: u32, src: Rect, dst: Rect) -> Commit {
     Commit {
         flags,
+
         crtcs: vec![CrtcState {
             crtc: 1,
             active: true,
@@ -79,6 +80,7 @@ pub async fn open(
     for instance in instances(directory, reactor, GPU, 2).await? {
         let channel = connect::<Device>(directory, GPU, instance).await?;
         let device = DeviceAsyncClient::new(channel, reactor.clone());
+
         match device.get_info().await {
             Ok(r)
                 if r.info.name == "Basic Graphics Adapter" && r.info.capabilities == capability =>
@@ -96,6 +98,7 @@ pub async fn open(
 /// their address.
 fn map(memory: sys::Handle, size: u64) -> Option<u64> {
     let mut address = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe {
         sys::vm_map(
@@ -108,6 +111,7 @@ fn map(memory: sys::Handle, size: u64) -> Option<u64> {
             &mut address,
         )
     };
+
     (status == mikros_rt::OK).then_some(address)
 }
 
@@ -126,6 +130,7 @@ fn fill(address: u64, stride: u32, width: u32, rows: u32, colour: u32) {
 /// Waits for `OnCommitComplete` of `commit_id`.
 async fn completed(display: &DisplayAsyncClient, reactor: &Reactor, commit_id: u64) -> Option<()> {
     let deadline = now() + COMPLETE_LIMIT;
+
     loop {
         let event = display.next_event();
         let timeout = reactor.sleep_until(deadline);
@@ -151,6 +156,7 @@ pub async fn paint(
     let Some(device) = open(directory, reactor, Capabilities::DISPLAY).await else {
         return failed("connecting to the display instance");
     };
+
     let (_, render) = endpoints::<Render>().ok()?;
     if !matches!(
         device.open_render(render).await,
@@ -167,6 +173,7 @@ pub async fn paint(
     // A second owner is refused while the first is open.
     let other = open(directory, reactor, Capabilities::DISPLAY).await?;
     let (_, server) = endpoints::<Display>().ok()?;
+
     if !matches!(
         other.open_display(server, None).await,
         Ok(Err(Status::AlreadyExists))
@@ -187,12 +194,14 @@ pub async fn paint(
     if connector.r#type != ConnectorType::BootFramebuffer || !connector.connected {
         return failed("the connector's type");
     }
+
     let mode = Mode {
         width: mode.width,
         height: mode.height,
         refresh_millihertz: mode.refresh_millihertz,
         flags: mode.flags,
     };
+
     let created = match display
         .create_dumb_buffer(mode.width, mode.height, XRGB8888)
         .await
@@ -209,6 +218,7 @@ pub async fn paint(
     fill(address, created.stride, mode.width, top, PAINT);
     let mut wrong = mode_copy(&mode);
     wrong.width += 1;
+
     let refused = display
         .commit(commit(CommitFlags::TEST_ONLY, wrong, created.buffer))
         .await;
@@ -227,6 +237,7 @@ pub async fn paint(
     let stride = mode.width * 4;
     // The image starts one page in, so that its offset is used.
     let size = (PAGE_SIZE + u64::from(stride) * u64::from(bottom)).next_multiple_of(PAGE_SIZE);
+
     let Ok(memory) = mikros_rt::objects::memory(size, 0) else {
         return failed("creating a memory object");
     };
@@ -252,6 +263,7 @@ pub async fn paint(
     if !matches!(past_end, Ok(Err(Status::InvalidArgs))) {
         return failed("refusing an image past the memory object's end");
     }
+
     let short = display
         .import_memory(
             duplicate()?,
@@ -273,6 +285,7 @@ pub async fn paint(
     let shrinkable = display
         .import_memory(resizable, mode.width, bottom, XRGB8888, stride, PAGE_SIZE)
         .await;
+
     if !matches!(shrinkable, Ok(Err(Status::InvalidArgs))) {
         return failed("refusing a memory object that may shrink");
     }
@@ -293,6 +306,7 @@ pub async fn paint(
         y: top as i32,
         ..src
     };
+
     let shown = display
         .commit(placed(CommitFlags(0), mode, imported.buffer, src, dst))
         .await;

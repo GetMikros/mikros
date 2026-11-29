@@ -31,6 +31,7 @@ fn run_in(dir: &str, program: &str, arguments: &[&str]) -> Result<Run, Failure> 
             what: "starting the command",
             status: -1,
         })?;
+
     Ok(Run {
         status: output.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -52,6 +53,7 @@ fn rm_removes_files() -> Result<(), Failure> {
     let b = dir.write("b", "2")?;
     let rm = run(&utility("rm"), &["-v", &a, &b])?;
     ensure(&rm, "succeeding", rm.status == 0 && rm.err.is_empty())?;
+
     ensure(
         &rm,
         "naming each file",
@@ -67,6 +69,7 @@ fn rm_removes_folders() -> Result<(), Failure> {
     mkdirs(&dir.at("empty"))?;
     dir.write("d/e/f", "x")?;
     let d = dir.at("d");
+
     let plain = run(&utility("rm"), &[&d])?;
     ensure(&plain, "failing on a folder", plain.status == 1)?;
     ensure(
@@ -109,6 +112,7 @@ fn rm_names_what_is_missing() -> Result<(), Failure> {
     let a = dir.write("a", "1")?;
     let rm = run(&utility("rm"), &[&missing, &a])?;
     ensure(&rm, "failing", rm.status == 1)?;
+
     ensure(
         &rm,
         "naming the missing path",
@@ -116,6 +120,7 @@ fn rm_names_what_is_missing() -> Result<(), Failure> {
             .starts_with(&format!("rm: cannot remove {missing}: ")),
     )?;
     holds("still removing the file", !dir.exists("a"))?;
+
     let forced = run(&utility("rm"), &["-f", &missing])?;
     ensure(
         &forced,
@@ -134,6 +139,7 @@ fn rm_refuses_the_system() -> Result<(), Failure> {
         system.err
             == "rm: refusing to remove /system/bin: it is part of the read-only system version\n",
     )?;
+
     holds("keeping /system/bin", Path::new("/system/bin").is_dir())?;
     let root = run(&utility("rm"), &["/"])?;
     ensure(&root, "failing", root.status == 1)?;
@@ -161,6 +167,7 @@ fn rmdir_removes_parents() -> Result<(), Failure> {
     mkdirs(&dir.at("a/b/c"))?;
     let rmdir = run_in(&dir.at(""), &utility("rmdir"), &["-pv", "a/b/c"])?;
     ensure(&rmdir, "succeeding", rmdir.status == 0)?;
+
     ensure(
         &rmdir,
         "naming each folder",
@@ -177,6 +184,7 @@ fn rmdir_keeps_full_folders() -> Result<(), Failure> {
     let a = dir.at("a");
     let rmdir = run(&utility("rmdir"), &[&a])?;
     ensure(&rmdir, "failing", rmdir.status == 1)?;
+
     ensure(
         &rmdir,
         "naming the folder",
@@ -195,6 +203,7 @@ fn mkdir_creates_folders() -> Result<(), Failure> {
     let dir = scratch("mkdir")?;
     let c = dir.at("a/b/c");
     let mkdir = run(&utility("mkdir"), &["-pv", &c])?;
+
     ensure(&mkdir, "succeeding", mkdir.status == 0)?;
     let named = format!(
         "created folder {}\ncreated folder {}\ncreated folder {c}\n",
@@ -209,6 +218,7 @@ fn mkdir_creates_folders() -> Result<(), Failure> {
     let m = dir.at("m");
     let mode = run(&utility("mkdir"), &["-m", "u=rwx,go=", &m])?;
     ensure(&mode, "succeeding with -m", mode.status == 0)?;
+
     use std::os::unix::fs::PermissionsExt;
     let set = std::fs::metadata(&m).is_ok_and(|m| m.permissions().mode() & 0o7777 == 0o700);
     holds("setting the mode", set)?;
@@ -224,6 +234,7 @@ fn mkdir_names_what_exists() -> Result<(), Failure> {
     mkdirs(&a)?;
     let mkdir = run(&utility("mkdir"), &[&a])?;
     ensure(&mkdir, "failing", mkdir.status == 1)?;
+
     ensure(
         &mkdir,
         "naming the folder",
@@ -240,6 +251,7 @@ fn ln_creates_links() -> Result<(), Failure> {
     let a = dir.write("a", "contents")?;
     let hard = run(&utility("ln"), &["-v", &a, &dir.at("h")])?;
     ensure(&hard, "creating a hard link", hard.status == 0)?;
+
     ensure(
         &hard,
         "naming it",
@@ -258,6 +270,7 @@ fn ln_creates_links() -> Result<(), Failure> {
     ensure(&exists, "failing on a name that exists", exists.status == 1)?;
     let forced = run(&utility("ln"), &["-sf", "b", &dir.at("s")])?;
     ensure(&forced, "replacing it with -f", forced.status == 0)?;
+
     let target = std::fs::read_link(dir.at("s")).ok();
     holds("holding the new target", target == Some("b".into()))?;
     mkdirs(&dir.at("sub"))?;
@@ -274,6 +287,7 @@ fn ln_names_what_is_missing() -> Result<(), Failure> {
     let name = dir.at("l");
     let ln = run(&utility("ln"), &[&missing, &name])?;
     ensure(&ln, "failing", ln.status == 1)?;
+
     ensure(
         &ln,
         "naming the link and its target",
@@ -292,6 +306,7 @@ fn ln_bad_arguments() -> Result<(), Failure> {
         ensure(&ln, "naming the command", ln.err.starts_with("ln: "))?;
     }
     let dir = scratch("ln-folder")?;
+
     let a = dir.write("a", "1")?;
     let c = dir.at("c");
     let ln = run(&utility("ln"), &[&a, &a, &c])?;

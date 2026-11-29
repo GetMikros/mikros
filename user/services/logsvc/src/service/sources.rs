@@ -44,6 +44,7 @@ pub async fn serve(log: Rc<Log>, end: ServerEnd<Sources>, reactor: Reactor, spaw
             INFO,
         );
         spawner.spawn(output);
+
         spawner.spawn(lines(
             log.clone(),
             reactor.clone(),
@@ -68,6 +69,7 @@ pub async fn serve_process(
     if client.app_id != PROCESS_MANAGER {
         return;
     }
+
     let server = ProcessSourcesAsyncServer::new(end, reactor.clone());
 
     while let Ok(ProcessSourcesRequest::Add(add, responder)) = server.next().await {
@@ -75,6 +77,7 @@ pub async fn serve_process(
         for (stream, severity) in streams {
             if let Some(stream) = stream {
                 let (log, reactor) = (log.clone(), reactor.clone());
+
                 spawner.spawn(lines(
                     log,
                     reactor,
@@ -85,6 +88,7 @@ pub async fn serve_process(
                 ));
             }
         }
+
         let _ = responder.reply(server.server(), Ok(ProcessSourcesAddResponse {}));
     }
 }
@@ -101,6 +105,7 @@ async fn lines(
 ) {
     let add = |line: &[u8]| {
         let message = String::from_utf8_lossy(line).into_owned();
+
         log.add_copied(pid, app_id.clone(), severity, message);
     };
     let mut lines = Lines::new(MESSAGE_MAX);
@@ -112,6 +117,7 @@ async fn lines(
         let status = unsafe {
             sys::stream_read(stream.raw(), buf.as_mut_ptr(), buf.len() as u64, &mut read)
         };
+
         if status == SHOULD_WAIT {
             let signals = reactor.signals(stream.raw(), READABLE | PEER_CLOSED);
             if signals.await.is_err() {
@@ -124,6 +130,7 @@ async fn lines(
         }
         lines.push(&buf[..read as usize], add);
     }
+
     // What follows the last line feed is a line too.
     lines.finish(add);
 }

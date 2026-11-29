@@ -22,6 +22,7 @@ const EDU_ID: u32 = 0x11E8_1234;
 /// `edu` registers: DMA source, destination, length and command, and the
 /// interrupt raise and acknowledge registers.
 const DMA_SRC: usize = 0x80;
+
 const DMA_DST: usize = 0x88;
 const DMA_LEN: usize = 0x90;
 const DMA_CMD: usize = 0x98;
@@ -87,6 +88,7 @@ impl Edu {
                 &mut at,
             )
         })?;
+
         CONFIG.store(at, Ordering::Relaxed);
         let dev = (0..32).find(|&d| config_read(d, 0) == EDU_ID);
         ensure("finding the edu device", dev.is_some())?;
@@ -113,6 +115,7 @@ impl Edu {
                 &mut regs,
             )
         })?;
+
         Ok(Edu {
             dev,
             rid: u64::from(dev) << 3,
@@ -144,6 +147,7 @@ impl Edu {
         self.write(DMA_DST, dst);
         self.write(DMA_LEN, len);
         self.write(DMA_CMD, START | if to_memory { TO_MEMORY } else { 0 });
+
         let deadline = in_time();
         while self.read(DMA_CMD) & START != 0 {
             ensure("finishing the DMA", now() < deadline)?;
@@ -171,6 +175,7 @@ fn dma_page(dma: Handle) -> Result<(Handle, u64)> {
     check("creating a DMA page", unsafe {
         sys::mem_create_contiguous(dma, PAGE_SIZE, 12, BELOW_4G, &mut mem)
     })?;
+
     let mut phys = 0;
     // SAFETY: the out pointer is valid for the call.
     check("reading its address", unsafe {
@@ -189,6 +194,7 @@ pub fn dma_through_pins(s: &Startup) -> Result {
     check("creating the device's Bti", status)?;
     let (src, src_phys) = dma_page(dma)?;
     let (dst, dst_phys) = dma_page(dma)?;
+
     mem_write_at(src, 0, &[0xA5; 8])?;
     let (status, read) = bti_pin(bti, src, 0, PAGE_SIZE, DEVICE_READ);
     check("pinning the source", status)?;
@@ -218,12 +224,14 @@ pub fn dma_through_pins(s: &Startup) -> Result {
             true => alloc::format!("from requester {:#x} at ", edu.rid),
             false => alloc::string::String::from("blocked DMA write"),
         };
+
         let deadline = in_time();
         while !crate::kernel_logged(s, blocked.as_bytes())? {
             ensure("logging the blocked DMA", now() < deadline)?;
             sleep_ms(5);
         }
     }
+
     // SAFETY: the call takes no pointers.
     check("unpinning the source", unsafe { sys::pmt_unpin(read) })?;
     for handle in [src, dst, bti, dma] {
@@ -242,6 +250,7 @@ fn enable_msi(dev: u8, address: u64, data: u32) -> Result {
     ensure("finding the MSI capability", at != 0)?;
     let control = config_read(dev, at) >> 16;
     config_write(dev, at + 4, address as u32);
+
     let data_at = if control & 1 << 7 != 0 {
         config_write(dev, at + 8, (address >> 32) as u32);
         at + 12
@@ -273,6 +282,7 @@ pub fn msi_from_device(s: &Startup) -> Result {
             message.as_mut_ptr(),
         )
     })?;
+
     let address = u64::from_le_bytes(message[0..8].try_into().unwrap());
     let data = u32::from_le_bytes(message[8..12].try_into().unwrap());
     ensure(
@@ -285,6 +295,7 @@ pub fn msi_from_device(s: &Startup) -> Result {
         "starting clear",
         wait(interrupt, SIGNALED, 0).0 == TIMED_OUT,
     )?;
+
     for _ in 0..2 {
         edu.write32(RAISE, 1);
         ensure(
@@ -292,6 +303,7 @@ pub fn msi_from_device(s: &Startup) -> Result {
             wait(interrupt, SIGNALED, in_time()).0 == 0,
         )?;
         edu.write32(ACK, 1);
+
         // SAFETY: the call takes no pointers.
         check("acknowledging", unsafe { sys::interrupt_ack(interrupt) })?;
         ensure(
@@ -299,6 +311,7 @@ pub fn msi_from_device(s: &Startup) -> Result {
             wait(interrupt, SIGNALED, 0).0 == TIMED_OUT,
         )?;
     }
+
     close(interrupt)?;
     close(bti)
 }

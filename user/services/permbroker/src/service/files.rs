@@ -15,6 +15,7 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
+
 use core::task::{Poll, Waker};
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::endpoints;
@@ -32,6 +33,7 @@ const TMPFS: &str = "mikros.fs.Filesystem";
 /// a live system.
 const FOLDER: [&str; 2] = ["state", "permissions"];
 const LIVE_FOLDER: [&str; 3] = ["live", "state", "permissions"];
+
 const GRANTS: &str = "grants";
 const NUMBERS: &str = "app-numbers";
 /// The most bytes a file holds that the broker reads.
@@ -66,6 +68,7 @@ impl Files {
     pub async fn loaded(&self) {
         poll_fn(|cx| match self.loaded.get() {
             true => Poll::Ready(()),
+
             false => {
                 self.waiting.borrow_mut().push(cx.waker().clone());
                 Poll::Pending
@@ -113,6 +116,7 @@ pub async fn keep(
 ) {
     let folder = match root(&directory, &reactor).await {
         Ok(fs) => made(fs, &FOLDER, &reactor).await,
+
         Err(Some(Error::ReadOnly)) => match tmpfs(&directory, &reactor).await {
             Ok(fs) => made(fs, &LIVE_FOLDER, &reactor).await,
             Err(_) => None,
@@ -127,6 +131,7 @@ pub async fn keep(
         );
         return;
     };
+
     // A file that is missing holds nothing yet; one that cannot be read
     // keeps the store from giving numbers that it might hold.
     let numbers = match read(&folder, NUMBERS, &reactor).await {
@@ -136,6 +141,7 @@ pub async fn keep(
             return;
         }
     };
+
     let grants = read(&folder, GRANTS, &reactor).await.unwrap_or_else(|e| {
         mikros_rt::log!(Error, "permbroker: reading {GRANTS} failed: {e:?}");
         Vec::new()
@@ -143,6 +149,7 @@ pub async fn keep(
 
     {
         let mut store = store.borrow_mut();
+
         for (name, skipped) in [
             (NUMBERS, store.load_numbers(&numbers)),
             (GRANTS, store.load_grants(&grants)),
@@ -155,6 +162,7 @@ pub async fn keep(
             }
         }
     }
+
     files.set_loaded();
     // Grants made before the files were read are written with the rest.
     files.changed();
@@ -167,6 +175,7 @@ pub async fn keep(
         // The changes of a while go out together, as each file that is
         // written commits the file system.
         let now = mikros_rt::objects::now();
+
         if reactor.sleep_until(now + SAVE_DELAY).await.is_err() {
             return;
         }
@@ -183,6 +192,7 @@ pub async fn keep(
             if bytes == written[at] {
                 continue;
             }
+
             match replace(&folder, name, &bytes, &reactor).await {
                 Ok(()) => written[at] = bytes,
                 Err(e) => mikros_rt::log!(Error, "permbroker: writing {name} failed: {e:?}"),
@@ -210,6 +220,7 @@ async fn root(
         if listed.iter().any(|i| i == ROOT) {
             return root_of(directory, FILESYSTEM, Some(ROOT), reactor).await;
         }
+
         loop {
             match directory.next_event().await {
                 Ok(DirectoryEvent::OnInstanceAdded(added)) if added.protocol == FILESYSTEM => break,
@@ -236,6 +247,7 @@ async fn root_of(
     reactor: &Reactor,
 ) -> Result<NodeAsyncClient, Option<Error>> {
     let (client, server) = endpoints::<Filesystem>().map_err(|_| None)?;
+
     let connected = directory
         .connect(
             protocol.into(),
@@ -243,6 +255,7 @@ async fn root_of(
             server.into_handle(),
         )
         .await;
+
     ok(connected).ok_or(None)?;
     let fs = FilesystemAsyncClient::new(client, reactor.clone());
     let (root, server) = endpoints::<Node>().map_err(|_| None)?;
@@ -258,6 +271,7 @@ async fn made(
 ) -> Option<NodeAsyncClient> {
     for name in path {
         let (next, server) = endpoints::<Node>().ok()?;
+
         let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0);
         ok(dir.open((*name).into(), flags, 0o700, RW, server).await)?;
         dir = NodeAsyncClient::new(next, reactor.clone());
@@ -285,6 +299,7 @@ async fn read(folder: &NodeAsyncClient, name: &str, reactor: &Reactor) -> Result
         if data.is_empty() {
             return Ok(bytes);
         }
+
         bytes.extend_from_slice(&data);
         if bytes.len() > FILE_MAX {
             return Err(Error::TooBig);
@@ -300,6 +315,7 @@ async fn replace(
     reactor: &Reactor,
 ) -> Result<(), Error> {
     let new = format!("{name}.new");
+
     let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     flat(folder.open(new.clone(), flags, MODE, RW, server).await)?;
@@ -314,6 +330,7 @@ async fn replace(
         }
         at += written;
     }
+
     flat(file.sync().await)?;
     let token = flat(folder.get_token().await)?.token;
     flat(folder.rename(new, token, name.into()).await)?;

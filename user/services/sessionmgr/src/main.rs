@@ -34,6 +34,7 @@ use mikros_rt::interfaces::mikros::fs::NodeAsyncClient;
 use mikros_rt::interfaces::mikros::process::{
     Elevations, ElevationsAsyncClient, HandleRole, LauncherAsyncClient, SpawnRequest, StartupHandle,
 };
+
 use mikros_rt::interfaces::mikros::service::{
     DirectoryAsyncClient, ProviderAsyncServer, ProviderRequest,
 };
@@ -52,6 +53,7 @@ const ACCOUNTS: &str = "mikros.session.Accounts";
 const AUTHORIZATION: &str = "mikros.session.Authorization";
 const BROKER_APP: &str = "system.permbroker";
 const ELEVATION: &str = "mikros.session.Elevation";
+
 /// For every process; the session manager checks the caller.
 const DESKTOP: &str = "mikros.session.Desktop";
 /// The `USER` startup handle IDs of the console's channels.
@@ -73,6 +75,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor.clone(), |_| {}));
+
     let Ok(mut managed) = received else {
         return 1;
     };
@@ -94,6 +97,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             mikros_rt::log::connect(&managed.header.directory);
         }
     }
+
     // The directories of `/system`, where the compositor's program
     // manifest is, and of `/system/config`, where the session settings are.
     let system = managed::take_entry(&mut managed.namespace, "/system")
@@ -115,6 +119,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             mikros_rt::log!(Error, "sessionmgr: no accounts service: {connected:?}");
             return;
         }
+
         let accounts = AccountsAsyncClient::new(accounts, reactor.clone());
         let Ok((authorizing, server)) = endpoints::<Accounts>() else {
             return;
@@ -131,6 +136,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             launcher.clone(),
             reactor.clone(),
         ));
+
         // The process manager's record of elevated processes.
         if let Ok((elevations, server)) = endpoints::<Elevations>() {
             match launcher.open_elevations(server).await {
@@ -141,6 +147,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 other => mikros_rt::log!(Error, "sessionmgr: no Elevations: {other:?}"),
             }
         }
+
         // The broker asks users through us alone (MIKSPEC-0057.R30).
         {
             let (directory, requests, s) = (directory.clone(), requests.clone(), spawner.clone());
@@ -167,6 +174,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         spawner.spawn(serving);
                     } else if c.protocol == DESKTOP {
                         let end = ServerEnd::new(c.server);
+
                         let serving = desktop::serve(
                             requests.clone(),
                             directory.clone(),
@@ -185,6 +193,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         });
                     } else if c.protocol == ELEVATION {
                         let end = ServerEnd::new(c.server);
+
                         let client = c.client;
                         let serving =
                             elevate::serve(requests.clone(), end, client, spawner.clone());
@@ -206,6 +215,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             (Some(system), Some(config)) => greeter::installed(system, config, &reactor).await,
             _ => false,
         };
+
         let console_arguments: &[&str] = match desktop {
             true => &[CONSOLE, "--desktop"],
             false => &[CONSOLE],
@@ -217,6 +227,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         let request = SpawnRequest {
             path: CONSOLE.into(),
             arguments,
+
             handles: vec![
                 StartupHandle {
                     role: HandleRole::User,
@@ -229,6 +240,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     handle: seat_server.into_handle(),
                 },
             ],
+
             app_id: Some(CONSOLE_APP.into()),
             user: CALLER_USER,
             login_session: false,
@@ -249,6 +261,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 let (d, r) = (directory.clone(), reactor.clone());
                 spawner.spawn(async move { boot::mark_good(&d, &r).await });
             }
+
             other => {
                 mikros_rt::log!(Error, "sessionmgr: starting the console failed: {other:?}");
                 return;
@@ -285,6 +298,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 mikros_rt::log!(Error, "sessionmgr: the text console's login takes over");
             }
         });
+
         let login = ServerEnd::new(login_server.into_handle());
         let d = directory.clone();
         login::serve(login, accounts, d, launcher, requests, reactor, spawner).await;

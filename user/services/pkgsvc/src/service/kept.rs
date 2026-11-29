@@ -24,6 +24,7 @@ const IMAGE_MAX: usize = 1 << 26;
 /// package name in `DT_NEEDED`.
 pub fn needed(shared: &Shared, root: &Root) -> Result<BTreeSet<String>, Status> {
     let mut scopes = vec![Scope::Global];
+
     {
         let directory = shared.directory.lock().map_err(|_| Status::Internal)?;
         scopes.extend(
@@ -43,10 +44,12 @@ pub fn needed(shared: &Shared, root: &Root) -> Result<BTreeSet<String>, Status> 
                 let Some(at) = place::subvolume(kind, &id, scope) else {
                     continue;
                 };
+
                 for file in root.files(&at)? {
                     let Ok(bytes) = root.read_at_most(&format!("{at}/{file}"), IMAGE_MAX) else {
                         continue;
                     };
+
                     if let Some(names) = mikros_mika::elf::names(&bytes) {
                         needed.extend(names.needed);
                     }
@@ -80,6 +83,7 @@ pub fn keep_old(
     new: &BTreeSet<String>,
 ) -> Result<Option<String>, Status> {
     let old: BTreeSet<String> = root.files(at)?.into_iter().collect();
+
     let needed = needed(shared, root)?;
     Ok(keeps(id, &old, new, &needed).then(|| format!("{KEPT}/{id}/{version}")))
 }
@@ -106,6 +110,7 @@ pub fn clean(shared: &Shared, root: &Txn<'_>) -> Result<(), Status> {
                 subvolumes.delete(&at)?;
             }
         }
+
         if root.folders(&format!("{KEPT}/{id}"))?.is_empty() {
             let _ = root.remove_all(&format!("{KEPT}/{id}"));
         }

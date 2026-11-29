@@ -34,6 +34,7 @@ impl Domain {
     async fn revoked(&self) {
         poll_fn(|cx| match self.revoked.get() {
             true => Poll::Ready(()),
+
             false => {
                 // A connection polls this on every event, so a waker
                 // that is there stays alone.
@@ -57,6 +58,7 @@ impl Domain {
             waker.wake();
         }
         let controls = core::mem::take(&mut *self.controls.borrow_mut());
+
         for control in controls {
             if !matches!(control.revoke().await, Ok(Ok(_))) {
                 self.failed.set(true);
@@ -80,6 +82,7 @@ impl Domains {
     /// was revoked without failing.
     pub fn get(&self, key: u64) -> Result<Rc<Domain>, Error> {
         let mut map = self.map.borrow_mut();
+
         if let Some(domain) = map.get(&key) {
             if domain.failed.get() {
                 return Err(Error::Io);
@@ -164,6 +167,7 @@ pub async fn serve(
         reactor,
         spawner,
     };
+
     let mut revoked = pin!(connection.domain.revoked());
     let mut next: Pin<Box<dyn Future<Output = _> + '_>> = Box::pin(server.next());
     let mut current: Option<Handling<'_>> = None;
@@ -176,6 +180,7 @@ pub async fn serve(
         {
             current = Some(Box::pin(connection.handle(request, server.server())));
         }
+
         let event = poll_fn(|cx| {
             if revoked.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(Event::Revoked);
@@ -186,6 +191,7 @@ pub async fn serve(
             {
                 return Poll::Ready(Event::Finished);
             }
+
             match next.as_mut().poll(cx) {
                 Poll::Ready(request) => Poll::Ready(Event::Request(request)),
                 Poll::Pending => Poll::Pending,
@@ -197,6 +203,7 @@ pub async fn serve(
             Event::Revoked => break,
             Event::Finished => current = None,
             Event::Request(Err(_)) => break,
+
             Event::Request(Ok(request)) => {
                 next = Box::pin(server.next());
                 if connection.domain.is_revoked() {
@@ -207,6 +214,7 @@ pub async fn serve(
                 // long as that holder keeps it, so what comes after it,
                 // its own `Unlock` included, does not wait behind it.
                 let lock_waits = matches!(&request, NodeRequest::Lock(q, _) if q.wait);
+
                 match lock_waits || (busy && never_waits(&request)) {
                     true => meanwhile.push(Box::pin(connection.handle(request, server.server()))),
                     false => queued.push_back(request),
@@ -249,6 +257,7 @@ impl Connection {
     async fn handle(&self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         let b = &self.backing;
+
         // A reply that cannot be sent means that the client went away,
         // which the next read finds.
         let _ = match request {
@@ -260,6 +269,7 @@ impl Connection {
                         .await,
                 ),
             ),
+
             R::Clone(q, r) => r.reply(s, self.clone(q).await),
             R::Sync(_, r) => r.reply(s, flat(b.sync().await)),
             R::QueryFilesystem(_, r) => r.reply(s, flat(b.query_filesystem().await)),
@@ -275,6 +285,7 @@ impl Connection {
             R::Access(_, r) => r.reply(s, flat(b.access().await)),
             R::SetAcl(q, r) => r.reply(s, flat(b.set_acl(q.default, q.entries).await)),
             R::Restrict(q, r) => r.reply(s, self.restrict(q).await),
+
             R::Exchange(q, r) => r.reply(s, flat(b.exchange(q.name, q.target, q.other_name).await)),
             R::CloneRange(q, r) => r.reply(
                 s,
@@ -290,6 +301,7 @@ impl Connection {
             R::Seek(q, r) => r.reply(s, flat(b.seek(q.offset, q.origin).await)),
             R::ReadNext(q, r) => r.reply(s, flat(b.read_next(q.count).await)),
             R::WriteNext(q, r) => r.reply(s, flat(b.write_next(q.data).await)),
+
             R::Open(q, r) => r.reply(s, self.open(q).await),
             R::ReadDirectory(q, r) => {
                 r.reply(s, flat(b.read_directory(q.cookie, q.attributes).await))
@@ -305,6 +317,7 @@ impl Connection {
             R::BindSocket(q, r) => {
                 r.reply(s, flat(b.bind_socket(q.name, q.mode, q.listener).await))
             }
+
             R::ConnectSocket(q, r) => r.reply(
                 s,
                 flat(b.connect_socket(q.name, q.r#type, q.connection).await),
@@ -316,6 +329,7 @@ impl Connection {
     /// a connection of the domain with the same rights.
     async fn restrict(&self, q: NodeRestrictRequest) -> Result<NodeRestrictResponse, Error> {
         let (backing, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
+
         flat(
             self.backing
                 .restrict(
@@ -361,6 +375,7 @@ impl Connection {
                 .await,
         )?;
         self.open_domain()?;
+
         if opened.redirect.is_none() {
             self.spawn(
                 NodeAsyncClient::new(backing, self.reactor.clone()),
@@ -380,6 +395,7 @@ impl Connection {
             return flat(self.backing.get_memory_object(flags).await);
         }
         let got = flat(self.backing.get_revocable_memory_object(flags).await)?;
+
         let control = MemoryRevocationAsyncClient::new(got.control, self.reactor.clone());
         if self.domain.is_revoked() {
             let _ = control.revoke().await;

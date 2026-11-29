@@ -62,6 +62,7 @@ pub struct Log {
     /// The tasks that wait for records newer than they have, or for the
     /// service to stop.
     waiting: RefCell<Vec<Waker>>,
+
     /// Whether the service stops.
     stopping: Cell<bool>,
     /// The files that records go to and that have not been written out
@@ -105,6 +106,7 @@ impl Log {
         let store = self.store.borrow();
         let mut lines = Vec::new();
         let mut last = None;
+
         for entry in store.after(after, usize::MAX) {
             let line = crate::store::line(entry);
             if last.is_some() && lines.len() + line.len() > max {
@@ -126,6 +128,7 @@ impl Log {
                 len -= 1;
             }
             // SAFETY: the pointer and length describe the message's bytes.
+
             // A failed copy cannot be reported anywhere better.
             unsafe {
                 sys::log_write(
@@ -165,6 +168,7 @@ impl Log {
                 Poll::Ready(())
             } else {
                 self.waiting.borrow_mut().push(cx.waker().clone());
+
                 Poll::Pending
             }
         })

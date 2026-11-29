@@ -36,6 +36,7 @@ pub async fn serve(m: Rc<Manager>, end: ServerEnd<Provider>) {
         if c.instance.is_some() {
             continue;
         }
+
         if c.protocol == PROTOCOL {
             let connection = serve_removal(m.clone(), ServerEnd::new(c.server));
             m.spawner.spawn(connection);
@@ -44,6 +45,7 @@ pub async fn serve(m: Rc<Manager>, end: ServerEnd<Provider>) {
             m.spawner.spawn(connection);
         } else if c.protocol == crate::names::PROTOCOL {
             let connection = crate::names::serve(m.clone(), ServerEnd::new(c.server));
+
             m.spawner.spawn(connection);
         } else if c.protocol == shutdown::PROTOCOL {
             let connection = shutdown::serve_kind(m.clone(), ServerEnd::new(c.server));
@@ -59,12 +61,14 @@ pub async fn serve(m: Rc<Manager>, end: ServerEnd<Provider>) {
 /// task of its own, so that `List` is answered while it waits.
 async fn serve_removal(m: Rc<Manager>, end: ServerEnd<Removal>) {
     let server = Rc::new(RemovalAsyncServer::new(end, m.reactor.clone()));
+
     while let Ok(request) = server.next().await {
         match request {
             RemovalRequest::List(_, responder) => {
                 let disks = removable_disks(&m);
                 let _ = responder.reply(server.server(), RemovalListResponse { disks });
             }
+
             RemovalRequest::Eject(request, responder) => {
                 let (m, server) = (m.clone(), server.clone());
                 m.spawner.clone().spawn(async move {
@@ -92,6 +96,7 @@ fn property<'a>(device: &'a crate::devices::Device, key: &str) -> Option<&'a str
 /// numbers, an empty one when a disk has no `serial` property.
 fn removable_disks(m: &Manager) -> Vec<RemovableDisk> {
     let devices = m.devices.borrow();
+
     devices
         .iter()
         .filter(|d| !d.removing && is_removable_disk(d))
@@ -111,12 +116,14 @@ fn removable_disks(m: &Manager) -> Vec<RemovableDisk> {
 async fn eject(m: &Rc<Manager>, id: u64) -> Result<(), Status> {
     let children = {
         let devices = m.devices.borrow();
+
         let disk = devices.get(id).ok_or(Status::NotFound)?;
         if disk.removing || !is_removable_disk(disk) {
             return Err(Status::NotFound);
         }
         devices.children(id)
     };
+
     for child in children {
         supervise::remove_within(m.clone(), child, EJECT_STOP_LIMIT).await;
     }
