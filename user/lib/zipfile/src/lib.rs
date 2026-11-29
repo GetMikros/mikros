@@ -152,6 +152,7 @@ pub fn read<F: Read + Seek>(file: &mut F) -> Result<Directory, String> {
     let mut size = u64::from(u32_at(end, 12));
     let mut start = u64::from(u32_at(end, 16));
     let mut directory_end = at;
+
     if at >= 20 {
         let locator = read_at(file, at - 20, 20)?;
         if u32_at(&locator, 0) == LOCATOR64 {
@@ -171,6 +172,7 @@ pub fn read<F: Read + Seek>(file: &mut F) -> Result<Directory, String> {
             directory_end = offset;
         }
     }
+
     if disks != (0, 0) || here != count {
         return Err("it spans several disks, which unzip does not take".into());
     }
@@ -204,6 +206,7 @@ fn parse(bytes: &[u8]) -> Option<(Record, usize)> {
     let name = bytes.get(46..46 + name_length)?;
     let extra = bytes.get(46 + name_length..46 + name_length + extra_length)?;
     let comment = bytes.get(46 + name_length + extra_length..used)?;
+
     let mut record = Record {
         name: String::from_utf8_lossy(name).into_owned(),
         made_by: u16_at(bytes, 4),
@@ -221,6 +224,7 @@ fn parse(bytes: &[u8]) -> Option<(Record, usize)> {
         extra: Vec::new(),
         comment: comment.to_vec(),
     };
+
     let disk = u16_at(bytes, 34);
     for (id, data) in fields(extra) {
         if id != ZIP64 {
@@ -241,6 +245,7 @@ fn parse(bytes: &[u8]) -> Option<(Record, usize)> {
         next(&mut record.compressed)?;
         next(&mut record.offset)?;
     }
+
     if disk != 0 && disk != 0xffff {
         return None;
     }
@@ -335,6 +340,7 @@ mod tests {
             }
             false => (10, Vec::new()),
         };
+
         bytes.extend(small.to_le_bytes());
         bytes.extend(small.to_le_bytes());
         bytes.extend((name.len() as u16).to_le_bytes());
@@ -380,6 +386,7 @@ mod tests {
         let [a, big] = &directory.records[..] else {
             panic!();
         };
+
         assert_eq!(
             (a.name.as_str(), a.size, a.compressed, a.offset),
             ("a/ä", 10, 10, 10)

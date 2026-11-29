@@ -60,6 +60,7 @@ int mikros_btrfs_create(struct mikros_node *dir, const char *name, unsigned int 
 	if (d_is_positive(dentry))
 		goto put;
 	mode &= S_IALLUGO;
+
 	switch (kind) {
 	case MIKROS_CREATE_FILE:
 		ret = vfs_create(&nop_mnt_idmap, inode, dentry, S_IFREG | mode, true);
@@ -77,6 +78,7 @@ int mikros_btrfs_create(struct mikros_node *dir, const char *name, unsigned int 
 	default:
 		ret = -EINVAL;
 	}
+
 	if (ret)
 		goto put;
 	node = mikros_node_new(dir->path.mnt, dentry);
@@ -120,6 +122,7 @@ int mikros_btrfs_remove(struct mikros_node *dir, const char *name, unsigned int 
 	if (ret)
 		goto unlock;
 	if (d_is_negative(dentry))
+
 		ret = -ENOENT;
 	else if (directory)
 		ret = d_is_dir(dentry) ? vfs_rmdir(&nop_mnt_idmap, inode, dentry) : -ENOTDIR;
@@ -161,6 +164,7 @@ int mikros_btrfs_rename(struct mikros_node *dir, const char *name, unsigned int 
 	if (ret)
 		goto drop;
 	old = entry(dir->path.dentry, name, len);
+
 	ret = PTR_ERR_OR_ZERO(old);
 	if (ret)
 		goto unlock;
@@ -176,6 +180,7 @@ int mikros_btrfs_rename(struct mikros_node *dir, const char *name, unsigned int 
 	ret = -EEXIST;
 	if (flags & RENAME_NOREPLACE && d_is_positive(new))
 		goto put_new;
+
 	ret = -ENOENT;
 	if (flags & RENAME_EXCHANGE && d_is_negative(new))
 		goto put_new;
@@ -191,6 +196,7 @@ int mikros_btrfs_rename(struct mikros_node *dir, const char *name, unsigned int 
 	rd.old_dentry = old;
 	rd.new_parent = new_dir->path.dentry;
 	rd.new_dentry = new;
+
 	rd.flags = flags;
 	ret = vfs_rename(&rd);
 put_new:
@@ -232,6 +238,7 @@ int mikros_btrfs_link(struct mikros_node *node, struct mikros_node *new_dir, con
 		goto out;
 	inode_lock_nested(inode, I_MUTEX_PARENT);
 	new = entry(new_dir->path.dentry, new_name, new_len);
+
 	ret = PTR_ERR_OR_ZERO(new);
 	if (ret)
 		goto unlock;

@@ -92,9 +92,11 @@ pub fn create(shared: &Shared, caller: &ClientIdentity) -> Result<(), Status> {
     }
     let number = app_number(shared, id)?;
     shared.subvolumes()?.create(&at)?;
+
     let made = (|| {
         let dir = root.open(&at, OpenFlags::DIRECTORY, 0, RW)?;
         done(dir.set_owner(0, FOREVER))?;
+
         let entries = || {
             vec![
                 AclEntry {
@@ -109,6 +111,7 @@ pub fn create(shared: &Shared, caller: &ClientIdentity) -> Result<(), Status> {
                 },
                 AclEntry {
                     tag: AclTag::App,
+
                     id: number,
                     rights: RWX,
                 },
@@ -124,9 +127,11 @@ pub fn create(shared: &Shared, caller: &ClientIdentity) -> Result<(), Status> {
                 },
             ]
         };
+
         done(dir.set_acl(false, entries(), FOREVER))?;
         done(dir.set_acl(true, entries(), FOREVER))
     })();
+
     if made.is_err() {
         let _ = shared.subvolumes().map(|s| s.delete(&at));
     }

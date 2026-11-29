@@ -31,6 +31,7 @@ pub fn main() -> ExitCode {
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail(FAILURE, "cannot reach the service directory");
     };
+
     let reader = match directory.connect_unless_denied::<Reader>(READER) {
         Ok(Some(client)) => ReaderClient::new(client),
         Ok(None) => return fail(FAILURE, "not authorized"),
@@ -45,6 +46,7 @@ pub fn main() -> ExitCode {
         Ok(read) => read,
         Err(why) => return fail(FAILURE, &why),
     };
+
     let mut out = std::io::stdout().lock();
     let written = if json {
         out.write_all(listing::json(entries.make_contiguous()).as_bytes())
@@ -59,6 +61,7 @@ pub fn main() -> ExitCode {
     if !follow {
         return ExitCode::from(SUCCESS);
     }
+
     while let Ok(ReaderEvent::OnRecords(event)) = reader.next_event(FOREVER) {
         for entry in event.records.into_iter().map(entry) {
             if entry.sequence <= latest {
@@ -87,6 +90,7 @@ fn read_all(
 ) -> Result<(VecDeque<Entry>, u64), String> {
     let mut entries = VecDeque::new();
     let mut latest = 0;
+
     loop {
         let read = reader
             .read(latest, BATCH, FOREVER)

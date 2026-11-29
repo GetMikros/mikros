@@ -48,6 +48,7 @@ fn decl(layout: &Layout, d: &Decl) -> Json {
                 .collect();
             json!({ "kind": "struct", "size": shape.size, "alignment": shape.align, "members": members })
         }
+
         DeclKind::Enum {
             strictness: s,
             underlying,
@@ -69,6 +70,7 @@ fn decl(layout: &Layout, d: &Decl) -> Json {
                 .collect();
             json!({ "kind": kind, "strictness": strictness(*s), "underlying": underlying.name(), "members": members })
         }
+
         DeclKind::Union {
             strictness: s,
             members,
@@ -81,6 +83,7 @@ fn decl(layout: &Layout, d: &Decl) -> Json {
             json!({ "kind": "protocol", "methods": methods })
         }
     };
+
     out["name"] = json!(d.name);
     out["doc"] = json!(d.doc);
     out
@@ -141,6 +144,7 @@ fn ty(t: &Type) -> Json {
         Type::Array { element, len } => {
             json!({ "kind": "array", "element": ty(element), "len": len })
         }
+
         Type::Handle {
             object,
             rights,

@@ -48,6 +48,7 @@ fn checks() -> Result<String, u8> {
     let mut map = HashMap::new();
     map.insert("one", 1);
     check(map.get("one") == Some(&1))?;
+
     // A thread starts, returns a value and is joined.
     let joined = thread::spawn(|| (1..=10).sum::<u32>()).join();
     check(joined.ok() == Some(55))?;
@@ -62,6 +63,7 @@ fn checks() -> Result<String, u8> {
     // connection to its clock, so the first reading finds no time page
     // and fails, which std does not cover with another clock; the next
     // gets the page, whose time is 1 January 2024 plus the monotonic
+
     // clock.
     panic::set_hook(Box::new(|_| {}));
     let first = panic::catch_unwind(SystemTime::now);
@@ -77,6 +79,7 @@ fn checks() -> Result<String, u8> {
     check(std::os::mikros::directory().as_raw_handle() != 0)?;
     // So are the process's own handle and its Launcher connection.
     check(std::os::mikros::process::current().as_raw_handle() != 0)?;
+
     let launcher = std::os::mikros::process::launcher().as_raw_handle();
     check(launcher != 0 && launcher != std::os::mikros::directory().as_raw_handle())?;
     // A panic unwinds to `catch_unwind`.

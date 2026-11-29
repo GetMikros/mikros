@@ -76,6 +76,7 @@ pub fn analyze(sources: &[(&str, &str)], version: Option<u64>) -> Analysis {
     diagnostics.extend(checked.errors);
     let mut declarations = Vec::new();
     let mut references = Vec::new();
+
     for file in &files {
         let library = file.library.text();
         declarations.push(Declaration {
@@ -98,6 +99,7 @@ pub fn analyze(sources: &[(&str, &str)], version: Option<u64>) -> Analysis {
             declare(&mut declarations, &library, decl);
         }
     }
+
     references.extend(checked.references);
     Analysis {
         model: checked.model,
@@ -131,6 +133,7 @@ fn declare(out: &mut Vec<Declaration>, library: &str, decl: &ast::Decl) {
     };
     add(&full, kind, &decl.span, &decl.attrs);
     let member = |name: &str| format!("{full}.{name}");
+
     match &decl.kind {
         A::Const { .. } | A::Alias(_) => {}
         A::Struct(members) => {
@@ -148,6 +151,7 @@ fn declare(out: &mut Vec<Declaration>, library: &str, decl: &ast::Decl) {
                 add(&member(&m.name), Kind::Member, &m.span, &m.attrs);
             }
         }
+
         A::Protocol(methods) => {
             for method in methods {
                 let name = member(&method.name);

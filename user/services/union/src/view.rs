@@ -134,10 +134,12 @@ impl Dir {
         let whiteout = format!("{WHITEOUT}{name}");
         let mut merged: Vec<Option<Rc<NodeAsyncClient>>> = alloc::vec![None; self.layers.len()];
         let mut found_dir = false;
+
         for (i, layer) in self.layers.iter().enumerate() {
             let Some(dir) = layer else {
                 continue;
             };
+
             match open_in(dir, name, reactor).await {
                 Ok((node, NodeType::Directory)) => {
                     // A view that runs programs searches its layers'
@@ -159,15 +161,18 @@ impl Dir {
                         break;
                     }
                 }
+
                 Ok(_) if found_dir => break,
                 Ok((_, kind)) => return Ok(Found::Other { layer: i, kind }),
                 Err(Error::NotFound) => {}
                 Err(e) => return Err(e),
             }
+
             if has(dir, &whiteout, reactor).await? {
                 break;
             }
         }
+
         match found_dir {
             true => {
                 let mut path = self.path.clone();
@@ -189,6 +194,7 @@ impl Dir {
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut hidden: BTreeSet<String> = BTreeSet::new();
         let mut out = Vec::new();
+
         for dir in self.layers.iter().flatten() {
             let mut cookie = 0;
             let mut whiteouts = Vec::new();

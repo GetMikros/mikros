@@ -133,6 +133,7 @@ fn scalar(text: &str) -> String {
 /// arguments replaced by `password`.
 pub fn shell_parts(parts: &[Part], password: Option<&str>) -> Result<String> {
     let mut text = String::new();
+
     for part in parts {
         let mut arguments = Vec::new();
         for argument in &part.arguments {
@@ -145,6 +146,7 @@ pub fn shell_parts(parts: &[Part], password: Option<&str>) -> Result<String> {
             };
             arguments.push(scalar(&argument));
         }
+
         text.push_str(&format!(
             "  - roles: [{}]\n    executable: {}\n    arguments: [{}]\n",
             part.roles
@@ -213,6 +215,7 @@ fn generate_protocols(
     }
     crate::wayland::install_protocols()?;
     let mut code = Vec::new();
+
     for protocol in protocols {
         let xml = protocol_xml(protocol)?;
         let stem = &protocol.name;
@@ -253,6 +256,7 @@ fn compile(stand_in: &StandIn, ports: &Ports) -> Result<PathBuf> {
     for link in &build.link {
         args.push(ports.library(&link.port, &link.file)?.display().to_string());
     }
+
     let folder = stand_in
         .dir
         .strip_prefix(crate::workspace_root())
@@ -306,6 +310,7 @@ fn write_accounts(held: &[&StandIn], password: &str, kind: Kind) -> Result<(Path
     let mut users = Users::new();
     let mut names = Vec::new();
     let mut salt = [0u8; hash::SALT_LEN];
+
     for account in held.iter().filter_map(|s| s.account.as_ref()) {
         getrandom::fill(&mut salt).map_err(|e| anyhow!("no random numbers: {e}"))?;
         let phc = hash::hash(password.as_bytes(), &salt).context("hashing a password")?;
@@ -327,6 +332,7 @@ fn write_accounts(held: &[&StandIn], password: &str, kind: Kind) -> Result<(Path
             .map_err(|r| anyhow!("setting the login mode of {}: {r:?}", account.name))?;
         names.push(account.name.clone());
     }
+
     let dir = crate::workspace_root()
         .join("target/boot")
         .join(kind.name());
@@ -391,6 +397,7 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
     } else {
         None
     };
+
     for stand_in in held {
         made.enables_desktop |= stand_in.enables_desktop;
         for app in &stand_in.apps {
@@ -409,6 +416,7 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
                 })?;
                 files.push((file.name.clone(), program.clone(), file.executable));
             }
+
             let dir = c_dir(&stand_in.name).join("app");
             made.apps
                 .extend(app_members(app, &files, password.as_deref(), &dir)?);
@@ -417,11 +425,13 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
                 files,
             });
         }
+
         for install in &stand_in.installs {
             made.installs
                 .push((install.path.clone(), stand_in.dir.join(&install.file)));
         }
     }
+
     if let Some(password) = &password {
         let (store, account) = write_accounts(held, password, kind)?;
         made.installs.push(("state/accounts/users".into(), store));

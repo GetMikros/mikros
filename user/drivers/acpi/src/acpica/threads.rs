@@ -57,6 +57,7 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
         return false;
     }
     let mut low = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let mapped = unsafe {
         sys::vm_map(
@@ -72,6 +73,7 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
     // The mapping keeps the stack's memory.
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(stack) };
+
     if mapped != mikros_rt::OK {
         return false;
     }
@@ -87,6 +89,7 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
     // The thread sees its slot once it starts, after these stores.
     STACKS[index].0.store(low, Ordering::Release);
     STACKS[index].1.store(low + STACK_SIZE, Ordering::Release);
+
     // SAFETY: the stack is mapped and unused, 8 bytes below a 16-byte
     // boundary as a function's entry expects.
     let started = unsafe {

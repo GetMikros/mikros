@@ -113,6 +113,7 @@ pub fn covered(
         return false;
     };
     let mut at = start;
+
     while at < end {
         let next = map
             .clone()
@@ -170,6 +171,7 @@ pub fn check<'a>(
     path: impl Fn(&Module) -> &'a [u8],
 ) -> Result<(), Error> {
     let mut ranges = Vec::new();
+
     for (i, m) in modules.iter().enumerate() {
         if m.size == 0 {
             if m.phys != 0 {
@@ -184,6 +186,7 @@ pub fn check<'a>(
             }
             ranges.push((start, end, i));
         }
+
         let reclaimable = covered(
             map.clone(),
             Kind::BootloaderReclaimable,
@@ -201,6 +204,7 @@ pub fn check<'a>(
             return Err(Error::Path(i));
         }
     }
+
     ranges.sort_unstable();
     for pair in ranges.windows(2) {
         if pair[1].0 < pair[0].1 {
@@ -245,6 +249,7 @@ pub fn layout(sizes: &[u64], paths: &[&[u8]]) -> Layout {
     let mut offsets = Vec::with_capacity(count);
     let mut next = index_size;
     let mut path_at = INDEX_HEADER + INDEX_ENTRY * count;
+
     for (i, (&size, path)) in sizes.iter().zip(paths).enumerate() {
         let offset = if size == 0 { 0 } else { next };
         next += size.next_multiple_of(PAGE_SIZE);

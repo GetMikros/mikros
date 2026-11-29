@@ -28,6 +28,7 @@ pub fn matches(pattern: &Pattern, value: &Value, bound: &mut Vec<(String, Value)
                 && order(&low, value).is_some_and(|o| o != Ordering::Greater)
                 && order(value, &high).is_some_and(|o| o != Ordering::Greater)
         }
+
         Pattern::List { items, rest } => {
             let Value::List(values) = value else {
                 return false;
@@ -44,6 +45,7 @@ pub fn matches(pattern: &Pattern, value: &Value, bound: &mut Vec<(String, Value)
             }
             true
         }
+
         Pattern::Record(fields) => {
             let Value::Record(_) = value else {
                 return false;

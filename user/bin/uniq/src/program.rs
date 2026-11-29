@@ -19,6 +19,7 @@ pub fn main() -> ExitCode {
     };
     let input_name = run.operands.first().map_or("-", String::as_str);
     let output_name = run.operands.get(1).map_or("-", String::as_str);
+
     let input: Box<dyn Read> = match input_name {
         "-" => Box::new(io::stdin().lock()),
         path => match File::open(path) {
@@ -39,6 +40,7 @@ pub fn main() -> ExitCode {
             }
         },
     };
+
     let mut input = BufReader::with_capacity(64 * 1024, input);
     let mut out = io::BufWriter::with_capacity(64 * 1024, output);
     let mut merger = Merger::new(&merge);
@@ -61,6 +63,7 @@ pub fn main() -> ExitCode {
             return written(&run, output_name, e);
         }
     }
+
     match merger.finish(&mut out).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::from(SUCCESS),
         Err(e) => written(&run, output_name, e),

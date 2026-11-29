@@ -59,6 +59,7 @@ impl Reader<'_> {
                     self.pos += 1;
                     return Ok(Value::Record(fields));
                 }
+
                 loop {
                     self.blank();
                     let key = self.string()?;
@@ -80,6 +81,7 @@ impl Reader<'_> {
                     }
                 }
             }
+
             Some('[') => {
                 self.pos += 1;
                 let mut items = Vec::new();
@@ -102,6 +104,7 @@ impl Reader<'_> {
                     }
                 }
             }
+
             Some('"') => self.string().map(Value::String),
             Some('t') => self.word("true", Value::Bool(true)),
             Some('f') => self.word("false", Value::Bool(false)),
@@ -134,6 +137,7 @@ impl Reader<'_> {
         }
         self.pos += 1;
         let mut text = String::new();
+
         loop {
             match self.peek() {
                 None => return Err(self.error("an unterminated string")),
@@ -141,6 +145,7 @@ impl Reader<'_> {
                     self.pos += 1;
                     return Ok(text);
                 }
+
                 Some('\\') => {
                     self.pos += 1;
                     let c = match self.peek() {
@@ -164,9 +169,11 @@ impl Reader<'_> {
                         }
                         _ => return Err(self.error("a bad escape")),
                     };
+
                     text.push(c);
                     self.pos += 1;
                 }
+
                 Some(c) => {
                     text.push(c);
                     self.pos += 1;

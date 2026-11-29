@@ -25,6 +25,7 @@ impl Pack {
         let mut pixmap = ts::Pixmap::new(size, size)?;
         let scale = size as f32 / f32::from(self.size);
         let transform = ts::Transform::from_scale(scale, scale);
+
         for path in &frame.paths {
             let Some(outline) = outline(path) else {
                 continue;
@@ -38,6 +39,7 @@ impl Pack {
                 };
                 pixmap.fill_path(&outline, &paint, rule, transform, None);
             }
+
             if let Some(stroke) = &path.stroke
                 && let Some(paint) = paint(&stroke.paint)
             {
@@ -59,6 +61,7 @@ impl Pack {
                 pixmap.stroke_path(&outline, &paint, &line, transform, None);
             }
         }
+
         let pixels = pixmap
             .data()
             .as_chunks::<4>()
@@ -83,6 +86,7 @@ fn outline(path: &Path) -> Option<ts::Path> {
     let mut builder = ts::PathBuilder::new();
     let mut points = path.points.iter().copied();
     let mut next = || points.next().expect("a checked path has its points");
+
     for verb in &path.verbs {
         match verb {
             Verb::Move => {
@@ -125,6 +129,7 @@ fn paint(paint: &Paint) -> Option<ts::Paint<'static>> {
             let (start, end) = (point(*start), point(*end));
             ts::LinearGradient::new(start, end, stops, spread, transform)?
         }
+
         Paint::Radial {
             centre,
             radius,
@@ -136,6 +141,7 @@ fn paint(paint: &Paint) -> Option<ts::Paint<'static>> {
             ts::RadialGradient::new(focal, 0.0, centre, *radius, stops, spread, transform)?
         }
     };
+
     Some(ts::Paint {
         shader,
         anti_alias: true,
@@ -211,6 +217,7 @@ mod tests {
                 gradient: crate::tests::gradient(),
             },
         });
+
         let mut pack = pack();
         pack.cursors[0].frames[0].paths = vec![path];
         let image = pack.rasterize(&pack.cursors[0], 0, 24).unwrap();

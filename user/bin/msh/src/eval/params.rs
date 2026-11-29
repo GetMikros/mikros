@@ -31,6 +31,7 @@ fn literal(text: &str) -> Option<Literal> {
 /// one; paths, folders, files and commands are taken as text.
 pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
     let parsed = || literal(text).map(|l| Value::from(&l));
+
     match kind {
         ParamType::String
         | ParamType::Path
@@ -48,6 +49,7 @@ pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
             "false" => Some(Value::Bool(false)),
             _ => None,
         },
+
         ParamType::Int => parsed().filter(|v| matches!(v, Value::Int(_))),
         ParamType::Float => match parsed()? {
             Value::Int(n) => Some(Value::Float(n as f64)),
@@ -82,6 +84,7 @@ impl<S: System> Shell<S> {
         let mut given: Vec<(String, Value)> = Vec::new();
         let mut rest = Vec::new();
         let mut args = args.iter();
+
         while let Some(arg) = args.next() {
             let Some(option) = arg.strip_prefix("--").filter(|o| !o.is_empty()) else {
                 rest.push(Value::String(arg.clone()));
@@ -95,6 +98,7 @@ impl<S: System> Shell<S> {
                 .iter()
                 .find(|p| p.name == name)
                 .ok_or_else(|| self.fail(format!("the script has no option `--{name}`")))?;
+
             let text = match (inline, &param.kind) {
                 (Some(v), _) => v,
                 (None, ParamType::Bool) => "true".into(),
@@ -111,6 +115,7 @@ impl<S: System> Shell<S> {
             })?;
             given.push((name.to_owned(), value));
         }
+
         for param in params {
             let value = match given.iter().position(|(n, _)| *n == param.name) {
                 Some(at) => given.remove(at).1,

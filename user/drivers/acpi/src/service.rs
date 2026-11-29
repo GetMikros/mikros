@@ -117,6 +117,7 @@ async fn serve(
     // shutdown. Without it, the first power-off or restart asks once.
     let mut may_control = acpi.may_control(&client, None).await;
     let mut asked = false;
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -131,6 +132,7 @@ async fn serve(
                 });
                 responder.reply(s, routed)
             }
+
             AcpiRequest::PowerOff(_, responder) => {
                 if !may_control && !asked {
                     asked = true;
@@ -145,6 +147,7 @@ async fn serve(
                     responder.reply(s, Err(status(failed)))
                 }
             }
+
             AcpiRequest::Restart(_, responder) => {
                 if !may_control && !asked {
                     asked = true;
@@ -183,6 +186,7 @@ pub fn watch_button(acpi: Rc<Acpi>, reactor: Reactor, spawner: &Spawner) -> bool
     // SAFETY: the kernel just created the handle for us.
     let event = unsafe { OwnedHandle::from_raw(event) };
     BUTTON.store(event.raw(), Ordering::Release);
+
     if let Err(failed) = crate::acpica::power::watch_power_button(button_pressed) {
         mikros_rt::log!(
             Warning,

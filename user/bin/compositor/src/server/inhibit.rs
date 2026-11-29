@@ -28,12 +28,14 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::InhibitManager => {
                 match manager::Request::decode(request.opcode, args).map_err(invalid)? {
                     manager::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
+
                     manager::Request::InhibitShortcuts { id, surface, seat } => {
                         let c = self.client_mut(request);
                         let Resource::Surface(surface_id) =
@@ -49,6 +51,7 @@ impl Server {
                                 "the surface has an inhibitor for the seat",
                             ));
                         }
+
                         let c = self.client_mut(request);
                         let interface = &inhibitor::INTERFACE;
                         let resource = Resource::Inhibitor(surface_id);
@@ -64,6 +67,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::Inhibitor(surface) => {
                 match inhibitor::Request::decode(request.opcode, args).map_err(invalid)? {
                     inhibitor::Request::Destroy => {

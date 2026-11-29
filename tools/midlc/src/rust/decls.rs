@@ -8,6 +8,7 @@ impl Gen<'_> {
     pub(super) fn decl(&self, decl: &Decl, out: &mut String) {
         out.push_str(&doc(&decl.doc, ""));
         let name = &decl.name;
+
         match &decl.kind {
             DeclKind::Const { ty, value } => {
                 let (t, v) = match value {
@@ -21,6 +22,7 @@ impl Gen<'_> {
                 writeln!(out, "pub type {name} = {};\n", self.rust_type(ty)).unwrap()
             }
             DeclKind::Struct(fields) => self.structure(name, fields, out),
+
             DeclKind::Enum {
                 strictness,
                 underlying,
@@ -63,6 +65,7 @@ impl Gen<'_> {
         let mut checks = String::new();
         let mut decode = String::new();
         let mut end = 0;
+
         for (f, offset) in fields.iter().zip(&offsets) {
             if *offset > end {
                 writeln!(checks, "d.zeros(at + {end}, {})?;", offset - end).unwrap();
@@ -77,6 +80,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         if shape.size > end {
             writeln!(checks, "d.zeros(at + {end}, {})?;", shape.size - end).unwrap();
         }
@@ -105,6 +109,7 @@ impl Gen<'_> {
         } else {
             "Unknown"
         };
+
         writeln!(
             out,
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub enum {name} {{"
@@ -124,6 +129,7 @@ impl Gen<'_> {
             writeln!(from, "{value} => {wrap},").unwrap();
             writeln!(into, "{name}::{variant} => {value},").unwrap();
         }
+
         if flexible {
             writeln!(
                 out,
@@ -161,6 +167,7 @@ impl Gen<'_> {
         let raw = int.name();
         let all = members.iter().fold(0, |a, m| a | m.value);
         writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]\npub struct {name}(pub {raw});\n\nimpl {name} {{").unwrap();
+
         for m in members {
             out.push_str(&doc(&m.doc, ""));
             writeln!(out, "pub const {}: {name} = {name}({});", m.name, m.value).unwrap();
@@ -191,6 +198,7 @@ impl Gen<'_> {
         let derives = derives(carries, "Debug, PartialEq");
         writeln!(out, "#[derive({derives})]\npub enum {name} {{").unwrap();
         let (mut encode, mut decode) = (String::new(), String::new());
+
         for m in members {
             out.push_str(&doc(&m.doc, "    "));
             let variant = camel(&m.name);
@@ -210,6 +218,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let unknown = if flexible {
             writeln!(
                 out,
@@ -240,6 +249,7 @@ impl Gen<'_> {
         let derives = derives(carries, "Debug, Default, PartialEq");
         writeln!(out, "#[derive({derives})]\npub struct {name} {{").unwrap();
         let (mut count, mut encode, mut decode) = (String::new(), String::new(), String::new());
+
         for m in members {
             out.push_str(&doc(&m.doc, "    "));
             let field = ident(&m.name);
@@ -260,6 +270,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let fields: Vec<String> = members.iter().map(|m| ident(&m.name)).collect();
         let fields = fields.join(", ");
         writeln!(

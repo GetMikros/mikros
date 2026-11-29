@@ -41,6 +41,7 @@ pub async fn register(supervisor: &Supervisor, system: &NodeAsyncClient) {
     register_lists(&supervisor.reactor, system, &broker).await;
     // A call that fails is made again a second later, until one succeeds
     // or `CALLS` have failed; the services outside the boot image start
+
     // after that (MIKSPEC-0037.R68).
     for failed in 1..=CALLS {
         if try_done(&broker).await {
@@ -84,6 +85,7 @@ async fn register_lists(reactor: &Reactor, system: &NodeAsyncClient, broker: &Br
         }
     };
     let mut known = None;
+
     for id in ids.into_iter().filter(|id| id.starts_with(PREFIX)) {
         let path = format!("/system/{APPS}/{id}/{GRANTS_FILE}");
         let relative = files::join(&files::join(APPS, &id), GRANTS_FILE);
@@ -108,6 +110,7 @@ async fn register_lists(reactor: &Reactor, system: &NodeAsyncClient, broker: &Br
                 continue;
             }
         };
+
         for (name, why) in &list.rejected {
             mikros_rt::log!(Error, "{path}: {name} is ignored: {why:?}");
         }

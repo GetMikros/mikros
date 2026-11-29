@@ -72,6 +72,7 @@ impl Term {
             Ok(Ok(_)) => {}
             _ => return None,
         }
+
         let factory = FactoryAsyncClient::new(client, reactor.clone());
         let opened = match factory.open(size(cols, rows)).await {
             Ok(Ok(opened)) => opened,
@@ -106,6 +107,7 @@ impl Term {
     /// Writes `bytes` to the master stream, as typed.
     pub async fn type_in(&self, reactor: &Reactor, bytes: &[u8]) {
         let mut at = 0;
+
         while at < bytes.len() && !self.closed.get() {
             let mut actual = 0;
             let rest = &bytes[at..];
@@ -118,6 +120,7 @@ impl Term {
                     &mut actual,
                 )
             };
+
             match status {
                 mikros_rt::OK => at += actual as usize,
                 SHOULD_WAIT => {
@@ -140,6 +143,7 @@ impl Term {
         let mut buffer = [0u8; CHUNK];
         // When the output not drawn yet began to come.
         let mut pending: Option<i64> = None;
+
         while !self.closed.get() {
             let mut actual = 0;
             // SAFETY: the pointers describe `buffer` and `actual`.
@@ -151,6 +155,7 @@ impl Term {
                     &mut actual,
                 )
             };
+
             match status {
                 mikros_rt::OK => {
                     let responses = {
@@ -171,6 +176,7 @@ impl Term {
                     // among them, until it stops.
                     yield_now().await;
                 }
+
                 SHOULD_WAIT if pending.is_some() => {
                     let settle = crate::program::now() + SETTLE;
                     if !readable_by(&reactor, self.master.raw(), settle).await {
@@ -190,6 +196,7 @@ impl Term {
                 _ => break,
             }
         }
+
         if pending.is_some() {
             self.changed.notify();
         }

@@ -147,6 +147,7 @@ fn refuses_bad_load_segments() {
         check(&kernel(&[text(), misaligned]), START),
         Err(Error::Misaligned(1))
     );
+
     let low = load(R, 0x2000, START - 0x1000, 0x10, 0x10);
     assert_eq!(
         check(&kernel(&[text(), low]), START),
@@ -235,6 +236,7 @@ fn dyn_kernel(entries: &[(u64, u64)], table: &[[u64; 3]], more: &[Ph]) -> Vec<u8
     };
     let mut phs = vec![text(), data(), dynamic];
     phs.extend_from_slice(more);
+
     let mut f = kernel(&phs);
     f[16..18].copy_from_slice(&ET_DYN.to_le_bytes());
     for (i, (tag, value)) in entries.iter().enumerate() {
@@ -308,6 +310,7 @@ fn refuses_position_independent_kernels_with_other_relocations() {
         check(&dyn_kernel(&entries, &[good], &[second]), START),
         Err(Error::DynamicSegments(2))
     );
+
     for other in [
         (DT_REL, START),
         (DT_JMPREL, START),
@@ -327,6 +330,7 @@ fn refuses_position_independent_kernels_with_other_relocations() {
         check(&dyn_kernel(&wide, &[good], &[]), START),
         Err(Error::BadRelocations)
     );
+
     let elsewhere = [(DT_RELA, START + 0x3000), entries[1], entries[2]];
     assert_eq!(
         check(&dyn_kernel(&elsewhere, &[good], &[]), START),

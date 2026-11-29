@@ -67,6 +67,7 @@ async fn check(
     let attributes = ok(root.get_attributes().await)?.attributes;
     expect(attributes.r#type == NodeType::Directory)?;
     let top = names(&root).await.must()?;
+
     for dir in [
         "system",
         "@system",
@@ -194,6 +195,7 @@ async fn system(root: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
         .await
         .kept()?;
     expect(kind == NodeType::Directory)?;
+
     let listed = names(&system).await.must()?;
     for dir in VERSION_DIRS {
         expect(
@@ -226,6 +228,7 @@ async fn booted(root: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let (_, kind) = open(root, "system/drivers", OpenFlags(0), reactor)
         .await
         .kept()?;
+
     expect(kind == NodeType::Directory)?;
     // The system image holds the boot image's system.
     let (manager, kind) = open(root, "system/processmgr", OpenFlags(0), reactor)
@@ -278,6 +281,7 @@ async fn watches(dir: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     ok(dir.unlink("y".into(), false).await)?;
     let server = WatcherServer::new(server);
     let mut changes = Vec::new();
+
     for _ in 0..4 {
         let Ok(WatcherRequest::OnEvents(message)) = server.next(FOREVER) else {
             return None;
@@ -291,6 +295,7 @@ async fn watches(dir: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
         changes.push(events);
     }
     let moved = changes[2].first().map_or(0, |e| e.1);
+
     let expected = [
         alloc::vec![(WatchKind::Created, 0, String::from("x"))],
         alloc::vec![(WatchKind::Modified, 0, String::from("x"))],
@@ -383,6 +388,7 @@ async fn memory(file: &NodeAsyncClient, process: sys::Handle) -> Option<()> {
     let private = ok(file.get_memory_object(MemoryFlags::PRIVATE).await)?.memory;
     let copy = map(private.raw(), process, PERM_READ)?;
     let writable = ok(file.get_memory_object(MemoryFlags::WRITE).await)?.memory;
+
     let window = map(writable.raw(), process, PERM_READ | PERM_WRITE)?;
     // SAFETY: the object is mapped writable at `window` for a page.
     unsafe { core::ptr::write_volatile(window as *mut u8, b'J') };
@@ -413,6 +419,7 @@ async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &React
         ok(runner.get_memory_object(MemoryFlags::EXECUTE).await),
     )?
     .memory;
+
     step(
         "busy writing",
         failed(file.write(0, b"x".to_vec()).await) == Some(Error::Busy),
@@ -428,6 +435,7 @@ async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &React
     // Reading and a private copy are not kept from.
     let read = got("reading", ok(file.read(0, 5).await))?;
     step("reading the file", read.data == b"hello")?;
+
     got(
         "a private copy",
         ok(file.get_memory_object(MemoryFlags::PRIVATE).await),
@@ -444,6 +452,7 @@ async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &React
     .memory;
     let runner = open_runner(root, reactor).await.must()?;
     let busy = runner.get_memory_object(MemoryFlags::EXECUTE).await;
+
     step("busy running", failed(busy) == Some(Error::Busy))?;
     drop(writable);
     // Once it is unreferenced the object to run from can be given.
@@ -537,6 +546,7 @@ async fn case_insensitive(
     expect(kind == NodeType::File && ok(found.get_attributes().await)?.attributes.size == 0)?;
     let exact = open(dir, "STRAẞE", OpenFlags(0), reactor).await;
     expect(matches!(exact, Err(Some(Error::NotFound))))?;
+
     // A sharp s has no simple folding to two letters.
     let other = open(dir, "STRASSE", folded, reactor).await;
     expect(matches!(other, Err(Some(Error::NotFound))))?;
@@ -594,6 +604,7 @@ async fn case_insensitive(
     let token = ok(ci.get_token().await)?.token;
     ok(ci.rename("ONE".into(), token, "One".into()).await)?;
     let (two, _) = open(dir, "two", create, reactor).await.kept()?;
+
     let moved = inode(&two).await.must()?;
     let token = ok(ci.get_token().await)?.token;
     ok(ci.rename("TWO".into(), token, "one".into()).await)?;
@@ -628,6 +639,7 @@ async fn connect_subvolumes(
     reactor: &Reactor,
 ) -> Option<SubvolumesAsyncClient> {
     let deadline = crate::now() + PUBLISH_LIMIT;
+
     loop {
         if let Ok(Ok(listed)) = directory.list(FILESYSTEM.into()).await {
             for instance in listed.instances {
@@ -676,6 +688,7 @@ async fn subvolumes(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Opti
             .any(|s| s.path == path && s.read_only == read_only)
     };
     let listed = list_all(&subvolumes).await.must()?;
+
     for path in [
         "@system",
         "config",

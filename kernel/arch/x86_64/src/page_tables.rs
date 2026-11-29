@@ -177,6 +177,7 @@ impl SpaceTables {
             user_root: 0,
         })
         .map_err(|_| PageError::OutOfMemory)?;
+
         tables.root = Mapper::user(&mut Frames(alloc), space::root())
             .map(|m| m.root())
             .map_err(error)?;
@@ -205,6 +206,7 @@ impl SpaceTables {
             user: true,
             policy: flags.policy,
         };
+
         Mapper::existing(&mut Frames(alloc), self.root, false)
             .map(virt, phys, PAGE_SIZE, flags)
             .map_err(error)?;
@@ -233,6 +235,7 @@ impl SpaceTables {
         // translations, a batch at a time.
         let mut batch = [0u64; BATCH];
         let mut count = 0;
+
         let next = Mapper::existing(&mut Frames(&mut none), self.root, false)
             .unmap_present_some(virt, size, limit, |v, phys| {
                 here.invalidate(v);
@@ -256,6 +259,7 @@ impl SpaceTables {
     pub fn trim(&self, virt: u64, size: u64, free: &mut dyn FnMut(u64)) {
         let mut none = || None;
         // A batch at a time: the tables of a batch are freed only after
+
         // the flush, and those past it stay linked for the next pass.
         loop {
             let mut unlinked = [0u64; BATCH];
@@ -275,6 +279,7 @@ impl SpaceTables {
             if count == 0 {
                 return;
             }
+
             // The tables for user mode share the top-level entries.
             if self.user_root != 0 {
                 let mut frames = Frames(&mut none);
@@ -287,6 +292,7 @@ impl SpaceTables {
             }
             // Processors may cache entries of the unlinked tables: each
             // that has the space flushes its PCID, here at once and
+
             // elsewhere by the shootdown or at its next load, before the
             // frames go.
             self.generation.fetch_add(1, Ordering::AcqRel);
@@ -357,6 +363,7 @@ impl SpaceTables {
         // space's tables and returns to user mode its tables for user mode.
         let cpu = percpu::this();
         cpu.kernel_cr3.store(self.root, Ordering::Relaxed);
+
         cpu.user_cr3.store(self.user_root, Ordering::Relaxed);
         // The processor joins the set before it reads the generation, and
         // a change bumps the generation before it reads the set, so that
@@ -372,6 +379,7 @@ impl SpaceTables {
         }
         let generation = self.generation.load(Ordering::Acquire);
         let found = pcids.slots.iter().position(|s| s.id == self.id);
+
         let (index, flush) = match found {
             Some(i) => (i, pcids.slots[i].generation != generation),
             None => {
@@ -387,6 +395,7 @@ impl SpaceTables {
             id: self.id,
             generation,
         };
+
         let pcid = index as u64 + 1;
         // The PCID's old translations go: with INVPCID before the load,
         // otherwise by loading without the no-flush bit.
@@ -417,6 +426,7 @@ impl SpaceTables {
                 activate_kernel();
             }
         }
+
         // Processors that still have the space loaded, idle or running
         // kernel threads since, switch to the kernel's tables.
         tlb::shootdown(self.id, 0, 0, true, &self.loaded);

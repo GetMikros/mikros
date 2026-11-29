@@ -31,6 +31,7 @@ fuzz_target!(|data: &[u8]| {
             reserved: 0,
         },
     ];
+
     let entries = modules::decode(data);
     if modules::check_array(INPUT, entries.len() as u64, map.into_iter()).is_err() {
         return;
@@ -43,6 +44,7 @@ fuzz_target!(|data: &[u8]| {
     if modules::check(&entries, map.into_iter(), path).is_err() {
         return;
     }
+
     let sizes: Vec<u64> = entries.iter().map(|m| m.size).collect();
     let paths: Vec<&[u8]> = entries.iter().map(path).collect();
     let layout = modules::layout(&sizes, &paths);
@@ -50,6 +52,7 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(index % PAGE_SIZE, 0);
     assert_eq!(&layout.index[..8], b"MIKROSBM");
     let mut placed: Vec<(u64, u64)> = Vec::new();
+
     for (i, (&size, &offset)) in sizes.iter().zip(&layout.offsets).enumerate() {
         let entry = 16 + 24 * i;
         let field = |at: usize| {

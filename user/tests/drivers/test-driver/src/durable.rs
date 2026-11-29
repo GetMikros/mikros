@@ -46,6 +46,7 @@ pub async fn works(
         mikros_rt::log!(Error, "test-durable: FAILED: {what} on {}", info.model);
         Err(Status::InvalidArgs)
     };
+
     let size = u64::from(info.block_size);
     let Ok(Ok(created)) = disk.create_buffer(PAGE_SIZE).await else {
         return failed("creating a buffer");
@@ -63,12 +64,14 @@ pub async fn works(
             &mut at,
         )
     };
+
     if mapped != mikros_rt::OK || size > PAGE_SIZE {
         return failed("mapping the buffer");
     }
     // SAFETY: the buffer's first page is mapped at `at`, and only this
     // driver writes it.
     let block = unsafe { core::slice::from_raw_parts_mut(at as *mut u8, size as usize) };
+
     for n in 1..=BLOCKS {
         for (i, byte) in block.iter_mut().enumerate() {
             *byte = (i as u32 ^ n) as u8;

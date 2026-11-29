@@ -150,6 +150,7 @@ impl Lacking {
             true => Lack::Whole,
             false => Lack::Parts(damage.iter().filter_map(|d| whole.intersect(d)).collect()),
         };
+
         let copies = match (earlier, self.by_buffer.get(&buffer)) {
             (true, Some(lack)) => {
                 let mut all = lack.clone();
@@ -168,6 +169,7 @@ impl Lacking {
             }
             _ => alloc::vec![*whole],
         };
+
         if earlier {
             for (other, lack) in self.by_buffer.iter_mut() {
                 if *other != buffer {

@@ -126,6 +126,7 @@ fn reads_footer_rules() {
             )),
         })
     );
+
     assert_eq!(
         Rule::parse("IST-5:30"),
         Some(Rule {

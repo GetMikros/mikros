@@ -72,6 +72,7 @@ fn fail_each(
 ) -> Result<u64> {
     let before = charges(s)?;
     let mut failed = 0;
+
     for after in 1..=256 {
         fail_alloc(s.thread, kind, after)?;
         let status = call();
@@ -142,6 +143,7 @@ fn failed_allocations(s: &Startup) -> Result {
     // SAFETY: the pointers describe `bytes` and the event's handle.
     let write = || unsafe { sys::channel_write(a, bytes.as_ptr(), 100, event.as_ptr(), 1) };
     let kept = || Ok(koid(event.get()).is_ok() && wait(b, READABLE, 0).1 & READABLE == 0);
+
     let read_back = || {
         let mut buf = [0u8; 100];
         let (mut len, mut count) = (0, 0);
@@ -180,6 +182,7 @@ fn failed_allocations(s: &Startup) -> Result {
         let n = fail_each(s, kind, commit, zero, decommit)?;
         ensure("allocating for a page", n > 0)?;
     }
+
     let at = Cell::new(0);
     let map_page = || {
         at.set(0);
@@ -238,6 +241,7 @@ fn allocation_failures_per_thread(s: &Startup) -> Result {
         "starting without a failure",
         fail_alloc(s.thread, HEAP, FAR)? == 0,
     )?;
+
     ensure("keeping threads apart", fail_alloc(other, HEAP, 5)? == 0)?;
     ensure("keeping kinds apart", fail_alloc(other, FRAMES, 3)? == 0)?;
     ensure(
@@ -281,6 +285,7 @@ fn terminated_or_readable(process: Handle, channel: Handle) -> Result<bool> {
 fn unqueued_exception_report(s: &Startup) -> Result {
     const UNDEFINED_INSTRUCTION: u32 = 3;
     let mut unqueued = 0;
+
     for failed in 0..256 {
         let (mut channel, mut thread) = (0, 0);
         let (process, bootstrap) = start_program_with(s, "debuggee", 0, |process| {
@@ -298,6 +303,7 @@ fn unqueued_exception_report(s: &Startup) -> Result {
         let mut handles = [thread, channel, bootstrap, process, 0];
         let terminated = terminated_or_readable(process, channel)?;
         let reached = fail_alloc(thread, HEAP, 0)? == 0;
+
         if terminated {
             ensure("ending with exit code -2", exit_code(process)? == -2)?;
             ensure(
@@ -310,6 +316,7 @@ fn unqueued_exception_report(s: &Startup) -> Result {
             handles[4] = reported;
             check("terminating", act(reported, TERMINATE))?;
             ensure("ending with exit code -2", exit_code(process)? == -2)?;
+
             if !reached {
                 log!(
                     Info,
@@ -323,6 +330,7 @@ fn unqueued_exception_report(s: &Startup) -> Result {
                 return handles.into_iter().try_for_each(close);
             }
         }
+
         handles
             .into_iter()
             .filter(|&h| h != 0)
@@ -367,6 +375,7 @@ fn maintenance_deadlines(_: &Startup) -> Result {
         "sampling the clock while idle",
         sampled >= 20 && clock_after[1] > start,
     )?;
+
     ensure(
         "reseeding while idle",
         reseeded >= 2 && reseed_after[1] > start,
@@ -436,6 +445,7 @@ fn failed_random_sources(_: &Startup) -> Result {
     ensure("trying to reseed", tried >= 2)?;
     ensure("reseeding without output", !succeeded)?;
     let (mut a, mut b) = ([0u8; 64], [0u8; 64]);
+
     // SAFETY: the pointers and lengths describe the arrays.
     unsafe {
         check("drawing", sys::system_get_random(a.as_mut_ptr(), 64))?;
@@ -511,6 +521,7 @@ fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Resul
         sys::vm_unmap(s.process, base, len)
     })?;
     let middle = create_memory(PAGE_SIZE)?;
+
     for page in 0..REGIONS {
         let mem = match page {
             0 => first,
@@ -525,6 +536,7 @@ fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Resul
             sys::vm_map(s.process, options, addr, mem, 0, PAGE_SIZE, &mut at)
         })?;
     }
+
     let mut event = 0;
     // SAFETY: the out pointer is valid for the call.
     check("creating an event", unsafe {
@@ -539,6 +551,7 @@ fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Resul
     wait_until_blocked(helper)?;
     preempt_at(point, 1, event)?;
     let status = crate::protect(s, PERM_READ | PERM_WRITE, base, len);
+
     preempt_at(point, 0, INVALID)?;
     ensure(
         "ending the helper",
@@ -570,6 +583,7 @@ fn protect_meets_seal_and_revocation(s: &Startup) -> Result {
     check("catching SEGV", unsafe {
         sys::signal_set_action(SEGV, action.as_ptr(), old.as_mut_ptr())
     })?;
+
     let len = REGIONS * PAGE_SIZE;
     let result = (|| {
         let (first, last) = (create_memory(PAGE_SIZE)?, create_memory(PAGE_SIZE)?);
@@ -636,6 +650,7 @@ fn message_handles_read_once(s: &Startup) -> Result {
         check("creating an event", sys::event_create(0, &mut other))?;
         check("creating an event", sys::event_create(0, &mut event))?;
     }
+
     let named_koid = koid(named)?;
     HANDLE_VALUE.store(named, Ordering::Release);
     let helper = spawn2(s, change_handle_value, u64::from(event), u64::from(other))?;
@@ -650,6 +665,7 @@ fn message_handles_read_once(s: &Startup) -> Result {
         "ending the helper",
         wait(helper, TERMINATED, in_time()).0 == 0,
     )?;
+
     ensure(
         "changing the value meanwhile",
         HANDLE_VALUE.load(Ordering::Acquire) == other,
@@ -670,6 +686,7 @@ fn message_handles_read_once(s: &Startup) -> Result {
             &mut count,
         )
     })?;
+
     ensure(
         "sending the named object",
         count == 1 && koid(received)? == named_koid,

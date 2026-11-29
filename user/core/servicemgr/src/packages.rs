@@ -63,6 +63,7 @@ async fn read(supervisor: &Supervisor) -> Result<Vec<(Service, Vec<u8>)>, Status
     };
     let mut found = Vec::new();
     let mut after = String::new();
+
     loop {
         let page = match installer.services(after.clone()).await {
             Ok(Ok(r)) => r.services,
@@ -72,6 +73,7 @@ async fn read(supervisor: &Supervisor) -> Result<Vec<(Service, Vec<u8>)>, Status
         let Some(last) = page.last().map(|s| s.name.clone()) else {
             return Ok(found);
         };
+
         for listed in page {
             let manifest = match installer.service_manifest(listed.name.clone()).await {
                 Ok(Ok(r)) => r.manifest,
@@ -84,6 +86,7 @@ async fn read(supervisor: &Supervisor) -> Result<Vec<(Service, Vec<u8>)>, Status
             let Some(key) = listed.name.strip_prefix(prefix.as_str()) else {
                 continue;
             };
+
             match mikros_manifest::parse_installed_package_service(&listed.app_id, key, &manifest) {
                 Ok(mut m) => {
                     // Whatever app ID the package runs with, none of its
@@ -101,6 +104,7 @@ async fn read(supervisor: &Supervisor) -> Result<Vec<(Service, Vec<u8>)>, Status
                     });
                     found.push((m.service, manifest));
                 }
+
                 Err(e) => mikros_rt::log!(
                     Error,
                     "service {}: {}:{}: {:?}",
@@ -111,6 +115,7 @@ async fn read(supervisor: &Supervisor) -> Result<Vec<(Service, Vec<u8>)>, Status
                 ),
             }
         }
+
         after = last;
     }
 }
@@ -127,6 +132,7 @@ pub async fn changed(supervisor: &Rc<Supervisor>) -> Result<(), Status> {
         .filter(|(_, s)| !s.app_id.starts_with("system."))
         .map(|(i, s)| (i, s.name.clone()))
         .collect();
+
     for (i, name) in current {
         let gone = !listed.iter().any(|(s, _)| s.name == name);
         if !gone || supervisor.removed.borrow().contains(&i) {
@@ -141,6 +147,7 @@ pub async fn changed(supervisor: &Rc<Supervisor>) -> Result<(), Status> {
         mikros_rt::log!(Info, "the service {name} of a package was removed");
     }
     let mut new = Vec::new();
+
     for (service, manifest) in listed {
         let Some(i) = supervisor.position(&service.name) else {
             new.push((service, manifest));
@@ -154,6 +161,7 @@ pub async fn changed(supervisor: &Rc<Supervisor>) -> Result<(), Status> {
         let boot = service.start == Start::Boot;
         supervisor.services.borrow_mut()[i] = service.clone();
         supervisor.manifests.borrow_mut()[i] = manifest;
+
         supervisor
             .dir
             .add_services(i, core::slice::from_ref(&service), |_| {
@@ -167,6 +175,7 @@ pub async fn changed(supervisor: &Rc<Supervisor>) -> Result<(), Status> {
             supervisor.start_with_after(i, Vec::new()).await;
         }
     }
+
     crate::root::start_services(supervisor, new).await;
     Ok(())
 }

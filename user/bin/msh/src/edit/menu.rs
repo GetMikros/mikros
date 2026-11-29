@@ -86,6 +86,7 @@ impl Menu {
                 (c.display.clone(), description)
             })
             .collect();
+
         let widest = cells
             .iter()
             .map(|(d, e)| visible(d).chars().count() + e.chars().count())
@@ -98,6 +99,7 @@ impl Menu {
         let shown = total.min(height);
         // The rows shown start so that the selected one is among them.
         let selected_row = self.selected.map_or(0, |s| s / self.columns);
+
         let first = selected_row.saturating_sub(shown - 1).min(total - shown);
         let mut rows = Vec::new();
         for row in first..first + shown {
@@ -120,6 +122,7 @@ impl Menu {
             }
             rows.push(line.trim_end().to_owned());
         }
+
         if shown < total {
             let more = total - shown;
             rows.push(format!("{dim}…and {more} more rows{NORMAL}"));

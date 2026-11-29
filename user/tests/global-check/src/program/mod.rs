@@ -57,6 +57,7 @@ pub fn main() -> ExitCode {
             std::thread::sleep(Duration::from_secs(3600));
         }
     }
+
     let checked = match std::env::args().nth(1).as_deref() {
         // As the installed app of the package with the service.
         Some("app") => app::checks(),
@@ -253,6 +254,7 @@ fn driver(installer: &InstallerClient) -> Result<(), Failed> {
         ("driver.yaml", driver.into_bytes(), false),
     ];
     install(installer, "thing.mika", &manifest, &files, 15)?;
+
     let path = format!("/system/drivers/{DRIVER}/driver.yaml");
     ensure(
         std::fs::read(&path).is_ok(),
@@ -290,6 +292,7 @@ fn kept(installer: &InstallerClient) -> Result<(), Failed> {
         "id: {APP}\nkind: app\nversion: 1.0.0\nname: Libraries\n\
          description: Uses libraries.\nexecutable: bin/package-user\n"
     );
+
     let files = [
         ("bin/package-user", read(&file("package-user"), 21)?, true),
         (
@@ -304,6 +307,7 @@ fn kept(installer: &InstallerClient) -> Result<(), Failed> {
         ),
     ];
     install(installer, "libs.mika", &app, &files, 21)?;
+
     let program = format!("/apps/{APP}/bin/package-user");
     run(&program, &[], 22)?;
     let notes = b"no library\n".to_vec();
@@ -342,6 +346,7 @@ fn refused_drivers(installer: &InstallerClient) -> Result<(), Failed> {
         "id: {DRIVER}\nkind: driver\nversion: 1.0.0\nname: Thing\n\
          description: Drives nothing.\ndriver: driver.yaml\n"
     );
+
     for refused in ["needs: [bus]\n", "match: [usb:c03]\n"] {
         let driver = format!("name: {DRIVER}\nbinary: /system/drivers/{DRIVER}/thing\n{refused}");
         let files = [
@@ -429,6 +434,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
     ];
     install(installer, "suite.mika", &manifest, &files, 26)?;
     let ids = |all: &[PackageInfo]| all.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+
     let all = listed(installer, 26)?;
     ensure(
         ids(&all).contains(&SUITE.into()) && !ids(&all).contains(&EXTRA.into()),
@@ -444,6 +450,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
     let owned = listed(installer, 27)?
         .iter()
         .any(|p| p.id == EXTRA && p.owner == SUITE && p.version == "1.0.0");
+
     ensure(owned, 27, "the added part, owned by the suite")?;
     let again = installer.add_component(SUITE.into(), EXTRA.into(), FOREVER);
     ensure(
@@ -459,6 +466,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
         &format!("InstallComponent gave {updated:?}"),
     )?;
     let same = install_component(installer, "extra.mika", &newer, 29)?;
+
     ensure(
         same == Err(Status::BadState),
         29,
@@ -495,6 +503,7 @@ fn at_once() -> Result<(), Failed> {
         ];
         pack(&format!("{id}.mika"), &manifest, &files)?;
     }
+
     let installs: Vec<_> = IDS
         .iter()
         .map(|id| {
@@ -509,6 +518,7 @@ fn at_once() -> Result<(), Failed> {
             })
         })
         .collect();
+
     for install in installs {
         install
             .join()
@@ -526,6 +536,7 @@ fn at_once() -> Result<(), Failed> {
             &format!("{part}, owned by {id}, after both installs"),
         )?;
     }
+
     for id in IDS {
         let removed = installer.remove(id.into(), false, false, FOREVER);
         ensure(

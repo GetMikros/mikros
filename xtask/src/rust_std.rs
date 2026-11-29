@@ -58,6 +58,7 @@ pub fn source() -> Result<PathBuf> {
         crate::port::stamp(&patches)?,
         (LIBC_CFGS, LIBC_BUILD, LIBC_STAT)
     );
+
     let library = dir().join("library");
     if fs::read_to_string(dir().join(STAMP)).ok().as_deref() == Some(stamp.as_str()) {
         return Ok(library);
@@ -72,6 +73,7 @@ pub fn source() -> Result<PathBuf> {
     crate::port::run(Command::new("cp").arg("-r").arg(&toolchain).arg(&library))
         .context("copying the standard library source")?;
     let libc = vendored_libc(&library)?;
+
     port_libc(&libc)?;
     let manifest = library.join("Cargo.toml");
     let text = fs::read_to_string(&manifest)?;
@@ -88,6 +90,7 @@ pub fn source() -> Result<PathBuf> {
         &format!("{anchor}libc = {{ path = '{libc_path}' }}\n"),
         1,
     );
+
     fs::write(&manifest, text)?;
     for patch in &patches {
         crate::port::run(
@@ -171,6 +174,7 @@ fn port_libc(crate_dir: &Path) -> Result<()> {
     let stat = crate_dir.join(LIBC_STAT_FILE);
     let text = fs::read_to_string(&stat)?;
     let (from, to) = LIBC_STAT;
+
     if text.matches(from).count() != 1 {
         bail!(
             "{} has no single `struct stat` padding to replace",
@@ -231,6 +235,7 @@ pub fn cargo(dir: &Path, rustflags: &[&str]) -> Result<Command> {
         // and so has no use for the `-pie` that rustc passes.
         "-Clink-arg=-Wno-unused-command-line-argument".to_owned(),
     ];
+
     // The prebuilt libraries that the ports pin, which programs link.
     for dir in crate::prebuilt::library_dirs()? {
         flags.push(format!("-Lnative={}", dir.display()));
@@ -326,6 +331,7 @@ pub fn build(bin: &str, kind: Kind) -> Result<PathBuf> {
     {
         return Ok(path);
     }
+
     let status = user_cargo(kind)?
         .args(["--package", bin, "--bin", bin])
         .args(["--profile", kind.profile()])

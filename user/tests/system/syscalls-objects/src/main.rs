@@ -77,6 +77,7 @@ fn events_and_waits(s: &Own) -> Result {
         sys::object_signal(event, 0, SIGNALED | USER0)
     })?;
     let (status, observed) = wait(event, SIGNALED, i64::MAX);
+
     ensure(
         "seeing the signal",
         status == 0 && observed == SIGNALED | USER0,
@@ -170,6 +171,7 @@ fn closing_ends_blocked_calls(s: &Own) -> Result {
     let mut port = 0;
     // SAFETY: the pointer is valid for the call.
     check("creating a port", unsafe { sys::port_create(0, &mut port) })?;
+
     blocked("cancelling port_wait", port, port_wait_forever)?;
     let mut timeline = 0;
     // SAFETY: the pointer is valid for the call.
@@ -208,6 +210,7 @@ fn timers(_: &Own) -> Result {
     })?;
     let (status, _) = wait(timer, SIGNALED, start + 2_000_000_000);
     ensure("firing", status == 0 && now() - start >= 10_000_000)?;
+
     // SAFETY: the call takes no pointers.
     check("setting a past deadline", unsafe {
         sys::timer_set(timer, 0)
@@ -248,6 +251,7 @@ fn port_registration_limit(_: &Own) -> Result {
     for key in 0..LIMIT {
         wait_async(event, port, key, USER0, 0)?;
     }
+
     // SAFETY: the call takes no pointers.
     let status = unsafe { sys::object_wait_async(event, port, LIMIT, USER0, 0) };
     ensure("refusing one more", status == NO_RESOURCES)?;
@@ -394,6 +398,7 @@ fn ports_are_readable(_: &Own) -> Result {
         check("creating another", sys::port_create(0, &mut watcher))?;
         check("creating an event", sys::event_create(0, &mut event))?;
     }
+
     let readable = |p: Handle| {
         let mut observed = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -411,6 +416,7 @@ fn ports_are_readable(_: &Own) -> Result {
         "queueing nothing for empty ports",
         take_packet(watcher, 0).0 == TIMED_OUT,
     )?;
+
     let mut user = [0u8; 48];
     user[..8].copy_from_slice(&9u64.to_le_bytes());
     // SAFETY: the pointer describes `user`.
@@ -426,6 +432,7 @@ fn ports_are_readable(_: &Own) -> Result {
     // A wait that fires on the event queues on the port, which the other
     // port hears of as before.
     wait_async(event, port, 3, USER0, 0)?;
+
     signal(event, 0, USER0)?;
     ensure("firing into it", readable(port) == (0, READABLE))?;
     ensure("telling the other port again", key(watcher) == Some(1))?;
@@ -446,6 +453,7 @@ fn ports_are_readable(_: &Own) -> Result {
 fn random_bytes(_: &Own) -> Result {
     let mut a = [0u8; 4096];
     let mut b = [0u8; 64];
+
     // SAFETY: the pointers and lengths describe the arrays.
     unsafe {
         check(
@@ -494,6 +502,7 @@ fn timelines(s: &Own) -> Result {
         sys::timeline_get(timeline, &mut value)
     })?;
     ensure("starting at the initial value", value == 3)?;
+
     // SAFETY: the calls take no pointers.
     unsafe {
         ensure(
@@ -515,6 +524,7 @@ fn timelines(s: &Own) -> Result {
             sys::timeline_wait_async(timeline, port, 22, 1),
         )?;
     }
+
     let (status, p) = take_packet(port, soon());
     ensure(
         "queueing at once",
@@ -549,6 +559,7 @@ fn streams(_: &Own) -> Result {
         stream_io(a, true, &mut { *b"world" }) == (0, 5),
     )?;
     let mut buf = [0u8; 8];
+
     ensure(
         "reading across writes",
         stream_io(b, false, &mut buf) == (0, 8) && &buf == b"hello wo",
@@ -612,6 +623,7 @@ fn timeline_registrations_removed(_: &Own) -> Result {
         check("canceling", sys::port_cancel(port, timeline, 7))?;
         check("signalling", sys::timeline_signal(timeline, 10))?;
     }
+
     ensure(
         "queueing nothing once canceled",
         take_packet(port, soon()).0 == TIMED_OUT,
@@ -624,6 +636,7 @@ fn timeline_registrations_removed(_: &Own) -> Result {
         )?;
         check("closing the timeline", sys::handle_close(timeline))?;
     }
+
     ensure(
         "queueing nothing once closed",
         take_packet(port, soon()).0 == TIMED_OUT,
@@ -641,6 +654,7 @@ fn timeline_registrations_removed(_: &Own) -> Result {
         )?;
         check("meeting the value", sys::timeline_signal(timeline, 1))?;
     }
+
     let (status, packet) = take_packet(port, soon());
     ensure(
         "queueing the packet of the registration met",
@@ -676,6 +690,7 @@ fn monotonic_clock_and_page(s: &Own) -> Result {
         "starting the header",
         u32_at(&page, 0x00) % 2 == 0 && u32_at(&page, 0x04) == 1,
     )?;
+
     match u32_at(&page, 0x08) {
         0 => {}
         1 => {
@@ -692,6 +707,7 @@ fn monotonic_clock_and_page(s: &Own) -> Result {
                     options(nomem, nostack),
                 )
             };
+
             let after = now();
             let (mult, shift) = (u32_at(&page, 0x10), u32_at(&page, 0x14));
             let (tsc_base, ns_base) = (u64_at(&page, 0x18), u64_at(&page, 0x20) as i64);
@@ -704,6 +720,7 @@ fn monotonic_clock_and_page(s: &Own) -> Result {
         }
         _ => ensure("naming a defined source", false)?,
     }
+
     // SAFETY: the call takes no pointers.
     check("unmapping the clock page", unsafe {
         sys::vm_unmap(s.process, at, PAGE_SIZE)

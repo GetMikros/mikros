@@ -105,6 +105,7 @@ pub fn renew_guids(
         .ok_or("the disk does not have two valid partition tables that match")?;
     let (new, renamed) =
         gpt::renew::renewed(&old, random).ok_or("EFI_RNG_PROTOCOL gave no random bytes")?;
+
     let flush = || {
         if let Some(mut block) = protocol::<BlockIO>(handle) {
             let _ = block.flush_blocks();
@@ -171,6 +172,7 @@ fn open_disk(device: Handle) -> Result<OpenDisk, Failure> {
         return Err(Failure::new(step, "the bootloader is not on a partition"));
     }
     let handles = boot::find_handles::<BlockIO>().map_err(|e| Failure::new(step, e))?;
+
     for handle in handles {
         let same = protocol::<DevicePath>(handle).is_some_and(|p| nodes(&p) == wanted);
         if !same {
@@ -240,6 +242,7 @@ pub fn find(device: Handle, cmdline: String) -> Result<Found, Failure> {
         }
         None => None,
     };
+
     let partition =
         gpt::system_partition(&partitions, wanted).map_err(|e| Failure::new(step, e))?;
     let (start, size) = partition
@@ -252,6 +255,7 @@ pub fn find(device: Handle, cmdline: String) -> Result<Found, Failure> {
     };
     let mut volume = Volume::open(Slice { disk, start, size })
         .map_err(|e| Failure::new("reading the system partition", e))?;
+
     let mut fell_back = false;
     let counted = |current: &str, previous: Option<&str>| {
         let name = count(current, previous);
@@ -267,6 +271,7 @@ pub fn find(device: Handle, cmdline: String) -> Result<Found, Failure> {
     let mut modules = bootlist::modules(&mut volume, version.root, &list)
         .map_err(|e| Failure::new("following boot/modules", e))?;
     // The drivers that packages installed for boot, except with
+
     // `nodrivers` and when the previous version boots after the current
     // one failed.
     let nodrivers = cmdline.split_whitespace().any(|w| w == NODRIVERS);

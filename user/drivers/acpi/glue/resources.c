@@ -66,6 +66,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
 {
     struct mikros_acpi_device *device = context;
     ACPI_RESOURCE_DATA *d = &resource->Data;
+
     switch (resource->Type) {
     case ACPI_RESOURCE_TYPE_IO:
         add_resource(device, MIKROS_ACPI_IO, d->Io.Minimum, d->Io.AddressLength, 0);
@@ -87,6 +88,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         break;
     case ACPI_RESOURCE_TYPE_ADDRESS16:
     case ACPI_RESOURCE_TYPE_ADDRESS32:
+
     case ACPI_RESOURCE_TYPE_ADDRESS64: {
         ACPI_RESOURCE_ADDRESS64 address;
         if (ACPI_FAILURE(AcpiResourceToAddress64(resource, &address))) {
@@ -101,6 +103,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         break;
     }
     case ACPI_RESOURCE_TYPE_IRQ:
+
         for (UINT8 i = 0; i < d->Irq.InterruptCount; i++) {
             UINT32 flags = irq_flags(d->Irq.Triggering, d->Irq.Polarity, d->Irq.Shareable);
             UINT32 gsi = glue_isa_irq(d->Irq.Interrupts[i], &flags);

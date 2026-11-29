@@ -63,6 +63,7 @@ impl Bti {
         if !mem.is_fixed() {
             return Err(Error::WrongType);
         }
+
         let access = DEVICE_READ | DEVICE_WRITE;
         if options & !access != 0 || options & access == 0 {
             return Err(Error::InvalidArgs);
@@ -72,6 +73,7 @@ impl Bti {
             return Err(Error::InvalidArgs);
         }
         let mut frames = Vec::new();
+
         for first in (offset / PAGE_SIZE..(offset + size) / PAGE_SIZE).step_by(512) {
             let count = ((offset + size) / PAGE_SIZE - first).min(512);
             let part = mem.physical_pages(first, count)?;
@@ -88,6 +90,7 @@ impl Bti {
             read: options & DEVICE_READ != 0,
             write: options & DEVICE_WRITE != 0,
         };
+
         let pmt = kernel_core::fallible::try_arc(Pmt {
             header: Header::new(ObjectType::Pmt),
             budget: budget.clone(),
@@ -121,6 +124,7 @@ impl Bti {
                 }
             }
         }
+
         // Every pin is tried; one whose release the IOMMU did not confirm
         // keeps its charge too.
         let mut result = Ok(());
@@ -170,6 +174,7 @@ impl Pin {
                 break;
             }
         }
+
         let (mapped, e) = match failed {
             Some(failure) => failure,
             None => match iommu::sync(self.rid) {

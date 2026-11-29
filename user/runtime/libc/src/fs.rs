@@ -78,6 +78,7 @@ extern "C" fn mikros_namespace_entry(
     let Some((name, node)) = namespace.get(index) else {
         return crate::process::failed(errno::ENOENT) as i32;
     };
+
     if name.len() >= len || path.is_null() || directory.is_null() {
         let e = if name.len() >= len {
             errno::ERANGE
@@ -115,6 +116,7 @@ pub fn normalize(base: &str, path: &[u8]) -> Option<String> {
             part => parts.push(part),
         }
     }
+
     let mut out = String::new();
     for part in parts {
         out.push('/');
@@ -289,6 +291,7 @@ pub fn connect(
 ) -> Result<Connection, i64> {
     let wanted = rights;
     let mut path = String::from(path);
+
     for _ in 0..=REDIRECTS_MAX {
         let Some((prefix, directory, rest, device)) = entry(&path) else {
             let read_only = writes(flags) || wanted.is_some_and(|r| r.contains(Rights::WRITE));
@@ -296,6 +299,7 @@ pub fn connect(
             return Err(if changes { EROFS } else { ENOENT });
         };
         let mut rights = wanted.unwrap_or_else(|| self::rights(flags));
+
         loop {
             let (client, server) = endpoints::<NodeProtocol>().map_err(|_| errno::ENOMEM)?;
             let node = directory.lock();
@@ -307,6 +311,7 @@ pub fn connect(
                     .map(|r| r.map(|o| Some((o.r#type, o.redirect))))
             };
             drop(node);
+
             match opened {
                 Err(_) => return Err(errno::EIO),
                 Ok(Err(Error::AccessDenied))
@@ -321,6 +326,7 @@ pub fn connect(
                     path = normalize(&prefix, target.as_bytes()).ok_or(EINVAL)?;
                     break;
                 }
+
                 Ok(Ok(Some((kind, None)))) => {
                     let node = NodeClient::new(client);
                     return Ok(Connection { node, kind, device });
@@ -371,6 +377,7 @@ pub fn open_description(
         }
         return Ok(Arc::new(Description::Folder(Folder::new(path, names))));
     }
+
     let Connection { node, kind, device } = connect(&path, flags, mode, None)?;
     let node = Node {
         node: Lock::new(node),
@@ -479,6 +486,7 @@ pub fn readlink(dirfd: i64, path: *const u8, buf: *mut u8, size: u64) -> i64 {
     if folder_names(&path).is_some() {
         return -EINVAL;
     }
+
     let link = match connect(&path, O_NOFOLLOW, 0, Some(Rights::READ)) {
         Ok(c) => c,
         Err(e) => return -e,
@@ -518,6 +526,7 @@ pub fn access(dirfd: i64, path: *const u8, amode: i64, flag: i64) -> i64 {
             rights |= right.0;
         }
     }
+
     let follow = if flag & AT_SYMLINK_NOFOLLOW != 0 {
         O_NOFOLLOW
     } else {

@@ -60,6 +60,7 @@ pub struct Paging {
     next_generation: u64,
     requested: Set<u64>,
     failed: Set<u64>,
+
     dirty: Set<u64>,
     /// The outstanding writebacks, whose ranges never overlap.
     writebacks: Vec<Writeback>,
@@ -387,6 +388,7 @@ impl Paging {
         if self.discarding(first, end) {
             return Err(Error::ShouldWait);
         }
+
         self.writebacks
             .try_reserve(1)
             .map_err(|_| Error::NoMemory)?;
@@ -435,6 +437,7 @@ impl Paging {
         let mut next = end;
         let mut failed = None;
         let mut cursor = from;
+
         while seen < limit {
             let Some(&index) = self.dirty.range(cursor..end).next() else {
                 break;
@@ -459,6 +462,7 @@ impl Paging {
                 pages.push(index);
             }
         }
+
         if let Some(e) = failed {
             self.writebacks.swap_remove(at);
             self.settle();
@@ -497,6 +501,7 @@ impl Paging {
         };
         let w = &mut self.writebacks[at];
         let persisted = w.ending == Some(true);
+
         for _ in 0..limit {
             let Some((index, generation)) = w.recorded.pop_first() else {
                 break;
@@ -585,6 +590,7 @@ mod tests {
         assert_eq!(used(&small), 2 * STATE_ENTRY_COST);
         // Over the limit, nothing changes.
         assert_eq!(p.written(0), Err(Error::NoResources));
+
         assert!(!p.writable_without_fault(0));
         assert_eq!(p.fail(1, 3), Err(Error::NoResources));
         assert_eq!(p.absent(1), Ok(Absent::Failed));
