@@ -8,6 +8,7 @@ const CASTAGNOLI: u32 = 0x82F6_3B78;
 const fn table(poly: u32) -> [u32; 256] {
     let mut table = [0; 256];
     let mut i = 0;
+
     while i < 256 {
         let mut c = i as u32;
         let mut bit = 0;

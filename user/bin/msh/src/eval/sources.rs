@@ -157,6 +157,7 @@ impl<S: System> Sources for Shell<S> {
     fn params(&self, path: &str) -> Option<Vec<Param>> {
         let source = self.system.read_file(path).ok()?;
         let block = crate::parse::parse(&source).ok()?;
+
         let params = block
             .statements
             .into_iter()

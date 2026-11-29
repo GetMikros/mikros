@@ -45,6 +45,7 @@ pub fn expand(template: &str, cx: &Context) -> String {
             Some('d') => out.push_str(cx.folder),
             Some('#') => out.push(if cx.elevated { '#' } else { '%' }),
             Some('?') => out.push_str(&cx.status.to_string()),
+
             Some('T') => {
                 let secs = cx.local_time.rem_euclid(86_400);
                 out.push_str(&format!("{:02}:{:02}", secs / 3600, secs / 60 % 60));
@@ -65,6 +66,7 @@ pub fn expand(template: &str, cx: &Context) -> String {
                         name.push(c);
                     }
                 }
+
                 if let Some(code) = colour(&name) {
                     out.push_str(&code);
                 }
@@ -78,6 +80,7 @@ pub fn expand(template: &str, cx: &Context) -> String {
                 out.push('%');
                 out.push(other);
             }
+
             None => out.push('%'),
         }
     }
@@ -130,6 +133,7 @@ mod tests {
             folder: "/Users/ada",
             ..cx()
         };
+
         assert_eq!(expand(DEFAULT, &root), "ada@box ~ # ");
         let other = Context {
             folder: "/Users/adam",
@@ -144,6 +148,7 @@ mod tests {
             expand("%? %T %D %d %%", &cx()),
             "2 09:05 26-11-10 /Users/ada/src %"
         );
+
         assert_eq!(
             expand("%F{red}x%f%B!%b", &cx()),
             "\x1b[31mx\x1b[39m\x1b[1m!\x1b[22m"

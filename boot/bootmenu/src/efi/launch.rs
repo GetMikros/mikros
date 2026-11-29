@@ -57,6 +57,7 @@ pub fn start_image(full_path: &DevicePath, path: &str, args: Option<&str>) -> Re
     let options = args
         .map(|args| launch::load_options(path, args))
         .transpose()?;
+
     if let Some(options) = &options {
         let mut loaded = boot::open_protocol_exclusive::<LoadedImage>(image)
             .map_err(|e| reason(path, e.status()))?;

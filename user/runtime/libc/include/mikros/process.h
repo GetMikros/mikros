@@ -33,6 +33,7 @@ struct mikros_process_info {
 	pid_t pid;
 	pid_t parent;
 	pid_t process_group;
+
 	pid_t session;
 	uint32_t login_session;
 	uid_t user;

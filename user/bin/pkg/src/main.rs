@@ -40,6 +40,7 @@ fn main() -> std::process::ExitCode {
             let libraries = std::path::Path::new(&sysroot).join("libraries");
             pack::run(&folder, out.as_deref(), &libraries, Paint::stderr(&run))
         }
+
         Ok(Request::Pack { .. }) => invalid("pack needs --sysroot on the build machine"),
         Ok(_) => invalid("only pack runs on the build machine"),
         Err(reason) => invalid(&reason),

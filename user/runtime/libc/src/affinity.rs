@@ -48,6 +48,7 @@ fn affinity(handle: Handle, set: bool, size: usize, mask: *mut u8) -> i64 {
         // SAFETY: musl passes a buffer of `size` bytes.
         unsafe { sys::thread_get_affinity(handle, mask, size as u64) }
     };
+
     match status {
         mikros_rt::OK => 0,
         status => -error(status, !set),
@@ -65,6 +66,7 @@ extern "C" fn __mikros_sched_affinity(pid: i32, set: i32, size: usize, mask: *mu
     } else {
         None
     };
+
     match handle {
         Some(handle) => affinity(handle, set != 0, size, mask),
         None => -ESRCH,

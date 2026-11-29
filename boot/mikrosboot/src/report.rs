@@ -53,6 +53,7 @@ pub fn report(console: &mut impl Console, failure: &Failure) {
     console.write_line(format_args!("Press a key to continue."));
     console.reset_input();
     let mut waited = Duration::ZERO;
+
     while waited < FAILURE_WAIT {
         if console.key_pressed() {
             break;
@@ -105,6 +106,7 @@ mod tests {
             ..Fake::default()
         };
         report(&mut console, &Failure::new("reading x", "not found"));
+
         assert_eq!(
             console.lines,
             [
@@ -121,6 +123,7 @@ mod tests {
             ..Fake::default()
         };
         report(&mut console, &Failure::new("a", "b"));
+
         assert_eq!((console.checks, console.waited), (1, Duration::ZERO));
         let mut console = Fake {
             key_after: Some(5),

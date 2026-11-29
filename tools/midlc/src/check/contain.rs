@@ -18,6 +18,7 @@ pub(super) fn no_self_containment(
                 name,
                 optional: false,
             } => out.push(name.clone()),
+
             Type::Array { element, .. } => inline_structs(element, out),
             _ => {}
         }
@@ -44,6 +45,7 @@ pub(super) fn no_self_containment(
             return None;
         };
         path.push(name.to_string());
+
         let mut inner = Vec::new();
         for f in fields {
             inline_structs(&f.ty, &mut inner);

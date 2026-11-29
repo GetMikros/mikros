@@ -21,6 +21,7 @@ type DeviceInfo = struct {
     function u8;
     vendor_id u16;
     device_id u16;
+
     subsystem_vendor_id u16;
     subsystem_id u16;
     revision u8;

@@ -27,6 +27,7 @@ fn clock(s: &Own) -> Result<ClockClient> {
         what: "making a channel",
         status: 0,
     })?;
+
     let connected = s.services().connect(
         "mikros.time.Clock".into(),
         None,
@@ -44,6 +45,7 @@ fn setting_refused(s: &Own) -> Result {
         "refusing to set UTC",
         matches!(clock.set_utc(0, FOREVER), Ok(Err(Status::AccessDenied))),
     )?;
+
     ensure(
         "refusing to set the zone",
         matches!(

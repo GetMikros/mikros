@@ -22,6 +22,7 @@ pub fn indexed(n: u8) -> u32 {
             let level = |v: u8| if v == 0 { 0 } else { 55 + 40 * u32::from(v) };
             level(n / 36) << 16 | level(n / 6 % 6) << 8 | level(n % 6)
         }
+
         _ => {
             let grey = 8 + 10 * u32::from(n - 232);
             grey << 16 | grey << 8 | grey

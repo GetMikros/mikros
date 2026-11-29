@@ -38,6 +38,7 @@ impl Format for Fat {
     ) -> Result<Fat, Error> {
         let volume = match (heal, quick) {
             (true, _) => Volume::mount_healing(device, size, writable, quick),
+
             (false, true) => Volume::mount_quick_disconnect(device, size, writable),
             (false, false) => Volume::mount(device, size, writable),
         };

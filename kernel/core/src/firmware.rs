@@ -9,6 +9,7 @@ pub const VENDOR: [u8; 16] = [
 ];
 /// The longest variable name, in characters.
 pub const NAME_MAX: usize = 64;
+
 /// The most bytes `firmware_variable_set` writes.
 pub const SET_MAX: u64 = 1024;
 /// The most bytes `firmware_variable_get` reads at once.

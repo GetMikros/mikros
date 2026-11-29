@@ -41,6 +41,7 @@ pub fn take_role(role: HandleRole) -> Option<OwnedHandle> {
 #[unsafe(no_mangle)]
 extern "C" fn mikros_take_startup_handle(role: u32, id: u32) -> sys::Handle {
     let mut handles = HANDLES.lock();
+
     let Some(at) = handles
         .iter()
         .position(|h| h.role.into_raw() == role && h.id == id)

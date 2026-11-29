@@ -68,6 +68,7 @@ include!(concat!(env!("OUT_DIR"), "/serve.rs"));
 pub fn decode(index: usize, bytes: &[u8], handles: usize) {
     let before = mock::open_handles();
     let (client, server) = mock::channel_create().expect("the mock makes channels");
+
     let events: Vec<u32> = (0..handles).map(|_| mock::event(u32::MAX)).collect();
     let _ = mock::channel_write(client, bytes, &events);
     // SAFETY: the mock just made the handle, which nothing else holds.

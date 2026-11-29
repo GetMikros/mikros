@@ -61,6 +61,7 @@ pub enum Refusal {
     Invalid,
     /// A user of that name exists.
     Exists,
+
     /// No user has that ID.
     NotFound,
     /// The change would leave no administrator.
@@ -130,6 +131,7 @@ impl Users {
         if !valid_name(name) || full_name.len() > FULL_NAME_MAX {
             return Err(Refusal::Invalid);
         }
+
         if self.by_name(name).is_some() {
             return Err(Refusal::Exists);
         }
@@ -139,6 +141,7 @@ impl Users {
         }
         let id = self.next;
         self.next += 1;
+
         let record = Record {
             id,
             name: String::from(name),
@@ -204,6 +207,7 @@ impl Users {
 /// letter, then at most 31 lowercase ASCII letters, digits and `-`.
 pub fn valid_name(name: &str) -> bool {
     let bytes = name.as_bytes();
+
     match bytes.split_first() {
         Some((first, rest)) => {
             first.is_ascii_lowercase()

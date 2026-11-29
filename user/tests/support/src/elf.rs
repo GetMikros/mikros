@@ -31,6 +31,7 @@ fn map(
     fill: impl FnOnce(Handle) -> Result,
 ) -> Result<u64> {
     let mut mem = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("creating a segment", unsafe {
         sys::mem_create(len, 0, &mut mem)
@@ -75,6 +76,7 @@ pub fn load(process: Handle, file: &[u8]) -> Result<Loaded> {
         if u32_at(p, 0) != PT_LOAD {
             continue;
         }
+
         let (flags, offset, vaddr) = (u32_at(p, 4), u64_at(p, 8) as usize, u64_at(p, 16));
         let (filesz, memsz) = (u64_at(p, 32) as usize, u64_at(p, 40));
         let data = file.get(offset..offset + filesz);
@@ -90,6 +92,7 @@ pub fn load(process: Handle, file: &[u8]) -> Result<Loaded> {
         if flags & PF_X != 0 {
             perms |= PERM_EXECUTE;
         }
+
         map(process, perms, start, end - start, |mem| {
             // SAFETY: the pointer and length describe `data`.
             let status =

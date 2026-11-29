@@ -7,6 +7,7 @@ use std::path::Path;
 fn system_libraries_compile() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../midl");
     let mut sources = Vec::new();
+
     for library in fs::read_dir(&root).unwrap() {
         for file in fs::read_dir(library.unwrap().path()).unwrap() {
             let path = file.unwrap().path();
@@ -24,6 +25,7 @@ fn system_libraries_compile() {
         .collect();
     let model = midlc::compile(&sources, None).unwrap_or_else(|e| panic!("{e}"));
     let names: Vec<_> = model.libraries.iter().map(|l| l.name.as_str()).collect();
+
     for name in [
         "mikros.base",
         "mikros.fs",

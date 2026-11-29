@@ -116,6 +116,7 @@ protocol Display {
                     modifier u64, stride u32, offset u64) -> (buffer u32) error base.Status;
     @4 DestroyBuffer(buffer u32);
     @5 ImportSync(timeline handle<Timeline, WAIT>) -> (sync u32) error base.Status;
+
     @6 DestroySync(sync u32);
     @7 Commit(commit Commit) -> (commit_id u64) error base.Status;
     @8 -> OnCommitComplete(commit_id u64, timestamp base.MonotonicTime);

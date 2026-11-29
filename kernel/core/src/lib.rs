@@ -31,6 +31,7 @@ pub mod elf;
 pub mod exception;
 pub mod fallible;
 pub mod firmware;
+
 pub mod frames;
 #[cfg(feature = "fuzz")]
 pub mod fuzz;
@@ -45,6 +46,7 @@ pub mod memory_object;
 pub mod modules;
 pub mod nodes;
 pub mod object;
+
 pub mod output;
 pub mod pager;
 pub mod paging;
@@ -59,6 +61,7 @@ pub mod regions;
 pub mod sched;
 pub mod share;
 pub mod signal;
+
 pub mod smp;
 pub mod startup;
 pub mod status;

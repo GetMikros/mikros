@@ -14,6 +14,7 @@ mikros_rt::managed_main!(main);
 /// and with 1 otherwise.
 fn main(m: &Managed) -> i64 {
     let h = &m.header;
+
     let expected = h.pid == 7
         && h.parent == 1
         && h.app_id == "test.managed"
@@ -32,6 +33,7 @@ fn main(m: &Managed) -> i64 {
     if !ids_in_order || !paths {
         return 1;
     }
+
     // Large blocks need the allocator to map memory into the process.
     let big = alloc::vec![7u8; 100_000];
     if big.iter().map(|&b| u64::from(b)).sum::<u64>() != 700_000 {

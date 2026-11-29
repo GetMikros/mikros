@@ -26,6 +26,7 @@ type Attributes = struct {
     owner u32;
     size u64;
     allocated u64;
+
     links u64;
     inode u64;
     created base.UtcTime;
@@ -111,6 +112,7 @@ protocol Node {
     @14 GetMemoryObject(flags MemoryFlags) -> (memory handle<MemoryObject>) error Error;
     @15 CloneRange(source client_end<Node>, source_offset u64, offset u64,
                    length u64) -> () error Error;
+
     @16 Lock(kind LockKind, start u64, length u64, wait bool) -> () error Error;
     @17 Unlock(start u64, length u64) -> () error Error;
     @18 ReadLink() -> (target string<4096>) error Error;
@@ -125,6 +127,7 @@ protocol Node {
                                       next u64) error Error;
     @22 Unlink(name string<255>, directory bool) -> () error Error;
     @23 GetToken() -> (token base.Token) error Error;
+
     @24 Rename(name string<255>, target base.Token,
                new_name string<255>) -> () error Error;
     @25 Link(name string<255>, target base.Token,
@@ -142,6 +145,7 @@ protocol Node {
         (memory handle<MemoryObject>, control client_end<MemoryRevocation>) error Error;
     @36 SetOwner(owner u32) -> () error Error;
     @37 GetAcl(default bool) -> (entries vector<AclEntry, 64>) error Error;
+
     @38 SetAcl(default bool, entries vector<AclEntry, 64>) -> () error Error;
     @39 Restrict(user u32, app u32, pid u32, koid u64, admin u32,
                  portable_checksum string<71>,

@@ -12,6 +12,7 @@ pub struct Args {
     /// The build kind whose image to boot.
     #[arg(long, value_enum, default_value_t = Kind::Debug)]
     pub kind: Kind,
+
     /// The edition whose image to boot: `desktop`, which gets 3G of memory
     /// unless --memory says otherwise, or `server`. Create the image with
     /// the same option of `cargo xtask image`.
@@ -29,6 +30,7 @@ pub struct Args {
     /// entered the window.
     #[arg(long)]
     pub ps2: bool,
+
     /// Print the QEMU command line and exit without starting QEMU.
     #[arg(short = 'n', long)]
     pub dry_run: bool,
@@ -41,6 +43,7 @@ pub fn run(args: &Args) -> Result<()> {
         bail!("VNC is not supported with --gpu venus; use --gpu virtio or --gpu basic");
     }
     let disk = image::path(args.kind, args.edition, args.live, false);
+
     if !disk.exists() && !args.dry_run {
         let edition = match args.edition {
             Edition::Server => " --edition server",
@@ -62,6 +65,7 @@ pub fn run(args: &Args) -> Result<()> {
     if !firmware.code.exists() && !args.dry_run {
         bail!("the firmware is missing; fetch it with `cargo xtask setup`");
     }
+
     // Each image keeps its own firmware variables, starting from the
     // pinned defaults.
     let vars = disk.with_extension("vars.fd");
@@ -75,6 +79,7 @@ pub fn run(args: &Args) -> Result<()> {
         println!("KVM is not available; using QEMU's emulation");
     }
     let mut qemu_args = qemu::args(&machine, processor, &firmware, &vars, &disk);
+
     qemu::interactive_args(
         &mut qemu_args,
         args.ps2,
@@ -92,6 +97,7 @@ pub fn run(args: &Args) -> Result<()> {
     }
     let mut command = Command::new(qemu::QEMU);
     command.args(qemu_args);
+
     let status = command
         .status()
         .with_context(|| format!("failed to start {}", qemu::QEMU))?;

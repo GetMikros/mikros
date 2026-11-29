@@ -21,6 +21,7 @@ impl Restarts {
         while self.at.front().is_some_and(|&t| now - t >= WINDOW) {
             self.at.pop_front();
         }
+
         if self.at.len() >= LIMIT {
             return false;
         }

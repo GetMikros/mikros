@@ -18,6 +18,7 @@ fn main(bootstrap: sys::Handle, _: u64) -> i64 {
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(bootstrap) };
     let stack = [0u8; 64 * 1024];
+
     let used = core::hint::black_box(&stack).len();
     if WORDS[0] == "one" && PICK(&WORDS) == 10 && used == 64 * 1024 {
         10

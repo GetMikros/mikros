@@ -36,6 +36,7 @@ fn serve(channel: Handle) -> Result {
                 request.count as u64,
             )
         };
+
         check("replying", status)?;
     }
 }

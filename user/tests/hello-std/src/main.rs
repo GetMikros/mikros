@@ -42,6 +42,7 @@ fn checks() -> Result<String, u8> {
         step += 1;
         if ok { Ok(()) } else { Err(step) }
     };
+
     let args: Vec<String> = std::env::args().collect();
     check(args.len() == 2)?;
     // A hash map seeds its hasher from the C library's random source.
@@ -57,6 +58,7 @@ fn checks() -> Result<String, u8> {
     check(exe.is_ok_and(|p| p == std::path::Path::new("/system/bin/hello-std")))?;
     // Instant comes from the clock page, and goes on.
     let before = Instant::now();
+
     thread::sleep(Duration::from_millis(2));
     check(before.elapsed() >= Duration::from_millis(2))?;
     // SystemTime comes from the time page. The probe refuses the first
@@ -71,6 +73,7 @@ fn checks() -> Result<String, u8> {
     check(first.is_err())?;
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     check(since.is_ok_and(|t| (JANUARY_2024..JANUARY_2024 + DAY).contains(&t.as_secs())))?;
+
     // The USER startup handle 9 that the probe gives is the program's to
     // take, once; one it did not give is not there. The directory
     // connection is the C library's, and open.
@@ -87,6 +90,7 @@ fn checks() -> Result<String, u8> {
     let caught = panic::catch_unwind(|| panic!("unwinding"));
     let _ = panic::take_hook();
     check(caught.is_err())?;
+
     // Without standard input, std placed /dev/null there, which reads
     // nothing, and left no other descriptor open for it, so that the
     // next file opened is descriptor 3.

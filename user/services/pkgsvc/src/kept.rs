@@ -62,6 +62,7 @@ mod tests {
         let new = set(&["4/glfw.dlib", "manifest.yaml"]);
         let needed = set(&["org.glfw.dev:3/glfw", "libc.so", "org.other:3/glfw"]);
         assert!(keeps("org.glfw.dev", &old, &new, &needed));
+
         // Nothing names the removed library, or the new version still has it.
         assert!(!keeps(
             "org.glfw.dev",
@@ -89,6 +90,7 @@ mod tests {
             &current,
             &set(&["org.glfw.dev:4/glfw"])
         ));
+
         // A library that the current version holds too is found there.
         assert!(!still_needed(
             "org.glfw.dev",

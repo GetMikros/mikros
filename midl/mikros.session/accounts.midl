@@ -21,6 +21,7 @@ protocol Accounts {
     @3 CreateUser(name string<32>, full_name string<128>, kind UserKind,
                   password string<1024>) -> (user u32) error base.Status;
     @4 DeleteUser(user u32, delete_home bool) -> () error base.Status;
+
     @5 SetPassword(user u32, old_password string<1024>,
                    new_password string<1024>) -> () error base.Status;
     @6 SetKind(user u32, kind UserKind) -> () error base.Status;

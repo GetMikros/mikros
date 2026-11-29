@@ -38,6 +38,7 @@ struct probe {
 	int parent_configured, layer_configured, popup_configured;
 	int top_configured, top_closed;
 	uint32_t layer_width, layer_height;
+
 	int32_t popup_rect[4];
 	uint32_t fractional_scale;
 	int presented, discarded;

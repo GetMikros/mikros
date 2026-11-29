@@ -20,6 +20,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let line = format!("{}\n", shown(&name, run.has("-s")));
     match std::io::stdout().write_all(line.as_bytes()) {
         Ok(()) => ExitCode::from(SUCCESS),

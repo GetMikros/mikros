@@ -28,6 +28,7 @@ struct Producer {
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
     VkCommandPool pool = VK_NULL_HANDLE;
+
     // What Dawn is given to import the image: the create info and the
     // allocation of the image's memory.
     VkImageCreateInfo imageInfo = {};
@@ -44,6 +45,7 @@ struct Producer {
     // The timeline that the producer signals, and the semaphore that imports
     // the one that Dawn exports.
     VkSemaphore timeline = VK_NULL_HANDLE;
+
     VkSemaphore imported = VK_NULL_HANDLE;
     VkBuffer readback = VK_NULL_HANDLE;
     VkDeviceMemory readbackMemory = VK_NULL_HANDLE;

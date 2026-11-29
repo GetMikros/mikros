@@ -12,6 +12,7 @@ fn main() {
     let fuzz = std::env::var_os("CARGO_FEATURE_FUZZ").is_some()
         || std::env::var_os("CARGO_FEATURE_DIAG").is_some();
     let kernel = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "none");
+
     let discover = kernel && std::env::var_os("MIKROS_LOCK_DISCOVER").is_some();
     if kernel && fuzz || discover {
         println!("cargo::rustc-cfg=lock_check");

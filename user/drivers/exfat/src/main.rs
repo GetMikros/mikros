@@ -38,6 +38,7 @@ impl Format for Exfat {
     ) -> Result<Exfat, Error> {
         let volume = match quick {
             true => Volume::mount_quick_disconnect(device, size, writable),
+
             false => Volume::mount(device, size, writable),
         };
         volume.map(Exfat)

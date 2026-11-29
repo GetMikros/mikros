@@ -35,6 +35,7 @@ fn fit_cuts_at_the_width() {
     assert_eq!(fit("abc", 0, one), "");
     // A character two columns wide that does not fit is left out whole.
     let wide = |c: char| if c == '漢' { 2 } else { 1 };
+
     assert_eq!(fit("ab漢c", 3, wide), "ab");
     assert_eq!(fit("ab漢c", 4, wide), "ab漢");
     // Characters of no columns stay with the one before them.

@@ -107,6 +107,7 @@ pub enum Request {
     List {
         json: bool,
     },
+
     Info(String),
     Pack {
         folder: String,
@@ -139,6 +140,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
         Some("list") => Request::List {
             json: run.has("--json"),
         },
+
         Some("info") => Request::Info(one()),
         Some(_) => Request::Pack {
             folder: one(),
@@ -179,6 +181,7 @@ mod tests {
                 component: "org.example.x.part".into(),
             })
         );
+
         assert_eq!(
             r(&["remove", "org.example.x", "--keep-data"]),
             Ok(Request::Remove {
@@ -209,6 +212,7 @@ mod tests {
                 sysroot: Some("/build/sysroot".into()),
             })
         );
+
         assert_eq!(
             r(&["pack", "dir", "-ox.mika"])
                 .map(|p| matches!(p, Request::Pack { out: Some(_), .. })),

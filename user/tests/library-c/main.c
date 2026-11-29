@@ -13,6 +13,7 @@ int main(void)
 	greet(first, sizeof first);
 	if (strcmp(first, "hello from a library, call 1") != 0)
 		return 1;
+
 	void *lib = dlopen("libgreet.1.dlib", RTLD_NOW);
 	if (!lib)
 		return 2;
@@ -27,6 +28,7 @@ int main(void)
 		return 5;
 	/* A library linked without crti.o has no ABI note, and is refused. */
 	if (dlopen("libnonote.1.dlib", RTLD_NOW))
+
 		return 6;
 	const char *why = dlerror();
 	if (!why || !strstr(why, "Exec format error"))

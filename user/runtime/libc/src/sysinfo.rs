@@ -22,6 +22,7 @@ pub fn sysinfo(info: *mut u8) -> i64 {
     let mut record = [0u8; 16];
     // SAFETY: the record holds the 16 bytes that the call writes.
     unsafe { sys::system_get_memory_info(record.as_mut_ptr()) };
+
     let mut fields = [0u8; SIZE];
     fields[TOTALRAM..TOTALRAM + 8].copy_from_slice(&record[..8]);
     fields[FREERAM..FREERAM + 8].copy_from_slice(&record[8..]);

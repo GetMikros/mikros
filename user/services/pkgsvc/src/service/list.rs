@@ -31,6 +31,7 @@ pub fn list(
     after: &str,
 ) -> Result<Vec<PackageInfo>, Status> {
     let root = shared.root()?;
+
     let records = root.records()?;
     let mut scopes = vec![(Scope::Global, Owner::Global)];
     if caller.user != 0 {
@@ -46,6 +47,7 @@ pub fn list(
                 if id.as_str() <= after || !mikros_mika::id::is_valid(&id) {
                     continue;
                 }
+
                 let path = match below {
                     Some(below) => format!("{folder}/{id}/{below}/{MANIFEST}"),
                     None => format!("{folder}/{id}/{MANIFEST}"),
@@ -59,6 +61,7 @@ pub fn list(
                 let Ok(manifest) = Manifest::parse(&bytes) else {
                     continue;
                 };
+
                 found.push(PackageInfo {
                     id: id.clone(),
                     kind: kind_name(kind).into(),

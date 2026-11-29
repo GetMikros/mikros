@@ -23,6 +23,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Choice(CLASSES),
         "the class of the devices to list",
     )],
+
     options: &[Opt::long(
         "json",
         "write the devices as a JSON array of objects",
@@ -89,6 +90,7 @@ pub fn json(devices: &[Device]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -123,6 +125,7 @@ mod tests {
         let r = run(&["storage", "--json"]).unwrap();
         assert!(r.has("--json"));
         assert_eq!(class(&r), Ok(Some("storage".into())));
+
         let long = "c".repeat(33);
         assert_eq!(
             class(&run(&[&long]).unwrap()),

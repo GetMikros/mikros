@@ -43,6 +43,7 @@ pub async fn write(
     disabled: &BTreeSet<String>,
 ) -> Result<(), Status> {
     let mut text = Vec::new();
+
     for name in disabled {
         text.extend_from_slice(name.as_bytes());
         text.push(b'\n');
@@ -56,6 +57,7 @@ pub async fn write(
         _ => return Err(Status::Io),
     }
     let file = NodeAsyncClient::new(file, reactor.clone());
+
     if !text.is_empty() {
         match file.write(0, text).await {
             Ok(Ok(_)) => {}

@@ -33,6 +33,7 @@ fn with_cpu_data<R>(f: impl FnOnce(&AtomicPtr<()>) -> R) -> R {
     #[cfg(not(test))]
     f(&CPU_DATA)
 }
+
 /// Added to a physical address to get the host address of its frame, 0
 /// unless a test has an arena.
 static FRAME_BASE: AtomicU64 = AtomicU64::new(0);
@@ -50,6 +51,7 @@ pub struct Mock;
 #[cfg(test)]
 pub fn lock() -> std::sync::MutexGuard<'static, ()> {
     static TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     let guard = TESTS.lock().unwrap_or_else(|e| e.into_inner());
     INTERRUPTS.store(false, Ordering::Relaxed);
     with_cpu_data(|d| d.store(core::ptr::null_mut(), Ordering::Relaxed));
@@ -349,6 +351,7 @@ impl Arena {
     /// 0, is never handed out.
     pub fn new(pages: usize) -> Arena {
         use crate::frames::{FRAMES, Frames};
+
         const PAGE: usize = 4096;
         let layout = std::alloc::Layout::from_size_align(pages * PAGE, PAGE).unwrap();
         // SAFETY: the layout is not empty.
@@ -364,6 +367,7 @@ impl Arena {
         let mut slot = FRAMES.lock();
         assert!(slot.is_none(), "an arena is already in use");
         *slot = Some(frames);
+
         drop(slot);
         FRAME_BASE.store(memory as u64, Ordering::Relaxed);
         Arena {
@@ -384,6 +388,7 @@ impl Drop for Arena {
     fn drop(&mut self) {
         *crate::frames::FRAMES.lock() = None;
         FRAME_BASE.store(0, Ordering::Relaxed);
+
         // SAFETY: the memory and the bitmap came from the calls that
         // made them and nothing uses them any more.
         unsafe {

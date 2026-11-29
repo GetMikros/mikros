@@ -66,6 +66,7 @@ pub fn stored(name: &str, junk: bool) -> String {
         .split('/')
         .filter(|p| !p.is_empty() && *p != ".")
         .collect();
+
     let from = parts.iter().rposition(|p| *p == "..").map_or(0, |i| i + 1);
     let parts = &parts[from..];
     match junk {

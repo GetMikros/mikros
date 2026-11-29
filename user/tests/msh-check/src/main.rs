@@ -41,6 +41,7 @@ fn msh(args: &[&str], input: &str) -> Ran {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn();
+
     let mut child = match child {
         Ok(child) => child,
         Err(e) => return ran("", &format!("not started: {e}"), -1),

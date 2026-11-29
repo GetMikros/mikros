@@ -22,6 +22,7 @@ protocol Driver {
              bus handle<Channel>?,
              manager client_end<DeviceManager>) -> () error base.Status;
     @2 Stop() -> ();
+
     @3 ResetChild(device u64) -> () error base.Status;
     @4 ConnectChild(device u64, bus handle<Channel>, dma bool) -> () error base.Status;
     @5 Reconnect(bus handle<Channel>) -> () error base.Status;
@@ -36,6 +37,7 @@ protocol DeviceManager {
                  properties vector<Property, 32>,
                  resources vector<handle<Resource>, 16>) -> (id u64) error base.Status;
     @2 RemoveDevice(id u64) -> () error base.Status;
+
     @3 PublishService(class string<32>,
                       provider client_end<mikros.service.Provider>) -> (id u64) error base.Status;
     @4 RequestResource(kind u32, base u64, size u64,

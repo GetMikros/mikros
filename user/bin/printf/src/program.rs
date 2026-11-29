@@ -28,6 +28,7 @@ pub fn main() -> ExitCode {
         complain(&COMMAND, &run, why);
         failed = true;
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),

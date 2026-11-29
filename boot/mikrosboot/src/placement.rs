@@ -66,6 +66,7 @@ mod tests {
         // 2 GiB, less 4 MiB, in 2 MiB steps, and the base itself.
         let slots = (0x8000_0000 - size) / KERNEL_ALIGN + 1;
         let lowest = kernel_base(size, &mut [0].into_iter());
+
         assert_eq!(lowest, Some(KERNEL_RANGE_START));
         let highest = kernel_base(size, &mut [slots - 1].into_iter()).unwrap();
         assert_eq!(highest, 0u64.wrapping_sub(size));

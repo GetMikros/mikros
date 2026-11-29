@@ -39,6 +39,7 @@ fn renders_a_table_per_section_with_identities() {
         "{}",
         tables[1]
     );
+
     assert!(
         tables[1].contains("kernel dynamic region  8 KiB of 1.0 MiB"),
         "{}",
@@ -59,6 +60,7 @@ fn renders_a_table_per_section_with_identities() {
         "Processes\nkoid  user  app ID       threads  handles  mapped   name\n\
          5     0     system.init  1        4        2.0 MiB  init"
     );
+
     assert!(
         tables[4].ends_with("7     5        blocked  9         0    0.250  init"),
         "{}",

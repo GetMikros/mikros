@@ -42,6 +42,7 @@ impl<D: Device> Disk<D> {
     /// Reads `buf.len()` bytes at `at`, through the cache.
     pub fn read(&mut self, at: u64, buf: &mut [u8]) -> Result<(), Error> {
         let mut done = 0;
+
         while done < buf.len() {
             let pos = at + done as u64;
             let start = pos - pos % self.sector;
@@ -57,12 +58,14 @@ impl<D: Device> Disk<D> {
     /// Writes `data` at `at`, through the cache and on to the device.
     pub fn write(&mut self, at: u64, data: &[u8]) -> Result<(), Error> {
         let mut done = 0;
+
         while done < data.len() {
             let pos = at + done as u64;
             let start = pos - pos % self.sector;
             let within = (pos - start) as usize;
             let n = (self.sector as usize - within).min(data.len() - done);
             let sector = self.cached(start)?;
+
             sector[within..within + n].copy_from_slice(&data[done..done + n]);
             let copy = sector.clone();
             self.device.write(start, &copy)?;

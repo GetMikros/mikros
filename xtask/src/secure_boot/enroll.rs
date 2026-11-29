@@ -48,6 +48,7 @@ pub fn efi_time(unix: u64) -> [u8; 16] {
     let secs = unix % 86400;
     let mut time = [0u8; 16];
     time[..2].copy_from_slice(&(year as u16).to_le_bytes());
+
     time[2] = month as u8;
     time[3] = day as u8;
     time[4] = (secs / 3600) as u8;
@@ -67,6 +68,7 @@ fn authenticated(
     data: &[u8],
 ) -> Result<Vec<u8>> {
     let mut signed: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+
     signed.extend_from_slice(&vendor.to_bytes_le());
     signed.extend_from_slice(&ATTRIBUTES.to_le_bytes());
     signed.extend_from_slice(&time);
@@ -89,6 +91,7 @@ fn authenticated(
 pub fn files(key: &Key) -> Result<Vec<(String, Vec<u8>)>> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let list = signature_list(&key.cert);
+
     let mut files = vec![(format!("{DIR}/mikros.cer"), key.cert.clone())];
     for (name, vendor) in VARIABLES {
         let auth = authenticated(key, name, vendor, efi_time(now), &list)?;
@@ -126,6 +129,7 @@ mod tests {
         let key = load_or_create(&dir.0).unwrap();
         let files = files(&key).unwrap();
         let names: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+
         assert_eq!(
             names,
             [
@@ -142,6 +146,7 @@ mod tests {
             let length = u32::from_le_bytes(auth[16..20].try_into().unwrap()) as usize;
             assert_eq!(&auth[20..24], [0, 2, 0xf1, 0x0e]);
             assert_eq!(&auth[24..40], CERT_TYPE_PKCS7.to_bytes_le());
+
             let pkcs7 = der::Reader(&auth[40..16 + length])
                 .expect(der::SEQUENCE)
                 .unwrap();

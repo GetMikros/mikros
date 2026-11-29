@@ -17,6 +17,7 @@ pub enum Scope {
 pub fn subvolume(kind: Kind, id: &str, scope: &Scope) -> Option<String> {
     match (kind, scope) {
         (Kind::App, Scope::Global) => Some(format!("apps/{id}")),
+
         (Kind::App, Scope::Local(user)) => Some(format!("users/{user}/apps/{id}/package")),
         (Kind::Library, Scope::Global) => Some(format!("libraries/{id}")),
         (Kind::Library, Scope::Local(user)) => Some(format!("users/{user}/libraries/{id}")),
@@ -35,6 +36,7 @@ pub fn folders(scope: &Scope) -> Vec<(String, Kind, Option<&'static str>)> {
             ("libraries".into(), Kind::Library, None),
             ("drivers".into(), Kind::Driver, None),
         ],
+
         Scope::Local(user) => vec![
             (format!("users/{user}/apps"), Kind::App, Some("package")),
             (format!("users/{user}/libraries"), Kind::Library, None),
@@ -73,6 +75,7 @@ mod tests {
             subvolume(Kind::Driver, id, &Scope::Global).unwrap(),
             "drivers/org.example.x"
         );
+
         assert_eq!(subvolume(Kind::Driver, id, &ada), None);
         assert!(read_only(Kind::Library) && read_only(Kind::Driver) && !read_only(Kind::App));
         assert_eq!(folders(&ada)[0].2, Some("package"));

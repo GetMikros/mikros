@@ -52,6 +52,7 @@ int main(int argc, char **argv)
 		return 11;
 	if (write(fd, "hello", 5) != 5 || size_of(fd) != 5)
 		return 12;
+
 	if (lseek(fd, 0, SEEK_SET) != 0 || read(fd, buf, sizeof buf) != 5 ||
 	    memcmp(buf, "hello", 5) != 0)
 		return 13;
@@ -74,6 +75,7 @@ int main(int argc, char **argv)
 	shared[0] = 'X';
 	if (pread(fd, buf, 1, 0) != 1 || buf[0] != 'X')
 		return 31;
+
 	char *private = mmap(NULL, 12288, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
 	if (private == MAP_FAILED || private[0] != 'X')
 		return 32;
@@ -98,6 +100,7 @@ int main(int argc, char **argv)
 	if (ftruncate(fd, 1) == 0 || errno != EPERM)
 		return 52;
 	if (fcntl(fd, F_ADD_SEALS, F_SEAL_GROW) || ftruncate(fd, 20) == 0 || errno != EPERM)
+
 		return 53;
 	if (fcntl(fd, F_ADD_SEALS, 1 << 10) == 0 || errno != EINVAL)
 		return 54;
@@ -114,6 +117,7 @@ int main(int argc, char **argv)
 	pid_t pid;
 	int status;
 	if (posix_spawn(&pid, argv[0], NULL, NULL, args, environ))
+
 		return 62;
 	if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status))
 		return 63;

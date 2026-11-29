@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Folder,
         "the empty folders to remove",
     )],
+
     options: &[
         Opt::both(
             "parents",
@@ -26,6 +27,7 @@ pub static COMMAND: Spec = Spec {
 pub fn folders(path: &str, parents: bool) -> Vec<String> {
     let mut path = trimmed(path);
     let mut out = vec![path.to_string()];
+
     while let Some(at) = path.rfind('/').filter(|_| parents) {
         path = trimmed(&path[..at]);
         if path.is_empty() || path == "/" {

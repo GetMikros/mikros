@@ -27,6 +27,7 @@ pub struct Values {
 pub fn parse(text: &[u8], user: bool) -> Result<Values, String> {
     let mut values = Values::default();
     let lines = text.split(|&b| b == b'\n');
+
     if lines
         .map(|l| l.trim_ascii())
         .all(|l| l.is_empty() || l.starts_with(b"#"))
@@ -45,6 +46,7 @@ pub fn parse(text: &[u8], user: bool) -> Result<Values, String> {
             .map_err(|_| at(node.line, node.column, "pointer_size is not 24 to 128"))?;
         values.pointer_size = Some(size as u32);
     }
+
     if user {
         (values.repeat_rate, values.repeat_delay) = crate::keyboard::repeat_values(&map)?;
     }

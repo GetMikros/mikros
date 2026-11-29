@@ -18,6 +18,7 @@ impl Notify {
             if self.pending.replace(false) {
                 return Poll::Ready(());
             }
+
             self.waiters.borrow_mut().push(cx.waker().clone());
             Poll::Pending
         })

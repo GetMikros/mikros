@@ -24,6 +24,7 @@ pub fn record_report(thread: Handle, bytes: &[u8]) {
                 .iter()
                 .min_by_key(|(_, id)| id.load(Ordering::Relaxed))
         });
+
     if let Some((h, i)) = slot {
         h.store(u64::from(thread), Ordering::Relaxed);
         i.store(id, Ordering::Relaxed);

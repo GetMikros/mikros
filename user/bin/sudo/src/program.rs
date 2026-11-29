@@ -40,6 +40,7 @@ fn elevate(reason: &str) -> Result<(), String> {
     let client = directory
         .connect(ELEVATION)
         .map_err(|_| "cannot reach the session manager")?;
+
     match ElevationClient::new(client).elevate(reason.into(), FOREVER) {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(Status::AccessDenied)) => Err("not authorized".into()),

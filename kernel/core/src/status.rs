@@ -19,6 +19,7 @@ pub enum Error {
     BadState = -20,
     TimedOut = -21,
     ShouldWait = -22,
+
     Canceled = -23,
     PeerClosed = -24,
     NotFound = -25,

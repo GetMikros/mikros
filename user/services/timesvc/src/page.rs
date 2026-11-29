@@ -51,6 +51,7 @@ impl Page {
         if mapped != mikros_rt::OK {
             return None;
         }
+
         // SAFETY: the page stays mapped for the rest of the program, and
         // its fields are atomics, which other processes only read.
         let fields = unsafe { &*(at as *const Fields) };

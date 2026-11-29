@@ -58,6 +58,7 @@ impl Command {
         entry[0] = u32::from(self.opcode) | u32::from(cid) << 16;
         entry[1] = self.nsid;
         entry[6] = self.prp1 as u32;
+
         entry[7] = (self.prp1 >> 32) as u32;
         entry[8] = self.prp2 as u32;
         entry[9] = (self.prp2 >> 32) as u32;

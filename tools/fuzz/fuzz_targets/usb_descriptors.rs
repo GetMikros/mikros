@@ -12,6 +12,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = hub(data);
     let _ = string(data);
     let _ = languages(data);
+
     if let Some(configuration) = Configuration::parse(data) {
         for interface in &configuration.interfaces {
             let found = configuration.interface(interface.number, interface.alternate);

@@ -30,6 +30,7 @@ impl Commands {
         if let Some(app_id) = self.by_binary.get(program) {
             return Some(app_id.clone());
         }
+
         // In the boot file system, a link may lead to the binary.
         if shared.namespaces.on_root() {
             return None;
@@ -51,6 +52,7 @@ impl Commands {
 pub async fn of(shared: &Shared) -> Rc<Commands> {
     let on_root = shared.namespaces.on_root();
     let cached = shared.commands.borrow().clone();
+
     if let Some((root, commands)) = cached
         && root == on_root
     {
@@ -88,6 +90,7 @@ async fn read(shared: &Shared) -> Commands {
             }
         }
         let binary = program.binary.trim_start_matches('/');
+
         commands
             .by_binary
             .insert(binary.into(), program.app_id.clone());

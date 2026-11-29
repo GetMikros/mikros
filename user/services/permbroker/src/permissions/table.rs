@@ -5,6 +5,7 @@
 pub enum Scope {
     /// Only manifests; never a user.
     System,
+
     /// Manifests, elevation, and an administrator for one process; never
     /// stored.
     Admin,

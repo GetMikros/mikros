@@ -25,6 +25,7 @@ protocol Installer {
                components vector<string<255>, 32>, dependency bool,
                dev bool, commands vector<string<255>, 32>)
         -> () error base.Status;
+
     @3 Remove(id string<128>, global bool, keep_data bool)
         -> () error base.Status;
     @4 List(after string<128>) -> (packages vector<PackageInfo, 64>)
@@ -41,6 +42,7 @@ protocol Installer {
         -> () error base.Status;
     @10 Services(after string<255>)
         -> (services vector<PackageService, 64>) error base.Status;
+
     @11 ServiceManifest(name string<255>)
         -> (manifest vector<u8, 16384>) error base.Status;
     @12 AddComponent(id string<128>, component string<255>)

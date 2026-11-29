@@ -48,6 +48,7 @@ pub(super) fn window(
     else {
         return Ok(outer);
     };
+
     let added = added.unwrap_or(outer.added).max(outer.added);
     let removed = removed.unwrap_or(outer.removed).min(outer.removed);
     let order_ok = removed > added && deprecated.is_none_or(|d| added <= d && d < removed);
