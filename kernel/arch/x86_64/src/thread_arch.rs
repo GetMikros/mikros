@@ -43,6 +43,7 @@ pub struct ArchThread {
     /// The registers the thread entered its current system call with, on
     /// its kernel stack, or null.
     syscall_frame: AtomicPtr<crate::syscall::Frame>,
+
     /// Set when the registers of `syscall_frame` may have been changed
     /// while the thread was suspended in the call.
     syscall_changed: AtomicBool,
@@ -73,6 +74,7 @@ impl ArchThread {
             rsp: UnsafeCell::new(0),
             extended: ExtendedState::new()?,
             user: SpinLock::new(kernel_core::lock_order::THREAD_USER, UserState::default()),
+
             exception_frame: AtomicPtr::new(core::ptr::null_mut()),
             syscall_frame: AtomicPtr::new(core::ptr::null_mut()),
             syscall_changed: AtomicBool::new(false),
@@ -100,6 +102,7 @@ impl ArchThread {
     /// Saves the user state that the next thread replaces.
     pub fn switch_out(&self, user: bool) {
         self.extended.save();
+
         if user {
             let mut state = self.user.lock();
             // SAFETY: both MSRs exist in long mode; in the kernel the user
@@ -108,6 +111,7 @@ impl ArchThread {
                 state.fs_base = crate::cpu::read_msr(IA32_FS_BASE);
                 state.gs_base = crate::cpu::read_msr(percpu::IA32_KERNEL_GS_BASE);
             }
+
             let mut debug = self.debug.lock();
             if debug[5] != 0 {
                 debug[4] = crate::cpu::read_dr(6);
@@ -157,6 +161,7 @@ impl ArchThread {
         // was checked to enable only local, non-I/O breakpoints.
         unsafe {
             crate::cpu::write_dr(7, 0);
+
             for (i, &addr) in debug[..4].iter().enumerate() {
                 let enabled = dr7 >> (2 * i) & 1 != 0;
                 crate::cpu::write_dr(i as u8, if enabled { addr } else { 0 });
@@ -231,6 +236,7 @@ impl ArchThread {
     ) -> R {
         let frame = self.exception_frame.load(Ordering::Acquire);
         let mut user = self.user.lock();
+
         let mut bases = [user.fs_base, user.gs_base];
         // SAFETY: the caller checked the frame is recorded; it is on the
         // thread's kernel stack, which stays until the thread runs again,
@@ -316,6 +322,7 @@ pub fn user_entry(_: usize) {
     };
     let [rip, rsp, arg1, arg2] = thread.x86().start();
     let report = thread.process().is_some_and(|p| p.debug_events());
+
     if !report && !thread.suspend_pending() {
         drop(thread);
         sched::exit_if_dead();
@@ -334,6 +341,7 @@ pub fn user_entry(_: usize) {
         ss: u64::from(crate::gdt::USER_DATA) | 3,
         ..Default::default()
     };
+
     if report {
         crate::exception::report_event(
             &mut frame,
@@ -341,6 +349,7 @@ pub fn user_entry(_: usize) {
             rip,
         );
     }
+
     crate::exception::stay_suspended(&mut frame, &thread);
     drop(thread);
     sched::exit_if_dead();

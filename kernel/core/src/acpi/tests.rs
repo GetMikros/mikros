@@ -49,6 +49,7 @@ fn fadt(pm_port: u32, wide: bool, extended: Option<(u8, u64)>) -> Vec<u8> {
     if wide {
         body[at(112)..at(116)].copy_from_slice(&(1u32 << 8).to_le_bytes());
     }
+
     if let Some((space, address)) = extended {
         body[at(208)] = space;
         body[at(212)..at(220)].copy_from_slice(&address.to_le_bytes());
@@ -77,6 +78,7 @@ fn finds_listed_tables() {
     ]);
     let tables = Tables::new(&mem, 0x1000).unwrap();
     let f = tables.find(*b"FACP").unwrap().unwrap();
+
     assert_eq!(
         pm_timer(f),
         Some(PmTimer {
@@ -132,6 +134,7 @@ fn reads_configuration_space_ranges() {
     body.extend_from_slice(&[1, 0, 0, 0xFF, 0, 0, 0, 0]);
     let mcfg = table(b"MCFG", &body);
     let ecam: Vec<Ecam> = ecams(&mcfg).collect();
+
     assert_eq!(
         ecam,
         [Ecam {
@@ -140,6 +143,7 @@ fn reads_configuration_space_ranges() {
             buses: (0, 0xFF),
         }]
     );
+
     assert_eq!(ecam[0].address(1, 2, 3, 0x19), Some(0xB011_3019));
     assert_eq!(ecam[0].address(0, 32, 0, 0), None);
     let narrow = Ecam {

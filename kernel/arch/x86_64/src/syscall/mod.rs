@@ -34,6 +34,7 @@ const RFLAGS_NT: u64 = 1 << 14;
 #[repr(C)]
 pub struct Frame {
     pub r15: u64,
+
     pub r14: u64,
     pub r13: u64,
     pub r12: u64,
@@ -48,6 +49,7 @@ pub struct Frame {
     pub rdx: u64,
     pub rcx: u64,
     pub rbx: u64,
+
     pub rax: u64,
     pub rip: u64,
     pub cs: u64,
@@ -194,6 +196,7 @@ pub fn init() {
     const _: () = assert!(USER_DATA == 0x18 + 8 && USER_CODE == 0x18 + 16);
     let star = (0x18u64 | 3) << 48 | u64::from(KERNEL_CODE) << 32;
     let mask = RFLAGS_IF | RFLAGS_TF | RFLAGS_DF | RFLAGS_AC | RFLAGS_NT;
+
     // SAFETY: EFER.SCE is set, the selectors match the GDT, and the entry
     // point switches stacks before using one.
     unsafe {
@@ -228,6 +231,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     let Some(thread) = crate::sched::current() else {
         unreachable!("a system call without a running thread");
     };
+
     if thread.process().is_some_and(|p| !p.syscall_allowed(at)) {
         drop(thread);
         refuse(frame, at);
@@ -248,6 +252,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     // before the wait.
     let temporary = {
         let mut own = thread.signals().lock();
+
         match own.wait_mask.take() {
             Some(mask) if WAITS.contains(&number) => {
                 own.saved_mask = Some(own.mask);
@@ -257,6 +262,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
             _ => None,
         }
     };
+
     thread.x86().set_syscall_frame(frame);
     let result = generated::dispatch(number, &args);
     thread.x86().set_syscall_frame(core::ptr::null_mut());
@@ -286,6 +292,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
         // runs again with the same arguments.
         if thread.take_restart() {
             frame.rip = at;
+
             frame.rax = number;
         } else {
             thread.set_interrupted(number);
@@ -304,6 +311,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
             own.mask = saved;
         }
     }
+
     drop(thread);
     crate::sched::exit_if_dead();
     // SYSRET to an address outside the user range would fault in ring 0,
@@ -324,6 +332,7 @@ pub fn stay_suspended(thread: &Arc<crate::sched::Thread>) -> bool {
     // SAFETY: the frame lies on the running thread's kernel stack below
     // the handler, which uses it again only after the call returns.
     let frame = unsafe { &mut *frame };
+
     let suspended = with_interrupt_frame(frame, |regs| {
         let mut suspended = false;
         while crate::exception::suspend(thread, regs) {
@@ -345,6 +354,7 @@ pub fn stay_suspended(thread: &Arc<crate::sched::Thread>) -> bool {
 fn refuse(frame: &mut Frame, at: u64) {
     with_interrupt_frame(frame, |regs| {
         regs.rip = at;
+
         regs.vector = u64::from(crate::idt::GENERAL_PROTECTION);
         crate::exception::raise(regs, kernel_core::exception::kind::PROTECTION, at);
         true
@@ -378,6 +388,7 @@ fn with_interrupt_frame(
         rbp: f.rbp,
         rdi: f.rdi,
         rsi: f.rsi,
+
         rdx: f.rdx,
         rcx: f.rcx,
         rbx: f.rbx,
@@ -423,6 +434,7 @@ pub struct Checked {
 fn handle(raw: Handle, types: Option<&[ObjectType]>, rights: u32) -> Result<Checked, Error> {
     let process = current_process()?;
     let table = process.handles().lock();
+
     let entry = table.check(raw, types.unwrap_or(&[]), rights)?;
     Ok(Checked {
         value: raw,

@@ -20,6 +20,7 @@ pub struct Cpu {
     /// Set when the running thread's slice has ended or a thread was
     /// queued that should run first.
     pub reschedule: AtomicBool,
+
     /// The scheduler state of the processor.
     pub(crate) sched: SpinLock<CpuSched>,
     /// The number of threads whose queue entry this processor holds room
@@ -44,6 +45,7 @@ pub struct Cpu {
     /// runs, or 0 while it idles.
     #[cfg(feature = "diag")]
     pub last_tick: core::sync::atomic::AtomicI64,
+
     #[cfg(feature = "diag")]
     pub waiting_since: core::sync::atomic::AtomicI64,
     /// In the diagnostic build, the latest time the timer may be armed
@@ -64,6 +66,7 @@ impl Cpu {
             destroyed: AtomicUsize::new(0),
             reschedule: AtomicBool::new(false),
             sched: SpinLock::new(crate::lock_order::SCHED, CpuSched::new()),
+
             assigned: AtomicUsize::new(0),
             #[cfg(lock_check)]
             held: [const { core::sync::atomic::AtomicU16::new(0) }; 32],
@@ -80,6 +83,7 @@ impl Cpu {
             waiting_since: core::sync::atomic::AtomicI64::new(0),
             #[cfg(feature = "diag")]
             heartbeat_due: core::sync::atomic::AtomicI64::new(0),
+
             #[cfg(feature = "diag")]
             running: core::sync::atomic::AtomicU64::new(0),
             #[cfg(feature = "diag")]

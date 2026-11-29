@@ -38,6 +38,7 @@ static ADDRESS: AtomicU64 = AtomicU64::new(0);
 static PM_IN_MEMORY: AtomicU8 = AtomicU8::new(0);
 static EXTEND_24: Extender = Extender::new(24);
 static EXTEND_32: Extender = Extender::new(32);
+
 static EXTEND_64: Extender = Extender::new(64);
 static WIDTH: AtomicU8 = AtomicU8::new(64);
 /// The TSC frequency.
@@ -97,6 +98,7 @@ fn counter() -> u64 {
             // It is read again a few times, and while it keeps failing
             // the clock holds its last value rather than going back.
             let mut raw = hpet_read(address, HPET_COUNTER);
+
             for _ in 0..HPET_RETRIES {
                 if raw != u64::MAX {
                     break;
@@ -108,6 +110,7 @@ fn counter() -> u64 {
             }
             extender().extend(raw)
         }
+
         PM => extender().extend(pm_read()),
         _ => 0,
     }
@@ -123,6 +126,7 @@ pub fn maintenance_interval() -> Option<i64> {
     if let Some(ns) = crate::fuzz::interval(crate::fuzz::CLOCK) {
         return Some(ns);
     }
+
     let width = u32::from(WIDTH.load(Ordering::Relaxed));
     let rate = RATE.load(Ordering::Relaxed);
     match SOURCE.load(Ordering::Relaxed) {
@@ -143,6 +147,7 @@ pub fn now() -> i64 {
     let source = SOURCE.load(Ordering::Acquire);
     let ticks = counter().saturating_sub(BASE.load(Ordering::Relaxed));
     let rate = RATE.load(Ordering::Relaxed);
+
     let counted = match source {
         TSC => scaled_ns(ticks, rate as u32, (rate >> 32) as u32),
         HPET => i64::try_from(u128::from(ticks) * u128::from(rate) / 1_000_000).unwrap_or(i64::MAX),
@@ -167,6 +172,7 @@ pub fn leave_tsc() -> bool {
     }
     let enabled = kernel_core::arch::interrupts_disable();
     let reached = now();
+
     ADDRESS.store(address, Ordering::Relaxed);
     RATE.store(HPET_PERIOD.load(Ordering::Relaxed), Ordering::Relaxed);
     let wide = HPET_WIDE.load(Ordering::Relaxed);
@@ -197,6 +203,7 @@ fn measure(counter: &dyn Fn() -> u64, mut reference: impl FnMut() -> u64, hz: u6
 /// speaker off.
 fn measure_with_pit(counter: &dyn Fn() -> u64) -> Option<u64> {
     let count = PIT_HZ / 100;
+
     // SAFETY: ports 0x61, 0x42 and 0x43 are the PIT channel 2 gate and
     // registers, which nothing else in the kernel uses.
     unsafe {
@@ -206,6 +213,7 @@ fn measure_with_pit(counter: &dyn Fn() -> u64) -> Option<u64> {
         out8(0x42, count as u8);
         out8(0x42, (count >> 8) as u8);
         let start = counter();
+
         // The channel's output goes high when the count reaches zero. A
         // missing PIT never sets it, so the wait is bounded.
         for _ in 0..100_000_000u32 {
@@ -224,12 +232,14 @@ fn use_pm_timer(pm: PmTimer) {
     if SET_UP.swap(true, Ordering::Relaxed) {
         return;
     }
+
     match pm.address {
         Address::Io(port) => {
             let port = u64::from(port);
             crate::reserved::reserve(KIND_IOPORT, port, port + 4);
             ADDRESS.store(port, Ordering::Relaxed);
         }
+
         Address::Memory(phys) => {
             crate::reserved::reserve_mmio(phys, 4);
             ADDRESS.store(crate::space::map_device(phys, 4), Ordering::Relaxed);
@@ -249,6 +259,7 @@ pub fn init(info: &BootInfo) {
         Ok(tables) => tables.find(signature),
         Err(e) => Err(*e),
     };
+
     let hpet = match find(*b"HPET") {
         Ok(table) => table.and_then(acpi::hpet_base),
         Err(e) => {
@@ -264,12 +275,14 @@ pub fn init(info: &BootInfo) {
             None
         }
     };
+
     let hpet = hpet.map(|base| {
         crate::reserved::reserve_mmio(base, HPET_SIZE);
         let virt = crate::space::map_device(base, HPET_SIZE);
         let config = hpet_read(virt, HPET_CONFIG);
         // SAFETY: setting the enable bit only starts the main counter.
         unsafe { ((virt + HPET_CONFIG) as *mut u64).write_volatile(config | HPET_ENABLE) };
+
         let capabilities = hpet_read(virt, HPET_CAPABILITIES);
         let (period, wide) = (capabilities >> 32, capabilities & HPET_64BIT != 0);
         HPET_ADDRESS.store(virt, Ordering::Relaxed);
@@ -284,6 +297,7 @@ pub fn init(info: &BootInfo) {
             let hz = 1_000_000_000_000_000 / period_fs.max(1);
             // A 32-bit counter may wrap while it is measured.
             let ext = Extender::new(if wide { 64 } else { 32 });
+
             measure(counter, || ext.extend(hpet_read(virt, HPET_COUNTER)), hz)
         })
         .or_else(|| {
@@ -304,6 +318,7 @@ pub fn init(info: &BootInfo) {
     let tsc_hz = leaves
         .reported_hz()
         .unwrap_or_else(|| calibrate("TSC", &rdtsc));
+
     TSC_HZ.store(tsc_hz, Ordering::Relaxed);
     if !crate::timer::tsc_deadline() {
         crate::timer::start_count();
@@ -320,6 +335,7 @@ pub fn init(info: &BootInfo) {
             // The clock page gives user space the same factor and shift,
             // so that it computes exactly the values `now` returns.
             let (mult, shift) = tsc_scale(tsc_hz);
+
             RATE.store(u64::from(shift) << 32 | u64::from(mult), Ordering::Relaxed);
             SOURCE.store(TSC, Ordering::Relaxed);
             "the TSC"
@@ -332,6 +348,7 @@ pub fn init(info: &BootInfo) {
             SOURCE.store(HPET, Ordering::Relaxed);
             "the HPET"
         }
+
         (Some(Source::PmTimer), _, Some(pm)) => {
             use_pm_timer(pm);
             RATE.store(PM_TIMER_HZ, Ordering::Relaxed);
