@@ -48,6 +48,7 @@ pub async fn serve(
     folded: bool,
 ) {
     let server = Rc::new(NodeAsyncServer::new(end, fs.reactor.clone()));
+
     let owner = fs.owner();
     let closed = Rc::new(Cell::new(false));
     let mut connection = Connection {
@@ -61,6 +62,7 @@ pub async fn serve(
         owner,
         closed: closed.clone(),
     };
+
     while let Ok(request) = server.next().await {
         match request {
             // A lock that waits does not hold up the connection's other
@@ -84,6 +86,7 @@ pub async fn serve(
                     let _ = r.reply(server.server(), locked.map(|()| NodeLockResponse {}));
                 });
             }
+
             NodeRequest::Lock(q, r) => {
                 let locked = connection.lock(q).await;
                 let _ = r.reply(server.server(), locked.map(|()| NodeLockResponse {}));
@@ -91,6 +94,7 @@ pub async fn serve(
             request => connection.handle(request, server.server()).await,
         }
     }
+
     let Connection { fs, open, .. } = connection;
     // Before the locks go, which wakes the waiting ones.
     closed.set(true);
@@ -102,6 +106,7 @@ impl Connection {
     pub(crate) async fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(
@@ -122,6 +127,7 @@ impl Connection {
                     .info()
                     .map(|info| NodeQueryFilesystemResponse { info }),
             ),
+
             R::Read(q, r) => r.reply(
                 s,
                 self.read(q.offset, q.count)
@@ -139,6 +145,7 @@ impl Connection {
                         .map(|(written, _)| NodeWriteResponse { written }),
                 )
             }
+
             R::Append(q, r) => {
                 let written = self.write(None, q.data).await;
                 r.reply(
@@ -163,6 +170,7 @@ impl Connection {
                         .map(|()| NodeTruncateResponse {}),
                 )
             }
+
             R::Seek(q, r) => r.reply(s, self.seek(q.offset, q.origin)),
             R::ReadLink(_, r) => r.reply(s, self.read_link().await),
             R::CloneRange(q, r) => {
@@ -184,6 +192,7 @@ impl Connection {
                     false => r.reply(s, opened),
                 }
             }
+
             R::ReadDirectory(q, r) => r.reply(s, self.read_directory(q.cookie, q.attributes).await),
             R::Unlink(q, r) => {
                 let unlinked = self.unlink(&q.name, q.directory).await;
@@ -206,6 +215,7 @@ impl Connection {
                         .map(|()| NodeRenameResponse {}),
                 )
             }
+
             R::Link(q, r) => {
                 let linked = self.link(q).await;
                 r.reply(
@@ -223,6 +233,7 @@ impl Connection {
                         .map(|()| NodeCreateSymlinkResponse {}),
                 )
             }
+
             R::Lock(_, r) => r.reply(s, Err(Error::Invalid)),
             R::Unlock(q, r) => r.reply(
                 s,
@@ -240,6 +251,7 @@ impl Connection {
             }
             R::GetAcl(q, r) => r.reply(s, self.get_acl(q.default)),
             R::Access(_, r) => r.reply(s, self.access()),
+
             R::SetAcl(q, r) => {
                 let set = self.set_acl(q).await;
                 r.reply(

@@ -136,6 +136,7 @@ impl Manifest {
         if !id::is_valid(&id) {
             return error("id", "is not a package ID");
         }
+
         let kind = match map
             .get("kind")
             .map(|n| string(n, "kind"))
@@ -157,6 +158,7 @@ impl Manifest {
         };
         let text = |key: &'static str| map.get(key).map(|n| string(n, key)).transpose();
         let one_path = |key: &'static str| map.get(key).map(|n| path(n, key)).transpose();
+
         let list = |key: &'static str| match map.get(key) {
             None => Ok(Vec::new()),
             Some(n) => paths(n, key),
@@ -179,6 +181,7 @@ impl Manifest {
             Some("local") => false,
             Some(_) => return error("install", "is not global or local"),
         };
+
         if kind == Some(Kind::Driver) && !global {
             return error("install", "is local for a driver");
         }
@@ -199,10 +202,12 @@ impl Manifest {
             }
         }
         let mut components = Vec::new();
+
         if let Some(n) = map.get("components") {
             let Ok(list) = n.list() else {
                 return error("components", "is not a list");
             };
+
             for item in list {
                 let component = match item.map() {
                     Err(_) => Component {
@@ -226,10 +231,12 @@ impl Manifest {
                         }
                     }
                 };
+
                 components.push(component);
             }
         }
         let mut bins = Vec::new();
+
         if let Some(n) = map.get("bins") {
             let Ok(list) = n.list() else {
                 return error("bins", "is not a list");
@@ -252,6 +259,7 @@ impl Manifest {
             }
         }
         let mut services = Vec::new();
+
         if let Some(n) = map.get("services") {
             let Value::Map(entries) = &n.value else {
                 return error("services", "is not a map");
@@ -260,6 +268,7 @@ impl Manifest {
                 services.push((entry.key.clone(), path(&entry.value, "services")?));
             }
         }
+
         Ok(Manifest {
             id,
             kind,
@@ -299,6 +308,7 @@ impl Manifest {
         if self.description.is_none() {
             return error("description", "is missing");
         }
+
         if self.checksum.is_none() {
             return error("checksum", "is missing");
         }
@@ -327,6 +337,7 @@ impl Manifest {
                 .find(path)
                 .is_some_and(|e| e.kind != format::Kind::Folder)
         };
+
         let named = self
             .icon
             .iter()

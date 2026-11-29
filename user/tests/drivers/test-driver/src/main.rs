@@ -18,6 +18,7 @@
 //!   two `storage` services, which get consecutive IDs, but not one of
 //!   the reserved class `audio`, with `INVALID_ARGS`. It then adds a
 //!   device `test-child` as `test:child` with a property `slot` of `0`,
+
 //!   or `checks-failed` when a check failed. It accepts
 //!   `ConnectChild`, and once the child's driver has written on the bus
 //!   channel, it removes the child, when `ConnectChild` said that the
@@ -38,6 +39,7 @@
 //!   while `SetBusMaster(false)` succeeds, and `GetInterrupt` fails with
 //!   `NOT_SUPPORTED`, as the function has no INTx pin. It fails with
 //!   `INVALID_ARGS` otherwise.
+
 //! - As `system.driver.test-edu`, the driver of QEMU's `edu` device,
 //!   whose manifest needs `dma`, it succeeds when its bus channel gives
 //!   it the device's interrupts: `EnableMsi` gives one interrupt with
@@ -58,6 +60,7 @@
 //!   block, written with `fua`, reads back as written before it is
 //!   written back as it was and flushed. It fails with `INVALID_ARGS`
 //!   otherwise.
+
 //! - As `system.driver.test-fat`, the driver of the root partition of
 //!   the test machine's disk, it succeeds when the FAT server serves
 //!   the disk's EFI system partition through its `filesystem` service as
@@ -134,6 +137,7 @@ const MODELS: [&str; 4] = [
 const DECLINE: &str = "system.driver.test-decline";
 const CLOSE: &str = "system.driver.test-close";
 const TAKEOVER: &str = "system.driver.test-takeover";
+
 const RESET: &str = "system.driver.test-reset";
 const KIND_MMIO: u32 = 1;
 const KIND_DMA: u32 = 4;
@@ -173,6 +177,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     mikros_rt::log::connect(&managed.header.directory);
     let app_id = managed.header.app_id.clone();
     let user = managed.header.user;
+
     let process = managed.header.process.raw();
     let directory = DirectoryAsyncClient::new(managed.header.directory, reactor.clone());
     let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
@@ -188,10 +193,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let manager: Rc<RefCell<Option<Rc<DeviceManagerAsyncClient>>>> = Rc::default();
     // The bus channels the kept child was given, which stay open.
     let kept: RefCell<alloc::vec::Vec<OwnedHandle>> = RefCell::default();
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
             let host = app_id == HOST;
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     let ecam = request
@@ -205,6 +212,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let bus = request.bus;
                     let client = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
                     let client = Rc::new(client);
+
                     let result = match app_id.as_str() {
                         HOST if as_expected => Ok(DriverStartResponse {}),
                         CHILD => {
@@ -225,6 +233,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                                 false => Err(Status::InvalidArgs),
                             }
                         }
+
                         SMALL_BAR => {
                             let works = match bus {
                                 Some(bus) => small_bar_works(bus, &reactor, process).await,
@@ -245,6 +254,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                                 false => Err(Status::InvalidArgs),
                             }
                         }
+
                         DISK => {
                             let works = match bus {
                                 Some(bus) => disk_works(bus, &reactor, process).await,
@@ -266,6 +276,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             true => Ok(DriverStartResponse {}),
                             false => Err(Status::InvalidArgs),
                         },
+
                         BTRFS => {
                             let works = btrfs::works(&directory, &reactor, process).await
                                 && zone::set_on_root(&directory, &reactor).await.is_some()
@@ -283,6 +294,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             true => Ok(DriverStartResponse {}),
                             false => Err(Status::InvalidArgs),
                         },
+
                         CRASH_HOST => Ok(DriverStartResponse {}),
                         KEPT_CHILD => {
                             let signalled = signal(bus.as_ref());
@@ -298,6 +310,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         }
                         _ => Err(Status::InvalidArgs),
                     };
+
                     let started = result.is_ok();
                     let replied = responder.reply(s, result);
                     if host && started {
@@ -309,6 +322,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     replied
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
@@ -328,6 +342,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     true => responder.reply(s, Ok(DriverResetChildResponse {})),
                     false => responder.reply(s, Err(Status::NotSupported)),
                 },
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let client = manager.borrow().clone();
                     match (host, client) {
@@ -347,6 +362,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -373,6 +389,7 @@ async fn add_child(manager: Rc<DeviceManagerAsyncClient>, ecam: u64) {
     let second = publish(&manager, "storage").await;
     let reserved = publish(&manager, "audio").await;
     let published = matches!((first, second), (Ok(a), Ok(b)) if b == a + 1);
+
     let checked = published
         && reserved == Err(Status::InvalidArgs)
         && matches!(bad, Ok(Err(Status::InvalidArgs)))
@@ -461,6 +478,7 @@ async fn pci_device_works(bus: OwnedHandle, reactor: &Reactor) -> bool {
     let command = device.write_config(0x04, 2, 0).await;
     // The bus driver keeps every register (MIKSPEC-0026.R30).
     let specific = device.write_config(0x40, 4, 0).await;
+
     let bti = device.get_bti().await;
     let master = device.set_bus_master(true).await;
     let no_master = device.set_bus_master(false).await;
@@ -494,6 +512,7 @@ async fn small_bar_works(bus: OwnedHandle, reactor: &Reactor, process: sys::Hand
             return false;
         }
     };
+
     let page = bar.base & !(PAGE_SIZE - 1);
     let Some(registers) = map(&bar.resource, page, process) else {
         mikros_rt::log!(Error, "test-small-bar: mapping the page of BAR 0 failed");
@@ -534,6 +553,7 @@ async fn edu_interrupts_work(bus: OwnedHandle, reactor: &Reactor, process: sys::
     };
     write(EDU_RAISE, 1);
     let mut observed = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let raised = unsafe {
         sys::object_wait_one(
@@ -548,6 +568,7 @@ async fn edu_interrupts_work(bus: OwnedHandle, reactor: &Reactor, process: sys::
     let acked = unsafe { sys::interrupt_ack(interrupt.raw()) };
     let disabled = device.disable_msi().await;
     let intx = device.get_interrupt().await;
+
     let event_rights = match &intx {
         Ok(Ok(r)) => rights(&r.event),
         _ => None,
@@ -581,6 +602,7 @@ async fn disk_works(bus: OwnedHandle, reactor: &Reactor, process: sys::Handle) -
         return false;
     };
     let mut at = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let mapped = unsafe {
         sys::vm_map(
@@ -593,6 +615,7 @@ async fn disk_works(bus: OwnedHandle, reactor: &Reactor, process: sys::Handle) -
             &mut at,
         )
     };
+
     if mapped != mikros_rt::OK {
         return false;
     }
@@ -606,6 +629,7 @@ async fn disk_works(bus: OwnedHandle, reactor: &Reactor, process: sys::Handle) -
     let none = disk.read(id, 0, 0, 0).await;
     let unaligned = disk.read(id, 2, 0, 1).await;
     let beyond = disk.read(id, 0, info.block_count, 1).await;
+
     let big = match disk.create_buffer(65 << 20).await {
         Ok(Ok(big)) => disk.destroy_buffer(big.buffer).is_ok(),
         _ => false,
@@ -621,6 +645,7 @@ async fn disk_works(bus: OwnedHandle, reactor: &Reactor, process: sys::Handle) -
     let read_back =
         ok(disk.read(id, 4096, last, 1).await) && bytes[4096..4608] == bytes[2048..2560];
     let restored = ok(disk.write(id, 1024, last, 1, false).await) && ok(disk.flush().await);
+
     let checks = [
         ("described", described),
         ("first", first),
@@ -638,6 +663,7 @@ async fn disk_works(bus: OwnedHandle, reactor: &Reactor, process: sys::Handle) -
         ("read_back", read_back),
         ("restored", restored),
     ];
+
     for (name, passed) in checks {
         if !passed {
             mikros_rt::log!(
@@ -671,6 +697,7 @@ fn map(resource: &OwnedHandle, base: u64, process: sys::Handle) -> Option<u64> {
         return None;
     }
     let mut at = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let status = unsafe {
         sys::vm_map(

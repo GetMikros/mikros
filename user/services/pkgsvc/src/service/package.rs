@@ -94,6 +94,7 @@ impl Opened {
             false => format!("{path}/"),
         };
         let mut names = BTreeSet::new();
+
         for entry in &self.package.entries {
             let Some(rest) = entry.path.strip_prefix(&prefix) else {
                 continue;
@@ -151,6 +152,7 @@ impl Opened {
             | if read { READ } else { 0 }
             | if execute { EXECUTE } else { 0 };
         let len = entry.size.next_multiple_of(PAGE).max(PAGE);
+
         if !entry.compressed && entry.data_offset.is_multiple_of(PAGE) {
             let package = self.package_memory()?;
             if let Some((mem, executable)) = package.as_ref()
@@ -167,6 +169,7 @@ impl Opened {
                 }
             }
         }
+
         let contents = self.contents(entry)?;
         let mut raw = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -295,6 +298,7 @@ fn open(
         return Err(read_only(q.rights));
     }
     let path = resolve(from, &q.path).ok_or(Error::NotFound)?;
+
     let r#type = match opened.find(&path).ok_or(Error::NotFound)? {
         Found::Folder => NodeType::Directory,
         Found::Entry(entry) if entry.kind == Kind::Symlink => {
@@ -340,9 +344,11 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
     };
     let file = entry.filter(|e| e.kind == Kind::File);
     let mut cursor = 0u64;
+
     while let Ok(request) = server.next(FOREVER) {
         let s = &server;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(
@@ -363,6 +369,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                 spawn(opened.clone(), q.node, path.clone(), rights);
                 r.reply(s, Ok(NodeRestrictResponse {}))
             }
+
             R::Sync(_, r) => r.reply(s, Ok(NodeSyncResponse {})),
             R::QueryFilesystem(_, r) => r.reply(
                 s,
@@ -382,6 +389,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                 Some(_) => r.reply(s, Err(Error::NotDirectory)),
                 None => r.reply(s, open(opened, &path, rights, q)),
             },
+
             R::ReadDirectory(q, r) => {
                 let listed = match (entry, rights.contains(Rights::READ)) {
                     (Some(_), _) => Err(Error::NotDirectory),
@@ -406,6 +414,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                 };
                 r.reply(s, listed)
             }
+
             R::Read(q, r) => r.reply(
                 s,
                 match file {
@@ -425,6 +434,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     None => Err(Error::IsDirectory),
                 },
             ),
+
             R::Seek(q, r) => r.reply(
                 s,
                 match file {
@@ -449,6 +459,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     None => Err(Error::Invalid),
                 },
             ),
+
             R::ReadLink(_, r) => r.reply(
                 s,
                 match entry.filter(|e| e.kind == Kind::Symlink) {
@@ -459,6 +470,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     None => Err(Error::Invalid),
                 },
             ),
+
             R::GetMemoryObject(q, r) => r.reply(
                 s,
                 match file {
@@ -474,6 +486,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     {
                         Err(Error::AccessDenied)
                     }
+
                     Some(e) => opened
                         .memory(
                             e,
@@ -485,6 +498,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                 },
             ),
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::NotSupported)),
+
             R::GetAcl(_, r) => r.reply(s, Err(Error::NotSupported)),
             // Without lists, the connection's rights alone decide.
             R::Access(_, r) => r.reply(s, Ok(NodeAccessResponse { rights })),
@@ -498,6 +512,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
             R::Append(_, r) => r.reply(s, Err(read_only(rights))),
             R::Truncate(_, r) => r.reply(s, Err(read_only(rights))),
             R::SetOwner(_, r) => r.reply(s, Err(read_only(rights))),
+
             R::SetAcl(_, r) => r.reply(s, Err(read_only(rights))),
             R::SetAttributes(_, r) => r.reply(s, Err(read_only(rights))),
             R::CloneRange(_, r) => r.reply(s, Err(read_only(rights))),

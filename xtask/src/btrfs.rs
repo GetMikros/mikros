@@ -299,6 +299,7 @@ pub fn source() -> Result<PathBuf> {
     if fs::read_to_string(&stamp).ok().as_deref() == Some(parts.as_str()) {
         return Ok(source);
     }
+
     if source.exists() {
         fs::remove_dir_all(&source).with_context(|| format!("removing {}", source.display()))?;
     }
@@ -339,6 +340,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
     files.extend(LINUX.iter().map(|f| f.to_string()));
     files.extend(shim_files(&shim)?);
     let flags = flags(flavor, &source, &linux, &out);
+
     let stamp = digest(&flags, &files, &[&linux, &shim])?;
     let stamp_file = out.join(".stamp");
     if library.exists() && fs::read_to_string(&stamp_file).ok().as_deref() == Some(&stamp) {
@@ -357,6 +359,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
     crc32_table(&source, &linux, &out)?;
     let objects = compile(&source, &flags, &files, &out.join("obj"))?;
     let mut objcopy = Command::new(crate::llvm::tool("llvm-objcopy"));
+
     for (from, to) in RENAMES {
         objcopy.arg(format!("--rename-section={from}={to}"));
     }
@@ -374,6 +377,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
     ld.arg("-r").arg("-o").arg(&object).args(&objects);
     crate::port::run(&mut ld)?;
     let mut localize = Command::new(crate::llvm::tool("llvm-objcopy"));
+
     localize
         .args(["--wildcard", "--keep-global-symbol=mikros_*"])
         .arg(&object);
@@ -448,6 +452,7 @@ fn crc32_table(source: &Path, linux: &Path, out: &Path) -> Result<()> {
     for dir in ["lib/crc", "include/linux", "include/generated"] {
         fs::create_dir_all(tree.join(dir))?;
     }
+
     for (from, to) in [
         (
             source.join("lib/crc/gen_crc32table.c"),
@@ -464,6 +469,7 @@ fn crc32_table(source: &Path, linux: &Path, out: &Path) -> Result<()> {
     ] {
         fs::copy(&from, tree.join(to)).with_context(|| format!("copying {}", from.display()))?;
     }
+
     let generator = tree.join("gen_crc32table");
     crate::port::run(
         Command::new("cc")
@@ -500,6 +506,7 @@ fn flags(flavor: Flavor, source: &Path, linux: &Path, out: &Path) -> Vec<String>
     ] {
         flags.push(format!("-I{}", path(&dir)));
     }
+
     // The compiler's own headers, such as the intrinsics that zstd uses,
     // come after the tree's.
     let resource = crate::llvm::bin().join("../lib/clang");
@@ -520,6 +527,7 @@ fn flags(flavor: Flavor, source: &Path, linux: &Path, out: &Path) -> Vec<String>
         flags.push("-include".into());
         flags.push(path(&source.join("include").join(header)));
     }
+
     flags.extend(
         [
             "-fPIE",
@@ -565,6 +573,7 @@ fn flags(flavor: Flavor, source: &Path, linux: &Path, out: &Path) -> Vec<String>
         ]
         .map(String::from),
     );
+
     flags
 }
 
@@ -583,6 +592,7 @@ fn digest(flags: &[String], files: &[String], dirs: &[&Path]) -> Result<String> 
     for dir in dirs {
         collect(dir, &mut paths)?;
     }
+
     paths.sort();
     for path in paths {
         hasher.update(path.as_os_str().as_encoded_bytes());
@@ -614,6 +624,7 @@ fn collect(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<()> {
 /// version for each `mandatory-y` of the tree.
 fn wrappers(source: &Path, linux: &Path, out: &Path) -> Result<()> {
     let arch = linux.join("arch/mikros/include");
+
     for (kbuild, own, generated) in [
         ("include/asm-generic/Kbuild", arch.join("asm"), "asm"),
         (
@@ -726,6 +737,7 @@ fn compile(source: &Path, flags: &[String], files: &[String], dir: &Path) -> Res
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
@@ -744,6 +756,7 @@ fn compile(source: &Path, flags: &[String], files: &[String], dir: &Path) -> Res
                         .arg("-o")
                         .arg(&objects[i])
                         .output();
+
                     let failed = match output {
                         Ok(o) if o.status.success() => None,
                         Ok(o) => Some(format!("{file}:\n{}", String::from_utf8_lossy(&o.stderr))),
@@ -756,6 +769,7 @@ fn compile(source: &Path, flags: &[String], files: &[String], dir: &Path) -> Res
             });
         }
     });
+
     let failures = failures.into_inner().unwrap();
     if !failures.is_empty() {
         bail!(

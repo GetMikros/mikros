@@ -105,6 +105,7 @@ pub fn run<S: System>(
         return super::text::run(shell, name, args, input);
     }
     let values = shell.values(name, args)?;
+
     match name {
         "cd" => {
             shell.at_most(name, &values, 1)?;
@@ -127,6 +128,7 @@ pub fn run<S: System>(
             shell.set_env("PWD", Value::String(new));
             Ok(Value::Null)
         }
+
         "pwd" => {
             shell.at_most(name, &values, 0)?;
             let folder = shell.system.current_dir();
@@ -147,6 +149,7 @@ pub fn run<S: System>(
             };
             Err(Flow::Exit(status))
         }
+
         "print" => {
             let (newline, values) = match values.first() {
                 Some(Value::String(flag)) if flag == "-n" || flag == "--n" => (false, &values[1..]),
@@ -160,6 +163,7 @@ pub fn run<S: System>(
             shell.write(Stream::Output, out.as_bytes());
             Ok(Value::Null)
         }
+
         "source" => {
             if values.len() != 1 {
                 return Err(shell.fail("`source` takes a script's path".into()));
@@ -176,6 +180,7 @@ pub fn run<S: System>(
             shell.command = command;
             ran.map(|_| Value::Null)
         }
+
         "env" => {
             shell.at_most(name, &values, 0)?;
             let rows = shell
@@ -190,6 +195,7 @@ pub fn run<S: System>(
                 .collect();
             Ok(Value::List(rows))
         }
+
         "jobs" => {
             shell.at_most(name, &values, 0)?;
             for line in shell.system.jobs() {
@@ -213,6 +219,7 @@ pub fn run<S: System>(
                 None => Ok(Value::Null),
             }
         }
+
         "kill" => {
             let texts: Vec<String> = values.iter().map(scalar_text).collect();
             let (number, targets) = match texts.as_slice() {
@@ -235,6 +242,7 @@ pub fn run<S: System>(
             }
             Ok(Value::Null)
         }
+
         "exec" => {
             shell.needs_terminal(name)?;
             let mut texts: Vec<String> = values.iter().map(scalar_text).collect();
@@ -246,6 +254,7 @@ pub fn run<S: System>(
             let why = shell.system.exec(program);
             Err(shell.fail(why))
         }
+
         "history" => {
             let folders =
                 matches!(values.first(), Some(Value::String(flag)) if flag == "--folders");
@@ -267,6 +276,7 @@ pub fn run<S: System>(
             }
             Ok(Value::Null)
         }
+
         "alias" => shell.alias(&values),
         "unalias" => shell.unalias(&values),
         _ => unreachable!("not a built-in command"),

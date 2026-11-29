@@ -61,6 +61,7 @@ fuzz_target!(|input: Input| {
         let first = u64::from(a) % PAGES;
         (first, (first + u64::from(b) % 8).min(PAGES))
     };
+
     for op in input.ops.iter().take(256) {
         match *op {
             Op::Access(i) => {
@@ -81,6 +82,7 @@ fuzz_target!(|input: Input| {
                 };
                 assert_eq!(p.absent(i), Ok(expected));
             }
+
             Op::Supply(i) => {
                 let i = u64::from(i) % PAGES;
                 let m = &mut pages[i as usize];
@@ -95,6 +97,7 @@ fuzz_target!(|input: Input| {
                     generation += 1;
                 }
             }
+
             Op::Fail(a, b) => {
                 let (first, end) = range(a, b);
                 assert_eq!(p.fail(first, end), Ok(()));
@@ -116,6 +119,7 @@ fuzz_target!(|input: Input| {
                 m.present = false;
                 m.dirty &= recorded;
             }
+
             Op::Write(i) => {
                 let i = u64::from(i) % PAGES;
                 if !pages[i as usize].present {
@@ -129,6 +133,7 @@ fuzz_target!(|input: Input| {
                     }
                 }
             }
+
             Op::Begin(a, b) => {
                 let (first, end) = range(a, b);
                 let result = p.writeback_begin(first, end);
@@ -148,6 +153,7 @@ fuzz_target!(|input: Input| {
                     writebacks.push((first, end, recorded, BTreeSet::new()));
                 }
             }
+
             Op::End(a, b, persisted) => {
                 let (first, end) = range(a, b);
                 let result = p.writeback_end(first, end, persisted);
@@ -169,6 +175,7 @@ fuzz_target!(|input: Input| {
                     assert_eq!(result, Err(Error::BadState));
                 }
             }
+
             Op::Discard(a, b) => {
                 let (first, end) = range(a, b);
                 let result = p.discard_begin(first, end);
@@ -187,6 +194,7 @@ fuzz_target!(|input: Input| {
                 }
                 p.discard_done(first, end);
             }
+
             Op::PagerGone => {
                 p.pager_gone();
                 gone = true;
@@ -202,6 +210,7 @@ fuzz_target!(|input: Input| {
                 }
             }
         }
+
         assert_eq!(p.revoked(), revoked);
         for (i, m) in pages.iter().enumerate() {
             let i = i as u64;

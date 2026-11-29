@@ -88,6 +88,7 @@ fn threads(s: &Own) -> Result {
     // stack 8 bytes below a 16-byte boundary.
     let entry = thread_entry as *const () as u64;
     let top = 0x7FFF_FFFF_F000;
+
     // SAFETY: the calls take no pointers; the stack is mapped and unused.
     unsafe {
         // Addresses outside the user range are refused and leave the
@@ -107,6 +108,7 @@ fn threads(s: &Own) -> Result {
         let status = sys::thread_start(thread, entry, at + stack_size - 8, 77, 0);
         check("starting the thread", status)?;
     }
+
     for _ in 0..1000 {
         if THREAD_RAN.load(Ordering::Acquire) == 77 {
             return Ok(());
@@ -154,6 +156,7 @@ fn futexes(s: &Own) -> Result {
     let first = map(s.process, mem, PAGE_SIZE)?;
     let second = map(s.process, mem, PAGE_SIZE)?;
     let word = first + 64;
+
     // SAFETY: the calls read the mapped word or check the address.
     unsafe {
         ensure(
@@ -173,6 +176,7 @@ fn futexes(s: &Own) -> Result {
             sys::futex_wait(word as *const u32, 0, soon()) == TIMED_OUT,
         )?;
     }
+
     // Each waiter is blocked before the next starts, so that they wait
     // in the order of their indices.
     for index in 1..=3 {
@@ -214,6 +218,7 @@ fn thread_lists(s: &Own) -> Result {
         u64_at(&basic, 0) == id && u32_at(&basic, 0x14) == u32_at(&created, 0x14),
     )?;
     let mut short = [0u8; 8];
+
     let mut len = 0;
     // SAFETY: the pointers and length describe `short` and `len`.
     let status = unsafe { sys::object_get_info(s.process, 7, short.as_mut_ptr(), 8, &mut len) };
@@ -272,6 +277,7 @@ fn user_bases_set_and_kept(_: &Own) -> Result {
     set(1, wanted.1)?;
     ensure("setting the bases", user_bases() == wanted)?;
     sleep_ms(2);
+
     ensure("keeping the bases", user_bases() == wanted)?;
     // SAFETY: the calls take no pointers.
     unsafe {
@@ -333,6 +339,7 @@ fn new_thread_starts_clean(s: &Own) -> Result {
             core::ptr::read_volatile(&raw const START_YMM),
         )
     };
+
     let (rsi, rdi, rsp) = (state[4], state[5], state[7]);
     ensure("passing the arguments", rdi == a && rsi == b)?;
     ensure("aligning the stack as after a call", rsp % 16 == 8)?;
@@ -365,6 +372,7 @@ fn registers_survive_preemption(s: &Own) -> Result {
         sleep_ms(1);
     }
     let clobberer = spawn2(s, register_clobberer, 0, 0)?;
+
     for thread in [keeper, clobberer] {
         ensure(
             "ending the threads",
@@ -400,6 +408,7 @@ static mut KEPT_YMM: [[u64; 4]; 16] = [[0; 4]; 16];
 // instruction changes it. `register_keeper` fills every general and
 // vector register with patterns, spins until `register_clobberer` has
 // run with other values in them, and records what it finds. All three
+
 // then end their thread.
 core::arch::global_asm!(
     ".global start_probe",
@@ -605,6 +614,7 @@ fn suspend_threads(s: &Own) -> Result {
     suspend_and_wait(thread)?;
     let (status, regs) = general_registers(thread);
     check("reading the registers", status)?;
+
     ensure(
         "stopping in user code",
         (0x1_0000..0x7FFF_FFFF_F000).contains(&u64_at(&regs, 0x80)),
@@ -619,6 +629,7 @@ fn suspend_threads(s: &Own) -> Result {
         "counting suspensions",
         SPINS.load(Ordering::Acquire) == count && thread_state(thread)? == STATE_SUSPENDED,
     )?;
+
     check("resuming", resume_thread(thread))?;
     sleep_ms(10);
     ensure("running again", SPINS.load(Ordering::Acquire) > count)?;
@@ -658,6 +669,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         ensure("starting the keeper", now() < deadline)?;
         sleep_ms(1);
     }
+
     let read = |buf: &mut [u8], kind| {
         // SAFETY: the pointer and length describe `buf`.
         unsafe { sys::thread_read_state(thread, kind, buf.as_mut_ptr(), buf.len() as u64) }
@@ -675,6 +687,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
     ensure("refusing another kind", read(&mut state, 3) == INVALID_ARGS)?;
     check("reading the extended state", read(&mut state, 1))?;
     let size = u64_at(&state, 0) as usize;
+
     ensure("giving the size", (576..=state.len() - 8).contains(&size))?;
     // The XSAVE image follows the size; its legacy region keeps MXCSR at
     // offset 24 and XMM0 and XMM1 at 160 and 176.
@@ -690,6 +703,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
     };
     let mut bad = state;
     bad[mxcsr..mxcsr + 4].copy_from_slice(&(0x1F80u32 | 1 << 31).to_le_bytes());
+
     ensure("refusing a reserved MXCSR bit", write(&bad) == INVALID_ARGS)?;
     check("writing the extended state", write(&state))?;
     check("resuming", resume_thread(thread))?;
@@ -761,6 +775,7 @@ fn suspend_blocked_waits(s: &Own) -> Result {
         "waiting again",
         WAIT_STATUS.load(Ordering::Acquire) == u64::MAX,
     )?;
+
     suspend_and_wait(thread)?;
     signal(event, 0, USER0)?;
     sleep_ms(10);
@@ -806,6 +821,7 @@ fn suspend_in_call(s: &Own) -> Result {
         "receiving the request",
         &request.bytes[4..request.len] == b"ping",
     )?;
+
     wait_until_blocked(thread)?;
     suspend_and_wait(thread)?;
     let (status, regs) = general_registers(thread);
@@ -818,6 +834,7 @@ fn suspend_in_call(s: &Own) -> Result {
     check("replying", unsafe {
         sys::channel_write(ours, reply.as_ptr(), 8, core::ptr::null(), 0)
     })?;
+
     sleep_ms(10);
     ensure(
         "not returning while suspended",
@@ -861,6 +878,7 @@ fn debugging_needs_manage(s: &Own) -> Result {
     }
     ensure("refusing to suspend", suspend(thread) == ACCESS_DENIED)?;
     ensure("refusing to resume", resume_thread(thread) == ACCESS_DENIED)?;
+
     let koid = koid(s.thread)?;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::process_get_thread(process, koid, &mut out) };

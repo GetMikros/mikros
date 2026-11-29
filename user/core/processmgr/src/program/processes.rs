@@ -53,6 +53,7 @@ pub struct Shared {
     pub volumes: Rc<crate::program::volumes::Volumes>,
     /// How the namespaces of new processes are built.
     pub namespaces: Rc<Namespaces>,
+
     /// The root budget.
     pub budget: OwnedHandle,
     pub clock_page: OwnedHandle,
@@ -66,6 +67,7 @@ pub struct Shared {
     pub records: RefCell<Records>,
     /// The budget of each user, under the root budget.
     user_budgets: RefCell<BTreeMap<u32, OwnedHandle>>,
+
     /// The budget of each user and app ID, under the user's budget.
     app_budgets: RefCell<BTreeMap<(u32, String), OwnedHandle>>,
     /// The service manager's control endpoint, once it started.
@@ -78,6 +80,7 @@ pub struct Shared {
     pub permissions: Permissions,
     /// The keys of the folder grants (MIKSPEC-0050.R38).
     pub grants: crate::program::grants::Grants,
+
     /// How many times a process terminated, stopped or was continued.
     changes: Cell<u64>,
     /// The tasks waiting for a process to terminate, stop or be
@@ -115,6 +118,7 @@ pub struct NewProcess {
     pub inherits_app: bool,
     pub user: u32,
     pub login_session: u32,
+
     /// The administrator who elevated its spawner, 0 for none.
     pub admin: u32,
     pub arguments: OwnedHandle,
@@ -164,6 +168,7 @@ impl Shared {
             volumes: crate::program::volumes::Volumes::new(reactor.clone(), spawner.clone()),
             namespaces,
             budget,
+
             clock_page,
             time_page: RefCell::new(None),
             reactor,
@@ -230,6 +235,7 @@ impl Shared {
         }
         let app = self.permissions.app_number(&identity.app_id).await;
         let mut restricted = Vec::with_capacity(namespace.len());
+
         for entry in namespace {
             let NamespaceEntry { path, directory } = entry;
             let directory = NodeAsyncClient::new(directory, self.reactor.clone());
@@ -245,6 +251,7 @@ impl Shared {
                     server,
                 )
                 .await;
+
             match made {
                 Ok(Ok(_)) => restricted.push(NamespaceEntry {
                     path,
@@ -290,6 +297,7 @@ impl Shared {
                 new.portable.as_deref(),
             )
             .await?;
+
         // A command's folder of its spawner, unless the namespace has an
         // entry at that path already.
         let mut in_folder = false;
@@ -314,6 +322,7 @@ impl Shared {
             then: &new.programs,
             everywhere: from_package,
         };
+
         let (started, interpreted) = start::load(
             &self.fs,
             lookup,
@@ -331,6 +340,7 @@ impl Shared {
             .and_then(|before| before.first())
             .unwrap_or(&new.path);
         let (program, bundle) = placed(&new.programs, executable, app.as_ref());
+
         let NewProcess {
             path,
             parent,
@@ -348,6 +358,7 @@ impl Shared {
             portable,
             ..
         } = new;
+
         let process_koid = koid(&started.process).inspect_err(|_| started.kill())?;
         // A script's interpreter gets its own path, the line's argument
         // and the script's path before the arguments after the first
@@ -363,6 +374,7 @@ impl Shared {
             false => arguments,
         };
         // An installed app starts in its folder, which is its home, and
+
         // learns how it is installed (MIKSPEC-0101.R7, MIKSPEC-0101.R9). A
         // process that keeps its spawner's app ID learns only the latter
         // (MIKSPEC-0101.R41).
@@ -385,6 +397,7 @@ impl Shared {
             }
             None => arguments,
         };
+
         let identity = ClientIdentity {
             pid,
             user,
@@ -400,6 +413,7 @@ impl Shared {
             .restricted(namespace, &identity)
             .await
             .inspect_err(|_| started.kill())?;
+
         // Standard output and error for a process started without them.
         let kept = crate::program::output::give(&mut handles, &app_id);
         let forwarded = app_id.clone();
@@ -416,6 +430,7 @@ impl Shared {
                 control,
             )
             .await;
+
         let recorded = transferred.and_then(|()| {
             let record = Record {
                 koid: process_koid,
@@ -436,6 +451,7 @@ impl Shared {
                 stopped: None,
                 continued: false,
             };
+
             let watched = duplicate(started.process.raw(), SAME_RIGHTS)?;
             let mut records = self.records.borrow_mut();
             if replacing {
@@ -447,6 +463,7 @@ impl Shared {
             }
             Ok(watched)
         });
+
         match recorded {
             Ok(watched) => {
                 self.spawner.spawn(self.clone().watch(pid, watched));
@@ -507,6 +524,7 @@ impl Shared {
         let (directory, directory_end) = endpoints::<Directory>().map_err(channel)?;
         self.spawner
             .spawn(launcher::serve(launcher_end, identity.pid, self.clone()));
+
         started.send(Transfer {
             pid: identity.pid,
             parent,
@@ -541,6 +559,7 @@ impl Shared {
         let (mut stops, mut continues) = (0, 0);
         // The signal awaited besides TERMINATED is the one not set.
         let mut next = SUSPENDED;
+
         loop {
             let Ok(observed) = self.reactor.signals(process.raw(), TERMINATED | next).await else {
                 return;
@@ -558,6 +577,7 @@ impl Shared {
             if (word(0x20), word(0x24)) == (stops, continues) {
                 continue;
             }
+
             (stops, continues) = (word(0x20), word(0x24));
             let mut records = self.records.borrow_mut();
             let Some(record) = records.get_mut(pid).filter(|r| r.koid == watched) else {
@@ -575,6 +595,7 @@ impl Shared {
             drop(records);
             self.changed();
         }
+
         let exit = exit_of(&process).unwrap_or(Exit { code: 0, signal: 0 });
         let mut records = self.records.borrow_mut();
         let Some(parent) = records
@@ -690,6 +711,7 @@ fn placed(programs: &Programs, path: &str, app: Option<&App>) -> (String, Option
     if let Some(seen) = programs.real_path(&normal).and_then(|real| app.sees(&real)) {
         return (seen, app.package.clone());
     }
+
     // Through the app's own view of its folder, or a portable app's
     // package.
     let below = |at: &str| {
