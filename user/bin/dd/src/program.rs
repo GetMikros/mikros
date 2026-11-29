@@ -101,6 +101,7 @@ pub fn main() -> ExitCode {
         },
         None => Source::Stdin(io::stdin()),
     };
+
     let mut output = match &settings.output {
         Some(path) => match open_output(path, &settings) {
             Ok(file) => Sink::File(file),
@@ -125,6 +126,7 @@ pub fn main() -> ExitCode {
     let mut failed = false;
     let mut shown = None::<Instant>;
     let mut tally = Tally::default();
+
     let copied = transfer::copy(
         &settings,
         &mut input,
@@ -147,6 +149,7 @@ pub fn main() -> ExitCode {
     if shown.is_some() {
         eprintln!();
     }
+
     match copied {
         Ok(()) => {}
         Err(Failure::Read(e)) => {
@@ -158,6 +161,7 @@ pub fn main() -> ExitCode {
             failed = true;
         }
     }
+
     if settings.fsync
         && let Err(e) = output.sync()
     {

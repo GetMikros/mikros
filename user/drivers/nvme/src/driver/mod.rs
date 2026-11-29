@@ -21,6 +21,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::future::poll_fn;
+
 use core::task::{Poll, Waker};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
@@ -93,9 +94,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let mut controller: Option<Rc<Controller>> = None;
     let devices = Rc::new(Devices::default());
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &reactor, &spawner).await {
@@ -115,6 +118,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some(controller) = &controller {
                         controller.shutdown(&reactor).await;
@@ -130,12 +134,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     if controller.is_none() {
                         let _ = responder.reply(s, Err(Status::BadState));
@@ -143,6 +149,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     let (devices, server) = (devices.clone(), server.clone());
                     let (reactor, spawner2) = (reactor.clone(), spawner.clone());
+
                     spawner.spawn(async move {
                         let Some(namespace) = devices.get(request.device).await else {
                             let _ = responder.reply(server.server(), Err(Status::NotFound));
@@ -163,6 +170,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -188,6 +196,7 @@ async fn start(
     Status,
 > {
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
+
     let dma = request
         .resources
         .into_iter()
@@ -195,6 +204,7 @@ async fn start(
         .ok_or(Status::InvalidArgs)?;
     let pci = PciBus::new(bus, reactor);
     let controller = Controller::start(pci, process, dma, reactor, spawner).await?;
+
     let mut namespaces = Vec::new();
     for info in controller.namespaces().await? {
         let usable = matches!(info.block_size, 512 | 4096) && info.metadata == 0;
@@ -216,6 +226,7 @@ async fn start(
             writer: mikros_storage::Writer::default(),
         }));
     }
+
     let manager = Rc::new(DeviceManagerAsyncClient::new(
         request.manager,
         reactor.clone(),
@@ -236,6 +247,7 @@ async fn add_disks(
     spawner: Spawner,
 ) {
     let mut added = BTreeMap::new();
+
     for namespace in &namespaces {
         let name = format!("disk-{}", namespace.nsid);
         let info = mikros_storage::Disk::info(&**namespace);
@@ -251,6 +263,7 @@ async fn add_disks(
             added.insert(device.id, namespace.clone());
         }
     }
+
     devices.set(added);
     for namespace in namespaces {
         if let Ok((client, server)) = endpoints::<Provider>()

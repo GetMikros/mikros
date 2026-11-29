@@ -42,6 +42,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
         let key = (request.client, request.object);
+
         match resource {
             Resource::DataManager => {
                 match wl_data_device_manager::Request::decode(request.opcode, args)
@@ -59,6 +60,7 @@ impl Server {
                             .sources
                             .insert((request.client, id.0), Source::default());
                     }
+
                     wl_data_device_manager::Request::GetDataDevice { id, seat } => {
                         let c = self.client_mut(request);
                         c.resource(request.object, seat, &wl_seat::INTERFACE)?;
@@ -72,6 +74,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::DataSource => {
                 match wl_data_source::Request::decode(request.opcode, args).map_err(invalid)? {
                     wl_data_source::Request::Offer { mime_type } => {
@@ -91,6 +94,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::DataDevice => {
                 match wl_data_device::Request::decode(request.opcode, args).map_err(invalid)? {
                     wl_data_device::Request::SetSelection { source, .. } => {
@@ -109,6 +113,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::DataOffer => {
                 match wl_data_offer::Request::decode(request.opcode, args).map_err(invalid)? {
                     wl_data_offer::Request::Receive { mime_type, fd } => {
@@ -149,6 +154,7 @@ impl Server {
             }
             None => None,
         };
+
         if self.keyboard_client() != Some(request.client) {
             return Ok(());
         }
@@ -291,6 +297,7 @@ mod tests {
         events(&mut server, &a);
         // B gets the keyboard: a data offer with the type, and the selection.
         server.focus_keyboard(Some(wb));
+
         let sent = events(&mut server, &b);
         let device: Vec<u16> = sent.iter().filter(|e| e.0 == 6).map(|e| e.1).collect();
         assert_eq!(device, [0, 5]);

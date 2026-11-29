@@ -134,6 +134,7 @@ impl Parser {
             self.pending = 0;
             act(Action::Print(REPLACEMENT));
         }
+
         // These act the same in every state.
         match b {
             CAN | SUB => {
@@ -147,6 +148,7 @@ impl Parser {
             }
             _ => {}
         }
+
         match self.state {
             State::Ground => self.ground(b, act),
             State::Escape => self.escape(b, act),
@@ -162,6 +164,7 @@ impl Parser {
                 }
                 _ => {}
             },
+
             State::CsiEntry | State::CsiParam => self.csi(b, act),
             State::CsiIntermediate => match b {
                 0x00..=0x1F => act(Action::Execute(b)),
@@ -175,6 +178,7 @@ impl Parser {
                 0x40..=0x7E => self.state = State::Ground,
                 _ => {}
             },
+
             State::Osc => match b {
                 BEL => {
                     self.state = State::Ground;
@@ -196,6 +200,7 @@ impl Parser {
                 BEL => self.state = State::Ground,
                 _ => {}
             },
+
             State::StringEscape => {
                 // ESC \ ends the string; any other ESC sequence ends it
                 // too and starts anew.
@@ -243,6 +248,7 @@ impl Parser {
                 self.state = State::Osc;
             }
             b'P' | b'X' | b'^' | b'_' => self.state = State::Ignored,
+
             0x20..=0x2F => {
                 self.intermediate(b);
                 self.state = State::EscapeIntermediate;
@@ -282,6 +288,7 @@ impl Parser {
                 self.end_param();
                 self.in_sub = false;
             }
+
             b':' => {
                 self.state = State::CsiParam;
                 self.end_param();

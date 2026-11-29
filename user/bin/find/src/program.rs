@@ -50,6 +50,7 @@ pub fn main() -> ExitCode {
         return ExitCode::from(SUCCESS);
     }
     let (head, words) = primaries::split(&arguments);
+
     let run = match COMMAND.parse(head) {
         Parsed::Run(run) => run,
         Parsed::Help(_) => {
@@ -64,6 +65,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let expression = match expression::parse(&words) {
         Ok(expression) => expression,
         Err(why) => {
@@ -72,6 +74,7 @@ pub fn main() -> ExitCode {
         }
     };
     let json = run.has("--json");
+
     let mut finder = Finder {
         run: &run,
         follow: run.has("-L"),
@@ -95,6 +98,7 @@ pub fn main() -> ExitCode {
         now: time::seconds(std::time::SystemTime::now()),
         failed: false,
     };
+
     for file in &expression.newer {
         match finder.stat(Path::new(file)) {
             Ok(m) => finder.references.push(modified(&m)),
@@ -108,6 +112,7 @@ pub fn main() -> ExitCode {
         true => vec![".".into()],
         false => run.operands.clone(),
     };
+
     for start in &starts {
         match finder.stat(Path::new(start)) {
             Ok(m) => finder.visit(
@@ -121,6 +126,7 @@ pub fn main() -> ExitCode {
             Err(e) => finder.fail(&format!("cannot access {start}: {e}")),
         }
     }
+
     for index in 0..finder.batches.len() {
         finder.run_batch(index);
     }
@@ -184,6 +190,7 @@ impl Finder<'_> {
             size: metadata.len(),
             modified: modified(metadata),
         };
+
         let tested = depth >= expression.mindepth;
         if tested && !expression.deletes {
             expression.root.decide(&entry, self);
@@ -219,6 +226,7 @@ impl Finder<'_> {
                 return;
             }
         };
+
         let mut names = Vec::new();
         for item in listing {
             match item {

@@ -56,6 +56,7 @@ pub fn main() -> ExitCode {
     let archive = Path::new(&run.operands[0]);
     let paths = &run.operands[1..];
     let mut old: Option<(BufReader<File>, Directory)> = None;
+
     if archive.exists() {
         let opened =
             File::open(archive).map_err(|e| format!("cannot open {}: {e}", archive.display()));
@@ -79,6 +80,7 @@ pub fn main() -> ExitCode {
         ));
         return ExitCode::from(FAILURE);
     }
+
     let members = match run.has("-d") {
         true => Vec::new(),
         false => {
@@ -97,6 +99,7 @@ pub fn main() -> ExitCode {
             members
         }
     };
+
     let temporary = beside(archive);
     let made = OpenOptions::new()
         .write(true)
@@ -110,6 +113,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let out = BufWriter::with_capacity(64 * 1024, file);
     let written = match (&mut old, run.has("-d")) {
         (Some((from, directory)), true) => update::delete(out, from, directory, paths, &mut told),
@@ -124,6 +128,7 @@ pub fn main() -> ExitCode {
             update::update::<_, BufReader<File>>(out, None, &members, args::level(&run), &mut told)
         }
     };
+
     let placed = written
         .and_then(|(out, length)| {
             let file = out.into_inner().map_err(|e| e.into_error())?;

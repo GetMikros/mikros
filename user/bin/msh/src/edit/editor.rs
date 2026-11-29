@@ -108,6 +108,7 @@ impl Editor {
             Key::Right | Key::End | Key::Ctrl('f' | 'e') => self.suggestion(&*sources),
             _ => String::new(),
         };
+
         if !rest.is_empty() {
             self.line.insert(&rest);
             return Outcome::Continue;
@@ -127,6 +128,7 @@ impl Editor {
             self.browse = None;
         }
         let l = &mut self.line;
+
         match key {
             Key::Char(c) => l.insert(c.encode_utf8(&mut [0; 4])),
             Key::Enter => return Outcome::Accept(l.text().to_owned()),
@@ -142,6 +144,7 @@ impl Editor {
             Key::WordLeft | Key::Alt('b') => l.word_left(),
             Key::WordRight | Key::Alt('f') => l.word_right(),
             Key::Ctrl('t') => l.transpose(),
+
             Key::Ctrl('k') => {
                 let cut = l.kill_to_end();
                 self.keep(cut, false);
@@ -158,6 +161,7 @@ impl Editor {
                 let cut = l.kill_word_back();
                 self.keep(cut, true);
             }
+
             Key::Alt('d') => {
                 let cut = l.kill_word();
                 self.keep(cut, false);
@@ -173,6 +177,7 @@ impl Editor {
                     self.older();
                 }
             }
+
             Key::Down | Key::Ctrl('n') => {
                 if !l.down() {
                     self.newer();
@@ -218,6 +223,7 @@ impl Editor {
     fn menu_key(&mut self, key: Key) -> Option<Outcome> {
         let menu = self.menu.as_mut()?;
         let columns = menu.columns as isize;
+
         match key {
             Key::Tab | Key::Right => menu.select(1),
             Key::BackTab | Key::Left => menu.select(-1),
@@ -241,6 +247,7 @@ impl Editor {
                 return None;
             }
         }
+
         if let Some(chosen) = menu.chosen() {
             let (start, text) = (menu.start, chosen.text.clone());
             self.line.replace_before(start, &text);
@@ -285,6 +292,7 @@ impl Editor {
                 .filter(|e| e.line.len() > text.len() && e.line.starts_with(text))
         };
         let entered_here = |e: &Entry| here.is_some() && e.folder.as_deref() == here;
+
         let found = starting()
             .find(|e| entered_here(e))
             .or_else(|| starting().find(|e| !entered_here(e) && valid_here(e, sources)));
@@ -388,6 +396,7 @@ impl Editor {
     /// search and then does what it does on the line.
     fn search_key(&mut self, key: Key) -> Option<Outcome> {
         let search = self.search.as_mut()?;
+
         match key {
             Key::Char(c) => {
                 search.query.push(c);
@@ -408,6 +417,7 @@ impl Editor {
                     self.show(found);
                 }
             }
+
             Key::Escape | Key::Ctrl('g') => {
                 self.line = search.before.clone();
                 self.search = None;
@@ -558,6 +568,7 @@ mod tests {
         assert_eq!(e.line().text(), "pwd");
         // Down enters the entry on its first line and goes through it.
         e.key(Key::Down, &mut Nothing);
+
         assert_eq!(
             (e.line().text(), e.line().cursor()),
             (entry, "if x {".len())
@@ -609,6 +620,7 @@ mod tests {
         assert_eq!(e.line().text(), "make test");
         typed(&mut e, "z");
         assert_eq!(e.line().text(), "pw");
+
         e.key(Key::Backspace, &mut Nothing);
         assert_eq!(e.search().map(|s| s.found), Some(Some(2)));
         e.key(Key::Escape, &mut Nothing);
@@ -647,6 +659,7 @@ mod tests {
         fn environment(&self) -> Vec<(String, String)> {
             Vec::new()
         }
+
         fn params(&self, _: &str) -> Option<Vec<Param>> {
             None
         }
@@ -724,6 +737,7 @@ mod tests {
         press(&mut e, &[Key::Tab]);
         assert_eq!(e.line().text(), "print");
         assert_eq!(e.menu().map(|m| m.candidates.len()), Some(2));
+
         press(&mut e, &[Key::Tab, Key::Tab]);
         assert_eq!(e.line().text(), "printf");
         press(&mut e, &[Key::BackTab]);
@@ -800,6 +814,7 @@ mod tests {
         fn functions(&self) -> Vec<(String, Vec<String>)> {
             Vec::new()
         }
+
         fn variables(&self) -> Vec<(String, String)> {
             Vec::new()
         }
@@ -837,6 +852,7 @@ mod tests {
         ];
         let mut e = Editor::new(entries);
         // The entry of another folder, whose cd target is not here, is
+
         // not suggested.
         typed(&mut e, "cd D");
         assert_eq!(e.suggestion(&InDeveloper), "");

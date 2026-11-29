@@ -20,6 +20,7 @@ pub static COMMAND: Spec = Spec {
             "the files to search, or - for standard input",
         ),
     ],
+
     options: &[
         Opt::both("regexp", 'e', "a pattern to match").takes("pattern", Kind::Text),
         Opt::both("file", 'f', "read patterns from a file, one per line").takes("file", Kind::File),
@@ -155,6 +156,7 @@ impl Options {
         };
         let context = number("-C")?;
         let lines = |n: Option<u64>| n.map(|n| usize::try_from(n).unwrap_or(usize::MAX));
+
         let options = Options {
             invert: run.has("-v"),
             count: run.has("-c"),
@@ -256,6 +258,7 @@ impl<W: Write> Writer<'_, W> {
             return Ok(());
         }
         self.prefix(number, b":")?;
+
         if !self.paint.on() || self.options.invert {
             self.out.write_all(line)?;
         } else {
@@ -313,6 +316,7 @@ pub fn search(
         true => (o.before, o.after),
         false => (0, 0),
     };
+
     let mut writer = Writer {
         out,
         options: o,
@@ -331,6 +335,7 @@ pub fn search(
     let mut selected = 0;
     let mut number = 0;
     let mut buffer = Vec::new();
+
     loop {
         buffer.clear();
         if reader
@@ -343,6 +348,7 @@ pub fn search(
         number += 1;
         let line = buffer.strip_suffix(&[o.terminator]).unwrap_or(&buffer);
         let selects = !done && matcher.is_match(line) != o.invert;
+
         if selects {
             selected += 1;
             if o.quiet || o.files_with || o.files_without {
@@ -362,6 +368,7 @@ pub fn search(
                 last = Some(number);
                 left = after;
             }
+
             if o.max.is_some_and(|m| selected >= m) {
                 done = true;
                 if left == 0 {
@@ -404,6 +411,7 @@ pub fn glob(pattern: &str, name: &str) -> bool {
     // Where to go back to after the last `*`: the pattern after it, and
     // the name it has taken up to.
     let mut star: Option<(usize, usize)> = None;
+
     while ni < n.len() {
         let step = match p.get(pi) {
             Some('*') => {
@@ -417,6 +425,7 @@ pub fn glob(pattern: &str, name: &str) -> bool {
             Some(&c) => (c == n[ni]).then_some(pi + 1),
             None => None,
         };
+
         match (step, star) {
             (Some(next), _) => {
                 pi = next;
@@ -443,6 +452,7 @@ fn bracket(p: &[char], at: usize, c: char) -> Option<usize> {
     }
     let mut holds = false;
     let mut first = true;
+
     loop {
         let &start = match p.get(i) {
             Some(s) => s,
@@ -497,6 +507,7 @@ mod tests {
         };
         let mut out = Vec::new();
         let mut json = Vec::new();
+
         let selected = search(
             &mut text.as_bytes(),
             &input,

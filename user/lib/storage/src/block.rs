@@ -96,14 +96,17 @@ pub(crate) async fn serve<D: Disk>(
     let server = Rc::new(BlockAsyncServer::new(ServerEnd::<Block>::new(end), reactor));
     let connection = Rc::new(Connection::default());
     let writable = access != Access::Open(false);
+
     while let Ok(request) = server.next().await {
         let (disk, server, connection) = (disk.clone(), server.clone(), connection.clone());
         let writer = writer.clone();
+
         spawner.spawn(async move {
             let s = server.server();
             let read_only = disk.info().flags.0 & BlockFlags::READ_ONLY.0 != 0;
             let may_write = writable && !read_only;
             let limited = access != Access::Bus;
+
             let _ = match request {
                 R::GetInfo(_, r) => r.reply(s, BlockGetInfoResponse { info: disk.info() }),
                 R::CreateBuffer(q, r) => {
@@ -128,6 +131,7 @@ pub(crate) async fn serve<D: Disk>(
                     );
                     r.reply(s, read.await.map(|()| BlockReadResponse {}))
                 }
+
                 R::Write(q, r) => {
                     let written = match may_write {
                         false => Err(Status::AccessDenied),
@@ -147,6 +151,7 @@ pub(crate) async fn serve<D: Disk>(
                     };
                     r.reply(s, written.map(|()| BlockWriteResponse {}))
                 }
+
                 R::Flush(_, r) => r.reply(s, disk.flush().await.map(|()| BlockFlushResponse {})),
                 R::Discard(q, r) => {
                     let discarded = discard(&*disk, may_write, q.block, q.count).await;
@@ -164,6 +169,7 @@ pub(crate) async fn serve<D: Disk>(
                     };
                     r.reply(s, locked.map(|()| BlockLockWritableResponse {}))
                 }
+
                 R::UnlockWritable(_) => {
                     if connection.locked.replace(false) {
                         writer.unlock();
@@ -173,6 +179,7 @@ pub(crate) async fn serve<D: Disk>(
             };
         });
     }
+
     if connection.locked.replace(false) {
         writer.unlock();
     }
@@ -199,6 +206,7 @@ fn create_buffer(
     if limited && total > BUFFERS_MAX {
         return Err(Status::NoResources);
     }
+
     let buffer = match disk.bti() {
         Some(bti) => {
             let mark = disk.unconfirmed().map(|u| u.mark());
@@ -219,6 +227,7 @@ fn create_buffer(
             mark: None,
         },
     };
+
     let mem = &buffer.mem;
     let memory = duplicate(mem, CLIENT_RIGHTS)?;
     let id = connection.next.get();
@@ -248,6 +257,7 @@ async fn transfer(
     if count == 0 || count > info.max_transfer_blocks || !offset.is_multiple_of(4) {
         return Err(Status::InvalidArgs);
     }
+
     let buffer = connection
         .buffers
         .borrow()
@@ -259,6 +269,7 @@ async fn transfer(
         .checked_add(u64::from(count))
         .is_none_or(|end| end > info.block_count);
     let beyond_buffer = offset.checked_add(len).is_none_or(|end| end > buffer.size);
+
     if beyond_disk || beyond_buffer {
         return Err(Status::OutOfRange);
     }

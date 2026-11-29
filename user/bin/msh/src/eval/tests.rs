@@ -51,6 +51,7 @@ impl System for Fake {
         file.push_str(&String::from_utf8_lossy(bytes));
         Ok(())
     }
+
     fn read_file(&self, path: &str) -> Result<String, String> {
         self.files
             .get(path)
@@ -66,6 +67,7 @@ impl System for Fake {
             false => self.files.contains_key(path).then_some(false),
         }
     }
+
     fn run(&mut self, run: Run) -> Result<Ran, String> {
         self.runs.push(run.clone());
         // A program that would not end in time.
@@ -83,6 +85,7 @@ impl System for Fake {
             ended.push(Ended::Exited(status));
             data = output;
         }
+
         if run.capture {
             return Ok(Ran {
                 ended,
@@ -95,6 +98,7 @@ impl System for Fake {
             output: Vec::new(),
         })
     }
+
     fn jobs(&mut self) -> Vec<String> {
         vec![format!("[1]+  {:<24}sleep 9", "Stopped")]
     }
@@ -109,6 +113,7 @@ impl System for Fake {
         self.killed.push((target.into(), signal));
         Ok(())
     }
+
     fn exec(&mut self, program: Program) -> String {
         format!("{} cannot replace a test", program.path)
     }
@@ -142,6 +147,7 @@ pub(crate) fn shell() -> Shell<Fake> {
             ("c.md".into(), false),
         ],
     );
+
     let programs: [(&str, Behaviour); 4] = [
         ("/bin/echo", |args, _| {
             (0, format!("{}\n", args[1..].join(" ")).into_bytes())
@@ -213,6 +219,7 @@ fn removes_from_lists_and_assigns_to_items_and_fields() {
     );
     // `=` adds a field that a record lacks.
     assert_eq!(out("cfg.name = 'x'\nprint $cfg.name"), "x\n");
+
     let mut s = shell();
     run(&mut s, "env.PATH.0 = '/opt/bin'\nenv.PATH -= '/usr/bin'").unwrap();
     assert_eq!(run(&mut s, "print $env.PATH").unwrap(), "/opt/bin\n");
@@ -274,6 +281,7 @@ fn declares_built_ins_and_runs_declarations_files_once() {
     s.load_declarations("git");
     s.load_declarations("tool");
     // The user's file is taken instead of the system's, and what it
+
     // writes is dropped.
     assert!(s.declaration("git", &["push".into()]).is_some());
     assert!(s.declaration("git", &["pull".into()]).is_none());
@@ -334,6 +342,7 @@ fn deletes_variables_fields_and_items() {
     .unwrap();
     assert!(s.env("EDITOR").is_none());
     assert_eq!(run(&mut s, "print $env.PATH").unwrap(), "/bin\n");
+
     // Deleting what does not exist is an error.
     assert_eq!(error("delete $nope").message, "`$nope` is not set");
     assert_eq!(error("delete env.NOPE").message, "`$env.NOPE` is not set");
@@ -412,6 +421,7 @@ fn reads_and_changes_paths_with_computed_components() {
     assert_eq!(out("el.($i - 1).$f = 'z'\nprint $el.0.field"), "z\n");
     assert_eq!(out("el.$i.new = 3\nprint $el.1.new"), "3\n");
     assert_eq!(out("delete $el.$i\nprint ($el | len)"), "1\n");
+
     assert_eq!(out("delete $el.0.$f\nprint ($el.0 | to json)"), "{}\n");
     // `$name` has no path of its own: `.i` reads from `$el.$idx`.
     assert_eq!(
@@ -488,6 +498,7 @@ fn sets_environment_words_for_one_command_and_assigns_without_one() {
     assert!(s.env("HELLO_WORLD").is_none() && s.env("EDITOR").is_none());
     assert!(run(&mut s, "print $HELLO_WORLD").is_err());
     // Without a command, they assign: a value that starts like an
+
     // expression keeps its kind, and any other is text.
     run(&mut s, "env.EDITOR=vi").unwrap();
     assert_eq!(s.env("EDITOR"), Some(&Value::String("vi".into())));
@@ -539,6 +550,7 @@ fn redirects_built_in_commands_and_functions() {
     assert_eq!(s.system.files["/tmp/a"], "hi\nmore\n");
     assert_eq!(String::from_utf8_lossy(&s.system.errors), "x\n");
     // A function's output takes in that of the programs it starts, and
+
     // a value that is given rather than written is written as text.
     run(
         &mut s,
@@ -552,6 +564,7 @@ fn redirects_built_in_commands_and_functions() {
     // 2> empties the file once, and the programs started append to it.
     s.system.files.insert("/tmp/err".into(), "old".into());
     s.system.runs.clear();
+
     run(
         &mut s,
         "fn g() { echo a; echo b 2> /tmp/own }\ng 2> /tmp/err",
@@ -563,6 +576,7 @@ fn redirects_built_in_commands_and_functions() {
         taken(0),
         [(RedirectionKind::ErrorAppend, "/tmp/err".into())]
     );
+
     assert_eq!(
         taken(1),
         [
@@ -655,6 +669,7 @@ fn calls_functions_with_arguments_flags_and_returns() {
             .message
             .contains("takes 1 arguments")
     );
+
     assert!(
         error(&format!("{defs}greet a --x"))
             .message
@@ -733,6 +748,7 @@ fn controls_jobs_and_lists_history() {
         "kill %1\nkill -9 12\nkill -s HUP %2\nkill -SIGINT 4",
     )
     .unwrap();
+
     assert_eq!(
         s.system.killed,
         [
@@ -769,6 +785,7 @@ fn gives_completion_its_functions_variables_programs_and_options() {
     s.system
         .files
         .insert("job.msh".into(), "param --size: size = 1kb\nprint x".into());
+
     run(
         &mut s,
         "fn shine(x, --bright = 1) { $x }\nlet shade = 'dark'",
@@ -804,6 +821,7 @@ fn sudo_always_runs_usr_bin_sudo_and_cannot_be_redefined() {
     s.system
         .files
         .insert("/m.msh".into(), "fn sudo() { print fake }".into());
+
     for source in [
         "fn sudo() { print fake }",
         "if true { fn sudo() { print fake } }",
@@ -880,6 +898,7 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
          d: from (/bin/false), e: from (print hi), f: from (exit 4), g: from (print oops >&2))",
     )
     .unwrap();
+
     s.set_global("status", Value::Int(7));
     let before = (s.system.output.len(), s.system.errors.len());
     assert_eq!(
@@ -891,6 +910,7 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
     assert_eq!(ran.input, Input::Bytes(Vec::new()));
     assert_eq!(s.run(&source_of(&s, "pick", 1)), ["one", "two", "3"]);
     // A pipeline that fails gives nothing, and one that exits ends
+
     // only itself.
     assert!(s.run(&source_of(&s, "pick", 3)).is_empty());
     assert!(s.run(&source_of(&s, "pick", 5)).is_empty());
@@ -904,6 +924,7 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
     );
     // The status stays.
     assert_eq!(s.status(), 7);
+
     // `from cached` runs once for the line.
     let cached = source_of(&s, "pick", 2);
     let runs = s.system.runs.len();
@@ -986,6 +1007,7 @@ fn asks_programs_for_their_candidates_in_completion_mode() {
     let ran = s.system.runs.last().unwrap();
     let program = &ran.programs[0];
     assert_eq!(program.args, ["tool", "stop", "te"]);
+
     assert!(
         program
             .environment
@@ -1025,6 +1047,7 @@ fn completes_from_the_shell_on_tab() {
         "extern tool(name: service) complete\nextern pick(x: from ([red green]))\nalias t = tool",
     )
     .unwrap();
+
     let texts = |c: crate::edit::complete::Completion| -> Vec<String> {
         c.candidates.into_iter().map(|c| c.text).collect()
     };
@@ -1076,6 +1099,7 @@ fn defines_prints_lists_and_removes_aliases() {
         message(run(&mut s, "unalias")),
         "`unalias` takes the name of an alias"
     );
+
     assert_eq!(
         message(run(&mut s, "alias x =")),
         "an alias stands for one word at least"
@@ -1112,6 +1136,7 @@ fn replaces_the_first_word_of_typed_commands_once() {
     assert_eq!(typed(&mut s, "echo greet").unwrap(), "-n greet\n");
     assert_eq!(typed(&mut s, "if true { greet b }").unwrap(), "hello b\n");
     assert_eq!(typed(&mut s, "print (greet c)").unwrap(), "hello c\n");
+
     assert_eq!(
         typed(&mut s, "let v = greet d; print $v").unwrap(),
         "hello d\n"

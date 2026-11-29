@@ -40,6 +40,7 @@ static const VkClearColorValue COLOUR = {.float32 = {230 / 255.0f, 150 / 255.0f,
  * buffer that waits for the acquisition and signals the presentation. */
 static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainKHR swapchain,
 		   const VkImage *images)
+
 {
 	VkSemaphoreCreateInfo semaphore_info = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
 	VkSemaphore acquired, drawn;
@@ -57,6 +58,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 	VkCommandPool pool;
 	if (vkCreateCommandPool(device, &pool_info, NULL, &pool) != VK_SUCCESS)
 		return 52;
+
 	VkCommandBufferAllocateInfo allocate = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
 		.commandPool = pool,
@@ -79,6 +81,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 		.image = images[index],
 		.subresourceRange = range,
 	};
+
 	vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 			     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &barrier);
 	vkCmdClearColorImage(commands, images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -102,6 +105,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 		.signalSemaphoreCount = 1,
 		.pSignalSemaphores = &drawn,
 	};
+
 	if (vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS)
 		return 55;
 	VkPresentInfoKHR present_info = {
@@ -155,6 +159,7 @@ static int draw(SDL_Window *window)
 		return 32;
 	/* The first queue family that draws and presents. */
 	VkQueueFamilyProperties families[8];
+
 	uint32_t family_count = 8, family = UINT32_MAX;
 	vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, families);
 	for (uint32_t i = 0; i < family_count && family == UINT32_MAX; i++) {
@@ -166,6 +171,7 @@ static int draw(SDL_Window *window)
 	if (family == UINT32_MAX)
 		return 33;
 	float priority = 1;
+
 	VkDeviceQueueCreateInfo queue_info = {
 		.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
 		.queueFamilyIndex = family,
@@ -180,6 +186,7 @@ static int draw(SDL_Window *window)
 		.enabledExtensionCount = 1,
 		.ppEnabledExtensionNames = device_extensions,
 	};
+
 	VkDevice device;
 	if (vkCreateDevice(physical, &device_info, NULL, &device) != VK_SUCCESS)
 		return 34;
@@ -204,6 +211,7 @@ static int draw(SDL_Window *window)
 	uint32_t images_wanted = capabilities.minImageCount < 2 ? 2 : capabilities.minImageCount;
 	if (capabilities.maxImageCount != 0 && images_wanted > capabilities.maxImageCount)
 		images_wanted = capabilities.maxImageCount;
+
 	VkSwapchainCreateInfoKHR swapchain_info = {
 		.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
 		.surface = target,
@@ -219,6 +227,7 @@ static int draw(SDL_Window *window)
 		.presentMode = VK_PRESENT_MODE_FIFO_KHR,
 		.clipped = VK_TRUE,
 	};
+
 	VkSwapchainKHR swapchain;
 	if (vkCreateSwapchainKHR(device, &swapchain_info, NULL, &swapchain) != VK_SUCCESS)
 		return 38;

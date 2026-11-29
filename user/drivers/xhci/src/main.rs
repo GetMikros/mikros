@@ -69,9 +69,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let mut controller: Option<Rc<Controller>> = None;
     let mut core: Option<Rc<Usb>> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(_, responder) if controller.is_some() => {
                     responder.reply(s, Err(Status::BadState))
@@ -88,6 +90,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some(controller) = &controller {
                         controller.stop().await;
@@ -106,6 +109,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ResetChild(request, responder) => {
                     let Some(usb) = core.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
@@ -119,6 +123,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     });
                     Ok(())
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let Some(usb) = core.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
@@ -138,6 +143,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -154,6 +160,7 @@ async fn start(
     spawner: &Spawner,
 ) -> Result<(Rc<Controller>, Rc<DeviceManagerAsyncClient>), Status> {
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
+
     let dma = request
         .resources
         .into_iter()

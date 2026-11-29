@@ -85,9 +85,11 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
         client,
         readiness: RefCell::new(BTreeMap::new()),
     };
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         use TerminalRequest as R;
+
         let _ = match request {
             R::GetAttributes(q, r) => {
                 let got = c.tty(&q.terminal).map(|t| TerminalGetAttributesResponse {
@@ -111,6 +113,7 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                     .map(|t| t.set_size(crate::service::size(&q.size)));
                 r.reply(s, set.map(|()| TerminalSetWindowSizeResponse {}))
             }
+
             R::GetForeground(q, r) => {
                 let got = c.tty(&q.terminal).map(|t| TerminalGetForegroundResponse {
                     pgid: t.foreground.get().unwrap_or(0),
@@ -131,6 +134,7 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                 };
                 r.reply(s, made.map(|()| TerminalMakeControllingResponse {}))
             }
+
             R::Drain(q, r) => {
                 let drained = match c.tty(&q.terminal) {
                     Ok(t) => {
@@ -153,6 +157,7 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                 let sent = c.tty(&q.terminal).map(|_| TerminalSendBreakResponse {});
                 r.reply(s, sent)
             }
+
             R::Read(q, r) => {
                 let read = read(&c, &q.terminal, q.count, q.deadline).await;
                 r.reply(s, read.map(|data| TerminalReadResponse { data }))
@@ -228,6 +233,7 @@ fn readiness(c: &Connection, token: &OwnedHandle) -> Result<OwnedHandle, Status>
             Rc::new(unsafe { OwnedHandle::from_raw(raw) })
         }
     };
+
     c.readiness.borrow_mut().insert(id, event.clone());
     t.add_readiness(&event);
     let mut out = 0;
@@ -268,6 +274,7 @@ async fn read(
     // Non-canonical input with TIME: the time to wait for a byte, from
     // the call with MIN 0 and from the last byte otherwise.
     let mut timer: Option<i64> = None;
+
     loop {
         jobs::check_read(&c.service, &t, &c.client).await?;
         let (canonical, min, time, available) = {
@@ -282,6 +289,7 @@ async fn read(
                 d.available(),
             )
         };
+
         let ready = match canonical {
             true => t.discipline.borrow().readable(),
             false => {
@@ -298,6 +306,7 @@ async fn read(
                 Read::End | Read::Empty => Vec::new(),
             });
         }
+
         if t.hung_up() {
             return Ok(Vec::new());
         }
@@ -334,6 +343,7 @@ async fn write(
         return Err(Status::OutOfRange);
     }
     let nonblocking = deadline <= now();
+
     loop {
         jobs::check_write(&c.service, &t, &c.client).await?;
         if t.hung_up() {

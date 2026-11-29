@@ -32,6 +32,7 @@ pub(super) fn pipeline(
     let info = vk::DescriptorSetLayoutCreateInfo::default()
         .flags(vk::DescriptorSetLayoutCreateFlags::PUSH_DESCRIPTOR_KHR)
         .bindings(&bindings);
+
     // SAFETY: the create info and what it points to live for the call.
     let set_layout = unsafe { device.create_descriptor_set_layout(&info, None)? };
     let set_layouts = [set_layout];
@@ -45,6 +46,7 @@ pub(super) fn pipeline(
         // SAFETY: the words are SPIR-V that naga validated.
         unsafe { device.create_shader_module(&info, None) }
     };
+
     let vertex = module(VERTEX)?;
     let fragment = module(FRAGMENT)?;
     let stages = [
@@ -57,6 +59,7 @@ pub(super) fn pipeline(
             .module(fragment)
             .name(c"fragment"),
     ];
+
     let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
     let assembly = vk::PipelineInputAssemblyStateCreateInfo::default()
         .topology(vk::PrimitiveTopology::TRIANGLE_STRIP);
@@ -81,6 +84,7 @@ pub(super) fn pipeline(
     let blending = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blend);
     let dynamic = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
     let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
+
     let formats = [FORMAT];
     let mut rendering =
         vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
@@ -95,6 +99,7 @@ pub(super) fn pipeline(
         .color_blend_state(&blending)
         .dynamic_state(&dynamic)
         .layout(layout);
+
     // SAFETY: the create info and what it points to live for the call.
     let pipelines =
         unsafe { device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None) };

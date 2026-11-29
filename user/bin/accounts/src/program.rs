@@ -28,6 +28,7 @@ struct Termios {
     ispeed: u32,
     ospeed: u32,
 }
+
 const ECHO: u32 = 0o10;
 const ICANON: u32 = 0o2;
 const TCSANOW: i32 = 0;
@@ -113,6 +114,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
         )),
         Err(error) => Err(format!("the accounts service failed: {error:?}")),
     };
+
     match request {
         Request::List { json } => {
             let users = list(accounts)?;
@@ -124,6 +126,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
                 .write_all(text.as_bytes())
                 .map_err(|e| e.to_string())
         }
+
         Request::Add {
             name,
             admin,
@@ -140,11 +143,13 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
                 accounts.create_user(name.clone(), full_name, kind, password.0.clone(), FOREVER);
             called(&name, done.map(|r| r.map(drop)), false)
         }
+
         Request::Delete { name, delete_home } => {
             let id = find(accounts, &name)?;
             let done = accounts.delete_user(id, delete_home, FOREVER);
             called(&name, done.map(|r| r.map(drop)), false)
         }
+
         Request::Password { name } => {
             // SAFETY: the call takes no pointers.
             let caller = unsafe { getuid() };
@@ -165,6 +170,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
             let done = accounts.set_password(id, current.0.clone(), new.0.clone(), FOREVER);
             called(&name, done.map(|r| r.map(drop)), own)
         }
+
         Request::Kind { name, admin } => {
             let id = find(accounts, &name)?;
             let kind = if admin {
@@ -180,6 +186,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
             let done = accounts.set_full_name(id, text, FOREVER);
             called(&name, done.map(|r| r.map(drop)), false)
         }
+
         Request::Login { name, desktop } => {
             let (id, name) = match name {
                 Some(name) => (find(accounts, &name)?, name),
@@ -202,6 +209,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
 /// Every user of `ListUsers`, page by page.
 fn list(accounts: &AccountsClient) -> Result<Vec<User>, String> {
     let mut all: Vec<User> = Vec::new();
+
     loop {
         let after = all.last().map_or(0, |u| u.id);
         let users = accounts
@@ -211,6 +219,7 @@ fn list(accounts: &AccountsClient) -> Result<Vec<User>, String> {
         if users.is_empty() {
             return Ok(all);
         }
+
         for u in users {
             let login = accounts
                 .get_login_mode(u.id, FOREVER)
@@ -280,6 +289,7 @@ fn ask_secret(prompt: &str) -> Result<Secret, String> {
     }
     // SAFETY: `tcgetattr` filled it in.
     let saved = unsafe { saved.assume_init() };
+
     let mut quiet = saved;
     quiet.lflag &= !(ECHO | ICANON);
     // SAFETY: no handler runs yet, so nothing reads `SAVED` meanwhile.
@@ -293,6 +303,7 @@ fn ask_secret(prompt: &str) -> Result<Secret, String> {
     let mut answer = Secret(String::new());
     let mut bytes = Secret(String::new());
     let mut input = std::io::stdin().lock();
+
     let ended = loop {
         let mut byte = [0u8];
         if !matches!(input.read(&mut byte), Ok(1)) {
@@ -308,6 +319,7 @@ fn ask_secret(prompt: &str) -> Result<Secret, String> {
             }
             continue;
         }
+
         if byte < 0x20 {
             continue;
         }
@@ -324,6 +336,7 @@ fn ask_secret(prompt: &str) -> Result<Secret, String> {
             Err(_) => {}
         }
     };
+
     // SAFETY: as above.
     unsafe { tcsetattr(0, TCSANOW, &saved) };
     for (sig, handler) in ENDING.into_iter().zip(before) {

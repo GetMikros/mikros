@@ -128,6 +128,7 @@ pub fn ppoll(
     if nfds > NFDS_MAX {
         return -EINVAL;
     }
+
     let deadline = match timespec_deadline(ts) {
         Ok(deadline) => deadline,
         Err(e) => return -e,
@@ -172,6 +173,7 @@ fn select_until(
         Ok(deadline) => deadline,
         Err(e) => return -e,
     };
+
     // SAFETY: musl passes `fd_set`s or null.
     let mut sets = sets.map(|s| unsafe { s.as_mut() });
     let events = [INPUT, OUTPUT, POLLPRI];
@@ -192,6 +194,7 @@ fn select_until(
             });
         }
     }
+
     let result = wait(&mut fds, deadline, mask);
     if result < 0 {
         return result;
@@ -209,6 +212,7 @@ fn select_until(
         OUTPUT | POLLHUP | POLLERR,
         POLLPRI,
     ];
+
     let mut count = 0;
     for f in &fds {
         let fd = f.fd as usize;
@@ -283,6 +287,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
         streams: Vec::new(),
     };
     let mut ready = false;
+
     for (i, entry) in fds.iter_mut().enumerate() {
         entry.revents = 0;
         if entry.fd < 0 {
@@ -295,6 +300,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
         };
         // A stream waits for its signals; an epoll instance for its port
         // to become readable, which it is while it has events; a timer
+
         // descriptor for its timer to expire.
         let (handle, signals) = match &*description {
             // A channel is ready as a stream is.
@@ -310,6 +316,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
                 (timer.timer.raw(), crate::timerfd::SIGNALED)
             }
             Description::Epoll(_) | Description::Timer(_) => continue,
+
             // A terminal waits for its readiness event.
             Description::Terminal(t) => match t.readiness() {
                 Ok(event) => (event, terminal_signals(entry.events)),
@@ -329,6 +336,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
                 continue;
             }
         };
+
         let key = i as u64 + 1;
         // SAFETY: the call takes no pointers.
         let status = unsafe { sys::object_wait_async(handle, waits.port.raw(), key, signals, 0) };
@@ -337,10 +345,12 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
         }
         waits.streams.push((description.clone(), key, true));
     }
+
     // The first packet is waited for until the deadline, unless a
     // descriptor is ready already; those that arrived with it are taken
     // without waiting.
     let mut until = if ready { 0 } else { deadline };
+
     loop {
         let mut packet = [0u8; PACKET_SIZE];
         if let Some(mask) = mask.take() {
@@ -364,6 +374,7 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
             status => return -errno::from_status(status),
         }
     }
+
     drop(waits);
     fds.iter().filter(|e| e.revents != 0).count() as i64
 }

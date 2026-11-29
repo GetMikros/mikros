@@ -35,12 +35,14 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::Viewporter => {
                 match wp_viewporter::Request::decode(request.opcode, args).map_err(invalid)? {
                     wp_viewporter::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
+
                     wp_viewporter::Request::GetViewport { id, surface } => {
                         let c = self.client_mut(request);
                         let Resource::Surface(surface_id) =
@@ -55,6 +57,7 @@ impl Server {
                                 "the surface has a viewport",
                             ));
                         }
+
                         let c = self.client_mut(request);
                         let interface = &wp_viewport::INTERFACE;
                         let resource = Resource::Viewport(surface_id);
@@ -66,12 +69,14 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::Viewport(surface) => {
                 let decoded =
                     wp_viewport::Request::decode(request.opcode, args).map_err(invalid)?;
                 let bad = |code, message| ProtocolError::new(request.object, code, message);
                 let own =
                     self.viewports.objects.get(&surface) == Some(&(request.client, request.object));
+
                 match decoded {
                     wp_viewport::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
@@ -82,6 +87,7 @@ impl Server {
                             }
                         }
                     }
+
                     wp_viewport::Request::SetSource {
                         x,
                         y,
@@ -103,6 +109,7 @@ impl Server {
                             Some([x.0, y.0, width.0, height.0])
                         };
                     }
+
                     wp_viewport::Request::SetDestination { width, height } => {
                         let Some(s) = self.surfaces.get_mut(&surface) else {
                             return Err(bad(wp_viewport::error::NO_SURFACE, "the surface is gone"));
@@ -121,6 +128,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             _ => unreachable!("viewport_request handles viewports"),
         }
     }
@@ -147,6 +155,7 @@ impl Server {
         } else {
             s.pending.buffer.or(s.current.buffer)
         };
+
         let Some(&(width, height)) = buffer.and_then(|b| self.buffer_sizes.get(&b)) else {
             return Ok(());
         };
@@ -159,6 +168,7 @@ impl Server {
                 "a source of fractional size and no destination",
             ));
         }
+
         if let Some([x, y, w, h]) = viewport.source {
             // The buffer in surface coordinates: turned by its transform
             // and divided by its scale. The compositor does not size or
@@ -176,6 +186,7 @@ impl Server {
             } else {
                 (width, height)
             };
+
             let scale = i64::from(s.pending.scale.max(1));
             let (bw, bh) = (
                 i64::from(width) * 256 / scale,
@@ -302,6 +313,7 @@ mod tests {
         let (client, _) = self::client(&mut server);
         client.send(&mut server, 6, 1, fixed([60, 0, 50, 10]));
         client.send(&mut server, 4, 6, vec![]);
+
         assert_eq!(
             client.error(&mut server),
             Some(wp_viewport::error::OUT_OF_BUFFER)

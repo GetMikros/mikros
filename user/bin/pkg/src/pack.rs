@@ -42,6 +42,7 @@ fn collect(items: &mut Vec<(String, Item)>, dir: &Path, prefix: &str) -> Result<
         .collect::<Result<_, _>>()
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     entries.sort_by_key(|e| e.file_name());
+
     for entry in entries {
         let name = entry.file_name();
         let name = name
@@ -55,6 +56,7 @@ fn collect(items: &mut Vec<(String, Item)>, dir: &Path, prefix: &str) -> Result<
             continue;
         }
         let meta = fs::symlink_metadata(entry.path()).map_err(|e| format!("{path}: {e}"))?;
+
         if meta.file_type().is_symlink() {
             let target = fs::read_link(entry.path()).map_err(|e| format!("{path}: {e}"))?;
             let target = target
@@ -113,6 +115,7 @@ pub fn with_needs(text: &str, added: &[(String, String)]) -> String {
         .map(|(id, range)| format!("  {id}: '{range}'"))
         .collect();
     let mut out: Vec<String> = Vec::new();
+
     match lines.iter().position(|l| l.trim_end() == "needs:") {
         Some(at) => {
             // After the last line of the map, which is indented.
@@ -158,6 +161,7 @@ pub fn pack(
     // names that its images need.
     let mut libraries: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut needed = BTreeSet::new();
+
     for (_, item) in &items {
         let Item::File { contents, .. } = item else {
             continue;
@@ -170,6 +174,7 @@ pub fn pack(
         }
         needed.extend(names.needed);
     }
+
     // A pkg-config file for each library package ID (MIKSPEC-0101.R85).
     let description = manifest
         .description
@@ -185,6 +190,7 @@ pub fn pack(
     // The library packages that it needs and does not hold
     // (MIKSPEC-0101.R29).
     let mut added = Vec::new();
+
     let mut warnings = Vec::new();
     let known: BTreeSet<&str> = manifest.needs.iter().map(|(id, _)| id.as_str()).collect();
     let ids: BTreeSet<&str> = needed
@@ -209,6 +215,7 @@ pub fn pack(
         .map(|(path, _)| path.clone())
         .collect();
     let mut builder = Builder::default();
+
     for (path, item) in items {
         match item {
             Item::Folder => builder.folder(&path),
@@ -219,6 +226,7 @@ pub fn pack(
             Item::Symlink(target) => builder.symlink(&path, &target),
         }
     }
+
     if !pc.is_empty() {
         if !folders.contains("pkgconfig") {
             builder.folder("pkgconfig");
@@ -257,6 +265,7 @@ pub fn run(folder: &str, out: Option<&str>, libraries: &Path, paint: Paint) -> u
             return mikros_cli::FAILURE;
         }
     };
+
     for warning in warnings {
         eprintln!("pkg: {warning}");
     }
@@ -302,6 +311,7 @@ mod tests {
         let (bytes, manifest, warnings) = pack(&dir, &|_| None).unwrap();
         assert!(warnings.is_empty());
         let package = Package::open(&bytes[..]).unwrap();
+
         assert!(package.find("bin/tool").unwrap().executable());
         assert!(!package.find("README").unwrap().executable());
         assert_eq!(
@@ -363,6 +373,7 @@ mod tests {
             "org.example.lib:3/a",
             "libc.so",
         ];
+
         fs::write(
             dir.join("3/a.dlib"),
             image(&needs, Some("org.example.lib:3/a")),
@@ -416,6 +427,7 @@ mod tests_elf {
         dynamic.push((DT_STRSZ, strings.len() as u64));
         dynamic.push((0, 0));
         let total = str_at + strings.len() as u64;
+
         let mut f = vec![0u8; 64];
         f[..4].copy_from_slice(b"\x7fELF");
         f[4] = 2;

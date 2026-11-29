@@ -102,6 +102,7 @@ impl<W: Write + Seek> Writer<W> {
             (false, true) => (record.crc, u32::MAX, u32::MAX),
             (false, false) => (record.crc, small(record.compressed), small(record.size)),
         };
+
         header.u32(crc);
         header.u32(compressed);
         header.u32(size);
@@ -142,6 +143,7 @@ impl<W: Write + Seek> Writer<W> {
             _ => DEFLATED,
         };
         let roomy = length >= ROOMY;
+
         let mut record = Record {
             name: name.into(),
             made_by: VERSION,
@@ -166,6 +168,7 @@ impl<W: Write + Seek> Writer<W> {
         let size;
         let began = self.at;
         let failed: Option<io::Error>;
+
         match data {
             Data::Bytes(bytes) => {
                 hasher.update(bytes);
@@ -173,6 +176,7 @@ impl<W: Write + Seek> Writer<W> {
                 failed = None;
                 self.put(bytes)?;
             }
+
             Data::File(read, length) => {
                 let mut read = read.take(length);
                 let mut sink = Counted {
@@ -192,6 +196,7 @@ impl<W: Write + Seek> Writer<W> {
                 self.at += sink.count;
             }
         }
+
         if let Some(e) = failed {
             self.out.seek(SeekFrom::Start(start))?;
             self.at = start;
@@ -204,6 +209,7 @@ impl<W: Write + Seek> Writer<W> {
         let end = self.at;
         self.out.seek(SeekFrom::Start(start + 14))?;
         self.out.write_all(&record.crc.to_le_bytes())?;
+
         if roomy {
             let extra = start + 30 + record.name.len() as u64 + 4;
             self.out.seek(SeekFrom::Start(extra))?;
@@ -232,6 +238,7 @@ impl<W: Write + Seek> Writer<W> {
         }
         let skip = u64::from(u16::from_le_bytes([header[26], header[27]]))
             + u64::from(u16::from_le_bytes([header[28], header[29]]));
+
         let mut record = record.clone();
         if record.flags & ENCRYPTED == 0 {
             record.flags &= !DESCRIBED;
@@ -245,6 +252,7 @@ impl<W: Write + Seek> Writer<W> {
         from.seek(SeekFrom::Start(record.offset + 30 + skip))
             .map_err(|e| format!("cannot read the archive: {e}"))?;
         record.offset = self.at;
+
         self.local(&record, roomy).map_err(write)?;
         let mut data = from.take(record.compressed);
         let copied = io::copy(&mut data, &mut self.out).map_err(write)?;
@@ -252,6 +260,7 @@ impl<W: Write + Seek> Writer<W> {
         if copied != record.compressed {
             return Err(format!("{}: the archive is cut short", record.name));
         }
+
         if record.flags & DESCRIBED != 0 {
             let mut descriptor = Vec::new();
             descriptor.u32(DESCRIPTOR);
@@ -309,6 +318,7 @@ fn pump(
 /// records.
 fn directory(records: &[Record], start: u64) -> Vec<u8> {
     let mut directory = Vec::new();
+
     for record in records {
         let mut zip64 = Vec::new();
         let mut field = |value: u64| -> u32 {
@@ -332,6 +342,7 @@ fn directory(records: &[Record], start: u64) -> Vec<u8> {
         extra.extend(&record.extra);
         directory.u32(CENTRAL);
         directory.u16(record.made_by);
+
         let needed = match zip64.is_empty() {
             true => record.needed,
             false => record.needed.max(45),
@@ -355,6 +366,7 @@ fn directory(records: &[Record], start: u64) -> Vec<u8> {
         directory.extend(extra);
         directory.extend(&record.comment);
     }
+
     let size = directory.len() as u64;
     let count = records.len() as u64;
     if count >= 0xffff || size >= MOST32 || start >= MOST32 {
@@ -374,6 +386,7 @@ fn directory(records: &[Record], start: u64) -> Vec<u8> {
         directory.u64(at);
         directory.u32(1);
     }
+
     let entries = u16::try_from(count).unwrap_or(u16::MAX);
     directory.u32(END);
     directory.u32(0);
@@ -445,6 +458,7 @@ pub mod tests {
     #[test]
     fn writes_entries_that_read_back() {
         let text = b"some text that compresses, some text that compresses".repeat(50);
+
         let bytes = written(|w| {
             let mut file = &text[..];
             let length = text.len() as u64;
@@ -460,6 +474,7 @@ pub mod tests {
             )
             .unwrap()
             .unwrap();
+
             let mut stored = &b"plain"[..];
             w.add("s", S_IFREG | 0o600, 0, Data::File(&mut stored, 5), 0)
                 .unwrap()
@@ -474,6 +489,7 @@ pub mod tests {
             .unwrap()
             .unwrap();
         });
+
         let directory = central::read(&mut io::Cursor::new(&bytes)).unwrap();
         let [folder, file, stored, link] = &directory.records[..] else {
             panic!();
@@ -566,6 +582,7 @@ pub mod tests {
         let tail = directory(&[record], 7 << 30);
         assert_eq!(u16::from_le_bytes([tail[30], tail[31]]), 20);
         assert_eq!(&tail[24..28], &[0xff; 4]);
+
         assert_eq!(
             u64::from_le_bytes(tail[53..61].try_into().unwrap()),
             6 << 30

@@ -62,6 +62,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -77,9 +78,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         reactor.clone(),
     ));
     let mut started: Option<Started> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     let Some(directory) = directory.take() else {
@@ -94,6 +97,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
@@ -105,6 +109,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 // methods run at power-off and restart may need are taken
                 // while it still grants them, the firmware memory it gives
                 // is kept for the regions that methods create as they run,
+
                 // and a power-off is prepared while that still works.
                 DriverRequest::PrepareShutdown(request, responder) => {
                     let kept = crate::acpica::power::keep_firmware_memory(
@@ -126,6 +131,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     responder.reply(s, Ok(DriverPrepareShutdownResponse {}))
                 }
+
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -138,6 +144,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 },
             };
         }
+
         // The device manager exits at shutdown without stopping the
         // server, whose connections, the service manager's among them,
         // are served until the machine is powered off or restarted.
@@ -176,6 +183,7 @@ async fn start(
     if !crate::acpica::install(host, process) {
         return Err(Status::NoResources);
     }
+
     if let Err(failed) = crate::acpica::start() {
         mikros_rt::log!(Error, "acpi: starting ACPICA failed: {failed:#x}");
         return Err(service::status(failed));
