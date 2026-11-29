@@ -21,6 +21,7 @@ UINT32 mikros_acpi_ecam(UINT32 index, UINT64 *base, UINT16 *segment, UINT8 *firs
     if (table->Length >= sizeof(ACPI_TABLE_MCFG)) {
         count = (table->Length - sizeof(ACPI_TABLE_MCFG)) / sizeof(ACPI_MCFG_ALLOCATION);
     }
+
     if (index < count) {
         ACPI_MCFG_ALLOCATION *range =
             ACPI_ADD_PTR(ACPI_MCFG_ALLOCATION, table, sizeof(ACPI_TABLE_MCFG)) + index;
@@ -31,6 +32,7 @@ UINT32 mikros_acpi_ecam(UINT32 index, UINT64 *base, UINT16 *segment, UINT8 *firs
     } else {
         status = AE_NOT_FOUND;
     }
+
     AcpiPutTable(table);
     return status;
 }

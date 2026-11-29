@@ -62,6 +62,7 @@ pub fn gather(
     report: &mut dyn Report,
 ) -> Vec<Member> {
     let mut members = Vec::new();
+
     for operand in operands {
         visit(
             Path::new(operand),
@@ -73,6 +74,7 @@ pub fn gather(
             report,
         );
     }
+
     members
 }
 
@@ -87,8 +89,10 @@ fn visit(
 ) {
     let metadata = match options.links {
         true => fs::symlink_metadata(path),
+
         false => fs::metadata(path),
     };
+
     let metadata: Metadata = match metadata {
         Ok(m) => m,
         Err(e) => {
@@ -106,6 +110,7 @@ fn visit(
         return;
     }
     let mode = metadata.mode() & 0o7777;
+
     let modified = metadata.mtime();
     let member = |name: String, what: What, kind: u32| Member {
         name,
@@ -122,6 +127,7 @@ fn visit(
                 let target = target.to_string_lossy().into_owned();
                 members.push(member(name, What::Link(target), S_IFLNK));
             }
+
             Err(e) => report.error(&format!("cannot read {given}: {e}")),
         }
     } else if file_type.is_file() {
@@ -130,6 +136,7 @@ fn visit(
         if !name.is_empty() && !options.junk {
             members.push(member(format!("{name}/"), What::Folder, S_IFDIR));
         }
+
         if !options.recurse {
             return;
         }
@@ -159,6 +166,7 @@ fn visit(
                 given.trim_end_matches('/'),
                 child.to_string_lossy()
             );
+
             visit(
                 &path.join(&child),
                 &child_given,
@@ -169,6 +177,7 @@ fn visit(
                 report,
             );
         }
+
         folders.pop();
     } else {
         report.note(&format!("{given}: not a file, folder or link, not stored"));
@@ -202,6 +211,7 @@ fn store<W: Write + Seek>(
             Data::Bytes(b""),
             level,
         )?,
+
         What::Link(target) => {
             let data = Data::Bytes(target.as_bytes());
             writer.add(&member.name, member.mode, member.modified, data, level)?
@@ -216,6 +226,7 @@ fn store<W: Write + Seek>(
                 Ok(m) => m.len(),
                 Err(e) => return Ok(Err(format!("cannot access {}: {e}", member.path.display()))),
             };
+
             writer.add(
                 &member.name,
                 member.mode,
@@ -242,6 +253,7 @@ pub fn update<W: Write + Seek, F: Read + Seek>(
     report: &mut dyn Report,
 ) -> io::Result<(W, u64)> {
     let mut writer = Writer::new(out);
+
     // The members by name, the first of each; later ones are refused.
     let mut names = HashSet::new();
 
@@ -261,6 +273,7 @@ pub fn update<W: Write + Seek, F: Read + Seek>(
     if let Some((from, directory)) = old {
         for record in &directory.records {
             let replacing = unique.iter().find(|m| m.name == record.name);
+
             if let Some(member) = replacing {
                 done.insert(member.name.as_str());
                 match store(&mut writer, member, level)? {
@@ -271,6 +284,7 @@ pub fn update<W: Write + Seek, F: Read + Seek>(
                     Err(why) => report.error(&format!("{why}; the entry is kept as it was")),
                 }
             }
+
             if let Err(why) = writer.copy(from, record) {
                 report.error(&why);
             }
@@ -281,6 +295,7 @@ pub fn update<W: Write + Seek, F: Read + Seek>(
         if done.contains(member.name.as_str()) {
             continue;
         }
+
         match store(&mut writer, member, level)? {
             Ok((size, compressed, method)) => {
                 report.did("adding", &member.name, &how(size, compressed, method))
@@ -312,12 +327,14 @@ pub fn delete<W: Write + Seek, F: Read + Seek>(
                 removed = true;
             }
         }
+
         if removed {
             report.did("deleting", &record.name, "");
         } else if let Err(why) = writer.copy(from, record) {
             report.error(&why);
         }
     }
+
     for (name, matched) in names.iter().zip(matched) {
         if !matched {
             report.error(&format!("{name}: no entry matches it"));
@@ -403,6 +420,7 @@ mod tests {
     fn relative(s: &Scratch, members: &[Member]) -> Vec<String> {
         let prefix = s.0.display().to_string();
         let prefix = prefix.trim_start_matches('/');
+
         names(members)
             .into_iter()
             .map(|n| {
@@ -436,6 +454,7 @@ mod tests {
         let members = gather(&[d.clone(), s.at("d/l")], &plain, None, &mut told);
         assert_eq!(relative(&s, &members), ["d/", "d/l"]);
         assert_eq!(members[1].what, What::File);
+
         // -j and -x.
         let junk = Options {
             junk: true,
@@ -452,6 +471,7 @@ mod tests {
         fs::write(s.0.join("a.zip"), b"").unwrap();
         let m = fs::metadata(s.0.join("a.zip")).unwrap();
         let mut told = Told::default();
+
         let members = gather(
             &[s.at("a.zip"), s.at("none")],
             &options(),
@@ -468,6 +488,7 @@ mod tests {
         fs::create_dir_all(s.0.join("d")).unwrap();
         symlink("..", s.0.join("d/up")).unwrap();
         let mut told = Told::default();
+
         let follow = Options {
             links: false,
             ..options()
@@ -493,6 +514,7 @@ mod tests {
         let s = Scratch::new("update");
         let d = sample(&s);
         let mut told = Told::default();
+
         let junk = Options {
             junk: true,
             recurse: true,
@@ -529,6 +551,7 @@ mod tests {
             junk: true,
             ..options()
         };
+
         let members = gather(&[s.at("a/x"), s.at("b/x")], &junk, None, &mut told);
         let bytes = write(None, &members, &mut told);
         assert_eq!(told.errors.len(), 1);
@@ -546,6 +569,7 @@ mod tests {
         let s = Scratch::new("delete");
         let d = sample(&s);
         let mut told = Told::default();
+
         let junk = Options {
             junk: true,
             ..options()
@@ -564,6 +588,7 @@ mod tests {
             &mut told,
         )
         .unwrap();
+
         let mut bytes = out.into_inner();
         bytes.truncate(length as usize);
         let left = central::read(&mut io::Cursor::new(&bytes)).unwrap();

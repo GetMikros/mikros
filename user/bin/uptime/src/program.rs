@@ -25,6 +25,7 @@ struct Tm {
     min: c_int,
     hour: c_int,
     mday: c_int,
+
     mon: c_int,
     year: c_int,
     wday: c_int,
@@ -48,10 +49,12 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let mut now = Timespec {
         seconds: 0,
         nanoseconds: 0,
     };
+
     // SAFETY: the pointer is valid for the call.
     if unsafe { clock_gettime(CLOCK_MONOTONIC, &mut now) } != 0 {
         let e = std::io::Error::last_os_error();
@@ -70,6 +73,7 @@ pub fn main() -> ExitCode {
         _ => Paint::stdout(&run),
     };
     let since = utc.saturating_sub(i64::try_from(up).unwrap_or(i64::MAX));
+
     let text = match show {
         Show::Line => since::line(local(utc), up, paint),
         Show::Pretty => since::pretty(up, paint),
@@ -86,11 +90,13 @@ pub fn main() -> ExitCode {
 /// cannot tell.
 fn local(seconds: i64) -> Civil {
     let mut tm = std::mem::MaybeUninit::<Tm>::zeroed();
+
     // SAFETY: both pointers are valid for the call.
     if unsafe { localtime_r(&seconds, tm.as_mut_ptr()) }.is_null() {
         // As `YYYY-MM-DDTHH:MM:SSZ`.
         let utc = time::utc(seconds);
         let field = |at: usize, len: usize| utc.get(at..at + len).and_then(|f| f.parse().ok());
+
         return Civil {
             year: field(0, 4).unwrap_or(1970) as i32,
             month: field(5, 2).unwrap_or(1),

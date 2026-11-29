@@ -89,6 +89,7 @@ pub fn start(s: &Startup) -> Result<Managers> {
         why: Why::Channel(e),
     };
     let (init, init_bootstrap) = endpoints::<InitBootstrap>().map_err(channel)?;
+
     let startup = ManagerStartup {
         version: 2,
         process,
@@ -112,6 +113,7 @@ pub fn start(s: &Startup) -> Result<Managers> {
     let init = InitBootstrapClient::new(init);
     reply("registering as process ID 1", init.register(i64::MAX))?;
     let handles = boot_handles(s)?;
+
     let started = reply(
         "starting the service manager",
         init.start_service_manager(handles, i64::MAX),
@@ -129,6 +131,7 @@ fn reply<T>(
 ) -> Result<T> {
     match r {
         Ok(Ok(value)) => Ok(value),
+
         Ok(Err(s)) => Err(Failure {
             what,
             why: Why::Refused(s),
@@ -156,6 +159,7 @@ fn duplicate(handle: Handle) -> Result<OwnedHandle> {
 fn boot_handles(s: &Startup) -> Result<Vec<StartupHandle>> {
     let message = s.message();
     let mut platform_info = 0;
+
     // SAFETY: the out pointer is valid for the call.
     status("creating the platform information", unsafe {
         sys::mem_create(
@@ -186,6 +190,7 @@ fn boot_handles(s: &Startup) -> Result<Vec<StartupHandle>> {
         handles.push((4, duplicate(fb.memory)?));
     }
     handles.push((5, platform_info));
+
     Ok(handles
         .into_iter()
         .map(|(id, handle)| StartupHandle {
@@ -204,6 +209,7 @@ fn member(s: &Startup, name: &[u8]) -> Result<Vec<u8>> {
     status("mapping the boot image", unsafe {
         sys::vm_map(s.process, PERM_READ, 0, s.boot_image, 0, size, &mut at)
     })?;
+
     // SAFETY: the boot image is mapped readable at `at`.
     let image = unsafe { core::slice::from_raw_parts(at as *const u8, s.boot_image_size as usize) };
     let file = mikros_bootimage::find(image, name).map(<[u8]>::to_vec);
@@ -225,6 +231,7 @@ fn load(
         what: "loading the process manager",
         why: Why::Load(e),
     };
+
     let mut shared = 0;
     // SAFETY: the out pointer is valid for the call.
     status("creating a memory object", unsafe {
@@ -241,6 +248,7 @@ fn load(
     status("copying the process manager", unsafe {
         sys::mem_write(shared.raw(), 0, file.as_ptr(), file.len() as u64)
     })?;
+
     let private = |offset: u64, len: u64| {
         let mut copy = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -249,6 +257,7 @@ fn load(
             st => Err(mikros_loader::Error::Status(st)),
         }
     };
+
     let image = mikros_loader::Image {
         file,
         shared: shared.raw(),
@@ -265,6 +274,7 @@ fn load(
     let process = unsafe { OwnedHandle::from_raw(process) };
     let loaded = mikros_loader::load(process.raw(), &image).map_err(loading)?;
     let top = mikros_loader::stack(process.raw()).map_err(loading)?;
+
     // SAFETY: the pointers describe `name` and `thread`.
     status("creating its thread", unsafe {
         sys::thread_create(process.raw(), name.as_ptr(), name.len() as u64, &mut thread)
@@ -278,6 +288,7 @@ fn load(
 
     let (ours, theirs) = endpoints::<ManagerBootstrap>().map_err(channel)?;
     let theirs = theirs.into_handle();
+
     // SAFETY: the call takes no pointers.
     status("starting the process manager", unsafe {
         sys::process_start(
@@ -289,6 +300,7 @@ fn load(
             0,
         )
     })?;
+
     // The handle moved into the process manager's table.
     let _ = theirs.into_raw();
     Ok((process, thread, ours))

@@ -25,6 +25,7 @@ impl Report for Told<'_> {
     fn did(&mut self, what: &str, name: &str, how: &str) {
         if !self.run.has("-q") {
             let name = self.paint.entry(name);
+
             let line = match how.is_empty() {
                 true => format!("{what:>8}: {name}\n"),
                 false => format!(
@@ -66,10 +67,12 @@ pub fn main() -> ExitCode {
                 central::read(&mut file).map_err(|why| format!("{}: {why}", archive.display()))?;
             Ok((file, directory))
         });
+
         match read {
             Ok(read) => old = Some(read),
             Err(why) => {
                 told.error(&why);
+
                 return ExitCode::from(FAILURE);
             }
         }
@@ -90,6 +93,7 @@ pub fn main() -> ExitCode {
                 links: run.has("-y"),
                 exclude: run.values("-x").iter().map(|p| Pattern::new(p)).collect(),
             };
+
             let key = fs::metadata(archive).ok().map(|m| (m.dev(), m.ino()));
             let members = update::gather(paths, &options, key, &mut told);
             if members.is_empty() && old.is_none() {
@@ -106,6 +110,7 @@ pub fn main() -> ExitCode {
         .read(true)
         .create_new(true)
         .open(&temporary);
+
     let file = match made {
         Ok(file) => file,
         Err(e) => {
@@ -124,6 +129,7 @@ pub fn main() -> ExitCode {
             args::level(&run),
             &mut told,
         ),
+
         (None, _) => {
             update::update::<_, BufReader<File>>(out, None, &members, args::level(&run), &mut told)
         }
@@ -141,6 +147,7 @@ pub fn main() -> ExitCode {
             }
             fs::rename(&temporary, archive)
         });
+
     if let Err(e) = placed {
         let _ = fs::remove_file(&temporary);
         told.error(&format!("cannot write {}: {e}", archive.display()));

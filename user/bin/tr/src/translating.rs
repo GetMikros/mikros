@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Operand::one("set1", Kind::Text, "the characters to find"),
         Operand::optional("set2", Kind::Text, "the characters to put in their place"),
     ],
+
     options: &[
         Opt::both("complement", 'c', "use the characters not in set1"),
         Opt::both("delete", 'd', "delete the characters of set1"),
@@ -43,6 +44,7 @@ fn class_has(class: &str, c: u8) -> bool {
         "cntrl" => c.is_ascii_control(),
         "digit" => c.is_ascii_digit(),
         "graph" => c.is_ascii_graphic(),
+
         "lower" => c.is_ascii_lowercase(),
         "print" => c.is_ascii_graphic() || c == b' ',
         "punct" => c.is_ascii_punctuation(),
@@ -69,6 +71,7 @@ fn escaped(chars: &[char], at: usize) -> (char, usize) {
         return (chars[at], at + 1);
     }
     let c = chars[at + 1];
+
     let simple = match c {
         'a' => Some('\x07'),
         'b' => Some('\x08'),
@@ -83,9 +86,11 @@ fn escaped(chars: &[char], at: usize) -> (char, usize) {
     if let Some(s) = simple {
         return (s, at + 2);
     }
+
     if c.is_digit(8) {
         let mut value = 0u32;
         let mut end = at + 1;
+
         while end < chars.len() && end < at + 4 {
             let Some(d) = chars[end].to_digit(8) else {
                 break;
@@ -96,6 +101,7 @@ fn escaped(chars: &[char], at: usize) -> (char, usize) {
             value = value * 8 + d;
             end += 1;
         }
+
         return (char::from_u32(value).unwrap_or('\0'), end);
     }
     (c, at + 2)
@@ -116,6 +122,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
                 ':' => {
                     if let Some(end) = find(at + 2, &[':', ']']) {
                         let name: String = chars[at + 2..end].iter().collect();
+
                         let Some(class) = CLASSES.iter().find(|c| **c == name) else {
                             return Err(format!("invalid character class {name}"));
                         };
@@ -124,6 +131,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
                         continue;
                     }
                 }
+
                 '=' => {
                     if chars.get(at + 3) == Some(&'=') && chars.get(at + 4) == Some(&']') {
                         items.push(Item::Char(chars[at + 2]));
@@ -143,6 +151,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
                             d if d.starts_with('0') => usize::from_str_radix(d, 8).ok(),
                             d => d.parse().ok(),
                         };
+
                         if digits.is_empty() || count.is_some() {
                             items.push(Item::Repeat(c, count.filter(|n| *n > 0)));
                             at = end + 1;
@@ -161,6 +170,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
                 return Err(format!("the range {c}-{end} runs backwards"));
             }
             items.push(Item::Range(c, end));
+
             at = after;
         } else {
             items.push(Item::Char(c));
@@ -173,6 +183,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
 /// The characters of `items`, with `fill` characters for a `[c*]`.
 fn expand(items: &[Item], fill: usize) -> Vec<char> {
     let mut chars = Vec::new();
+
     for item in items {
         match item {
             Item::Char(c) => chars.push(*c),
@@ -180,6 +191,7 @@ fn expand(items: &[Item], fill: usize) -> Vec<char> {
             Item::Class(class) => {
                 chars.extend((0..128u8).filter(|b| class_has(class, *b)).map(char::from))
             }
+
             Item::Repeat(c, Some(n)) => chars.extend(std::iter::repeat_n(*c, *n)),
             Item::Repeat(c, None) => chars.extend(std::iter::repeat_n(*c, fill)),
         }
@@ -207,6 +219,7 @@ fn second_set(text: &str, length: usize, translating: bool) -> Result<Vec<char>,
     if fills > 1 {
         return Err("set2 takes at most one [c*]".into());
     }
+
     if translating
         && items
             .iter()
@@ -252,6 +265,7 @@ impl Map {
     fn get(&self, c: char) -> char {
         match self {
             Map::Table(table) => table.get(&c).copied().unwrap_or(c),
+
             Map::Complement { set1, set2 } => match set1.binary_search(&c) {
                 Ok(_) => c,
                 Err(below) => {
@@ -287,6 +301,7 @@ impl Tr {
                 ..Tr::default()
             }),
             (true, true, None) => Err("missing set2, the characters to squeeze".into()),
+
             (true, true, Some(set2)) => Ok(Tr {
                 delete: Some(Set::new(set1, complement)),
                 squeeze: Some(Set::new(second_set(set2, 0, false)?, false)),
@@ -303,11 +318,13 @@ impl Tr {
                 if set2.is_empty() && (complement || !set1.is_empty()) {
                     return Err("set2 must not be empty".into());
                 }
+
                 let map = match complement {
                     true => Map::Complement {
                         set1: Set::new(set1, false).chars,
                         set2: set2.clone(),
                     },
+
                     false => {
                         let last = set2.last().copied().unwrap_or('\0');
                         let table = set1
@@ -370,6 +387,7 @@ impl<'a> Translator<'a> {
                 if self.tr.delete.as_ref().is_some_and(|d| d.has(c)) {
                     continue;
                 }
+
                 let c = self.tr.map.as_ref().map_or(c, |m| m.get(c));
                 if self.last == Some(c) && self.tr.squeeze.as_ref().is_some_and(|s| s.has(c)) {
                     continue;
@@ -377,6 +395,7 @@ impl<'a> Translator<'a> {
                 out.extend_from_slice(c.encode_utf8(&mut buffer).as_bytes());
                 self.last = Some(c);
             }
+
             if !chunk.invalid().is_empty() {
                 out.extend_from_slice(chunk.invalid());
                 self.last = None;
@@ -393,6 +412,7 @@ fn incomplete(bytes: &[u8]) -> usize {
         if b & 0xc0 == 0x80 {
             continue;
         }
+
         let needs = match b {
             0xc0..=0xdf => 2,
             0xe0..=0xef => 3,
@@ -442,6 +462,7 @@ mod tests {
         assert_eq!(first_set("[=e=]x").unwrap(), ['e', 'x']);
         assert_eq!(first_set("a-").unwrap(), ['a', '-']);
         assert_eq!(first_set("[a").unwrap(), ['[', 'a']);
+
         assert_eq!(first_set("\\\\-").unwrap(), ['\\', '-']);
         assert!(first_set("z-a").is_err());
         assert!(first_set("[:nope:]").is_err());
@@ -470,6 +491,7 @@ mod tests {
         assert_eq!(tr_text(&["-d", "[:digit:]"], "a1b22c"), "abc");
         assert_eq!(tr_text(&["-dc", "a-z\\n"], "Hi, there!\n"), "ithere\n");
         assert_eq!(tr_text(&["-s", " "], "a   b  c"), "a b c");
+
         assert_eq!(
             tr_text(&["-cs", "a-z", "\\n"], "one, two  three"),
             "one\ntwo\nthree"

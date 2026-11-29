@@ -7,6 +7,7 @@
  * a timer.
  */
 #include <linux/workqueue.h>
+
 #include <linux/slab.h>
 #include <linux/sched.h>
 #include <linux/timer.h>
@@ -27,6 +28,7 @@ struct workqueue_struct {
 	/* The work items that workers run, and how many workers there are
 	 * and wait for work. */
 	struct work_struct *running[RUNNING_MAX];
+
 	int workers, idle;
 	/* How many items have been queued, and ran or were cancelled. */
 	u64 queued, finished;
@@ -106,6 +108,7 @@ static void worker(void *arg)
 				goto out;
 		}
 		list_del_init(&work->entry);
+
 		for (slot = 0; wq->running[slot]; slot++)
 			;
 		wq->running[slot] = work;
@@ -170,6 +173,7 @@ bool queue_delayed_work_on(int cpu, struct workqueue_struct *wq,
 		return false;
 	dwork->wq = wq;
 	dwork->cpu = cpu;
+
 	if (!delay) {
 		enqueue(wq, &dwork->work);
 		return true;
@@ -187,6 +191,7 @@ static bool dequeue(struct work_struct *work)
 	if (!wq)
 		return test_and_clear_bit(WORK_STRUCT_PENDING_BIT, work_data_bits(work));
 	spin_lock(&wq->lock);
+
 	if (test_bit(WORK_STRUCT_PENDING_BIT, work_data_bits(work)) && !list_empty(&work->entry)) {
 		list_del_init(&work->entry);
 		clear_bit(WORK_STRUCT_PENDING_BIT, work_data_bits(work));
@@ -344,6 +349,7 @@ struct workqueue_struct *alloc_workqueue_noprof(const char *fmt, unsigned int fl
 	if (flags & __WQ_ORDERED)
 		max_active = 1;
 	else if (!max_active)
+
 		max_active = WQ_DFL_ACTIVE;
 	wq->flags = flags;
 	wq->max_active = clamp(max_active, 1, RUNNING_MAX);
@@ -387,6 +393,7 @@ void mikros_workqueue_init(void)
 	if (!system_percpu_wq || !system_dfl_wq)
 		panic("no memory for the system workqueues");
 	system_wq = system_percpu_wq;
+
 	system_highpri_wq = system_percpu_wq;
 	system_long_wq = system_percpu_wq;
 	system_freezable_wq = system_percpu_wq;

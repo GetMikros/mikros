@@ -11,6 +11,7 @@ use mikros_bootfs::server::{Executable, Fs};
 use mikros_manifest::path;
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, endpoints};
+
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::fs::{
     MemoryFlags, Node, NodeAsyncClient, NodeType, OpenFlags, Rights,
@@ -40,6 +41,7 @@ pub const DEFAULT_UMASK: u32 = u32::MAX;
 /// The most entries one `Handles` or `Namespace` batch carries.
 const BATCH_MAX: usize = 32;
 const SAME_RIGHTS: u32 = 1 << 31;
+
 /// Handle rights of the clock page. `TRANSFER` lets it be sent and
 /// `INSPECT` lets the receiver check its type; the receiver keeps
 /// `READ` and `MAP`.
@@ -118,6 +120,7 @@ fn script_line(file: &[u8]) -> Result<Option<(String, Option<String>)>, Status> 
     let Some(rest) = file.strip_prefix(b"#!") else {
         return Ok(None);
     };
+
     let head = &rest[..rest.len().min(SCRIPT_LINE_MAX - 2)];
     let end = head
         .iter()
@@ -177,6 +180,7 @@ impl Mapped {
         let mut mem = 0;
         // SAFETY: the out pointer is valid for the call.
         let status = unsafe { sys::mem_create(len, 0, &mut mem) };
+
         if status != mikros_rt::OK {
             return Err(status);
         }
@@ -184,6 +188,7 @@ impl Mapped {
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         // SAFETY: the pointer describes `count` bytes of the file.
         let status = unsafe { sys::mem_write(mem.raw(), 0, file[start..].as_ptr(), count as u64) };
+
         if status != mikros_rt::OK {
             return Err(status);
         }
@@ -236,6 +241,7 @@ async fn resolve(
     reactor: &Reactor,
 ) -> Result<Program, Status> {
     let normal = path::normalize(path).ok_or(Status::InvalidArgs)?;
+
     let (origin, rest) = programs.find(&normal).ok_or(Status::NotFound)?;
 
     match origin {
@@ -268,6 +274,7 @@ async fn resolve(
             }
             let memory = reply(file.get_memory_object(MemoryFlags::EXECUTE).await)?.memory;
             let file = map_file(own, memory, attributes.size)?;
+
             Ok(Program::File {
                 file,
                 system: *system,
@@ -283,6 +290,7 @@ async fn refused(dir: &NodeAsyncClient, name: &str, denied: Status, reactor: &Re
     if denied != Status::AccessDenied {
         return denied;
     }
+
     let Ok(file) = namespace::open(dir, name, OpenFlags(0), 0, Rights::READ, reactor).await else {
         return denied;
     };
@@ -303,6 +311,7 @@ fn reply<T>(
 ) -> Result<T, Status> {
     match r {
         Ok(Ok(r)) => Ok(r),
+
         Ok(Err(e)) => Err(namespace::status(e)),
         Err(_) => Err(Status::Internal),
     }
@@ -315,6 +324,7 @@ fn map_file(own: Handle, memory: OwnedHandle, size: u64) -> Result<Mapped, Statu
     let mut at = 0;
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     check(unsafe { sys::vm_map(own, PERM_READ, 0, memory.raw(), 0, len, &mut at) })?;
+
     Ok(Mapped {
         memory,
         at,
@@ -335,6 +345,7 @@ fn load_image(fs: &Rc<Fs>, process: Handle, program: &Program) -> Result<Image, 
             .map(OwnedHandle::into_raw)
             .map_err(mikros_loader::Error::Status)
     };
+
     let shared = match program {
         Program::Boot(executable) => executable.shared.raw(),
         Program::File { file, .. } => file.memory.raw(),
@@ -346,6 +357,7 @@ fn load_image(fs: &Rc<Fs>, process: Handle, program: &Program) -> Result<Image, 
         private: &private,
     };
     let loaded = mikros_loader::load(process, &image).map_err(loading)?;
+
     Ok(Image {
         base: loaded.base,
         entry: loaded.entry,
@@ -378,6 +390,7 @@ async fn resolve_first(
     reactor: &Reactor,
 ) -> Result<Program, Status> {
     let under_system = path::normalize(path).is_some_and(|p| p.starts_with("/system/"));
+
     if let Some(first) = lookup.first.filter(|_| lookup.everywhere || under_system) {
         match resolve(fs, first, own, path, reactor).await {
             Err(Status::NotFound) => {}
@@ -415,6 +428,7 @@ pub async fn load(
         return Err(Status::InvalidArgs);
     }
     let mut interpreted = None;
+
     if !native(executable.file()) {
         let (interpreter, argument) =
             script_line(executable.file())?.ok_or(Status::NotSupported)?;
@@ -439,6 +453,7 @@ pub async fn load(
     // SAFETY: the handle was just created for us.
     let process = unsafe { OwnedHandle::from_raw(process) };
     let loaded = load_image(fs, process.raw(), &executable)?;
+
     // The loader accepts only the one dynamic linker.
     let (entry, interpreter_base) = if loaded.dynamic {
         let path = core::str::from_utf8(mikros_loader::INTERPRETER).expect("an ASCII path");
@@ -448,6 +463,7 @@ pub async fn load(
         if linked.dynamic {
             return Err(Status::InvalidArgs);
         }
+
         if application {
             let (start, len) = linked.code.ok_or(Status::InvalidArgs)?;
             // SAFETY: the call takes no pointers.
@@ -479,6 +495,7 @@ pub async fn load(
             thread,
             bootstrap: BootstrapClient::new(ours),
             base: loaded.base,
+
             phdr: loaded.phdr,
             phnum: loaded.phnum,
             interpreter_base,
@@ -542,6 +559,7 @@ pub fn with_variables(
         .iter()
         .map(|(name, value)| format!("{name}={value}").into_bytes())
         .collect();
+
     let env: Vec<&[u8]> = env
         .into_iter()
         .filter(|var| {
@@ -565,6 +583,7 @@ pub fn with_interpreter(
     script: &str,
 ) -> Result<OwnedHandle, Status> {
     let bytes = read_arguments(&arguments)?;
+
     let (args, env) = decode(&bytes).ok_or(Status::InvalidArgs)?;
     let args: Vec<&[u8]> = before
         .iter()
@@ -580,6 +599,7 @@ pub fn with_interpreter(
 fn read_arguments(arguments: &OwnedHandle) -> Result<Vec<u8>, Status> {
     let mut record = [0u8; 0x18];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     check(unsafe {
         sys::object_get_info(
@@ -590,6 +610,7 @@ fn read_arguments(arguments: &OwnedHandle) -> Result<Vec<u8>, Status> {
             &mut len,
         )
     })?;
+
     let mut size = [0; 8];
     size.copy_from_slice(&record[..8]);
     let size = u64::from_le_bytes(size).min(ARGUMENTS_MAX);
@@ -611,6 +632,7 @@ fn decode(bytes: &[u8]) -> Option<(Strings<'_>, Strings<'_>)> {
         Some(u32::from_le_bytes(word) as usize)
     };
     let (argc, envc) = (count(0)?, count(4)?);
+
     let mut rest = bytes.get(8..)?;
     let mut strings: Vec<&[u8]> = Vec::new();
     for _ in 0..argc + envc {
@@ -653,6 +675,7 @@ pub struct Transfer {
     pub pid: u32,
     pub parent: u32,
     pub user: u32,
+
     pub app_id: String,
     /// The `arguments` memory object.
     pub arguments: OwnedHandle,
@@ -667,6 +690,7 @@ pub struct Transfer {
     pub namespace: Vec<NamespaceEntry>,
     /// The folder the program starts in.
     pub working_directory: String,
+
     /// The program's file creation mask.
     pub umask: u32,
     /// The path the executable was found at, and the folder of its
@@ -688,6 +712,7 @@ impl Started {
             parent: transfer.parent,
             user: transfer.user,
             app_id: transfer.app_id,
+
             bundle: transfer.bundle,
             arguments: transfer.arguments,
             handle_count: transfer.handles.len() as u32,
@@ -703,6 +728,7 @@ impl Started {
                 .transpose()?,
             clock_page: duplicate(transfer.clock_page, TRANSFER | READ | MAP | INSPECT)?,
             program_base: self.base,
+
             program_phdr: self.phdr,
             program_phnum: self.phnum,
             interpreter_base: self.interpreter_base,

@@ -57,6 +57,7 @@ impl Sources {
             output,
             error,
         };
+
         let log = self.log.borrow().clone();
         match log {
             Some(log) => self.send(log, source),
@@ -74,6 +75,7 @@ impl Sources {
                 error,
             } = source;
             let added = log.add(pid, app_id.clone(), output, error).await;
+
             if !matches!(added, Ok(Ok(_))) {
                 mikros_rt::log!(
                     Error,
@@ -81,6 +83,7 @@ impl Sources {
                 );
                 // The log service ended; streams wait for the next one.
                 let mut current = this.log.borrow_mut();
+
                 if current.as_ref().is_some_and(|l| Rc::ptr_eq(l, &log)) {
                     *current = None;
                 }
@@ -95,6 +98,7 @@ impl Sources {
             return;
         };
         let me = self.me.clone();
+
         if provider
             .connect(SOURCES.into(), None, server.into_handle(), me)
             .is_err()
@@ -102,6 +106,7 @@ impl Sources {
             mikros_rt::log!(Error, "connecting to the log service's {SOURCES} failed");
             return;
         }
+
         let log = Rc::new(SourcesAsyncClient::new(client, self.reactor.clone()));
         *self.log.borrow_mut() = Some(log.clone());
         for source in self.kept.take() {

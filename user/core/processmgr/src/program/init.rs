@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 use mikros_bootfs::server::Fs;
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd, endpoints};
+
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::process::{
     HandleRole, InitBootstrap, InitBootstrapAsyncServer, InitBootstrapRegisterResponse,
@@ -30,6 +31,7 @@ const SERVICE_MANAGER_PATH: &str = "/system/servicemgr";
 const SERVICE_MANAGER_APP: &str = "system.servicemgr";
 /// The identity of the process manager's own directory.
 const PROCESS_MANAGER_APP: &str = "system.processmgr";
+
 /// The IDs of the boot handles that init passes to the service manager.
 const BOOT_HANDLE_IDS: core::ops::RangeInclusive<u32> = 1..=5;
 /// The `USER` startup handle ID of the service manager's control
@@ -46,6 +48,7 @@ pub struct Manager {
     /// its larger blocks into.
     _process: OwnedHandle,
     shared: Rc<Shared>,
+
     init_process: Option<OwnedHandle>,
     init: Option<ServerEnd<InitBootstrap>>,
     /// The process ID of the service manager, once its start began.
@@ -66,6 +69,7 @@ impl Manager {
     ) -> Result<Manager, sys::Status> {
         let ManagerStartup {
             process,
+
             init_process,
             budget,
             boot_image,
@@ -88,6 +92,7 @@ impl Manager {
         if status != mikros_rt::OK {
             return Err(status);
         }
+
         // SAFETY: the kernel just created the handle for us.
         let own = unsafe { OwnedHandle::from_raw(own) };
         Ok(Manager {
@@ -107,12 +112,14 @@ impl Manager {
             return;
         };
         let server = InitBootstrapAsyncServer::new(end, self.shared.reactor.clone());
+
         loop {
             match server.next().await {
                 Ok(InitBootstrapRequest::Register(_, responder)) => {
                     let result = self.register();
                     let _ = responder.reply(server.server(), result);
                 }
+
                 Ok(InitBootstrapRequest::StartServiceManager(request, responder)) => {
                     let result = self.start_service_manager(request.handles).await;
                     let _ = responder.reply(server.server(), result);
@@ -125,6 +132,7 @@ impl Manager {
     /// Creates init's record, once.
     fn register(&mut self) -> Result<InitBootstrapRegisterResponse, Status> {
         let process = self.init_process.take().ok_or(Status::BadState)?;
+
         let record = Record {
             koid: koid(&process)?,
             parent: 0,
@@ -135,6 +143,7 @@ impl Manager {
             login_session: 0,
             admin: 0,
             rebound: None,
+
             budget: duplicate(self.shared.budget.raw(), SAME_RIGHTS)?,
             path: "init".into(),
             // init's programs come from the boot file system.
@@ -162,6 +171,7 @@ impl Manager {
         if self.init_process.is_some() || self.service_manager.is_some() {
             return Err(Status::BadState);
         }
+
         let boot_handle =
             |h: &StartupHandle| h.role == HandleRole::User && BOOT_HANDLE_IDS.contains(&h.id);
         if !init_handles.iter().all(boot_handle) {
@@ -175,6 +185,7 @@ impl Manager {
             .reserve()
             .ok_or(Status::NoResources)?;
         self.service_manager = Some(pid);
+
         let (control, control_end) =
             endpoints::<ProcessDirectory>().map_err(|_| Status::NoResources)?;
         let control = ProcessDirectoryAsyncClient::new(control, self.shared.reactor.clone());
@@ -191,6 +202,7 @@ impl Manager {
             programs: Rc::new(Programs::boot()),
             programs_first: None,
             parent: INIT_PID,
+
             process_group: INIT_GROUP,
             session: INIT_GROUP,
             app_id: SERVICE_MANAGER_APP.into(),
@@ -206,6 +218,7 @@ impl Manager {
                 Some(word) => start::arguments(&[SERVICE_MANAGER_PATH, word])?,
                 None => start::arguments(&[SERVICE_MANAGER_PATH])?,
             },
+
             handles,
             service_manager: true,
             by_service_manager: false,
@@ -237,6 +250,7 @@ impl Manager {
                 return Err(status);
             }
         };
+
         // Namespaces come from profiles once the root file system is
         // published, through a directory of the process manager's own.
         let shared = self.shared.clone();
@@ -249,6 +263,7 @@ impl Manager {
                 namespaces.prepare_root(&shared, directory, reactor).await
             });
         }
+
         // The EFI system partition the system booted from comes as
         // `/system/boot/efi` once its file system is published, through another
         // directory of the process manager's own, which waits for it.
@@ -270,11 +285,13 @@ impl Manager {
                 shared.volumes.clone().watch(directory).await;
             });
         }
+
         // Processes get the time page once the time service gives it,
         // through another directory of the process manager's own; none
         // waits for it.
         if let Ok(directory) = bind_own_directory(&self.shared, &control).await {
             let shared = self.shared.clone();
+
             self.shared.spawner.spawn(async move {
                 let reactor = shared.reactor.clone();
                 let directory = DirectoryAsyncClient::new(directory, reactor.clone());
@@ -290,6 +307,7 @@ impl Manager {
         self.shared.spawner.spawn(connect);
         let shared = self.shared.clone();
         let me = own_identity(&self.shared)?;
+
         self.shared.spawner.spawn(async move {
             let reactor = shared.reactor.clone();
             shared.permissions.connect(own, &reactor, me).await;
@@ -334,6 +352,7 @@ async fn time_page(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Optio
     let connected = directory
         .connect(CLOCK.into(), None, server.into_handle())
         .await;
+
     if !matches!(connected, Ok(Ok(_))) {
         return None;
     }

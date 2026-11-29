@@ -45,6 +45,7 @@ pub fn ranges() {
             first: 0,
             last: 0,
         };
+
         // SAFETY: the pointers are valid for the call.
         let status = unsafe {
             mikros_acpi_ecam(
@@ -55,6 +56,7 @@ pub fn ranges() {
                 &mut range.last,
             )
         };
+
         if status != AE_OK {
             break;
         }
@@ -70,6 +72,7 @@ fn bus(segment: u16, bus: u8) -> Option<u64> {
     if let Some(&(_, _, at)) = buses.iter().find(|&&(s, b, _)| s == segment && b == bus) {
         return Some(at);
     }
+
     let range = RANGES
         .lock()
         .iter()
@@ -100,6 +103,7 @@ fn address(id: *const PciId, register: u32, width: u32) -> Result<u64, Status> {
     // SAFETY: ACPICA passes a valid ID.
     let id = unsafe { &*id };
     let bytes = width / 8;
+
     let (Ok(number), true, true) = (
         u8::try_from(id.bus),
         id.device < 32 && id.function < 8,
@@ -122,6 +126,7 @@ extern "C" fn AcpiOsReadPciConfiguration(
     if value.is_null() {
         return AE_BAD_PARAMETER;
     }
+
     match address(id, register, width) {
         Ok(at) => {
             // SAFETY: the bus is mapped, and `address` checked the access;
@@ -144,8 +149,10 @@ extern "C" fn AcpiOsWritePciConfiguration(
         Ok(at) => {
             // SAFETY: the bus is mapped, and `address` checked the access.
             unsafe { physical::write(at, value, width) };
+
             AE_OK
         }
+
         Err(status) => status,
     }
 }

@@ -25,6 +25,7 @@ unsafe extern "C" {
         len: u32,
         node: *mut *mut c_void,
     ) -> i32;
+
     fn mikros_btrfs_lookup_cached(
         dir: *mut c_void,
         name: *const c_char,
@@ -41,6 +42,7 @@ unsafe extern "C" {
         count: usize,
         nowait: bool,
     ) -> c_long;
+
     fn mikros_btrfs_read_link(node: *mut c_void, buf: *mut u8, size: c_int) -> i32;
     fn mikros_btrfs_read_dir(
         dir: *mut c_void,
@@ -70,6 +72,7 @@ unsafe extern "C" {
         new_len: u32,
         flags: u32,
     ) -> i32;
+
     fn mikros_btrfs_link(
         node: *mut c_void,
         new_dir: *mut c_void,
@@ -77,6 +80,7 @@ unsafe extern "C" {
         new_len: u32,
     ) -> i32;
     fn mikros_btrfs_write(node: *mut c_void, offset: u64, buf: *const u8, count: usize) -> c_long;
+
     fn mikros_btrfs_append(
         node: *mut c_void,
         buf: *const u8,
@@ -94,6 +98,7 @@ unsafe extern "C" {
         owner: u32,
         group: u32,
     ) -> i32;
+
     fn mikros_btrfs_sync(node: *mut c_void) -> i32;
     fn mikros_btrfs_get_xattr(
         node: *mut c_void,
@@ -108,6 +113,7 @@ unsafe extern "C" {
         value: *const u8,
         size: core::ffi::c_ulong,
     ) -> i32;
+
     fn mikros_btrfs_clone_range(
         dst: *mut c_void,
         dst_offset: u64,
@@ -165,6 +171,7 @@ pub struct Attributes {
     /// The device of the node's file system, which each subvolume has
     /// one of its own of: with `inode`, what tells nodes apart.
     pub device: u32,
+
     pub size: u64,
     /// The bytes of the disk that the node takes.
     pub allocated: u64,
@@ -213,6 +220,7 @@ impl Mount {
         // SAFETY: the mount is mounted, and the pointer is valid for the
         // call.
         result(unsafe { mikros_btrfs_root(self.0, &mut node) })?;
+
         Ok(Node {
             node,
             mount: PhantomData,
@@ -238,6 +246,7 @@ impl<'m> Node<'m> {
     pub fn lookup(&self, name: &[u8]) -> Result<Node<'m>, i32> {
         let len = u32::try_from(name.len()).map_err(|_| -36)?;
         let mut node = core::ptr::null_mut();
+
         // SAFETY: the node is alive, and the pointers are valid for the
         // call.
         result(unsafe { mikros_btrfs_lookup(self.node, name.as_ptr().cast(), len, &mut node) })?;
@@ -254,6 +263,7 @@ impl<'m> Node<'m> {
     pub fn lookup_cached(&self, name: &[u8]) -> Result<Node<'m>, i32> {
         let len = u32::try_from(name.len()).map_err(|_| -36)?;
         let mut node = core::ptr::null_mut();
+
         // SAFETY: as for `lookup()`.
         result(unsafe {
             mikros_btrfs_lookup_cached(self.node, name.as_ptr().cast(), len, &mut node)
@@ -312,6 +322,7 @@ impl<'m> Node<'m> {
         mut entry_fn: impl FnMut(&[u8], u64, u32) -> bool,
     ) -> Result<(), i32> {
         let mut callback: EntryFn<'_> = &mut entry_fn;
+
         // SAFETY: as for `lookup()`; the shim calls `entry` with the
         // callback only during the call.
         result(unsafe {
@@ -362,6 +373,7 @@ impl<'m> Node<'m> {
                 &mut node,
             )
         })?;
+
         Ok(Node {
             node,
             mount: PhantomData,
@@ -451,6 +463,7 @@ impl<'m> Node<'m> {
         // SAFETY: as for `create()`, for both nodes.
         let cloned =
             unsafe { mikros_btrfs_clone_range(self.node, offset, source.node, source_offset, len) };
+
         u64::try_from(cloned).map_err(|_| cloned as i32)
     }
 
@@ -463,6 +476,7 @@ impl<'m> Node<'m> {
                 mask |= bit;
             }
         };
+
         set(0x1, changes.mode.is_some());
         set(0x2, changes.accessed.is_some());
         set(0x4, changes.modified.is_some());
@@ -471,6 +485,7 @@ impl<'m> Node<'m> {
 
         let accessed = changes.accessed.unwrap_or_default();
         let modified = changes.modified.unwrap_or_default();
+
         // SAFETY: as for `create()`.
         result(unsafe {
             mikros_btrfs_set_attributes(
@@ -494,6 +509,7 @@ impl<'m> Node<'m> {
         let ret = unsafe {
             mikros_btrfs_get_xattr(self.node, name.as_ptr(), value.as_mut_ptr(), max as _)
         };
+
         match ret {
             ENODATA => Ok(None),
             n if n < 0 => Err(n),
@@ -570,6 +586,7 @@ impl Shared {
     /// The node that shared the file must be alive.
     pub unsafe fn lend_page(&self, index: u64) -> Result<*mut u8, i32> {
         let mut page = core::ptr::null_mut();
+
         // SAFETY: the caller vouches for the node; the out pointer is
         // valid for the call.
         result(unsafe { mikros_btrfs_lend_page(self.0, index, &mut page) })?;

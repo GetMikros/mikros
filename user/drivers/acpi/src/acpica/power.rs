@@ -19,6 +19,7 @@ const RESET: u32 = 0x06;
 /// How long a reset through the FADT's register may take before the
 /// reset control register is written.
 const RESET_WAIT: i64 = 1_000_000_000;
+
 /// The power registers of `mikros_acpi_power_register`: the PM1a and PM1b
 /// control registers, the reset register, the PM1a and PM1b event blocks
 /// and the GPE0 and GPE1 blocks.
@@ -38,6 +39,7 @@ unsafe extern "C" {
         address: *mut u64,
         bytes: *mut u32,
     ) -> Status;
+
     fn mikros_acpi_operation_regions(
         found: extern "C" fn(space: u32, address: u64, length: u64, context: *mut c_void),
         context: *mut c_void,
@@ -58,6 +60,7 @@ unsafe extern "C" {
 pub(crate) fn hold_resources() {
     for index in 0..POWER_REGISTERS {
         let (mut space, mut address, mut bytes) = (0, 0, 0);
+
         // SAFETY: the pointers are valid for the call.
         let found =
             unsafe { mikros_acpi_power_register(index, &mut space, &mut address, &mut bytes) };
@@ -73,6 +76,7 @@ pub(crate) fn hold_resources() {
             // The mapping is never given back.
             _ => physical::map(address, u64::from(bytes)).is_some(),
         };
+
         if !held {
             mikros_rt::log!(
                 Warning,
@@ -102,6 +106,7 @@ extern "C" fn region_found(space: u32, address: u64, length: u64, context: *mut 
 pub fn hold_operation_regions() -> (usize, usize) {
     let mut regions: Vec<(u32, u64, u64)> = Vec::new();
     let context = (&raw mut regions).cast::<c_void>();
+
     // SAFETY: `region_found` takes `context` as the vector, which lives
     // until the call returns.
     let walked = unsafe { mikros_acpi_operation_regions(region_found, context) };
@@ -123,11 +128,13 @@ pub fn hold_operation_regions() -> (usize, usize) {
             SPACE_MEMORY => physical::map(address, length).is_some(),
             _ => continue,
         };
+
         if kept {
             held += 1;
         } else {
             failed += 1;
             let what = if space == SPACE_IO { "ports" } else { "memory" };
+
             mikros_rt::log!(
                 Warning,
                 "acpi: holding the {what} at {address:#x}, {length:#x} long, failed"
@@ -160,6 +167,7 @@ pub fn power_off() -> Status {
             return prepared;
         }
     }
+
     // SAFETY: the glue takes no arguments.
     unsafe { mikros_acpi_enter_s5() }
 }
@@ -177,6 +185,7 @@ pub fn restart() -> Status {
             unsafe { sys::thread_sleep(now() + RESET_WAIT) };
         }
     }
+
     ports::write(RESET_CONTROL, RESET, 8);
     // SAFETY: the call takes no pointers.
     unsafe { sys::thread_sleep(now() + RESET_WAIT) };

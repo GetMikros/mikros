@@ -44,6 +44,7 @@ fn reclaims_the_page_cache() {
             assert_eq!(file.write(i << 20, &buf), Ok(1 << 20));
         }
         file.sync().unwrap();
+
         assert_within_memory("after writing");
         let mut expected = noise(9, 1 << 20);
         for i in 0..mib {
@@ -53,6 +54,7 @@ fn reclaims_the_page_cache() {
         }
         assert_within_memory("after reading");
     }
+
     drop(mount);
     image.check();
 }
@@ -66,6 +68,7 @@ fn gives_free_memory_back() {
     let image = Image::new("gives-back", 1 << 30, &[]);
     Disk::add(c"gives-back", image.open(), false).unwrap();
     let mount = Mount::new(c"/dev/gives-back", false, None).unwrap();
+
     {
         let root = mount.root().unwrap();
         let file = root.create(b"big", Kind::File, 0o644).unwrap();
@@ -75,6 +78,7 @@ fn gives_free_memory_back() {
         }
         file.sync().unwrap();
     }
+
     drop(mount);
     let kept = memory_kept();
     assert!(kept <= 64 << 20, "the shim keeps {kept} free bytes");

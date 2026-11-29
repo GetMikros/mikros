@@ -7,6 +7,7 @@
  */
 #include <linux/mm.h>
 #include <linux/gfp.h>
+
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
 #include <linux/highmem.h>
@@ -95,6 +96,7 @@ static struct page *take(unsigned int order)
 	for (o = order; o <= MAX_PAGE_ORDER; o++)
 		if (!list_empty(&free_area[o]))
 			break;
+
 	if (o > MAX_PAGE_ORDER && !list_empty(&released)) {
 		/* A block that went back to the host, which fills it again. */
 		page = list_first_entry(&released, struct page, buddy_list);
@@ -114,12 +116,14 @@ static struct page *take(unsigned int order)
 		o = MAX_PAGE_ORDER;
 	} else {
 		page = list_first_entry(&free_area[o], struct page, buddy_list);
+
 		list_del(&page->buddy_list);
 		__ClearPageBuddy(page);
 		set_page_private(page, 0);
 		if (o == MAX_PAGE_ORDER)
 			largest_free--;
 	}
+
 	/* The halves that are left over go to the lists below. */
 	while (o > order) {
 		struct page *half;
@@ -151,6 +155,7 @@ static void give_back(struct page *page, unsigned int order)
 		pfn &= ~(1UL << order);
 		order++;
 	}
+
 	page = pfn_to_page(pfn);
 	set_page_private(page, order);
 	__SetPageBuddy(page);
@@ -176,6 +181,7 @@ static void release_surplus(void)
 			list_del(&page->buddy_list);
 			largest_free--;
 		}
+
 		spin_unlock(&zone_lock);
 		if (!page)
 			return;
@@ -252,6 +258,7 @@ static struct page *alloc_block(gfp_t gfp, unsigned int order)
 			mikros_log("out of memory for an order-%u allocation", order);
 		return NULL;
 	}
+
 	mikros_node_account(-(1L << order));
 	set_page_count(page, 1);
 	if (order && (gfp & __GFP_COMP))
@@ -422,6 +429,7 @@ static void init_cache(struct kmem_cache *s, const char *name, unsigned int size
 	s->flags = flags;
 	s->ctor = ctor;
 	s->offset = ctor || (flags & SLAB_TYPESAFE_BY_RCU) ? ALIGN(size, sizeof(void *)) : 0;
+
 	s->stride = ALIGN(s->offset ? s->offset + sizeof(void *) : max_t(unsigned int, size, sizeof(void *)),
 			  s->align);
 	for (s->order = 0; s->order < 3; s->order++)
@@ -473,6 +481,7 @@ void *kmem_cache_alloc_noprof(struct kmem_cache *s, gfp_t gfp)
 		list_add(&page->lru, &s->partial);
 	}
 	page = list_first_entry(&s->partial, struct page, lru);
+
 	object = page->mapping;
 	page->mapping = *free_pointer(s, object);
 	if (!page->__folio_index++ && s->empty)
@@ -504,6 +513,7 @@ static void cache_free(struct kmem_cache *s, struct page *page, void *object)
 		list_add(&page->lru, &s->partial);
 	*free_pointer(s, object) = page->mapping;
 	page->mapping = object;
+
 	if (!--page->__folio_index) {
 		/* An empty slab goes, but for a few that are kept, and but
 		 * for those whose objects stay valid across RCU readers. */
@@ -514,6 +524,7 @@ static void cache_free(struct kmem_cache *s, struct page *page, void *object)
 			release = true;
 		}
 	}
+
 	spin_unlock(&s->lock);
 	if (release) {
 		page->mapping = NULL;
@@ -576,6 +587,7 @@ void kmem_cache_destroy(struct kmem_cache *s)
 		return;
 	if (s->flags & SLAB_TYPESAFE_BY_RCU)
 		rcu_barrier();
+
 	list_for_each_entry_safe(page, next, &s->partial, lru) {
 		if (page->__folio_index)
 			mikros_log("cache %s is destroyed with objects in use", s->name);
@@ -798,6 +810,7 @@ void *krealloc_node_align_noprof(const void *p, size_t new_size, unsigned long a
 	if (p && new_size <= old && IS_ALIGNED((unsigned long)p, align))
 		return (void *)p;
 	new = __kmalloc_noprof(max_t(size_t, new_size, align), flags);
+
 	if (!new)
 		return NULL;
 	if (p) {
@@ -947,6 +960,7 @@ void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved, gfp_t
 			return NULL;
 		spin_lock(&percpu_lock);
 		found->offset = ALIGN(dynamic_end, align);
+
 		found->size = size;
 		if (found->offset + size > UNIT_SIZE) {
 			spin_unlock(&percpu_lock);
@@ -955,6 +969,7 @@ void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved, gfp_t
 		}
 		dynamic_end = found->offset + size;
 	}
+
 	list_add(&found->list, &used_chunks);
 	offset = found->offset;
 	spin_unlock(&percpu_lock);

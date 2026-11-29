@@ -35,6 +35,7 @@ fn get(port: u16, count: u16) -> Result<(), (Refused, bool)> {
         return Err((Refused::OutOfRange, false));
     }
     let mut ports = PORTS.lock();
+
     if ports
         .enabled
         .iter()
@@ -42,6 +43,7 @@ fn get(port: u16, count: u16) -> Result<(), (Refused, bool)> {
     {
         return Ok(());
     }
+
     if let Some(&(_, _, status)) = ports
         .refused
         .iter()
@@ -58,6 +60,7 @@ fn get(port: u16, count: u16) -> Result<(), (Refused, bool)> {
             return Err((status, true));
         }
     };
+
     // SAFETY: the call takes no pointers.
     let status = unsafe {
         sys::process_ioports_enable(
@@ -67,6 +70,7 @@ fn get(port: u16, count: u16) -> Result<(), (Refused, bool)> {
             u64::from(count),
         )
     };
+
     if status != mikros_rt::OK {
         return Err((Refused::from_raw(status as i32), false));
     }
@@ -86,6 +90,7 @@ pub(crate) fn hold(port: u16, count: u16) -> Result<(), Refused> {
 pub(crate) fn enable(port: u16, count: u16) -> bool {
     match get(port, count) {
         Ok(()) => true,
+
         Err((status, refused)) => {
             if refused {
                 mikros_rt::log!(
@@ -114,11 +119,13 @@ pub fn read(port: u16, width: u32) -> Option<u32> {
                 asm!("in al, dx", out("al") value, in("dx") port, options(nomem, nostack, preserves_flags));
                 u32::from(value)
             }
+
             16 => {
                 let value: u16;
                 asm!("in ax, dx", out("ax") value, in("dx") port, options(nomem, nostack, preserves_flags));
                 u32::from(value)
             }
+
             _ => {
                 let value: u32;
                 asm!("in eax, dx", out("eax") value, in("dx") port, options(nomem, nostack, preserves_flags));
@@ -134,6 +141,7 @@ pub fn write(port: u16, value: u32, width: u32) -> bool {
     if !matches!(width, 8 | 16 | 32) || !enable(port, (width / 8) as u16) {
         return false;
     }
+
     // SAFETY: the process may use the ports, which only the hardware
     // reads.
     unsafe {
@@ -141,6 +149,7 @@ pub fn write(port: u16, value: u32, width: u32) -> bool {
             8 => {
                 asm!("out dx, al", in("dx") port, in("al") value as u8, options(nomem, nostack, preserves_flags))
             }
+
             16 => {
                 asm!("out dx, ax", in("dx") port, in("ax") value as u16, options(nomem, nostack, preserves_flags))
             }
@@ -160,6 +169,7 @@ extern "C" fn AcpiOsReadPort(port: u64, value: *mut u32, width: u32) -> Status {
     if value.is_null() {
         return AE_BAD_PARAMETER;
     }
+
     match read(port, width) {
         Some(read) => {
             // SAFETY: ACPICA passes a pointer to write the value to.

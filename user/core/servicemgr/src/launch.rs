@@ -7,6 +7,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use mikros_manifest::Service;
+
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::{OwnedHandle, endpoints};
 use mikros_rt::interfaces::mikros::process::{
@@ -62,6 +63,7 @@ pub async fn launch(
     mut handles: Vec<StartupHandle>,
 ) -> Result<Started, String> {
     handles.extend(boot.priority(service.priority)?);
+
     handles.extend(boot.give(&service.boot_handles)?);
 
     let (provider, server) = endpoints::<Provider>().map_err(|e| format!("{e:?}"))?;
@@ -70,6 +72,7 @@ pub async fn launch(
         id: 0,
         handle: server.into_handle(),
     });
+
     let (output, output_end) = stream()?;
     let (error, error_end) = stream()?;
     handles.push(StartupHandle {
@@ -83,6 +86,7 @@ pub async fn launch(
         id: STDERR_ID,
         handle: error,
     });
+
     let request = SpawnRequest {
         path: service.binary.clone(),
         arguments: arguments(&[&service.binary]).map_err(|s| format!("arguments: {s}"))?,
@@ -113,6 +117,7 @@ pub async fn exited(reactor: &Reactor, process: &OwnedHandle) -> Option<(i64, u3
     reactor.signals(process.raw(), TERMINATED).await.ok()?;
     let mut record = [0u8; INFO_PROCESS_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -123,6 +128,7 @@ pub async fn exited(reactor: &Reactor, process: &OwnedHandle) -> Option<(i64, u3
             &mut len,
         )
     };
+
     if status != mikros_rt::OK {
         return None;
     }
@@ -140,6 +146,7 @@ pub fn memory(bytes: &[u8]) -> Result<OwnedHandle, sys::Status> {
     if status != mikros_rt::OK {
         return Err(status);
     }
+
     // SAFETY: the kernel just created the handle for us.
     let mem = unsafe { OwnedHandle::from_raw(mem) };
     // SAFETY: the pointer and length describe `bytes`.
