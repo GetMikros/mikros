@@ -348,29 +348,34 @@ impl Display {
         }
     }
 
-    /// Destroys every buffer and sync object of the closed connection,
-    /// and turns the scanouts off but `log`'s, which the log is shown on
-    /// next, and the cursors.
-    pub fn closed(self: &Rc<Self>, log: Option<u32>) {
+    /// Destroys every buffer and sync object of the closed connection but
+    /// those that the scanouts show, which stay on the scanouts, and in
+    /// memory, until the next owner commits another buffer to the scanout
+    /// (MIKSPEC-0029.R29, MIKSPEC-0031.R20), and hides the cursors.
+    pub fn closed(self: &Rc<Self>) {
         for b in self.buffers.borrow_mut().values_mut() {
             b.destroyed = true;
         }
         self.syncs.borrow_mut().clear();
 
-        let shown: Vec<usize> = self
+        let cursors: Vec<usize> = self
             .crtcs
             .borrow()
             .iter()
             .enumerate()
-            .filter(|(_, c)| c.shown.is_some() || c.cursor.is_some())
+            .filter(|(_, c)| c.cursor.is_some())
             .map(|(i, _)| i)
             .collect();
         for crtc in self.crtcs.borrow_mut().iter_mut() {
-            *crtc = Crtc::default();
+            *crtc = Crtc {
+                shown: crtc.shown,
+                ..Crtc::default()
+            };
         }
 
         self.epoch.set(self.epoch.get() + 1);
-        // Nothing of what the planes showed is there any more.
+        // The next owner's first commit names all of what it shows as
+        // damaged.
         self.lacking
             .borrow_mut()
             .iter_mut()
@@ -378,17 +383,30 @@ impl Display {
         let display = self.clone();
 
         self.spawner.spawn(async move {
-            for i in shown {
-                if log != Some(i as u32) {
-                    let off = protocol::set_scanout(i as u32, 0, protocol::Rect::default());
-                    let _ = display.gpu.ok(&off).await;
-                }
+            for i in cursors {
                 let hide = protocol::update_cursor(i as u32, 0, 0, 0, (0, 0));
                 let _ = display.gpu.cursor(&hide).await;
             }
 
             display.release_unused();
         });
+    }
+
+    /// Lets go of what the scanout `scanout` showed of the closed
+    /// connection, when the log is drawn over it.
+    pub fn log_takes_over(self: &Rc<Self>, scanout: Option<u32>) {
+        let Some(index) = scanout else {
+            return;
+        };
+        let held = self
+            .crtcs
+            .borrow_mut()
+            .get_mut(index as usize)
+            .and_then(|crtc| crtc.shown.take());
+
+        if held.is_some() {
+            self.release_unused();
+        }
     }
 }
 

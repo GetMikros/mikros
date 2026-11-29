@@ -69,7 +69,7 @@ impl Backend for Device {
     }
 
     fn closed(&self) {
-        self.display.closed(self.log.scanout());
+        self.display.closed();
         self.log.released();
     }
 
@@ -83,6 +83,7 @@ impl Backend for Device {
     }
 
     fn with_screen(&self, draw: &mut dyn FnMut(&dyn Screen)) {
+        self.display.log_takes_over(self.log.scanout());
         draw(&*self.log);
     }
 }
