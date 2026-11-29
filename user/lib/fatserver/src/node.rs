@@ -100,7 +100,6 @@ impl<F: Format> Connection<F> {
     fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
-
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => {
@@ -583,7 +582,6 @@ impl<F: Format> Connection<F> {
         let mut volume = self.fs.volume.borrow_mut();
         let node = volume.find(from, &q.name).map_err(fs::error)?;
         // An entry that the rename replaces is gone; its slots may take
-
         // the moved entry.
         if let Ok(existing) = volume.find(to, &q.new_name)
             && F::place(&existing) != F::place(&node)

@@ -291,7 +291,6 @@ impl Unit {
             let [sys_mgt, _] = self.setting_bits(device);
             // SAFETY: the entry lies in the unit's device table; the
             // domain ID is written before the entry points at the tables,
-
             // and the unit rereads it after the invalidation below.
             unsafe {
                 dte.add(1).write_volatile(u64::from(id) | sys_mgt);

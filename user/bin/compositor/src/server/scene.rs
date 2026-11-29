@@ -123,7 +123,6 @@ impl Server {
         };
         // The layers, bottom to top: those of the layer surfaces below the
         // windows, the windows, the panels, the layer `top`, the active
-
         // fullscreen window, and the layer `overlay` (MIKSPEC-0076.R24).
         let layer = |layer: u32| -> Vec<Shown> {
             let mut mapped: Vec<(u64, SurfaceId)> = self

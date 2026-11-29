@@ -185,7 +185,6 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
     check(matches!(connected, Ok(Ok(_))), 23)?;
     let installer = InstallerAsyncClient::new(installer, reactor.clone());
     // Version 1.0.0, then 1.1.0 over it, which swaps the new subvolume
-
     // with the old one.
     for (version, step) in [("1.0.0", 24), ("1.1.0", 29)] {
         // The second version also holds the app probe.

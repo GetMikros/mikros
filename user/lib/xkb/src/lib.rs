@@ -104,7 +104,6 @@ impl Keymap {
             options: options.as_ptr(),
         };
         // SAFETY: the names stay alive for the call; the results are
-
         // checked before use.
         unsafe {
             let context = xkb_context_new(0);

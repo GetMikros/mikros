@@ -184,7 +184,6 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 // Another processor that maps into the same missing table
                 // may install one first, in the kernel's tables, whose
                 // mappings must not be lost with the table that this one
-
                 // overwrote.
                 match atomic.compare_exchange(
                     entry,

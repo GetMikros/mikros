@@ -65,7 +65,6 @@ impl Renderer {
         let (width, height) = (source.width as usize, source.height as usize);
         let mut pixels = Vec::with_capacity(width * height);
         // SAFETY: the memory is host-visible, as `import` chose it, and
-
         // holds the buffer's rows; nothing else maps it.
         unsafe {
             let base = self.device.map_memory(

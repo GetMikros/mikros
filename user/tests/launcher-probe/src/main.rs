@@ -865,7 +865,6 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         check("ending it", kill(l, leader, KILL).await.is_ok())?;
         check("waiting for it", wait(l, leader as i32).await.is_some())?;
         // Sessions and process groups, and CHLD for the children that
-
         // end, which is blocked to be seen pending.
         let mut mask = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -1029,7 +1028,6 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             )?;
         }
         // Applications run with the system call gate; static ones are
-
         // refused, whatever path names them.
         let refused = async |path: &str| spawn(l, &[], |r| r.path = path.into()).await.err();
         check(

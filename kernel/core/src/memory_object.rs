@@ -372,7 +372,6 @@ impl MemoryObject {
         absent: &mut Ranges,
     ) -> Result<(), Error> {
         // A revocation waits for the sharing to end, and fails it when it
-
         // came first.
         let guard = match &self.paged {
             Some(_) => Some(Supplying::begin(self, || self.check_revoked())?),
@@ -391,7 +390,6 @@ impl MemoryObject {
         absent.reserve(count)?;
         // The uses are taken with the pages locked and once no output into
         // the source is still to be written, and none of its pages is
-
         // being changed.
         loop {
             self.wait_unpinned();
@@ -749,7 +747,6 @@ impl MemoryObject {
             // A page that is requested already is waited for from here,
             // under the locks that the answer to the request takes before
             // its wake: registered after they are dropped, the thread
-
             // could miss an answer that came in between.
             let registered = match absent {
                 Absent::Wait => Some(crate::pager::wait_for(koid, index)?),
@@ -942,7 +939,6 @@ impl MemoryObject {
                 }
                 // The dirty pages are recorded in steps, each once no
                 // kernel copy holds the frames: a page being written must
-
                 // not go unrecorded.
                 loop {
                     let pages = self.pages.lock();
@@ -986,7 +982,6 @@ impl MemoryObject {
                 }
                 // The recorded pages are handled in steps; the writeback
                 // stays outstanding until the last. Writes that waited for
-
                 // its pages go on once it has ended.
                 loop {
                     let mut state = paged.state.lock();
@@ -1034,7 +1029,6 @@ impl MemoryObject {
         let end = end.min(pages.count());
         let mut state = paged.state.lock();
         // The frames listed keep their charges until they are freed, after
-
         // the list goes, so those cover it.
         let mut freed = Vec::new();
         for index in first..end {
@@ -1289,7 +1283,6 @@ impl MemoryObject {
                 .try_reserve_exact(count)
                 .map_err(|_| Error::NoMemory)?;
             // The frames are recorded as lent with the source's pages
-
             // locked, so that the source frees none of them before.
             'lending: loop {
                 source.commit((source_first + from) * PAGE_SIZE, (to - from) * PAGE_SIZE)?;
@@ -1524,7 +1517,6 @@ impl MemoryObject {
                 unsafe { frame_bytes(phys) }.fill(0);
             }
             // Once inserted, the object frees the frames it holds and
-
             // releases their charges; the others are freed here.
             let mut pages = object.pages.lock();
             for (index, phys) in frames.enumerate() {
@@ -1653,7 +1645,6 @@ impl MemoryObject {
         let write = seals & SEAL_WRITE != 0;
         // A write seal waits until no kernel copy holds the frames, so
         // that no output prepared before it is written after it, and
-
         // until no supply moves frames out of the object.
         let held = loop {
             if write {
@@ -1883,7 +1874,6 @@ impl MemoryObject {
             .expect("the page of a shared frame has one");
         debug_assert!(pages.is_shared(index));
         // The copy of a paged object's frame is charged to the budget
-
         // that the frame was supplied with, as any of its frames is.
         let supplied = match &self.paged {
             None => None,
@@ -3156,7 +3146,6 @@ impl MemoryObject {
         drop(ended);
         let mut removed = resized.removed;
         // The pieces cannot fail: one waits until the frames it cannot
-
         // keep for kernel copies are no longer used.
         let _ = in_pieces(new, old, |from, to| {
             // The translations go before the frames.
@@ -3660,7 +3649,6 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
         .map_err(|_| Error::NoMemory)?;
     // Pass 1: every member that still uses the frame is marked changing,
     // with what it needs to move recorded beforehand, so that the move
-
     // can no longer fail once pages are replaced.
     for (mem, index) in members {
         let pages = mem.pages.lock();
@@ -4077,7 +4065,6 @@ mod tests {
             .unwrap();
         source.set_size(100).unwrap();
         // The source's tail went to zero in a frame of its own, and the
-
         // clone still sees every byte.
         assert_eq!(bytes(&source, 0, 100), alloc::vec![0x5a; 100]);
         assert!(
@@ -4687,7 +4674,6 @@ mod tests {
         let clone = clone_of(&owner, &clone_budget);
         drop(owner);
         // The clone is the only use of the frame now, still charged to the
-
         // owner's budget.
         assert_eq!(crate::share::uses(shared), 1);
         assert_eq!(owner_budget.usage().1, 1);

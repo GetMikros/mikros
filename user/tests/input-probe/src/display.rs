@@ -236,7 +236,6 @@ pub async fn paint(
     fill(address + PAGE_SIZE, stride, mode.width, bottom, PAINT);
     let duplicate = || mikros_rt::objects::duplicate(memory.raw(), SAME_RIGHTS).ok();
     // An image that runs past the object's end, and lines shorter than
-
     // the image's width, are refused.
     let past_end = display
         .import_memory(

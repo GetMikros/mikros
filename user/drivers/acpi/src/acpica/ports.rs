@@ -105,7 +105,6 @@ pub fn read(port: u16, width: u32) -> Option<u32> {
         return None;
     }
     // SAFETY: the process may use the ports, which only the hardware
-
     // reads.
     unsafe {
         Some(match width {

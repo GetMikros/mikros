@@ -244,7 +244,6 @@ impl State {
                 continue;
             };
             // A global component of a local package needs the
-
             // permission; it stays, without an owner, when that is not
             // granted.
             let local_owner = matches!(owner, Owner::User(_));
@@ -341,7 +340,6 @@ fn delete(
         super::drivers::boot_modules_changed(shared, root)?;
     }
     // The service manager stops the services of a removed global package
-
     // (MIKSPEC-0101.R55).
     if *scope == Scope::Global && had_services {
         super::services::changed(shared);

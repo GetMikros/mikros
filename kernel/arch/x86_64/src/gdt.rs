@@ -126,7 +126,6 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
     let cpu = crate::percpu::this();
     let tss = cpu.tss.get();
     // SAFETY: nothing else uses the TSS or the GDT before they are loaded
-
     // here, on the only running processor.
     unsafe {
         let ist = [

@@ -28,7 +28,6 @@ static PRESENT: AtomicBool = AtomicBool::new(false);
 /// Finds and sets up the port. Until this has found it, writes do nothing.
 pub fn init() {
     // SAFETY: the ports belong to the debug UART, which nothing else in the
-
     // kernel uses; if no UART is there, the accesses have no effect.
     unsafe {
         out8(SCRATCH, 0x5A);

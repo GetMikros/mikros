@@ -259,7 +259,6 @@ impl SpaceTables {
     pub fn trim(&self, virt: u64, size: u64, free: &mut dyn FnMut(u64)) {
         let mut none = || None;
         // A batch at a time: the tables of a batch are freed only after
-
         // the flush, and those past it stay linked for the next pass.
         loop {
             let mut unlinked = [0u64; BATCH];
@@ -292,7 +291,6 @@ impl SpaceTables {
             }
             // Processors may cache entries of the unlinked tables: each
             // that has the space flushes its PCID, here at once and
-
             // elsewhere by the shootdown or at its next load, before the
             // frames go.
             self.generation.fetch_add(1, Ordering::AcqRel);

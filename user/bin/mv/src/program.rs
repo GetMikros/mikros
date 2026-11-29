@@ -116,7 +116,6 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
         Err(_) => {}
     }
     // Across file systems: what is in the way goes first, as a rename
-
     // would replace it, then the copy, then the source.
     if let Ok(there) = fs::symlink_metadata(destination) {
         let removed = match there.is_dir() {

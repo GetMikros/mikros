@@ -405,7 +405,6 @@ impl Connection {
         // as long as that holder keeps it, its own `Unlock` included.
         // The others go one after the other: a call that waits for the
         // answer, or that the folder takes long to answer, holds up only
-
         // those after it.
         if route == Route::Alone {
             self.gate.shared.spawner.spawn(async move {

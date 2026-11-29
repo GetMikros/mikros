@@ -81,7 +81,6 @@ pub async fn follow(console: Rc<Console>) {
     }
     let reader = ReaderAsyncClient::new(client, console.reactor.clone());
     // Following from the latest record before reading up to it leaves
-
     // none out; the tail takes a record read twice once.
     if !matches!(reader.follow().await, Ok(Ok(_))) {
         eprintln!("console: the log cannot be followed");

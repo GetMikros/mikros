@@ -281,7 +281,6 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
         }
     } else if result == Error::Interrupted as i64 {
         // A wait that ended for a suspension leaves the thread at its
-
         // SYSCALL instruction with the number restored, so that the call
         // runs again with the same arguments.
         if thread.take_restart() {

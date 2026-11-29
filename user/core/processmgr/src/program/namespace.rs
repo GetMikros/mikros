@@ -926,7 +926,6 @@ impl Namespaces {
             }
         };
         // The service manager's programs come from the root's /system from
-
         // now on, so that it starts the services there.
         if let Some(pid) = shared.identity_setter.get() {
             let app_id = shared.records.borrow().get(pid).map(|r| r.app_id.clone());
@@ -1092,7 +1091,6 @@ impl Namespaces {
             && !(user == 0 && self.installed_driver(shared, app_id).await.is_some())
         {
             // A native app, which runs for a user, or, for user 0, only
-
             // the service of a package installed for every user that the
             // service manager starts (MIKSPEC-0050.R52, MIKSPEC-0101.R55).
             if user == 0 {

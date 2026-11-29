@@ -219,7 +219,6 @@ async fn new_process(
     spawning: bool,
 ) -> Result<(NewProcess, bool), Status> {
     // The path is resolved in the caller's namespace when the process is
-
     // loaded; binding an app ID looks at where it lies.
     let program = request.path.strip_prefix('/').ok_or(Status::InvalidArgs)?;
     let changes = request.user != CALLER_USER || request.login_session;

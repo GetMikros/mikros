@@ -43,7 +43,6 @@ pub fn before_user_return(frame: &mut Frame) -> bool {
     };
     let mut reported = false;
     // A thread that is to end exits without reporting what its
-
     // breakpoints recorded.
     if thread.x86().take_deferred_debug()
         && thread.state() != sched::DEAD

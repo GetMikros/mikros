@@ -86,7 +86,6 @@ pub fn msi_interrupts(
     );
     let mut out = vec![0; count as usize];
     // SAFETY: the pointers describe `count` handles and at least `count`
-
     // messages.
     let s = unsafe {
         sys::interrupt_create_msi(

@@ -155,7 +155,6 @@ pub async fn follow<B: Backend + 'static>(
     }
     let reader = ReaderAsyncClient::new(client, device.reactor.clone());
     // Following from the latest record before reading up to it leaves
-
     // none out; the tail takes a record read twice once.
     if !matches!(reader.follow().await, Ok(Ok(_))) {
         mikros_rt::log!(Error, "gpudev: the log cannot be followed");

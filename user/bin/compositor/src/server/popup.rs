@@ -415,7 +415,6 @@ impl Server {
         let mut at = id;
         let mut origin = (0, 0);
         // A popup lies against its parent's window geometry; the chain
-
         // of parents is no longer than the popups there are.
         for _ in 0..=self.popups.popups.len() {
             if let Some(popup) = self.popups.popups.get(&at) {

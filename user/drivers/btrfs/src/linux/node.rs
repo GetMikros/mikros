@@ -349,7 +349,6 @@ impl<'m> Node<'m> {
         };
         let mut node = core::ptr::null_mut();
         // SAFETY: the node is alive, and the pointers are valid for the
-
         // call.
         result(unsafe {
             mikros_btrfs_create(

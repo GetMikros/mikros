@@ -337,7 +337,6 @@ impl Fs {
         folded: bool,
     ) {
         // Known from now on, before the task runs, so that a request
-
         // that follows the one that made the connection finds it.
         let id = koids(end.handle()).map(|(id, _)| id);
         if let Some(id) = id {

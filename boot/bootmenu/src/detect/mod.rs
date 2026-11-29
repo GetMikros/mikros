@@ -306,7 +306,6 @@ pub fn find<D: Disks>(
             continue;
         }
         // An option whose volume is not present is compared with the
-
         // earlier such options by its device path, as its volume cannot be
         // compared.
         let duplicate = match volume {

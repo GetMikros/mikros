@@ -1071,7 +1071,6 @@ mod tests {
         server.pointer_device_gone("a", 3);
         let events = pointer_events(&mut server, &client);
         // One release, and, as no pointer is left, the pointer leaves,
-
         // and the group of events ends with a frame.
         let released = button_states(&events);
         assert_eq!(released, [Arg::Uint(wl_pointer::button_state::RELEASED)]);

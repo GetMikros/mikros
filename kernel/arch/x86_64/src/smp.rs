@@ -321,7 +321,6 @@ fn write_trampoline(page: u64, root: u64) {
     let base = space::direct(page) as *mut u8;
     // SAFETY: the code lies in the kernel image between the two symbols,
     // the trampoline page is in the direct map and used for nothing else,
-
     // and the code ends before the data offsets.
     unsafe {
         core::ptr::copy_nonoverlapping(start as *const u8, base, (end - start) as usize);
@@ -410,7 +409,6 @@ fn sync_tsc(index: usize) {
             break (behind, ahead, false);
         }
         // A processor behind moves forward by what it saw; one ahead,
-
         // which processor 0 saw, moves back by that.
         let by = if behind >= ahead {
             behind as i64

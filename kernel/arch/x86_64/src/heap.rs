@@ -103,7 +103,6 @@ static HEAP: KernelHeap = KernelHeap(SpinLock::new(
 // back the layout the block was allocated with.
 unsafe impl GlobalAlloc for KernelHeap {
     // SAFETY: the caller passes a layout of nonzero size, as `GlobalAlloc`
-
     // requires, and the heap hands out each block once until it is freed.
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         #[cfg(feature = "fuzz")]

@@ -196,7 +196,6 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         device_memory.push(page(address));
     }
     // The framebuffer's PCI function, when the header names one and an
-
     // MCFG entry covers it.
     let pci = info
         .as_ref()

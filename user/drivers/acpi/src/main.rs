@@ -109,7 +109,6 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 // methods run at power-off and restart may need are taken
                 // while it still grants them, the firmware memory it gives
                 // is kept for the regions that methods create as they run,
-
                 // and a power-off is prepared while that still works.
                 DriverRequest::PrepareShutdown(request, responder) => {
                     let kept = crate::acpica::power::keep_firmware_memory(

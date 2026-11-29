@@ -135,7 +135,6 @@ pub fn requester_id(segment: u16, at: Address) -> u64 {
 pub async fn enumerate(bus: Rc<Bus>) {
     let ecam = &bus.ecam;
     // With DMA isolated, requests between the devices below one switch go
-
     // up to the IOMMU, before any function is added (MIKSPEC-0026.R31).
     if bus.dma.isolated {
         let mut config = ecam;
@@ -153,7 +152,6 @@ pub async fn enumerate(bus: Rc<Bus>) {
     // other function, so all are sized first. A function that the device
     // manager keeps for this restarted driver has a driver that may be
     // using it, so its BARs are taken from the sizes found before when
-
     // they still fit, rather than written to size them.
     let mut found: Vec<(Address, Header, Vec<Bar>)> = Vec::new();
     let mut taken = 0;

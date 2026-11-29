@@ -97,7 +97,6 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
     ensure("clearing a reused block", zeros.iter().all(|&b| b == 0))?;
     // Blocks around the limits of the size classes keep their contents
     // and can be freed and asked for again, as can one that is aligned to
-
     // a page and one that no mapping can be aligned for.
     {
         use alloc::alloc::{alloc, dealloc};

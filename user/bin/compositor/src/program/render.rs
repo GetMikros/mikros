@@ -335,7 +335,6 @@ impl Renderer {
         // SAFETY: as above.
         let memory_types = unsafe { instance.get_physical_device_memory_properties(physical) };
         // SAFETY: the name is a valid C string, and the device enabled the
-
         // extension whose command it is.
         let function = unsafe {
             instance.get_device_proc_addr(device.handle(), c"vkGetMemoryHandleMIKROS".as_ptr())
@@ -635,7 +634,6 @@ impl Renderer {
             .format(FORMAT)
             .subresource_range(range);
         // SAFETY: the memory has room for the image from the offset, which
-
         // `linear` checked to suit its alignment.
         let view = unsafe {
             self.device
@@ -698,7 +696,6 @@ impl Renderer {
             .subresource_range(range);
         let d = &self.device;
         // SAFETY: the command buffer is not recording, no frame is being
-
         // drawn, and the image belongs to the device.
         unsafe {
             d.reset_command_buffer(self.commands, vk::CommandBufferResetFlags::empty())?;
@@ -899,7 +896,6 @@ impl Renderer {
             };
             let (x0, y0) = (layer.x, layer.y);
             // Filtering reads texels beside the ones drawn, so a stretched
-
             // layer's image is copied whole.
             if layer.stretched() {
                 if !areas.iter().any(|a| overlaps(layer, a)) {
@@ -1200,7 +1196,6 @@ impl Renderer {
         // SAFETY: the command buffer, the target, the pipeline and every
         // buffer that the descriptors name belong to the device, the host
         // wrote the frame's values before the submission, and the previous
-
         // frame is complete.
         unsafe {
             d.reset_command_buffer(self.commands, vk::CommandBufferResetFlags::empty())?;

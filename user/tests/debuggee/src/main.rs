@@ -116,7 +116,6 @@ fn touch_own_pages(bootstrap: Handle) -> i64 {
     let (mut observed, mut process, mut len, mut count) = (0, 0, 0, 0);
     let (mut mem, mut at) = (0, 0);
     // SAFETY: the pointers are valid for the calls, and the capacities
-
     // describe them.
     unsafe {
         sys::object_wait_one(bootstrap, READABLE, i64::MAX, &mut observed);

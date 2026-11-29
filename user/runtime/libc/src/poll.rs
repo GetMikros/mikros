@@ -300,7 +300,6 @@ fn wait(fds: &mut [Pollfd], deadline: i64, mut mask: Option<u64>) -> i64 {
         };
         // A stream waits for its signals; an epoll instance for its port
         // to become readable, which it is while it has events; a timer
-
         // descriptor for its timer to expire.
         let (handle, signals) = match &*description {
             // A channel is ready as a stream is.

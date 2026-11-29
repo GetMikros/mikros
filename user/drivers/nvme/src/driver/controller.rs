@@ -292,7 +292,6 @@ impl Controller {
         // The commands fail only once the controller has stopped, or has
         // been reset when it does not stop within `STOP_CONFIRM`, which as
         // for any PCI function counts whatever its result
-
         // (MIKSPEC-0047.R13, MIKSPEC-0080.R12, MIKSPEC-0025.R64).
         if self
             .regs

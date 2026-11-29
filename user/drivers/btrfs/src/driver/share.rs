@@ -415,7 +415,6 @@ extern "C" fn answer(_: *mut c_void) {
             continue;
         };
         // The pages after those asked for, unless they are past the end,
-
         // are lent first, so that the client finds them once it goes on,
         // but never failed; lending skips those present.
         let end = offset + len;

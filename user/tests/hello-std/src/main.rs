@@ -63,7 +63,6 @@ fn checks() -> Result<String, u8> {
     // connection to its clock, so the first reading finds no time page
     // and fails, which std does not cover with another clock; the next
     // gets the page, whose time is 1 January 2024 plus the monotonic
-
     // clock.
     panic::set_hook(Box::new(|_| {}));
     let first = panic::catch_unwind(SystemTime::now);

@@ -348,7 +348,6 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
     while let Ok(request) = server.next(FOREVER) {
         let s = &server;
         // A reply that cannot be sent means that the client went away,
-
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(

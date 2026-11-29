@@ -128,7 +128,6 @@ pub async fn start(
         })
     }));
     // The packages, and the app of a service of a package, for the calls
-
     // that apps make for their own (MIKSPEC-0036.R50, MIKSPEC-0036.R52).
     let weak = Rc::downgrade(&supervisor);
     supervisor.dir.set_packages(Rc::new(move || {

@@ -261,7 +261,6 @@ impl Manager {
             });
         }
         // `/volumes` follows the instances of volumes through another
-
         // directory of the process manager's own.
         if let Ok(directory) = bind_own_directory(&self.shared, &control).await {
             let shared = self.shared.clone();

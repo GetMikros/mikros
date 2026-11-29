@@ -274,7 +274,6 @@ impl Disk {
     ) -> Result<Vec<u8>, Status> {
         let slot = self.take().await;
         // The slot's page is at `at` in the mapping, and only this
-
         // request uses it.
         let (page, at) = (self.slots.pages[slot], PAGE * slot as u64);
         let mapping = &self.slots.mapping;

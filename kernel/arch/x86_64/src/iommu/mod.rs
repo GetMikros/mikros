@@ -299,7 +299,6 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
         v.units.iter().try_for_each(vtd::Unit::enable)?;
         // Interrupts are remapped only when every unit can, as each
         // remaps those of the devices it covers. Entries carry 32-bit
-
         // destination IDs when the local APIC is in x2APIC mode and every
         // unit supports them, and otherwise 8-bit ones, which reach a
         // boot processor whose ID fits.

@@ -152,7 +152,6 @@ fn two_buffers_that_alternate_copy_what_changed_since_each_was_last_copied() {
     let p = lacking.present(2, &whole, &whole, &[b], true);
     assert_eq!(p.copies, vec![whole]);
     // Buffer 1 again: the damage of this commit and of the commit that
-
     // presented buffer 2, since buffer 1 was last copied.
     let p = lacking.present(1, &whole, &whole, &[c], true);
     assert_eq!(p.copies, vec![b, c]);
@@ -181,7 +180,6 @@ fn a_buffer_whose_copy_failed_or_that_was_released_is_copied_whole_again() {
         vec![whole]
     );
     // Without earlier content on the plane all is copied and the others
-
     // are forgotten.
     let p = lacking.present(2, &whole, &whole, &[a], false);
     assert_eq!(p.copies, vec![whole]);

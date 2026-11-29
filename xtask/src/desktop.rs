@@ -518,7 +518,6 @@ impl Screen<'_> {
                 .context("the screen dump is not a PPM image with that window")?;
             // The client draws all of its window in one colour, so a pixel
             // of another colour is a fault, except in the pointer's arrow,
-
             // which starts in the middle of the screen, over the window.
             if share >= 1.0 {
                 return Ok(());

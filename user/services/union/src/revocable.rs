@@ -250,7 +250,6 @@ impl Connection {
         use NodeRequest as R;
         let b = &self.backing;
         // A reply that cannot be sent means that the client went away,
-
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(s, flat(b.get_attributes().await)),

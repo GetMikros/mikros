@@ -132,7 +132,6 @@ impl Thread {
             return Err(release());
         }
         // The thread frees its stack and releases its charge when it goes,
-
         // also when it cannot be allocated.
         crate::fallible::try_arc(Thread {
             header: Header::new(ObjectType::Thread),
@@ -1390,7 +1389,6 @@ pub fn timer_interrupt() {
     // Sleepers whose deadline has passed are queued here, their owner.
     // One whose affinity changed as it slept moves on, as in `queue`,
     // with this processor's state unlocked, a few at a time so that
-
     // nothing allocates.
     loop {
         let mut moving: [Option<Arc<Thread>>; 8] = Default::default();
@@ -1432,7 +1430,6 @@ pub fn timer_interrupt() {
     // Expired timers are signalled with the lock released, as setting a
     // signal can wake threads, a few at a time so that nothing allocates.
     // The timer is armed once the last of them are out of the list, or its
-
     // deadline would be one of theirs, past, and interrupt again at once.
     loop {
         let mut expired: [Option<crate::ktimer::Armed>; 8] = Default::default();

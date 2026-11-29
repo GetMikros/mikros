@@ -269,7 +269,6 @@ pub unsafe fn enter_user(rip: u64, rsp: u64, arg1: u64, arg2: u64) -> ! {
 pub unsafe fn prepare(top: u64, entry: u64, arg: u64) -> u64 {
     // From the lowest address: R15, R14, R13, R12, RBX, RBP, the return
     // address, then two zero words, which leave the stack aligned after
-
     // the return and end backtraces.
     let frame = [
         0,

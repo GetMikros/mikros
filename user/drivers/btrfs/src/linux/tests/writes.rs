@@ -270,7 +270,6 @@ fn writes_files() {
             let attributes = a.attributes().unwrap();
             assert_eq!(attributes.mode, MODE_FILE | 0o600);
             // Reads move the access time on, as it is older than the
-
             // modification time.
             assert_eq!(attributes.modified, TIMES.1);
             assert_eq!((attributes.owner, attributes.group), (1000, 1001));

@@ -236,7 +236,6 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
     let ended = loop {
         // What was typed ahead or pasted is taken in before the line is
         // drawn again: a suggestion and a frame for each of its keys
-
         // would make it come in slower than it was typed.
         if !term::input_within(0) {
             let (columns, rows) = term::size();

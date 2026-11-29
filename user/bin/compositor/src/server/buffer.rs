@@ -540,7 +540,6 @@ mod tests {
         assert!(server.take_releases().is_empty());
         assert!(!server.take_damage().is_empty());
         // Two more buffers wait, and the first stays shown; once both
-
         // points are reached, the newest is shown, and the release points
         // of the two before it are due.
         client.send(&mut server, 5, 0, token(9, 42));

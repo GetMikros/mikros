@@ -409,7 +409,6 @@ pub async fn load(
 ) -> Result<(Started, Option<Vec<String>>), Status> {
     let mut executable = resolve_first(fs, lookup, own, path, reactor).await?;
     // A package starts only as one, by a name ending in `.mika`
-
     // (MIKSPEC-0101.R46).
     if executable.file().starts_with(mikros_mika::format::MAGIC) {
         return Err(Status::InvalidArgs);

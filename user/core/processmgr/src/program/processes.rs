@@ -374,7 +374,6 @@ impl Shared {
             false => arguments,
         };
         // An installed app starts in its folder, which is its home, and
-
         // learns how it is installed (MIKSPEC-0101.R7, MIKSPEC-0101.R9). A
         // process that keeps its spawner's app ID learns only the latter
         // (MIKSPEC-0101.R41).

@@ -271,7 +271,6 @@ pub fn find(device: Handle, cmdline: String) -> Result<Found, Failure> {
     let mut modules = bootlist::modules(&mut volume, version.root, &list)
         .map_err(|e| Failure::new("following boot/modules", e))?;
     // The drivers that packages installed for boot, except with
-
     // `nodrivers` and when the previous version boots after the current
     // one failed.
     let nodrivers = cmdline.split_whitespace().any(|w| w == NODRIVERS);

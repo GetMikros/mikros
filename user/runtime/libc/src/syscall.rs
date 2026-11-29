@@ -222,7 +222,6 @@ extern "C" fn __mikros_syscall(
         SYS_UMASK => files::umask(a1 as u32),
         SYS_FSYNC | SYS_FDATASYNC => files::fsync(a1),
         // Every process has the priority 0, which none may change. The
-
         // system call gives 20 minus the priority, as Linux's does.
         SYS_GETPRIORITY => 20,
         SYS_SETPRIORITY => -errno::EPERM,
@@ -620,7 +619,6 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
     let execute = prot & PROT_EXEC != 0;
     let description = fd::get(fd).ok_or(EBADF)?;
     // A memory descriptor maps its object, or a copy-on-write clone of
-
     // all of it, so that the mapping's offset stays the same.
     if let Description::Memory(m) = &*description {
         let memory = m.mapped(private, 0, memory_size(m.object.raw()))?;

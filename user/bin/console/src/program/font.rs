@@ -183,7 +183,6 @@ impl Font {
     /// it.
     pub fn glyph(&self, c: char) -> Option<Glyph> {
         // SAFETY: as for `resize`; the bitmap stays valid until the next
-
         // load, and is copied out before it.
         unsafe {
             if FT_Load_Char(

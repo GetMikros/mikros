@@ -78,7 +78,6 @@ impl Connection {
         // An entry equal to the new name under case folding is replaced as
         // one of exactly that name: the moved entry first takes that
         // entry's own name, which replaces it atomically, and then the new
-
         // name as given. The moved entry itself only changes its case.
         let replacing = match self.find(&to, &q.new_name).await? {
             Some((found, own))

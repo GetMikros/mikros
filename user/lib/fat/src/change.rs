@@ -255,7 +255,6 @@ impl<D: Device> Volume<D> {
             Err(e) => return Err(e),
         }
         // The new entry comes first, so that a crash leaves the node with
-
         // two names rather than none.
         let inserted = self.insert(to, new_name, node.entry.clone())?;
         self.release(&node)?;

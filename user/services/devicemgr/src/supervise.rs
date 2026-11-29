@@ -182,7 +182,6 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             }
         };
         // Nothing may draw on the framebuffer while the bus that has its
-
         // PCI function is first sized.
         if m.boot_display.as_ref().is_some_and(|boot| boot.host == id) {
             m.starter.release_console();
@@ -434,7 +433,6 @@ pub fn remove_within(m: Rc<Manager>, id: u64, limit: i64) -> Pin<Box<dyn Future<
         };
         stop_within(&m, client, pid, limit).await;
         // Devices that the driver added after the others were listed,
-
         // until it stopped.
         loop {
             let late = m.devices.borrow().children(id);

@@ -170,7 +170,6 @@ pub async fn start_for(
         .ok_or(Status::BadState)?;
     let name = name_of(requests, user).await?;
     // No await lies between this check and the link that it makes, so that
-
     // two logins cannot both start a desktop.
     if desktops.linked.borrow().is_some() {
         return Err(Status::AlreadyExists);
@@ -323,7 +322,6 @@ async fn launch(
         }
         q.desktops.changed.wake_all();
         // When the desktop was started from a text session that was not
-
         // ended, the console of that session shows again (MIKSPEC-0057.R44).
         let back = match (
             origin,

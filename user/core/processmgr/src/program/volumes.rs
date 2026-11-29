@@ -362,7 +362,6 @@ async fn serve(
     while let Ok(request) = server.next().await {
         let s = server.server();
         // A reply that cannot be sent means that the client went away,
-
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(

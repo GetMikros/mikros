@@ -549,7 +549,6 @@ impl Core {
         }
         queue.calls.try_reserve(1).map_err(|_| Error::NoMemory)?;
         // Room to record every outstanding call as abandoned, so that
-
         // `abandon_call` never allocates.
         queue
             .abandoned

@@ -55,7 +55,6 @@ impl Connection {
     async fn handle(&self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
-
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(s, self.attributes().await),

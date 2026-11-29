@@ -230,7 +230,6 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
             colons += 1;
         }
         // The modifiers E and O choose other forms that the C locale
-
         // does not have.
         chars.next_if(|&(_, c)| c == 'E' || c == 'O');
         let Some((i, c)) = chars.next() else {

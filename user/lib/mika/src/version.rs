@@ -39,7 +39,6 @@ impl Version {
             return None;
         }
         // Pre-releases of letters, digits, `.` and `-`, whose identifiers
-
         // between dots are not empty, as Semantic Versioning orders them.
         let pre = match pre {
             None => None,

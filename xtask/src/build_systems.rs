@@ -170,7 +170,6 @@ fn configured(
     let dir = dir(name);
     let stamp_path = dir.join(".mikros-configured");
     // The C library's soname, which the project's libraries and programs
-
     // name.
     let stamp = format!(
         "{:?}\n{}\n{}\n{tool}\n{}\n",

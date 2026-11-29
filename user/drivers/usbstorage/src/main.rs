@@ -115,7 +115,6 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     return 0;
                 }
                 // A restarted host controller driver gives a new interface
-
                 // channel.
                 DriverRequest::Reconnect(request, responder) => match &started {
                     Some(bot) => {
