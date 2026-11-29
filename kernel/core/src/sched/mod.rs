@@ -131,6 +131,7 @@ impl Thread {
             unsafe { crate::arch::kernel_pages_free(stack, KERNEL_STACK_SIZE) };
             return Err(release());
         }
+
         // The thread frees its stack and releases its charge when it goes,
         // also when it cannot be allocated.
         crate::fallible::try_arc(Thread {
@@ -1387,6 +1388,7 @@ pub fn timer_interrupt() {
     let me = crate::arch::cpu_index() as usize;
     let mut cpu = this_cpu().lock();
     // Sleepers whose deadline has passed are queued here, their owner.
+
     // One whose affinity changed as it slept moves on, as in `queue`,
     // with this processor's state unlocked, a few at a time so that
     // nothing allocates.
@@ -1429,6 +1431,7 @@ pub fn timer_interrupt() {
     watchdog::tick(now, &cpu);
     // Expired timers are signalled with the lock released, as setting a
     // signal can wake threads, a few at a time so that nothing allocates.
+
     // The timer is armed once the last of them are out of the list, or its
     // deadline would be one of theirs, past, and interrupt again at once.
     loop {

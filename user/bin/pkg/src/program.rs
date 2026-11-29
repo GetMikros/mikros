@@ -227,6 +227,7 @@ pub fn main() -> ExitCode {
         Ok(request) => request,
         Err(reason) => return fail(INVALID, &reason),
     };
+
     // On Mikros, the needed libraries' versions are those installed for
     // every user or for this one (MIKSPEC-0101.R29).
     if let Request::Pack {

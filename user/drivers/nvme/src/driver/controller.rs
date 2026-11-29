@@ -289,6 +289,7 @@ impl Controller {
         }
         self.io.pause();
         self.admin.pause();
+
         // The commands fail only once the controller has stopped, or has
         // been reset when it does not stop within `STOP_CONFIRM`, which as
         // for any PCI function counts whatever its result

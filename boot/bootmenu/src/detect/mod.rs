@@ -305,6 +305,7 @@ pub fn find<D: Disks>(
         if is_mikros_boot_file(disks, volume, &path) {
             continue;
         }
+
         // An option whose volume is not present is compared with the
         // earlier such options by its device path, as its volume cannot be
         // compared.

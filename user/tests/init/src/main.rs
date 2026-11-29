@@ -39,6 +39,7 @@ fn write_execute_policy(s: &Startup) -> Result {
     })?;
     let mem = create_memory(PAGE_SIZE)?;
     let mut at = 0;
+
     // SAFETY: the out pointer is valid for each call; the others take no
     // pointers.
     unsafe {
@@ -4159,6 +4160,7 @@ mod manager {
         let mut m = start(s)?;
         let (startup, init) = start_message(s, &m, 2)?;
         m.send(startup, false)?;
+
         // Each call gets its own deadline: under emulation, starting the
         // service manager alone can take seconds.
         ensure(

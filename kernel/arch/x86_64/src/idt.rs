@@ -593,6 +593,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
         DEBUG if !user && defer_debug() => {}
         v @ 0..32 if user && !fatal(v) => {}
         0..32 => crate::panic::exception(frame),
+
         // The PICs are masked; what arrives from them is ignored, and the
         // local APIC expects no end of interrupt for them or for its
         // spurious interrupt.

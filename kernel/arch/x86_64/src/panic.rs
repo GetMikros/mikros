@@ -174,6 +174,7 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
         crate::cpu::halt();
     }
     stop_others();
+
     // The chain is followed on the stack that holds its first frame: the
     // running thread's, the kernel's own, or the boot stack.
     let boot = (&raw const __kernel_start) as u64;

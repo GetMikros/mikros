@@ -71,6 +71,7 @@ fn pagers(s: &Own) -> Result {
     PAGER.store(u64::from(pager), Ordering::Release);
     spawn2(s, pager_thread, u64::from(port), u64::from(mem))?;
     let at = map(s.process, mem, 2 * PAGE_SIZE)?;
+
     // SAFETY: the mapping covers both pages; reading them waits for the
     // pager.
     let (first, second) = unsafe {
@@ -363,6 +364,7 @@ fn lending_frames(s: &Own) -> Result {
     )?;
     // SAFETY: the call takes no pointers.
     unsafe { sys::vm_unmap(s.process, at, PAGE_SIZE) };
+
     // Unmapped, but writes through the lent pages would still change it
     // (MIKSPEC-0006.R53).
     ensure(
@@ -461,6 +463,7 @@ fn cloning_paged_objects(s: &Own) -> Result {
     )?;
     // SAFETY: the call takes no pointers.
     unsafe { sys::vm_unmap(s.process, at, PAGE_SIZE) };
+
     // A page that the object discards stays with the clone, and is
     // requested again for the object.
     let third = clone_of("cloning a third time")?;

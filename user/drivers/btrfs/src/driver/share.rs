@@ -414,6 +414,7 @@ extern "C" fn answer(_: *mut c_void) {
         let Some((mem, shared)) = OBJECTS.lock().get(&cookie).copied() else {
             continue;
         };
+
         // The pages after those asked for, unless they are past the end,
         // are lent first, so that the client finds them once it goes on,
         // but never failed; lending skips those present.

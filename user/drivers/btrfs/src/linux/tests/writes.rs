@@ -272,6 +272,7 @@ fn writes_files() {
             // Reads move the access time on, as it is older than the
             // modification time.
             assert_eq!(attributes.modified, TIMES.1);
+
             assert_eq!((attributes.owner, attributes.group), (1000, 1001));
             assert_eq!(attributes.size, 260_000);
             assert!(read_all(&a) == contents());

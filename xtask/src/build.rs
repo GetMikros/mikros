@@ -827,6 +827,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 programs.join("system.probe-command.yaml"),
                 programs.join("system.sessionmgr.yaml"),
             );
+
             let dynamic_linker = crate::sysroot::dir().join("libraries/ld-mikros.dlib");
             let greeting = crate::workspace_root().join("user/tests/hello-c/greeting.txt");
             // The process manager tests serve this image, in which the
@@ -1807,6 +1808,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // that realpath gives below /volumes, which the probe runs.
             let volumes_utility = crate::rust_std::build("volumes", kind)?;
             println!("built    {}", volumes_utility.display());
+
             let volume_path = c_build(
                 "volume-path",
                 &["user/tests/volume-path/main.c"],

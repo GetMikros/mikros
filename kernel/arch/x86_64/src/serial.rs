@@ -38,6 +38,7 @@ pub fn init() {
         if in8(SCRATCH) != 0xA5 {
             return;
         }
+
         out8(INTERRUPT_ENABLE, 0);
         out8(LINE_CONTROL, DIVISOR_LATCH);
         let [low, high] = DIVISOR.to_le_bytes();

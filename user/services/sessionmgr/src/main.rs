@@ -81,6 +81,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .iter()
         .position(|h| h.role == HandleRole::Provider)
         .map(|at| managed.handles.remove(at).handle);
+
     // A kernel log handle, which a test image gives, is used; otherwise
     // messages go to the log service.
     match managed

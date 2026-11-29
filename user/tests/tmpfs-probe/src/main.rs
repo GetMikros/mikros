@@ -428,6 +428,7 @@ fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
         sleep_ms(10);
     }
     expect(changed, 105)?;
+
     // A writable object keeps an object to run from from being given
     // until it is let go of.
     let writable = ok(file.get_memory_object(MemoryFlags::WRITE, FOREVER))

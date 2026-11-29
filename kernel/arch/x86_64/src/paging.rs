@@ -181,6 +181,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 // entry, which only this slot's owner and the processors that
                 // share the hierarchy's tables use.
                 let atomic = unsafe { &*(slot as *mut u64).cast::<AtomicU64>() };
+
                 // Another processor that maps into the same missing table
                 // may install one first, in the kernel's tables, whose
                 // mappings must not be lost with the table that this one
@@ -192,6 +193,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                     Ordering::Acquire,
                 ) {
                     Ok(_) => next,
+
                     Err(other) => {
                         self.tables.free(next);
                         if other & HUGE != 0 {

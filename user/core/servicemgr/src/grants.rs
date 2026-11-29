@@ -39,6 +39,7 @@ pub async fn register(supervisor: &Supervisor, system: &NodeAsyncClient) {
         return;
     };
     register_lists(&supervisor.reactor, system, &broker).await;
+
     // A call that fails is made again a second later, until one succeeds
     // or `CALLS` have failed; the services outside the boot image start
     // after that (MIKSPEC-0037.R68).

@@ -599,6 +599,7 @@ impl Compositor {
                 // (MIKSPEC-0066.R28).
                 let now_ms = milliseconds().into();
                 let mut next_cursor = None;
+
                 // On the display's cursor plane when it has one that takes
                 // the shape, and the shape's corner is on the output
                 // (MIKSPEC-0074.R20); otherwise drawn into the frame.
@@ -616,6 +617,7 @@ impl Compositor {
                             }));
                         })
                         .is_some(),
+
                     // A client's cursor surface that fits the plane, with its
                     // corner on the output, as its pixels with the alpha
                     // that its format has (MIKSPEC-0066.R28).
@@ -650,6 +652,7 @@ impl Compositor {
                                     }
                                 }
                                 self.plane_made.set(self.plane_made.get() + 1);
+
                                 // Said once for each size, not at every
                                 // commit of an animated cursor.
                                 if cached.as_ref().is_none_or(|c| c.size as usize != size) {
@@ -749,6 +752,7 @@ impl Compositor {
                         blur: &[],
                     })
                 });
+
                 // Every toplevel is told that it is activated, so each
                 // shows the haze, as panels do.
                 let surfaces = shown.iter().filter_map(|s| {
@@ -856,6 +860,7 @@ impl Compositor {
                     .frame_presented(mikros_rt::objects::now().max(0) as u64);
             }
             self.flush_all();
+
             // While the haze fades in, frames follow each other, and an
             // animated cursor asks for a frame when its next one is due.
             let wait = match (fading, next_cursor) {

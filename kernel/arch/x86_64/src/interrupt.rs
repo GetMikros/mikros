@@ -191,6 +191,7 @@ impl Interrupt {
                         | u64::from(index >> 15) << 2;
                     Message { address, data: 0 }
                 }
+
                 // On AMD-Vi the vector selects the entry in the device's
                 // table, which delivers it.
                 Remapping::Amd | Remapping::Off => {

@@ -105,6 +105,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::Reconnect(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 // The device manager is about to exit: the resources that
                 // methods run at power-off and restart may need are taken
                 // while it still grants them, the firmware memory it gives
@@ -119,6 +120,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Info,
                         "acpi: holding {held} operation regions for power-off and restart, {failed} refused, and {kept} firmware memory ranges"
                     );
+
                     if request.power_off {
                         let prepared = crate::acpica::power::prepare_power_off();
                         if prepared != crate::acpica::AE_OK {

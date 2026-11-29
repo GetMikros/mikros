@@ -370,6 +370,7 @@ impl<C, S> Tree<C, S> {
         // A directory's default list becomes the new node's access list,
         // and a new directory's default list.
         let default = self.nodes.get(&dir).and_then(|d| d.default_acl.as_deref());
+
         let directory = matches!(kind, Kind::Directory(_));
         let inherited = mikros_acl::inherit(default, mode, directory);
         self.nodes.insert(

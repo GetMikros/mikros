@@ -121,6 +121,7 @@ impl Server {
                 blur: s.current.materials.blur.rects().to_vec(),
             }
         };
+
         // The layers, bottom to top: those of the layer surfaces below the
         // windows, the windows, the panels, the layer `top`, the active
         // fullscreen window, and the layer `overlay` (MIKSPEC-0076.R24).

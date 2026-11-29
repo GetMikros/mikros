@@ -153,6 +153,7 @@ pub async fn follow<B: Backend + 'static>(
             return;
         }
     }
+
     let reader = ReaderAsyncClient::new(client, device.reactor.clone());
     // Following from the latest record before reading up to it leaves
     // none out; the tail takes a record read twice once.

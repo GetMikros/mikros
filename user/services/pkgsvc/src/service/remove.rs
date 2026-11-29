@@ -243,6 +243,7 @@ impl State {
             else {
                 continue;
             };
+
             // A global component of a local package needs the
             // permission; it stays, without an owner, when that is not
             // granted.
@@ -331,6 +332,7 @@ fn delete(
     had_services: bool,
 ) -> Result<(), Status> {
     let subvolumes = shared.subvolumes()?;
+
     let at = place::subvolume(kind, id, scope).ok_or(Status::InvalidArgs)?;
     subvolumes.delete(&at)?;
     super::commands::removed(root, owner, id)?;

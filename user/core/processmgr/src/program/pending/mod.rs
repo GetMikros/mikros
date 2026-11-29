@@ -403,6 +403,7 @@ impl Connection {
         // A call that needs no turn goes in a task of its own: the quick
         // calls, and a lock that waits for another holder, which may take
         // as long as that holder keeps it, its own `Unlock` included.
+
         // The others go one after the other: a call that waits for the
         // answer, or that the folder takes long to answer, holds up only
         // those after it.

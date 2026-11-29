@@ -581,6 +581,7 @@ impl<F: Format> Connection<F> {
         let to = self.fs.token_dir(&q.target).ok_or(Error::CrossDevice)?;
         let mut volume = self.fs.volume.borrow_mut();
         let node = volume.find(from, &q.name).map_err(fs::error)?;
+
         // An entry that the rename replaces is gone; its slots may take
         // the moved entry.
         if let Ok(existing) = volume.find(to, &q.new_name)

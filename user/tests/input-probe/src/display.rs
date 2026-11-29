@@ -235,6 +235,7 @@ pub async fn paint(
     };
     fill(address + PAGE_SIZE, stride, mode.width, bottom, PAINT);
     let duplicate = || mikros_rt::objects::duplicate(memory.raw(), SAME_RIGHTS).ok();
+
     // An image that runs past the object's end, and lines shorter than
     // the image's width, are refused.
     let past_end = display
@@ -247,6 +248,7 @@ pub async fn paint(
             size - u64::from(stride) * u64::from(bottom),
         )
         .await;
+
     if !matches!(past_end, Ok(Err(Status::InvalidArgs))) {
         return failed("refusing an image past the memory object's end");
     }

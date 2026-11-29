@@ -91,6 +91,7 @@ impl Changer<'_> {
             return;
         }
         let folder = metadata.is_dir();
+
         // The entries are read before the folder's mode changes, which
         // could stop them being read.
         let entries = match folder && self.run.has("-R") {

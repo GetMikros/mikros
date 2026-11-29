@@ -104,6 +104,7 @@ pub fn read(port: u16, width: u32) -> Option<u32> {
     if !matches!(width, 8 | 16 | 32) || !enable(port, (width / 8) as u16) {
         return None;
     }
+
     // SAFETY: the process may use the ports, which only the hardware
     // reads.
     unsafe {

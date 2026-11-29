@@ -103,6 +103,7 @@ impl Keymap {
             variant: variant.as_ptr(),
             options: options.as_ptr(),
         };
+
         // SAFETY: the names stay alive for the call; the results are
         // checked before use.
         unsafe {
@@ -115,6 +116,7 @@ impl Keymap {
                 xkb_context_unref(context);
                 return None;
             }
+
             let state = xkb_state_new(keymap);
             if state.is_null() {
                 xkb_keymap_unref(keymap);

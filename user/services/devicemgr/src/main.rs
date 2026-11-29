@@ -188,6 +188,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let hpet = rsdp.and_then(|rsdp| memory.find(rsdp, b"HPET"));
     device_memory.extend(hpet.as_deref().and_then(acpi::hpet).map(page));
     let madt = rsdp.and_then(|rsdp| memory.find(rsdp, b"APIC"));
+
     for address in madt
         .as_deref()
         .map(acpi::interrupt_controllers)

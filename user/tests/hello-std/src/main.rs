@@ -65,6 +65,7 @@ fn checks() -> Result<String, u8> {
     // gets the page, whose time is 1 January 2024 plus the monotonic
     // clock.
     panic::set_hook(Box::new(|_| {}));
+
     let first = panic::catch_unwind(SystemTime::now);
     let _ = panic::take_hook();
     check(first.is_err())?;

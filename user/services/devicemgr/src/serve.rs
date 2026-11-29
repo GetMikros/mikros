@@ -51,6 +51,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     };
                     let reply = added.map(|(id, _)| DeviceManagerAddDeviceResponse { id });
                     let replied = responder.reply(s, reply);
+
                     // Its driver starts, or a kept device's driver gets a
                     // new bus channel, once the bus driver knows its ID,
                     // which it may need to serve `ConnectChild`.

@@ -75,6 +75,7 @@ impl Connection {
             .find(&self.open, &q.name)
             .await?
             .ok_or(Error::NotFound)?;
+
         // An entry equal to the new name under case folding is replaced as
         // one of exactly that name: the moved entry first takes that
         // entry's own name, which replaces it atomically, and then the new

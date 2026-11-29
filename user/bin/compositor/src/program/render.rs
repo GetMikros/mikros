@@ -334,6 +334,7 @@ impl Renderer {
         let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None)? };
         // SAFETY: as above.
         let memory_types = unsafe { instance.get_physical_device_memory_properties(physical) };
+
         // SAFETY: the name is a valid C string, and the device enabled the
         // extension whose command it is.
         let function = unsafe {
@@ -633,6 +634,7 @@ impl Renderer {
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(FORMAT)
             .subresource_range(range);
+
         // SAFETY: the memory has room for the image from the offset, which
         // `linear` checked to suit its alignment.
         let view = unsafe {
@@ -695,6 +697,7 @@ impl Renderer {
             .dst_access_mask(vk::AccessFlags::SHADER_READ)
             .subresource_range(range);
         let d = &self.device;
+
         // SAFETY: the command buffer is not recording, no frame is being
         // drawn, and the image belongs to the device.
         unsafe {
@@ -895,12 +898,14 @@ impl Renderer {
                 continue;
             };
             let (x0, y0) = (layer.x, layer.y);
+
             // Filtering reads texels beside the ones drawn, so a stretched
             // layer's image is copied whole.
             if layer.stretched() {
                 if !areas.iter().any(|a| overlaps(layer, a)) {
                     continue;
                 }
+
                 let whole = vk::BufferImageCopy::default()
                     .buffer_offset(u64::from(source.first))
                     .buffer_row_length(source.row)

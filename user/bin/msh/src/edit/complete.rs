@@ -1160,6 +1160,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 words: vec!["stop".into(), "te".into()],
             }]
         );
+
         // Its candidates that start as the word does, with their
         // descriptions, and those that the declaration gives.
         let shown: Vec<_> = found

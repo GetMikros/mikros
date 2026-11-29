@@ -281,6 +281,7 @@ pub unsafe fn prepare(top: u64, entry: u64, arg: u64) -> u64 {
         0,
         0,
     ];
+
     let rsp = top - 8 * frame.len() as u64;
     // SAFETY: the caller guarantees the words below `top` are writable.
     unsafe {

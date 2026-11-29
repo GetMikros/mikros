@@ -925,6 +925,7 @@ impl Namespaces {
                 return;
             }
         };
+
         // The service manager's programs come from the root's /system from
         // now on, so that it starts the services there.
         if let Some(pid) = shared.identity_setter.get() {
@@ -1081,6 +1082,7 @@ impl Namespaces {
             }
             let budget = shared.user_budget(user)?;
             let tmpfs = self.tmpfs().await;
+
             add(
                 &mut entries,
                 &mut origins,

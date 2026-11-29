@@ -169,6 +169,7 @@ pub async fn start_for(
         .get(&console)
         .ok_or(Status::BadState)?;
     let name = name_of(requests, user).await?;
+
     // No await lies between this check and the link that it makes, so that
     // two logins cannot both start a desktop.
     if desktops.linked.borrow().is_some() {
@@ -330,6 +331,7 @@ async fn launch(
             (Origin::Console, false) => Some(ended_seats.console_screen(console)),
             _ => None,
         };
+
         ended_seats.release_desktop(&ended_seat, back).await;
         *q.desktops.connections.borrow_mut() = None;
         q.desktops.changed.wake_all();

@@ -319,6 +319,7 @@ fn write_trampoline(page: u64, root: u64) {
     let long = (&raw const ap_trampoline_long) as u64;
     let end = (&raw const ap_trampoline_end) as u64;
     let base = space::direct(page) as *mut u8;
+
     // SAFETY: the code lies in the kernel image between the two symbols,
     // the trampoline page is in the direct map and used for nothing else,
     // and the code ends before the data offsets.
@@ -408,6 +409,7 @@ fn sync_tsc(index: usize) {
         if !completed || attempt == TSC_CORRECTIONS || !tsc_adjust() {
             break (behind, ahead, false);
         }
+
         // A processor behind moves forward by what it saw; one ahead,
         // which processor 0 saw, moves back by that.
         let by = if behind >= ahead {

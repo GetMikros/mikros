@@ -260,6 +260,7 @@ impl Manager {
                 shared.namespaces.prepare_esp(directory, reactor).await;
             });
         }
+
         // `/volumes` follows the instances of volumes through another
         // directory of the process manager's own.
         if let Ok(directory) = bind_own_directory(&self.shared, &control).await {

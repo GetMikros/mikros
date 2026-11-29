@@ -162,6 +162,7 @@ fn write_frame(
     // Only the thread itself changes its mask and alternate stack, so
     // they stay as read here while the frame is written without the lock,
     // which a fault on the user stack may wait with.
+
     // The frame keeps the mask that a temporary one replaced, for
     // `signal_return` to restore.
     let (altstack, on_altstack, mask) = {

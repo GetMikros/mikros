@@ -539,6 +539,7 @@ mod tests {
         assert!(server.awaited().is_empty());
         assert!(server.take_releases().is_empty());
         assert!(!server.take_damage().is_empty());
+
         // Two more buffers wait, and the first stays shown; once both
         // points are reached, the newest is shown, and the release points
         // of the two before it are due.
@@ -552,6 +553,7 @@ mod tests {
             server.surfaces().next().unwrap().1.current.buffer,
             Some(buffer)
         );
+
         assert!(server.take_releases().is_empty());
         server.settle(|p| p.value <= 5);
         assert_eq!(server.take_releases(), [point(2), point(4)]);

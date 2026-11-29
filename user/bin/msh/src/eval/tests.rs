@@ -280,6 +280,7 @@ fn declares_built_ins_and_runs_declarations_files_once() {
     );
     s.load_declarations("git");
     s.load_declarations("tool");
+
     // The user's file is taken instead of the system's, and what it
     // writes is dropped.
     assert!(s.declaration("git", &["push".into()]).is_some());
@@ -496,6 +497,7 @@ fn sets_environment_words_for_one_command_and_assigns_without_one() {
     // The words change neither the shell's variables nor its environment.
     assert!(s.env("HELLO_WORLD").is_none() && s.env("EDITOR").is_none());
     assert!(run(&mut s, "print $HELLO_WORLD").is_err());
+
     // Without a command, they assign: a value that starts like an
     // expression keeps its kind, and any other is text.
     run(&mut s, "env.EDITOR=vi").unwrap();
@@ -547,6 +549,7 @@ fn redirects_built_in_commands_and_functions() {
     assert_eq!(out, "");
     assert_eq!(s.system.files["/tmp/a"], "hi\nmore\n");
     assert_eq!(String::from_utf8_lossy(&s.system.errors), "x\n");
+
     // A function's output takes in that of the programs it starts, and
     // a value that is given rather than written is written as text.
     run(

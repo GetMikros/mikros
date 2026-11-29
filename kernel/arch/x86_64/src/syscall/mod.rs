@@ -275,6 +275,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
             frame.rax = number;
             let mut own = thread.signals().lock();
             own.wait_mask = Some(mask);
+
             if let Some(saved) = own.saved_mask.take() {
                 own.mask = saved;
             }

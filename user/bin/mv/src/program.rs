@@ -115,6 +115,7 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
         Err(e) if !moving::across(&e) => return Err(format!("cannot move {s} to {d}: {e}")),
         Err(_) => {}
     }
+
     // Across file systems: what is in the way goes first, as a rename
     // would replace it, then the copy, then the source.
     if let Ok(there) = fs::symlink_metadata(destination) {

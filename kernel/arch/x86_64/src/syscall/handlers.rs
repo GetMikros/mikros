@@ -950,6 +950,7 @@ pub fn channel_read(
     let process = current_process()?;
     let endpoint = object::<Endpoint>(channel);
     let sizes = [out_len, out_count];
+
     // The outputs are prepared for the oldest message's sizes with no lock
     // held; when another reader takes it meanwhile, this one starts again.
     loop {
@@ -1147,6 +1148,7 @@ pub fn process_write_memory(
         return Err(Error::InvalidArgs);
     }
     let mut work = Work::new(crate::sched::preempt_point);
+
     // The caller's buffer is held whole first, so that reading it cannot
     // fail once a byte has been written.
     let first_source = buf.0 / PAGE_SIZE * PAGE_SIZE;
@@ -2007,6 +2009,7 @@ pub fn port_wait(port: Checked, deadline: i64, out: UserOut<u8>) -> Result<(), E
     // Closing the port's handle ends the wait with nothing taken
     // (MIKSPEC-0007.R23).
     let watch = crate::wait::CloseWatch::new(&process, handle)?;
+
     // The packet leaves the queue only once its output is prepared; when
     // another waiter takes it meanwhile, this one waits again.
     loop {

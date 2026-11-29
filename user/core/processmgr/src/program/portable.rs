@@ -156,6 +156,7 @@ pub async fn package(
         return Ok(None);
     };
     let dir = folder(shared, &real_parent, rights).await?;
+
     // Executable when the file and the entry allow it, so that the
     // package's programs can be cloned from it rather than copied.
     let mut readable = Rights(rights.0 & RX.0);

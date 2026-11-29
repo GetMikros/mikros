@@ -115,6 +115,7 @@ pub fn framebuffer<O: Output>(
     };
     current.size = size(out, &current);
     let mut modes = out.modes();
+
     // The firmware reports a mode's framebuffer size only once it is
     // current, so a mode whose framebuffer turns out too small is left
     // out and the choice is made again.

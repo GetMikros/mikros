@@ -854,6 +854,7 @@ mod tests {
         // The entry of another folder, whose cd target is not here, is
         // not suggested.
         typed(&mut e, "cd D");
+
         assert_eq!(e.suggestion(&InDeveloper), "");
         // One of another folder whose paths are here is.
         let mut e = Editor::new(e.entries.clone());

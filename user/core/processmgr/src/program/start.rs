@@ -408,6 +408,7 @@ pub async fn load(
     name: &str,
 ) -> Result<(Started, Option<Vec<String>>), Status> {
     let mut executable = resolve_first(fs, lookup, own, path, reactor).await?;
+
     // A package starts only as one, by a name ending in `.mika`
     // (MIKSPEC-0101.R46).
     if executable.file().starts_with(mikros_mika::format::MAGIC) {
@@ -424,6 +425,7 @@ pub async fn load(
         executable = program;
         interpreted = Some(core::iter::once(interpreter).chain(argument).collect());
     }
+
     // An application makes system calls only through the dynamic linker,
     // which is also the C library, so one that has none is refused.
     let application = !executable.system();

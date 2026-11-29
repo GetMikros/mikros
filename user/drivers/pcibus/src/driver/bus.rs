@@ -148,6 +148,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
             "pci-bus: enabled access control services on {enabled} ports"
         );
     }
+
     // Whether a memory BAR gets its pages depends on the BARs of every
     // other function, so all are sized first. A function that the device
     // manager keeps for this restarted driver has a driver that may be

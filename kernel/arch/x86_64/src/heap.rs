@@ -111,6 +111,7 @@ unsafe impl GlobalAlloc for KernelHeap {
         }
         #[cfg(not(feature = "diag"))]
         let block = self.0.lock().alloc(layout);
+
         // A failed check is reported once the lock is free, so that the
         // report cannot wait for it.
         #[cfg(feature = "diag")]

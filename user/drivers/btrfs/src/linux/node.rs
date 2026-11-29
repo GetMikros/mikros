@@ -348,6 +348,7 @@ impl<'m> Node<'m> {
             Kind::Symlink(target) => (3, target.as_ptr()),
         };
         let mut node = core::ptr::null_mut();
+
         // SAFETY: the node is alive, and the pointers are valid for the
         // call.
         result(unsafe {
