@@ -451,17 +451,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "desktopsetup"
-version = "0.0.0"
-dependencies = [
- "elegance",
- "mikros-command",
- "mikros-rt",
- "mikros-userdb",
- "mikros-yaml",
-]
-
-[[package]]
 name = "devicemgr"
 version = "0.0.0"
 dependencies = [
