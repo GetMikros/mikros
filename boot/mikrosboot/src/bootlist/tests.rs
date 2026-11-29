@@ -21,6 +21,7 @@ fn paths(modules: &[Module]) -> Vec<&str> {
 fn reads_lines() {
     let list = b"# comment\n\n  init\t\nbin/\n lib/a/b \n#x/\n";
     let lines = parse(list).unwrap();
+
     assert_eq!(
         lines,
         [
@@ -30,6 +31,7 @@ fn reads_lines() {
             },
             Line {
                 path: "bin",
+
                 directory: true
             },
             Line {
@@ -53,6 +55,7 @@ fn refuses_invalid_lines() {
     ] {
         assert_eq!(parse(list), Err(Error::Line(line)), "{list:?}");
     }
+
     let long = "a/".repeat(512) + "b";
     assert_eq!(parse(long.as_bytes()), Err(Error::Line(1)));
     assert_eq!(parse(&long.as_bytes()[2..]).unwrap().len(), 1);
@@ -83,6 +86,7 @@ fn loads_files_in_list_and_byte_order() {
             "bin/tool"
         ]
     );
+
     assert_eq!(modules[2].size, 2);
 }
 
@@ -93,6 +97,7 @@ fn follows_links() {
         write(t, "real/sub/inner", b"inner");
         symlink("real/file", t.join("top")).unwrap();
         std::fs::create_dir_all(t.join("dir")).unwrap();
+
         symlink("../real/file", t.join("dir/to-file")).unwrap();
         symlink("../real/sub", t.join("dir/to-dir")).unwrap();
         symlink("to-file", t.join("dir/chain")).unwrap();
@@ -111,6 +116,7 @@ fn follows_links() {
             "realdir/sub/inner"
         ]
     );
+
     let file = &modules[0];
     assert_eq!(file.node, modules[1].node);
     assert_eq!(file.node, modules[3].node);
@@ -126,6 +132,7 @@ fn refuses_links_that_leave_the_version() {
         symlink("loop", t.join("loop")).unwrap();
         symlink("missing", t.join("dangling")).unwrap();
     });
+
     let mut err = |list: &[u8]| modules(&mut v, root, list).unwrap_err();
     assert_eq!(err(b"absolute"), Error::AbsoluteLink("absolute".into()));
     assert_eq!(err(b"outside"), Error::Outside("outside".into()));
@@ -139,6 +146,7 @@ fn refuses_links_that_leave_the_version() {
         write(t, "cycle/file", b"f");
         symlink("..", t.join("cycle/up")).unwrap();
     });
+
     assert!(matches!(
         modules(&mut v, root, b"cycle/"),
         Err(Error::Links(_))
@@ -154,6 +162,7 @@ fn checks_what_lines_name() {
     let mut err = |list: &[u8]| modules(&mut v, root, list).unwrap_err();
     assert_eq!(err(b"missing"), Error::Missing("missing".into()));
     assert_eq!(err(b"dir"), Error::NotAFile("dir".into()));
+
     assert_eq!(err(b"file/"), Error::NotADirectory("file/".into()));
     assert_eq!(err(b"file/x"), Error::NotADirectory("file/x".into()));
     drop(err);
@@ -173,6 +182,7 @@ fn limits_the_number_of_modules() {
         }
         write(t, "one-more", b"");
     });
+
     let all = modules(&mut v, root, b"many/\nmany/0001\n").unwrap();
     assert_eq!(all.len(), MODULES_MAX);
     assert_eq!(all[0].size, 0);
@@ -190,6 +200,7 @@ fn loads_the_drivers_marked_for_boot() {
         |t| {
             write(t, "version/mikros", b"kernel");
             write(t, "drivers/org.example.drv/drv", b"driver");
+
             write(
                 t,
                 "drivers/org.example.drv/driver.yaml",
@@ -222,6 +233,7 @@ fn loads_the_drivers_marked_for_boot() {
     let image = mkfs("bad-list", &["--subvol", "drivers"], |t| {
         write(t, "drivers/boot-modules", b"gone\n");
     });
+
     assert!(matches!(
         drivers(&mut Volume::open(image).unwrap()),
         Err(Error::Missing(_))

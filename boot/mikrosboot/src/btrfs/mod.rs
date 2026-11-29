@@ -32,6 +32,7 @@ pub mod incompat {
     pub const BIG_METADATA: u64 = 1 << 5;
     pub const EXTENDED_IREF: u64 = 1 << 6;
     pub const SKINNY_METADATA: u64 = 1 << 8;
+
     pub const NO_HOLES: u64 = 1 << 9;
     pub const ACCEPTED: u64 = MIXED_BACKREF
         | DEFAULT_SUBVOL
@@ -71,6 +72,7 @@ pub enum Error {
     Io(IoError),
     /// The superblock's magic is wrong.
     Magic,
+
     /// The superblock's checksum type is not crc32c.
     ChecksumType(u16),
     /// The superblock's checksum is wrong.
@@ -87,6 +89,7 @@ pub enum Error {
     Unmapped(u64),
     /// The tree block at this logical address has a wrong checksum.
     TreeChecksum(u64),
+
     /// The data block at this logical address has a wrong checksum.
     DataChecksum(u64),
     /// An extent is compressed with this algorithm, which is not zstd.
@@ -112,6 +115,7 @@ impl fmt::Display for Error {
             Error::Incompat(flags) => {
                 write!(f, "the file system uses incompatible features {flags:#x}")
             }
+
             Error::Profile(at) => {
                 write!(f, "the chunk at {at:#x} is neither single nor DUP")
             }
@@ -210,6 +214,7 @@ fn chunk(key: Key, item: &[u8]) -> Result<Chunk, Error> {
     if stripes == 0 || item.len() < 48 + 32 * usize::from(stripes) {
         return Err(Error::Corrupt("a chunk item has no stripes"));
     }
+
     Ok(Chunk {
         logical: key.offset,
         length: u64_at(item, 0),
@@ -227,6 +232,7 @@ impl<D: Disk> Volume<D> {
         if &sb[0x40..0x48] != MAGIC {
             return Err(Error::Magic);
         }
+
         let csum_type = u16_at(&sb, 0xc4);
         if csum_type != CSUM_CRC32C {
             return Err(Error::ChecksumType(csum_type));
@@ -245,6 +251,7 @@ impl<D: Disk> Volume<D> {
         }
         let sectorsize = u32_at(&sb, 0x90);
         let nodesize = u32_at(&sb, 0x94);
+
         let power = |n: u32| n.is_power_of_two() && (4096..=65536).contains(&n);
         if !power(sectorsize) || !power(nodesize) || nodesize < sectorsize {
             return Err(Error::Corrupt("the block sizes are not valid"));
@@ -264,6 +271,7 @@ impl<D: Disk> Volume<D> {
             let key = Key::at(item, 0);
             let stripes = usize::from(u16_at(item, KEY + 44));
             let len = 48 + 32 * stripes;
+
             let body = item
                 .get(KEY..KEY + len)
                 .ok_or(Error::Corrupt("the system chunk array is cut short"))?;
@@ -279,6 +287,7 @@ impl<D: Disk> Volume<D> {
             nodesize,
             sectorsize,
             chunks,
+
             root_tree: Root {
                 bytenr: u64_at(&sb, 0x50),
                 level: sb[0xc6],
@@ -296,6 +305,7 @@ impl<D: Disk> Volume<D> {
         let (min, max) = Key::range(FIRST_CHUNK_TREE, CHUNK_ITEM);
         let mut found = Vec::new();
         volume.search(chunk_root, min, max, &mut found)?;
+
         for (key, item) in found {
             let c = chunk(key, &item)?;
             if !volume.chunks.iter().any(|known| known.logical == c.logical) {
@@ -313,6 +323,7 @@ impl<D: Disk> Volume<D> {
             .iter()
             .find(|c| logical >= c.logical && logical - c.logical < c.length)
             .ok_or(Error::Unmapped(logical))?;
+
         if c.kind & PROFILES & !DUP != 0 {
             return Err(Error::Profile(c.logical));
         }
@@ -330,6 +341,7 @@ impl<D: Disk> Volume<D> {
     /// The tree block at `bytenr`, checked to be of `level`.
     fn block(&mut self, bytenr: u64, level: u8) -> Result<Rc<[u8]>, Error> {
         let cached = self.cache.iter().find(|(at, _)| *at == bytenr);
+
         let block = match cached {
             Some((_, block)) => block.clone(),
             None => {
@@ -339,6 +351,7 @@ impl<D: Disk> Volume<D> {
                     return Err(Error::TreeChecksum(bytenr));
                 }
                 let block: Rc<[u8]> = bytes.into();
+
                 if self.cache.len() < CACHED {
                     self.cache.push((bytenr, block.clone()));
                 } else {
@@ -367,6 +380,7 @@ impl<D: Disk> Volume<D> {
         if root.level >= LEVELS {
             return Err(Error::Corrupt("a tree is too deep"));
         }
+
         let block = self.block(root.bytenr, root.level)?;
         let count = u32_at(&block, 96) as usize;
         let size = if root.level == 0 { ITEM } else { KEY_PTR };
@@ -382,6 +396,7 @@ impl<D: Disk> Volume<D> {
                     continue;
                 }
                 let offset = u32_at(&block, entry(i) + 17) as usize;
+
                 let len = u32_at(&block, entry(i) + 21) as usize;
                 let data = block
                     .get(HEADER + offset..HEADER + offset + len)
@@ -400,6 +415,7 @@ impl<D: Disk> Volume<D> {
             if i + 1 < count && Key::at(&block, entry(i + 1)) <= min {
                 continue;
             }
+
             let child = Root {
                 bytenr: u64_at(&block, entry(i) + KEY),
                 level: root.level - 1,
@@ -418,6 +434,7 @@ impl<D: Disk> Volume<D> {
         let Some((_, item)) = found.pop() else {
             return Ok(None);
         };
+
         if item.len() < 239 {
             return Err(Error::Corrupt("a root item is too short"));
         }

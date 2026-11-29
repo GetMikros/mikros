@@ -6,6 +6,7 @@ use std::vec::Vec;
 #[test]
 fn records_have_the_fixed_layout() {
     assert_eq!(size_of::<Record>(), 288);
+
     let offsets = [
         offset_of!(Record, sequence),
         offset_of!(Record, timestamp),
@@ -24,6 +25,7 @@ fn numbers_records_from_one_and_keeps_their_fields() {
     let log = Log::<4>::new();
     assert_eq!(log.write(5, 0, Severity::Info, Source::Kernel, b"hi"), 1);
     assert_eq!(log.write(6, 9, Severity::Error, Source::User, b"x"), 2);
+
     let Lookup::Found(r) = log.get(2) else {
         panic!("record 2 missing")
     };
@@ -69,6 +71,7 @@ fn formats_lines() {
         Source::Kernel,
         b"low memory",
     );
+
     log.write(999, 42, Severity::Debug, Source::User, b"tab\there\x7f");
     let r1 = log.next_after(0).unwrap();
     let r2 = log.next_after(1).unwrap();
@@ -86,6 +89,7 @@ fn fits_the_longest_line() {
         Source::User,
         &[b'm'; 256],
     );
+
     let r = log.next_after(0).unwrap();
     let t = text(&r);
     assert!(t.ends_with(&("m".repeat(256) + "\r\n")), "{t}");
@@ -109,6 +113,7 @@ fn a_drain_inside_a_drain_returns_at_once() {
     let log = Log::<8>::new();
     let mut seen = Vec::new();
     log.write(0, 0, Severity::Info, Source::Kernel, b"a");
+
     log.drain(|r| {
         seen.push(r.sequence);
         if r.sequence == 1 {
@@ -123,6 +128,7 @@ fn a_drain_inside_a_drain_returns_at_once() {
 #[test]
 fn writers_on_many_threads_lose_nothing_that_fits() {
     let log = Log::<1024>::new();
+
     std::thread::scope(|s| {
         for t in 0..4u64 {
             let log = &log;
@@ -133,6 +139,7 @@ fn writers_on_many_threads_lose_nothing_that_fits() {
             });
         }
     });
+
     let mut count = 0;
     log.drain(|_| count += 1);
     assert_eq!(count, 800);
@@ -145,6 +152,7 @@ fn a_dropped_record_does_not_stop_the_drain() {
     log.slots[0].state.store(1, Ordering::Relaxed);
     log.head.store(0, Ordering::Relaxed);
     let sequence = log.write(0, 0, Severity::Info, Source::Kernel, b"lost");
+
     assert_eq!(log.get(sequence), Lookup::Gone);
     log.slots[0].state.store(0, Ordering::Relaxed);
     log.write(0, 0, Severity::Info, Source::Kernel, b"kept");
@@ -160,6 +168,7 @@ fn copies_records_out_in_their_layout() {
     let Lookup::Found(record) = log.get(1) else {
         panic!("record 1 is missing");
     };
+
     let bytes = record.bytes();
     assert_eq!(bytes[0x00..0x08], 1u64.to_le_bytes());
     assert_eq!(bytes[0x08..0x10], 1_500i64.to_le_bytes());
@@ -195,6 +204,7 @@ fn notifies_readers_once_the_list_is_free() {
     let each = |r: &u32| seen.borrow_mut().push(*r);
     readers.with(|list| list.extend([1, 2]), each);
     assert!(seen.borrow().is_empty());
+
     readers.with(
         |list| {
             list.push(3);
@@ -216,6 +226,7 @@ fn leaves_notifications_pending_where_locks_may_not_be_taken() {
     let count = core::cell::Cell::new(0);
     let each = |_: &u32| count.set(count.get() + 1);
     readers.with(|list| list.push(7), each);
+
     readers.notify(false, each);
     readers.notify(false, each);
     assert_eq!(count.get(), 0);

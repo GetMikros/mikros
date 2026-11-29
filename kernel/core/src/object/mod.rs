@@ -22,6 +22,7 @@ pub enum ObjectType {
     Event = 5,
     Port = 6,
     Timer = 7,
+
     Interrupt = 8,
     Resource = 9,
     Log = 10,
@@ -66,6 +67,7 @@ pub mod rights {
     pub const EXECUTE: u32 = 1 << 4;
     pub const MAP: u32 = 1 << 5;
     pub const WAIT: u32 = 1 << 6;
+
     pub const SIGNAL: u32 = 1 << 7;
     pub const MANAGE: u32 = 1 << 8;
     pub const INSPECT: u32 = 1 << 9;
@@ -84,6 +86,7 @@ use rights::*;
 pub const fn default_rights(t: ObjectType) -> u32 {
     use ObjectType::*;
     let base = DUPLICATE | TRANSFER;
+
     match t {
         Process => base | MAP | WAIT | SIGNAL | MANAGE | INSPECT,
         Thread => base | WAIT | SIGNAL | MANAGE | INSPECT,
@@ -92,6 +95,7 @@ pub const fn default_rights(t: ObjectType) -> u32 {
         Event => base | WAIT | SIGNAL | INSPECT,
         Port => base | READ | WRITE | WAIT | INSPECT,
         Timer | Interrupt => base | WRITE | WAIT | INSPECT,
+
         Resource | Pager | Bti => base | MANAGE | INSPECT,
         Log => base | READ | WRITE | MANAGE | INSPECT,
         Budget => base | WRITE | WAIT | MANAGE | INSPECT,
@@ -113,6 +117,7 @@ pub mod signals {
     pub const SIGNALED: u32 = 1 << 3;
     pub const TERMINATED: u32 = 1 << 4;
     pub const SUSPENDED: u32 = 1 << 5;
+
     pub const OVER_THRESHOLD: u32 = 1 << 6;
     /// Set on a process that a `CONT` resumed, until it stops again.
     pub const CONTINUED: u32 = 1 << 7;
@@ -127,6 +132,7 @@ pub mod signals {
 pub const fn allowed_signals(t: ObjectType) -> u32 {
     use ObjectType::*;
     use signals::*;
+
     match t {
         Channel | Stream => READABLE | WRITABLE | PEER_CLOSED,
         LogReader | Port => READABLE,
@@ -246,6 +252,7 @@ impl Header {
         let allowed = allowed_signals(self.kind);
         let update = |s: u32| (s & !clear) | (set & allowed);
         let mut old = self.signals.load(Ordering::Acquire);
+
         loop {
             let new = update(old);
             match self
@@ -263,6 +270,7 @@ impl Header {
     fn tell(&self, signals: u32) {
         if self.watchers.load(Ordering::Acquire) != 0 {
             let hook = SIGNAL_HOOK.load(Ordering::Acquire);
+
             if hook != 0 {
                 // SAFETY: only `set_signal_hook` stores a value, which is
                 // a `SignalHook`.
@@ -359,6 +367,7 @@ pub fn signal_user(object: &dyn Object, clear: u32, set: u32) -> Result<(), crat
     if (clear | set) & !USER_SETTABLE != 0 {
         return Err(Error::InvalidArgs);
     }
+
     let header = object.header();
     if header.kind() != ObjectType::Event {
         return Err(Error::WrongType);
@@ -415,6 +424,7 @@ pub(crate) mod tests {
             h.update_signals(0, signals::SIGNALED | signals::READABLE),
             signals::SIGNALED
         );
+
         assert_eq!(h.update_signals(signals::SIGNALED, 0), 0);
         let port = Header::new(ObjectType::Port);
         assert_eq!(port.update_signals(0, u32::MAX), signals::READABLE);
@@ -452,6 +462,7 @@ pub(crate) mod tests {
             Err(Error::InvalidArgs)
         );
         signal_user(&event, 0, signals::SIGNALED | 1 << 31).unwrap();
+
         signal_user(&event, signals::SIGNALED, 1 << 24).unwrap();
         assert_eq!(event.0.signals(), 1 << 31 | 1 << 24);
         let timer = Plain(Header::new(ObjectType::Timer));

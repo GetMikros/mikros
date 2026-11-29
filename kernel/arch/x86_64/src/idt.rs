@@ -43,6 +43,7 @@ pub fn exception_type(vector: u8) -> u32 {
         1 => kind::DEBUG,
         3 => kind::BREAKPOINT,
         6 => kind::UNDEFINED_INSTRUCTION,
+
         10..=13 | 21 => kind::PROTECTION,
         14 => kind::PAGE_FAULT,
         16 | 19 => kind::FLOATING_POINT,
@@ -69,6 +70,7 @@ pub struct Frame {
     pub r15: u64,
     pub r14: u64,
     pub r13: u64,
+
     pub r12: u64,
     pub r11: u64,
     pub r10: u64,
@@ -83,6 +85,7 @@ pub struct Frame {
     pub rbx: u64,
     pub rax: u64,
     pub vector: u64,
+
     /// The processor's error code, or zero for vectors without one.
     pub error: u64,
     pub rip: u64,
@@ -445,6 +448,7 @@ impl Gate {
             ist,
             // Present, 64-bit interrupt gate.
             attributes: 0x8E | dpl << 5,
+
             offset_mid: (handler >> 16) as u16,
             offset_high: (handler >> 32) as u32,
             reserved: 0,
@@ -495,6 +499,7 @@ pub fn init() {
 fn fill() {
     let stubs = (&raw const interrupt_stubs) as u64;
     let idt = (&raw mut IDT).cast::<Gate>();
+
     for vector in 0..=255u8 {
         let handler = stubs + u64::from(vector) * STUB_SIZE;
         // SAFETY: the IDT has 256 gates, and nothing reads it before it is
@@ -525,6 +530,7 @@ pub fn exception_name(vector: u8) -> &'static str {
         1 => "debug exception",
         2 => "NMI",
         3 => "breakpoint",
+
         4 => "overflow",
         5 => "bound range exceeded",
         6 => "invalid opcode",
@@ -541,6 +547,7 @@ pub fn exception_name(vector: u8) -> &'static str {
         17 => "alignment check",
         18 => "machine check",
         19 => "SIMD floating-point exception",
+
         20 => "virtualization exception",
         21 => "control protection exception",
         28 => "hypervisor injection exception",
@@ -572,6 +579,7 @@ impl fmt::Display for Exception<'_> {
 #[cfg(target_os = "none")]
 extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
     use crate::apic::{PIC_BASE, SPURIOUS_VECTOR, TIMER_VECTOR};
+
     use core::sync::atomic::Ordering;
     let handling = &crate::percpu::this().handling;
     handling.fetch_add(1, Ordering::Relaxed);
@@ -587,6 +595,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
                 .fault_address
                 .store(address, Ordering::Relaxed);
         }
+
         GENERAL_PROTECTION if crate::usercopy::recover(frame) => {}
         // A user thread's breakpoint hit while the kernel touched user
         // memory is reported when the thread returns to user mode.
@@ -604,6 +613,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
         // looks at the reschedule flag as the handling ends, and an idle
         // processor at its run queue.
         crate::apic::RESCHEDULE_VECTOR => crate::apic::eoi(),
+
         crate::tlb::SHOOTDOWN_VECTOR => {
             crate::tlb::service();
             crate::apic::eoi();
@@ -630,6 +640,7 @@ fn resolve_fault(frame: &Frame, address: u64) -> crate::aspace::Fault {
     {
         return crate::aspace::Fault::Denied;
     }
+
     let write = frame.error & FAULT_WRITE != 0;
     let fetch = frame.error & FAULT_FETCH != 0;
     crate::aspace::resolve_fault(address, write, fetch)
@@ -645,6 +656,7 @@ fn resolve_fault(frame: &Frame, address: u64) -> crate::aspace::Fault {
 #[cfg(target_os = "none")]
 extern "sysv64" fn after_interrupt(frame: &mut Frame) {
     use crate::aspace::Fault;
+
     use core::sync::atomic::Ordering;
     let vector = frame.vector as u8;
     let user = frame.cs & 3 == 3;
@@ -652,10 +664,12 @@ extern "sysv64" fn after_interrupt(frame: &mut Frame) {
     match vector {
         PAGE_FAULT => {
             let address = crate::percpu::this().fault_address.load(Ordering::Relaxed);
+
             match resolve_fault(frame, address) {
                 Fault::Resolved => {}
                 _ if !user && crate::usercopy::recover(frame) => {}
                 _ if !user => crate::panic::exception(frame),
+
                 // `resolve_fault` waits for absent, changing and stable
                 // pages itself.
                 Fault::Denied
@@ -666,6 +680,7 @@ extern "sysv64" fn after_interrupt(frame: &mut Frame) {
                 | Fault::Pending(_)
                 | Fault::Group(_)
                 | Fault::Recorded(_) => crate::exception::raise(frame, kind::PAGE_FAULT, address),
+
                 Fault::OutOfMemory => {
                     crate::exception::raise(frame, kind::OUT_OF_MEMORY, frame.rip)
                 }
@@ -699,6 +714,7 @@ pub fn handling() -> bool {
 fn defer_debug() -> bool {
     use crate::thread_arch::ThreadX86;
     let dr6 = crate::cpu::read_dr(6);
+
     match crate::sched::current() {
         Some(thread) if thread.x86().has_breakpoints() && from_breakpoints(dr6) => {
             if dr6 & DR6_BREAKPOINTS == 0 {
@@ -710,6 +726,7 @@ fn defer_debug() -> bool {
             thread.x86().defer_debug(dr6);
             true
         }
+
         _ => false,
     }
 }
@@ -794,6 +811,7 @@ mod tests {
             cs: 0x08,
             ..Frame::default()
         };
+
         let title = std::format!("{}", Exception(&frame));
         assert_eq!(title, "page fault (vector 14), error code 0x2");
         frame.vector = 6;

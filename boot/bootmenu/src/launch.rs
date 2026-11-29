@@ -33,6 +33,7 @@ pub fn start_refused(status: usize) -> bool {
 /// holds a null character or one that UCS-2 cannot represent.
 pub fn ucs2(text: &str) -> Option<Vec<u16>> {
     let mut out = Vec::with_capacity(text.len() + 1);
+
     for c in text.chars() {
         let unit = u16::try_from(u32::from(c)).ok()?;
         if unit == 0 {
@@ -57,6 +58,7 @@ pub fn file_device_path(volume: &[u8], path: &str) -> Result<Vec<u8>, String> {
     let file = ucs2(path).ok_or_else(|| format!("{path}: invalid path"))?;
     let invalid = || format!("{path}: invalid device path");
     let mut out = Vec::new();
+
     for (kind, sub, data) in nodes(volume).ok_or_else(invalid)? {
         out.extend_from_slice(&[kind, sub]);
         out.extend_from_slice(&(data.len() as u16 + 4).to_le_bytes());
@@ -92,6 +94,7 @@ mod tests {
                 0
             ])
         );
+
         assert_eq!(
             load_options("\\a.efi", "x\u{1f600}"),
             Err(String::from("\\a.efi: invalid args")),
@@ -108,6 +111,7 @@ mod tests {
         let exits = [0, 1]
             .into_iter()
             .chain([1, 2, 3, 14, 21].map(|code| ERROR_BIT | code));
+
         for status in exits {
             assert!(!start_refused(status), "{status:#x}");
         }
@@ -120,6 +124,7 @@ mod tests {
         let mut volume = vec![1, 1, 6, 0, 2, 0];
         volume.extend_from_slice(&[4, 1, 8, 0, 9, 9, 9, 9]);
         volume.extend_from_slice(&END_ENTIRE);
+
         for written in ["/EFI/tools/Shell.efi", "EFI\\tools\\Shell.efi"] {
             let path = normalize_path(written);
             let full = file_device_path(&volume, &path).unwrap();
@@ -140,6 +145,7 @@ mod tests {
             file_device_path(&volume, "\\\u{1f600}.efi"),
             Err(String::from("\\\u{1f600}.efi: invalid path"))
         );
+
         assert_eq!(
             file_device_path(&[1, 1], "\\a.efi"),
             Err(String::from("\\a.efi: invalid device path"))

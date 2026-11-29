@@ -17,6 +17,7 @@ use uefi::{Handle, Identify, Status};
 #[unsafe_protocol("4cf5b200-68b8-4ca5-9eec-b23e3f50029a")]
 struct PciIo {
     before: [usize; 14],
+
     get_location: unsafe extern "efiapi" fn(
         this: *const PciIo,
         segment: *mut usize,
@@ -47,6 +48,7 @@ pub(super) fn on_path(handle: Handle) -> Option<PciLocation> {
     let pci = get::<PciIo>(controller)?;
     let (mut segment, mut bus, mut device, mut function) = (0, 0, 0, 0);
     let this: &PciIo = &pci;
+
     // SAFETY: the firmware's protocol, called with its own pointer and with
     // out pointers valid for the call.
     let status =
@@ -67,6 +69,7 @@ pub fn framebuffer_function(gop: Handle, base: u64) -> Option<PciLocation> {
         return Some(found);
     }
     let handles = boot::locate_handle_buffer(SearchType::ByProtocol(&GraphicsOutput::GUID)).ok()?;
+
     let shows_base = |handle: Handle| {
         get::<GraphicsOutput>(handle)
             .is_some_and(|mut other| other.frame_buffer().as_mut_ptr() as u64 == base)

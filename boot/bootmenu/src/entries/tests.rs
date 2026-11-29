@@ -45,6 +45,7 @@ entries:
     assert_eq!(second.id, "second");
     assert_eq!(second.name, "Second \"quoted\" / system");
     assert_eq!(second.detail.as_deref(), Some("it's here"));
+
     assert_eq!(
         second.color,
         Color {
@@ -79,6 +80,7 @@ fn missing_file_configuration() {
     let previous = &config.entries[1];
     assert_eq!(previous.id, "mikros-previous");
     assert_eq!(previous.name, "Mikros");
+
     assert_eq!(previous.detail.as_deref(), Some("Previous version"));
     assert_eq!(previous.path, "\\EFI\\Mikros\\mikrosboot.efi");
     assert_eq!(previous.args.as_deref(), Some("system=previous"));
@@ -128,6 +130,7 @@ entries:
     name: B
     path: b.efi
 ";
+
     let config = parse(text).unwrap();
     assert_eq!(config.entries.len(), 2);
     assert_eq!(config.entries[1].id, "b");
@@ -153,6 +156,7 @@ fn reports_entry_problems() {
         kind_at(&entry("    name: A\n")),
         (Some(2), ErrorKind::MissingKey("path"))
     );
+
     assert_eq!(
         kind_at(&entry("    name:\n    path: a\n")),
         (Some(3), ErrorKind::EmptyValue("name".into()))
@@ -170,6 +174,7 @@ fn reports_entry_problems() {
         kind_at("entries:\n  - id: a b\n    name: A\n    path: a\n"),
         (Some(2), ErrorKind::InvalidId)
     );
+
     let twice =
         "entries:\n  - id: a\n    name: A\n    path: a\n  - id: a\n    name: B\n    path: b\n";
     assert_eq!(
@@ -188,6 +193,7 @@ fn reports_top_level_problems() {
         kind_at("timeout: 99999999999\n"),
         (Some(1), ErrorKind::InvalidTimeout)
     );
+
     assert_eq!(
         kind_at("detect: yes\n"),
         (Some(1), ErrorKind::InvalidDetect)
@@ -205,6 +211,7 @@ fn reports_structure_errors_with_lines() {
         kind_at("timeout: 1\n\ttimeout: 2\n"),
         (Some(2), ErrorKind::Tab)
     );
+
     assert_eq!(
         kind_at("timeout: 1\n  detect: true\n"),
         (Some(2), ErrorKind::Indentation)

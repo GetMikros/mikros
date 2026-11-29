@@ -10,6 +10,7 @@ pub(crate) mod uefi_type {
     pub const BOOT_SERVICES_CODE: u32 = 3;
     pub const BOOT_SERVICES_DATA: u32 = 4;
     pub const RUNTIME_SERVICES_CODE: u32 = 5;
+
     pub const RUNTIME_SERVICES_DATA: u32 = 6;
     pub const CONVENTIONAL: u32 = 7;
     pub const UNUSABLE: u32 = 8;
@@ -43,6 +44,7 @@ pub fn firmware_kind(uefi_type: u32, attribute: u64) -> Kind {
         UNUSABLE => Kind::Bad,
         _ => Kind::Reserved,
     };
+
     if runtime && !kind.is_firmware_runtime() {
         Kind::FirmwareRuntime
     } else {
@@ -90,6 +92,7 @@ impl fmt::Display for Error {
         match self {
             Error::Full => write!(f, "the memory map buffer is full"),
             Error::Overlap(at) => write!(f, "firmware memory ranges overlap at {at:#x}"),
+
             Error::AboveDirectMapLimit(end) => {
                 write!(
                     f,
@@ -159,6 +162,7 @@ impl<'a> Map<'a> {
         if pages == 0 {
             return Ok(());
         }
+
         let len = self.len;
         self.insert(
             len,
@@ -210,6 +214,7 @@ impl<'a> Map<'a> {
                         kind: e.kind,
                     },
                 )?;
+
                 i += 1;
             }
         }
@@ -221,6 +226,7 @@ impl<'a> Map<'a> {
     /// Merges adjacent ranges of the same kind.
     pub fn merge(&mut self) {
         let mut i = 1;
+
         while i < self.len {
             let (prev, cur) = (region(&self.buf[i - 1]), region(&self.buf[i]));
             if prev.kind == cur.kind && prev.end() == cur.start {

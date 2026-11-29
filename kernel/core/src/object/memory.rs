@@ -20,6 +20,7 @@ pub const KIND_PHYSICAL: u32 = 2;
 pub const KIND_CONTIGUOUS: u32 = 3;
 /// RAM allocated at creation and kept at the same physical addresses.
 pub const KIND_PINNED: u32 = 4;
+
 /// The kind of memory objects whose pages a pager supplies.
 pub const KIND_PAGED: u32 = 5;
 /// The creation option of paged objects that enables dirty tracking.
@@ -130,6 +131,7 @@ impl Ranges {
         if from >= to {
             return Ok(());
         }
+
         let (head, tail) = (self.list[from], self.list[to - 1]);
         let (keep_head, keep_tail) = (head.0 < first, tail.1 > end);
         if keep_head && keep_tail && from == to - 1 {
@@ -147,6 +149,7 @@ impl Ranges {
             kept[count] = (head.0, first);
             count += 1;
         }
+
         if keep_tail {
             kept[count] = (end, tail.1);
             count += 1;
@@ -214,6 +217,7 @@ pub struct Pages {
     /// How many retained writers or readers may still use frames that
     /// were taken from the pages.
     pins: u64,
+
     /// Frames taken from the pages while pinned, freed once unpinned.
     orphans: Vec<Frame>,
     /// Whether the frames of a shrink are still being removed, during
@@ -251,6 +255,7 @@ impl Pages {
             return Err(Error::InvalidArgs);
         }
         check_size(size, max)?;
+
         Ok(Pages {
             size,
             options,
@@ -425,6 +430,7 @@ impl Pages {
         check_size(size, max)?;
         // Splitting the map allocates at most one insertion's nodes.
         let _claim = nodes::claim_insert()?;
+
         let kept = self.size.min(size);
         let tail = (kept % PAGE_SIZE) as usize;
         let zero = if tail == 0 {
@@ -445,12 +451,14 @@ impl Pages {
     pub fn decommit(&mut self, first: u64, end: u64) -> Result<Vec<Frame>, Error> {
         let count = self.frames.range(first..end).count();
         let mut taken = Vec::new();
+
         let list = if self.pins > 0 {
             &mut self.orphans
         } else {
             &mut taken
         };
         list.try_reserve(count).map_err(|_| Error::NoMemory)?;
+
         list.extend(
             self.frames
                 .extract_if(first..end, |_, _| true)
@@ -498,6 +506,7 @@ mod tests {
         assert_eq!(ranges.iter().collect::<Vec<_>>(), [(2, 6), (9, 12)]);
         assert!(ranges.contains(2) && ranges.contains(5) && !ranges.contains(6));
         assert!(!ranges.contains(1) && !ranges.contains(8) && ranges.contains(11));
+
         assert!(ranges.splits(3) && !ranges.splits(2) && !ranges.splits(5) && !ranges.splits(7));
         ranges.remove(3).unwrap();
         assert_eq!(ranges.iter().collect::<Vec<_>>(), [(2, 3), (4, 6), (9, 12)]);
@@ -521,6 +530,7 @@ mod tests {
             ranges.iter().collect::<Vec<_>>(),
             [(10, 12), (15, 20), (30, 40)]
         );
+
         let inside = ranges.within(11, 35).unwrap();
         assert_eq!(
             inside.iter().collect::<Vec<_>>(),
@@ -554,6 +564,7 @@ mod tests {
             put(&mut pages, i, 0x1000 * (i + 1));
         }
         assert_eq!(physs(pages.decommit(1, 3).unwrap()), [0x2000, 0x3000]);
+
         assert_eq!(
             (pages.frame(0), pages.frame(1), pages.frame(3)),
             (Some(0x1000), None, Some(0x4000))
@@ -581,6 +592,7 @@ mod tests {
         }
         let resized = pages.set_size(PAGE_SIZE + 10, MAX).unwrap();
         assert_eq!(resized.zero, Some((0x2000, 10)));
+
         assert_eq!(
             resized
                 .removed
@@ -600,9 +612,11 @@ mod tests {
         }
         pages.pin();
         pages.pin();
+
         let shrink = |pages: &mut Pages, size| {
             let removed = pages.set_size(size, MAX).unwrap().removed;
             let indices: Vec<u64> = removed.keys().copied().collect();
+
             // As the object does: frames leaving while pinned are kept.
             let freed: Vec<u64> = if pages.pinned() {
                 for &frame in removed.values() {
@@ -621,6 +635,7 @@ mod tests {
         put(&mut pages, 3, 0x9000);
         assert_eq!(shrink(&mut pages, PAGE_SIZE), (vec![1, 2, 3], vec![]));
         assert_eq!(pages.allocated(), 1);
+
         assert!(pages.unpin().is_empty());
         assert_eq!(physs(pages.unpin()), [0x4000, 0x2000, 0x3000, 0x9000]);
         pages.set_size(2 * PAGE_SIZE, MAX).unwrap();
@@ -640,6 +655,7 @@ mod tests {
             (pages.frame(0), pages.frame(1)),
             (Some(0x1000), Some(0x2000))
         );
+
         assert!(!pages.is_shared(0) && pages.is_shared(1) && !pages.is_shared(3));
         pages.mark_shared(0);
         assert!(pages.is_shared(0) && pages.frame(0) == Some(0x1000));
@@ -660,6 +676,7 @@ mod tests {
         assert_eq!((left.phys(), left.is_shared()), (0x8000, true));
         pages.pin();
         assert_eq!(pages.decommit(1, 2).unwrap().len(), 0);
+
         pages.orphan(left).unwrap();
         let kept = pages.unpin();
         assert_eq!(kept.len(), 2);

@@ -42,6 +42,7 @@ impl General {
         let mut frame = [0u64; 18];
         frame.copy_from_slice(&values[..18]);
         let [fs_base, gs_base] = [values[18], values[19]];
+
         if !user(frame[16]) || [fs_base, gs_base].iter().any(|&b| b != 0 && !user(b)) {
             return None;
         }
@@ -74,6 +75,7 @@ pub fn parse_debug(bytes: &[u8; DEBUG_SIZE], user: impl Fn(u64) -> bool) -> Opti
     for (r, chunk) in regs.iter_mut().zip(bytes.as_chunks::<8>().0) {
         *r = u64::from_le_bytes(*chunk);
     }
+
     let dr7 = regs[5];
     let io = (0..4).any(|i| dr7 >> (16 + 4 * i) & 0b11 == 0b10);
     if dr7 & !DR7_ALLOWED != 0 || io || enabled(dr7).any(|i| !user(regs[i])) {
@@ -105,6 +107,7 @@ pub fn xsave_loadable(area: &[u8], xcr0: u64, mxcsr_mask: u32) -> bool {
     if area.len() < HEADER_END {
         return false;
     }
+
     let u64_at = |o: usize| u64::from_le_bytes(area[o..o + 8].try_into().expect("8 bytes"));
     let u32_at = |o: usize| u32::from_le_bytes(area[o..o + 4].try_into().expect("4 bytes"));
     u64_at(XSTATE_BV) & !xcr0 == 0
@@ -139,6 +142,7 @@ mod tests {
         g.frame[17] = u64::MAX;
         let parsed = General::parse(&g.bytes(), user).unwrap();
         assert_eq!(parsed.frame[17], RFLAGS_USER | RFLAGS_FIXED);
+
         g.frame[17] = 0;
         assert_eq!(General::parse(&g.bytes(), user).unwrap().frame[17], 0x202);
         g.frame[16] = 0xFFFF_8000_0000_0000;
@@ -156,6 +160,7 @@ mod tests {
             ok([0x40_0000, 0, 0, 0, 0, 1 | 0b1101 << 16]),
             Some([0x40_0000, 0, 0, 0, 0, 0xD0001])
         );
+
         // A disabled breakpoint may hold any address.
         assert!(ok([u64::MAX, 0, 0, 0, 0, 0]).is_some());
         assert!(ok([u64::MAX, 0, 0, 0, 0, 1]).is_none());
@@ -176,6 +181,7 @@ mod tests {
         assert!(!xsave_loadable(&area, 0b011, 0xFFFF));
         assert!(!xsave_loadable(&area[..575], 0b111, 0xFFFF));
         area[XCOMP_BV + 7] = 0x80;
+
         assert!(!xsave_loadable(&area, 0b111, 0xFFFF));
         area[XCOMP_BV + 7] = 0;
         area[570] = 1;

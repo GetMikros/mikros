@@ -25,6 +25,7 @@ pub struct AllocFailures([AtomicU64; 2]);
 /// idle.
 pub fn switch_in(thread: Option<(u64, &AllocFailures)>) {
     let cpu = crate::cpu::this();
+
     let (koid, failures) = match thread {
         Some((koid, failures)) => (koid, failures as *const AllocFailures),
         None => (0, core::ptr::null()),
@@ -67,6 +68,7 @@ pub fn alloc_fails(kind: u32) -> bool {
         .fuzz_alloc_failures
         .load(Ordering::Relaxed)
         .cast::<AllocFailures>();
+
     if failures.is_null() {
         return false;
     }
@@ -114,6 +116,7 @@ pub fn set_interval(which: u32, ns: i64) -> Result<[i64; 3], Error> {
     if (which != CLOCK && which != RESEED) || (1..MIN_INTERVAL).contains(&ns) {
         return Err(Error::InvalidArgs);
     }
+
     if ns != 0 {
         INTERVAL[which as usize].store(ns.max(0), Ordering::Relaxed);
         crate::sched::start_maintenance();
@@ -206,6 +209,7 @@ pub fn preempt_at(
         }),
         (_, None) => return Err(Error::InvalidArgs),
     };
+
     let old = core::mem::replace(&mut *STOP.lock(), stop);
     // The event may go with it, which is done with no lock held.
     drop(old);
@@ -218,6 +222,7 @@ pub fn preempt_at(
 /// deadline passes. No lock may be held.
 pub fn pass(point: u32) {
     let running = crate::cpu::this().fuzz_running.load(Ordering::Relaxed);
+
     let stop = {
         let mut stop = STOP.lock();
         match &mut *stop {

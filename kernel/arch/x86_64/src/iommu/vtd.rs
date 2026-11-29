@@ -14,6 +14,7 @@ const GCMD: u64 = 0x18;
 const GSTS: u64 = 0x1C;
 const RTADDR: u64 = 0x20;
 const IQT: u64 = 0x88;
+
 const IQA: u64 = 0x90;
 const IRTA: u64 = 0xB8;
 const FSTS: u64 = 0x34;
@@ -112,6 +113,7 @@ pub struct Unit {
     tail: u64,
     /// The word that invalidation waits write.
     status: u64,
+
     ecap: u64,
     /// The interrupt remapping table, once remapping is on.
     irt: Option<u64>,
@@ -128,6 +130,7 @@ impl Unit {
     /// does not complete a command.
     pub fn new(phys: u64) -> Result<Unit, Error> {
         let first = map_device(phys, PAGE_SIZE);
+
         // SAFETY: the registers are mapped uncached, and only this code
         // uses them.
         let (cap, ecap) = unsafe {
@@ -145,6 +148,7 @@ impl Unit {
         crate::reserved::reserve_mmio(phys, size);
         let regs = map_device(phys, size);
         let sagaw = cap >> 8 & 0x1F;
+
         let (levels, width) = match () {
             () if sagaw & 0b100 != 0 => (4, 2),
             () if sagaw & 0b010 != 0 => (3, 1),
@@ -163,6 +167,7 @@ impl Unit {
             contexts: [0; 256],
             domains: nodes::map(),
             next_domain: 1,
+
             max_domains: 1 << (4 + 2 * (cap & 0x7) as u32),
             queue: table_frame()?,
             tail: 0,
@@ -180,6 +185,7 @@ impl Unit {
         }
         unit.write64(IQT, 0);
         unit.write64(IQA, unit.queue);
+
         unit.command(QIE, true)?;
         // The new root table replaces any that firmware set, without
         // turning translation off.
@@ -212,6 +218,7 @@ impl Unit {
         let value = if on { status | bit } else { status & !bit };
         // SAFETY: as in `write64`.
         unsafe { ((self.regs + GCMD) as *mut u32).write_volatile(value) };
+
         for _ in 0..POLLS {
             let shown = self.read32(GSTS) & bit != 0;
             // One-shot commands show completion by setting the bit.
@@ -246,6 +253,7 @@ impl Unit {
         let irt = table_frame()?;
         self.write64(IRTA, irt | if wide { IRTA_EIME } else { 0 } | IRT_SIZE);
         self.command(SIRTP, true)?;
+
         self.submit(&[[IEC_GLOBAL, 0]])?;
         if self.read32(GSTS) & CFI != 0 {
             self.command(CFI, false)?;
@@ -262,6 +270,7 @@ impl Unit {
             return Ok(());
         };
         let low = (space::direct(irt) + u64::from(index) * 16) as *mut u64;
+
         // SAFETY: the entry lies in the unit's table, and the present bit
         // in the low half is written last, or cleared first.
         unsafe {
@@ -288,6 +297,7 @@ impl Unit {
     pub fn take_faults(&self, mut report: impl FnMut(u64, u64, bool)) {
         for n in 0..self.records {
             let at = self.regs + self.faults + n * 16;
+
             // SAFETY: the record lies in the mapped registers; writing
             // the fault bit back clears it.
             unsafe {
@@ -295,6 +305,7 @@ impl Unit {
                 if high & FAULT == 0 {
                     continue;
                 }
+
                 let low = (at as *const u64).read_volatile();
                 report(high & 0xFFFF, low & !0xFFF, high & FAULT_READ == 0);
                 ((at + 8) as *mut u64).write_volatile(FAULT);
@@ -325,6 +336,7 @@ impl Unit {
         // SAFETY: the status word is the unit's own frame.
         unsafe { status.write_volatile(0) };
         let wait = [WAIT | 1 << 32, self.status];
+
         for d in descriptors.iter().chain([&wait]) {
             let at = space::direct(self.queue) + self.tail * 16;
             // SAFETY: the slot lies in the queue, which the unit has read
@@ -383,6 +395,7 @@ impl Unit {
                 return Err(Error::NoResources);
             }
             let bus = (rid >> 8 & 0xFF) as usize;
+
             if self.contexts[bus] == 0 {
                 let table = table_frame()?;
                 let root = entry(self.root, 2 * bus as u64);
@@ -392,6 +405,7 @@ impl Unit {
                 self.flush(root);
                 self.contexts[bus] = table;
             }
+
             let root = table_frame()?;
             // Insertions with a claim do not fail.
             let _claim = nodes::claim_insert()?;
@@ -407,6 +421,7 @@ impl Unit {
                 high.write_volatile(self.width | u64::from(id) << 8);
                 low.write_volatile(root | 1);
             }
+
             self.flush(low);
             let domain = Domain {
                 id,
@@ -423,10 +438,12 @@ impl Unit {
     /// intermediate tables when `make`.
     fn leaf(&self, root: u64, addr: u64, make: bool) -> Result<Option<*mut u64>, Error> {
         let mut table = root;
+
         for level in (1..self.levels).rev() {
             let at = entry(table, addr >> (12 + 9 * level) & 0x1FF);
             // SAFETY: the tables are the unit's own frames.
             let value = unsafe { at.read_volatile() };
+
             table = if value & (READ | WRITE) != 0 {
                 value & ADDRESS
             } else if make {
@@ -434,6 +451,7 @@ impl Unit {
                 // SAFETY: as above.
                 unsafe { at.write_volatile(next | READ | WRITE) };
                 self.flush(at);
+
                 next
             } else {
                 return Ok(None);
@@ -450,6 +468,7 @@ impl Unit {
             return Err(Error::OutOfRange);
         }
         let _claim = nodes::claim_insert()?;
+
         let root = self.domain(rid)?.root;
         let leaf = self.leaf(root, phys, true)?.expect("made");
         let domain = self.domains.get_mut(&rid).expect("made");
@@ -469,6 +488,7 @@ impl Unit {
             return;
         };
         let counts = (reads - u32::from(read), writes - u32::from(write));
+
         if counts == (0, 0) {
             domain.pages.remove(&phys);
         } else if let Some(c) = domain.pages.get_mut(&phys) {
@@ -488,6 +508,7 @@ impl Unit {
         if writes > 0 {
             value |= WRITE;
         }
+
         if value & (READ | WRITE) == 0 {
             value = 0;
         }

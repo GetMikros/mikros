@@ -20,6 +20,7 @@ impl fmt::Display for RsdpError {
             RsdpError::Signature => write!(f, "the ACPI RSDP has a wrong signature"),
             RsdpError::Revision(r) => write!(f, "the ACPI RSDP has revision {r}, below 2"),
             RsdpError::Length(l) => write!(f, "the ACPI RSDP has a bad length {l}"),
+
             RsdpError::Checksum => write!(f, "the ACPI RSDP checksum is wrong"),
             RsdpError::ExtendedChecksum => {
                 write!(f, "the ACPI RSDP extended checksum is wrong")
@@ -44,6 +45,7 @@ pub fn check_rsdp(bytes: &[u8]) -> Result<(), RsdpError> {
     if bytes[15] < 2 {
         return Err(RsdpError::Revision(bytes[15]));
     }
+
     if !sums_to_zero(&bytes[..20]) {
         return Err(RsdpError::Checksum);
     }
@@ -106,6 +108,7 @@ pub fn unix_seconds(t: Time) -> Option<u64> {
     if !date_ok || !zone_ok || t.hour > 23 || t.minute > 59 || t.second > 59 {
         return None;
     }
+
     let offset = if t.time_zone == UNSPECIFIED_TIMEZONE {
         0
     } else {
@@ -143,6 +146,7 @@ mod tests {
         t.extend_from_slice(&0x7fe_1000u32.to_le_bytes());
         t.extend_from_slice(&length.to_le_bytes());
         t.extend_from_slice(&0x7fe_2000u64.to_le_bytes());
+
         t.extend_from_slice(&[0; 4]);
         t.resize(length.max(36) as usize, 0);
         let sum = |b: &[u8]| b.iter().fold(0u8, |s, &x| s.wrapping_add(x));
@@ -165,6 +169,7 @@ mod tests {
         assert_eq!(check_rsdp(&rsdp(0, 36)), Err(RsdpError::Revision(0)));
         let mut t = rsdp(2, 36);
         t[16] ^= 1;
+
         assert_eq!(check_rsdp(&t), Err(RsdpError::Checksum));
         let mut t = rsdp(2, 36);
         t[35] ^= 1;
@@ -194,6 +199,7 @@ mod tests {
             unix_seconds(time(2000, 2, 29, (12, 34, 56), utc)),
             Some(951_827_696)
         );
+
         assert_eq!(
             unix_seconds(time(2026, 11, 1, (23, 59, 59), 0)),
             Some(1_793_577_599)

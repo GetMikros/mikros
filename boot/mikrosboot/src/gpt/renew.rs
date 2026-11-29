@@ -29,6 +29,7 @@ pub fn read(
     if block_size < 512 || last_lba < 2 {
         return Ok(None);
     }
+
     let primary = raw(disk, block_size, last_lba, 1)?;
     let backup = raw(disk, block_size, last_lba, last_lba)?;
     Ok(match (primary, backup) {
@@ -47,6 +48,7 @@ pub fn read(
 /// the fourth.
 fn guid(random: &mut dyn FnMut(&mut [u8]) -> bool) -> Option<[u8; 16]> {
     let mut g = [0u8; 16];
+
     if !random(&mut g) {
         return None;
     }
@@ -65,6 +67,7 @@ pub fn renewed(
     random: &mut dyn FnMut(&mut [u8]) -> bool,
 ) -> Option<(Tables, Vec<Renamed>)> {
     let mut new = tables.clone();
+
     let disk_guid = guid(random)?;
     let size = tables.primary.entry_size;
     let mut renamed = Vec::new();
@@ -80,6 +83,7 @@ pub fn renewed(
         }
         renamed.push((old, fresh));
     }
+
     for table in [&mut new.primary, &mut new.backup] {
         table.header[56..72].copy_from_slice(&disk_guid);
         let entries = crc32(&table.entries);
@@ -149,6 +153,7 @@ mod tests {
             assert_eq!((new[7] >> 4, new[8] >> 6), (4, 2));
         }
         assert_eq!(after[1].type_guid, ROOT_TYPE);
+
         // Both tables are valid and the same, with the new disk GUID.
         let again = read(&mut d, BLOCK as u32, BLOCKS - 1).unwrap().unwrap();
         assert_eq!(again, new);
@@ -168,6 +173,7 @@ mod tests {
         // A backup table that does not hold the primary's entries.
         let mut other = disk(&two_roots());
         let fewer = vec![two_roots()[0]];
+
         let lone = disk(&fewer);
         let backup = (BLOCKS as usize - 5) * BLOCK;
         other[backup..].copy_from_slice(&lone[backup..]);

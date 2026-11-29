@@ -20,6 +20,7 @@ impl Leaves {
     pub fn read(cpuid: impl Fn(u32, u32) -> [u32; 4]) -> Leaves {
         let basic_max = cpuid(0, 0)[0];
         let ext_max = cpuid(0x8000_0000, 0)[0];
+
         let [_, _, leaf1_ecx, leaf1_edx] = cpuid(1, 0);
         let leaf7_ebx = if basic_max >= 7 { cpuid(7, 0)[1] } else { 0 };
         let [_, _, ext1_ecx, ext1_edx] = if ext_max >= 0x8000_0001 {
@@ -27,6 +28,7 @@ impl Leaves {
         } else {
             [0; 4]
         };
+
         Leaves {
             leaf1_ecx,
             leaf1_edx,
@@ -129,6 +131,7 @@ mod tests {
                 Leaf1Ecx => &mut leaves.leaf1_ecx,
                 Leaf1Edx => &mut leaves.leaf1_edx,
                 Leaf7Ebx => &mut leaves.leaf7_ebx,
+
                 Ext1Ecx => &mut leaves.ext1_ecx,
                 Ext1Edx => &mut leaves.ext1_edx,
             };
@@ -159,6 +162,7 @@ mod tests {
             1 => [0, 0, 0xffff_ffff, 0xffff_ffff],
             _ => [0xffff_ffff; 4],
         });
+
         assert_eq!((leaves.leaf7_ebx, leaves.ext1_edx), (0, 0));
         let missing: std::vec::Vec<_> = leaves.missing().collect();
         assert!(missing.contains(&"long mode") && missing.contains(&"AVX2"));

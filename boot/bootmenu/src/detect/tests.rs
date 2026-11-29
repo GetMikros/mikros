@@ -52,6 +52,7 @@ fn rejects_malformed_load_options() {
     let mut list = path(&["\\a.efi"]);
     list.extend_from_slice(&END_ENTIRE);
     let mut data = load_option("A", &list, &[]);
+
     data.truncate(data.len() - 2);
     assert_eq!(parse_load_option(&data), None, "list shorter than stated");
     let bad = node(MEDIA, 1, &[]);
@@ -70,6 +71,7 @@ fn finds_the_file_a_path_ends_in() {
     );
     let mut split = path(&["\\EFI", "BOOT", "\\BOOTX64.EFI"]);
     split.extend_from_slice(&END_ENTIRE);
+
     assert_eq!(
         file_path(&split).as_deref(),
         Some("\\EFI\\BOOT\\BOOTX64.EFI")
@@ -102,6 +104,7 @@ fn pe(sections: &[&[u8; 8]]) -> Vec<u8> {
     image.extend_from_slice(b"PE\0\0");
     let mut coff = [0u8; 20];
     coff[2..4].copy_from_slice(&(sections.len() as u16).to_le_bytes());
+
     coff[16..18].copy_from_slice(&16u16.to_le_bytes());
     image.extend_from_slice(&coff);
     image.extend_from_slice(&[0; 16]);
@@ -165,6 +168,7 @@ impl FakeDisks {
         }
         device_path.extend_from_slice(&END_ENTIRE);
         self.order.push(number);
+
         self.options.push((
             number,
             LoadOption {
@@ -220,6 +224,7 @@ impl Disks for FakeDisks {
     fn folders(&mut self, volume: u8, path: &str) -> Vec<String> {
         let prefix = alloc::format!("{}\\", path.to_lowercase());
         let mut found: Vec<String> = Vec::new();
+
         for (v, p, _) in &self.files {
             let Some(rest) = p
                 .to_lowercase()
@@ -228,6 +233,7 @@ impl Disks for FakeDisks {
             else {
                 continue;
             };
+
             if *v == volume
                 && let Some((folder, _)) = rest.split_once('\\')
                 && !found.iter().any(|f| f == folder)
@@ -235,6 +241,7 @@ impl Disks for FakeDisks {
                 found.push(folder.to_string());
             }
         }
+
         found
     }
 }
@@ -264,6 +271,7 @@ fn adds_load_options_that_end_in_a_file_path() {
     disks.option(3, "Fedora", 2, Some("\\EFI\\fedora\\shimx64.efi"));
     disks.option(1, "PXE", 2, None);
     disks.option(2, "Broken", INVALID, Some("\\EFI\\x.efi"));
+
     disks.option(0, "Debian", BOOT, Some("/EFI/debian/grubx64.efi"));
     disks.order.push(9);
     assert_eq!(
@@ -284,6 +292,7 @@ fn skips_mikros_boot_files() {
     disks.option(0, "Mikros", BOOT, Some("\\EFI\\Mikros\\bootmenu.efi"));
     disks.option(1, "Mikros 2", 2, Some("\\efi\\mikros\\mikrosboot.efi"));
     disks.option(2, "Fallback", BOOT, Some(FALLBACK_PATH));
+
     disks.option(3, "Other fallback", 2, Some(FALLBACK_PATH));
     disks
         .files
@@ -305,6 +314,7 @@ fn adds_each_file_on_a_volume_once() {
     disks.option(1, "Shell 2", 2, Some("\\EFI\\tools\\Shell.efi"));
     disks.option(2, "Shell 3", 2, Some("\\EFI\\TOOLS\\SHELL.EFI"));
     disks.option(3, "Absent", 3, Some("\\EFI\\tools\\Shell.efi"));
+
     let config =
         config("entries:\n  - id: shell\n    name: Shell\n    path: /EFI/tools/Shell.efi\n");
     assert_eq!(
@@ -327,6 +337,7 @@ fn adds_options_with_the_same_device_path_once_when_the_volume_is_absent() {
     disks.option(1, "Fedora again", 3, Some(shim));
     disks.option(2, "Other disk", 4, Some(shim));
     disks.option(3, "Grub", 3, Some("\\EFI\\fedora\\grubx64.efi"));
+
     disks.option(4, "Other disk again", 4, Some(shim));
     disks.order.push(0);
     assert_eq!(
@@ -345,6 +356,7 @@ fn adds_known_images_on_the_boot_volume_after_load_options() {
         present: vec![BOOT, 2],
         ..FakeDisks::default()
     };
+
     let [windows, linux, refind] = KNOWN_IMAGES.map(|(path, _)| path);
     disks.option(
         0,
@@ -386,6 +398,7 @@ fn gives_detected_systems_ids_the_entries_do_not_use() {
         ..FakeDisks::default()
     };
     disks.option(0, "A", BOOT, Some("\\a.efi"));
+
     disks.option(1, "B", BOOT, Some("\\b.efi"));
     let config = config("entries:\n  - id: detected-1\n    name: X\n    path: /x.efi\n");
     let ids: Vec<String> = find(&mut disks, &config, BOOT)
@@ -400,8 +413,10 @@ fn adds_shim_or_grub_from_other_folders_by_name() {
     let [shim, grub] = LOADERS;
     let path = |folder: &str, image: &str| alloc::format!("\\EFI\\{folder}\\{image}");
     let leak = |s: String| -> &'static str { alloc::boxed::Box::leak(s.into_boxed_str()) };
+
     let mut disks = FakeDisks {
         present: vec![BOOT],
+
         files: vec![
             (BOOT, leak(path("ubuntu", shim)), Vec::new()),
             (BOOT, leak(path("ubuntu", grub)), Vec::new()),
@@ -422,6 +437,7 @@ fn adds_shim_or_grub_from_other_folders_by_name() {
             system("ubuntu", &path("ubuntu", shim), BOOT, false),
         ]
     );
+
     let entry = alloc::format!(
         "entries:\n  - id: u\n    name: U\n    path: '{}'\n",
         path("ubuntu", shim)

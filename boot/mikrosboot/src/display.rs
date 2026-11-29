@@ -9,6 +9,7 @@ pub struct ModeInfo {
     pub index: u32,
     pub width: usize,
     pub height: usize,
+
     /// Pixels per line in memory.
     pub stride: usize,
     /// The framebuffer's size in bytes, which the firmware reports only
@@ -24,6 +25,7 @@ impl ModeInfo {
     /// a framebuffer that holds all its lines.
     pub fn usable(&self) -> bool {
         let lines = (self.stride as u128) * (self.height as u128) * 4;
+
         self.linear_32bit
             && self.width > 0
             && self.height > 0
@@ -54,6 +56,7 @@ pub fn choose(current: ModeInfo, modes: &[ModeInfo], requested: Option<(usize, u
     {
         return Choice::Switch(mode.index);
     }
+
     if current.usable() {
         return Choice::Keep;
     }
@@ -108,6 +111,7 @@ pub fn framebuffer<O: Output>(
 ) -> Result<Option<Framebuffer>, O::Error> {
     // The firmware has a framebuffer only for linear modes.
     let size = |out: &mut O, mode: &ModeInfo| mode.linear_32bit.then(|| out.framebuffer_size());
+
     let mut current = ModeInfo {
         index: u32::MAX,
         size: None,
@@ -123,6 +127,7 @@ pub fn framebuffer<O: Output>(
         match choose(current, &modes, requested) {
             Choice::Keep => break,
             Choice::Switch(index) if index == current.index => break,
+
             Choice::Switch(index) => {
                 out.set_mode(index)?;
                 let i = index as usize;
@@ -168,12 +173,14 @@ pub fn describe(mode: Mode) -> Framebuffer {
         Pixels::Bgr => (format::BGR, [0xff_0000, 0xff00, 0xff, 0xff00_0000]),
         Pixels::Bitmask(masks) => (format::BITMASK, masks),
     };
+
     Framebuffer {
         phys_base: mode.phys_base,
         size: mode.size,
         width: mode.width,
         height: mode.height,
         stride: mode.stride,
+
         format,
         red_mask: red,
         green_mask: green,
@@ -198,6 +205,7 @@ impl PciLocation {
         if device >= 32 || function >= 8 {
             return None;
         }
+
         Some(PciLocation {
             segment: u16::try_from(segment).ok()?,
             bus: u8::try_from(bus).ok()?,
@@ -236,6 +244,7 @@ mod tests {
             height: 600,
             stride: 800,
             size: None,
+
             linear_32bit: true,
         },
         ModeInfo {
@@ -253,6 +262,7 @@ mod tests {
             height: 1440,
             stride: 2560,
             size: None,
+
             linear_32bit: false,
         },
         ModeInfo {
@@ -272,6 +282,7 @@ mod tests {
             choose(current, &MODES, Some((1280, 1024))),
             Choice::Switch(3)
         );
+
         assert_eq!(
             choose(current, &MODES, Some((2560, 1440))),
             Choice::Keep,
@@ -290,6 +301,7 @@ mod tests {
             choose(mode(u32::MAX, 1, 1, true), &MODES, None),
             Choice::Keep
         );
+
         assert_eq!(
             choose(mode(u32::MAX, 1, 1, false), &MODES, None),
             Choice::Switch(1)
@@ -309,6 +321,7 @@ mod tests {
             ..mode(0, 800, 600, true)
         };
         assert!(good.usable());
+
         assert!(!ModeInfo { width: 0, ..good }.usable());
         assert!(!ModeInfo { height: 0, ..good }.usable());
         assert!(
@@ -331,6 +344,7 @@ mod tests {
             }
             .usable()
         );
+
         // A too small current mode is not kept; a requested mode whose
         // framebuffer turned out too small is not chosen again.
         assert_eq!(choose(small, &MODES, None), Choice::Switch(1));
@@ -355,6 +369,7 @@ mod tests {
             stride: 1024,
             pixels,
         };
+
         let rgb = describe(mode(Pixels::Rgb));
         assert_eq!(
             (rgb.format, rgb.red_mask, rgb.blue_mask),
@@ -369,6 +384,7 @@ mod tests {
         );
         let masks = [0x3ff, 0xffc00, 0x3ff0_0000, 0xc000_0000];
         let bits = describe(mode(Pixels::Bitmask(masks)));
+
         assert_eq!(
             (
                 bits.format,
@@ -514,6 +530,7 @@ mod tests {
             m.size = Some(0);
         }
         modes[0].linear_32bit = false;
+
         let mut out = Fake::new(&modes, 0);
         assert_eq!(framebuffer(&mut out, None), Ok(None));
         assert_eq!(out.set, [1, 3]);
@@ -540,6 +557,7 @@ mod tests {
                 devfn: 17
             })
         );
+
         assert_eq!(PciLocation::new(0x1_0000, 0, 0, 0), None);
         assert_eq!(PciLocation::new(0, 256, 0, 0), None);
         assert_eq!(PciLocation::new(0, 0, 32, 0), None);

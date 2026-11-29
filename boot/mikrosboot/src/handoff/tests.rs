@@ -20,6 +20,7 @@ fn prepared() -> Prepared {
             relocatable: false,
             relocations: Vec::new(),
         },
+
         layout: Layout {
             virt_base: 0xffff_ffff_8000_0000,
             size: 16 * P,
@@ -39,6 +40,7 @@ fn prepared() -> Prepared {
         firmware_map_size: 2 * P as usize,
         attributes: (0, 0),
         tables_phys: 0x33_0000,
+
         tables: 8,
         framebuffer: Some(Framebuffer {
             phys_base: 0xfd00_0000,
@@ -46,6 +48,7 @@ fn prepared() -> Prepared {
             width: 1024,
             ..Framebuffer::default()
         }),
+
         framebuffer_pci: PciLocation::new(0, 3, 2, 0),
         rsdp: 0x7fe_0014,
         system_table: 0x7f0_0000,
@@ -85,6 +88,7 @@ fn gives_allocations_the_kind_of_their_contents() {
     let mut map = Map::new(&mut buf);
     p.memory_map(&mut map, firmware().into_iter(), &[]).unwrap();
     let entries = map.entries();
+
     let expected = [
         (0x8000, Kind::ApTrampoline),
         (0x20_0000, Kind::KernelImage),
@@ -95,6 +99,7 @@ fn gives_allocations_the_kind_of_their_contents() {
         (0x33_7000, Kind::PageTables),
         (0xfd2f_f000, Kind::Framebuffer),
     ];
+
     for (phys, kind) in expected {
         assert_eq!(kind_at(entries, phys), Some(kind), "{phys:#x}");
     }
@@ -108,6 +113,7 @@ fn keeps_handoff_data_reclaimable_and_direct_mapped() {
     p.memory_map(&mut map, firmware().into_iter(), &[]).unwrap();
     let entries = map.entries();
     let cmdline = INFO + CMDLINE_OFFSET;
+
     let handoff = [
         (INFO, INFO + size_of::<BootInfo>() as u64),
         (cmdline, cmdline + CMDLINE_MAX as u64),
@@ -141,6 +147,7 @@ fn reports_runtime_ranges_with_runtime_kinds() {
     let p = prepared();
     let mut buf = vec![MemoryMapEntry::default(); p.entries_capacity];
     let mut map = Map::new(&mut buf);
+
     let mut firmware = firmware().to_vec();
     let runtime = EFI_MEMORY_RUNTIME | 0xF;
     firmware.push((0x7e0_0000, 4, 5, runtime));
@@ -156,6 +163,7 @@ fn reports_runtime_ranges_with_runtime_kinds() {
     );
     assert_eq!(kind_at(entries, 0x7e0_4000), Some(Kind::FirmwareRuntime));
     assert_eq!(kind_at(entries, 0x7e0_8000), Some(Kind::FirmwareRuntime));
+
     assert_eq!(
         kind_at(entries, 0xffc0_0000),
         Some(Kind::FirmwareRuntimeMmio)
@@ -173,6 +181,7 @@ fn runtime_code_kinds(table: &[u8]) -> Vec<Option<Kind>> {
     let mut map = Map::new(&mut buf);
     let mut firmware = firmware().to_vec();
     let runtime = EFI_MEMORY_RUNTIME | 0xF;
+
     firmware.push((0x7e0_0000, 4, 5, runtime));
     firmware.push((0x7e0_4000, 4, 6, runtime));
     p.memory_map(&mut map, firmware.into_iter(), table).unwrap();
@@ -194,6 +203,7 @@ fn splits_runtime_code_by_the_memory_attributes_table() {
         (5, 0x7e0_2000, 1, 0),
         (6, 0x7e0_4000, 4, EFI_MEMORY_XP),
     ];
+
     let kinds = [
         FirmwareRuntimeCode,
         FirmwareRuntime,
@@ -210,6 +220,7 @@ fn splits_runtime_code_by_the_memory_attributes_table() {
         FirmwareRuntimeMixed,
         FirmwareRuntime,
     ];
+
     assert_eq!(runtime_code_kinds(&[]), mixed.map(Some));
     // A table with an entry outside the runtime ranges is not used at all.
     let mut outside = entries.to_vec();
@@ -247,6 +258,7 @@ fn fills_boot_info_with_physical_addresses() {
     assert_eq!(info.framebuffer.phys_base, 0xfd00_0000);
     assert_eq!(info.flags, flags::FRAMEBUFFER_PRESENT);
     assert_eq!((info.version_major, info.version_minor), (1, 5));
+
     assert_eq!(
         (
             info.framebuffer_pci_segment,
@@ -265,6 +277,7 @@ fn fills_boot_info_with_physical_addresses() {
         mapped.boot_info(&entries).flags,
         flags::FRAMEBUFFER_PRESENT | flags::RUNTIME_SERVICES_MAPPED
     );
+
     assert_eq!(
         (info.kernel_phys_base, info.kernel_size),
         (0x20_0000, 16 * P)
@@ -296,6 +309,7 @@ fn leaves_out_the_module_pages_without_contents() {
         ..prepared()
     };
     let mut buf = vec![MemoryMapEntry::default(); p.entries_capacity];
+
     let mut map = Map::new(&mut buf);
     p.memory_map(&mut map, firmware().into_iter(), &[]).unwrap();
     assert!(
@@ -324,6 +338,7 @@ fn gives_zero_addresses_for_what_is_absent() {
     assert_eq!(info.arch_data1, 0);
     let mut buf = vec![MemoryMapEntry::default(); p.entries_capacity];
     let mut map = Map::new(&mut buf);
+
     p.memory_map(&mut map, firmware().into_iter(), &[]).unwrap();
     assert_eq!(
         kind_at(map.entries(), 0x8000),
