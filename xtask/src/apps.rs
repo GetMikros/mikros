@@ -43,6 +43,7 @@ pub struct App {
     /// path of its program.
     pub package: String,
     pub version: String,
+
     /// The `name` of the table.
     pub name: String,
     pub description: String,
@@ -85,6 +86,7 @@ impl App {
                 description: &self.description,
                 executable: &self.package,
                 portable: false,
+
                 installable: false,
                 shell_parts: &parts,
                 files,
@@ -122,6 +124,7 @@ pub fn check_ids<'a>(apps: &[App], stand_in_ids: impl IntoIterator<Item = &'a st
             );
         }
     }
+
     Ok(())
 }
 
@@ -136,6 +139,7 @@ fn is_part(name: &str) -> bool {
 /// The apps among the packages of `cargo metadata`'s output.
 fn parse(metadata: &Value) -> Result<Vec<App>> {
     let mut apps = Vec::new();
+
     for package in metadata["packages"].as_array().context("no packages")? {
         let Some(table) = package["metadata"]["mikros"].as_object() else {
             continue;
@@ -148,6 +152,7 @@ fn parse(metadata: &Value) -> Result<Vec<App>> {
             .context("a package without a name")?;
         apps.push(parse_app(package, table, name).with_context(|| format!("the app {name}"))?);
     }
+
     apps.sort_by(|a, b| a.package.cmp(&b.package));
     Ok(apps)
 }
@@ -183,6 +188,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
         .context("a package without a manifest")?
         .to_path_buf();
     let folder = |p: &Path| p.file_name().and_then(|n| n.to_str()).map(str::to_owned);
+
     let in_apps = dir.parent().and_then(folder).as_deref() == Some("apps")
         && dir
             .parent()
@@ -204,6 +210,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
             None => bail!("no `{key}` in [package.metadata.mikros]"),
         }
     };
+
     let title = text("name")?;
     let description = text("description")?;
     let builds_program = package["targets"].as_array().is_some_and(|targets| {
@@ -231,6 +238,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
             .get("name")
             .and_then(Value::as_str)
             .context("a file without a `name`")?;
+
         let from = file
             .get("from")
             .and_then(Value::as_str)
@@ -251,6 +259,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
                 bail!("the path {path:?} of a file is not a relative path inside the folder");
             }
         }
+
         let host = dir.join(from);
         if !host.is_file() {
             bail!("the file {from} is missing in {}", dir.display());
@@ -274,6 +283,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
                 bail!("unknown key `{key}` in a shell part");
             }
         }
+
         let roles = strings(part.get("roles").unwrap_or(&Value::Null), "`roles`")
             .context("a shell part has no roles")?;
         if roles.is_empty() {
@@ -291,6 +301,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
         if executable != name && !files.iter().any(|(at, _, _)| *at == executable) {
             bail!("the executable {executable} of a shell part is neither the program nor a file");
         }
+
         let arguments = match part.get("arguments") {
             None => Vec::new(),
             Some(a) => strings(a, "`arguments`")?,
@@ -312,6 +323,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
             Some(editions)
         }
     };
+
     // The shell components are not in the server edition (MIKSPEC-0023.R53).
     if !parts.is_empty()
         && editions
@@ -327,6 +339,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
             .as_str()
             .context("a package without a version")?
             .to_owned(),
+
         name: title,
         description,
         parts,
@@ -389,6 +402,7 @@ mod tests {
             let dir = format!("/r/user/apps/{bad}");
             assert!(fails(&dir, table()).contains("one part"), "{bad}");
         }
+
         let long = format!("a{}", "b".repeat(NAME_MAX));
         assert!(fails(&format!("/r/user/apps/{long}"), table()).contains("one part"));
         let longest = format!("a{}", "b".repeat(NAME_MAX - 1));
@@ -400,6 +414,7 @@ mod tests {
         let mut t = table();
         t["image"] = json!("system");
         assert!(fails("/r/user/apps/hello", t).contains("unknown key `image`"));
+
         assert!(
             fails(
                 "/r/user/apps/hello",
@@ -430,6 +445,7 @@ mod tests {
             t
         };
         let ok = only("/r/user/apps/hello", part(json!(["greeter"]), "hello")).unwrap();
+
         assert_eq!(ok.parts[0].roles, ["greeter"]);
         assert!(fails("/r/user/apps/hello", part(json!([]), "hello")).contains("no role"));
         assert!(
@@ -470,6 +486,7 @@ mod tests {
         let path = dir.to_str().unwrap();
         assert!(only(path, table()).unwrap().files.is_empty());
         std::fs::write(dir.join("permissions.yaml"), "permissions: []\n").unwrap();
+
         let app = only(path, table()).unwrap();
         assert_eq!(app.files.len(), 1);
         assert_eq!(app.files[0].0, "permissions.yaml");
@@ -488,6 +505,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("data.txt"), "x").unwrap();
         let path = dir.to_str().unwrap();
+
         let files = |files: Value| {
             let mut t = table();
             t["files"] = files;
@@ -547,6 +565,7 @@ mod tests {
         let app = only("/r/user/apps/hello", table()).unwrap();
         let members = app.members(&program, &out).unwrap();
         let names: Vec<&str> = members.iter().map(|(at, _)| at.as_str()).collect();
+
         assert_eq!(
             names,
             [
@@ -554,6 +573,7 @@ mod tests {
                 "system/apps/system.mikros.hello/manifest.yaml"
             ]
         );
+
         let manifest = std::fs::read_to_string(&members[1].1).unwrap();
         assert!(manifest.contains("id: system.mikros.hello\nkind: app\nversion: 1.2.3\n"));
         assert!(manifest.contains("executable: hello\nportable: false\ninstallable: false\n"));

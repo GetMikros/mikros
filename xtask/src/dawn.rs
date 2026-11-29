@@ -8,6 +8,7 @@
 //! abseil, spirv-headers, spirv-tools and vulkan-utility-libraries, and
 //! the patched source of the Vulkan headers port, which has the Mikros
 //! extensions. The build takes a long time, which is why it is a command
+
 //! of its own and not a part of `cargo xtask build`.
 //!
 //! With `--test` the command also builds three programs and boots two
@@ -65,6 +66,7 @@ pub struct Args {
     /// The build kind of the system to test.
     #[arg(long, value_enum, default_value_t = Kind::Debug, requires = "test")]
     kind: Kind,
+
     /// Seconds the compute test's machine may go on without selftest writing
     /// a line, and the whole desktop run's scenario may take.
     #[arg(long, default_value_t = 240, requires = "test")]
@@ -95,6 +97,7 @@ fn link_args(install: &Path) -> Result<Vec<String>> {
         "-Wl,--start-group".to_string(),
         libraries.join(LIBRARY).display().to_string(),
     ];
+
     let mut abseil = Vec::new();
     for entry in fs::read_dir(&libraries)? {
         let name = entry?.file_name().to_string_lossy().into_owned();
@@ -127,6 +130,7 @@ fn build_shared_program(install: &Path) -> Result<PathBuf> {
     let vulkan = crate::vulkan::loader()?;
     let headers = crate::vulkan::headers()?.join("include");
     let mut args = link_args(install)?;
+
     args.extend([
         "-Werror".to_string(),
         format!("-I{}", headers.display()),
@@ -196,6 +200,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
     let shared = build_shared_program(install)?;
     println!("built    {}", shared.display());
     let window = build_window_program(install)?;
+
     println!("built    {}", window.display());
     let built = build::build_dawn_test(
         args.kind,
@@ -215,6 +220,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
         .join(args.kind.name())
         .join("dawn");
     let timeout = Duration::from_secs(args.timeout);
+
     let passed = crate::system_tests::run_with(
         &built,
         system,
@@ -236,6 +242,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
         );
         return Ok(());
     }
+
     let system = built
         .dawn_desktop_image
         .as_deref()
@@ -245,6 +252,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
     machine
         .memory
         .get_or_insert_with(|| DESKTOP_MEMORY.to_owned());
+
     crate::desktop::run_with(
         &machine,
         args.kind,
@@ -255,6 +263,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
         &WINDOW,
         false,
     )?;
+
     println!("ok       the Dawn window showed its frame");
     Ok(())
 }
@@ -267,6 +276,7 @@ fn check_python() -> Result<()> {
         .stderr(Stdio::null())
         .status()
         .context("running python3")?;
+
     if !found.success() {
         bail!(
             "Dawn's source generators need the Python packages jinja2 and markupsafe (apt: python3-jinja2)"
@@ -284,6 +294,7 @@ pub fn build() -> Result<PathBuf> {
     crate::wayland::build()?;
     let port = crate::ports::load("dawn")?;
     let source = crate::ports::source(&port)?;
+
     let mut options = port.options.clone();
     for (name, option) in DEPENDENCIES {
         let dependency = crate::ports::load(name)?;
@@ -304,6 +315,7 @@ pub fn build() -> Result<PathBuf> {
             ("PKG_CONFIG_SYSROOT_DIR", sysroot.as_path()),
         ],
     )?;
+
     crate::build_systems::check_installed(
         &install,
         &[
@@ -317,5 +329,6 @@ pub fn build() -> Result<PathBuf> {
         ],
         &[],
     )?;
+
     Ok(install)
 }

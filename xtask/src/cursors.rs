@@ -6,6 +6,7 @@
 //!
 //! - `rotate`: degrees by which the drawing and the hotspot turn around
 //!   the centre, so that one drawing serves several shapes;
+
 //! - `frames` and `period_ms`: an animation of that many frames in that
 //!   time, each turning the group whose id `spin` names, by default
 //!   `spin`, a further step of a full turn around `spin_centre`, by
@@ -56,6 +57,7 @@ fn preview(pack: &cp::Pack) -> Vec<u8> {
         .map(|c| c.frames.len())
         .max()
         .unwrap_or(1) as u32;
+
     let (width, height) = (
         columns * SIZES.len() as u32 * CELL,
         pack.cursors.len() as u32 * CELL,
@@ -77,6 +79,7 @@ fn preview(pack: &cp::Pack) -> Vec<u8> {
                     .expect("a frame of a cursor");
                 let left = (f as u32 * SIZES.len() as u32 + s as u32) * CELL + 4;
                 let top = row as u32 * CELL + 4;
+
                 for (i, &p) in image.pixels.iter().enumerate() {
                     let (x, y) = (left + i as u32 % size, top + i as u32 / size);
                     let at = ((y * width + x) * 3) as usize;
@@ -111,6 +114,7 @@ fn png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     z.write_all(&raw).expect("writing to memory");
     let data = z.finish().expect("writing to memory");
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+
     let mut header = width.to_be_bytes().to_vec();
     header.extend_from_slice(&height.to_be_bytes());
     header.extend_from_slice(&[8, 2, 0, 0, 0]);
@@ -135,6 +139,7 @@ pub fn build(source: &Path) -> Result<PathBuf> {
         .with_context(|| format!("reading {}/cursors.toml", source.display()))?;
     let read =
         |file: &str| std::fs::read(source.join(file)).with_context(|| format!("reading {file}"));
+
     let pack = convert(&manifest, &read)
         .with_context(|| format!("the cursor theme {}", source.display()))?;
     let bytes = pack
@@ -155,6 +160,7 @@ fn convert(manifest: &str, read: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<cp:
         .and_then(|s| s.as_integer())
         .and_then(|s| u16::try_from(s).ok())
         .context("`size` is not a number of units")?;
+
     let centre = f32::from(size) / 2.0;
     let cursors = table
         .get("cursors")
@@ -169,6 +175,7 @@ fn convert(manifest: &str, read: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<cp:
         let cursor = cursor
             .as_table()
             .with_context(|| format!("{name}: not a table"))?;
+
         let number = |key: &str| -> Result<Option<f64>> {
             match cursor.get(key) {
                 None => Ok(None),
@@ -190,6 +197,7 @@ fn convert(manifest: &str, read: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<cp:
                     .map(|n| n as f32)
                     .collect()
             });
+
             match xy.as_deref() {
                 Some(&[x, y]) => Ok(Some((x, y))),
                 _ => bail!("{name}: `{key}` is not [x, y]"),
@@ -206,6 +214,7 @@ fn convert(manifest: &str, read: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<cp:
                 "spin",
                 "spin_centre",
             ];
+
             if !known.contains(&key.as_str()) {
                 bail!("{name}: unknown key `{key}`");
             }
@@ -220,6 +229,7 @@ fn convert(manifest: &str, read: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<cp:
             Transform::from_rotate_at(number("rotate")?.unwrap_or(0.0) as f32, centre, centre);
         let frames = number("frames")?.unwrap_or(1.0) as u32;
         let period = number("period_ms")?.unwrap_or(0.0) as u32;
+
         if frames == 0 || (frames > 1 && period == 0) {
             bail!("{name}: an animation needs frames and a period");
         }
@@ -239,6 +249,7 @@ fn convert(manifest: &str, read: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<cp:
             hotspot: (hot.x, hot.y),
             frames: Vec::new(),
         };
+
         for frame in 0..frames {
             let step = Transform::from_rotate_at(360.0 * frame as f32 / frames as f32, sx, sy);
             let mut paths = Vec::new();
@@ -250,6 +261,7 @@ fn convert(manifest: &str, read: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<cp:
                 paths,
             });
         }
+
         pack.cursors.push(out);
     }
     Ok(pack)
@@ -273,6 +285,7 @@ fn group(
     if g.opacity().get() != 1.0 || g.clip_path().is_some() || g.mask().is_some() {
         bail!("a group with opacity, a clip or a mask");
     }
+
     if !g.filters().is_empty() {
         bail!("a group with filters");
     }
@@ -288,6 +301,7 @@ fn group(
                 }
                 path(p, total.pre_concat(p.abs_transform()), paths)?;
             }
+
             usvg::Node::Path(_) => {}
             usvg::Node::Image(_) | usvg::Node::Text(_) => bail!("an image or a text"),
         }
@@ -317,6 +331,7 @@ fn path(p: &usvg::Path, transform: Transform, paths: &mut Vec<cp::Path>) -> Resu
         verbs.push(verb);
         points.extend(at.iter().map(|p| (p.x, p.y)));
     }
+
     let fill = match p.fill() {
         None => None,
         Some(f) => Some(cp::Fill {
@@ -334,6 +349,7 @@ fn path(p: &usvg::Path, transform: Transform, paths: &mut Vec<cp::Path>) -> Resu
             if s.dasharray().is_some() {
                 bail!("a dashed stroke");
             }
+
             Some(cp::Stroke {
                 width: s.width().get(),
                 join: match s.linejoin() {
@@ -341,6 +357,7 @@ fn path(p: &usvg::Path, transform: Transform, paths: &mut Vec<cp::Path>) -> Resu
                     usvg::LineJoin::Bevel => cp::Join::Bevel,
                     _ => cp::Join::Miter,
                 },
+
                 cap: match s.linecap() {
                     usvg::LineCap::Butt => cp::Cap::Butt,
                     usvg::LineCap::Round => cp::Cap::Round,
@@ -358,6 +375,7 @@ fn path(p: &usvg::Path, transform: Transform, paths: &mut Vec<cp::Path>) -> Resu
         fill,
         stroke,
     };
+
     match p.paint_order() {
         usvg::PaintOrder::StrokeAndFill if fill.is_some() && stroke.is_some() => {
             paths.push(shape(None, stroke));
@@ -373,6 +391,7 @@ fn path(p: &usvg::Path, transform: Transform, paths: &mut Vec<cp::Path>) -> Resu
 fn paint(paint: &usvg::Paint, opacity: f32, transform: Transform) -> Result<cp::Paint> {
     let colour =
         |c: usvg::Color, alpha: f32| [c.red, c.green, c.blue, (alpha * 255.0).round() as u8];
+
     let gradient = |base: &usvg::BaseGradient| -> cp::Gradient {
         let t = transform.pre_concat(base.transform());
         cp::Gradient {
@@ -384,6 +403,7 @@ fn paint(paint: &usvg::Paint, opacity: f32, transform: Transform) -> Result<cp::
                     colour: colour(s.color(), s.opacity().get() * opacity),
                 })
                 .collect(),
+
             spread: match base.spread_method() {
                 usvg::SpreadMethod::Pad => cp::Spread::Pad,
                 usvg::SpreadMethod::Reflect => cp::Spread::Reflect,
@@ -400,6 +420,7 @@ fn paint(paint: &usvg::Paint, opacity: f32, transform: Transform) -> Result<cp::
             end: (l.x2(), l.y2()),
             gradient: gradient(l),
         },
+
         usvg::Paint::RadialGradient(r) => {
             if r.fr().get() != 0.0 {
                 bail!("a radial gradient with a focal radius");
@@ -411,6 +432,7 @@ fn paint(paint: &usvg::Paint, opacity: f32, transform: Transform) -> Result<cp::
                 gradient: gradient(r),
             }
         }
+
         usvg::Paint::Pattern(_) => bail!("a pattern"),
     })
 }
@@ -452,6 +474,7 @@ mod tests {
             frames = 4
             period_ms = 800
         "#;
+
         let pack = convert(manifest, &read).unwrap();
         pack.to_bytes().unwrap();
         let default = pack.cursor("default").unwrap();
@@ -466,6 +489,7 @@ mod tests {
         );
         let stroke = path.stroke.as_ref().unwrap();
         assert_eq!((stroke.width, stroke.join), (1.5, cp::Join::Round));
+
         // Turned half around the centre.
         let turned = pack.cursor("e_resize").unwrap();
         let (x, y) = turned.hotspot;
@@ -480,6 +504,7 @@ mod tests {
         let first = &wait.frames[0].paths[0].points;
         let second = &wait.frames[1].paths[0].points;
         assert_ne!(first, second);
+
         let cp::Paint::Linear { gradient, .. } =
             &wait.frames[0].paths[0].fill.as_ref().unwrap().paint
         else {

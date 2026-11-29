@@ -37,12 +37,14 @@ pub fn build_id(elf: &[u8]) -> Option<Vec<u8>> {
         }
         let (start, size) = (u64_at(elf, ph + 8)?, u64_at(elf, ph + 32)?);
         let mut at = start;
+
         while at + 12 <= start + size {
             let name_size = u32_at(elf, at)? as usize;
             let desc_size = u32_at(elf, at + 4)? as usize;
             let kind = u32_at(elf, at + 8)?;
             let name = elf.get(at + 12..at + 12 + name_size)?;
             let desc_at = at + 12 + name_size.next_multiple_of(4);
+
             if kind == NT_GNU_BUILD_ID && name == b"GNU\0" {
                 return Some(elf.get(desc_at..desc_at + desc_size)?.to_vec());
             }
@@ -62,6 +64,7 @@ pub fn llvm_tool(name: &str) -> Result<PathBuf> {
             .context("failed to run rustc")?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     };
+
     let sysroot = rustc("--print=sysroot")?;
     let version = rustc("-vV")?;
     let host = version
@@ -75,6 +78,7 @@ pub fn llvm_tool(name: &str) -> Result<PathBuf> {
         .join("bin")
         .join(name);
     path.set_extension(std::env::consts::EXE_EXTENSION);
+
     if !path.exists() {
         bail!(
             "{} is missing; the llvm-tools component should provide it",
@@ -96,6 +100,7 @@ pub fn split(kernel: &Path) -> Result<PathBuf> {
     }
     let dir = kernel.with_file_name(".build-id").join(&hex[..2]);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+
     let out = dir.join(format!("{}.debug", &hex[2..]));
     let status = Command::new(llvm_tool("llvm-objcopy")?)
         .arg("--only-keep-debug")
@@ -146,6 +151,7 @@ mod tests {
             NT_GNU_BUILD_ID,
             &[0xab, 0xcd, 0xef, 0x01, 0x02],
         ));
+
         assert_eq!(
             build_id(&elf_with_notes(&notes)),
             Some(vec![0xab, 0xcd, 0xef, 0x01, 0x02])

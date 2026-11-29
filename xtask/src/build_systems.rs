@@ -43,11 +43,13 @@ pub fn cmake_with_env(
     env: &[(&str, &Path)],
 ) -> Result<PathBuf> {
     crate::sysroot::build()?;
+
     let cmake = crate::cmake::build()?;
     let toolchain = crate::sysroot::cmake_toolchain_file();
     let (build, staging) = (build_dir(name), dir(name).join("install"));
 
     let mut configure = Command::new(&cmake);
+
     configure
         .args(["-G", "Ninja", "-S"])
         .arg(source)
@@ -72,6 +74,7 @@ pub fn cmake_with_env(
     // Ninja may configure the project again, with the same environment.
     let mut compile = Command::new(&cmake);
     compile.arg("--build").arg(&build);
+
     set_env(&mut compile, env);
     crate::port::run(&mut compile).with_context(|| format!("building {name}"))?;
     crate::port::run(
@@ -130,6 +133,7 @@ pub fn meson(name: &str, source: &Path, options: &[String]) -> Result<PathBuf> {
         source,
         &crate::meson::patches_stamp(),
     )?;
+
     crate::port::run(
         crate::meson::command()?
             .arg("compile")
@@ -137,6 +141,7 @@ pub fn meson(name: &str, source: &Path, options: &[String]) -> Result<PathBuf> {
             .arg(&build),
     )
     .with_context(|| format!("building {name}"))?;
+
     crate::port::run(
         crate::meson::command()?
             .args(["install", "--quiet", "--only-changed", "-C"])
@@ -168,6 +173,7 @@ fn configured(
     tool: &str,
 ) -> Result<()> {
     let dir = dir(name);
+
     let stamp_path = dir.join(".mikros-configured");
 
     // The C library's soname, which the project's libraries and programs
@@ -179,6 +185,7 @@ fn configured(
         fs::read_to_string(source.join(crate::port::STAMP)).unwrap_or_default(),
         crate::musl::SONAME,
     );
+
     if fs::read_to_string(&stamp_path).ok().as_deref() == Some(stamp.as_str()) {
         return Ok(());
     }
@@ -198,6 +205,7 @@ pub fn check_installed(install: &Path, files: &[&str], links: &[(&str, &str)]) -
             bail!("{} has no {file}", install.display());
         }
     }
+
     for (link, target) in links {
         let found = fs::read_link(install.join(link)).ok();
         if found.as_deref() != Some(Path::new(target)) {

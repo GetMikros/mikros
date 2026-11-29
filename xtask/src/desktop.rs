@@ -4,6 +4,7 @@
 //! manager starts the compositor in greeter mode and gives it the display,
 //! and the compositor starts the greeter, a system app that draws the
 //! users to log in. The run waits until the greeter shows its users, types
+
 //! the password of `dee`, whose login mode is `CONSOLE`, and waits until
 //! dee's session started on text console 1. The greeter's compositor
 //! ended and the console shows. Then it presses Ctrl, Alt and F1, which
@@ -19,6 +20,7 @@
 //! the middle of the screen, where the compositor places it, with the
 //! pointer's arrow over it, until the arrow follows QEMU's mouse onto the
 //! wallpaper and turns into the hand that the panel asks for on the
+
 //! panel, and until its start-menu part connected to the service
 //! manager's `Control`, whose question the compositor cancels, and was
 //! refused. It then presses Ctrl, Alt and F2 until the wallpaper has
@@ -43,6 +45,7 @@ const GREETER: &str = "compositor: started the greeter as pid";
 /// probe logs in, started, and once dee's desktop started and ended.
 const LOGGED_IN: &str = "sessionmgr: dee logged in on console 1";
 const DESKTOP_STARTED: &str = "sessionmgr: started the desktop of dee";
+
 const DESKTOP_ENDED: &str = "sessionmgr: the desktop of dee ended";
 /// What the session manager logs when the greeter, where the run logs
 /// `eve` in, a user whose login mode is desktop, started eve's desktop,
@@ -57,6 +60,7 @@ const GREETER_ENDED: &str = "sessionmgr: ended the compositor in greeter mode";
 /// it was refused.
 const CANCELLED: &str = "compositor: cancelled the question";
 const SHELL_EXITED: &str = "compositor: the part start-menu of system.mikros.shell_probe exited";
+
 /// What the compositor logs when it starts that part again, as it does
 /// each time the part exits, and when the part has exited too often
 /// within a minute, which the probe, that exits at once, does.
@@ -65,6 +69,7 @@ const SHELL_EXITED: &str = "compositor: the part start-menu of system.mikros.she
 /// the user's text session: the greeter probe, which is the shell probe's
 /// program, in its client mode, at the system apps' path.
 const CLIENT_CONNECTED: &str = "compositor: a client of ";
+
 const CLIENT_COMMAND: &str = "slash s y s t e m slash a p p s slash s y s t e m dot m i k r o s dot \
     s h e l l shift-minus p r o b e slash g r e e t e r minus p r o b e spc minus minus c l i e n t ret";
 /// What the taskbar probe says of the window list: the first window has the
@@ -84,6 +89,7 @@ const DRAG: i32 = 100;
 const WINDOW_COMMAND: &str = "slash s y s t e m slash a p p s slash s y s t e m dot m i k r o s dot \
     s h e l l shift-minus p r o b e slash g r e e t e r minus p r o b e spc minus minus w i n d o w \
     spc shift-7 ret";
+
 /// The protocols client (`--protocols` of the greeter probe), started the
 /// same way: a toplevel of `PROTOCOLS_SIZE`, `PARENT` colour, with a
 /// subsurface of 50 by 50 pixels at (10, 20), a cropped and scaled one
@@ -101,6 +107,7 @@ const PROTOCOLS_SIZE: (usize, usize) = (240, 180);
 const PROTOCOLS_PARENT: [u8; 3] = [60, 140, 220];
 const PROTOCOLS_CHILD: [u8; 3] = [220, 60, 60];
 const PROTOCOLS_VIEW_LEFT: [u8; 3] = [240, 200, 0];
+
 const PROTOCOLS_VIEW_RIGHT: [u8; 3] = [0, 160, 160];
 const PROTOCOLS_LAYER: [u8; 3] = [20, 200, 120];
 const PROTOCOLS_POPUP: [u8; 3] = [250, 250, 60];
@@ -119,6 +126,7 @@ const SHELL_GAVE_UP: &str = "compositor: the part start-menu of system.mikros.sh
 /// colour of the shell probe's wallpaper, in the bytes of the display, and
 /// how far a pixel may be from them.
 const GREETER_BACKGROUND: [u8; 3] = [27, 34, 48];
+
 const GREETER_USER: [u8; 3] = [66, 74, 92];
 const WALLPAPER: [u8; 3] = [40, 90, 160];
 /// The share of the screen that the greeter's background must cover when
@@ -134,6 +142,7 @@ const GREETER_LISTED: f64 = 0.003;
 /// cover.
 const HAZE: [u8; 3] = [210, 220, 235];
 const HAZE_PART: f64 = 0.05;
+
 /// A pixel inside the black fill of the cursor theme's default arrow,
 /// which the compositor draws with its hotspot in the middle of the
 /// screen until it reads pointer devices: 2 right of the hotspot and 7
@@ -153,6 +162,7 @@ const HAND_PIXEL: (usize, usize) = (740, 784);
 /// which it must not do before its window showed, with its failed step's
 /// number after it if it failed.
 const SDL_EXITED: &str = "compositor: the part switcher of system.mikros.shell_probe exited";
+
 /// How long the run waits after a keyboard leave before it looks for the end
 /// of the part that got it.
 const KEYBOARD_LEAVE: Duration = Duration::from_secs(3);
@@ -169,10 +179,12 @@ const GONE: f64 = 0.1;
 /// check leaves the area out and wants every other pixel of the window to
 /// have the window's colour.
 const ARROW_AREA: (isize, isize, isize, isize) = (-2, -2, 15, 20);
+
 /// The keys, as the monitor's `sendkey` names them, that type `text`, which
 /// holds letters and digits, such as the password of the stand-in account.
 fn keys_of(text: &str) -> Result<String> {
     let mut keys = Vec::new();
+
     for c in text.chars() {
         match c {
             'a'..='z' | '0'..='9' => keys.push(c.to_string()),
@@ -212,6 +224,7 @@ fn colour_share(ppm: &[u8], colour: [u8; 3], part: f64) -> Option<f64> {
     if pixels.is_empty() {
         return Some(0.0);
     }
+
     let near = |p: &[u8; 3]| {
         p.iter()
             .zip(colour)
@@ -234,6 +247,7 @@ fn window_share(
     arrow: bool,
 ) -> Option<f64> {
     let head = &ppm[..ppm.len().min(32)];
+
     let text = String::from_utf8_lossy(head);
     let screen_width: usize = text.split_ascii_whitespace().nth(1)?.parse().ok()?;
     let all = scenario::ppm_pixels(ppm)?;
@@ -257,6 +271,7 @@ fn window_share(
             .zip(colour)
             .all(|(&a, b)| a.abs_diff(b) <= TOLERANCE)
     };
+
     let wanted: Vec<&[u8; 3]> = (0..height)
         .flat_map(|y| (0..width).map(move |x| (left + x, top + y)))
         .filter(|&(x, y)| !in_arrow(x, y))
@@ -275,6 +290,7 @@ fn window_share(
 fn colour_bounds(ppm: &[u8], colour: [u8; 3]) -> Option<(usize, usize, usize, usize)> {
     let head = &ppm[..ppm.len().min(32)];
     let text = String::from_utf8_lossy(head);
+
     let width: usize = text.split_ascii_whitespace().nth(1)?.parse().ok()?;
     let all = scenario::ppm_pixels(ppm)?;
     let near = |p: &[u8; 3]| {
@@ -282,6 +298,7 @@ fn colour_bounds(ppm: &[u8], colour: [u8; 3]) -> Option<(usize, usize, usize, us
             .zip(colour)
             .all(|(&a, b)| a.abs_diff(b) <= TOLERANCE)
     };
+
     let mut bounds: Option<(usize, usize, usize, usize)> = None;
     for (i, _) in all.iter().enumerate().filter(|(_, p)| near(p)) {
         let (x, y) = (i % width, i / width);
@@ -313,6 +330,7 @@ fn protocols_shown(ppm: &[u8]) -> std::result::Result<(), String> {
         if size(found) != want {
             return Err(format!("{name} is {:?}, not {want:?}", size(found)));
         }
+
         let place = (
             found.0.wrapping_sub(parent.0),
             found.1.wrapping_sub(parent.1),
@@ -337,6 +355,7 @@ fn protocols_shown(ppm: &[u8]) -> std::result::Result<(), String> {
         (100, 30),
         (60, 40),
     )?;
+
     at("the popup", PROTOCOLS_POPUP, (20, 120), (40, 30))?;
     if bounds(PROTOCOLS_VIEW_RIGHT).is_some() {
         return Err("the part of the buffer outside the crop is shown".into());
@@ -360,6 +379,7 @@ fn wait_for_lines(
 ) -> Result<()> {
     loop {
         let serial = String::from_utf8_lossy(&fs::read(log).unwrap_or_default()).into_owned();
+
         if serial.lines().filter(|l| l.contains(text)).count() >= count {
             return Ok(());
         }
@@ -424,6 +444,7 @@ impl Screen<'_> {
     ) -> Result<()> {
         loop {
             let ppm = scenario::screen_dump(self.socket, self.dump)?;
+
             let share =
                 colour_share(&ppm, colour, part).context("the screen dump is not a PPM image")?;
 
@@ -433,6 +454,7 @@ impl Screen<'_> {
             if qemu.try_wait()?.is_some() {
                 bail!("QEMU exited before {what}");
             }
+
             if Instant::now() > self.deadline {
                 bail!(
                     "timed out before {what}, with the colour on {:.0}% of the screen",
@@ -456,6 +478,7 @@ impl Screen<'_> {
         loop {
             let ppm = scenario::screen_dump(self.socket, self.dump)?;
             let shown = pixel(&ppm, at);
+
             if shown == Some([0, 0, 0]) {
                 return Ok(());
             }
@@ -489,6 +512,7 @@ impl Screen<'_> {
             {
                 return Ok((l, t));
             }
+
             if qemu.try_wait()?.is_some() {
                 bail!("QEMU exited before {what}");
             }
@@ -514,6 +538,7 @@ impl Screen<'_> {
     ) -> Result<()> {
         loop {
             let ppm = scenario::screen_dump(self.socket, self.dump)?;
+
             let share = window_share(&ppm, colour, window, true)
                 .context("the screen dump is not a PPM image with that window")?;
 
@@ -527,6 +552,7 @@ impl Screen<'_> {
             if let Some(line) = serial.lines().find(|l| l.contains(ended)) {
                 bail!("before {what}: {}", line.trim_end());
             }
+
             if qemu.try_wait()?.is_some() {
                 bail!("QEMU exited before {what}");
             }
@@ -536,6 +562,7 @@ impl Screen<'_> {
                     share * 100.0
                 );
             }
+
             std::thread::sleep(DUMP_EVERY);
         }
     }
@@ -567,6 +594,7 @@ pub fn run_with(
     desktop_login: bool,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     let disk = dir.join("disk.img");
     image::create_with_system(kind, built, system, &disk, "")?;
     let log = dir.join("serial.log");
@@ -582,6 +610,7 @@ pub fn run_with(
             .as_ref()
             .context("the system has no stand-in account to log in")?
             .password;
+
         let dump = dir.join("desktop.ppm");
         let mut screen = Screen {
             socket: &socket,
@@ -600,6 +629,7 @@ pub fn run_with(
             &greeter_shown,
             "the greeter showed",
         )?;
+
         screen.until(
             &mut qemu,
             GREETER_USER,
@@ -627,6 +657,7 @@ pub fn run_with(
             "the greeter showed again",
         )?;
         scenario::monitor(&socket, "sendkey ctrl-alt-f2")?;
+
         screen.until(
             &mut qemu,
             GREETER_BACKGROUND,
@@ -646,6 +677,7 @@ pub fn run_with(
         if shown != Some([0, 0, 0]) {
             bail!("the pointer's arrow is not in the middle of the screen: {shown:?}");
         }
+
         scenario::monitor(&socket, MOVE_TO_WALLPAPER)?;
         let what = "the arrow followed the mouse";
         screen.until_black(&mut qemu, MOVED_ARROW_PIXEL, what)?;
@@ -662,6 +694,7 @@ pub fn run_with(
         // focus, and a click on the taskbar activates it through the list.
         scenario::wait_for_line(&log, LIST_FOCUSED, &mut qemu, deadline)?;
         scenario::monitor(&socket, "mouse_button 1")?;
+
         scenario::monitor(&socket, "mouse_button 0")?;
         scenario::wait_for_line(&log, LIST_ACTIVATED, &mut qemu, deadline)?;
         // Super and the primary button drag the window, which moves by what
@@ -678,6 +711,7 @@ pub fn run_with(
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
         // Super is let go after its hold.
         std::thread::sleep(Duration::from_secs(4));
+
         // Super and Up maximize the window, which goes to the corner of the
         // work area, and Super and Down give it back where it was dragged.
         scenario::monitor(&socket, "sendkey meta_l-up")?;
@@ -693,6 +727,7 @@ pub fn run_with(
         scenario::monitor(&socket, "sendkey alt-tab 2000")?;
         std::thread::sleep(KEYBOARD_LEAVE);
         let serial = fs::read_to_string(&log).unwrap_or_default();
+
         if let Some(line) = serial.lines().find(|l| l.contains(SDL_EXITED)) {
             bail!(
                 "the window's part ended at a keyboard leave: {}",
@@ -710,6 +745,7 @@ pub fn run_with(
             &gone,
             "the console showed from the desktop",
         )?;
+
         crate::console::type_keys(&socket, WINDOW_COMMAND)?;
         std::thread::sleep(Duration::from_secs(2));
         scenario::monitor(&socket, "sendkey ctrl-alt-f1")?;
@@ -728,6 +764,7 @@ pub fn run_with(
         // The pointer drags the band at its bottom right corner.
         scenario::monitor(&socket, TO_APP_CORNER)?;
         scenario::monitor(&socket, "mouse_button 1")?;
+
         scenario::monitor(&socket, &format!("mouse_move {} {}", GROW.0, GROW.1))?;
         scenario::monitor(&socket, "mouse_button 0")?;
         let what = "the client's window was resized with the pointer";
@@ -745,6 +782,7 @@ pub fn run_with(
             .lines()
             .find(|l| l.contains(SHELL_EXITED))
             .unwrap_or("");
+
         if !exited.trim_end().ends_with(SHELL_EXITED) {
             bail!("the shell probe was not refused: {}", exited.trim_end());
         }
@@ -761,6 +799,7 @@ pub fn run_with(
         scenario::monitor(&socket, "sendkey ctrl-alt-f1")?;
         let what = "the desktop showed for the protocols client";
         screen.until(&mut qemu, WALLPAPER, &|share: f64| share > GONE, what)?;
+
         // The client says that it waits for the keyboard once its shortcuts
         // inhibitor exists, so that a Super and Down that reaches it after it
         // got the keyboard is its own, not the compositor's.
@@ -778,6 +817,7 @@ pub fn run_with(
             if serial.contains(PROTOCOLS_READY) {
                 break;
             }
+
             if qemu.try_wait()?.is_some() {
                 bail!("QEMU exited before the protocols client was ready");
             }
@@ -794,6 +834,7 @@ pub fn run_with(
         }
         scenario::monitor(&socket, "sendkey ctrl-alt-f2")?;
         let what = "the console showed after the protocols client";
+
         screen.until(&mut qemu, WALLPAPER, &gone, what)?;
         crate::console::type_keys(&socket, CLIENT_COMMAND)?;
         // The console after the command, which `client.ppm` keeps.
@@ -811,6 +852,7 @@ pub fn run_with(
         if !desktop_login {
             return Ok(());
         }
+
         // Ending the session showed the greeter again (MIKSPEC-0057.R44);
         // the run selects eve, the second user, and types the password,
         // whose desktop then owns the seat while the greeter's compositor
@@ -829,6 +871,7 @@ pub fn run_with(
             &users_listed,
             "the greeter listed the users again",
         )?;
+
         crate::console::type_keys(&socket, "down")?;
         crate::console::type_keys(&socket, &keys_of(password)?)?;
         crate::console::type_keys(&socket, "ret")?;
@@ -863,6 +906,7 @@ mod tests {
     /// rectangles `(left, top, width, height, colour)` drawn in order.
     fn screen_with(rects: &[(usize, usize, usize, usize, [u8; 3])]) -> Vec<u8> {
         let mut pixels = vec![WALLPAPER; 1280 * 800];
+
         for &(left, top, width, height, colour) in rects {
             for y in top..top + height {
                 for x in left..left + width {
@@ -885,6 +929,7 @@ mod tests {
             (l + 100, t + 30, 60, 40, PROTOCOLS_VIEW_LEFT),
             (l + 20, t + 120, 40, 30, PROTOCOLS_POPUP),
         ];
+
         match wrong {
             Some("uncropped") => rects.push((l + 130, t + 30, 30, 40, PROTOCOLS_VIEW_RIGHT)),
             Some("moved") => rects[2] = (l + 12, t + 20, 50, 50, PROTOCOLS_CHILD),
@@ -916,6 +961,7 @@ mod tests {
             [40, 90, 160],
             [200, 40, 120],
         ]);
+
         const COLOUR: [u8; 3] = [200, 40, 120];
         assert_eq!(colour_share(&screen, COLOUR, 1.0), Some(0.75));
         assert_eq!(colour_share(&screen, WALLPAPER, 1.0), Some(0.25));
@@ -956,6 +1002,7 @@ mod tests {
             [c, w, c, w, w, c],
             [c, w, w, w, w, c],
         ];
+
         let mut screen = b"P6\n6 4\n255\n".to_vec();
         screen.extend(rows.iter().flatten().flatten());
         assert_eq!(window_share(&screen, SDL.colour, (2, 2), false), Some(0.75));
@@ -976,6 +1023,7 @@ mod tests {
         // (20, 15), and a window of 10 by 6 from (15, 12) in one colour.
         let mut screen = b"P6\n40 30\n255\n".to_vec();
         let mut pixels = vec![w; 40 * 30];
+
         for y in 12..18 {
             for x in 15..25 {
                 pixels[y * 40 + x] = c;
@@ -992,6 +1040,7 @@ mod tests {
         // pixel outside it, next to the hotspot's side of the window, does.
         pixels[15 * 40 + 20] = [0, 0, 0];
         write(&pixels, &mut screen);
+
         assert_eq!(window_share(&screen, c, (10, 6), true), Some(1.0));
         assert_eq!(window_share(&screen, c, (10, 6), false), Some(59.0 / 60.0));
         pixels[12 * 40 + 16] = [0, 0, 0];

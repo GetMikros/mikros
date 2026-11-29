@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 pub(crate) const ESP_TYPE: Uuid = Uuid::from_u128(0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b);
 const ROOT_TYPE: Uuid = Uuid::from_u128(0xfa730af6_8ba3_42d9_b155_466909d08135);
+
 /// The types of the small partitions that the test machine's disk has
 /// after the root partition, for the test drivers test-fat and
 /// test-btrfs, which bind to them as nothing else matches them.
@@ -35,6 +36,7 @@ pub struct Args {
     /// The build kind to put in the image.
     #[arg(long, value_enum, default_value_t = Kind::Debug)]
     pub kind: Kind,
+
     /// The edition of the system: `desktop`, or `server`, whose users log
     /// in on the text console and which has no compositor, programs that
     /// start the desktop, or libraries that only they need. For now the
@@ -59,6 +61,7 @@ pub struct Args {
     /// file name, and no file replaces one of the system.
     #[arg(long, value_name = "DIRECTORY", conflicts_with = "tests")]
     pub demos: Option<PathBuf>,
+
     /// Create a live image, whose command line holds the word `live`, so
     /// that the system uses its root partition read-only and keeps no
     /// changes.
@@ -73,6 +76,7 @@ pub struct Args {
     /// ~/.local/share/mikros/secure-boot.
     #[arg(long, value_name = "DIRECTORY", requires = "signed")]
     pub key: Option<PathBuf>,
+
     /// Create a test image: the system with its system tests and
     /// selftest, which runs them.
     #[arg(long)]
@@ -94,6 +98,7 @@ pub fn path(kind: Kind, edition: Edition, live: bool, tests: bool) -> PathBuf {
         if live { "-live" } else { "" },
         if tests { "-tests" } else { "" }
     );
+
     crate::workspace_root().join("target/image").join(name)
 }
 
@@ -124,6 +129,7 @@ struct Part<'a> {
 /// already be zero there.
 fn copy_sparse(from: &mut File, to: &mut File) -> io::Result<()> {
     let mut chunk = vec![0u8; 1 << 16];
+
     loop {
         let n = from.read(&mut chunk)?;
         if n == 0 {
@@ -161,6 +167,7 @@ fn write_image(path: &Path, parts: &[Part]) -> Result<()> {
             last_lba,
         })
         .collect();
+
     gpt::write(&mut disk, sectors, Uuid::new_v4(), &table)?;
     for (part, &(first_lba, _)) in parts.iter().zip(&places) {
         disk.seek(SeekFrom::Start(first_lba * gpt::SECTOR))?;
@@ -181,11 +188,13 @@ pub fn run(args: &Args) -> Result<()> {
             &secure_boot::key::default_dir()?,
         )?),
     };
+
     // A directory that cannot be installed fails before the build.
     let demos = match &args.demos {
         Some(dir) => demos::collect(dir)?,
         None => Vec::new(),
     };
+
     let built = match args.tests {
         true => build::build_tests(args.kind)?,
         false => build::build_edition(args.kind, args.edition)?,
@@ -215,6 +224,7 @@ pub fn run(args: &Args) -> Result<()> {
     // its first boot, so that the disks copied from it do not share them;
     // a test image keeps them (MIKSPEC-0023.R48).
     let mut words = Vec::new();
+
     if args.live {
         words.push(LIVE);
     }
@@ -243,6 +253,7 @@ pub fn run(args: &Args) -> Result<()> {
                 let text = fs::read_to_string(&account.file)
                     .with_context(|| format!("reading {}", account.file.display()))?;
                 crate::standin_build::write_secret(&copy, &text)?;
+
                 println!(
                     "stand-ins: this image holds a stand-in for the shell, and the \
                      account {}, whose password is {}, which is also in {}, a secret of \
@@ -252,6 +263,7 @@ pub fn run(args: &Args) -> Result<()> {
                     copy.display()
                 );
             }
+
             _ => println!(
                 "stand-ins: this image holds a stand-in for the shell, for \
                  development only (MIKSPEC-0023.R59)"
@@ -298,6 +310,7 @@ fn esp_files(
     .into_iter()
     .map(|(path, data)| (path.to_owned(), data))
     .collect();
+
     if let Some(key) = key {
         secure_boot::sign_esp(&mut files, key)?;
     }
@@ -404,6 +417,7 @@ pub fn create_with_previous(
         previous: true,
         ..Extras::default()
     };
+
     create_parts(
         kind,
         built,
@@ -441,6 +455,7 @@ fn create_parts(
     // build kind, and then copied into `out`: one image at a time, for the
     // parallel lanes of cargo xtask test.
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     let _one = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -453,6 +468,7 @@ fn create_parts(
     if kind == Kind::Fuzz && !extra.split(' ').any(|w| w == KASLR_OFF) {
         command_line = format!("{command_line} {KASLR_OFF}");
     }
+
     let contents = esp_files(built, command_line, key)?;
     let files: Vec<(&str, &[u8])> = contents
         .iter()
@@ -470,11 +486,13 @@ fn create_parts(
         extras.previous,
         extras.demos,
     )?;
+
     let mut parts = vec![
         Part {
             type_guid: ESP_TYPE,
             guid: Uuid::new_v4(),
             name: "EFI system partition",
+
             data: Data::Bytes(&esp),
         },
         Part {
@@ -496,6 +514,7 @@ fn create_parts(
             });
         }
     }
+
     write_image(out, &parts)?;
     println!("created  {}", out.display());
     Ok(())
@@ -521,6 +540,7 @@ mod tests {
                 .into_owned()
         };
         assert_eq!(name(Edition::Server, false, false), "mikros-debug.img");
+
         assert_eq!(
             name(Edition::Desktop, false, false),
             "mikros-debug-desktop.img"
@@ -529,6 +549,7 @@ mod tests {
             name(Edition::Desktop, true, false),
             "mikros-debug-desktop-live.img"
         );
+
         assert_eq!(name(Edition::Server, false, true), "mikros-debug-tests.img");
         assert_eq!(
             name(Edition::Desktop, false, true),
@@ -562,6 +583,7 @@ mod tests {
                 type_guid: ESP_TYPE,
                 guid: Uuid::from_u128(1),
                 name: "a",
+
                 data: Data::Bytes(b"esp"),
             },
             Part {
@@ -571,6 +593,7 @@ mod tests {
                 data: Data::File(&second),
             },
         ];
+
         write_image(&image, &parts).unwrap();
         let bytes = fs::read(&image).unwrap();
         fs::remove_dir_all(&dir).unwrap();

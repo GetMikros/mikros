@@ -15,6 +15,7 @@ const URL: &str = "https://github.com/Kitware/CMake/releases/download/v4.4.5/cma
 /// SHA-256 of the source archive at `URL`.
 const SHA256: &str = "a0c54c88abb8078dd8eccadb717fc6bb194bf18e7d44c86309910288886e04e2";
 const SOURCE: &str = "cmake-4.4.5";
+
 /// The options of the build: CMake itself, without its tests, dialogs
 /// or TLS support.
 const OPTIONS: [&str; 7] = [
@@ -56,6 +57,7 @@ pub fn build() -> Result<PathBuf> {
         &crate::workspace_root().join("tools/cmake/patches"),
         &[&build],
     )?;
+
     let install = dir().join("install");
     let mut args = vec![format!("-DCMAKE_INSTALL_PREFIX={}", install.display())];
     args.extend(OPTIONS.iter().map(|o| o.to_string()));
@@ -74,6 +76,7 @@ pub fn build() -> Result<PathBuf> {
         .context("configuring CMake")?;
         fs::write(&configured, args.join("\n"))?;
     }
+
     crate::port::run(Command::new("ninja").current_dir(&build).arg("--quiet"))
         .context("building CMake")?;
     // The install lists every file, also those that are up to date.

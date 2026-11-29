@@ -5,6 +5,7 @@
 //! `Flush`, a block with `fua`, and a plain block, each followed by a
 //! marker block. QEMU logs the writes and flushes that reach each disk, as
 //! `test::test_args` says with `logged`. Once the test init stopped QEMU
+
 //! as passed, each disk's log must hold the six blocks in order, a flush
 //! between the first block and its marker and between the `fua` block and
 //! its marker, and none between the plain block and its marker, which
@@ -70,6 +71,7 @@ fn entries(log: &[u8]) -> Result<Vec<Entry>, String> {
         return Err("the log has no superblock".into());
     }
     let count = u64_at(log, 16).ok_or_else(short)?;
+
     let size = log.get(24..28).ok_or_else(short)?;
     let size = u32::from_le_bytes(size.try_into().unwrap()) as usize;
     if size < 32 || !size.is_power_of_two() {
@@ -89,6 +91,7 @@ fn entries(log: &[u8]) -> Result<Vec<Entry>, String> {
             0 => sectors as usize * size,
             _ => 0,
         };
+
         let data = log.get(at..at + len).ok_or_else(short)?.to_vec();
         at += len;
         entries.push(Entry {
@@ -119,6 +122,7 @@ fn first(entries: &[Entry], step: u32) -> Option<usize> {
 fn check(log: &[u8], fua: bool) -> Result<(), String> {
     let entries = entries(log)?;
     let mut at = Vec::new();
+
     for step in 1..=STEPS {
         let Some(i) = first(&entries, step) else {
             return Err(format!("block {step} of the driver never reached the disk"));
@@ -142,6 +146,7 @@ fn check(log: &[u8], fua: bool) -> Result<(), String> {
     if !flushed(0) {
         return Err("no flush reached the disk after the flushed block before its marker".into());
     }
+
     if fua && !flushed(2) {
         return Err("no flush reached the disk after the fua block before its marker".into());
     }
@@ -174,6 +179,7 @@ pub fn run(
         if let Some(status) = qemu.try_wait()? {
             break Some(status);
         }
+
         if Instant::now() > deadline {
             break None;
         }
@@ -188,6 +194,7 @@ pub fn run(
             log.display()
         );
     };
+
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
     if let Err(why) = test::verdict(status.code(), &serial) {
         bail!(
@@ -202,6 +209,7 @@ pub fn run(
             log.display()
         );
     }
+
     for (name, what, fua) in DISKS {
         let path = dir.join(test::writes_log(name));
         if let Err(why) = check(&fs::read(&path)?, fua) {
@@ -227,12 +235,14 @@ mod tests {
         log[8..16].copy_from_slice(&LOG_VERSION.to_le_bytes());
         log[16..24].copy_from_slice(&(entries.len() as u64).to_le_bytes());
         log[24..28].copy_from_slice(&(SECTOR as u32).to_le_bytes());
+
         for (sector, flags, data) in entries {
             let mut header = vec![0; SECTOR];
             header[0..8].copy_from_slice(&sector.to_le_bytes());
             let sectors = (data.len() / SECTOR) as u64;
             header[8..16].copy_from_slice(&sectors.to_le_bytes());
             header[16..24].copy_from_slice(&flags.to_le_bytes());
+
             log.extend(header);
             if flags & LOG_DISCARD == 0 {
                 log.extend(data);
@@ -276,6 +286,7 @@ mod tests {
         entries.insert(0, (100, LOG_DISCARD, vec![0; 8 * SECTOR]));
         let (lba, _, data) = block(3);
         let mut longer = vec![0; SECTOR];
+
         longer.extend(data);
         entries[5] = (lba - 1, 0, longer);
         assert_eq!(check(&log(&entries), true), Ok(()));
@@ -295,6 +306,7 @@ mod tests {
                 .unwrap_err()
                 .contains("flushed block")
         );
+
         let mut entries = durable();
         entries.remove(5);
         assert!(
@@ -328,12 +340,14 @@ mod tests {
         );
         let mut entries = durable();
         entries[3].0 += 1;
+
         assert!(
             check(&log(&entries), true)
                 .unwrap_err()
                 .contains("block 2 ")
         );
         let mut entries = durable();
+
         entries.swap(3, 4);
         assert!(
             check(&log(&entries), true)

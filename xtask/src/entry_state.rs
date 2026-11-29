@@ -55,6 +55,7 @@ fn values(output: &str) -> Vec<Option<u64>> {
         .iter()
         .map(|register| {
             let marker = format!("@@ {register}\n");
+
             let (_, rest) = output.split_once(&marker)?;
             let line = rest.lines().next()?;
             let (_, value) = line.split_once(" = 0x")?;
@@ -78,6 +79,7 @@ fn wrong(values: &[u64]) -> Vec<String> {
     BITS.iter()
         .filter(|b| {
             let i = REGISTERS.iter().position(|r| *r == b.register).unwrap();
+
             (values[i] >> b.bit & 1 == 1) != b.set
         })
         .map(|b| {
@@ -110,6 +112,7 @@ pub fn check(
     let mut args: Vec<String> = ["-nx", "-batch", "-ex"].map(String::from).into();
     args.push(format!("target remote 127.0.0.1:{port}"));
     args.extend(["-ex".into(), format!("hbreak *{entry:#x}")]);
+
     args.extend(["-ex".into(), "continue".into()]);
     for register in REGISTERS {
         args.extend(["-ex".into(), format!("echo @@ {register}\\n")]);
@@ -131,6 +134,7 @@ pub fn check(
         .spawn()
         .with_context(|| format!("failed to start {}", debug::gdb()))
         .and_then(|mut gdb| debug::wait_for(&mut gdb, timeout));
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     finished.with_context(|| {
@@ -146,6 +150,7 @@ pub fn check(
         bail!("GDB did not print every register at the kernel's entry point\n{output}");
     };
     let mut wrong = wrong(&values);
+
     if !code_segment_64bit(&output) {
         wrong.push("the code segment is not a 64-bit one".into());
     }
@@ -202,6 +207,7 @@ mod tests {
             wrong(&[cr0 & !(1 << 16), cr4 | 1 << 12, efer & !(1 << 11), eflags]),
             ["CR0.WP is clear", "CR4.LA57 is set", "EFER.NXE is clear"]
         );
+
         assert_eq!(
             wrong(&[cr0 & !1, cr4 & !(1 << 5), efer & !0x500, eflags | 0x600]),
             [
@@ -213,6 +219,7 @@ mod tests {
                 "EFLAGS.DF is set"
             ]
         );
+
         assert_eq!(
             wrong(&[cr0 & !(1 << 31), cr4, efer, eflags]),
             ["CR0.PG is clear"]

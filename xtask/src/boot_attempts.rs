@@ -26,6 +26,7 @@ fn expected(current: &str, previous: &str) -> Vec<String> {
     let trying = |booted: &str, tries: u32| {
         format!("{booted}, MikrosBoot names {current}, state 0, {tries} tries left")
     };
+
     vec![
         trying(current, 2),
         trying(current, 1),
@@ -53,6 +54,7 @@ pub fn run(
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
     image::create_with_previous(kind, built, &dir.join("disk.img"), "test=boot-attempts")?;
+
     let log = dir.join("serial.log");
     let mut qemu = scenario::start(machine, dir, true)?;
     let deadline = Instant::now() + timeout;
@@ -70,6 +72,7 @@ pub fn run(
     let _ = qemu.wait();
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
     let want = expected(&root::version(kind), &root::previous_version(kind));
+
     let checked = match status {
         None => Err("it timed out".to_owned()),
         Some(status) => crate::test::verdict(status.code(), &serial),
@@ -82,6 +85,7 @@ pub fn run(
         true => Ok(()),
         false => Err(format!("{PASSED:?} is missing")),
     });
+
     if let Err(why) = checked {
         bail!(
             "the boot attempts run failed: {why}; serial output in {}",
@@ -102,6 +106,7 @@ mod tests {
 [0.9] I kernel: unrelated
 [1.0] I p3: SCENARIO boot-attempts: booted 0, MikrosBoot names 1, state 0, 0 tries left
 ";
+
         assert_eq!(
             boots(serial),
             [
