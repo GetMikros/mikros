@@ -4,3 +4,4 @@
 
 Login.ListUsers: public
 Login.Login: public
+Login.WelcomeShown: public

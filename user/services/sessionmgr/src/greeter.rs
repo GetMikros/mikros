@@ -9,11 +9,15 @@
 use crate::authorize::Requests;
 use crate::seat::Seats;
 use crate::spawn::block;
+use crate::wait::{Waiters, select};
 use crate::{SECOND, now};
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
+
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::files::{self, Failure};
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
@@ -24,12 +28,14 @@ use mikros_rt::interfaces::mikros::fs::{Error, NodeAsyncClient};
 use mikros_rt::interfaces::mikros::process::{
     HandleRole, LauncherAsyncClient, SpawnRequest, StartupHandle, StatusKind, WaitOptions,
 };
+
 use mikros_rt::interfaces::mikros::service::{
     Control, ControlAsyncClient, DirectoryAsyncClient, ShutdownKind,
 };
 use mikros_rt::interfaces::mikros::session::{
-    AccountsAsyncClient, Login, LoginAsyncServer, LoginListUsersResponse, LoginLoginResponse,
-    LoginMode, LoginRequest, LoginUser, Seat, SeatAsyncClient,
+    AccountsAsyncClient, Login, LoginAsyncServer, LoginListUsersResponse, LoginLoginRequest,
+    LoginLoginResponse, LoginMode, LoginRequest, LoginUser, LoginWelcomeShownResponse, Seat,
+    SeatAsyncClient,
 };
 
 const COMPOSITOR: &str = "/system/bin/compositor";
@@ -309,15 +315,70 @@ async fn exited(launcher: &LauncherAsyncClient, pid: u32) {
     }
 }
 
+/// How long after `OnAuthenticated` the session manager waits for
+/// `WelcomeShown` before it goes on (MIKSPEC-0057.R55, MIKSPEC-0057.R56).
+const WELCOME_WAIT: i64 = 2 * SECOND;
+
+/// The welcome screen of the greeter, which `OnAuthenticated` asks for and
+/// `WelcomeShown` reports (MIKSPEC-0075.R39).
+pub struct Welcome {
+    server: Rc<LoginAsyncServer>,
+    reactor: Reactor,
+    /// Whether `WelcomeShown` came since the last `OnAuthenticated`, and
+    /// when that was sent.
+    shown: Cell<bool>,
+    sent: Cell<i64>,
+    waiters: Waiters,
+}
+
+impl Welcome {
+    fn new(server: Rc<LoginAsyncServer>, reactor: Reactor) -> Welcome {
+        Welcome {
+            server,
+            reactor,
+            shown: Cell::new(false),
+            sent: Cell::new(0),
+            waiters: Waiters::default(),
+        }
+    }
+
+    /// Sends `OnAuthenticated` for the user `name`, `full_name`.
+    pub fn announce(&self, name: &str, full_name: &str) {
+        self.shown.set(false);
+        self.sent.set(now());
+        let _ = self
+            .server
+            .server()
+            .send_on_authenticated(name.into(), full_name.into());
+    }
+
+    /// Records that the greeter shows the welcome screen.
+    fn was_shown(&self) {
+        self.shown.set(true);
+        self.waiters.wake_all();
+    }
+
+    /// Waits until the greeter has called `WelcomeShown` since the last
+    /// `OnAuthenticated`, or `WELCOME_WAIT` has passed since it.
+    pub async fn wait(&self) {
+        let shown = self.waiters.until(|| self.shown.get());
+        let late = self.reactor.sleep_until(self.sent.get() + WELCOME_WAIT);
+        select(shown, late).await;
+    }
+}
+
 /// Serves `Login` until the compositor closes it.
 async fn serve(
     login: Rc<LoginAsyncServer>,
     directory: &Rc<DirectoryAsyncClient>,
-    accounts: &AccountsAsyncClient,
+    accounts: &Rc<AccountsAsyncClient>,
     requests: &Rc<Requests>,
-    seats: &Seats,
+    seats: &Rc<Seats>,
     spawner: &Spawner,
 ) {
+    let welcome = Rc::new(Welcome::new(login.clone(), requests.reactor.clone()));
+    let handling = Rc::new(Cell::new(false));
+
     while let Ok(request) = login.next().await {
         let s = login.server();
 
@@ -329,7 +390,7 @@ async fn serve(
                     // Not answered with an empty list while the accounts
                     // service does not answer, which the compositor takes
                     // for a first boot; the request is answered once it
-                    // does (MIKSPEC-0075.R33).
+                    // does (MIKSPEC-0075.R39).
                     mikros_rt::log!(
                         Error,
                         "sessionmgr: the accounts service gave no list of users"
@@ -345,29 +406,98 @@ async fn serve(
                 }
             },
 
-            LoginRequest::Login(q, r) => {
-                let result = match accounts.authenticate(q.name.clone(), q.password).await {
-                    Ok(Ok(a)) => {
-                        log_in(
-                            accounts, requests, directory, seats, spawner, a.user, &q.name,
-                        )
-                        .await
-                    }
-                    Ok(Err(_)) => Err(Status::AccessDenied),
-                    Err(_) => Err(Status::PeerClosed),
-                };
+            LoginRequest::WelcomeShown(_, r) => {
+                welcome.was_shown();
+                r.reply(s, LoginWelcomeShownResponse {})
+            }
 
-                let ends_greeter = matches!(result, Ok(true));
-                let replied = r.reply(s, result.map(|_| LoginLoginResponse {}));
-                // The greeter's compositor ends after the reply to `Login`
-                // (MIKSPEC-0057.R42).
-                if ends_greeter {
-                    crate::desktop::end_greeter(requests).await;
-                }
-                replied
+            // Handled by a task of its own, so that `WelcomeShown` is read
+            // while the login waits for it.
+            LoginRequest::Login(q, r) => {
+                let (login, accounts, requests) =
+                    (login.clone(), accounts.clone(), requests.clone());
+                let (directory, seats, welcome) =
+                    (directory.clone(), seats.clone(), welcome.clone());
+                let (handling, spawner) = (handling.clone(), spawner.clone());
+
+                spawner.clone().spawn(async move {
+                    let result = log_in_request(
+                        &accounts, &requests, &directory, &seats, &spawner, &welcome, &handling, q,
+                    )
+                    .await;
+
+                    let ends_greeter = matches!(result, Ok(true));
+                    let _ = r.reply(login.server(), result.map(|_| LoginLoginResponse {}));
+                    // The greeter's compositor ends after the reply to
+                    // `Login` (MIKSPEC-0057.R55).
+                    if ends_greeter {
+                        crate::desktop::end_greeter(&requests).await;
+                    }
+                });
+
+                Ok(())
             }
         };
     }
+}
+
+/// Handles `Login` with the request `q`: checks the credentials, then
+/// starts the session, failing with `AlreadyExists` while another login is
+/// handled (MIKSPEC-0057.R55).
+#[allow(clippy::too_many_arguments)]
+async fn log_in_request(
+    accounts: &AccountsAsyncClient,
+    requests: &Rc<Requests>,
+    directory: &Rc<DirectoryAsyncClient>,
+    seats: &Seats,
+    spawner: &Spawner,
+    welcome: &Welcome,
+    handling: &Cell<bool>,
+    q: LoginLoginRequest,
+) -> Result<bool, Status> {
+    let user = match accounts.authenticate(q.name.clone(), q.password).await {
+        Ok(Ok(a)) => a.user,
+
+        Ok(Err(_)) => return Err(Status::AccessDenied),
+        Err(_) => return Err(Status::PeerClosed),
+    };
+
+    if handling.replace(true) {
+        return Err(Status::AlreadyExists);
+    }
+
+    let full_name = full_name_of(accounts, user, &q.name).await;
+    let result = log_in(
+        accounts,
+        requests,
+        directory,
+        seats,
+        spawner,
+        welcome,
+        user,
+        (&q.name, &full_name),
+    )
+    .await;
+
+    handling.set(false);
+    result
+}
+
+/// The full name of the user `user`, or `name` when the accounts service
+/// does not tell it.
+async fn full_name_of(accounts: &AccountsAsyncClient, user: u32, name: &str) -> String {
+    let mut after = 0;
+
+    while let Ok(listed) = accounts.list_users(after).await {
+        let Some(last) = listed.users.last().map(|u| u.id) else {
+            break;
+        };
+        if let Some(found) = listed.users.iter().find(|u| u.id == user) {
+            return found.full_name.clone();
+        }
+        after = last;
+    }
+    String::from(name)
 }
 
 /// How long apart the accounts service is asked again for the list of
@@ -415,18 +545,25 @@ fn listing(users: Vec<mikros_rt::interfaces::mikros::session::User>) -> LoginLis
 /// of its own, whose compositor has the seat when this returns
 /// (MIKSPEC-0057.R42). It says whether the greeter's compositor has to be
 /// ended once the reply has gone: after a desktop.
+#[allow(clippy::too_many_arguments)]
 async fn log_in(
     accounts: &AccountsAsyncClient,
     requests: &Rc<Requests>,
     directory: &Rc<DirectoryAsyncClient>,
     seats: &Seats,
     spawner: &Spawner,
+    welcome: &Welcome,
     user: u32,
-    name: &str,
+    (name, full_name): (&str, &str),
 ) -> Result<bool, Status> {
     match accounts.get_login_mode(user).await {
         Ok(Ok(r)) if r.mode == LoginMode::Console => {
             let reserved = crate::login::reserve_console(requests, user, name)?;
+
+            // The welcome screen shows until the console does
+            // (MIKSPEC-0057.R56).
+            welcome.announce(name, full_name);
+            welcome.wait().await;
 
             let console = reserved.console;
             seats.switch(seats.console_screen(console)).await;
@@ -450,7 +587,9 @@ async fn log_in(
         }
 
         Ok(Ok(_)) => {
-            crate::desktop::start_from_greeter(requests, directory, spawner, user, name).await?;
+            let welcomed = (welcome, full_name);
+            crate::desktop::start_from_greeter(requests, directory, spawner, user, name, welcomed)
+                .await?;
             Ok(true)
         }
         Ok(Err(status)) => Err(status),

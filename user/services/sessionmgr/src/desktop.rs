@@ -193,14 +193,15 @@ pub async fn start_for(
     });
 
     end_greeter(requests).await;
+
     launch(
         requests,
         directory,
         spawner,
         &seats,
         (user, &name),
-        console,
-        Origin::Console,
+        (console, Origin::Console),
+        None,
     )
     .await
 }
@@ -218,6 +219,7 @@ pub async fn start_from_greeter(
     spawner: &Spawner,
     user: u32,
     name: &str,
+    (welcome, full_name): (&crate::greeter::Welcome, &str),
 ) -> Result<(), Status> {
     let seats = requests.seats.borrow().clone().ok_or(Status::BadState)?;
 
@@ -233,14 +235,18 @@ pub async fn start_from_greeter(
         text_ended: false,
     });
 
+    // The greeter welcomes the user before the compositor starts, and
+    // keeps its screen until the displays are passed on (MIKSPEC-0057.R55).
+    welcome.announce(name, full_name);
+
     launch(
         requests,
         directory,
         spawner,
         &seats,
         (user, name),
-        1,
-        Origin::Greeter,
+        (1, Origin::Greeter),
+        Some(welcome),
     )
     .await
     .map_err(|_| Status::Io)?;
@@ -275,8 +281,8 @@ async fn launch(
     spawner: &Spawner,
     seats: &Rc<crate::seat::Seats>,
     (user, name): (u32, &str),
-    console: u8,
-    origin: Origin,
+    (console, origin): (u8, Origin),
+    welcome: Option<&crate::greeter::Welcome>,
 ) -> Result<(), Status> {
     let desktops = &requests.desktops;
 
@@ -325,6 +331,11 @@ async fn launch(
     spawner.spawn(seats.clone().switches(requests.clone(), seat.clone()));
     let (q, d) = (requests.clone(), directory.clone());
     spawner.spawn(async move { serve_session(&q, &d, session, pid).await });
+    // The greeter's welcome screen stays on the displays until it is shown,
+    // or two seconds have passed since it was asked for.
+    if let Some(welcome) = welcome {
+        welcome.wait().await;
+    }
     seats.set_desktop(seat.clone()).await;
     let (q, ended_seats, ended_seat) = (requests.clone(), seats.clone(), seat);
 
