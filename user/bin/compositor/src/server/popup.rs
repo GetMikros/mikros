@@ -44,6 +44,7 @@ fn direction(edge: u32) -> (i32, i32) {
         1 => (0, -1),
         2 => (0, 1),
         3 => (-1, 0),
+
         4 => (1, 0),
         5 => (-1, -1),
         6 => (-1, 1),
@@ -71,6 +72,7 @@ impl Positioner {
             height: 0,
         });
         let point = |start: i32, extent: i32, direction: i32| start + extent * (direction + 1) / 2;
+
         let (px, py) = (
             point(rect.x, rect.width, anchor.0),
             point(rect.y, rect.height, anchor.1),
@@ -104,6 +106,7 @@ impl Positioner {
                 rect.x = flipped.x;
             }
         }
+
         if self.adjustment & FLIP_Y != 0 && beyond_y(&rect) {
             let flipped = self.unconstrained(
                 (anchor_now.0, -anchor_now.1),
@@ -123,6 +126,7 @@ impl Positioner {
                 rect.x = bounds.x;
             }
         }
+
         if self.adjustment & SLIDE_Y != 0 && beyond_y(&rect) {
             let bottom = bounds.y + bounds.height;
             if rect.y + rect.height > bottom {
@@ -139,6 +143,7 @@ impl Positioner {
             rect.x = left;
             rect.width = (right - left).max(1);
         }
+
         if self.adjustment & RESIZE_Y != 0 && beyond_y(&rect) {
             let top = rect.y.max(bounds.y);
             let bottom = (rect.y + rect.height).min(bounds.y + bounds.height);
@@ -158,6 +163,7 @@ pub(super) struct Popup {
     /// What it is a popup of, once that is known: an xdg_surface that has
     /// a role, or a layer surface.
     pub(super) parent: Option<SurfaceId>,
+
     positioner: Positioner,
     /// Where it lies, relative to the window geometry of its parent.
     pub(super) rect: Rect,
@@ -194,6 +200,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let decoded = xdg_positioner::Request::decode(request.opcode, args)
             .map_err(|e| ProtocolError::invalid_method(request.object, format!("{e:?}")))?;
+
         let invalid = |message: &str| {
             ProtocolError::new(
                 request.object,
@@ -201,6 +208,7 @@ impl Server {
                 message,
             )
         };
+
         let key = (request.client, request.object);
         if let xdg_positioner::Request::Destroy = decoded {
             self.popups.positioners.remove(&key);
@@ -219,6 +227,7 @@ impl Server {
                 }
                 p.size = Some((width, height));
             }
+
             xdg_positioner::Request::SetAnchorRect {
                 x,
                 y,
@@ -228,6 +237,7 @@ impl Server {
                 if width <= 0 || height <= 0 {
                     return Err(invalid("an anchor rectangle without area"));
                 }
+
                 p.anchor_rect = Some(Rect {
                     x,
                     y,
@@ -254,6 +264,7 @@ impl Server {
             } => p.adjustment = constraint_adjustment & CONSTRAINTS_ALL,
             xdg_positioner::Request::SetOffset { x, y } => p.offset = (x, y),
             xdg_positioner::Request::SetReactive => p.reactive = true,
+
             xdg_positioner::Request::SetParentSize {
                 parent_width,
                 parent_height,
@@ -275,6 +286,7 @@ impl Server {
         positioner: ObjectId,
     ) -> Result<(), ProtocolError> {
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
+
         let c = self.client_mut(request);
         let Resource::Positioner =
             c.resource(request.object, positioner, &xdg_positioner::INTERFACE)?
@@ -294,6 +306,7 @@ impl Server {
                     .surfaces
                     .get(&parent)
                     .is_some_and(|s| matches!(s.role, Role::Toplevel | Role::Popup));
+
                 if !has_role {
                     return Err(error(
                         xdg_wm_base::error::INVALID_POPUP_PARENT,
@@ -313,6 +326,7 @@ impl Server {
                 "a positioner without a size or an anchor rectangle",
             ));
         }
+
         let c = self.client_mut(request);
         c.create(
             id,
@@ -329,6 +343,7 @@ impl Server {
                 object: id.0,
                 parent,
                 positioner,
+
                 rect: Rect {
                     x: 0,
                     y: 0,
@@ -350,6 +365,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let decoded = xdg_popup::Request::decode(request.opcode, args)
             .map_err(|e| ProtocolError::invalid_method(request.object, format!("{e:?}")))?;
+
         let live = self
             .popups
             .popups
@@ -372,6 +388,7 @@ impl Server {
                     .surfaces
                     .get(&surface)
                     .is_some_and(|s| s.current.buffer.is_some());
+
                 if live && mapped {
                     return Err(ProtocolError::new(
                         request.object,
@@ -390,6 +407,7 @@ impl Server {
                 let Some(new) = self.positioner(request.client, positioner) else {
                     return Ok(());
                 };
+
                 if !new.is_complete() {
                     return Err(ProtocolError::new(
                         request.object,
@@ -397,6 +415,7 @@ impl Server {
                         "a positioner without a size or an anchor rectangle",
                     ));
                 }
+
                 if live && let Some(popup) = self.popups.popups.get_mut(&surface) {
                     popup.positioner = new;
                     let object = popup.object;
@@ -414,12 +433,14 @@ impl Server {
     pub(super) fn surface_origin(&self, id: SurfaceId) -> Option<(i32, i32)> {
         let mut at = id;
         let mut origin = (0, 0);
+
         // A popup lies against its parent's window geometry; the chain
         // of parents is no longer than the popups there are.
         for _ in 0..=self.popups.popups.len() {
             if let Some(popup) = self.popups.popups.get(&at) {
                 let parent = popup.parent?;
                 let geometry = self.geometry_offset(at);
+
                 origin = (
                     origin.0 + popup.rect.x - geometry.0,
                     origin.1 + popup.rect.y - geometry.1,
@@ -462,6 +483,7 @@ impl Server {
         let Some(parent) = popup.parent else {
             return;
         };
+
         let (positioner, client, object) = (popup.positioner, popup.client, popup.object);
         // The output, in the coordinates of the parent's window geometry.
         let (ox, oy) = self.surface_origin(parent).unwrap_or((0, 0));
@@ -481,6 +503,7 @@ impl Server {
         let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
             return;
         };
+
         xdg.sent.push(serial);
         let surface_object = xdg.object;
         if let Some(c) = self.clients.get_mut(&client) {
@@ -511,6 +534,7 @@ impl Server {
                 s.current.buffer.is_some() && s.xdg.as_ref().is_some_and(|x| x.configured)
             })
         };
+
         let popups = self.popups.popups.iter();
         let mine = popups.filter(|(_, p)| p.parent == Some(parent) && !p.dismissed);
         mine.map(|(&id, _)| id).filter(shown).collect()
@@ -520,6 +544,7 @@ impl Server {
     /// `popup_done` and is not shown any more.
     pub(super) fn dismiss_popups_of(&mut self, parent: SurfaceId) {
         let mut work = vec![parent];
+
         while let Some(at) = work.pop() {
             let children: Vec<SurfaceId> = self
                 .popups
@@ -528,6 +553,7 @@ impl Server {
                 .filter(|(_, p)| p.parent == Some(at) && !p.dismissed)
                 .map(|(&id, _)| id)
                 .collect();
+
             for id in children {
                 self.dismiss_popup(id);
                 work.push(id);
@@ -546,6 +572,7 @@ impl Server {
             .filter(|(_, p)| p.grabbed && !p.dismissed && Some(p.client) != under)
             .map(|(&id, _)| id)
             .collect();
+
         for id in outside {
             self.dismiss_popup(id);
             self.dismiss_popups_of(id);
@@ -613,6 +640,7 @@ mod tests {
         assert_eq!(positioner(7, 5, 0).place(BOUNDS), rect(120, 50, 100, 50));
         // Centred on it, with no direction at all.
         assert_eq!(positioner(0, 0, 0).place(BOUNDS), rect(160, 80, 100, 50));
+
         // To the right of it, centred on its height.
         assert_eq!(positioner(4, 4, 0).place(BOUNDS), rect(220, 80, 100, 50));
         // An offset moves it.
@@ -631,6 +659,7 @@ mod tests {
             ..positioner(6, 8, FLIP_Y)
         };
         assert_eq!(low.place(BOUNDS), rect(200, 710, 100, 50));
+
         // A flip that does not fit either is not taken.
         let small = Rect {
             height: 70,
@@ -653,6 +682,7 @@ mod tests {
             anchor_rect: Some(rect(950, 100, 20, 10)),
             ..positioner(6, 8, RESIZE_X)
         };
+
         assert_eq!(wide.place(BOUNDS), rect(950, 110, 50, 50));
         // Without adjustments it stays beyond.
         assert_eq!(
@@ -683,6 +713,7 @@ mod tests {
         server.set_screen((1280, 800));
         let client = TestClient::new(server);
         client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
+
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
         client.bind(
             server,
@@ -702,6 +733,7 @@ mod tests {
         let id = *server.surfaces.keys().next().unwrap();
         server.buffer_sizes.insert(99, (300, 200));
         let s = server.surfaces.get_mut(&id).unwrap();
+
         s.current.buffer = Some(99);
         s.xdg.as_mut().unwrap().configured = true;
         client.send(server, 4, 1, vec![Arg::NewId(NewId(10))]);
@@ -723,6 +755,7 @@ mod tests {
             2,
             vec![Arg::NewId(NewId(9)), Arg::Object(Some(8))],
         );
+
         let args = vec![
             Arg::NewId(NewId(11)),
             Arg::Object(Some(parent)),
@@ -751,6 +784,7 @@ mod tests {
         popup(&mut server, &client, 6);
         assert_eq!(client.error(&mut server), None);
         let sent = popup_events(&mut server, &client);
+
         let kinds: Vec<(u32, u16)> = sent.iter().map(|e| (e.0, e.1)).collect();
         assert_eq!(kinds, [(11, 0), (9, 0)]);
         // Below the anchor rectangle's bottom left corner.
@@ -779,6 +813,7 @@ mod tests {
         assert_eq!(client.error(&mut server), None);
         let shown = server.shown();
         let ids: Vec<SurfaceId> = shown.iter().map(|s| s.surface).collect();
+
         assert_eq!(ids, [parent, id]);
         assert_eq!((shown[1].x - shown[0].x, shown[1].y - shown[0].y), (30, 50));
         assert!(shown.iter().all(|s| s.root == parent));
@@ -799,6 +834,7 @@ mod tests {
             2,
             vec![Arg::NewId(NewId(9)), Arg::Object(Some(8))],
         );
+
         let args = vec![
             Arg::NewId(NewId(11)),
             Arg::Object(Some(6)),
@@ -818,6 +854,7 @@ mod tests {
             2,
             vec![Arg::NewId(NewId(14)), Arg::Object(Some(13))],
         );
+
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(8))]);
         client.send(
             &mut server,
@@ -825,6 +862,7 @@ mod tests {
             2,
             vec![Arg::NewId(NewId(9)), Arg::Object(Some(8))],
         );
+
         let args = vec![
             Arg::NewId(NewId(11)),
             Arg::Object(Some(14)),
@@ -855,6 +893,7 @@ mod tests {
         );
         let sent = popup_events(&mut server, &client);
         let kinds: Vec<(u32, u16)> = sent.iter().map(|e| (e.0, e.1)).collect();
+
         assert_eq!(kinds, [(11, 2), (11, 0), (9, 0)]);
         assert_eq!(sent[0].2, [Arg::Uint(77)]);
         assert_eq!(client.error(&mut server), None);
@@ -874,6 +913,7 @@ mod tests {
             &crate::wayland::protocols::wl_seat::INTERFACE,
             14,
         );
+
         popup_with_grab(&mut server, &client);
         let sent = popup_events(&mut server, &client);
         assert!(!sent.iter().any(|e| (e.0, e.1) == (11, 1)));
@@ -889,6 +929,7 @@ mod tests {
                 .iter()
                 .any(|e| (e.0, e.1) == (11, 1))
         );
+
         // A press on no surface ends the grab.
         server.pointer_motion(1200.0, 700.0, 4);
         server.pointer_button(272, true, 5);
@@ -909,6 +950,7 @@ mod tests {
             2,
             vec![Arg::NewId(NewId(9)), Arg::Object(Some(8))],
         );
+
         let args = vec![
             Arg::NewId(NewId(11)),
             Arg::Object(Some(6)),
@@ -939,6 +981,7 @@ mod tests {
             1,
             vec![Arg::Object(Some(14)), Arg::Uint(1)],
         );
+
         assert_eq!(
             client.error(&mut server),
             Some(xdg_popup::error::INVALID_GRAB)

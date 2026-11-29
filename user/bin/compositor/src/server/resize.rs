@@ -39,6 +39,7 @@ impl Server {
         let Some(window) = self.windows().into_iter().find(|w| w.surface == surface) else {
             return;
         };
+
         // Fullscreen and maximized windows are not resized by hand.
         let fixed = self
             .surfaces
@@ -55,6 +56,7 @@ impl Server {
                 w.restore = None;
             }
         });
+
         self.pointer.resizing = Some(Resize {
             surface,
             edges,
@@ -63,6 +65,7 @@ impl Server {
             button,
             asked: (window.frame.width, window.frame.height),
         });
+
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.resizing = true;
         }
@@ -77,6 +80,7 @@ impl Server {
             return false;
         };
         let mapped = self.windows().iter().any(|w| w.surface == resize.surface);
+
         let Some(surface) = self.surfaces.get(&resize.surface).filter(|_| mapped) else {
             self.end_grabs();
             return false;
@@ -99,6 +103,7 @@ impl Server {
             frame.y = top;
         }
         self.set_frame(resize.surface, frame);
+
         let size = (frame.width, frame.height);
         if size != resize.asked {
             if let Some(r) = self.pointer.resizing.as_mut() {
@@ -117,6 +122,7 @@ impl Server {
             return false;
         };
         self.pointer.resizing = None;
+
         if let Some(xdg) = self
             .surfaces
             .get_mut(&resize.surface)
@@ -140,6 +146,7 @@ impl Server {
         if self.grabbing() {
             return;
         }
+
         let pressed = self.activation.got_press(client, serial);
         let button = self.button_held();
         let in_window = self.pointer_in(surface);
@@ -155,6 +162,7 @@ impl Server {
         if self.pointer_has_surface() {
             return None;
         }
+
         for window in self.windows().into_iter().rev() {
             if window.minimized {
                 continue;
@@ -167,6 +175,7 @@ impl Server {
             {
                 return None;
             }
+
             if let Some(edges) = band_edges(f, (x, y)) {
                 return Some((window.surface, edges));
             }
@@ -183,6 +192,7 @@ impl Server {
         if self.pointer.moving.is_some() || self.pointer.resizing.is_some() {
             return false;
         }
+
         let at = (self.pointer.x as i32, self.pointer.y as i32);
         if button == BTN_LEFT
             && let Some((surface, edges)) = self.band_at(at.0, at.1)
@@ -214,6 +224,7 @@ impl Server {
         let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
             return;
         };
+
         if xdg.outstanding.is_some() {
             xdg.latest = Some(size);
             return;
@@ -228,6 +239,7 @@ impl Server {
         let Some(client) = self.surfaces.get(&surface).map(|s| s.client) else {
             return;
         };
+
         let serial = self.configure_with(client, surface, size);
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.outstanding = serial;
@@ -255,6 +267,7 @@ impl Server {
         let Some(xdg) = s.xdg.as_mut() else {
             return;
         };
+
         if xdg.outstanding.is_none() || !xdg.acked || !drew {
             return;
         }

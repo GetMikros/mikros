@@ -5,6 +5,7 @@
 //! when its parent's state is next applied. A subsurface starts on top,
 //! in synchronized mode, in which what its commits bring is held until its
 //! parent's state is applied; a subsurface whose ancestor is synchronized
+
 //! is held too. The held state of later commits merges into the earlier:
 //! the last buffer wins and the earlier one is given up, and damage and
 //! frame callbacks add up.
@@ -28,6 +29,7 @@ struct Sub {
     client: ClientId,
     object: ObjectId,
     parent: Option<SurfaceId>,
+
     sync: bool,
     position: (i32, i32),
     pending_position: (i32, i32),
@@ -55,6 +57,7 @@ impl Subsurfaces {
     /// Whether `surface` is `ancestor` or one of its descendants.
     fn is_within(&self, surface: SurfaceId, ancestor: SurfaceId) -> bool {
         let mut at = Some(surface);
+
         // A chain is no longer than the subsurfaces there are.
         for _ in 0..=self.subs.len() {
             match at {
@@ -92,6 +95,7 @@ impl Subsurfaces {
     /// subsurface without a parent is not held.
     fn is_synchronized(&self, surface: SurfaceId) -> bool {
         let mut at = surface;
+
         for _ in 0..=self.subs.len() {
             let Some(sub) = self.subs.get(&at) else {
                 return false;
@@ -99,6 +103,7 @@ impl Subsurfaces {
             let Some(parent) = sub.parent else {
                 return false;
             };
+
             if sub.sync {
                 return true;
             }
@@ -135,6 +140,7 @@ impl Subsurfaces {
             return false;
         };
         let mut reordered = false;
+
         if let Some(pending) = family.pending.take() {
             reordered = pending != family.order;
             family.order = pending;
@@ -164,6 +170,7 @@ impl Subsurfaces {
     /// the surface itself when it has no parent.
     pub(super) fn root_of(&self, surface: SurfaceId) -> SurfaceId {
         let mut at = surface;
+
         for _ in 0..=self.subs.len() {
             match self.subs.get(&at).and_then(|s| s.parent) {
                 Some(parent) => at = parent,
@@ -190,6 +197,7 @@ impl Server {
                     wl_subcompositor::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
+
                     wl_subcompositor::Request::GetSubsurface {
                         id,
                         surface,
@@ -198,6 +206,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::Subsurface(surface) => {
                 let decoded =
                     wl_subsurface::Request::decode(request.opcode, args).map_err(invalid)?;
@@ -215,6 +224,7 @@ impl Server {
         parent: ObjectId,
     ) -> Result<(), ProtocolError> {
         let c = self.client_mut(request);
+
         let interface = &wl_surface::INTERFACE;
         let (Resource::Surface(child), Resource::Surface(parent)) = (
             c.resource(request.object, surface, interface)?,
@@ -258,6 +268,7 @@ impl Server {
                 staged: None,
             },
         );
+
         self.subsurfaces.pending_stack(parent).push(child);
         Ok(())
     }
@@ -276,6 +287,7 @@ impl Server {
             .subs
             .get(&surface)
             .is_some_and(|s| s.object == request.object);
+
         if matches!(decoded, wl_subsurface::Request::Destroy) {
             self.client_mut(request).destroy(request.object);
             if live && let Some(sub) = self.subsurfaces.remove(surface) {
@@ -288,6 +300,7 @@ impl Server {
         let (true, Some(parent)) = (live, parent) else {
             return Ok(());
         };
+
         match decoded {
             wl_subsurface::Request::Destroy => unreachable!("handled above"),
             wl_subsurface::Request::SetPosition { x, y } => {
@@ -298,6 +311,7 @@ impl Server {
             wl_subsurface::Request::PlaceAbove { sibling } => {
                 self.place_subsurface(request, surface, parent, sibling, 1)?;
             }
+
             wl_subsurface::Request::PlaceBelow { sibling } => {
                 self.place_subsurface(request, surface, parent, sibling, 0)?;
             }
@@ -321,6 +335,7 @@ impl Server {
         offset: usize,
     ) -> Result<(), ProtocolError> {
         let c = self.client_mut(request);
+
         let Resource::Surface(sibling) =
             c.resource(request.object, sibling, &wl_surface::INTERFACE)?
         else {
@@ -335,6 +350,7 @@ impl Server {
                 "a sibling that is not the parent or another subsurface of it",
             ));
         }
+
         stack.retain(|&s| s != surface);
         let at = stack.iter().position(|&s| s == sibling).unwrap_or(0) + offset;
         stack.insert(at, surface);
@@ -367,6 +383,7 @@ impl Server {
             .filter(|(_, sub)| sub.parent == Some(surface))
             .map(|(&child, _)| child)
             .collect();
+
         for child in children {
             let Some(sub) = self.subsurfaces.subs.get_mut(&child) else {
                 continue;
@@ -384,6 +401,7 @@ impl Server {
         let Some(held) = sub.staged else {
             return;
         };
+
         self.releases.extend(held.state.release);
         if let Some(s) = self.surfaces.get_mut(&surface) {
             s.frames.extend(held.frames);
@@ -401,6 +419,7 @@ impl Server {
             .subs
             .get_mut(&surface)
             .map(|sub| sub.staged.take());
+
         let Some(held) = held else {
             return Some(staged);
         };
@@ -429,6 +448,7 @@ impl Server {
             mut frames,
             mut asked,
         } = later;
+
         let mut damage = earlier.state.damage;
         damage.extend(std::mem::take(&mut state.damage));
         let mut buffer_damage = earlier.state.buffer_damage;
@@ -452,6 +472,7 @@ impl Server {
             state.release = earlier.state.release;
             attached_now = earlier.attached;
         }
+
         earlier_asked.append(&mut asked);
         state.limit_damage();
         Staged {
@@ -467,11 +488,13 @@ impl Server {
     /// positions, parents first.
     pub(super) fn cascade(&mut self, client: ClientId, parent: SurfaceId) {
         let mut work = vec![parent];
+
         while let Some(at) = work.pop() {
             if self.subsurfaces.apply_family(at) {
                 self.damage_tree(at);
             }
             let children = self.subsurfaces.children(at);
+
             for &child in &children {
                 let held = self
                     .subsurfaces
@@ -482,6 +505,7 @@ impl Server {
                     self.apply_state(client, child, held);
                 }
             }
+
             work.extend(children.into_iter().rev());
         }
     }
@@ -490,12 +514,14 @@ impl Server {
     /// drawn now, for a change of order, which no entry's place shows.
     fn damage_tree(&mut self, surface: SurfaceId) {
         let root = self.subsurfaces.root_of(surface);
+
         let rects: Vec<Rect> = self
             .shown()
             .into_iter()
             .filter(|s| self.subsurfaces.root_of(s.surface) == root)
             .map(|s| Rect {
                 x: s.x,
+
                 y: s.y,
                 width: s.width,
                 height: s.height,
@@ -508,6 +534,7 @@ impl Server {
     /// they no longer need to, after a change of mode or of parent.
     fn flush_held(&mut self, imports: &mut dyn Imports, client: ClientId, surface: SurfaceId) {
         let mut work = vec![surface];
+
         while let Some(at) = work.pop() {
             let free = !self.subsurfaces.is_synchronized(at);
             let held = self
@@ -516,6 +543,7 @@ impl Server {
                 .get_mut(&at)
                 .filter(|_| free)
                 .and_then(|s| s.staged.take());
+
             if let Some(held) = held {
                 self.apply_state(client, at, held);
                 self.cascade(client, at);
@@ -598,6 +626,7 @@ mod tests {
         get(&mut server, &client, 10, 6, 5);
         get(&mut server, &client, 11, 7, 5);
         assert_eq!(client.error(&mut server), None);
+
         // The stack and the positions are those of the parent's commit.
         assert_eq!(stack(&server, 5), [5]);
         commit(&mut server, &client, 5);
@@ -616,6 +645,7 @@ mod tests {
         commit(&mut server, &client, 5);
         client.send(&mut server, 10, 2, vec![Arg::Object(Some(7))]);
         client.send(&mut server, 11, 3, vec![Arg::Object(Some(5))]);
+
         client.send(&mut server, 10, 1, vec![Arg::Int(10), Arg::Int(20)]);
         assert_eq!(stack(&server, 5), [5, 6, 7]);
         let child = surface(&server, 6);
@@ -632,6 +662,7 @@ mod tests {
         for case in 0..3 {
             let mut server = Server::new();
             let client = connect(&mut server);
+
             match case {
                 0 => {
                     let id = surface(&server, 6);
@@ -643,6 +674,7 @@ mod tests {
                 }
                 _ => get(&mut server, &client, 10, 6, 5),
             }
+
             get(&mut server, &client, 11, 6, 7);
             let code = wl_subcompositor::error::BAD_SURFACE;
             assert_eq!(client.error(&mut server), Some(code), "case {case}");
@@ -656,6 +688,7 @@ mod tests {
         get(&mut server, &client, 10, 5, 5);
         let code = wl_subcompositor::error::BAD_PARENT;
         assert_eq!(client.error(&mut server), Some(code));
+
         // 7 is below 6, which is below 5: 5 cannot lie within 7.
         let mut server = Server::new();
         let client = connect(&mut server);
@@ -685,6 +718,7 @@ mod tests {
         get(&mut server, &client, 10, 6, 5);
         commit(&mut server, &client, 5);
         client.send(&mut server, 10, 0, vec![]);
+
         assert_eq!(stack(&server, 5), [5]);
         let child = surface(&server, 6);
         assert_eq!(server.surfaces[&child].role, Role::Subsurface);
@@ -701,6 +735,7 @@ mod tests {
         commit(&mut server, &client, 5);
         client.send(&mut server, 5, 0, vec![]);
         let child = surface(&server, 6);
+
         assert_eq!(server.subsurfaces.subs[&child].parent, None);
         client.send(&mut server, 10, 1, vec![Arg::Int(1), Arg::Int(1)]);
         client.send(&mut server, 10, 2, vec![Arg::Object(Some(7))]);
@@ -720,6 +755,7 @@ mod tests {
         assert!(server.subsurfaces.subs.is_empty());
         assert!(server.subsurfaces.families.is_empty());
     }
+
     /// Attaches the buffer `buffer`, of 10 by 10 pixels, to the surface of
     /// `object` as a request would, with the release point `release`.
     fn attach(server: &mut Server, object: ObjectId, buffer: u64, release: Option<u64>) {
@@ -745,6 +781,7 @@ mod tests {
         // A frame callback of the child, which the child's commit brings.
         client.send(&mut server, 6, 3, vec![Arg::NewId(NewId(20))]);
         commit(&mut server, &client, 6);
+
         server.frames_done(5);
         assert_eq!(shown_buffer(&server, 6), None);
         let child = surface(&server, 6);
@@ -765,6 +802,7 @@ mod tests {
         client.send(&mut server, 6, 2, Vec::from([0, 0, 2, 2].map(Arg::Int)));
         commit(&mut server, &client, 6);
         attach(&mut server, 6, 2, Some(7));
+
         client.send(&mut server, 6, 2, Vec::from([4, 4, 2, 2].map(Arg::Int)));
         commit(&mut server, &client, 6);
         // The first buffer was never shown: its release point is due.
@@ -780,6 +818,7 @@ mod tests {
         let child = surface(&server, 6);
         let current = &server.surfaces[&child].current;
         assert_eq!(current.buffer, Some(2));
+
         assert_eq!(
             current.release,
             Some(Point {
@@ -801,6 +840,7 @@ mod tests {
         assert_eq!(shown_buffer(&server, 6), None);
         // Desynchronizing applies what it held.
         client.send(&mut server, 10, 5, vec![]);
+
         assert_eq!(shown_buffer(&server, 6), Some(1));
         attach(&mut server, 6, 2, None);
         commit(&mut server, &client, 6);
@@ -823,6 +863,7 @@ mod tests {
         attach(&mut server, 7, 1, None);
         commit(&mut server, &client, 7);
         attach(&mut server, 6, 2, None);
+
         commit(&mut server, &client, 6);
         assert_eq!(
             (shown_buffer(&server, 6), shown_buffer(&server, 7)),
@@ -842,6 +883,7 @@ mod tests {
         get(&mut server, &client, 10, 6, 5);
         attach(&mut server, 6, 1, None);
         commit(&mut server, &client, 6);
+
         client.send(&mut server, 5, 0, vec![]);
         assert_eq!(shown_buffer(&server, 6), Some(1));
         // Without a parent it applies at once.
@@ -858,6 +900,7 @@ mod tests {
         attach(&mut server, 6, 1, Some(9));
         commit(&mut server, &client, 6);
         assert!(client.imports.borrow().dropped_buffers.is_empty());
+
         client.send(&mut server, 10, 0, vec![]);
         assert_eq!(
             server.take_releases(),
@@ -876,6 +919,7 @@ mod tests {
         let id = surface(server, 5);
         server.surfaces.get_mut(&id).unwrap().role = Role::Toplevel;
         get(server, client, 10, 6, 5);
+
         get(server, client, 11, 7, 5);
         client.send(server, 10, 1, vec![Arg::Int(10), Arg::Int(20)]);
         client.send(server, 11, 1, vec![Arg::Int(1), Arg::Int(2)]);
@@ -896,6 +940,7 @@ mod tests {
             .iter()
             .map(|s| server.surfaces[&s.surface].object)
             .collect();
+
         assert_eq!(objects, [7, 5, 6]);
         let parent = surface(&server, 5);
         assert!(shown.iter().all(|s| s.root == parent));
@@ -913,6 +958,7 @@ mod tests {
         attach(&mut server, 8, 4, None);
         commit(&mut server, &client, 8);
         commit(&mut server, &client, 6);
+
         commit(&mut server, &client, 5);
         assert_eq!(server.shown().len(), 4);
         // 6 loses its buffer: it and 8 are gone.
@@ -932,6 +978,7 @@ mod tests {
         let shown = server.shown();
         let (parent, child) = (surface(&server, 5), surface(&server, 6));
         let corner = (shown[1].x, shown[1].y);
+
         server.pointer_motion(f64::from(corner.0 + 12), f64::from(corner.1 + 22), 1);
         assert_eq!(server.pointer_surface(), Some(child));
         server.pointer_button(272, true, 2);
@@ -949,6 +996,7 @@ mod tests {
         tree(&mut server, &client);
         server.take_damage();
         assert!(server.take_damage().is_empty());
+
         // 6 goes below the parent, which changes no place.
         client.send(&mut server, 10, 3, vec![Arg::Object(Some(5))]);
         commit(&mut server, &client, 5);

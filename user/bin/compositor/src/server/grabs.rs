@@ -51,12 +51,14 @@ impl Server {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return self.start_move_of_frame(surface, button);
         };
+
         // A fullscreen window does not move. A maximized one gets back the
         // frame it had, with the pointer at the same relative horizontal
         // place in it (MIKSPEC-0074.R27).
         if xdg.fullscreen {
             return;
         }
+
         let snapped = self
             .with_window(surface, |w| w.snapped.is_some())
             .unwrap_or(false);
@@ -74,6 +76,7 @@ impl Server {
             (self.pointer.x as i32).saturating_sub(window.frame.x),
             (self.pointer.y as i32).saturating_sub(window.frame.y),
         );
+
         self.pointer.moving = Some(Move {
             surface,
             offset,
@@ -89,6 +92,7 @@ impl Server {
         let Some(window) = self.windows().into_iter().find(|w| w.surface == surface) else {
             return;
         };
+
         let Some(before) = self.take_restore(surface) else {
             return;
         };
@@ -108,6 +112,7 @@ impl Server {
             width: before.width,
             height: before.height,
         };
+
         self.set_frame(surface, frame);
         // The configure that drops the maximized state goes out at once
         // (MIKSPEC-0074.R30).
@@ -126,6 +131,7 @@ impl Server {
         let Some(resize) = self.pointer.resizing.take() else {
             return;
         };
+
         if let Some(xdg) = self
             .surfaces
             .get_mut(&resize.surface)
@@ -147,6 +153,7 @@ impl Server {
         let Some(moving) = self.pointer.moving else {
             return false;
         };
+
         let Some(window) = self
             .windows()
             .into_iter()
@@ -155,6 +162,7 @@ impl Server {
             self.pointer.moving = None;
             return false;
         };
+
         let (x, y) = (
             self.pointer.x as i32 - moving.offset.0,
             self.pointer.y as i32 - moving.offset.1,
@@ -174,6 +182,7 @@ impl Server {
         // A window dragged to the top edge of the output is maximized, to
         // the left or right edge snapped to that half (MIKSPEC-0074.R11).
         let width = self.screen.map_or(0, |(w, _)| w);
+
         let (x, y) = (self.pointer.x as i32, self.pointer.y as i32);
         if y <= 0 {
             self.maximize_window(moving.surface);
@@ -193,6 +202,7 @@ impl Server {
             return;
         }
         let pressed = self.activation.got_press(client, serial);
+
         let button = self.button_held();
         let in_window = self.pointer_in(surface);
         let toplevel = self.surfaces.get(&surface).map(|s| s.role) == Some(Role::Toplevel);
@@ -208,6 +218,7 @@ impl Server {
 fn keep_in(frame: Rect, to: (i32, i32), area: Rect) -> (i32, i32) {
     let kept = KEPT.min(frame.width.max(1));
     let low = i64::from(area.x) + i64::from(kept) - i64::from(frame.width);
+
     let high = i64::from(area.x) + i64::from(area.width) - i64::from(kept);
     let x = i64::from(to.0).clamp(low.min(high), high.max(low));
     let top = i64::from(area.y);
@@ -233,6 +244,7 @@ pub(super) fn resize_frame(
     } else {
         i64::from(start.width)
     };
+
     let height = if edges & BOTTOM != 0 {
         i64::from(start.height) + i64::from(dy)
     } else if edges & TOP != 0 {
@@ -250,6 +262,7 @@ pub(super) fn resize_frame(
         let lower = i64::from(min.max(1)).min(upper);
         size.clamp(lower, upper) as i32
     };
+
     let (width, height) = (fit(width, min.0, max.0), fit(height, min.1, max.1));
     // The edge that does not move stays where it was.
     let x = if edges & LEFT != 0 && edges & RIGHT == 0 {
@@ -279,6 +292,7 @@ pub(super) fn nearest_corner(frame: Rect, (x, y): (i32, i32)) -> u32 {
     } else {
         RIGHT
     };
+
     let vertical = if i64::from(y) * 2 < 2 * i64::from(frame.y) + i64::from(frame.height) {
         TOP
     } else {
@@ -298,6 +312,7 @@ pub(super) fn band_edges(frame: Rect, (x, y): (i32, i32)) -> Option<u32> {
     if x < left - band || x >= right + band || y < top - band || y >= bottom + band {
         return None;
     }
+
     if x >= left && x < right && y >= top && y < bottom {
         return None;
     }
@@ -315,6 +330,7 @@ pub(super) fn band_edges(frame: Rect, (x, y): (i32, i32)) -> Option<u32> {
     }
     // Along an edge, within 16 pixels of a corner it is the corner's.
     let corner = i64::from(CORNER);
+
     if edges & (LEFT | RIGHT) != 0 && edges & (TOP | BOTTOM) == 0 {
         if y < top + corner {
             edges |= TOP;
@@ -322,6 +338,7 @@ pub(super) fn band_edges(frame: Rect, (x, y): (i32, i32)) -> Option<u32> {
             edges |= BOTTOM;
         }
     }
+
     if edges & (TOP | BOTTOM) != 0 && edges & (LEFT | RIGHT) == 0 {
         if x < left + corner {
             edges |= LEFT;
@@ -354,6 +371,7 @@ mod tests {
             resize_frame(start, RIGHT | BOTTOM, (50, -20), free, free),
             rect(100, 100, 450, 280)
         );
+
         // The left and top edges move the corner, the others stay.
         assert_eq!(
             resize_frame(start, LEFT | TOP, (30, 40), free, free),
@@ -374,6 +392,7 @@ mod tests {
             resize_frame(start, LEFT, (390, 0), (100, 50), free),
             rect(400, 100, 100, 300)
         );
+
         // Never below one pixel, even beyond the opposite edge.
         assert_eq!(
             resize_frame(start, RIGHT, (-5000, 0), free, free),
@@ -399,6 +418,7 @@ mod tests {
         assert_eq!(band_edges(frame, (200, 250)), Some(BOTTOM));
         // Within 16 pixels along an edge of a corner, it is the corner's.
         assert_eq!(band_edges(frame, (95, 110)), Some(LEFT | TOP));
+
         assert_eq!(band_edges(frame, (110, 95)), Some(LEFT | TOP));
         assert_eq!(band_edges(frame, (305, 240)), Some(RIGHT | BOTTOM));
         assert_eq!(band_edges(frame, (290, 255)), Some(RIGHT | BOTTOM));
@@ -417,6 +437,7 @@ mod tests {
         // Too far left or right: 32 pixels remain.
         assert_eq!(keep_in(frame, (-1000, 200), area), (-368, 200));
         assert_eq!(keep_in(frame, (5000, 200), area), (1248, 200));
+
         // Not above the work area, and its top edge not below it.
         assert_eq!(keep_in(frame, (100, -50), area), (100, 32));
         assert_eq!(keep_in(frame, (100, 5000), area), (100, 799));

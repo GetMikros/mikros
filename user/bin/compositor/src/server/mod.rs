@@ -14,6 +14,7 @@ mod cursor_shape;
 mod damage;
 #[cfg(target_os = "mikros")]
 pub use damage::coalesce as coalesce_damage;
+
 #[cfg(target_os = "mikros")]
 pub use damage::join as join_damage;
 mod data;
@@ -31,6 +32,7 @@ mod resize;
 mod scene;
 mod seat;
 mod shell;
+
 mod subsurface;
 mod surface;
 mod switcher;
@@ -94,6 +96,7 @@ pub enum Resource {
     Timeline(TimelineId),
     SurfaceSync(SurfaceId),
     Output,
+
     Shell,
     Materials,
     Material(SurfaceId),
@@ -121,6 +124,7 @@ pub enum Resource {
     InhibitManager,
     Inhibitor(SurfaceId),
     Presentation,
+
     Feedback,
     Subcompositor,
     Subsurface(SurfaceId),
@@ -172,6 +176,7 @@ pub struct Client {
     roles: Option<Vec<String>>,
     /// The app ID of the client's identity, once the compositor knows it.
     pub app_id: Option<String>,
+
     /// The cursor it chose for its surfaces.
     pub cursor: seat::Cursor,
     /// The events to send to the client.
@@ -185,6 +190,7 @@ pub struct Client {
 impl Client {
     fn new() -> Client {
         let mut client = Client::default();
+
         client.objects.insert(
             DISPLAY,
             Object {
@@ -230,6 +236,7 @@ impl Client {
                 format!("more than {OBJECTS_MAX} objects"),
             ));
         }
+
         let object = Object {
             interface,
             version,
@@ -249,6 +256,7 @@ impl Client {
     ) -> ObjectId {
         let id = SERVER_IDS + self.server_objects;
         self.server_objects += 1;
+
         self.objects.insert(
             id,
             Object {
@@ -278,6 +286,7 @@ impl Client {
     ) -> Result<Resource, ProtocolError> {
         match self.objects.get(&id) {
             Some(object) if std::ptr::eq(object.interface, interface) => Ok(object.resource),
+
             _ => Err(ProtocolError::invalid_object(format!(
                 "object {id} of a request of {from} is not a {}",
                 interface.name
@@ -305,6 +314,7 @@ pub struct Server {
     pub globals: Vec<Global>,
     surfaces: BTreeMap<SurfaceId, Surface>,
     next_surface: SurfaceId,
+
     /// The mapped toplevels in their stacking order.
     windows: windows::Windows,
     /// Activation tokens and the input serials they may name.
@@ -322,6 +332,7 @@ pub struct Server {
     inhibitors: inhibit::Inhibitors,
     /// The subsurfaces and their stacks.
     subsurfaces: subsurface::Subsurfaces,
+
     /// The layer surfaces.
     layers: layer::Layers,
     /// The positioners and the popups.
@@ -338,6 +349,7 @@ pub struct Server {
     serial: u32,
     /// The size of the screen, which fullscreen toplevels get.
     pub screen: Option<(i32, i32)>,
+
     /// The name of the render device that clients allocate buffers on,
     /// and the formats and modifiers that the compositor imports.
     pub buffer_device: String,
@@ -355,6 +367,7 @@ pub struct Server {
     /// commits damaged since, in surface coordinates.
     drawn: BTreeMap<SurfaceId, Rect>,
     committed: BTreeMap<SurfaceId, Vec<Rect>>,
+
     /// The frames of windows that were raised, which the next damage
     /// covers, as the order in which they overlap changed.
     restacked: Vec<Rect>,
@@ -374,6 +387,7 @@ impl Server {
             wl_compositor::VERSION,
             Resource::Compositor,
         );
+
         server.add_global(&xdg_wm_base::INTERFACE, 3, Resource::WmBase);
         server.add_global(&mikros_buffer_v1::INTERFACE, 1, Resource::BufferFactory);
         server.add_global(&wl_output::INTERFACE, 3, Resource::Output);
@@ -387,6 +401,7 @@ impl Server {
             cursor_shape::VERSION,
             Resource::CursorShapes,
         );
+
         server.add_global(
             &wl_data_device_manager::INTERFACE,
             data::VERSION,
@@ -403,6 +418,7 @@ impl Server {
             inhibit::VERSION,
             Resource::InhibitManager,
         );
+
         server.add_global(
             &wp_viewporter::INTERFACE,
             viewport::VERSION,
@@ -424,6 +440,7 @@ impl Server {
             subsurface::VERSION,
             Resource::Subcompositor,
         );
+
         server.add_global(
             &zwlr_layer_shell_v1::INTERFACE,
             layer::VERSION,
@@ -488,6 +505,7 @@ impl Server {
             s.client != client
         });
         self.regions.retain(|(c, _), _| *c != client);
+
         self.forget_client_lists(client);
         self.forget_client_data(client);
         self.forget_client_fractional(client);
@@ -530,11 +548,13 @@ impl Server {
             if self.clients.get(&client).is_none_or(|c| c.error.is_some()) {
                 return;
             }
+
             match self.message(imports, client, rest, &mut fds) {
                 Ok(after) => rest = after,
                 Err(error) => {
                     if let Some(c) = self.clients.get_mut(&client) {
                         let message = error.message.as_str();
+
                         wl_display::send_error(
                             &mut c.out,
                             DISPLAY,
@@ -544,6 +564,7 @@ impl Server {
                         );
                         c.error = Some(error);
                     }
+
                     return;
                 }
             }
@@ -562,6 +583,7 @@ impl Server {
         let (header, body, rest) = wire::split(bytes).map_err(|e| {
             ProtocolError::invalid_method(DISPLAY, format!("a broken message: {e:?}"))
         })?;
+
         let c = self.clients.get(&client).expect("a dispatched client");
         let Some(object) = c.objects.get(&header.sender) else {
             return Err(ProtocolError::invalid_object(format!(
@@ -582,12 +604,14 @@ impl Server {
                     format!("invalid opcode {} for {name}", header.opcode),
                 )
             })?;
+
         let args = wire::decode(message, body, fds).map_err(|e| {
             ProtocolError::invalid_method(
                 header.sender,
                 format!("invalid arguments for {name}.{}: {e:?}", message.name),
             )
         })?;
+
         let request = Request {
             client,
             object: header.sender,
@@ -605,6 +629,7 @@ impl Server {
                 request,
                 wl_registry::Request::decode(header.opcode, args).map_err(decoded)?,
             )?,
+
             Resource::Callback => {}
             Resource::Compositor | Resource::Surface(_) | Resource::Region => {
                 self.surface_request(imports, request, resource, args)?
@@ -624,6 +649,7 @@ impl Server {
                 self.material_request(request, resource, args)?
             }
             Resource::Panel(id) => self.panel_request(request, id, args)?,
+
             Resource::Seat | Resource::Pointer | Resource::Keyboard => {
                 self.seat_request(imports, request, resource, args)?
             }
@@ -643,6 +669,7 @@ impl Server {
                 self.subsurface_request(imports, request, resource, args)?
             }
             Resource::Presentation => self.presentation_request(request, args)?,
+
             Resource::Feedback => {
                 return Err(ProtocolError::invalid_method(
                     request.object,
@@ -665,6 +692,7 @@ impl Server {
             Resource::Activation | Resource::ActivationToken => {
                 self.activation_request(request, resource, args)?
             }
+
             Resource::Theme => {
                 return Err(ProtocolError::invalid_method(
                     header.sender,
@@ -696,12 +724,14 @@ impl Server {
             wl_display::Request::GetRegistry { registry } => {
                 c.create(registry, &wl_registry::INTERFACE, 1, Resource::Registry)?;
                 let component = c.roles.is_some();
+
                 for global in self
                     .globals
                     .iter()
                     .filter(|g| component || !g.components_only)
                 {
                     let name = global.interface.name;
+
                     wl_registry::send_global(
                         &mut c.out,
                         registry.0,
@@ -726,6 +756,7 @@ impl Server {
             id_version,
             id,
         } = decoded;
+
         let component = self
             .clients
             .get(&request.client)
@@ -739,6 +770,7 @@ impl Server {
             .ok_or_else(|| {
                 ProtocolError::invalid_object(format!("invalid global {id_interface} ({name})"))
             })?;
+
         if id_version == 0 || id_version > global.version {
             return Err(ProtocolError::invalid_object(format!(
                 "invalid version {id_version} of {id_interface}"
@@ -751,6 +783,7 @@ impl Server {
             .get_mut(&request.client)
             .expect("a dispatched client");
         c.create(id, interface, id_version, resource)?;
+
         if resource == Resource::BufferFactory {
             mikros_buffer_v1::send_device(&mut c.out, id.0, &self.buffer_device);
             for &(format, modifier) in &self.buffer_formats {
@@ -766,6 +799,7 @@ impl Server {
         if resource == Resource::Presentation {
             self.send_presentation_clock(request.client, id.0);
         }
+
         if resource == Resource::Seat {
             self.describe_seat(request.client, id.0, id_version);
         }
@@ -871,6 +905,7 @@ pub(crate) mod tests {
             while let Some((bytes, fds)) = c.out.take() {
                 let mut fds = VecDeque::from(fds);
                 let mut rest = bytes.as_slice();
+
                 while !rest.is_empty() {
                     let (header, body, after) = wire::split(rest).unwrap();
                     let message = &events(header.sender)[usize::from(header.opcode)];
@@ -879,6 +914,7 @@ pub(crate) mod tests {
                         header.opcode,
                         wire::decode(message, body, &mut fds).unwrap(),
                     ));
+
                     rest = after;
                 }
             }
@@ -913,6 +949,7 @@ pub(crate) mod tests {
                 .iter()
                 .find(|g| g.interface.name == interface.name)
                 .unwrap();
+
             let args = vec![
                 Arg::Uint(global.name),
                 Arg::Untyped {
@@ -930,6 +967,7 @@ pub(crate) mod tests {
         let mut server = Server::new();
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 0, vec![Arg::NewId(NewId(2))]);
+
         let events = client.events(&mut server, &|id| match id {
             1 => &wl_display::EVENTS,
             _ => &wl_callback::EVENTS,
@@ -991,6 +1029,7 @@ pub(crate) mod tests {
         // An object that does not exist.
         let client = TestClient::new(&mut server);
         client.send(&mut server, 9, 0, vec![]);
+
         assert_eq!(
             client.error(&mut server),
             Some(wl_display::error::INVALID_OBJECT)
@@ -1006,6 +1045,7 @@ pub(crate) mod tests {
             client.error(&mut server),
             Some(wl_display::error::INVALID_METHOD)
         );
+
         // A new ID in use, a global that does not exist, and a version
         // beyond the global's.
         let client = TestClient::new(&mut server);
@@ -1022,6 +1062,7 @@ pub(crate) mod tests {
                 Arg::Uint(name),
                 Arg::Untyped {
                     interface: "wl_compositor".into(),
+
                     version,
                     id: NewId(3),
                 },
@@ -1035,6 +1076,7 @@ pub(crate) mod tests {
         );
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
+
         client.send(&mut server, 2, 0, bind(1, 7));
         assert_eq!(
             client.error(&mut server),

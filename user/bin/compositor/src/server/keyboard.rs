@@ -43,6 +43,7 @@ const REPEAT_INFO: u32 = 4;
 pub struct Keyboard {
     keymap: Option<Vec<u8>>,
     repeat: Repeat,
+
     focus: Option<Focus>,
     pressed: Vec<u32>,
     modifiers: Modifiers,
@@ -68,6 +69,7 @@ impl Server {
                 "the seat has no keyboard",
             ));
         };
+
         let memory = imports.memory(keymap);
         let size = keymap.len() as u32;
         let Repeat { rate, delay } = self.keyboard.repeat;
@@ -83,6 +85,7 @@ impl Server {
             let format = wl_keyboard::keymap_format::XKB_V1;
             wl_keyboard::send_keymap(&mut c.out, id.0, format, fd, size);
         }
+
         if request.version >= REPEAT_INFO {
             wl_keyboard::send_repeat_info(&mut c.out, id.0, rate as i32, delay as i32);
         }
@@ -110,6 +113,7 @@ impl Server {
     /// get the modifiers.
     pub fn set_keymap(&mut self, imports: &mut dyn Imports, keymap: Vec<u8>, modifiers: Modifiers) {
         self.keyboard.modifiers = modifiers;
+
         let old = self.keyboard.keymap.replace(keymap);
         if old.is_some() {
             if old != self.keyboard.keymap {
@@ -135,6 +139,7 @@ impl Server {
             return;
         };
         let clients: Vec<ClientId> = self.clients.keys().copied().collect();
+
         for client in clients {
             for (keyboard, _) in self.keyboards_of(client) {
                 let (Some(fd), Some(c)) = (imports.memory(&keymap), self.clients.get_mut(&client))
@@ -151,6 +156,7 @@ impl Server {
         };
         let serial = self.next_serial();
         let m = self.keyboard.modifiers;
+
         for (keyboard, _) in self.keyboards_of(focus.client) {
             if let Some(c) = self.clients.get_mut(&focus.client) {
                 let (depressed, latched, locked) = (m.depressed, m.latched, m.locked);
@@ -175,6 +181,7 @@ impl Server {
             return false;
         }
         self.keyboard.repeat = repeat;
+
         for c in self.clients.values_mut() {
             let keyboards = c
                 .objects
@@ -200,6 +207,7 @@ impl Server {
             .flat_map(|k| k.to_le_bytes())
             .collect();
         let m = self.keyboard.modifiers;
+
         if let Some(c) = self.clients.get_mut(&focus.client) {
             wl_keyboard::send_enter(&mut c.out, keyboard, serial, focus.object, &keys);
             let (depressed, latched, locked) = (m.depressed, m.latched, m.locked);
@@ -218,6 +226,7 @@ impl Server {
             (Some(_), Some(layer)) => Some(layer),
             _ => surface,
         };
+
         let new = surface.and_then(|id| {
             let s = self.surfaces.get(&id)?;
             Some(Focus {
@@ -226,6 +235,7 @@ impl Server {
                 object: s.object,
             })
         });
+
         if let Some(new) = new {
             self.remember_focus(new.surface);
         }
@@ -238,6 +248,7 @@ impl Server {
         if let Some(new) = new {
             self.clear_attention(new.surface);
         }
+
         if let Some(old) = old.filter(|old| self.surfaces.contains_key(&old.surface)) {
             self.tell_inhibitor(old.surface, false);
             let serial = self.next_serial();
@@ -247,6 +258,7 @@ impl Server {
                 }
             }
         }
+
         if let Some(new) = new {
             // The selection comes before the focus.
             self.announce_selection_to(new.client);
@@ -275,6 +287,7 @@ impl Server {
             return;
         };
         let shown = self.shown();
+
         let windows = shown.iter().filter(|s| {
             self.surfaces
                 .get(&s.surface)
@@ -296,6 +309,7 @@ impl Server {
             (false, true) => self.keyboard.pressed.retain(|&k| k != key),
             _ => {}
         }
+
         let changed = modifiers != self.keyboard.modifiers;
         self.keyboard.modifiers = modifiers;
         // The shortcuts of the compositor are not for clients.
@@ -315,11 +329,13 @@ impl Server {
             self.record_press(focus.client, serial);
         }
         let m = modifiers;
+
         for (keyboard, _) in self.keyboards_of(focus.client) {
             let Some(c) = self.clients.get_mut(&focus.client) else {
                 continue;
             };
             wl_keyboard::send_key(&mut c.out, keyboard, serial, time, key, state);
+
             if changed {
                 let (depressed, latched, locked) = (m.depressed, m.latched, m.locked);
                 wl_keyboard::send_modifiers(
@@ -354,6 +370,7 @@ mod tests {
         let client = TestClient::new(server);
         client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
+
         client.bind(server, 2, &wl_seat::INTERFACE, 4);
         client.send(server, 4, 1, vec![Arg::NewId(NewId(5))]);
         client.send(server, 3, 0, vec![Arg::NewId(NewId(6))]);
@@ -384,6 +401,7 @@ mod tests {
         let events = keyboard_events(&mut server, &client);
         assert_eq!(events.len(), 2);
         let (_, opcode, args) = &events[0];
+
         assert_eq!(*opcode, 0);
         assert_eq!(args[0], Arg::Uint(wl_keyboard::keymap_format::XKB_V1));
         assert!(matches!(args[1], Arg::Fd(_)));
@@ -401,6 +419,7 @@ mod tests {
         let mut imports = FakeImports::default();
         let same = b"xkb_keymap {};\0".to_vec();
         server.set_keymap(&mut imports, same, Modifiers::default());
+
         assert!(keyboard_events(&mut server, &client).is_empty());
         let other = b"xkb_keymap { de };\0".to_vec();
         let size = other.len() as u32;
@@ -451,6 +470,7 @@ mod tests {
         server.keyboard_key(KEY_A, true, 7, SHIFT);
         let events = keyboard_events(&mut server, &client);
         let opcodes: Vec<u16> = events.iter().map(|e| e.1).collect();
+
         // enter, modifiers, then Shift with its modifiers, then A.
         assert_eq!(opcodes, [1, 4, 3, 4, 3]);
         assert_eq!(events[0].2[2], Arg::Array(Vec::new()));

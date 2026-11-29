@@ -6,6 +6,7 @@
 //! commit, and every commit that changes the size that the surface gets,
 //! with `configure`, and the surface is shown only once its client
 //! acknowledged one and attached a buffer. In the layers `background` and
+
 //! `bottom` the exclusive zone counts as 0 and the keyboard interactivity
 //! as `none`.
 //!
@@ -45,6 +46,7 @@ pub struct State {
     /// The size that the client asked for, 0 where the compositor picks.
     pub size: (u32, u32),
     pub anchor: u32,
+
     pub zone: i32,
     /// The margins, top, right, bottom and left.
     pub margin: [i32; 4],
@@ -59,6 +61,7 @@ impl Default for State {
             layer: LAYER_BACKGROUND,
             size: (0, 0),
             anchor: 0,
+
             zone: 0,
             margin: [0; 4],
             interactivity: 0,
@@ -74,6 +77,7 @@ impl State {
     /// without that is invalid, and gets 0.
     pub fn size_on(&self, (width, height): (i32, i32)) -> (u32, u32) {
         let [top, right, bottom, left] = self.margin;
+
         let axis = |asked: u32, both: bool, extent: i32, near: i32, far: i32| match (asked, both) {
             (0, true) => (extent - near - far).max(0) as u32,
             (asked, _) => asked,
@@ -99,6 +103,7 @@ impl State {
     /// neither.
     pub fn place(&self, (width, height): (i32, i32), output: (i32, i32)) -> Rect {
         let [top, right, bottom, left] = self.margin;
+
         let axis = |near: bool, far: bool, size: i32, extent: i32, m: (i32, i32)| match (near, far)
         {
             (true, false) => m.0,
@@ -115,6 +120,7 @@ impl State {
                 output.0,
                 (left, right),
             ),
+
             y: axis(
                 self.anchor & ANCHOR_TOP != 0,
                 self.anchor & ANCHOR_BOTTOM != 0,
@@ -138,6 +144,7 @@ impl State {
 
         match anchor.count_ones() {
             1 => Some(anchor),
+
             3 => [
                 (ANCHOR_TOP, ANCHOR_BOTTOM),
                 (ANCHOR_BOTTOM, ANCHOR_TOP),
@@ -154,6 +161,7 @@ impl State {
                     .find(|&e| anchor & e == 0)
                     .map(|missing| match missing {
                         ANCHOR_TOP => ANCHOR_BOTTOM,
+
                         ANCHOR_BOTTOM => ANCHOR_TOP,
                         ANCHOR_LEFT => ANCHOR_RIGHT,
                         _ => ANCHOR_LEFT,
@@ -173,6 +181,7 @@ impl State {
             return None;
         }
         let edge = self.exclusive_edge()?;
+
         let [top, right, bottom, left] = self.margin;
         let margin = match edge {
             ANCHOR_TOP => top,
@@ -205,6 +214,7 @@ pub struct Layer {
     /// yet, and whether one was acknowledged.
     sent: Vec<(u32, (u32, u32))>,
     pub configured: bool,
+
     /// Whether a commit asked for the first configure, and the size of
     /// the last one sent.
     started: bool,
@@ -246,12 +256,14 @@ impl Layers {
 /// The edges of `reserved`, which `Server::work_area` takes off.
 pub(super) fn reserve(area: &mut Rect, edge: u32, depth: i32) {
     let depth = depth.max(0);
+
     match edge {
         ANCHOR_TOP => {
             area.y = area.y.saturating_add(depth);
             area.height = area.height.saturating_sub(depth);
         }
         ANCHOR_BOTTOM => area.height = area.height.saturating_sub(depth),
+
         ANCHOR_LEFT => {
             area.x = area.x.saturating_add(depth);
             area.width = area.width.saturating_sub(depth);
@@ -273,6 +285,7 @@ impl Server {
             Resource::LayerShell => {
                 match shell::Request::decode(request.opcode, args).map_err(invalid)? {
                     shell::Request::Destroy => self.client_mut(request).destroy(request.object),
+
                     shell::Request::GetLayerSurface {
                         id,
                         surface,
@@ -283,6 +296,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::LayerSurface(surface) => {
                 let decoded = surface_v1::Request::decode(request.opcode, args).map_err(invalid)?;
                 self.layer_surface_request(request, surface, decoded)
@@ -301,6 +315,7 @@ impl Server {
         namespace: String,
     ) -> Result<(), ProtocolError> {
         let c = self.client_mut(request);
+
         let Resource::Surface(surface_id) =
             c.resource(request.object, surface, &wl_surface::INTERFACE)?
         else {
@@ -318,6 +333,7 @@ impl Server {
             ));
         }
         let s = self.surface_mut(surface_id)?;
+
         let free = match s.role {
             Role::None => s.xdg.is_none() && s.panel.is_none(),
             Role::Layer => !self.layers.surfaces.contains_key(&surface_id),
@@ -334,6 +350,7 @@ impl Server {
                 "a surface that has a buffer",
             ));
         }
+
         s.role = Role::Layer;
         let c = self.client_mut(request);
         let resource = Resource::LayerSurface(surface_id);
@@ -352,6 +369,7 @@ impl Server {
                 pending: state,
                 current: state,
                 sent: Vec::new(),
+
                 configured: false,
                 started: false,
                 last: None,
@@ -374,6 +392,7 @@ impl Server {
             .surfaces
             .get(&surface)
             .is_some_and(|l| l.object == request.object);
+
         if matches!(decoded, surface_v1::Request::Destroy) {
             self.client_mut(request).destroy(request.object);
             if live {
@@ -396,6 +415,7 @@ impl Server {
             else {
                 unreachable!("popups are xdg_popup objects");
             };
+
             if live && !self.set_popup_parent(popup_surface, surface) {
                 return Err(error(
                     surface_v1::error::INVALID_SURFACE_STATE,
@@ -418,6 +438,7 @@ impl Server {
         match decoded {
             surface_v1::Request::Destroy => unreachable!("handled above"),
             surface_v1::Request::SetSize { width, height } => pending.size = (width, height),
+
             surface_v1::Request::SetAnchor { anchor } => {
                 if anchor > ANCHOR_ALL {
                     return Err(error(
@@ -435,11 +456,13 @@ impl Server {
                 bottom,
                 left,
             } => pending.margin = [top, right, bottom, left],
+
             surface_v1::Request::SetKeyboardInteractivity {
                 keyboard_interactivity,
             } => {
                 let known = keyboard_interactivity < KEYBOARD_ON_DEMAND
                     || (keyboard_interactivity == KEYBOARD_ON_DEMAND && request.version >= 4);
+
                 if !known {
                     return Err(error(
                         surface_v1::error::INVALID_KEYBOARD_INTERACTIVITY,
@@ -459,6 +482,7 @@ impl Server {
                 }
                 pending.layer = value;
             }
+
             surface_v1::Request::SetExclusiveEdge { edge } => {
                 if edge != 0 && (edge.count_ones() != 1 || edge > ANCHOR_RIGHT) {
                     return Err(error(
@@ -479,6 +503,7 @@ impl Server {
                 layer.sent.drain(..=at);
                 layer.configured = true;
             }
+
             surface_v1::Request::GetPopup { .. } => unreachable!("handled above"),
         }
         Ok(())
@@ -491,6 +516,7 @@ impl Server {
         let Some(layer) = self.layers.surfaces.get(&id).filter(|l| !l.closed) else {
             return Ok(());
         };
+
         let error = |code, message: &str| ProtocolError::new(layer.object, code, message);
         let s = &self.surfaces[&id];
         if !layer.configured && s.pending.buffer.is_some() {
@@ -507,6 +533,7 @@ impl Server {
                 "a size of 0 without anchors to both edges of its axis",
             ));
         }
+
         if pending.edge != 0 && pending.anchor & pending.edge == 0 {
             return Err(error(
                 surface_v1::error::INVALID_EXCLUSIVE_EDGE,
@@ -523,6 +550,7 @@ impl Server {
     pub(super) fn layer_committed(&mut self, id: SurfaceId) {
         let screen = self.screen.unwrap_or((0, 0));
         let serial = self.serial.wrapping_add(1);
+
         let mapped = self
             .surfaces
             .get(&id)
@@ -540,11 +568,13 @@ impl Server {
         } else {
             layer.mapped_at = None;
         }
+
         let size = layer.current.size_on(screen);
         if layer.started && layer.last == Some(size) {
             self.update_layer_focus();
             return;
         }
+
         layer.started = true;
         layer.last = Some(size);
         layer.sent.push((serial, size));
@@ -565,6 +595,7 @@ impl Server {
             return Some(staged);
         };
         let client = layer.client;
+
         if layer.pending.layer < LAYER_TOP || self.layers.allowed.contains(&client) {
             return Some(staged);
         }
@@ -594,6 +625,7 @@ impl Server {
         allowed: bool,
     ) {
         self.layers.asking.retain(|&c| c != client);
+
         if !allowed {
             self.close_layers_of(client);
             return;
@@ -614,12 +646,14 @@ impl Server {
                 .get_mut(&id)
                 .map(|l| std::mem::take(&mut l.held))
                 .unwrap_or_default();
+
             for (staged, state) in held {
                 let Some(layer) = self.layers.surfaces.get_mut(&id) else {
                     break;
                 };
                 let newest = std::mem::replace(&mut layer.pending, state);
                 self.apply_state(client, id, staged);
+
                 if let Some(layer) = self.layers.surfaces.get_mut(&id) {
                     layer.pending = newest;
                 }
@@ -655,6 +689,7 @@ impl Server {
                 .get_mut(&id)
                 .map(|l| std::mem::take(&mut l.held))
                 .unwrap_or_default();
+
             for (staged, _) in held {
                 self.releases.extend(staged.state.release);
                 self.discard_listed(staged.asked);
@@ -670,6 +705,7 @@ impl Server {
             return;
         };
         layer.closed = true;
+
         layer.mapped_at = None;
         let (object, client) = (layer.object, layer.client);
         if let Some(c) = self.clients.get_mut(&client) {
@@ -751,6 +787,7 @@ mod tests {
             margin: [10, 20, 0, 30],
             ..state(ANCHOR_TOP | ANCHOR_LEFT | ANCHOR_RIGHT, (0, 40))
         };
+
         assert_eq!(bar.size_on(output), (1230, 40));
         let place = bar.place((1230, 40), output);
         assert_eq!((place.x, place.y), (30, 10));
@@ -764,6 +801,7 @@ mod tests {
         let edge = state(ANCHOR_LEFT, (100, 50));
         let place = edge.place((100, 50), output);
         assert_eq!((place.x, place.y), (0, 375));
+
         let free = state(0, (100, 50));
         let place = free.place((100, 50), output);
         assert_eq!((place.x, place.y), (590, 375));
@@ -781,6 +819,7 @@ mod tests {
             ..state(anchor, (0, 0))
         };
         assert_eq!(zone(ANCHOR_TOP, 2, 40).reserved(), Some((ANCHOR_TOP, 43)));
+
         assert_eq!(zone(ANCHOR_LEFT, 3, 40).reserved(), Some((ANCHOR_LEFT, 51)));
         let three = ANCHOR_BOTTOM | ANCHOR_LEFT | ANCHOR_RIGHT;
         assert_eq!(zone(three, 2, 40).reserved(), Some((ANCHOR_BOTTOM, 47)));
@@ -804,6 +843,7 @@ mod tests {
             width: 1280,
             height: 800,
         };
+
         reserve(&mut area, ANCHOR_TOP, 43);
         reserve(&mut area, ANCHOR_RIGHT, 10);
         assert_eq!(
@@ -866,6 +906,7 @@ mod tests {
         let client = connect(&mut server);
         get(&mut server, &client, 2);
         client.send(&mut server, 7, 0, vec![Arg::Uint(0), Arg::Uint(40)]);
+
         client.send(
             &mut server,
             7,
@@ -880,6 +921,7 @@ mod tests {
         assert_eq!(sent[0].1[1..], [Arg::Uint(1280), Arg::Uint(40)]);
         // The same size is not sent again, a new one is.
         commit(&mut server, &client);
+
         assert!(events(&mut server, &client).is_empty());
         client.send(&mut server, 7, 0, vec![Arg::Uint(0), Arg::Uint(60)]);
         commit(&mut server, &client);
@@ -895,6 +937,7 @@ mod tests {
         let client = connect(&mut server);
         get(&mut server, &client, 4);
         assert_eq!(client.error(&mut server), Some(shell::error::INVALID_LAYER));
+
         // A surface that has another role.
         let mut server = Server::new();
         let client = connect(&mut server);
@@ -909,6 +952,7 @@ mod tests {
         let id = *server.surfaces.keys().next().unwrap();
         server.surfaces.get_mut(&id).unwrap().current.buffer = Some(1);
         get(&mut server, &client, 2);
+
         assert_eq!(
             client.error(&mut server),
             Some(shell::error::ALREADY_CONSTRUCTED)
@@ -927,6 +971,7 @@ mod tests {
         // An anchor with a bit that is not an edge.
         let mut server = Server::new();
         let client = connect(&mut server);
+
         get(&mut server, &client, 2);
         client.send(&mut server, 7, 1, vec![Arg::Uint(16)]);
         assert_eq!(
@@ -944,6 +989,7 @@ mod tests {
         commit(&mut server, &client);
         let code = surface_v1::error::INVALID_EXCLUSIVE_EDGE;
         assert_eq!(client.error(&mut server), Some(code));
+
         // A serial that no configure sent.
         let mut server = Server::new();
         let client = connect(&mut server);
@@ -961,6 +1007,7 @@ mod tests {
         client.send(&mut server, 7, 0, vec![Arg::Uint(100), Arg::Uint(50)]);
         commit(&mut server, &client);
         events(&mut server, &client);
+
         let id = *server.surfaces.keys().next().unwrap();
         server.buffer_sizes.insert(1, (100, 50));
         server.surfaces.get_mut(&id).unwrap().pending.buffer = Some(1);
@@ -980,6 +1027,7 @@ mod tests {
         };
         client.send(&mut server, 7, 6, vec![Arg::Uint(serial)]);
         let id = *server.surfaces.keys().next().unwrap();
+
         server.buffer_sizes.insert(1, (100, 50));
         server.surfaces.get_mut(&id).unwrap().pending.buffer = Some(1);
         server.surfaces.get_mut(&id).unwrap().attached = true;
@@ -999,6 +1047,7 @@ mod tests {
         server.close_layer(id);
         let sent = events(&mut server, &client);
         assert_eq!(sent.iter().filter(|e| e.0 == 1).count(), 1);
+
         client.send(&mut server, 7, 0, vec![Arg::Uint(1), Arg::Uint(1)]);
         assert_eq!(server.layers.surfaces[&id].pending.size, (0, 0));
         client.send(&mut server, 7, 7, vec![]);
@@ -1030,6 +1079,7 @@ mod tests {
             Arg::String(Some("test".into())),
         ];
         client.send(server, 4, 0, args);
+
         client.send(
             server,
             object,
@@ -1059,6 +1109,7 @@ mod tests {
             .unwrap()
             .0;
         let buffer = u64::from(surface);
+
         server
             .buffer_sizes
             .insert(buffer, (size.0.max(10), size.1.max(10)));
@@ -1082,6 +1133,7 @@ mod tests {
             s.current.buffer = Some(99);
             server.buffer_sizes.insert(99, (100, 50));
         }
+
         let overlay = map(&mut server, &client, 20, 30, 3, (0, (50, 50), 0));
         let top_a = map(&mut server, &client, 21, 31, 2, (0, (50, 50), 0));
         let background = map(&mut server, &client, 22, 32, 0, (0, (50, 50), 0));
@@ -1097,6 +1149,7 @@ mod tests {
         let mut server = Server::new();
         let client = connect(&mut server);
         let window = *server.surfaces.keys().next().unwrap();
+
         {
             let s = server.surfaces.get_mut(&window).unwrap();
             s.role = Role::Toplevel;
@@ -1105,6 +1158,7 @@ mod tests {
             s.xdg.as_mut().unwrap().fullscreen = true;
             server.buffer_sizes.insert(99, (100, 50));
         }
+
         let top = map(&mut server, &client, 21, 31, 2, (0, (50, 50), 0));
         let overlay = map(&mut server, &client, 20, 30, 3, (0, (50, 50), 0));
         let order = |server: &Server| -> Vec<SurfaceId> {
@@ -1124,6 +1178,7 @@ mod tests {
         let full = server.work_area();
         assert_eq!((full.width, full.height), (1280, 800));
         map(&mut server, &client, 20, 30, 2, TOP_BAR);
+
         let area = server.work_area();
         assert_eq!(
             (area.x, area.y, area.width, area.height),
@@ -1141,6 +1196,7 @@ mod tests {
             (ANCHOR_LEFT | ANCHOR_TOP | ANCHOR_BOTTOM, (30, 0), 30),
         );
         let area = server.work_area();
+
         assert_eq!(
             (area.x, area.y, area.width, area.height),
             (0, 80, 1280, 720)
@@ -1176,6 +1232,7 @@ mod tests {
             s.current.buffer = Some(99);
             server.buffer_sizes.insert(99, (100, 50));
         }
+
         server.focus_keyboard(Some(window));
         let top = map(&mut server, &client, 21, 31, 2, (0, (50, 50), 0));
         // Without the interactivity, it does not take the focus.
@@ -1192,6 +1249,7 @@ mod tests {
         assert_eq!(server.keyboard_focus(), Some(overlay_a));
         let overlay_b = map(&mut server, &client, 23, 33, 3, (0, (50, 50), 0));
         interactivity(&mut server, &client, 23, 33, 1);
+
         assert_eq!(server.keyboard_focus(), Some(overlay_b));
         // When it goes, the next one has it, and after the last, a window.
         server.close_layer(overlay_b);
@@ -1208,6 +1266,7 @@ mod tests {
         let mut server = Server::new();
         let client = connect(&mut server);
         let window = *server.surfaces.keys().next().unwrap();
+
         {
             let s = server.surfaces.get_mut(&window).unwrap();
             s.role = Role::Toplevel;
@@ -1229,6 +1288,7 @@ mod tests {
             .find(|s| s.surface == top)
             .map(|s| (s.x, s.y))
             .unwrap();
+
         server.pointer_motion(f64::from(at.0 + 5), f64::from(at.1 + 5), 1);
         server.pointer_button(272, true, 2);
         assert_eq!(server.keyboard_focus(), Some(top));
@@ -1243,6 +1303,7 @@ mod tests {
             id if id >= 10 => &surface_v1::EVENTS,
             _ => &wl_callback::EVENTS,
         });
+
         sent.into_iter()
             .filter(|e| e.0 >= 10)
             .map(|e| (e.0, e.1))
@@ -1253,6 +1314,7 @@ mod tests {
     /// `layer` and commits, which needs no answer.
     fn start(server: &mut Server, client: &TestClient, surface: u32, object: u32, layer: u32) {
         client.send(server, 3, 0, vec![Arg::NewId(NewId(surface))]);
+
         let args = vec![
             Arg::NewId(NewId(object)),
             Arg::Object(Some(surface)),
@@ -1275,6 +1337,7 @@ mod tests {
         assert!(layer_events(&mut server, &client).is_empty());
         assert_eq!(server.take_layer_questions(), [client.id]);
         assert!(server.take_layer_questions().is_empty());
+
         // Allowed, the commits are applied in order and the surfaces
         // configured.
         let mut imports = super::super::tests::FakeImports::default();
@@ -1295,6 +1358,7 @@ mod tests {
         assert_eq!(layer_events(&mut server, &client), [(30, 0)]);
         assert!(server.take_layer_questions().is_empty());
         start(&mut server, &client, 21, 31, 2);
+
         assert_eq!(server.take_layer_questions(), [client.id]);
         let mut imports = super::super::tests::FakeImports::default();
         server.answer_layer_question(&mut imports, client.id, false);
@@ -1310,6 +1374,7 @@ mod tests {
         let client = connect_without_permission(&mut server);
         let id = map(&mut server, &client, 20, 30, 1, (0, (50, 50), 0));
         client.send(&mut server, 30, 8, vec![Arg::Uint(2)]);
+
         client.send(&mut server, 20, 6, vec![]);
         assert_eq!(server.layers.surfaces[&id].current.layer, 1);
         assert_eq!(server.take_layer_questions(), [client.id]);
@@ -1325,6 +1390,7 @@ mod tests {
         let top = map(&mut server, &client, 20, 30, 2, (0, (50, 50), 0));
         let bottom = map(&mut server, &client, 21, 31, 1, (0, (50, 50), 0));
         layer_events(&mut server, &client);
+
         server.revoke_layer_permission(client.id);
         assert_eq!(layer_events(&mut server, &client), [(30, 1)]);
         assert!(server.layers.surfaces[&top].closed);
@@ -1340,6 +1406,7 @@ mod tests {
         let mut server = Server::new();
         let client = connect(&mut server);
         client.bind(&mut server, 2, &xdg_wm_base::INTERFACE, 40);
+
         let top = map(
             &mut server,
             &client,
@@ -1358,6 +1425,7 @@ mod tests {
         client.send(&mut server, 41, 4, vec![Arg::Uint(8)]);
         // A popup with no parent, which the layer surface adopts.
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(50))]);
+
         client.send(
             &mut server,
             40,
@@ -1374,6 +1442,7 @@ mod tests {
         client.send(&mut server, 30, 5, vec![Arg::Object(Some(52))]);
         client.send(&mut server, 50, 6, vec![]);
         assert_eq!(client.error(&mut server), None);
+
         let sent = client.events(&mut server, &|id| match id {
             1 => &wl_display::EVENTS,
             2 => &wl_registry::EVENTS,
@@ -1394,6 +1463,7 @@ mod tests {
         s.pending.buffer = Some(98);
         s.attached = true;
         client.send(&mut server, 50, 6, vec![]);
+
         assert_eq!(client.error(&mut server), None);
         // Above its layer surface, below the surfaces of the next layer.
         let order: Vec<SurfaceId> = server.shown().iter().map(|s| s.surface).collect();
@@ -1410,6 +1480,7 @@ mod tests {
         client.bind(&mut server, 2, &xdg_wm_base::INTERFACE, 40);
         client.send(&mut server, 40, 1, vec![Arg::NewId(NewId(41))]);
         client.send(&mut server, 41, 1, vec![Arg::Int(60), Arg::Int(30)]);
+
         client.send(&mut server, 41, 2, Vec::from([10, 20, 5, 5].map(Arg::Int)));
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(50))]);
         client.send(
