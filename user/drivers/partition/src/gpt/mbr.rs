@@ -108,11 +108,13 @@ impl Partition {
 pub fn primaries(sector: &[u8]) -> (Vec<Partition>, Option<u64>) {
     let mut partitions = Vec::new();
     let mut extended = None;
+
     for i in 0..4 {
         let e = entry(sector, i);
         if e.kind == 0 {
             continue;
         }
+
         if is_extended(e.kind) {
             extended = extended.or((e.count > 0).then_some(u64::from(e.start)));
             continue;
@@ -138,6 +140,7 @@ fn logical(sector: &[u8], lba: u64, extended: u64) -> Option<Record> {
     if !is_boot_record(sector) {
         return None;
     }
+
     let first = entry(sector, 0);
     let partition = (first.kind != 0 && first.count > 0)
         .then(|| (first.kind, lba + u64::from(first.start), first.count));
@@ -186,6 +189,7 @@ impl Chain {
             return;
         };
         self.seen.push(lba);
+
         let Some(record) = sector.and_then(|s| logical(s, lba, self.extended)) else {
             self.at = None;
             return;
@@ -216,6 +220,7 @@ mod tests {
     fn record(entries: &[(u8, u32, u32)]) -> Vec<u8> {
         let mut sector = vec![0u8; 512];
         sector[440..444].copy_from_slice(&0x1234_abcdu32.to_le_bytes());
+
         for (i, &(kind, start, count)) in entries.iter().enumerate() {
             let at = 446 + 16 * i;
             sector[at + 4] = kind;
@@ -247,6 +252,7 @@ mod tests {
                     number: 1,
                     kind: 0x0c,
                     first_lba: 2048,
+
                     last_lba: 3047
                 },
                 Partition {
@@ -257,6 +263,7 @@ mod tests {
                 },
             ]
         );
+
         assert!(is_hidden(0x1c) && !is_hidden(0x0c));
         assert_eq!(partitions[1].identifier(0x1234_abcd), "1234abcd-04");
     }
@@ -269,6 +276,7 @@ mod tests {
         sector[446 + 16] = 0x41;
         assert!(!is_mbr(&sector));
         sector[446 + 16] = 0x80;
+
         assert!(is_mbr(&sector));
         let mut sector = record(&[(0x0c, 2048, 1000)]);
         sector[511] = 0;
@@ -286,6 +294,7 @@ mod tests {
             (12_000, record(&[(0, 0, 0), (0x05, 5000, 100)])),
             (15_000, record(&[(0x07, 63, 50)])),
         ];
+
         let mut chain = Chain::new(10_000, 128);
         while let Some(lba) = chain.next() {
             let sector = records.iter().find(|(at, _)| *at == lba).map(|(_, s)| s);
@@ -299,6 +308,7 @@ mod tests {
                     number: 5,
                     kind: 0x83,
                     first_lba: 10_063,
+
                     last_lba: 10_162
                 },
                 Partition {
@@ -317,6 +327,7 @@ mod tests {
         let looping = record(&[(0x83, 63, 100), (0x05, 0, 3000)]);
         let mut chain = Chain::new(10_000, 128);
         let mut reads = 0;
+
         while chain.next().is_some() {
             reads += 1;
             chain.take(Some(&looping));
@@ -330,6 +341,7 @@ mod tests {
         // The limit holds even for a chain that never repeats.
         let mut chain = Chain::new(0, 3);
         let mut at = 0;
+
         while let Some(lba) = chain.next() {
             at += 1;
             chain.take(Some(&record(&[(0x83, 1, 1), (0x05, at, 10)])));

@@ -21,6 +21,7 @@ mod disabled;
 mod grants;
 mod launch;
 mod manage;
+
 mod packages;
 mod registrar;
 mod root;
@@ -36,6 +37,7 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
+
 use mikros_rt::interfaces::mikros::fs::NodeAsyncClient;
 use mikros_rt::interfaces::mikros::process::{HandleRole, LauncherAsyncClient, StartupHandle};
 use mikros_rt::interfaces::mikros::service::{
@@ -56,6 +58,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let spawner = executor.spawner().clone();
     let dir = Dir::new(reactor.clone(), spawner.clone());
     let control_reactor = reactor.clone();
+
     let control_dir = dir.clone();
     let control_spawner = spawner.clone();
     let mut control = Some(move |handles: &mut Vec<StartupHandle>| {
@@ -77,6 +80,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         },
     ));
+
     let Ok(mut managed) = received else {
         // Dropping the partial state closed every handle received.
         return PANIC_EXIT_CODE;
@@ -95,6 +99,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             // process handle that the allocator maps memory with among
             // them, stays open with `managed` while the program runs.
             let header = &mut managed.header;
+
             let me = ClientIdentity {
                 pid: header.pid,
                 user: header.user,
@@ -106,6 +111,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 
             let selftest = selftest::requested(managed.header.arguments.raw());
             let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
+
             spawner.spawn(services::start(
                 fs,
                 at,
@@ -117,6 +123,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 selftest,
             ));
         }
+
         None => mikros_rt::log!(Error, "the namespace has no {}", services::SERVICES),
     }
 
@@ -131,6 +138,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 /// the process manager closes it.
 async fn serve_control(end: OwnedHandle, reactor: Reactor, dir: Rc<Dir>) {
     let server = ProcessDirectoryAsyncServer::new(ServerEnd::<ProcessDirectory>::new(end), reactor);
+
     while let Ok(request) = server.next().await {
         let _ = match request {
             ProcessDirectoryRequest::Bind(request, responder) => {
@@ -138,6 +146,7 @@ async fn serve_control(end: OwnedHandle, reactor: Reactor, dir: Rc<Dir>) {
                 dir.serve(request.directory, request.client);
                 responder.reply(server.server(), Ok(ProcessDirectoryBindResponse {}))
             }
+
             ProcessDirectoryRequest::RootAvailable(request, responder) => {
                 let given = dir.give_root(request.usr, request.etc, request.drivers, request.state);
                 responder.reply(

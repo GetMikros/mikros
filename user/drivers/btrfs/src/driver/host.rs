@@ -62,6 +62,7 @@ fn map(len: u64) -> Option<u64> {
     }
     let mut addr = 0;
     let process = PROCESS.load(Ordering::Relaxed);
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let status = unsafe { sys::vm_map(process, PERM_READ | PERM_WRITE, 0, mem, 0, len, &mut addr) };
     if status != mikros_rt::OK {
@@ -141,6 +142,7 @@ fn tls_image() -> TlsImage {
         let phoff = ehdr.add(32).cast::<u64>().read_unaligned();
         let phentsize = ehdr.add(54).cast::<u16>().read_unaligned() as usize;
         let phnum = ehdr.add(56).cast::<u16>().read_unaligned() as usize;
+
         let phdr = |i: usize| ehdr.add(phoff as usize + i * phentsize);
         let field = |p: *const u8, at: usize| p.add(at).cast::<u64>().read_unaligned();
         let mut bias = 0;
@@ -180,6 +182,7 @@ fn new_tls() -> Option<u64> {
     let len = (below + 8 + image.align).next_multiple_of(PAGE);
     let start = map(len)?;
     let tp = (start + below).next_multiple_of(image.align);
+
     // SAFETY: the block is fresh and `len` bytes long, which holds the
     // image below `tp` and the self-pointer at it.
     unsafe {
@@ -218,6 +221,7 @@ extern "C" fn mikros_host_thread(entry: extern "C" fn(*mut c_void), arg: *mut c_
         wake(&slot.given);
         return 0;
     }
+
     match spawn(work) {
         Some(()) => 0,
         None => {
@@ -235,6 +239,7 @@ fn spawn(work: usize) -> Option<()> {
     let mut thread = 0;
     let process = PROCESS.load(Ordering::Relaxed);
     let name = b"btrfs";
+
     // SAFETY: the name and the out pointer are valid for the call.
     let created =
         unsafe { sys::thread_create(process, name.as_ptr(), name.len() as u64, &mut thread) };
@@ -254,6 +259,7 @@ fn spawn(work: usize) -> Option<()> {
             work as u64,
         )
     };
+
     // The thread runs without its handle.
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(thread) };
@@ -279,6 +285,7 @@ extern "C" fn thread_main(tp: u64, mut work: usize) -> ! {
         work: AtomicUsize::new(0),
         given: AtomicU32::new(0),
     }));
+
     loop {
         // SAFETY: `mikros_host_thread` made the work, for one thread.
         let Work { entry, arg } = *unsafe { Box::from_raw(work as *mut Work) };
@@ -331,6 +338,7 @@ extern "C" fn mikros_host_monotonic() -> i64 {
 extern "C" fn mikros_host_realtime() -> i64 {
     let page = TIME_PAGE.load(Ordering::Relaxed);
     let monotonic = mikros_host_monotonic();
+
     if page == 0 {
         return monotonic;
     }

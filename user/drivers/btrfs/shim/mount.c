@@ -7,6 +7,7 @@
  * namespace and goes as soon as it is unmounted.
  */
 #include <linux/fs.h>
+
 #include <linux/mount.h>
 #include <linux/statfs.h>
 #include <linux/slab.h>
@@ -47,6 +48,7 @@ int mikros_btrfs_mount(const char *source, bool read_only, const char *options,
 	type = get_fs_type("btrfs");
 	if (!type)
 		goto out;
+
 	mnt = vfs_kern_mount(type, SB_KERNMOUNT | (read_only ? SB_RDONLY : 0), source, data);
 	put_filesystem(type);
 	ret = PTR_ERR_OR_ZERO(mnt);
@@ -103,6 +105,7 @@ int mikros_btrfs_statfs(struct vfsmount *mnt, struct mikros_statfs *out)
 		out->files_free = st.f_ffree;
 		out->name_max = st.f_namelen;
 	}
+
 	if (adopted)
 		mikros_task_exit();
 	return ret;

@@ -119,6 +119,7 @@ impl Decoder {
                 change((KEY_PAUSE, false));
                 return;
             }
+
             (Prefix::Pause(n), _) => {
                 self.prefix = Prefix::Pause(n - 1);
                 return;
@@ -136,6 +137,7 @@ impl Decoder {
                 self.prefix = Prefix::Break;
                 return;
             }
+
             (Prefix::Extended, BREAK) => {
                 self.prefix = Prefix::ExtendedBreak;
                 return;
@@ -153,12 +155,14 @@ impl Decoder {
         let Some(key) = key(code, extended) else {
             return;
         };
+
         match (pressed, bit(&self.down, key)) {
             (true, true) => {}
             (true, false) => {
                 set_bit(&mut self.down, key);
                 change((key, true));
             }
+
             (false, true) => {
                 clear_bit(&mut self.down, key);
                 change((key, false));

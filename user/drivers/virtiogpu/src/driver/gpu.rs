@@ -8,6 +8,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
+
 use core::task::{Poll, Waker};
 use mikros_rt::hardware::Mapping;
 use mikros_rt::interfaces::__midl::OwnedHandle;
@@ -51,6 +52,7 @@ pub struct Resource {
     pub id: u32,
     pub width: u32,
     pub height: u32,
+
     /// Bytes per line.
     pub stride: u32,
     pub size: u64,
@@ -70,8 +72,10 @@ impl Gpu {
     ) -> Result<Gpu, Status> {
         let (control, cursor) = match queues {
             [control, cursor, ..] => (control.clone(), cursor.clone()),
+
             _ => return Err(Status::NotSupported),
         };
+
         let size = PAGE * SLOTS as u64;
         let (memory, pin) = pinned(&dma, transport.bti(), size)?;
         let mapping = Mapping::new(process, PERM_READ | PERM_WRITE, memory.raw(), 0, size)
@@ -85,6 +89,7 @@ impl Gpu {
             _memory: memory,
             _pin: pin,
         };
+
         Ok(Gpu {
             transport,
             control,
@@ -125,6 +130,7 @@ impl Gpu {
         response: usize,
     ) -> Result<Vec<u8>, Status> {
         let slot = self.take().await;
+
         let (page, at) = (self.slots.pages[slot], PAGE * slot as u64);
         let mapping = &self.slots.mapping;
         let large = if command.len() as u64 > RESPONSE {
@@ -142,6 +148,7 @@ impl Gpu {
                 device_writes: false,
             }],
         };
+
         buffers.push(Buffer {
             address: page + RESPONSE,
             len: response as u32,
@@ -154,6 +161,7 @@ impl Gpu {
         }
         let mut bytes = vec![0u8; response];
         mapping.read(at + RESPONSE, &mut bytes);
+
         self.give_back(slot);
         drop(large);
         match queue_ok {
@@ -170,6 +178,7 @@ impl Gpu {
         command: &[u8],
     ) -> Result<(OwnedHandle, OwnedHandle, Mapping, Vec<Buffer>), Status> {
         let size = (command.len() as u64).next_multiple_of(PAGE);
+
         let (memory, pin) = pinned(&self.dma, self.transport.bti(), size)?;
         let mapping = Mapping::new(self.process, PERM_READ | PERM_WRITE, memory.raw(), 0, size)
             .map_err(|_| Status::NoMemory)?;
@@ -181,6 +190,7 @@ impl Gpu {
             .map(|address| {
                 let len = left.min(PAGE);
                 left -= len;
+
                 Buffer {
                     address,
                     len: len as u32,
@@ -206,6 +216,7 @@ impl Gpu {
         let response = self.send(queue, command, protocol::HEADER_SIZE).await?;
         match protocol::response_type(&response) {
             Some(RESP_OK_NODATA) => Ok(()),
+
             other => {
                 let kind = protocol::response_type(command).unwrap_or(0);
                 mikros_rt::log!(
@@ -241,6 +252,7 @@ impl Gpu {
         let stride = width.checked_mul(4).ok_or(Status::InvalidArgs)?;
         let size = (u64::from(stride) * u64::from(height)).next_multiple_of(PAGE);
         let (memory, pin) = pinned(&self.dma, self.transport.bti(), size)?;
+
         let addresses = pages(&memory, size / PAGE)?;
         let mapping = Mapping::new(self.process, PERM_READ | PERM_WRITE, memory.raw(), 0, size)
             .map_err(|_| Status::NoMemory)?;
@@ -259,6 +271,7 @@ impl Gpu {
             let _ = self.ok(&protocol::resource_unref(id)).await;
             return Err(status);
         }
+
         Ok(Resource {
             id,
             width,

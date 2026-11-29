@@ -43,6 +43,7 @@ pub const KEY_6: u16 = 7;
 pub const KEY_7: u16 = 8;
 pub const KEY_8: u16 = 9;
 pub const KEY_9: u16 = 10;
+
 pub const KEY_0: u16 = 11;
 pub const KEY_MINUS: u16 = 12;
 pub const KEY_EQUAL: u16 = 13;
@@ -64,6 +65,7 @@ pub const KEY_RIGHTBRACE: u16 = 27;
 pub const KEY_ENTER: u16 = 28;
 pub const KEY_LEFTCTRL: u16 = 29;
 pub const KEY_A: u16 = 30;
+
 pub const KEY_S: u16 = 31;
 pub const KEY_D: u16 = 32;
 pub const KEY_F: u16 = 33;
@@ -85,6 +87,7 @@ pub const KEY_V: u16 = 47;
 pub const KEY_B: u16 = 48;
 pub const KEY_N: u16 = 49;
 pub const KEY_M: u16 = 50;
+
 pub const KEY_COMMA: u16 = 51;
 pub const KEY_DOT: u16 = 52;
 pub const KEY_SLASH: u16 = 53;
@@ -106,6 +109,7 @@ pub const KEY_F9: u16 = 67;
 pub const KEY_F10: u16 = 68;
 pub const KEY_NUMLOCK: u16 = 69;
 pub const KEY_SCROLLLOCK: u16 = 70;
+
 pub const KEY_KP7: u16 = 71;
 pub const KEY_KP8: u16 = 72;
 pub const KEY_KP9: u16 = 73;
@@ -128,6 +132,7 @@ pub const KEY_RO: u16 = 89;
 pub const KEY_KATAKANA: u16 = 90;
 pub const KEY_HIRAGANA: u16 = 91;
 pub const KEY_HENKAN: u16 = 92;
+
 pub const KEY_KATAKANAHIRAGANA: u16 = 93;
 pub const KEY_MUHENKAN: u16 = 94;
 pub const KEY_KPJPCOMMA: u16 = 95;
@@ -149,6 +154,7 @@ pub const KEY_INSERT: u16 = 110;
 pub const KEY_DELETE: u16 = 111;
 pub const KEY_MUTE: u16 = 113;
 pub const KEY_VOLUMEDOWN: u16 = 114;
+
 pub const KEY_VOLUMEUP: u16 = 115;
 pub const KEY_POWER: u16 = 116;
 pub const KEY_KPEQUAL: u16 = 117;
@@ -170,6 +176,7 @@ pub const KEY_COPY: u16 = 133;
 pub const KEY_OPEN: u16 = 134;
 pub const KEY_PASTE: u16 = 135;
 pub const KEY_FIND: u16 = 136;
+
 pub const KEY_CUT: u16 = 137;
 pub const KEY_HELP: u16 = 138;
 pub const KEY_MENU: u16 = 139;
@@ -191,6 +198,7 @@ pub const KEY_REFRESH: u16 = 173;
 pub const KEY_F13: u16 = 183;
 pub const KEY_F14: u16 = 184;
 pub const KEY_F15: u16 = 185;
+
 pub const KEY_F16: u16 = 186;
 pub const KEY_F17: u16 = 187;
 pub const KEY_F18: u16 = 188;

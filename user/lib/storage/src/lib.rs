@@ -37,6 +37,7 @@ pub const MS: i64 = 1_000_000;
 /// `true` when `info` reports `REMOVABLE` and `false` otherwise.
 pub fn disk_properties(info: &BlockInfo) -> Vec<Property> {
     let removable = info.flags.0 & BlockFlags::REMOVABLE.0 != 0;
+
     vec![
         Property {
             key: "serial".into(),
@@ -75,6 +76,7 @@ pub trait Disk: 'static {
     /// that the driver passes on, and `transfer_object` moves their data.
     fn dma(&self) -> &OwnedHandle;
     fn bti(&self) -> Option<&OwnedHandle>;
+
     /// Whether buffers must lie below 4 GiB, for devices that cannot
     /// address memory above it.
     fn below_4g(&self) -> bool {
@@ -113,8 +115,10 @@ pub trait Disk: 'static {
         fua: bool,
     ) -> impl Future<Output = Result<(), Status>> {
         let _ = (write, block, memory, offset, len, fua);
+
         core::future::ready(Err(Status::NotSupported))
     }
+
     /// Puts every completed write on stable storage.
     fn flush(&self) -> impl Future<Output = Result<(), Status>>;
     /// Discards `count` blocks from `block`, which lie on the disk, on a

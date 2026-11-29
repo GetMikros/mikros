@@ -86,6 +86,7 @@ impl Drop for InFlight<'_> {
             flight.abandoned = true;
             return;
         }
+
         let flight = state.in_flight.remove(&self.head).expect("in flight");
         let mut woken = Vec::new();
         state.free_chain(&flight.chain, &mut woken);
@@ -133,6 +134,7 @@ impl Queue {
         process: sys::Handle,
     ) -> Result<(Queue, [u64; 3]), Error> {
         let (avail, used, total) = layout(size);
+
         let mut mem = 0;
         // SAFETY: the out pointer is valid for the call.
         kernel(unsafe { sys::mem_create_contiguous(dma.raw(), total, 12, 0, &mut mem) })?;
@@ -140,6 +142,7 @@ impl Queue {
         // SAFETY: the kernel just created the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         kernel(unsafe {
             sys::vm_map(
@@ -152,6 +155,7 @@ impl Queue {
                 &mut at,
             )
         })?;
+
         let mut pmt = 0;
 
         // SAFETY: the out pointer is valid for the call.
@@ -165,6 +169,7 @@ impl Queue {
                 &mut pmt,
             )
         })?;
+
         // SAFETY: the kernel just created the handle for us.
         let pmt = unsafe { OwnedHandle::from_raw(pmt) };
         let mut physical = 0;
@@ -178,6 +183,7 @@ impl Queue {
             avail: at + avail,
             used: at + used,
             notify: None,
+
             state: RefCell::new(State {
                 free: (0..size).rev().collect(),
                 avail_idx: 0,
@@ -215,6 +221,7 @@ impl Queue {
             !buffers.is_empty() && buffers.len() <= usize::from(self.size),
             "a request needs from one descriptor to the queue's size"
         );
+
         let chain: Vec<u16> = poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
             if state.free.len() < buffers.len() {
@@ -233,6 +240,7 @@ impl Queue {
                 flags |= DESC_NEXT;
             }
             let entry = self.at + 16 * u64::from(desc);
+
             // SAFETY: the descriptor lies in the mapped table.
             unsafe {
                 core::ptr::write_volatile(entry as *mut u64, buffer.address);
@@ -253,6 +261,7 @@ impl Queue {
             };
             state.in_flight.insert(head, flight);
             let slot = u64::from(state.avail_idx % self.size);
+
             // SAFETY: the ring entry lies in the mapped available ring.
             unsafe { core::ptr::write_volatile((self.avail + 4 + 2 * slot) as *mut u16, head) };
             state.avail_idx = state.avail_idx.wrapping_add(1);
@@ -272,9 +281,11 @@ impl Queue {
         // The guard frees the descriptors once the length is taken, or
         // when the task goes.
         let _guard = InFlight { queue: self, head };
+
         poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
             let entry = state.in_flight.get_mut(&head).expect("in flight");
+
             match entry.done {
                 Some(len) => Poll::Ready(len),
                 None => {
@@ -302,6 +313,7 @@ impl Queue {
                 break;
             }
             let slot = u64::from(state.used_idx % self.size);
+
             let entry = self.used + 4 + 8 * slot;
             // SAFETY: the entry lies in the mapped used ring.
             let (id, len) = unsafe {

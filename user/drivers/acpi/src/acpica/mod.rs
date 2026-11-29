@@ -71,6 +71,7 @@ static PROCESS: AtomicU32 = AtomicU32::new(0);
 /// Must be called once, before anything else of the crate.
 pub fn install(host: &'static dyn Host, process: sys::Handle) -> bool {
     let host = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(host));
+
     if HOST
         .compare_exchange(
             core::ptr::null_mut(),
@@ -82,8 +83,10 @@ pub fn install(host: &'static dyn Host, process: sys::Handle) -> bool {
     {
         // SAFETY: the box was not stored.
         drop(unsafe { alloc::boxed::Box::from_raw(host) });
+
         return false;
     }
+
     PROCESS.store(process, Ordering::Release);
     threads::start(process)
 }
@@ -123,6 +126,7 @@ fn check(status: Status) -> Result<(), Status> {
 pub fn start() -> Result<(), Status> {
     // SAFETY: `install` readied the layer; the glue takes no arguments.
     check(unsafe { mikros_acpi_tables() })?;
+
     power::hold_resources();
     pci::ranges();
     interrupts::read_sci()?;

@@ -24,6 +24,7 @@ use log::Log;
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::DeviceManagerAsyncClient;
 use mikros_rt::interfaces::mikros::gpu::{
     Capabilities, Device, DeviceAsyncServer, DeviceGetInfoResponse, DeviceInfo,
@@ -92,6 +93,7 @@ pub struct GpuDevice<B> {
     /// The open `Display` connection.
     owner: RefCell<Option<Rc<DisplayAsyncServer>>>,
     log: Log,
+
     /// Set when the log's drawing is out of date, with the drawing task
     /// to wake.
     stale: Cell<bool>,
@@ -113,6 +115,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
     ) -> Result<Rc<GpuDevice<B>>, Status> {
         let device = Rc::new(GpuDevice {
             backend,
+
             broker: broker(&directory, &reactor).await.map(Rc::new),
             owner: RefCell::new(None),
             log: Log::new(),
@@ -128,6 +131,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
             Ok(Err(status)) => return Err(status),
             Err(_) => return Err(Status::PeerClosed),
         }
+
         device.spawner.spawn(device.clone().serve_provider(server));
         if device.has(Capabilities::DISPLAY) {
             device.spawner.spawn(log::follow(device.clone(), directory));
@@ -165,6 +169,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
                     return Poll::Ready(());
                 }
                 *self.drawer.borrow_mut() = Some(cx.waker().clone());
+
                 Poll::Pending
             })
             .await;
@@ -176,6 +181,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
                 let mut done = true;
                 self.backend
                     .with_screen(&mut |screen| done = self.log.draw(screen, ROWS_PER_TURN));
+
                 if done {
                     break;
                 }
@@ -230,6 +236,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
                         let owner =
                             Rc::new(DisplayAsyncServer::new(q.display, self.reactor.clone()));
                         *self.owner.borrow_mut() = Some(owner.clone());
+
                         self.spawner.spawn(self.clone().own(owner, q.revoke));
                         Ok(DeviceOpenDisplayResponse {})
                     };
@@ -244,6 +251,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
                         }
                         false => Err(Status::NotSupported),
                     };
+
                     r.reply(s, result.map(|()| DeviceOpenRenderResponse {}))
                 }
             };
@@ -255,6 +263,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
     /// draws the whole log.
     async fn own(self: Rc<Self>, owner: Rc<DisplayAsyncServer>, revoke: Option<OwnedHandle>) {
         let serving = self.backend.clone().serve(owner);
+
         match &revoke {
             Some(event) => first(serving, self.reactor.signals(event.raw(), SIGNALED)).await,
             None => serving.await,
@@ -283,6 +292,7 @@ async fn broker(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Option<B
 async fn first<A: Future, B: Future>(a: A, b: B) {
     let mut a = pin!(a);
     let mut b = pin!(b);
+
     poll_fn(|cx| {
         if a.as_mut().poll(cx).is_ready() || b.as_mut().poll(cx).is_ready() {
             Poll::Ready(())
@@ -299,6 +309,7 @@ const ROWS_PER_TURN: usize = 4;
 /// Lets the executor run the other ready tasks once.
 async fn yield_now() {
     let mut yielded = false;
+
     core::future::poll_fn(|cx| {
         if yielded {
             return Poll::Ready(());

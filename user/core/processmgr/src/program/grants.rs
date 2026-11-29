@@ -33,6 +33,7 @@ pub const FOLDERS: [(&str, &str); 7] = [
     ("user.videos.access", "videos"),
     ("user.developer.access", "developer"),
 ];
+
 pub const FULL_DISK: &str = "user.full_disk.access";
 pub const VOLUMES: &str = "user.volumes.access";
 /// The first key; keys are never used again once revoked.
@@ -57,6 +58,7 @@ impl Grants {
     /// when it has none.
     fn key(&self, user: u32, app_id: &str, permission: &str) -> u64 {
         let id = (user, String::from(app_id), String::from(permission));
+
         if let Some(&key) = self.keys.borrow().get(&id) {
             return key;
         }
@@ -114,6 +116,7 @@ pub async fn view(
     rights: Rights,
 ) -> Option<ClientEnd<Node>> {
     let grants = &shared.grants;
+
     let key = grants.key(user, app_id, permission);
     let made = async {
         let union = union(shared).await.ok_or(Status::NotFound)?;
@@ -129,6 +132,7 @@ pub async fn view(
         Ok(view) => grants
             .current(user, app_id, permission, key)
             .then_some(view),
+
         Err(e) => {
             mikros_rt::log!(
                 Warning,
@@ -148,6 +152,7 @@ pub async fn watch(shared: Rc<Shared>, broker: BrokerAsyncClient) {
         .map(|(p, _)| *p)
         .chain([FULL_DISK, VOLUMES])
         .collect();
+
     for permission in permissions {
         if !matches!(broker.watch_confirmed(permission.into()).await, Ok(Ok(_))) {
             mikros_rt::log!(Error, "process-manager: watching {permission} failed");
@@ -167,6 +172,7 @@ pub async fn watch(shared: Rc<Shared>, broker: BrokerAsyncClient) {
                 Some(union) => matches!(union.revoke(key).await, Ok(Ok(_))),
                 None => false,
             };
+
             if !revoked {
                 mikros_rt::log!(
                     Error,
@@ -177,6 +183,7 @@ pub async fn watch(shared: Rc<Shared>, broker: BrokerAsyncClient) {
                 );
             }
         }
+
         let _ = broker.revocation_done(e.sequence).await;
     }
 }

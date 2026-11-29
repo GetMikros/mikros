@@ -33,6 +33,7 @@ const RESERVED: [&str; 11] = [
     "user.network_volumes.access",
     "admin.grants.manage",
 ];
+
 /// What a greeter's grant list may hold of the `user` scope.
 const GREETER_USER: &str = "user.power.control";
 const AUTHENTICATE: &str = "system.users.authenticate";
@@ -56,6 +57,7 @@ pub enum Rejected {
     BadName,
     /// The name is in the reserved set.
     Reserved,
+
     /// A grant list holds a `system` permission other than the three it
     /// may hold, or a name of a scope other than `system`, `admin` and
     /// `user`.
@@ -79,6 +81,7 @@ fn is_permission_name(name: &str) -> bool {
         chars.next().is_some_and(|c| c.is_ascii_lowercase())
             && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
     };
+
     name.len() <= 64 && {
         let mut parts = name.split('.');
         let ok = parts.by_ref().take(3).filter(|p| part(p)).count() == 3;
@@ -104,6 +107,7 @@ pub fn check_grant(name: &str, source: Source) -> Result<(), Rejected> {
         (Source::List { greeter }, "user") if greeter && name != GREETER_USER => {
             Err(Rejected::Greeter)
         }
+
         (Source::List { greeter }, "system") if greeter && name == AUTHENTICATE => {
             Err(Rejected::Greeter)
         }
@@ -124,6 +128,7 @@ pub fn parse_grant_list(bytes: &[u8], source: Source) -> Result<GrantList, Error
     if items.len() > MAX_GRANTS {
         return Err(error(&root, ErrorKind::TooManyPermissions));
     }
+
     let mut grants = GrantList::default();
     for item in items {
         let name = item.string()?;
@@ -167,6 +172,7 @@ fn all_names(bytes: Option<&[u8]>) -> Result<BTreeSet<String>, Refused> {
 /// (MIKSPEC-0101.R87).
 pub fn check_install(new: Option<&[u8]>, base: Option<Option<&[u8]>>) -> Result<(), Refused> {
     let names = all_names(new)?;
+
     match base {
         None if new.is_some() => Err(Refused::NotSystemApp),
         None => Ok(()),
@@ -182,6 +188,7 @@ pub fn names_role(manifest: &[u8], role: &str) -> bool {
     let Ok(root) = mikros_yaml::parse(manifest) else {
         return false;
     };
+
     let named = || -> Result<bool, mikros_yaml::Error> {
         let mut found = false;
         for part in list(root.map()?, "shell_parts")? {

@@ -5,6 +5,7 @@
 //! system partition, added and removed as the instances come and go.
 //!
 //! An entry is listed by its name: its file system's label, or its ID
+
 //! when the label is empty or could not be a name, being `.` or `..` or
 //! holding a `/` or a NUL; when an earlier entry has that name, or it is
 //! another volume's ID, the smallest number from 2 that makes it unique
@@ -80,6 +81,7 @@ impl Volumes {
         if !matches!(directory.watch(DEVICE_FILESYSTEM.into()).await, Ok(Ok(_))) {
             return;
         }
+
         // Instances published before the watch was set are only listed.
         if let Ok(Ok(listed)) = directory.list(DEVICE_FILESYSTEM.into()).await {
             for instance in listed.instances {
@@ -92,6 +94,7 @@ impl Volumes {
                 DirectoryEvent::OnInstanceAdded(added) if added.protocol == DEVICE_FILESYSTEM => {
                     self.add(&directory, added.instance).await;
                 }
+
                 DirectoryEvent::OnInstanceRemoved(removed)
                     if removed.protocol == DEVICE_FILESYSTEM =>
                 {
@@ -111,6 +114,7 @@ impl Volumes {
         if self.entries.borrow().iter().any(|v| v.instance == instance) {
             return;
         }
+
         let Some(root) = connect(directory, &self.reactor, &instance).await else {
             mikros_rt::log!(Error, "process-manager: connecting to {instance} failed");
             return;
@@ -130,6 +134,7 @@ impl Volumes {
             Info,
             "process-manager: serving {instance} as /volumes/{name}"
         );
+
         entries.push(Volume {
             instance,
             id,
@@ -158,6 +163,7 @@ impl Volumes {
             if q.flags.contains(OpenFlags::TRUNCATE) {
                 return Err(Error::IsDirectory);
             }
+
             self.serve(q.node, q.rights, subject);
             return Ok(NodeOpenResponse {
                 r#type: NodeType::Directory,
@@ -183,6 +189,7 @@ impl Volumes {
             true => String::from("."),
             false => rest.join("/"),
         };
+
         let Some(subject) = subject else {
             return flat(root.open(rest, q.flags, q.mode, q.rights, q.node).await).map(|o| {
                 NodeOpenResponse {
@@ -206,12 +213,14 @@ impl Volumes {
                 admin,
                 portable_checksum,
             } = subject;
+
             let checksum = portable_checksum.as_str().into();
             flat(
                 node.restrict(user, app, pid, koid, admin, checksum, q.node)
                     .await,
             )?;
         }
+
         Ok(NodeOpenResponse {
             r#type: opened.r#type,
             redirect: opened.redirect,
@@ -238,6 +247,7 @@ impl Volumes {
             .take(ENTRIES_MAX)
             .map(|(i, v)| {
                 let inode = i as u64 + 2;
+
                 DirEntry {
                     name: v.name.clone(),
                     r#type: NodeType::Directory,
@@ -246,6 +256,7 @@ impl Volumes {
                 }
             })
             .collect();
+
         let next = cookie + entries.len() as u64;
         Ok(NodeReadDirectoryResponse { entries, next })
     }
@@ -261,6 +272,7 @@ const NAME_MAX: usize = 255;
 /// `NAME_MAX`.
 fn entry_name(label: &str, id: &str, taken: &[&str]) -> String {
     let usable = !label.is_empty() && label != "." && label != ".." && !label.contains(['/', '\0']);
+
     if usable {
         let name = unique(label, taken);
         if name.len() <= NAME_MAX {
@@ -290,6 +302,7 @@ async fn connect(
     instance: &str,
 ) -> Option<NodeAsyncClient> {
     let (client, server) = endpoints::<Filesystem>().ok()?;
+
     let connected = directory
         .connect(
             DEVICE_FILESYSTEM.into(),
@@ -333,6 +346,7 @@ fn directory_attributes(inode: u64) -> Attributes {
         owner: 0,
         size: 0,
         allocated: 0,
+
         links: 2,
         inode,
         created: 0,
@@ -370,6 +384,7 @@ async fn serve(
                     attributes: directory_attributes(1),
                 }),
             ),
+
             R::Clone(q, r) => match rights.contains(q.rights) {
                 true => {
                     volumes.serve(q.node, q.rights, subject);
@@ -385,6 +400,7 @@ async fn serve(
                     info: FilesystemInfo {
                         r#type: "volumes".into(),
                         block_size: BLOCK,
+
                         total_bytes: 0,
                         free_bytes: 0,
                         read_only: true,
@@ -403,6 +419,7 @@ async fn serve(
             }
             R::Read(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::ReadNext(_, r) => r.reply(s, Err(Error::IsDirectory)),
+
             R::Write(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::WriteNext(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Append(_, r) => r.reply(s, Err(Error::IsDirectory)),
@@ -427,6 +444,7 @@ async fn serve(
                 s,
                 match subject {
                     Some(_) => Err(Error::BadState),
+
                     None => match Checksum::new(&q.portable_checksum) {
                         Some(portable_checksum) => {
                             let subject = Subject {
@@ -437,9 +455,11 @@ async fn serve(
                                 admin: q.admin,
                                 portable_checksum,
                             };
+
                             volumes.serve(q.node, rights, Some(subject));
                             Ok(NodeRestrictResponse {})
                         }
+
                         None => Err(Error::Invalid),
                     },
                 },
@@ -454,6 +474,7 @@ async fn serve(
             R::SetAttributes(_, r) => r.reply(s, Err(write_denied(rights))),
             R::CloneRange(_, r) => r.reply(s, Err(write_denied(rights))),
             R::Unlink(_, r) => r.reply(s, Err(write_denied(rights))),
+
             R::GetToken(_, r) => r.reply(s, Err(write_denied(rights))),
             R::Rename(_, r) => r.reply(s, Err(write_denied(rights))),
             R::Link(_, r) => r.reply(s, Err(write_denied(rights))),

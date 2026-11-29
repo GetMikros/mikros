@@ -15,6 +15,7 @@ fn keyboard() -> Device {
 fn keyboard_capabilities() {
     let c = keyboard().capabilities();
     assert_eq!(c.event_types, 1 << EV_SYN | 1 << EV_KEY | 1 << EV_LED);
+
     for key in [
         KEY_A,
         KEY_Z,
@@ -26,6 +27,7 @@ fn keyboard_capabilities() {
     ] {
         assert!(bit(&c.keys, key), "{key}");
     }
+
     assert!(!bit(&c.keys, BTN_LEFT));
     assert_eq!(c.leds, 1 << LED_NUML | 1 << LED_CAPSL | 1 << LED_SCROLLL);
 }
@@ -38,11 +40,13 @@ fn key_arrays_report_presses_and_releases() {
         k.decode(&[0x02, 0, 0x04, 0, 0, 0, 0, 0]),
         vec![(EV_KEY, KEY_LEFTSHIFT, 1), (EV_KEY, KEY_A, 1)]
     );
+
     // A held, B added in another slot.
     assert_eq!(
         k.decode(&[0x02, 0, 0x05, 0x04, 0, 0, 0, 0]),
         vec![(EV_KEY, KEY_B, 1)]
     );
+
     // Shift and A released.
     assert_eq!(
         k.decode(&[0, 0, 0x05, 0, 0, 0, 0, 0]),
@@ -60,6 +64,7 @@ fn error_roll_over_reports_are_ignored() {
         k.decode(&[0x01, 0, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01]),
         vec![]
     );
+
     // A is still held: the next report releases it.
     assert_eq!(
         k.decode(&[0, 0, 0, 0, 0, 0, 0, 0]),
@@ -97,6 +102,7 @@ fn an_absolute_pointer_with_a_wheel() {
             Axis {
                 code: ABS_X,
                 minimum: 0,
+
                 maximum: 0x7FFF
             },
             Axis {
@@ -116,6 +122,7 @@ fn an_absolute_pointer_with_a_wheel() {
             (EV_ABS, ABS_Y, 0x2000)
         ]
     );
+
     // Only what changed, and the wheel whenever it moves.
     assert_eq!(
         t.decode(&[0b001, 0x00, 0x10, 0x01, 0x20, 0xFF]),
@@ -139,6 +146,7 @@ fn a_relative_mouse_with_report_ids_and_horizontal_scrolling() {
         0xC0,
     ])
     .unwrap();
+
     let mut m = Device::new(&d, 0);
     let c = m.capabilities();
 
@@ -147,6 +155,7 @@ fn a_relative_mouse_with_report_ids_and_horizontal_scrolling() {
         1 << REL_X | 1 << REL_Y | 1 << REL_WHEEL | 1 << REL_HWHEEL
     );
     assert!(bit(&c.keys, BTN_EXTRA));
+
     assert_eq!(
         m.decode(&[2, 0b10000, 3, 0xFD, 0, 1]),
         vec![
@@ -156,6 +165,7 @@ fn a_relative_mouse_with_report_ids_and_horizontal_scrolling() {
             (EV_REL, REL_HWHEEL, 1)
         ]
     );
+
     // Reports of other IDs and empty reports are not this device's.
     assert_eq!(m.decode(&[1, 0xFF, 5, 5, 5, 5]), vec![]);
     assert_eq!(m.decode(&[]), vec![]);

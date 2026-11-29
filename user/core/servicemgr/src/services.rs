@@ -10,6 +10,7 @@ use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::format;
 use alloc::rc::Rc;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -56,6 +57,7 @@ pub async fn start(
             services[*i].name
         );
     }
+
     mikros_rt::log!(
         Info,
         "read {} service manifests; {} services start at boot",
@@ -95,6 +97,7 @@ pub async fn start(
         starting: RefCell::new(BTreeSet::new()),
         restarts: RefCell::new(BTreeMap::new()),
         demanded: RefCell::new(VecDeque::new()),
+
         demand_waker: RefCell::new(None),
         running: RefCell::new(Vec::new()),
         stopping: Cell::new(false),
@@ -118,6 +121,7 @@ pub async fn start(
             None => (Vec::new(), false),
         }));
     let weak = Rc::downgrade(&supervisor);
+
     supervisor.dir.set_manage(Rc::new(move |call, name| {
         let supervisor = weak.upgrade();
         Box::pin(async move {
@@ -140,6 +144,7 @@ pub async fn start(
             }
         })
     }));
+
     let weak = Rc::downgrade(&supervisor);
     supervisor.dir.set_app_of(Rc::new(move |name: &str| {
         let supervisor = weak.upgrade()?;
@@ -158,6 +163,7 @@ pub async fn start(
             }
         })
     }));
+
     supervisor
         .dir
         .spawner()
@@ -179,6 +185,7 @@ pub async fn start(
         }
         return;
     };
+
     if !supervisor.start(first).await {
         for s in supervisor.services.borrow().iter() {
             supervisor.dir.never(&s.name);
@@ -204,6 +211,7 @@ pub async fn read_all(
 ) -> Vec<(Service, Vec<u8>)> {
     let names = match files::list(fs, reactor, at, NodeType::Directory, "").await {
         Ok(names) => names,
+
         Err(Failure::Fs(Error::NotFound)) => Vec::new(),
         Err(failure) => {
             mikros_rt::log!(Error, "listing {SERVICES} failed: {failure:?}");
@@ -219,6 +227,7 @@ pub async fn read_all(
             continue;
         }
         let relative = files::join(&files::join(at, &name), mikros_manifest::SERVICE_FILE);
+
         let bytes = match files::read(fs, reactor, &relative, mikros_yaml::SIZE_MAX).await {
             Ok(bytes) => bytes,
             Err(failure) => {
@@ -238,8 +247,10 @@ pub async fn read_all(
                         u.key
                     );
                 }
+
                 services.push((manifest.service, bytes));
             }
+
             Err(e) => {
                 mikros_rt::log!(Error, "{path}:{}:{}: {:?}", e.line, e.column, e.kind);
             }

@@ -41,6 +41,7 @@ mod tests {
     fn checks_ids() {
         assert!(is_valid("org.example.editor"));
         assert!(is_valid("io.my_app2.x"));
+
         for bad in [
             "editor",
             "Org.example",
@@ -54,6 +55,7 @@ mod tests {
         ] {
             assert!(!is_valid(bad), "{bad}");
         }
+
         let long = alloc::format!("a.{}", "b".repeat(ID_MAX - 2));
         assert!(is_valid(&long));
         assert!(!is_valid(&alloc::format!("{long}c")));
@@ -68,6 +70,7 @@ mod tests {
             "org.example.editor"
         ));
         assert!(!is_component_of("org.example.editor", "org.example.editor"));
+
         assert!(!is_component_of(
             "org.example.editors",
             "org.example.editor"

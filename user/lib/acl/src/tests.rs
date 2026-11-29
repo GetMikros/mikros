@@ -22,6 +22,7 @@ fn a_mode_gives_three_entries() {
             Entry::new(Tag::Other, 0, 0),
         ]
     );
+
     assert!(!is_extended(&from_mode(0o750)));
     assert!(is_extended(&owner_user_app()));
 }
@@ -45,6 +46,7 @@ fn checks_and_orders_lists() {
     twice.push(Entry::new(Tag::User, 1001, READ));
     assert_eq!(checked(&twice), None);
     assert_eq!(checked(&from_mode(0o644)[..2]), None);
+
     let mut with_id = from_mode(0o644);
     with_id[0].id = 5;
     assert_eq!(checked(&with_id), None);
@@ -67,6 +69,7 @@ fn allows_by_owner_named_entries_within_the_mask_and_other() {
     assert!(!allows(&list, 1000, 1000, 0, EXECUTE));
     // A named user, limited by the mask to reading.
     assert!(allows(&list, 1000, 1001, 0, READ));
+
     assert!(!allows(&list, 1000, 1001, 0, WRITE));
     // An app, also limited by the mask.
     assert!(allows(&list, 1000, 1002, 7, READ));
@@ -81,6 +84,7 @@ fn round_trips_through_the_linux_format() {
     let bytes = encode(&list);
     assert_eq!(&bytes[..4], &2u32.to_le_bytes());
     assert_eq!(bytes.len(), 4 + 8 * list.len());
+
     // ACL_USER_OBJ with rw- and no ID.
     assert_eq!(&bytes[4..12], &[1, 0, 6, 0, 0xff, 0xff, 0xff, 0xff]);
     // ACL_GROUP for app 7 with rwx.
@@ -118,6 +122,7 @@ fn only_subjects_other_than_user_0_meet_extended_lists() {
     // Without a subject, as user 0 and without an extended list, rights
     // alone decide.
     assert!(permits(None, Some(&list), 1000, WRITE));
+
     assert!(permits(Some(&subject(0, 0)), Some(&list), 1000, WRITE));
     assert!(permits(Some(&subject(1002, 0)), Some(&plain), 1000, WRITE));
     assert!(permits(Some(&subject(1002, 0)), None, 1000, WRITE));
@@ -134,6 +139,7 @@ fn access_keeps_the_rights_that_the_list_grants() {
     // Rights alone without a subject, as user 0, or without a list.
     assert_eq!(access(None, Some(&list), 1000, all), all);
     assert_eq!(access(Some(&subject(0, 0)), Some(&list), 1000, READ), READ);
+
     assert_eq!(
         access(Some(&subject(1002, 0)), None, 1000, READ | WRITE),
         READ | WRITE
@@ -165,6 +171,7 @@ fn new_nodes_take_the_default_list() {
             default: None
         }
     );
+
     let file = inherit(Some(&list), 0o100666, false);
     assert_eq!(file.access.as_deref(), Some(&list[..]));
     assert_eq!(file.mode, 0o100640);

@@ -12,6 +12,7 @@ mod grants;
 mod init;
 mod launcher;
 mod namespace;
+
 mod output;
 mod pending;
 mod portable;
@@ -37,6 +38,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Some(startup) = receive(bootstrap) else {
         return PANIC_EXIT_CODE;
     };
+
     let mut executor = match Executor::new() {
         Ok(executor) => executor,
         Err(status) => {
@@ -54,6 +56,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             return PANIC_EXIT_CODE;
         }
     };
+
     executor.block_on(async move {
         manager.serve_init().await;
         // The other tasks go on after init closes its end.
@@ -72,6 +75,7 @@ fn receive(bootstrap: sys::Handle) -> Option<ManagerStartup> {
     let end = ServerEnd::new(unsafe { OwnedHandle::from_raw(bootstrap) });
     let server = ManagerBootstrapServer::new(end);
     let ManagerBootstrapRequest::Start(start) = server.next(i64::MAX).ok()?;
+
     let startup = start.startup;
     heap::set_process(startup.process.raw());
     log::set_handle(startup.log.raw());

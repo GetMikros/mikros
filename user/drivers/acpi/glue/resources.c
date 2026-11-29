@@ -52,6 +52,7 @@ static UINT32 irq_flags(UINT8 triggering, UINT8 polarity, UINT8 shareable)
     if (triggering == ACPI_LEVEL_SENSITIVE) {
         flags |= MIKROS_ACPI_LEVEL;
     }
+
     if (polarity == ACPI_ACTIVE_LOW) {
         flags |= MIKROS_ACPI_ACTIVE_LOW;
     }
@@ -77,6 +78,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
     case ACPI_RESOURCE_TYPE_MEMORY24:
         add_resource(device, MIKROS_ACPI_MEMORY, d->Memory24.Minimum,
                      d->Memory24.AddressLength, 0);
+
         break;
     case ACPI_RESOURCE_TYPE_MEMORY32:
         add_resource(device, MIKROS_ACPI_MEMORY, d->Memory32.Minimum,
@@ -96,6 +98,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         }
         UINT32 kind = address.ResourceType == ACPI_MEMORY_RANGE ? MIKROS_ACPI_MEMORY
                     : address.ResourceType == ACPI_IO_RANGE ? MIKROS_ACPI_IO : 0;
+
         if (kind) {
             add_resource(device, kind, address.Address.Minimum,
                          address.Address.AddressLength, 0);
@@ -111,6 +114,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         }
         break;
     case ACPI_RESOURCE_TYPE_EXTENDED_IRQ:
+
         for (UINT8 i = 0; i < d->ExtendedIrq.InterruptCount; i++) {
             add_resource(device, MIKROS_ACPI_IRQ, d->ExtendedIrq.Interrupts[i], 1,
                          irq_flags(d->ExtendedIrq.Triggering, d->ExtendedIrq.Polarity,

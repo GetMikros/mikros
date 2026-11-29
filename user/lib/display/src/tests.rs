@@ -26,6 +26,7 @@ fn masks_place_and_scale_channels() {
     // 5-6-5 in the low 16 bits.
     let c = Converter::new(MASKS, 0xF800, 0x07E0, 0x001F).unwrap();
     assert_eq!(c.convert(0x00FF_FFFF), 0xFFFF);
+
     assert_eq!(c.convert(0x0008_0408), 0x0821);
     // The masks of XRGB8888 itself.
     assert!(
@@ -50,6 +51,7 @@ fn rectangles() {
     assert!(screen.contains(&Rect::new(10, 10, 630, 470)));
     assert!(!screen.contains(&Rect::new(10, 10, 631, 470)));
     assert!(!screen.contains(&Rect::new(-1, 0, 10, 10)));
+
     assert_eq!(
         screen.intersect(&Rect::new(600, -20, 100, 40)),
         Some(Rect::new(600, 0, 40, 20))
@@ -62,6 +64,7 @@ fn rectangles() {
 fn damage_limits_the_copy() {
     let src = Rect::new(0, 0, 100, 100);
     assert_eq!(copied(&src, &[]), vec![src]);
+
     assert_eq!(
         copied(
             &src,
@@ -93,6 +96,7 @@ fn a_row_of_text_sets_the_glyph_bits_in_each_cell() {
     let y = 6;
     let pixels: Vec<u32> = row("AB", y, 20, fg, bg).collect();
     assert_eq!(pixels.len(), 20);
+
     for (cell, c) in ['A', 'B'].into_iter().enumerate() {
         for x in 0..CELL_WIDTH {
             let set = glyph(c)[y] & (0x80 >> x) != 0;
@@ -109,6 +113,7 @@ fn a_cell_cut_by_the_width_is_background() {
     // '#' has pixels set in the row and in its left half.
     let y = 4;
     assert_ne!(glyph('#')[y] & 0xF0, 0);
+
     let pixels: Vec<u32> = row("##", y, 12, fg, bg).collect();
     assert_eq!(pixels.len(), 12);
     assert!(pixels[..8].contains(&fg));
@@ -127,6 +132,7 @@ fn a_commit_copies_the_whole_buffer_when_the_scanout_changes() {
     assert_eq!((p.copies, p.flush), (vec![whole], whole));
     // The same one with no damage: all of the buffer too.
     let p = presented(&whole, &src, &[], false);
+
     assert_eq!((p.copies, p.flush), (vec![whole], whole));
     // The same one with damage: the damage within the source, flushed as
     // the box around it.
@@ -159,6 +165,7 @@ fn two_buffers_that_alternate_copy_what_changed_since_each_was_last_copied() {
     assert_eq!(p.flush, Rect::new(30, 0, 35, 65));
     // And buffer 2: this commit's damage and that of the last.
     let p = lacking.present(2, &whole, &whole, &[a], true);
+
     assert_eq!(p.copies, vec![c, a]);
     // A commit with no damage names the whole plane, which a buffer that
     // alternates copies whole the next time too.
@@ -189,6 +196,7 @@ fn a_buffer_whose_copy_failed_or_that_was_released_is_copied_whole_again() {
         lacking.present(1, &whole, &whole, &[a], true).copies,
         vec![whole]
     );
+
     lacking.reset();
     assert_eq!(
         lacking.present(2, &whole, &whole, &[a], true).copies,
@@ -202,6 +210,7 @@ fn what_a_buffer_lacks_is_kept_as_all_of_it_when_it_grows_long() {
     let mut lacking = Lacking::default();
     lacking.present(1, &whole, &whole, &[Rect::new(0, 0, 1, 1)], false);
     lacking.present(2, &whole, &whole, &[Rect::new(0, 0, 1, 1)], true);
+
     // Buffer 1 is not shown again for a long time.
     for i in 0..70 {
         let r = Rect::new(i, 0, 1, 1);

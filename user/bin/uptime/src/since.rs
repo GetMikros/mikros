@@ -52,6 +52,7 @@ pub fn show(run: &Run) -> Result<Show, String> {
     .filter(|(option, _)| run.has(option))
     .map(|(_, show)| *show)
     .collect();
+
     match asked[..] {
         [] => Ok(Show::Line),
         [one] => Ok(one),
@@ -77,6 +78,7 @@ pub fn line(now: Civil, up: u64, paint: Paint) -> String {
         run.push_str(&count(days, "day"));
         run.push_str(", ");
     }
+
     match (days, hours) {
         (0, 0) => run.push_str(&format!("{minutes} min")),
         _ => run.push_str(&format!("{hours}:{minutes:02}")),
@@ -101,6 +103,7 @@ pub fn pretty(up: u64, paint: Paint) -> String {
     .filter(|(n, _)| *n > 0)
     .map(|(n, unit)| count(*n, unit))
     .collect();
+
     let words = match parts.is_empty() {
         true => "0 minutes".to_string(),
         false => parts.join(", "),
@@ -181,6 +184,7 @@ mod tests {
             pretty(2 * 86_400 + 3600 + 180, never),
             "up 2 days, 1 hour, 3 minutes\n"
         );
+
         assert_eq!(pretty(86_400, never), "up 1 day\n");
         assert_eq!(started(NOW, never), "2026-11-18 09:05:07\n");
         assert_eq!(
