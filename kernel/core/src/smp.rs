@@ -23,6 +23,7 @@ pub fn number(boot: u32, found: impl Iterator<Item = u32>, max: usize) -> Option
     let mut beyond = Vec::new();
     used.try_reserve(1).ok()?;
     used.push(boot);
+
     for id in found.filter(|&id| id != boot) {
         let list = if used.len() < max {
             &mut used

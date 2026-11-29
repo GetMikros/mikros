@@ -18,6 +18,7 @@
 /* Fails to run a missing program, then runs this one again with a
    descriptor that closes on exec, which must not reach it. */
 static int exec_again(void)
+
 {
 	char *args[] = { "spawn-child", "one", "two", 0, 0 };
 	char *env[] = { "SPAWN_TEST=yes", 0 };
@@ -25,6 +26,7 @@ static int exec_again(void)
 		return 10;
 	int root = open("/", O_RDONLY | O_DIRECTORY);
 	if (root < 0 || dup3(root, 7, O_CLOEXEC) != 7 || close(root))
+
 		return 11;
 	char pid[16];
 	snprintf(pid, sizeof pid, "%d", (int)getpid());
@@ -42,6 +44,7 @@ int main(int argc, char **argv)
 	   "as script", it exits with 9 when it got its own path, the line's
 	   argument, the script's path and the script's one argument. */
 	if (argc > 1 && strcmp(argv[1], "as script") == 0)
+
 		return argc == 4 && strcmp(argv[0], "/system/bin/spawn-child") == 0
 			&& strcmp(argv[2], "/system/bin/spawn-script") == 0
 			&& strcmp(argv[3], "a") == 0 ? 9 : 1;
@@ -64,6 +67,7 @@ int main(int argc, char **argv)
 	ssize_t n = read(5, buf, sizeof buf);
 	if (n != (ssize_t)strlen(GREETING_TEXT) || memcmp(buf, GREETING_TEXT, n) != 0)
 		return 3;
+
 	/* Descriptor 6 closed on exec in the parent. */
 	if (fcntl(6, F_GETFD) != -1 || errno != EBADF)
 		return 4;

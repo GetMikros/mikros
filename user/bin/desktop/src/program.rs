@@ -20,6 +20,7 @@ pub fn main() -> ExitCode {
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail("cannot reach the service directory");
     };
+
     let client = match directory.connect(DESKTOP) {
         Ok(client) => client,
         Err(why) => return fail(&why),

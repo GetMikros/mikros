@@ -23,6 +23,7 @@ pub fn layout(kernel: &Kernel) -> Layout {
         .map(|s| s.pages().0)
         .min()
         .unwrap_or(0);
+
     let end = kernel
         .segments
         .iter()
@@ -75,12 +76,14 @@ mod tests {
     fn kernel() -> Kernel {
         Kernel {
             entry: START + 0x1000,
+
             segments: vec![
                 Segment {
                     vaddr: START + 0x1000,
                     mem_size: 0x10,
                     offset: 0,
                     file_size: 4,
+
                     flags: PF_X,
                 },
                 Segment {

@@ -28,6 +28,7 @@ impl Timer {
     /// A timer with no deadline, charged to `budget`.
     pub fn new(budget: &Arc<Budget>) -> Result<Arc<Timer>, Error> {
         budget.charge_kernel(Self::COST)?;
+
         crate::fallible::try_arc(Timer {
             header: Header::new(ObjectType::Timer),
             budget: budget.clone(),
@@ -47,6 +48,7 @@ impl Timer {
         let mut state = self.state.lock();
         self.disarm(&mut state);
         self.header.update_signals(signals::SIGNALED, 0);
+
         if deadline <= crate::arch::monotonic_now() {
             self.header.update_signals(0, signals::SIGNALED);
             return Ok(());
@@ -147,6 +149,7 @@ mod tests {
         let waiting = Timer::new(&budget).unwrap();
         expiring.set(2_000).unwrap();
         waiting.set(3_000).unwrap();
+
         crate::arch::mock::set_now(2_500);
         crate::sched::timer_interrupt();
         assert_ne!(expiring.header.signals() & signals::SIGNALED, 0);

@@ -29,6 +29,7 @@ impl Pending {
             .stdout(Stdio::piped())
             .spawn()
             .or(failed(62, "starting the pending process"))?;
+
         let input = child.stdin.take().ok_or(Failed(62, "no input".into()))?;
         let output = child.stdout.take().ok_or(Failed(62, "no output".into()))?;
         let mut pending = Pending {
@@ -67,6 +68,7 @@ impl Pending {
         let denied = Command::new("permissions")
             .args(["deny", DAEMON, PICTURES])
             .status();
+
         ensure(
             denied.is_ok_and(|s| s.success()),
             63,

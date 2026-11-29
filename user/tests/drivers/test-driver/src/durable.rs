@@ -23,6 +23,7 @@ const SCRATCH: [&str; 4] = [
     "55534221-0000-4000-8000-000000000003",
     "56495254-0000-4000-8000-000000000004",
 ];
+
 const MAGIC: &[u8; 8] = b"MKDURABL";
 const BLOCKS: u32 = 6;
 /// The block written with `fua`, and the one flushed after its write.
@@ -38,6 +39,7 @@ pub async fn works(
     process: sys::Handle,
 ) -> Result<DriverStartResponse, Status> {
     let disk = BlockAsyncClient::new(ClientEnd::new(bus), reactor.clone());
+
     let info = disk.get_info().await.map_err(|_| Status::PeerClosed)?.info;
     if !SCRATCH.contains(&info.serial.as_str()) {
         return Err(Status::NotSupported);
@@ -52,6 +54,7 @@ pub async fn works(
         return failed("creating a buffer");
     };
     let mut at = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let mapped = unsafe {
         sys::vm_map(
@@ -79,6 +82,7 @@ pub async fn works(
         block[..8].copy_from_slice(MAGIC);
         block[8..12].copy_from_slice(&n.to_le_bytes());
         let lba = u64::from(n - 1);
+
         if !matches!(
             disk.write(created.buffer, 0, lba, 1, n == FUA).await,
             Ok(Ok(_))
@@ -89,6 +93,7 @@ pub async fn works(
             return failed("flushing");
         }
     }
+
     mikros_rt::log!(Info, "test-durable: wrote the blocks on {}", info.model);
     Ok(DriverStartResponse {})
 }

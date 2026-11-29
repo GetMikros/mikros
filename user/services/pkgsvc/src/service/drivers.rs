@@ -40,6 +40,7 @@ pub fn check<S: mikros_mika::format::Source + ?Sized>(
     if manifest.driver.as_deref() != Some(MANIFEST) {
         return Err(Status::InvalidArgs);
     }
+
     let entry = package.find(MANIFEST).ok_or(Status::InvalidArgs)?;
     let bytes = package
         .read(given, entry)
@@ -54,6 +55,7 @@ pub fn check<S: mikros_mika::format::Source + ?Sized>(
             Status::InvalidArgs
         })?
         .driver;
+
     let forbidden = driver.permissions.iter().find(|p| {
         (p.starts_with("system.") && !ALLOWED.contains(&p.as_str())) || p.starts_with("admin.")
     });
@@ -74,6 +76,7 @@ fn boot_list(root: &Root) -> Result<String, Status> {
     };
     ids.sort();
     let mut list = String::from(HEADER);
+
     for id in ids.iter().filter(|id| mikros_mika::id::is_valid(id)) {
         let Ok(bytes) = root.read(&format!("{DRIVERS}/{id}/{MANIFEST}")) else {
             continue;
@@ -91,6 +94,7 @@ fn boot_list(root: &Root) -> Result<String, Status> {
 pub fn boot_modules_changed(shared: &Shared, root: &Root) -> Result<(), Status> {
     let list = boot_list(root)?;
     let old = root.read(BOOT_MODULES).ok();
+
     let empty = list == HEADER;
     if old.as_deref() == Some(list.as_bytes()) || (old.is_none() && empty) {
         return Ok(());
@@ -110,6 +114,7 @@ fn start_trying(shared: &Shared) -> Result<(), Status> {
             Err(_) => return Err(Status::Io),
         }
     }
+
     match AttemptsClient::new(client).start_trying(FOREVER) {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(status)) => Err(status),

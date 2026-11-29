@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+
 #include <unistd.h>
 #include <wayland-client.h>
 #include "mikros-buffer-v1-client-protocol.h"
@@ -43,6 +44,7 @@ struct bar {
 	struct mikros_shell_v1 *shell;
 	struct mikros_material_v1 *materials;
 	struct wl_seat *seat;
+
 	struct wp_cursor_shape_manager_v1 *shapes;
 	struct wp_cursor_shape_device_v1 *shape;
 	struct wl_display *display;
@@ -144,6 +146,7 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
 	else if (strcmp(interface, wl_output_interface.name) == 0 && !b->output)
 		b->output = wl_registry_bind(registry, name, &wl_output_interface, 3);
 	else if (strcmp(interface, mikros_buffer_v1_interface.name) == 0)
+
 		b->buffers = wl_registry_bind(registry, name, &mikros_buffer_v1_interface, 1);
 	else if (strcmp(interface, mikros_shell_v1_interface.name) == 0)
 		b->shell = wl_registry_bind(registry, name, &mikros_shell_v1_interface, 1);
@@ -278,6 +281,7 @@ int panel(void)
 	if (!display)
 		return 90;
 	b.display = display;
+
 	struct wl_registry *registry = wl_display_get_registry(display);
 	wl_registry_add_listener(registry, &registry_listener, &b);
 	if (wl_display_roundtrip(display) < 0 || !b.compositor || !b.output || !b.buffers ||
@@ -307,6 +311,7 @@ int panel(void)
 	int memory = memfd_create("panel", MFD_ALLOW_SEALING);
 	if (memory < 0 || ftruncate(memory, (off_t)size) != 0 ||
 	    fcntl(memory, F_ADD_SEALS, F_SEAL_SHRINK) != 0)
+
 		return 93;
 	void *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, memory, 0);
 	if (pixels == MAP_FAILED)
@@ -324,6 +329,7 @@ int panel(void)
 	wl_region_destroy(region);
 	wl_surface_attach(surface, buffer, 0, 0);
 	wl_surface_damage_buffer(surface, 0, 0, (int32_t)b.width, (int32_t)b.height);
+
 	wl_surface_commit(surface);
 	if (wl_display_roundtrip(display) < 0)
 		return 94;

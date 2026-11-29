@@ -50,6 +50,7 @@ pub fn resource(resource: Handle) -> Result<Resource, Status> {
         bytes.copy_from_slice(&record[at..at + 8]);
         u64::from_le_bytes(bytes)
     };
+
     let mut kind = [0u8; 4];
     kind.copy_from_slice(&record[..4]);
     Ok(Resource {
@@ -84,6 +85,7 @@ pub fn msi_interrupts(
         "{} bytes for {count} messages",
         messages.len()
     );
+
     let mut out = vec![0; count as usize];
 
     // SAFETY: the pointers describe `count` handles and at least `count`
@@ -98,6 +100,7 @@ pub fn msi_interrupts(
             messages.as_mut_ptr(),
         )
     };
+
     status(s)?;
     Ok(out
         .into_iter()
@@ -122,6 +125,7 @@ pub fn physical_memory(
     cache: u32,
 ) -> Result<OwnedHandle, Status> {
     let mut out = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let s = unsafe { sys::mem_create_physical(resource, base, size, cache, &mut out) };
     created(s, out)
@@ -171,6 +175,7 @@ pub fn pin(
     options: u32,
 ) -> Result<OwnedHandle, Status> {
     let mut out = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let s = unsafe { sys::bti_pin(bti, memory, offset, size, options, &mut out) };
     created(s, out)
@@ -205,6 +210,7 @@ impl Mapping {
         len: u64,
     ) -> Result<Mapping, Status> {
         let mut at = 0;
+
         // SAFETY: the out pointer is valid for the call; the kernel picks
         // a free range, which nothing else of the process uses.
         status(unsafe { sys::vm_map(process, options, 0, memory, offset, len, &mut at) })?;
@@ -342,6 +348,7 @@ impl IoPorts {
         status(unsafe {
             sys::process_ioports_enable(process, resource.raw(), base.into(), count.into())
         })?;
+
         Ok(IoPorts {
             base,
             count,

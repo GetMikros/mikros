@@ -8,6 +8,7 @@ use crate::supervise::{self, Done, Manager};
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use mikros_manifest::Need;
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::driver::{
@@ -59,6 +60,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                         Ok((id, Added::Bound)) => {
                             m.spawner.spawn(supervise::supervise(m.clone(), id))
                         }
+
                         Ok((id, Added::Again)) => {
                             m.spawner.spawn(supervise::reconnect(m.clone(), id))
                         }
@@ -83,6 +85,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     }
                     responder.reply(s, id.map(|id| DeviceManagerPublishServiceResponse { id }))
                 }
+
                 R::RequestResource(request, responder) => {
                     let resource = request_resource(&m, caller, &request);
                     let reply =
@@ -94,12 +97,14 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     let reset = request_reset(&m, caller).await;
                     responder.reply(s, reset.map(|()| DeviceManagerRequestResetResponse {}))
                 }
+
                 R::GetKeptChild(request, responder) => {
                     let kept = m
                         .devices
                         .borrow()
                         .kept_child(caller, &request.name)
                         .map(crate::start::description);
+
                     let reply = kept
                         .map(|device| DeviceManagerGetKeptChildResponse { device })
                         .ok_or(Status::NotFound);
@@ -121,6 +126,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
 async fn request_reset(m: &Manager, caller: u64) -> Result<(), Status> {
     let client = {
         let devices = m.devices.borrow();
+
         let parent = devices
             .get(caller)
             .and_then(|d| d.parent)
@@ -151,6 +157,7 @@ enum Added {
     /// Added a new device and bound a driver to it, which starts once the
     /// root partition is decided, since the device is a candidate.
     Held,
+
     /// Added a new device, which has no driver.
     Unbound,
     /// Gave back a device that was kept for the restarted driver of its
@@ -188,6 +195,7 @@ async fn add_device(
         .boot_display
         .as_ref()
         .filter(|boot| boot.is(caller, &request.name));
+
     let mut hardware_ids = request.hardware_ids;
     if boot.is_some() {
         hardware_ids.push(boot_display::DISPLAY_BOOT_FRAMEBUFFER.into());
@@ -205,6 +213,7 @@ async fn add_device(
         .into_iter()
         .map(|p| (p.key, p.value))
         .collect();
+
     if let Some(boot) = boot {
         properties.extend(boot.properties.iter().cloned());
         boot.given.set(boot_display::Given::Function);
@@ -229,6 +238,7 @@ async fn add_device(
         Some(caller),
         request.resources,
     );
+
     let bound = devices.bind_device(id, &m.drivers.borrow());
     let added = match (bound, m.profiles.added(id, &devices, bound)) {
         (true, true) => Added::Held,
@@ -247,6 +257,7 @@ fn root_file_system(m: &Rc<Manager>, caller: u64, id: u64) {
     if !m.profiles.is_root(caller) {
         return;
     }
+
     let m2 = m.clone();
     m.spawner.spawn(async move {
         let instance = alloc::format!("{id}");
@@ -261,6 +272,7 @@ fn root_file_system(m: &Rc<Manager>, caller: u64, id: u64) {
 /// `ACCESS_DENIED` when its parent is another device.
 async fn remove_device(m: &Rc<Manager>, caller: u64, id: u64) -> Result<(), Status> {
     let parent = m.devices.borrow().get(id).map(|d| d.parent);
+
     match parent {
         None => Err(Status::NotFound),
         Some(parent) if parent != Some(caller) => Err(Status::AccessDenied),
@@ -282,6 +294,7 @@ fn request_resource(
     request: &DeviceManagerRequestResourceRequest,
 ) -> Result<OwnedHandle, Status> {
     let devices = m.devices.borrow();
+
     let device = devices.get(caller).ok_or(Status::BadState)?;
     let bound = device.driver.as_ref().ok_or(Status::BadState)?;
     let drivers = m.drivers.borrow();
@@ -298,6 +311,7 @@ fn request_resource(
     if kind == KIND_MMIO && !may_map(m, &driver.name, base, size) {
         return Err(Status::AccessDenied);
     }
+
     if kind == KIND_BTI {
         let (first, end) = requester_ids(device).ok_or(Status::AccessDenied)?;
         let covered = base
@@ -321,6 +335,7 @@ fn may_map(m: &Manager, driver: &str, base: u64, size: u64) -> bool {
     let end = base.saturating_add(size);
     let overlaps = |&(start, len): &(u64, u64)| start < end && base < start.saturating_add(len);
     let within = |&(start, len): &(u64, u64)| start <= base && end <= start.saturating_add(len);
+
     if driver == ACPI_SERVER {
         return true;
     }
@@ -338,6 +353,7 @@ fn requester_ids(device: &Device) -> Option<(u64, u64)> {
     if !device.hardware_ids.iter().any(|id| id == HOST_BRIDGE) {
         return None;
     }
+
     let property = |key: &str| {
         let (_, value) = device.properties.iter().find(|(k, _)| k == key)?;
         value.parse::<u64>().ok()

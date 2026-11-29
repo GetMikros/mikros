@@ -59,6 +59,7 @@ impl Permissions {
     ) {
         let directory = Rc::new(DirectoryAsyncClient::new(directory, reactor.clone()));
         *self.directory.borrow_mut() = Some(directory.clone());
+
         let Ok((client, server)) = endpoints::<Broker>() else {
             return;
         };
@@ -71,6 +72,7 @@ impl Permissions {
         }
         let broker = Rc::new(BrokerAsyncClient::new(client, reactor.clone()));
         *self.broker.borrow_mut() = Some(broker.clone());
+
         if let Ok((client, server)) = endpoints::<AppNumbers>() {
             let connected = directory
                 .connect(APP_NUMBERS.into(), None, server.into_handle())
@@ -93,6 +95,7 @@ impl Permissions {
         let Some(numbers) = self.numbers.borrow().clone() else {
             return 0;
         };
+
         match numbers.number(app_id.into()).await {
             Ok(Ok(r)) => {
                 self.known.borrow_mut().insert(app_id.into(), r.number);
@@ -113,6 +116,7 @@ impl Permissions {
         if bootstrap && !self.serving.get() {
             return permission == SET_IDENTITY;
         }
+
         let Some(broker) = self.broker.borrow().clone() else {
             return false;
         };
@@ -143,6 +147,7 @@ impl Permissions {
         permission: &str,
     ) -> Result<Decision, Status> {
         let broker = self.watcher(reactor).await.ok_or(Status::BadState)?;
+
         match broker
             .request(client, permission.into(), String::new())
             .await

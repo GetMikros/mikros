@@ -26,6 +26,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::ServerEnd;
+
 use mikros_rt::interfaces::mikros::fs::{
     Error, NodeAsyncClient, Union, UnionAsyncServer, UnionCreateRequest, UnionCreateResponse,
     UnionCreateRevocableResponse, UnionRequest, UnionRevokeResponse,
@@ -47,6 +48,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let received = executor.block_on(managed::receive_async(bootstrap, reactor.clone(), |_| {}));
+
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -61,12 +63,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let provider = managed.handles.remove(at).handle;
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
     let domains = Rc::new(revocable::Domains::default());
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
             // the server end closes the connection.
             if c.protocol == PROTOCOL && c.instance.is_none() {
                 let end = ServerEnd::new(c.server);
+
                 let task = serve(end, domains.clone(), reactor.clone(), spawner.clone());
                 spawner.spawn(task);
             }
@@ -88,6 +92,7 @@ async fn serve(
         let s = server.server();
         let _ = match request {
             UnionRequest::Create(q, r) => r.reply(s, create(q, &reactor, &spawner)),
+
             UnionRequest::CreateRevocable(q, r) => {
                 let created = domains.get(q.key).map(|domain| {
                     let backing = NodeAsyncClient::new(q.directory, reactor.clone());
@@ -99,6 +104,7 @@ async fn serve(
                         reactor.clone(),
                         spawner.clone(),
                     );
+
                     spawner.spawn(task);
                     UnionCreateRevocableResponse {}
                 });
@@ -131,6 +137,7 @@ fn create(
         .into_iter()
         .map(|l| Rc::new(NodeAsyncClient::new(l.directory, reactor.clone())))
         .collect();
+
     let view = Rc::new(View {
         writable,
         rights: q.rights,

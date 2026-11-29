@@ -13,6 +13,7 @@ struct Tm {
     min: c_int,
     hour: c_int,
     mday: c_int,
+
     mon: c_int,
     year: c_int,
     wday: c_int,
@@ -45,6 +46,7 @@ pub fn now() -> Option<Moment> {
     if unsafe { localtime_r(&seconds, tm.as_mut_ptr()) }.is_null() {
         return None;
     }
+
     // SAFETY: `localtime_r` filled it in.
     let tm = unsafe { tm.assume_init() };
     Some(Moment {

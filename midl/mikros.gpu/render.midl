@@ -29,6 +29,7 @@ protocol Render {
     @4 ImportBuffer(token base.Token) -> (buffer u32, size u64,
                                       memory handle<MemoryObject>?) error base.Status;
     @5 ImportSync(timeline handle<Timeline, WAIT | SIGNAL>) -> (sync u32) error base.Status;
+
     @6 DestroySync(sync u32);
     @7 DriverCommand(op u32, data vector<u8, 16384>,
                       handles vector<handle, 8>) -> (data vector<u8, 16384>,

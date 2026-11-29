@@ -24,6 +24,7 @@ pub fn run(managed: &Managed, checks: &[Check]) -> i64 {
     for (number, (name, check)) in checks.iter().enumerate() {
         if let Err(Failure { what, status }) = check(&own) {
             let line = format!("{name} FAILED: {what} ({status})\n");
+
             if let Some(stderr) = managed.handles.iter().find(|h| h.id == STDERR_ID) {
                 let mut written = 0;
                 // SAFETY: the pointer and length describe `line`.
@@ -36,6 +37,7 @@ pub fn run(managed: &Managed, checks: &[Check]) -> i64 {
                     )
                 };
             }
+
             return number as i64 + 1;
         }
     }

@@ -22,6 +22,7 @@ pub fn act(power: Power) -> ! {
         let (value, _) = runtime::get_variable(name, &vendor, &mut buf).ok()?;
         power::u64_value(value)
     });
+
     if let Some(value) = plan.os_indications {
         let attributes = VariableAttributes::from_bits_retain(OS_INDICATIONS_ATTRIBUTES);
         let _ = runtime::set_variable(name, &vendor, attributes, &value.to_le_bytes());

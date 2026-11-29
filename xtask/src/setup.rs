@@ -43,6 +43,7 @@ pub fn run(args: &Args) -> Result<()> {
                 println!("missing  {} ({})", tool.name, tool.program);
                 missing.push(tool);
             }
+
             Status::Missing => {
                 println!(
                     "missing  {} ({}), need {} or newer",
@@ -110,6 +111,7 @@ fn install(missing: &[&Tool]) -> Result<()> {
         print_install_commands(missing);
         bail!("could not detect a supported Linux distribution for --install");
     };
+
     for tool in missing {
         let command = tool.install_command(distro);
         if !confirm(&format!("Run `{}`?", command.join(" ")))? {
@@ -119,6 +121,7 @@ fn install(missing: &[&Tool]) -> Result<()> {
             .args(&command[1..])
             .status()
             .with_context(|| format!("failed to start `{}`", command[0]))?;
+
         if !status.success() {
             bail!("`{}` failed with {status}", command.join(" "));
         }

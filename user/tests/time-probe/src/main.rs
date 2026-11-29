@@ -55,6 +55,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let directory = DirectoryClient::new(managed.header.directory);
+
     let Some(clock) = connect(&directory) else {
         return 1;
     };
@@ -91,6 +92,7 @@ fn boot_time(handles: &[StartupHandle]) -> Option<i64> {
             unsafe { sys::mem_read(info.handle.raw(), at, buf.as_mut_ptr(), buf.len() as u64) };
         (status == mikros_rt::OK).then_some(())
     };
+
     let (mut flags, mut seconds) = ([0u8; 4], [0u8; 8]);
     read(0x04, &mut flags)?;
     read(0x60, &mut seconds)?;
@@ -119,10 +121,12 @@ fn page_offset(process: sys::Handle, page: sys::Handle) -> Option<(u32, i64)> {
             let after = (p as *const u32).read_volatile();
             (before, version, offset, after)
         };
+
         if before % 2 == 0 && before == after {
             return (version, offset);
         }
     };
+
     let read = read();
     // SAFETY: the call takes no pointers.
     unsafe { sys::vm_unmap(process, at, PAGE) };
@@ -138,6 +142,7 @@ fn probe(
     // UTC is the boot time plus the monotonic clock.
     let boot = boot_time(handles).ok_or(2)?;
     let utc = clock.get_utc(FOREVER).map_err(|_| 3)?.utc;
+
     if (utc - (boot + now())).abs() > SLACK {
         return Err(3);
     }
@@ -151,6 +156,7 @@ fn probe(
     }
 
     let mut at = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let writable = unsafe {
         sys::vm_map(
@@ -163,6 +169,7 @@ fn probe(
             &mut at,
         )
     };
+
     if writable == mikros_rt::OK {
         return Err(6);
     }
@@ -182,6 +189,7 @@ fn probe(
     if !(set..set + SLACK).contains(&utc) {
         return Err(10);
     }
+
     let (_, offset) = page_offset(process, page.raw()).ok_or(11)?;
     if (now() + offset - set).abs() > SLACK {
         return Err(11);
@@ -198,6 +206,7 @@ fn probe(
     ) {
         return Err(13);
     }
+
     // The process manager gets the page once the service runs, and none
     // waits for it; when it had the page as the probe started, the
     // probe's startup holds the page that the service writes.

@@ -53,6 +53,7 @@ impl File {
         if offset >= end {
             return Ok(alloc::vec::Vec::new());
         }
+
         let mut data = alloc::vec![0u8; (end - offset) as usize];
         // SAFETY: the pointer and length describe `data`.
         let status =
@@ -80,6 +81,7 @@ impl File {
                         None => sys::mem_create(capacity, RESIZABLE, &mut raw),
                     }
                 };
+
                 if status != mikros_rt::OK {
                     return Err(Failed::NoSpace);
                 }
@@ -98,9 +100,11 @@ impl File {
                             _ => Ok(()),
                         }
                     }
+
                     _ => Err(Failed::NoSpace),
                 }
             }
+
             Some(_) => Ok(()),
         }
     }
@@ -115,6 +119,7 @@ impl File {
             return Ok(());
         }
         self.not_run()?;
+
         self.reserve(end.max(self.size))?;
         let mem = self.mem.as_ref().ok_or(Failed::Io)?;
         // SAFETY: the pointer and length describe `data`.
@@ -149,6 +154,7 @@ impl File {
                 }
                 return Err(Failed::Io);
             }
+
             // The rest of the last page reads as zero once the file grows.
             let tail = (capacity - size) as usize;
             if tail > 0 {
@@ -178,6 +184,7 @@ impl File {
     /// the file is run from.
     pub fn shared(&mut self, rights: u32, fs: &Fs) -> Result<OwnedHandle, Failed> {
         let execute = rights & EXECUTE != 0;
+
         let write = rights & WRITE != 0;
         if write {
             self.not_run()?;
@@ -189,6 +196,7 @@ impl File {
         self.reserve(self.size)?;
         let paged = match &self.paged {
             Some(paged) => paged.clone(),
+
             None => {
                 let pager = fs.pager.as_ref().ok_or(Failed::Io)?;
                 let backing = self.mem.clone().ok_or(Failed::Io)?;
@@ -212,6 +220,7 @@ impl File {
         if unsafe { sys::mem_clone(mem.raw(), 0, 0, len, &mut raw) } != mikros_rt::OK {
             return Err(Failed::NoSpace);
         }
+
         let mut out = 0;
         // SAFETY: the out pointer is valid for the call; the kernel closes
         // the old handle.

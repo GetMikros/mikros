@@ -39,6 +39,7 @@ fn share(root: u64, virt: u64, size: u64, writable: bool, executable: bool) {
         user: false,
         policy: Policy::Cached,
     };
+
     for page in (virt..virt + size).step_by(PAGE_SIZE as usize) {
         let phys = Mapper::existing(&mut FrameTables, space::root(), false)
             .translate(page)
@@ -58,6 +59,7 @@ pub fn add_cpu(cpu: &PerCpu, ist_tops: [u64; 4]) {
     if !mitigations::isolation() {
         return;
     }
+
     assert!(
         !COPIED.load(Ordering::Acquire),
         "isolation: processor added after tables for user mode were made"
@@ -72,6 +74,7 @@ pub fn add_cpu(cpu: &PerCpu, ist_tops: [u64; 4]) {
             let start = start as *const u8 as u64;
             (start, end as *const u8 as u64 - start)
         };
+
         // SAFETY: the linker script defines the four symbols.
         let (text, text_size) = range(unsafe { &__entry_text_start }, unsafe { &__entry_text_end });
         // SAFETY: as above.
@@ -89,6 +92,7 @@ pub fn add_cpu(cpu: &PerCpu, ist_tops: [u64; 4]) {
         true,
         false,
     );
+
     for top in ist_tops {
         let size = crate::gdt::IST_STACK_SIZE;
         share(root, top - size, size, true, false);

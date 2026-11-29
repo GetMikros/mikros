@@ -28,6 +28,7 @@ pub async fn serve(
     directory: Rc<DirectoryAsyncClient>,
 ) {
     let server = OwnReaderAsyncServer::new(end, reactor.clone());
+
     while let Ok(OwnReaderRequest::Read(read, responder)) = server.next().await {
         let owned = owned(&directory, &reactor, &client.app_id).await;
         let max = usize::try_from(read.max).unwrap_or(BATCH).min(BATCH);
@@ -46,6 +47,7 @@ async fn owned(directory: &DirectoryAsyncClient, reactor: &Reactor, app_id: &str
     let Ok((client, server)) = endpoints::<Installer>() else {
         return Vec::new();
     };
+
     let connected = directory
         .connect(INSTALLER.into(), None, server.into_handle())
         .await;
@@ -61,6 +63,7 @@ async fn owned(directory: &DirectoryAsyncClient, reactor: &Reactor, app_id: &str
             Ok(Ok(r)) => r.packages,
             _ => return owned,
         };
+
         let Some(last) = page.last().map(|p| p.id.clone()) else {
             return owned;
         };

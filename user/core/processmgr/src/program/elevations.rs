@@ -17,6 +17,7 @@ use mikros_rt::interfaces::mikros::service::{ClientIdentity, Directory};
 /// Serves `Elevations` on `end` until it closes.
 pub async fn serve(shared: Rc<Shared>, end: ServerEnd<Elevations>) {
     let server = ElevationsAsyncServer::new(end, shared.reactor.clone());
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -24,6 +25,7 @@ pub async fn serve(shared: Rc<Shared>, end: ServerEnd<Elevations>) {
                 let set = set_admin(&shared, q.koid, q.admin).await;
                 r.reply(s, set.map(|()| ElevationsSetAdminResponse {}))
             }
+
             ElevationsRequest::GetAdmin(q, r) => {
                 let admin = running(&shared, q.koid)
                     .and_then(|pid| shared.records.borrow().get(pid).map(|r| r.admin))
@@ -63,6 +65,7 @@ async fn set_admin(shared: &Shared, koid: u64, admin: u32) -> Result<(), Status>
             return Err(Status::BadState);
         }
         record.admin = admin;
+
         ClientIdentity {
             pid,
             user: record.user,
@@ -76,6 +79,7 @@ async fn set_admin(shared: &Shared, koid: u64, admin: u32) -> Result<(), Status>
     let control = shared.control.borrow().clone().ok_or(Status::BadState)?;
     let (client, server) = endpoints::<Directory>().map_err(|_| Status::NoResources)?;
     crate::program::processes::bind(&control, identity, server).await?;
+
     // The process may have ended, and its ID gone to another, while
     // the service manager bound it.
     if let Some(record) = shared

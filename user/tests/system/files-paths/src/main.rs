@@ -93,6 +93,7 @@ fn main() {
             std::process::exit(checks.len() as i32 + 1);
         }
     };
+
     for (number, (name, check)) in checks.iter().enumerate() {
         if let Err(Failure { what, status }) = check(&folder) {
             eprintln!("{name} FAILED: {what} ({status})");
@@ -143,6 +144,7 @@ pub fn run_with(program: &str, arguments: &[&str], with: &With) -> Result<Run, F
             None => command.env_remove(name),
         };
     }
+
     let output = command
         .output()
         .map_err(|_| failed("starting the command"))?;
@@ -158,6 +160,7 @@ pub fn run_with(program: &str, arguments: &[&str], with: &With) -> Result<Run, F
 pub fn ensure(run: &Run, what: &'static str, ok: bool) -> Result<(), Failure> {
     match ok {
         true => Ok(()),
+
         false => {
             let _ = writeln!(std::io::stderr(), "out: {:?}\nerr: {:?}", run.out, run.err);
             Err(Failure {
@@ -210,6 +213,7 @@ fn pwd_writes_the_folder(dir: &Folder) -> Result<(), Failure> {
     let r = run_with(PWD, &[], &logical)?;
     wrote(&r, "$PWD", &format!("{given}\n"))?;
     let r = run_with(PWD, &["-L", "-P"], &logical)?;
+
     wrote(&r, "the folder with -P", &resolved)?;
     let stale = With {
         folder: Some(&sub),
@@ -237,6 +241,7 @@ fn realpath_resolves(dir: &Folder) -> Result<(), Failure> {
     let both = format!("{}\n{}\n", dir.resolved("a"), dir.resolved("a"));
     wrote(&r, "the link and the dots resolved", &both)?;
     let r = run(REALPATH, &["-m", &dir.at("no/x")])?;
+
     wrote(
         &r,
         "missing components with -m",
@@ -268,6 +273,7 @@ fn realpath_names_what_is_missing(dir: &Folder) -> Result<(), Failure> {
         "new",
     )?;
     let r = run(REALPATH, &[])?;
+
     refused(
         &r,
         "refusing no operands",
@@ -284,6 +290,7 @@ fn readlink_reads_links(dir: &Folder) -> Result<(), Failure> {
         "no newline with -n",
         "a",
     )?;
+
     let r = run(READLINK, &["-f", &dir.at("l")])?;
     wrote(
         &r,
@@ -311,6 +318,7 @@ fn basename_strips(_: &Folder) -> Result<(), Failure> {
         "a name with slashes",
         "lib\n",
     )?;
+
     wrote(&run(BASENAME, &["/"])?, "the root", "/\n")?;
     let r = run(BASENAME, &["-a", "-z", "x/y", "z/"])?;
     wrote(&r, "many names with NUL", "y\0z\0")?;
@@ -330,6 +338,7 @@ fn basename_bad_arguments(_: &Folder) -> Result<(), Failure> {
         "basename: ",
         "missing operand",
     )?;
+
     let r = run(BASENAME, &["a", "b", "c"])?;
     refused(
         &r,
@@ -355,6 +364,7 @@ fn dirname_bad_arguments(_: &Folder) -> Result<(), Failure> {
         "dirname: ",
         "missing operand",
     )?;
+
     let r = run(DIRNAME, &["--nope", "a"])?;
     refused(
         &r,
@@ -374,6 +384,7 @@ fn mktemp_makes_files_and_folders(dir: &Folder) -> Result<(), Failure> {
     let path = r.out.trim_end();
     let start = "/tmp/tmp.";
     let named = path.starts_with(start) && path.len() == start.len() + 10;
+
     ensure(&r, "a name in $TMPDIR", r.status == 0 && named)?;
     let file = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0);
     let _ = std::fs::remove_file(path);
@@ -391,6 +402,7 @@ fn mktemp_makes_files_and_folders(dir: &Folder) -> Result<(), Failure> {
     ensure(&r, "a folder in the folder of -p", folder)?;
     let r = run_with(MKTEMP, &["-u", "y.XXX"], &with)?;
     let path = r.out.trim_end().to_string();
+
     ensure(
         &r,
         "a name with -u",
@@ -404,6 +416,7 @@ fn mktemp_refuses(dir: &Folder) -> Result<(), Failure> {
     let r = run(MKTEMP, &["-p", &dir.at(""), "aXX"])?;
     refused(&r, "a template of two X", 2, "mktemp: ", "at least 3 X")?;
     let r = run(MKTEMP, &["-p", &dir.at("no"), "aXXX"])?;
+
     refused(
         &r,
         "a folder that is not there",

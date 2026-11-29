@@ -34,6 +34,7 @@ enum Outcome {
     BootsLater(&'static str),
     /// The menu stays up, starting nothing.
     Stays,
+
     /// QEMU exits without the kernel starting.
     PowersOff,
     /// The firmware starts the boot menu again.
@@ -50,6 +51,7 @@ struct Run {
     entries: Option<&'static str>,
     /// Another system's boot file put on the boot volume, if any.
     other: Option<&'static str>,
+
     /// Whether a key is pressed again and again while the boot menu
     /// starts.
     hold: bool,
@@ -96,6 +98,7 @@ const RUNS: [Run; 8] = [
         other: None,
         hold: false,
         keys: &[],
+
         outcome: Outcome::Boots(WAITING),
     },
     // Without an entries file, another system on the boot volume makes
@@ -116,6 +119,7 @@ const RUNS: [Run; 8] = [
         other: None,
         hold: false,
         keys: &[],
+
         outcome: Outcome::Stays,
     },
     // A held key shows the menu where the missing entries file would
@@ -137,6 +141,7 @@ const RUNS: [Run; 8] = [
         other: None,
         hold: false,
         keys: &["right", "ret"],
+
         outcome: Outcome::Boots(KERNEL_STARTS),
     },
     // Without an entries file, the second card starts the previous
@@ -157,6 +162,7 @@ const RUNS: [Run; 8] = [
         other: None,
         hold: true,
         keys: &["right", "right", "right", "right", "ret"],
+
         outcome: Outcome::PowersOff,
     },
     Run {
@@ -178,6 +184,7 @@ fn serial(log: &Path) -> String {
 /// key stroke as it starts.
 fn hold_key(socket: &Path, log: &Path, qemu: &mut Child, deadline: Instant) -> Result<()> {
     let mut until = None;
+
     while until.is_none_or(|u| Instant::now() < u) {
         if until.is_none() && serial(log).contains(FIRMWARE_STARTS) {
             until = Some(Instant::now() + Duration::from_secs(2));
@@ -185,6 +192,7 @@ fn hold_key(socket: &Path, log: &Path, qemu: &mut Child, deadline: Instant) -> R
         if qemu.try_wait()?.is_some() || Instant::now() > deadline {
             bail!("the boot menu did not start");
         }
+
         // The monitor may not listen yet right after QEMU starts.
         let _ = monitor(socket, "sendkey a");
         std::thread::sleep(Duration::from_millis(100));
@@ -211,6 +219,7 @@ fn wait_for_menu(socket: &Path, dir: &Path, deadline: Instant) -> Result<()> {
         if serial(&dir.join("serial.log")).contains(KERNEL_STARTS) {
             bail!("the boot menu started an entry without being asked");
         }
+
         if Instant::now() > deadline {
             bail!("the menu did not come up");
         }
@@ -229,6 +238,7 @@ fn boot(
     timeout: Duration,
 ) -> Result<()> {
     let log = dir.join("serial.log");
+
     let socket = monitor_socket(dir);
     let reboot = matches!(run.outcome, Outcome::Restarts);
     let mut qemu = start(machine, dir, reboot)?;
@@ -240,6 +250,7 @@ fn boot(
         } else {
             wait_for_line(&log, FIRMWARE_STARTS, &mut qemu, deadline)?;
         }
+
         if !run.keys.is_empty() {
             std::thread::sleep(SETTLE);
             wait_for_menu(&socket, dir, deadline)?;
@@ -260,6 +271,7 @@ fn boot(
                 }
                 wait_for_line(&log, line, &mut qemu, deadline)?;
             }
+
             Outcome::Stays => {
                 std::thread::sleep(SETTLE);
                 if serial(&log).contains(KERNEL_STARTS) || qemu.try_wait()?.is_some() {
@@ -288,6 +300,7 @@ fn boot(
                 let booted = format!("booted {previous}, MikrosBoot missing");
                 wait_for_line(&log, &booted, &mut qemu, deadline)?;
             }
+
             Outcome::Restarts => loop {
                 if serial(&log).matches(FIRMWARE_STARTS).count() >= 2 {
                     break;
@@ -317,6 +330,7 @@ pub fn run(
 ) -> Result<()> {
     for run in &RUNS {
         let dir = dir.join(run.name);
+
         fs::create_dir_all(&dir)?;
         let files: Vec<(&str, &[u8])> = run
             .entries
@@ -333,6 +347,7 @@ pub fn run(
             _ => image::create_with(kind, built, &disk, "", &files)?,
         }
         let previous = root::previous_version(kind);
+
         boot(machine, &dir, run, &previous, timeout).with_context(|| {
             format!(
                 "boot menu run {} failed; serial output in {}",

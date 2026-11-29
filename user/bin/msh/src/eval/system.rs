@@ -33,6 +33,7 @@ pub struct Run {
     /// The last program's output is returned rather than written to the
     /// shell's standard output.
     pub capture: bool,
+
     pub background: bool,
     /// The command as typed, for job control.
     pub text: String,
@@ -68,6 +69,7 @@ pub trait System: glob::Folders {
     fn write_file(&mut self, path: &str, bytes: &[u8], append: bool) -> Result<(), String>;
     /// Whether a file is at `path`, and if so whether it may be run.
     fn executable(&self, path: &str) -> Option<bool>;
+
     /// The home folder of the user `name`, when there is such a user.
     fn home_of(&self, _name: &str) -> Option<String> {
         None
@@ -87,6 +89,7 @@ pub trait System: glob::Folders {
     fn resume(&mut self, id: &str, foreground: bool) -> Result<Ran, String>;
     /// Sends `signal` to `target`, a job ID or a process ID.
     fn kill(&mut self, target: &str, signal: i32) -> Result<(), String>;
+
     /// Replaces the shell with `program`, returning only why it could not.
     fn exec(&mut self, program: Program) -> String;
     /// The names of the things of the system of kind `thing`, for

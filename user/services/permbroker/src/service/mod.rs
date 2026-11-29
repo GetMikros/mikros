@@ -30,6 +30,7 @@ const FOLDER: &str = "system.permbroker";
 const APP_ID: &str = "system.permbroker";
 /// The protocol the broker provides.
 const PROTOCOL: &str = "mikros.permissions.Broker";
+
 /// The numbers of app IDs, for every process.
 const APP_NUMBERS: &str = "mikros.permissions.AppNumbers";
 /// The grants of manifests and grant lists (MIKSPEC-0037.R65).
@@ -54,6 +55,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let Some(store) = take(&mut managed.handles, HandleRole::User, MANIFEST_ID)
         .and_then(|mem| manifest_store(&mem))
     else {
@@ -89,6 +91,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         }
     });
+
     PANIC_EXIT_CODE
 }
 
@@ -103,6 +106,7 @@ fn take(handles: &mut Vec<StartupHandle>, role: HandleRole, id: u32) -> Option<O
 /// manifest of this service.
 fn manifest_store(mem: &OwnedHandle) -> Option<Store> {
     let (_, rights) = mikros_rt::midl::handle_info(mem.raw())?;
+
     if rights & RIGHT_WRITE != 0 {
         return None;
     }
@@ -118,6 +122,7 @@ fn manifest_store(mem: &OwnedHandle) -> Option<Store> {
         return None;
     }
     let mut bytes = vec![0u8; size as usize];
+
     objects::read_memory(mem.raw(), 0, &mut bytes).ok()?;
     // The object may be larger than the manifest, which then ends at
     // the zero bytes that fill the rest.

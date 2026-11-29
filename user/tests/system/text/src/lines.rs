@@ -46,6 +46,7 @@ fn sort_by_keys_and_numbers() -> Result<(), Failure> {
     let got = run_with(&sort, &["-V"], Some(b"v1.10\nv1.9\n"))?;
     wrote(&got, "sorting versions", "v1.9\nv1.10\n")?;
     let input = b"b:2:x\na:10:y\nc:1:z\n";
+
     let got = run_with(&sort, &["-t", ":", "-k", "2,2n"], Some(input))?;
     wrote(&got, "sorting by a key", "c:1:z\nb:2:x\na:10:y\n")?;
     let got = run_with(&sort, &["-t:", "-k3r"], Some(input))?;
@@ -63,6 +64,7 @@ fn sort_checks_and_writes_a_file() -> Result<(), Failure> {
     let got = run_with(&sort, &["-c"], Some(b"a\nb\nb\n"))?;
     wrote(&got, "finding sorted lines sorted", "")?;
     let got = run_with(&sort, &["-c"], Some(b"a\nc\nb\n"))?;
+
     ensure(
         &got,
         "naming the line out of order",
@@ -82,6 +84,7 @@ fn sort_names_what_is_missing() -> Result<(), Failure> {
     let missing = path("sort-missing");
     let got = run(&utility("sort"), &[&missing, &present])?;
     refused(&got, "failing", "sort", 1)?;
+
     ensure(
         &got,
         "naming the missing file",
@@ -116,6 +119,7 @@ fn uniq_merges() -> Result<(), Failure> {
     wrote(&got, "only unique lines without case", "b\nA\n")?;
     let got = run_with(&uniq, &["-f", "1"], Some(b"1 x\n2 x\n3 y\n"))?;
     wrote(&got, "skipping a field", "1 x\n3 y\n")?;
+
     let list = file("uniq-in", b"x\nx\ny\n")?;
     let out = path("uniq-out");
     let got = run(&uniq, &[&list, &out])?;
@@ -147,6 +151,7 @@ fn cut_cuts() -> Result<(), Failure> {
     wrote(&got, "only lines with the delimiter", "b:c\n")?;
     let got = run_with(&cut, &["-c", "2-3"], Some("äöüx\n".as_bytes()))?;
     wrote(&got, "cutting characters", "öü\n")?;
+
     let got = run_with(&cut, &["-b", "1,3"], Some(b"abcd"))?;
     wrote(&got, "cutting bytes", "ac\n")?;
     let got = run_with(
@@ -184,6 +189,7 @@ fn tr_translates() -> Result<(), Failure> {
     let got = run_with(&tr, &["[:lower:]", "[:upper:]"], Some(b"abc"))?;
     wrote(&got, "translating classes", "ABC")?;
     let got = run_with(&tr, &["-d", "[:digit:]"], Some(b"a1b22c"))?;
+
     wrote(&got, "deleting", "abc")?;
     let got = run_with(&tr, &["-s", " "], Some(b"a   b  c"))?;
     wrote(&got, "squeezing", "a b c")?;

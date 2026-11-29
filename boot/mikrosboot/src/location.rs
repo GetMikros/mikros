@@ -36,6 +36,7 @@ pub fn location(pci: PciLocation, nodes: &[(u8, u8, Vec<u8>)]) -> Result<String,
         .iter()
         .rposition(|&(kind, sub, _)| (kind, sub) == (HARDWARE, PCI))
         .map_or(0, |last| last + 1);
+
     let mut text = format!(
         "pci-{:04x}:{:02x}:{:02x}.{:x}",
         pci.segment,
@@ -56,6 +57,7 @@ pub fn location(pci: PciLocation, nodes: &[(u8, u8, Vec<u8>)]) -> Result<String,
                 .map(|&parent| format!("usb-{}", u32::from(parent) + 1)),
             _ => None,
         };
+
         text.push('/');
         text.push_str(&part.ok_or(unlocated)?);
     }
@@ -94,6 +96,7 @@ mod tests {
             location(pci(0, 3, 0, 0), &nvme),
             Ok("pci-0000:03:00.0/nvme-1".into())
         );
+
         let mut sata = to_pci(0x1F, false);
         sata.push((MESSAGING, SATA, vec![2, 0, 0xFF, 0xFF, 0, 0]));
         assert_eq!(
@@ -109,6 +112,7 @@ mod tests {
             location(pci(1, 0, 0x14, 0), &usb),
             Ok("pci-0001:00:14.0/usb-1/usb-3".into())
         );
+
         // A virtio-blk disk is the PCI function itself.
         assert_eq!(
             location(pci(0, 0, 3, 0), &to_pci(3, false)),
@@ -122,6 +126,7 @@ mod tests {
         let mut unit = to_pci(0x14, false);
         unit.push((MESSAGING, USB, vec![0, 0]));
         unit.push((MESSAGING, 0x11, vec![1]));
+
         assert_eq!(
             location(pci(0, 0, 0x14, 0), &unit),
             Err(Unlocated {

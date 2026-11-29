@@ -99,6 +99,7 @@ pub struct Options {
     pub preserve: bool,
     /// Follows links among the sources, which a recursive copy does not.
     pub follow: bool,
+
     pub make: Make,
     pub clobber: Clobber,
     pub force: bool,
@@ -122,6 +123,7 @@ impl Options {
                 (_, true) => Make::Symbolic,
                 _ => Make::Copy,
             },
+
             // Of -n, -i and -f, the last one given decides.
             clobber: match run.last_of(&["-n", "-i", "-f"]) {
                 Some("-n") => Clobber::Never,
@@ -178,6 +180,7 @@ pub fn plan(
         if !is_folder(Path::new(folder)) {
             return Err(Refused::Failed(format!("target {folder} is not a folder")));
         }
+
         Ok(sources.iter().map(|s| inside(folder, s)).collect())
     };
 
@@ -192,6 +195,7 @@ pub fn plan(
         )));
     }
     let (last, sources) = operands.split_last().expect("two operands");
+
     if no_target {
         if operands.len() > 2 {
             return Err(Refused::Invalid(format!("extra operand {last}")));
@@ -267,6 +271,7 @@ mod tests {
             (o.make, o.clobber, o.reflink),
             (Make::Copy, Clobber::Always, Reflink::Auto)
         );
+
         let o = Options::of(&run(&["-a", "a", "b"]));
         assert!(o.recursive && o.preserve && !o.follow);
         let o = Options::of(&run(&["-Rin", "--reflink=never", "a", "b"]));
@@ -281,6 +286,7 @@ mod tests {
             Options::of(&run(&["-if", "a", "b"])).clobber,
             Clobber::Always
         );
+
         assert_eq!(
             conflict(&run(&["-ls", "a", "b"])),
             Some("-l and -s cannot be given together")
@@ -300,6 +306,7 @@ mod tests {
             Ok(vec![pair("a", "dir/a"), pair("x/b/", "dir/b")])
         );
         assert_eq!(pairs(&["a", "dir"], None, true), Ok(vec![pair("a", "dir")]));
+
         assert_eq!(
             pairs(&["a", "b"], Some("dir2"), false),
             Ok(vec![pair("a", "dir2/a"), pair("b", "dir2/b")])
@@ -322,6 +329,7 @@ mod tests {
             pairs(&["a", "b", "c"], None, true),
             Err(Refused::Invalid("extra operand c".into()))
         );
+
         assert_eq!(
             pairs(&["a", "b", "c"], None, false),
             Err(Refused::Failed("target c is not a folder".into()))

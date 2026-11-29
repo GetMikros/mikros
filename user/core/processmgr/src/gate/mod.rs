@@ -33,6 +33,7 @@ pub enum Arrival {
     /// No question is open: the caller makes the `Request` and calls
     /// `ended` with its answer. The call waits for it.
     Ask,
+
     /// A `Request` is open: the call waits for its answer.
     Wait,
     /// The answer was `ALLOWED`: the call goes on to the folder.
@@ -118,6 +119,7 @@ impl<W> Machine<W> {
                 self.waiting.push_back(call);
                 Arrival::Ask
             }
+
             Phase::Asking => {
                 self.waiting.push_back(call);
                 Arrival::Wait
@@ -134,6 +136,7 @@ impl<W> Machine<W> {
         if self.phase != Phase::Asking {
             return Vec::new();
         }
+
         let (phase, outcome) = match answer {
             Answer::Allowed => (Phase::Allowed, Outcome::Proceed),
             Answer::Denied => (Phase::Idle, Outcome::Denied),
@@ -177,6 +180,7 @@ pub enum Route {
     Restrict,
     /// Answers the quick call itself, as before an answer.
     Fixed,
+
     /// Fails with `ACCESS_DENIED`: the connection has no subject.
     Refuse,
     /// Waits for the answer and forwards or fails, in a task of its own,
@@ -193,6 +197,7 @@ pub enum Route {
 pub fn route(class: Class, has_subject: bool, unanswered: bool) -> Route {
     match class {
         Class::Restrict => Route::Restrict,
+
         Class::Quick if unanswered => Route::Fixed,
         _ if !has_subject => Route::Refuse,
         Class::Quick | Class::WaitingLock => Route::Alone,

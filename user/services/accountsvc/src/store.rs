@@ -53,6 +53,7 @@ impl Store {
         reactor: &Reactor,
     ) -> Result<Store, Unreadable> {
         let (client, server) = endpoints::<Node>().map_err(|_| Unreadable)?;
+
         flat(
             fs.open(at.into(), OpenFlags::DIRECTORY, 0, RW, server)
                 .await,
@@ -65,6 +66,7 @@ impl Store {
             Err(Failure::Fs(Error::NotFound)) => Users::new(),
             Err(_) => return Err(Unreadable),
         };
+
         let owned = match files::read(&dir, reactor, OWNED, FILE_MAX).await {
             Ok(bytes) => core::str::from_utf8(&bytes)
                 .map_err(|_| Unreadable)?
@@ -74,6 +76,7 @@ impl Store {
             Err(Failure::Fs(Error::NotFound)) => BTreeSet::new(),
             Err(_) => return Err(Unreadable),
         };
+
         Ok(Store {
             dir,
             users: RefCell::new(users),
@@ -128,6 +131,7 @@ impl Store {
         flat(self.dir.open(new.into(), flags, MODE, RW, server).await)?;
         let file = NodeAsyncClient::new(client, reactor.clone());
         let mut at = 0;
+
         while at < bytes.len() {
             let end = bytes.len().min(at + WRITE_MAX);
             let chunk: Vec<u8> = bytes[at..end].into();

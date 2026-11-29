@@ -20,6 +20,7 @@ pub fn build() -> Result<PathBuf> {
     let port = crate::ports::load("sdl3")?;
     let source = crate::ports::source(&port)?;
     let sysroot = crate::sysroot::dir();
+
     let mut options = port.options.clone();
     options.push(format!(
         "-DWAYLAND_SCANNER={}",
@@ -38,6 +39,7 @@ pub fn build() -> Result<PathBuf> {
             ("PKG_CONFIG_SYSROOT_DIR", sysroot.as_path()),
         ],
     )?;
+
     crate::build_systems::check_installed(
         &install,
         &[

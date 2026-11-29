@@ -87,6 +87,7 @@ pub fn build() -> Result<()> {
     let patches = crate::workspace_root().join("tools/llvm/patches");
     let source = patched_source(&archive()?, &dir(), &patches, &[], &[])?;
     let build = dir().join("build");
+
     let mut args = vec![
         format!("-DCMAKE_INSTALL_PREFIX={}", dir().join("install").display()),
         // The source lies in this repository, whose commit would
@@ -109,6 +110,7 @@ pub fn build() -> Result<()> {
         .context("configuring LLVM")?;
         fs::write(&configured, args.join("\n"))?;
     }
+
     crate::port::run(Command::new("ninja").current_dir(&build).args(COMPONENTS))
         .context("building LLVM")
 }
@@ -168,6 +170,7 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
     let configured = build.join(".mikros-cmake-options");
     if fs::read_to_string(&configured).ok() != Some(args.join("\n")) {
         fs::create_dir_all(&build)?;
+
         crate::port::run(
             Command::new("cmake")
                 .args(["-G", "Ninja", "-S"])
@@ -179,6 +182,7 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
         .context("configuring the compiler-rt builtins")?;
         fs::write(&configured, args.join("\n"))?;
     }
+
     crate::port::run(Command::new("ninja").current_dir(&build).arg("install"))
         .context("building the compiler-rt builtins")
 }
@@ -208,6 +212,7 @@ pub fn patched_source(
     if applied.as_deref() == Some(stamp.as_str()) {
         return Ok(source);
     }
+
     let mut touched = fs::read_to_string(dir.join("patched-files"))
         .unwrap_or_default()
         .lines()
@@ -228,6 +233,7 @@ pub fn patched_source(
             .args(parts.iter().map(|part| format!("{SOURCE}/{part}"))),
     )
     .context("extracting the LLVM source")?;
+
     for patch in &patches {
         crate::port::run(
             Command::new("patch")
