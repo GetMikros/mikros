@@ -118,6 +118,7 @@ pub struct Built {
     /// For the test build, the root partition of the takeover run: the
     /// test boot image with a normal driver for QEMU's VGA function.
     pub takeover_image: Option<PathBuf>,
+
     /// For the build with the system tests, the system of the desktop
     /// run: the system image without the session settings.
     pub desktop_image: Option<PathBuf>,
@@ -263,6 +264,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
     println!("built    {}", kernel.display());
     crate::extended::check(&kernel)?;
     println!("checked  {} uses no x87 or vector state", kernel.display());
+
     if matches!(kind, Kind::Debug | Kind::Diag) {
         crate::debug_build::check(&kernel)?;
         println!(
@@ -277,6 +279,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
         let dir = syzkaller_descriptions()?;
         println!("built    {}", dir.display());
     }
+
     let xkbcommon_port = crate::ports::load("xkbcommon")?;
     let xkbcommon = crate::ports::build(&xkbcommon_port)?;
     crate::build_systems::check_installed(
@@ -288,6 +291,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
         ],
         &[],
     )?;
+
     crate::build_systems::check_sonames(&xkbcommon.install, &["libxkbcommon.dlib"])?;
     println!("built    {}", xkbcommon.install.display());
     let keymaps = crate::ports::build(&crate::ports::load("xkeyboard-config")?)?;
@@ -311,6 +315,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
         ],
         &[],
     )?;
+
     crate::build_systems::check_sonames(&freetype.install, &["libfreetype.dlib"])?;
     println!("built    {}", freetype.install.display());
     let wayland = crate::wayland::build()?;
@@ -331,6 +336,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
     let mut dawn_image = None;
     let mut dawn_desktop_image = None;
     let mut stand_in_account = None;
+
     let (boot_image, system_image) = match boot {
         BootImage::System | BootImage::Desktop | BootImage::SystemTests => {
             let tests = boot == BootImage::SystemTests;
@@ -343,6 +349,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let components = crate::components::all()?;
             let edition = boot.edition();
             // What only test images hold is built for them alone, and what
+
             // only the desktop edition holds for it and the test images.
             let built = |runtime| -> Vec<String> {
                 components
@@ -362,6 +369,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     .filter(|a| a.in_edition(edition))
                     .map(|a| a.package),
             );
+
             crate::rust_std::prebuild(&std_programs, kind)?;
             // The components of the boot image: init, the managers, the
             // services that start before the root file system is
@@ -372,6 +380,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // What only the test images hold, besides the system tests,
             // selftest for one: the Dawn run's system has these.
             let mut test_support = Vec::new();
+
             for component in components
                 .iter()
                 .filter(|c| c.in_kind(kind) && c.in_edition(edition))
@@ -388,6 +397,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 }
                 members.extend(own);
             }
+
             if tests {
                 // Two system tests in C, which selftest runs as it runs
                 // the others: the C bindings of the MIDL libraries, built
@@ -409,6 +419,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 // compute shader that glslang compiles here into a header.
                 let shaders = c_dir("vulkan-c");
                 fs::create_dir_all(&shaders)?;
+
                 crate::port::run(
                     Command::new(crate::glslang::build()?.join("glslangValidator"))
                         .args(["-V", "--quiet", "--vn", "square_spv", "-o"])
@@ -426,6 +437,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                         .display()
                         .to_string(),
                 ]);
+
                 let program = c_build(
                     "vulkan-c",
                     &["user/tests/vulkan-c/vulkan.c"],
@@ -435,6 +447,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 println!("built    {}", program.display());
                 only_tests.push(("system/bin/tests/vulkan-c".to_owned(), program));
             }
+
             // The stand-ins that the image holds, built from their files
             // (MIKSPEC-0023.R59): an image of the edition holds those that
             // name it, and a test image holds them all.
@@ -449,6 +462,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     .iter()
                     .filter(|s| tests || s.in_edition(edition))
                     .collect();
+
                 crate::standin_build::build(
                     &all,
                     &held,
@@ -464,6 +478,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             } else {
                 crate::standin_build::Held::default()
             };
+
             stand_in_account = stand_ins.account.clone();
             // The system fonts and the fontconfig configuration that names
             // them as the defaults.
@@ -473,6 +488,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     fonts.ttf.join(file),
                 ));
             }
+
             early.extend([
                 (
                     "system/share/fonts/dejavu/LICENSE".to_owned(),
@@ -488,6 +504,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             early.extend(crate::tzdata::members(&crate::tzdata::zoneinfo()?)?);
             // The services that need the root file system, and what they
             // load, are only in the whole system, so that the service
+
             // manager starts them once the root is available.
             let login = login_members(
                 kind,
@@ -505,6 +522,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 .map(|(at, path)| (at.as_str(), path.as_path()))
                 .collect();
             // The desktop system: the whole system with what the stand-ins
+
             // install and their account, and without the session settings
             // when a stand-in is needed for the desktop to count as
             // installed.
@@ -523,6 +541,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             } else {
                 Vec::new()
             };
+
             if !tests {
                 check_no_tests(&whole)?;
                 check_no_tests(&desktop_members)?;
@@ -538,12 +557,14 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             };
             let system_image = boot_image(kind, name, members)?;
             println!("built    {}", system_image.display());
+
             if tests {
                 if with_desktop {
                     let desktop = boot_image(kind, "desktop.img", &desktop_members)?;
                     println!("built    {}", desktop.display());
                     desktop_image = Some(desktop);
                 }
+
                 if let Some(dawn_test) = dawn_test {
                     // The Dawn run's system: the system with selftest
                     // and what it needs of the test images, and the
@@ -559,6 +580,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                             ("system/bin/tests/dawn-shared", dawn_test.shared),
                         ])
                         .collect();
+
                     let loader = format!("system/libraries/{}", crate::vulkan::LOADER);
                     for needed in [
                         "system/bin/selftest",
@@ -573,6 +595,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     println!("built    {}", image.display());
                     dawn_image = Some(image);
                     // The Dawn run's desktop system: the desktop run's
+
                     // system with its shell probe's switcher part replaced
                     // by the Dawn window program.
                     if with_desktop {
@@ -587,6 +610,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                         let password = stand_ins.account.as_ref().map(|a| a.password.as_str());
                         let members =
                             crate::standin_build::app_members(&app, &files, password, &dir)?;
+
                         let dawn_desktop: Vec<(&str, &Path)> = desktop_members
                             .iter()
                             .copied()
@@ -603,12 +627,14 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     }
                 }
             }
+
             let early: Vec<(&str, &Path)> = early
                 .iter()
                 .map(|(at, path)| (at.as_str(), path.as_path()))
                 .collect();
             (boot_image(kind, "boot.img", &early)?, system_image)
         }
+
         BootImage::Test => {
             // Every program of the workspaces, but the test init of a fuzz
             // build, which is built with a feature of its own.
@@ -631,6 +657,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let debuggee = user_build("debuggee", kind)?;
             println!("built    {}", debuggee.display());
             let pie = user_build("pie", kind)?;
+
             println!("built    {}", pie.display());
             let managed = user_build("managed", kind)?;
             println!("built    {}", managed.display());
@@ -654,6 +681,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &[],
             )?;
             println!("built    {}", memfd_c.display());
+
             let handles_c = c_build(
                 "handles-c",
                 &["user/tests/handles-c/handles.c"],
@@ -670,6 +698,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     wayland.library.display().to_string(),
                 ],
             )?;
+
             println!("built    {}", wayland_c.display());
             let cxx_dynamic = c_build("cxx", &["user/tests/cxx/cxx.cpp"], Linking::Dynamic, &[])?;
             println!("built    {}", cxx_dynamic.display());
@@ -679,6 +708,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 Linking::Static,
                 &[],
             )?;
+
             println!("built    {}", cxx_static.display());
             let sysroot_lib = crate::sysroot::dir().join("libraries");
             let global_check = crate::rust_std::build("global-check", kind)?;
@@ -702,6 +732,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &["-l:libc.dlib".to_string()],
             )?;
             println!("built    {}", hello_dynamic.display());
+
             let raw_syscall = c_build(
                 "raw-syscall",
                 &["user/tests/gate-c/raw-syscall.c"],
@@ -724,6 +755,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &[],
             )?;
             println!("built    {}", greet.display());
+
             let decoy = c_build(
                 "libgreet-decoy",
                 &["user/tests/library-c/decoy.c"],
@@ -738,6 +770,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 Linking::Shared("libnonote.1.dlib"),
                 &["-nostartfiles".to_owned()],
             )?;
+
             println!("built    {}", no_note.display());
             // The program names the decoy's directory in a DT_RPATH,
             // which the dynamic linker ignores.
@@ -751,6 +784,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "-Wl,--disable-new-dtags,-rpath,/system/share/decoy".to_owned(),
                 ],
             )?;
+
             println!("built    {}", library_user.display());
             // The same project built with CMake and with Meson, through
             // the sysroot's toolchain files.
@@ -775,6 +809,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 crate::build_systems::check_sonames(tree, &[&real, &base])?;
                 println!("built    {}", tree.display());
             }
+
             let hello_std = crate::rust_std::build("hello-std", kind)?;
             println!("built    {}", hello_std.display());
             let spawn_std = crate::rust_std::build("spawn-std", kind)?;
@@ -795,6 +830,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let dynamic_linker = crate::sysroot::dir().join("libraries/ld-mikros.dlib");
             let greeting = crate::workspace_root().join("user/tests/hello-c/greeting.txt");
             // The process manager tests serve this image, in which the
+
             // probe takes the service manager's place.
             let launcher = archive(
                 kind,
@@ -899,6 +935,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ("system/bin/app-hello", "../../apps/test/bin/hello"),
                 ],
             )?;
+
             println!("built    {}", launcher.display());
             let runner = user_build("port-tests", kind)?;
             println!("built    {}", runner.display());
@@ -920,6 +957,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             println!("built    {}", ports_image.display());
             let broker = user_build("permbroker", kind)?;
             println!("built    {}", broker.display());
+
             let broker_probe = user_build("broker-probe", kind)?;
             println!("built    {}", broker_probe.display());
             // The broker tests serve this image, in which the broker
@@ -935,6 +973,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", broker_image.display());
             let directory_probe = user_build("directory-probe", kind)?;
             println!("built    {}", directory_probe.display());
@@ -951,6 +990,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // starts as a boot service.
             let broker_manifest =
                 crate::workspace_root().join("user/services/permbroker/permbroker.yaml");
+
             let services_image = test_image(
                 kind,
                 "services.img",
@@ -986,6 +1026,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", services_image.display());
             // The temporary file system test serves this image: the
             // service manager, the broker, the temporary file system, the
@@ -1005,6 +1046,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let union_manifest = crate::workspace_root().join("user/services/union/union.yaml");
             let union_probe_manifest =
                 crate::workspace_root().join("user/tests/union-probe/union-probe.yaml");
+
             let tmpfs_image = test_image(
                 kind,
                 "tmpfs.img",
@@ -1046,6 +1088,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", tmpfs_image.display());
             // The log service test serves this image: the service manager,
             // the broker, the log service and a probe that writes and reads
@@ -1057,6 +1100,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             println!("built    {}", log_probe.display());
             let log_probe_manifest =
                 crate::workspace_root().join("user/tests/log-probe/log-probe.yaml");
+
             let log_image = test_image(
                 kind,
                 "log.img",
@@ -1088,6 +1132,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", log_image.display());
             // The time service test serves this image: the service manager,
             // the broker, the time service and the time probe, with their
@@ -1095,9 +1140,11 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let time_service = user_build("timesvc", kind)?;
             println!("built    {}", time_service.display());
             let time_manifest = crate::workspace_root().join("user/services/timesvc/timesvc.yaml");
+
             let time_probe = user_build("time-probe", kind)?;
             println!("built    {}", time_probe.display());
             let probe_dir = crate::workspace_root().join("user/tests/time-probe");
+
             let time_image = test_image(
                 kind,
                 "time.img",
@@ -1129,6 +1176,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", time_image.display());
             // The terminal service test serves this image: the service
             // manager, the broker, the terminal service and its probe,
@@ -1145,6 +1193,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &[],
             )?;
             println!("built    {}", term_c.display());
+
             let term_image = test_image(
                 kind,
                 "term.img",
@@ -1181,6 +1230,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", term_image.display());
             // The namespaces run's root partition holds these files: the
             // temporary file system and a probe of its namespace,
@@ -1194,6 +1244,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let probe_conf = probe_dir.join("probe.conf");
             let probe_data = probe_dir.join("data.txt");
             let programs = probe_dir.join("programs");
+
             let namespaces_files: Vec<(String, PathBuf)> = vec![
                 (
                     "system/services/system.tmpfs/tmpfs".to_owned(),
@@ -1246,6 +1297,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     programs.join("system.misnamed.yaml").to_path_buf(),
                 ),
             ];
+
             // The accounts run's root partition holds these files: the
             // temporary file system and the accounts service, with their
             // manifests, the probe's binary with the manifests of its
@@ -1254,6 +1306,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             println!("built    {}", accounts.display());
             let accounts_probe = user_build("accounts-probe", kind)?;
             println!("built    {}", accounts_probe.display());
+
             let accounts_manifest =
                 crate::workspace_root().join("user/services/accountsvc/accountsvc.yaml");
             let probe_dir = crate::workspace_root().join("user/tests/accounts-probe");
@@ -1263,6 +1316,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let thief_manifest = probe_dir.join("accounts-thief.yaml");
             let sneak_manifest = probe_dir.join("accounts-sneak.yaml");
             let users = accounts_users(kind)?;
+
             let accounts_files: Vec<(String, PathBuf)> = vec![
                 (
                     "system/services/system.tmpfs/tmpfs".to_owned(),
@@ -1306,6 +1360,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 ),
                 ("state/accounts/users".to_owned(), users.to_path_buf()),
             ];
+
             // The device manager tests serve these images. Each holds the
             // service manager, the broker and the device manager with
             // their manifests, and test drivers: their manifests from
@@ -1326,6 +1381,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let xhci = user_build("xhci", kind)?;
             println!("built    {}", xhci.display());
             let usb_storage = user_build("usbstorage", kind)?;
+
             println!("built    {}", usb_storage.display());
             let partition = user_build("partition", kind)?;
             println!("built    {}", partition.display());
@@ -1347,6 +1403,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 crate::workspace_root().join("user/services/devicemgr/devicemgr.yaml");
             let device_image = |file: &str,
                                 drivers: &[(&str, bool)],
+
                                 more: &[(String, PathBuf)]|
              -> Result<PathBuf> {
                 let mut members: Vec<(String, PathBuf)> = vec![
@@ -1368,6 +1425,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                         devices_manifest.clone(),
                     ),
                 ];
+
                 for &(name, starts) in drivers {
                     let manifest = format!("user/tests/drivers/{name}/driver.yaml");
                     members.push((
@@ -1386,6 +1444,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     .collect();
                 test_image(kind, file, &members)
             };
+
             let drivers = [
                 ("test-host", true),
                 ("test-child", true),
@@ -1407,11 +1466,13 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &[("test-crash-host", true), ("test-kept-child", false)],
                 &[],
             )?;
+
             println!("built    {}", restart_image.display());
             // The ACPI server test serves this image, with the ACPI server
             // for the platform:acpi device, the RTC driver for the clock it
             // adds, the time service, which takes UTC from the clock, and a
             // test driver for the host bridge that checks the server's and
+
             // the clock's services as their client.
             let acpi_image = device_image(
                 "acpi.img",
@@ -1463,12 +1524,14 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", acpi_image.display());
             // The ACPI restart run serves this image: the ACPI server, the
             // clock's driver, the log and time services, and the restart
             // probe, which kills the ACPI server.
             let restart_probe = user_build("restart-probe", kind)?;
             println!("built    {}", restart_probe.display());
+
             let acpi_restart_image = device_image(
                 "acpi-restart.img",
                 &[],
@@ -1516,6 +1579,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ],
             )?;
+
             println!("built    {}", acpi_restart_image.display());
             // The input run serves this image: the ACPI server with the
             // PS/2 driver, the PCI bus, xHCI and USB HID drivers, the basic
@@ -1527,6 +1591,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let input_probe = user_build("input-probe", kind)?;
             println!("built    {}", input_probe.display());
             let mut input_files: Vec<(String, PathBuf)> = Vec::new();
+
             for (name, binary) in [
                 ("acpi", &acpi),
                 ("ps2", &ps2),
@@ -1546,6 +1611,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ]);
             }
+
             input_files.extend([
                 (
                     "system/services/system.logsvc/logsvc".to_owned(),
@@ -1564,6 +1630,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     crate::workspace_root().join("user/tests/input-probe/input-probe.yaml"),
                 ),
             ]);
+
             let input_image = device_image("input.img", &[], &input_files)?;
             println!("built    {}", input_image.display());
             // The console run's root partition holds these files: the
@@ -1579,6 +1646,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let sessions = user_build("sessionmgr", kind)?;
             println!("built    {}", sessions.display());
             let session_shell = user_build("session-shell", kind)?;
+
             println!("built    {}", session_shell.display());
             // The program that the session shell packs into an app.
             let app_probe = crate::rust_std::build("app-probe", kind)?;
@@ -1594,6 +1662,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 Linking::Shared("librunpath.dlib"),
                 &[],
             )?;
+
             let own_library = c_build(
                 "libown",
                 &[&package_c("own.c")],
@@ -1606,6 +1675,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 Linking::Shared("org.example.greet:greet"),
                 &[],
             )?;
+
             let package_user = c_build(
                 "package-user",
                 &[&package_c("main.c")],
@@ -1629,6 +1699,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 .filter(|(name, _)| !name.contains("input-probe"))
                 .cloned()
                 .collect();
+
             console_files.extend([
                 (
                     "system/services/system.termsvc/termsvc".to_owned(),
@@ -1730,6 +1801,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     crate::workspace_root().join("user/tests/session-shell/home/Libraries/README"),
                 ),
             ]);
+
             for font in ["DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf"] {
                 console_files.push((
                     format!("system/share/fonts/dejavu/{font}"),
@@ -1746,6 +1818,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     .context("not UTF-8")?;
                 console_files.push((format!("system/share/X11/xkb/{relative}"), path.clone()));
             }
+
             // The power-off run serves this image, with the ACPI server, the
             // log service and the power probe, a boot service that the
             // service manager stops when the power button shuts the
@@ -1763,6 +1836,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     crate::workspace_root().join("user/drivers/acpi/driver.yaml"),
                 ),
             ];
+
             for (name, binary) in [
                 ("pcibus", &pci_bus),
                 ("virtioblk", &virtio_blk),
@@ -1784,6 +1858,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ]);
             }
+
             power_files.extend([
                 // The log service, through which the server's messages
                 // reach the kernel log.
@@ -1804,6 +1879,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     crate::workspace_root().join("user/tests/power-probe/power-probe.yaml"),
                 ),
             ]);
+
             let power_image = device_image("power.img", &[], &power_files)?;
             println!("built    {}", power_image.display());
             // The PCI bus driver tests serve this image, with the bus
@@ -1813,6 +1889,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // driver, with the partition driver, the FAT server for
             // the EFI system partition, a test driver for the root partition
             // that checks it, and one for each scratch partition, and
+
             // tmpfs.
             let pci_bus_files = [
                 (
@@ -1936,6 +2013,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     crate::workspace_root().join("user/drivers/usbhid/driver.yaml"),
                 ),
             ];
+
             // The time zones, for the FAT and exFAT servers' local times.
             let mut pci_bus_files = pci_bus_files.to_vec();
             pci_bus_files.extend(crate::tzdata::members(&crate::tzdata::zoneinfo()?)?);
@@ -1958,6 +2036,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // btrfs drivers, the time zones and the log service, through
             // which the drivers' messages reach the serial output, from the
             // PCI test's files, the temporary file system, and the volumes
+
             // probe.
             let volumes_probe = user_build("volumes-probe", kind)?;
             println!("built    {}", volumes_probe.display());
@@ -1981,6 +2060,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 "exfat",
                 "btrfs",
             ];
+
             let mut volumes_files: Vec<(String, PathBuf)> = pci_bus_files
                 .iter()
                 .filter(|(at, _)| {
@@ -1992,6 +2072,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 })
                 .cloned()
                 .collect();
+
             volumes_files.extend([
                 (
                     "system/services/system.tmpfs/tmpfs".to_owned(),
@@ -2016,6 +2097,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     crate::workspace_root().join("user/tests/volumes-probe/volumes-probe.yaml"),
                 ),
             ]);
+
             // The root disk runs serve this image: the PCI bus driver, the
             // drivers of the disk controllers, the partition, FAT and btrfs
             // drivers, the time zones, the log service and tmpfs, from the
@@ -2029,6 +2111,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 "fat",
                 "btrfs",
             ];
+
             let root_files: Vec<(String, PathBuf)> = pci_bus_files
                 .iter()
                 .filter(|(at, _)| {
@@ -2041,6 +2124,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 })
                 .cloned()
                 .collect();
+
             let root_image = device_image("root.img", &[], &root_files)?;
             println!("built    {}", root_image.display());
             // The root partitions of the namespaces, accounts, console and
@@ -2054,6 +2138,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     .collect();
                 test_image(kind, file, &members)
             };
+
             // The live run's root partition holds the probe of a live
             // system's namespace, with its manifest, and the file of
             // /system/config that it reads and writes over.
@@ -2076,6 +2161,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 ),
                 ("config/live-probe.conf".to_owned(), live_conf),
             ];
+
             for (file, files) in [
                 ("live.img", &live_files),
                 ("namespaces.img", &namespaces_files),
@@ -2089,6 +2175,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // service of the input run, the root disk's drivers and tmpfs
             // of the root disk runs, and the union server, the services
             // that run until the root file system is available.
+
             // The rest of the system comes from the root partition, which
             // the run makes from the first-boot archive below.
             let mut setup_files: Vec<(String, PathBuf)> = input_files
@@ -2103,6 +2190,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     .cloned()
                     .collect::<Vec<_>>(),
             );
+
             setup_files.extend([
                 (
                     "system/services/system.timesvc/timesvc".to_owned(),
@@ -2129,6 +2217,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     union_manifest.clone(),
                 ),
             ]);
+
             let setup_image = device_image("setup.img", &[], &setup_files)?;
             println!("built    {}", setup_image.display());
             // The bus restart runs serve this image: the root disk runs'
@@ -2149,6 +2238,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // The durability run serves this image: the PCI bus driver, the
             // drivers of the disk controllers, of USB mass storage and of
             // partitions, the log service and tmpfs, from the PCI test's
+
             // files, with the durability test driver.
             let durable_drivers = [
                 "pcibus",
@@ -2173,6 +2263,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let durable_image =
                 device_image("durable.img", &[("test-durable", true)], &durable_files)?;
             println!("built    {}", durable_image.display());
+
             let members = [
                 ("tests/broker.img", broker_image.as_path()),
                 ("tests/services.img", services_image.as_path()),
@@ -2211,6 +2302,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 ("system/libraries/libnonote.1.dlib", no_note.as_path()),
                 ("system/libraries/ld-mikros.dlib", dynamic_linker.as_path()),
             ];
+
             // The time zones, which the test machine's root partition
             // gets with the rest of the system version.
             let zones = crate::tzdata::members(&crate::tzdata::zoneinfo()?)?;
@@ -2222,6 +2314,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // The root partition of the setup run gets this archive: the
             // test boot image with the services that need the root file
             // system and what they load, msh among them, the session
+
             // manager's manifest with the kernel log handle,
             // spawn-std, which runs as the job that the runner stops in
             // msh, files-c, which ada's msh runs in her home, and the idle
@@ -2240,6 +2333,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &keymaps,
                 &ported_members(boot.edition(), &wayland.library, &vulkan, &mesa, &llvm)?,
             )?;
+
             let first_boot: Vec<(&str, &Path)> = members
                 .iter()
                 .copied()
@@ -2288,6 +2382,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     ),
                 ])
                 .collect();
+
             let first_boot = boot_image(kind, "first-boot.img", &first_boot)?;
             println!("built    {}", first_boot.display());
             first_boot_image = Some(first_boot);
@@ -2296,6 +2391,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // holds.
             let takeover_manifest =
                 crate::workspace_root().join("user/tests/drivers/test-takeover/driver.yaml");
+
             let takeover: Vec<(&str, &Path)> = members
                 .iter()
                 .copied()
@@ -2316,6 +2412,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             (image.clone(), image)
         }
     };
+
     println!("built    {}", boot_image.display());
     Ok(Built {
         bootmenu,
@@ -2345,6 +2442,7 @@ fn accounts_users(kind: Kind) -> Result<PathBuf> {
         ("bob", "Bob", UserKind::Standard),
         ("cy", "Cy", UserKind::Standard),
     ];
+
     for (i, (name, full_name, user_kind)) in people.into_iter().enumerate() {
         let salt = [i as u8 + 1; hash::SALT_LEN];
         let password = format!("{name}-password");
@@ -2377,6 +2475,7 @@ fn ported_members(
     llvm: &Path,
 ) -> Result<Vec<(String, PathBuf)>> {
     let libraries = |name: &str| format!("libraries/{name}");
+
     let all = [
         (
             "wayland",
@@ -2404,11 +2503,13 @@ fn ported_members(
             llvm.join("lib/libLLVM.dlib"),
         ),
     ];
+
     // The C++ runtimes, shared.
     let lib = crate::sysroot::dir().join("libraries");
     let runtimes = ["libc++.dlib", "libc++abi.dlib", "libunwind.dlib"]
         .map(|name| ("llvm", libraries(name), lib.join(name)));
     let mut members = Vec::new();
+
     for port in crate::ports::EDITION_PORTS {
         let files: Vec<&(&str, String, PathBuf)> = all
             .iter()
@@ -2447,6 +2548,7 @@ fn login_members(
     ported: &[(String, PathBuf)],
 ) -> Result<Vec<(String, PathBuf)>> {
     let mut members = Vec::new();
+
     for component in crate::components::all()? {
         if component.image == Image::System
             && component.in_kind(kind)
@@ -2465,6 +2567,7 @@ fn login_members(
             members.extend(app.members(&program, &crate::workspace_root().join("target/apps"))?);
         }
     }
+
     members.extend([
         (
             "system/libraries/ld-mikros.dlib".into(),
@@ -2479,6 +2582,7 @@ fn login_members(
             xkbcommon.install.join("libraries/libxkbcommon.dlib"),
         ),
     ]);
+
     // The libraries of the compositor and of the programs that draw, which
     // only some editions install.
     members.extend_from_slice(ported);
@@ -2543,6 +2647,7 @@ pub(crate) fn without_debug_info(kind: Kind, source: &Path) -> Result<PathBuf> {
         .join(kind.name())
         .join("stripped");
     fs::create_dir_all(&dir)?;
+
     // Programs of the same name come from one build directory.
     let name = source
         .strip_prefix(crate::workspace_root())
@@ -2578,6 +2683,7 @@ fn archive(
     let path = test_image_path(kind, file);
     fs::create_dir_all(path.parent().context("an archive in a directory")?)?;
     let mut listing = Listing::default();
+
     let file = File::create(&path).with_context(|| format!("creating {}", path.display()))?;
     let mut archive = tar::Builder::new(file);
     for &(name, source) in members {
@@ -2591,6 +2697,7 @@ fn archive(
             .append_data(&mut header, name, data.as_slice())
             .with_context(|| format!("adding {name} to the boot archive"))?;
     }
+
     for &dir in dirs {
         listing.add(&dir_name(dir), "dir 755".to_owned())?;
         let mut header = tar::Header::new_ustar();
@@ -2714,6 +2821,7 @@ fn prebuild(bins: &[String], kind: Kind) -> Result<()> {
         crate::btrfs::build(crate::btrfs::Flavor::Mikros)?;
     }
     let mut command = user_cargo(kind);
+
     for bin in bins {
         command.args(["--package", bin]);
     }
@@ -2777,6 +2885,7 @@ fn user_build(bin: &str, kind: Kind) -> Result<PathBuf> {
     if prebuilt.contains(&(kind.name(), bin.to_owned())) {
         return Ok(path);
     }
+
     drop(prebuilt);
     let mut command = user_cargo(kind);
     command.args(["--package", bin, "--bin", bin]);
@@ -2833,6 +2942,7 @@ pub(crate) fn c_build_with(
         crate::sysroot::config(&sysroot).display()
     ));
     command.arg(optimization);
+
     let program = match linking {
         Linking::Static => {
             command.arg("-static-pie");
@@ -2979,6 +3089,7 @@ fn cargo_build(package: &str, bin: &str, target: &str, kind: Kind) -> Result<Pat
         .args(kernel_args(package, kind))
         .status()
         .context("failed to run cargo")?;
+
     if !status.success() {
         bail!("building {package} failed");
     }

@@ -13,6 +13,7 @@
 //! It also spawns `/system/bin/hello`, a static C program, and
 //! `/system/bin/hello-std`, a Rust program that uses the standard library,
 //! with a stream as their standard output, and checks what they print,
+
 //! runs `/system/bin/memfd-c` and `/system/bin/handles-c`, which check
 //! memory, channel and handle descriptors, `/system/bin/wayland-c`,
 //! which checks libwayland.dlib, and `/system/bin/cxx` and
@@ -75,6 +76,7 @@ const SELF_PATH: &str = "/system/servicemgr";
 const HELLO: &str = "/system/bin/hello";
 /// The same program linked with the shared C library.
 const HELLO_DYNAMIC: &str = "/system/bin/hello-dynamic";
+
 /// A C program that needs a shared library.
 const LIBRARY_USER: &str = "/system/bin/library-user";
 /// C programs that need a shared library, built with CMake and with
@@ -93,6 +95,7 @@ const HELLO_STD_HANDLE: u32 = 9;
 const APP_HELLO: &str = "/apps/test/bin/hello";
 const APP_HELLO_DYNAMIC: &str = "/apps/test/bin/hello-dynamic";
 const APP_LINK: &str = "/system/bin/app-hello";
+
 const RAW_SYSCALL: &str = "/system/bin/raw-syscall";
 /// A static C program that checks memory descriptors, also passed to a
 /// child that is itself.
@@ -112,6 +115,7 @@ const SPAWN_STD: &str = "/system/bin/spawn-std";
 const MSH_CHECK: &str = "/system/bin/msh-check";
 /// A dynamic C program in the bundle of the app `test.app`.
 const BUNDLED: &str = "/apps/test.app/bin/hello";
+
 /// The `id` of a stream as descriptor 1.
 const STDOUT_STREAM: u32 = 1 | 2 << 28;
 const KILL: u32 = 9;
@@ -153,6 +157,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         },
     ));
+
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -177,12 +182,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let me = managed.header.pid;
     let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
     executor.block_on(async move {
         match args.as_slice() {
             [_] => probe(&launcher, &root, &reactor, me).await,
             [_, "exit", code] => code.parse().unwrap_or(PANIC_EXIT_CODE),
             [_, "sleep"] => core::future::pending().await,
             [_, "elevations"] => elevations(&launcher, &reactor).await,
+
             // Run as a command: with its app ID, and starting nothing.
             [_, "command"] => {
                 let own = get_info(&launcher, me).await;
@@ -199,6 +206,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     working_directory: None,
                     umask: u32::MAX,
                 };
+
                 let execed = launcher.exec(request).await;
                 let forked = launcher.fork(0, 0, 0).await;
                 let refused = spawned.err() == Some(Status::AccessDenied)
@@ -210,6 +218,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     (true, false) => 2,
                 }
             }
+
             [_, "rename"] => {
                 let named = spawn(&launcher, &["exit", "0"], |r| {
                     r.app_id = Some("system.renamed".into())
@@ -217,6 +226,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 .await;
                 i64::from(named != Err(Status::AccessDenied))
             }
+
             [_, "exec"] => {
                 let request = SpawnRequest {
                     path: SELF_PATH.into(),
@@ -375,6 +385,7 @@ async fn run_with(
     })
     .await
     .map_or(0, |(pid, _)| pid);
+
     let ended = wait(l, pid as i32).await;
     let code = ended.and_then(|(p, code, signal)| (p == pid && signal == 0).then_some(code));
     let printed = read_all(&output);
@@ -538,6 +549,7 @@ async fn elevations(l: &LauncherAsyncClient, reactor: &Reactor) -> i64 {
     if wait(l, ended as i32).await != Some((ended, 0, 0)) {
         return 5;
     }
+
     if !matches!(e.set_admin(stale, 1000).await, Ok(Err(Status::NotFound))) {
         return 6;
     }
@@ -591,6 +603,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         }
         passed.then_some(()).ok_or(step)
     };
+
     let checks = async {
         let exits = spawn(l, &["exit", "7"], |_| {}).await;
         check("spawning a child as pid 3", matches!(&exits, Ok((3, _))))?;
@@ -606,6 +619,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "seeing KILL end it",
             wait(l, -1).await == Some((sleeper, -3, KILL)),
         )?;
+
         // KillChecked signals only the process with the kernel object ID
         // it names (MIKSPEC-0034.R48).
         let checked = spawn(l, &["sleep"], |_| {}).await.map(|(pid, _)| pid);
@@ -622,6 +636,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "refusing another kernel object ID",
             with(koid + 1).await == Err(Status::NotFound),
         )?;
+
         check(
             "leaving it running",
             get_info(l, checked)
@@ -636,6 +651,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "seeing that KILL end it",
             wait(l, -1).await == Some((checked, -3, KILL)),
         )?;
+
         check(
             "refusing to signal init",
             kill(l, 1, 0).await == Err(Status::AccessDenied),
@@ -653,6 +669,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "refusing a missing program",
             refused("/system/bin/none").await == Some(Status::NotFound),
         )?;
+
         check(
             "refusing a directory",
             refused("/system/bin").await == Some(Status::AccessDenied),
@@ -666,6 +683,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "refusing a login session",
             other(|r| r.login_session = true).await.err() == Some(Status::AccessDenied),
         )?;
+
         check(
             "refusing to end a login session",
             matches!(
@@ -684,6 +702,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         .await;
         check("naming a system app ID", named.is_ok())?;
         let named = named.map_or(0, |(pid, _)| pid);
+
         check(
             "waiting for it",
             wait(l, named as i32).await == Some((named, 4, 0)),
@@ -702,6 +721,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
                 r.path = path.into();
             })
         };
+
         check(
             "refusing the app ID of another bundle",
             as_app("test.other", BUNDLED).await.err() == Some(Status::AccessDenied),
@@ -715,6 +735,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "refusing a program that is not the manifest's binary",
             as_app("system.prog", HELLO).await.err() == Some(Status::AccessDenied),
         )?;
+
         check(
             "refusing a caller that the manifest does not list",
             as_app("system.closed", PROBE).await.err() == Some(Status::AccessDenied),
@@ -729,6 +750,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         // Only the session manager may mark processes as elevated.
         let ends = endpoints::<Elevations>();
         check("making a channel for Elevations", ends.is_ok())?;
+
         let Ok((_, server)) = ends else {
             unreachable!()
         };
@@ -746,6 +768,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "elevating processes by kernel object ID",
             wait(l, elevator as i32).await == Some((elevator, 0, 0)),
         )?;
+
         // A command's binary runs with the command's app ID, which no
         // caller may name, and starts nothing.
         let command = spawn(l, &["command"], |r| r.path = COMMAND.into())
@@ -759,6 +782,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "refusing to name a command's app ID",
             as_app(COMMAND_APP, COMMAND).await.err() == Some(Status::AccessDenied),
         )?;
+
         let rename = spawn(l, &["rename"], |_| {})
             .await
             .map_or(0, |(pid, _)| pid);
@@ -774,6 +798,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         )?;
         let sleeper = spawn(l, &["sleep"], |_| {}).await.map_or(0, |(pid, _)| pid);
         let info = get_info(l, sleeper).await;
+
         check(
             "describing a child",
             info.as_ref().is_ok_and(|i| {
@@ -791,6 +816,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "finding no process 999",
             get_info(l, 999).await.err() == Some(Status::NotFound),
         )?;
+
         let listed_child = spawn(l, &["sleep"], |_| {}).await.map_or(0, |(pid, _)| pid);
         let listed = l.list().await.map(|r| r.pids);
         check(
@@ -807,6 +833,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "waiting for it",
             wait(l, listed_child as i32).await.is_some(),
         )?;
+
         // A process that replaced itself reports its new program.
         let replaced = spawn(l, &["exec"], |_| {}).await.map_or(0, |(pid, _)| pid);
         let mut path = String::new();
@@ -822,6 +849,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             let _ = reactor.sleep_until(now() + 1_000_000).await;
         }
         check("describing a replaced process", path == SELF_PATH)?;
+
         check("ending it", kill(l, replaced, KILL).await.is_ok())?;
         check("waiting for it", wait(l, replaced as i32).await.is_some())?;
         // A child started in a new session leads it and its group.
@@ -837,6 +865,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         check("ending it", kill(l, leader, KILL).await.is_ok())?;
         check("waiting for it", wait(l, leader as i32).await.is_some())?;
         // Sessions and process groups, and CHLD for the children that
+
         // end, which is blocked to be seen pending.
         let mut mask = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -853,6 +882,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "refusing a second session",
             create_session(l).await == Err(Status::BadState),
         )?;
+
         let a = spawn(l, &["sleep"], |_| {}).await.map_or(0, |(pid, _)| pid);
         let b = spawn(l, &["sleep"], |_| {}).await.map_or(0, |(pid, _)| pid);
         check(
@@ -869,6 +899,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
                 .await
                 .is_ok_and(|i| i.process_group == a && i.session == me),
         )?;
+
         check(
             "refusing a group that does not exist",
             set_process_group(l, b, 999).await == Err(Status::AccessDenied),
@@ -886,6 +917,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "ending the other",
             wait(l, b as i32).await == Some((b, -3, KILL)),
         )?;
+
         check(
             "finding the group empty",
             kill_group(l, a, 0).await == Err(Status::NotFound),
@@ -900,6 +932,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "giving a child a group",
             set_process_group(l, d, d).await.is_ok(),
         )?;
+
         check("ending that child", kill(l, d, KILL).await.is_ok())?;
         check(
             "getting CHLD for its end",
@@ -913,6 +946,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "signalling a group whose running members are gone",
             kill_group(l, d, 0).await.is_ok(),
         )?;
+
         check(
             "collecting the ended child",
             wait(l, d as i32).await == Some((d, -3, KILL)),
@@ -930,6 +964,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         // A stop and a continuation are reported once each, when asked
         // for, and with CHLD.
         let c = spawn(l, &["sleep"], |_| {}).await.map_or(0, |(pid, _)| pid);
+
         check("stopping a child", kill(l, c, STOP).await.is_ok())?;
         let stopped = wait_for(l, c as i32, WaitOptions::STOPPED, FOREVER).await;
         check(
@@ -945,6 +980,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         )?;
         check("continuing it", kill(l, c, CONT).await.is_ok())?;
         let continued = wait_for(l, c as i32, WaitOptions::CONTINUED, FOREVER).await;
+
         check(
             "seeing it continue",
             continued.is_ok_and(|(p, s)| p == c && s.kind == StatusKind::Continued),
@@ -960,6 +996,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             wait(l, c as i32).await == Some((c, -3, KILL)),
         )?;
         while take_chld() {}
+
         // SAFETY: the old mask may be null.
         unsafe { sys::signal_set_mask(2, mask, core::ptr::null_mut()) };
         let (output, code) = run_c(l, HELLO).await;
@@ -975,6 +1012,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             output.as_slice() == b"hello, world\n",
         )?;
         let (output, code) = run_c(l, LIBRARY_USER).await;
+
         check("running a C program with a shared library", code == Some(0))?;
         check(
             "reading what the library wrote",
@@ -991,6 +1029,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             )?;
         }
         // Applications run with the system call gate; static ones are
+
         // refused, whatever path names them.
         let refused = async |path: &str| spawn(l, &[], |r| r.path = path.into()).await.err();
         check(
@@ -1007,6 +1046,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "reading what it printed",
             output.as_slice() == b"hello, world\n",
         )?;
+
         check(
             "making a system call as a system component",
             run_c(l, RAW_SYSCALL).await.1 == Some(0),
@@ -1022,6 +1062,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             mikros_rt::log!(Error, "launcher probe: handles-c exited with {code:?}");
         }
         check("using channel and handle descriptors in C", code == Some(0))?;
+
         let (_, code) = run_c(l, WAYLAND_C).await;
         if code != Some(0) {
             mikros_rt::log!(Error, "launcher probe: wayland-c exited with {code:?}");
@@ -1037,6 +1078,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             }
             check("running C++ on the C++ runtimes", code == Some(0))?;
         }
+
         // The gate turns the instruction into a protection fault, which
         // ends the program with SEGV.
         let gated = spawn(l, &[], |r| {
@@ -1049,6 +1091,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
             "stopping it as an application",
             wait(l, gated as i32).await == Some((gated, -3, SEGV)),
         )?;
+
         // It takes a USER startup handle that the C library leaves to it.
         let (output, code) = run_with(l, HELLO_STD, |r| {
             let (_, given) = stream();
@@ -1066,6 +1109,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         )?;
         let (output, code) = run_c(l, SPAWN_STD).await;
         check("starting processes with std's Command", code == Some(0))?;
+
         check(
             "reading what it printed",
             output.as_slice() == b"spawned, world\n",
@@ -1084,6 +1128,7 @@ async fn probe(l: &LauncherAsyncClient, root: &NodeAsyncClient, reactor: &Reacto
         )?;
         Ok(())
     };
+
     match checks.await {
         Ok(()) => 0,
         Err(step) => step,
