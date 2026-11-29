@@ -157,6 +157,7 @@ pub async fn package(
     };
     let dir = folder(shared, &real_parent, rights).await?;
     // Executable when the file and the entry allow it, so that the
+
     // package's programs can be cloned from it rather than copied.
     let mut readable = Rights(rights.0 & RX.0);
     let package = match open(shared, &dir, file, OpenFlags(0), 0, readable).await {
@@ -180,6 +181,7 @@ pub async fn package(
     if !manifest.portable {
         return Err(Status::NotSupported);
     }
+
     let executable = manifest.executable.clone().ok_or(Status::InvalidArgs)?;
     if installed(shared, &manifest.id, user).await? {
         return Err(Status::AlreadyExists);
@@ -196,6 +198,7 @@ pub async fn package(
         }
     }
     let rw = Rights(rights.0 & !Rights::EXECUTE.0);
+
     match open(shared, &dir, name, OpenFlags::NO_FOLLOW, 0, Rights::READ).await {
         Ok((_, NodeType::Directory)) => {}
         Ok(_) => return Err(Status::AlreadyExists),
@@ -209,6 +212,7 @@ pub async fn package(
         }
         Err(e) => return Err(e),
     }
+
     let own = match real_parent.as_str() {
         "/" => format!("/{name}"),
         parent => format!("{parent}/{name}"),
@@ -248,6 +252,7 @@ pub async fn build(
     let Ok(dir) = folder(shared, &real_parent, rights).await else {
         return Ok(None);
     };
+
     let Ok((manifest, NodeType::File)) =
         open(shared, &dir, MANIFEST, OpenFlags(0), 0, Rights::READ).await
     else {

@@ -20,6 +20,7 @@ pub static COMMAND: Spec = Spec {
             "the values that the conversions take",
         ),
     ],
+
     options: &[],
     // Options end at the format, so that arguments such as -5 are
     // operands.
@@ -52,6 +53,7 @@ pub fn printf(format: &[u8], arguments: &[String]) -> Written {
         next: 0,
         written: Written::default(),
     };
+
     loop {
         let before = printer.next;
         match printer.pass(format) {
@@ -105,6 +107,7 @@ impl Printer<'_> {
                     }
                     i += length;
                 }
+
                 b'%' => {
                     let (length, stop) = self.conversion(&format[i..])?;
                     if stop {
@@ -142,6 +145,7 @@ impl Printer<'_> {
             }
             i += 1;
         }
+
         if text.get(i) == Some(&b'*') {
             let width = self.signed();
             d.minus |= width < 0;
@@ -164,6 +168,7 @@ impl Printer<'_> {
                 i += length;
             }
         }
+
         while text.get(i).is_some_and(|c| b"hlLjzt".contains(c)) {
             i += 1;
         }
@@ -172,6 +177,7 @@ impl Printer<'_> {
             return Err(format!("{}: invalid conversion specification", shown()));
         };
         d.conversion = conversion;
+
         let out = match conversion {
             b'd' | b'i' => numbers::integer(&d, self.signed().into()).into_bytes(),
             b'o' | b'u' | b'x' | b'X' => numbers::integer(&d, self.unsigned().into()).into_bytes(),
@@ -189,6 +195,7 @@ impl Printer<'_> {
                 let first = self.argument().chars().next().map(String::from);
                 text_padded(&d, first.unwrap_or_default().as_bytes())
             }
+
             b's' => {
                 let argument = self.argument().as_bytes().to_vec();
                 text_padded(&d, cut(&argument, d.precision))
@@ -207,6 +214,7 @@ impl Printer<'_> {
             }
             _ => return Err(format!("{}: invalid conversion specification", shown())),
         };
+
         self.written.out.extend(out);
         Ok((i + 1, false))
     }
@@ -333,6 +341,7 @@ mod tests {
             out("%*d|%-*s|%.*s", &["4", "1", "3", "a", "2", "abc"]),
             "   1|a  |ab"
         );
+
         assert_eq!(out("%c%c", &["hello", "é"]), "hé");
         assert_eq!(out("%d %d %d", &["0x10", "010", "'A"]), "16 8 65");
         assert_eq!(

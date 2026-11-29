@@ -37,6 +37,7 @@ fn context_address(end: u64, size: u64) -> Option<u64> {
 /// here while its process is stopped. Returns whether `frame` changed.
 pub fn deliver(frame: &mut Frame) -> bool {
     let mut changed = false;
+
     loop {
         let Some(thread) = sched::current() else {
             return changed;
@@ -48,6 +49,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
             return changed;
         }
         let stopped = process.state() == STOPPED;
+
         let next = {
             let mut state = process.signals().lock();
             let ProcessSignals {
@@ -63,6 +65,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 .pending
                 .take(allowed, queued)
                 .or_else(|| pending.take(allowed, queued));
+
             let next = info.map(|info| (info, actions[info.signo as usize - 1]));
             // A stop takes effect before the lock goes, so that a CONT
             // sent once it is released finds the process stopped.
@@ -77,6 +80,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
             }
             next
         };
+
         let Some((info, action)) = next else {
             // A thread that is to end leaves the stop to report its exit,
             // and one that is to be suspended to be suspended.
@@ -96,6 +100,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
             }
             return changed;
         };
+
         match action.handler {
             HANDLER_IGNORE => {}
             HANDLER_DEFAULT => match default_action(info.signo) {
@@ -158,6 +163,7 @@ fn write_frame(
     // they stay as read here while the frame is written without the lock,
     // which a fault on the user stack may wait with.
     // The frame keeps the mask that a temporary one replaced, for
+
     // `signal_return` to restore.
     let (altstack, on_altstack, mask) = {
         let mut own = thread.signals().lock();
@@ -177,6 +183,7 @@ fn write_frame(
     if !in_user_range(bottom, size + BELOW_CONTEXT) {
         return Err(Error::InvalidArgs);
     }
+
     // A system call this signal interrupted runs again after the handler
     // returns when the action asks for it.
     if let Some(number) = thread.take_interrupted()
@@ -195,6 +202,7 @@ fn write_frame(
     head[c + 0xA0..c + 0xA8].copy_from_slice(&mask.to_le_bytes());
     head[c + 0xA8..c + 0xB0].copy_from_slice(&(xsave.len() as u64).to_le_bytes());
     copy_out(bottom, &head)?;
+
     copy_out(context + XSAVE_OFFSET, xsave)?;
     {
         let mut own = thread.signals().lock();
@@ -251,6 +259,7 @@ fn restore(frame: &mut Frame, thread: &Thread, context: u64) -> Result<(), Error
         return Err(Error::InvalidArgs);
     }
     let mut xsave = Vec::new();
+
     let mut scratch = Scratch::new(thread.process().map(|p| p.budget()));
     scratch.reserve_exact(&mut xsave, size as usize)?;
     xsave.resize(size as usize, 0);

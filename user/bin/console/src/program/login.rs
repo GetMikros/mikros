@@ -49,6 +49,7 @@ fn write(console: &Console, vt: &Vt, text: &[u8]) {
 /// to `vt`.
 async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option<String> {
     let mut line: Vec<u8> = Vec::new();
+
     loop {
         let b = loop {
             if vt.handover.borrow().is_some() {
@@ -59,6 +60,7 @@ async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option
             }
             vt.typed_in.changed().await;
         };
+
         match b {
             b'\r' | b'\n' => {
                 write(console, vt, b"\r\n");
@@ -75,6 +77,7 @@ async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option
                     write(console, vt, b"\x08 \x08");
                 }
             }
+
             0x15 => {
                 if echo {
                     for _ in String::from_utf8_lossy(&line).chars() {
@@ -136,6 +139,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
                 name: e.name,
                 ask: false,
             })),
+
             TextLoginEvent::OnAsk(e) => console.apply(Event::Asked(Request {
                 request: e.request,
                 console: e.console,
@@ -156,6 +160,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
             }
         }
     }
+
     console.closed.set(true);
     for vt in &console.vts {
         vt.ended.notify();
@@ -229,6 +234,7 @@ async fn handed_over(console: &Console, vt: &Vt, text_login: &TextLoginAsyncClie
 /// serves `TextLogin`.
 pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsyncClient>) {
     let vt = &*vt;
+
     loop {
         let Ok(setup) = text_login.needs_setup().await else {
             eprintln!("console: the session manager does not answer");
@@ -248,6 +254,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             vt.with_screen(|s| s.touch());
             console.changed.notify();
         }
+
         if setup.needed {
             let Some(term) = show_terminal(&console, vt).await else {
                 eprintln!("console: no terminal for setup");
@@ -271,6 +278,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             }
             None => None,
         };
+
         let Some((name, password)) = typed else {
             if !handed_over(&console, vt, &text_login).await {
                 return;
@@ -284,6 +292,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             continue;
         };
         let Some(token) = term.token() else { continue };
+
         match text_login.login(vt.number, name, password, token).await {
             Ok(Ok(_)) => {
                 if !show_session(&console, vt, term).await {
@@ -298,6 +307,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
                     .await
                     .ok();
             }
+
             Ok(Err(status)) => {
                 write(
                     &console,

@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use mikros_evdev::codes::{EV_KEY, EV_LED, EV_REL, EV_SYN, REL_WHEEL, REL_X, REL_Y};
 use mikros_evdev::{KEY_BYTES, set_bit};
+
 use mikros_inputdev::InputDevice;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::hardware::IoPorts;
@@ -67,6 +68,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -81,9 +83,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     // The ACPI server's bus channel, which the driver does not use but
     // holds, and which `Reconnect` replaces.
     let mut bus: Option<OwnedHandle> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(mut request, responder) => {
                     if running.is_some() {
@@ -104,6 +108,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(request, responder) => match running {
                     Some(_) => {
                         bus = Some(request.bus);
@@ -122,6 +127,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         PANIC_EXIT_CODE
     })
 }
@@ -144,6 +150,7 @@ fn enable_ports(
         enabled.push(ports);
         bases.push((base, count));
     }
+
     let (data, command) = match bases[..] {
         [(_, count)] if count > COMMAND_OFFSET => ((0, 0), (0, COMMAND_OFFSET)),
         [(a, _), (b, _), ..] if a <= b => ((0, 0), (1, 0)),
@@ -225,6 +232,7 @@ async fn start(
     let ports = enable_ports(ports, process).inspect_err(|_| {
         mikros_rt::log!(Error, "ps2: the device has no usable I/O ports");
     })?;
+
     let mut controller = Controller::new(ports);
     let mut present = controller.init(&mut |_, _| {}).map_err(|e| {
         mikros_rt::log!(Error, "ps2: setting up the controller failed: {e:?}");
@@ -245,6 +253,7 @@ async fn start(
         }
     }
     let mut interrupts = Vec::new();
+
     for (wanted, &(at, irq)) in [present.first, present.second].iter().zip(&irqs) {
         if *wanted {
             interrupts.push(interrupt(&resources[at], irq)?);
@@ -264,6 +273,7 @@ async fn start(
         keyboard = Some(device);
     }
     let mut mouse = None;
+
     if present.second {
         let device = InputDevice::new(mouse_info(protocol), NoLeds, reactor.clone());
         let decoder = RefCell::new(mouse::Decoder::new(protocol));
@@ -277,6 +287,7 @@ async fn start(
         mouse = Some(device);
     }
     let interrupts = Rc::new(interrupts);
+
     for at in 0..interrupts.len() {
         spawner.spawn(watch(hub.clone(), interrupts.clone(), at, reactor.clone()));
     }
@@ -306,6 +317,7 @@ const REDRAIN_PAUSE: i64 = 1_000_000;
 /// Reads what the devices send each time interrupt `at` fires.
 async fn watch(hub: Rc<Hub>, interrupts: Rc<Vec<OwnedHandle>>, at: usize, reactor: Reactor) {
     let raw = interrupts[at].raw();
+
     while reactor.signals(raw, SIGNALED).await.is_ok() {
         // The line is masked from one interrupt until it is acknowledged,
         // and an edge that comes while it is masked is lost. A byte that

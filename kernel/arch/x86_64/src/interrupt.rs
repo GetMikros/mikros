@@ -141,6 +141,7 @@ impl Interrupt {
             budget.release_kernel(count as u64 * Self::COST);
             return Err(Error::NoMemory);
         }
+
         {
             let mut slots = SLOTS.lock();
             let free: Vec<usize> = (0..VECTORS)
@@ -152,6 +153,7 @@ impl Interrupt {
                 budget.release_kernel(count as u64 * Self::COST);
                 return Err(Error::NoResources);
             }
+
             for (made, &index) in free.iter().enumerate() {
                 match Self::make(budget, None, index) {
                     Ok(interrupt) => {
@@ -171,10 +173,12 @@ impl Interrupt {
                 }
             }
         }
+
         let mut out = Vec::new();
         out.try_reserve(count).map_err(|_| Error::NoMemory)?;
         for interrupt in objects {
             let index = interrupt.index();
+
             let message = match remapping {
                 Remapping::Vtd => {
                     crate::iommu::remap(interrupt.vector, source, Some(false))?;
@@ -188,6 +192,7 @@ impl Interrupt {
                     Message { address, data: 0 }
                 }
                 // On AMD-Vi the vector selects the entry in the device's
+
                 // table, which delivers it.
                 Remapping::Amd | Remapping::Off => {
                     if remapping == Remapping::Amd {
@@ -202,6 +207,7 @@ impl Interrupt {
                     }
                 }
             };
+
             out.push((interrupt, message));
         }
         Ok(out)

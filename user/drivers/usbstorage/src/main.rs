@@ -81,9 +81,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let disks: Disks = Rc::default();
     let mut started: Option<Rc<Bot>> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(_, responder) if started.is_some() => {
                     responder.reply(s, Err(Status::BadState))
@@ -107,11 +109,13 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
                 // A restarted host controller driver gives a new interface
+
                 // channel.
                 DriverRequest::Reconnect(request, responder) => match &started {
                     Some(bot) => {
@@ -126,6 +130,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let (disks, server) = (disks.clone(), server.clone());
                     let (reactor, tasks) = (reactor.clone(), spawner.clone());
@@ -142,6 +147,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -185,6 +191,7 @@ async fn start(
         .into_iter()
         .find(|r| kind(r) == Some(KIND_DMA))
         .ok_or(Status::InvalidArgs)?;
+
     let interface = InterfaceAsyncClient::new(ClientEnd::new(bus), reactor.clone());
     let info = interface
         .get_info()
@@ -197,6 +204,7 @@ async fn start(
             endpoints.find(|e| e.attributes & 3 == BULK && (e.address & 0x80 != 0) == input);
         found.map(|e| e.address).ok_or(Status::InvalidArgs)
     };
+
     let (bulk_in, bulk_out) = (bulk(true)?, bulk(false)?);
     let bot = Bot::new(
         interface,
@@ -230,6 +238,7 @@ async fn add_disks(
             return;
         }
     };
+
     let manager = Rc::new(manager);
     for lun in 0..units {
         let task = add_disk(
@@ -268,6 +277,7 @@ async fn add_disk(
             return;
         }
     };
+
     let name = format!("disk-{lun}");
     let properties = mikros_storage::disk_properties(&unit.info);
     let added = manager

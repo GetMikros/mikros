@@ -56,6 +56,7 @@ fn start(args: &[String]) -> i64 {
             }
             script("stdin", &text, &[])
         }
+
         [flag] if flag == "-c" => {
             eprintln!("msh: -c takes the commands to run");
             1
@@ -231,9 +232,11 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
     // One byte at a time, so that what follows Enter stays for the
     // next line or the program that the line runs.
     let mut buf = [0u8; 1];
+
     let ended = loop {
         // What was typed ahead or pasted is taken in before the line is
         // drawn again: a suggestion and a frame for each of its keys
+
         // would make it come in slower than it was typed.
         if !term::input_within(0) {
             let (columns, rows) = term::size();
@@ -246,6 +249,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
             let palette = Palette::new(shell.value_of("msh_colors"));
             let below = editor.below(columns, (rows / 2).max(1), palette.suggestion());
             let styles = highlight::styles(editor.line().text(), &shell.without_waiting());
+
             let view = View {
                 prompt,
                 line: editor.line().text(),
@@ -259,6 +263,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
             show(&frame.text);
             row = frame.cursor_row;
         }
+
         let keys = match decoder.waiting() && !term::input_within(ESCAPE_WAIT) {
             true => decoder.flush(),
             false => {
@@ -277,6 +282,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
             }
         };
         let mut outcome = None;
+
         for key in keys {
             match editor.key(key, shell) {
                 Outcome::Continue => {}
@@ -297,6 +303,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
             Some(_) => break Typed::End,
         }
     };
+
     let (columns, _) = term::size();
     let text = match &ended {
         Typed::Line(text) => text.clone(),
@@ -315,6 +322,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
 fn read_entry(shell: &mut Shell<Os>, terminal: Option<&Terminal>) -> Option<String> {
     let mut entry = String::new();
     let mut shown = prompt(shell);
+
     loop {
         let line = match terminal {
             Some(terminal) => match edit_line(shell, terminal, &shown) {
@@ -333,6 +341,7 @@ fn read_entry(shell: &mut Shell<Os>, terminal: Option<&Terminal>) -> Option<Stri
                 }
             }
         };
+
         entry.push_str(&line);
         match parse(&entry) {
             Err(e) if e.incomplete => shown = CONTINUATION.into(),
@@ -388,6 +397,7 @@ fn interactive() -> i64 {
     shell.set_global("msh_colors", highlight::default_colors());
     shell.define_default_aliases();
     let home = home(&shell);
+
     if let Some(rc) = home.as_ref().map(|h| format!("{h}/.mshrc"))
         && let Ok(text) = std::fs::read_to_string(&rc)
     {
@@ -405,6 +415,7 @@ fn interactive() -> i64 {
         shell.history = history::decode(&text);
     }
     shell.interactive = true;
+
     loop {
         for line in shell.system.finished() {
             shell
@@ -419,6 +430,7 @@ fn interactive() -> i64 {
             continue;
         }
         remember(&mut shell, entry, history.as_deref());
+
         let mut block = match parse(entry) {
             Ok(block) => block,
             Err(e) => {

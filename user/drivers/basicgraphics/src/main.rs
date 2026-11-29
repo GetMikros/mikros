@@ -94,6 +94,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             .position(|h| h.role == role && h.id == id)?;
         Some(managed.handles.remove(at).handle)
     };
+
     let Some(provider) = take(HandleRole::Provider, 0) else {
         return PANIC_EXIT_CODE;
     };
@@ -109,9 +110,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     // kept open, as the bus driver stops the function decoding once it
     // closes, which would leave the framebuffer unreachable.
     let mut bus = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) if is_render(&request) => {
                     let started = start_render(request, &directory, &reactor, &spawner).await;
@@ -123,6 +126,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Start(mut request, responder) => {
                     bus = request.bus.take();
                     let Some(memory) = memory.take() else {
@@ -137,6 +141,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 // A GPU driver takes the display over: nothing is
                 // presented or drawn once the framebuffer is unmapped.
                 DriverRequest::Stop(_, responder) => {
@@ -148,6 +153,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -162,6 +168,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         PANIC_EXIT_CODE
     })
 }
@@ -215,6 +222,7 @@ async fn start(
         mikros_rt::log!(Error, "basicgraphics: mapping the framebuffer failed");
         Status::NotSupported
     })?;
+
     let display = Rc::new(Display::new(
         framebuffer,
         process,

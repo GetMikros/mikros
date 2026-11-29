@@ -34,6 +34,7 @@ const S_OK: u8 = 0;
 const S_UNSUPP: u8 = 2;
 /// The fields of the device configuration.
 const CAPACITY: u64 = 0;
+
 const SIZE_MAX: u64 = 8;
 const SEG_MAX: u64 = 12;
 const BLK_SIZE: u64 = 20;
@@ -137,6 +138,7 @@ impl Disk {
                 c.read32(MAX_DISCARD_SEG),
             )
         });
+
         let (capacity, size_max, seg_max, blk_size, discard_sectors, discard_segments) = config;
         let block_size = if has(F_BLK_SIZE) && blk_size >= 512 && blk_size.is_power_of_two() {
             blk_size
@@ -155,6 +157,7 @@ impl Disk {
         };
         let count = (queue.size() / 2).clamp(1, SLOTS_MAX);
         let (mem, pmt) = pinned(&dma, transport.bti(), PAGE * u64::from(count))?;
+
         let mapping = Mapping::new(
             process,
             PERM_READ | PERM_WRITE,
@@ -178,6 +181,7 @@ impl Disk {
                 u64::from(n)
             }
         };
+
         let mut disk = Disk {
             transport,
             dma,
@@ -270,6 +274,7 @@ impl Disk {
     ) -> Result<Vec<u8>, Status> {
         let slot = self.take().await;
         // The slot's page is at `at` in the mapping, and only this
+
         // request uses it.
         let (page, at) = (self.slots.pages[slot], PAGE * slot as u64);
         let mapping = &self.slots.mapping;
@@ -283,6 +288,7 @@ impl Disk {
             len: 16,
             device_writes: false,
         }];
+
         if !payload.is_empty() {
             buffers.push(Buffer {
                 address: page + PAYLOAD,
@@ -298,6 +304,7 @@ impl Disk {
                 device_writes: true,
             });
         }
+
         buffers.push(Buffer {
             address: page + STATUS,
             len: 1,

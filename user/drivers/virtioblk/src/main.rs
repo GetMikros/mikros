@@ -85,6 +85,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -98,9 +99,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let mut disk: Option<Rc<Disk>> = None;
     let device = Rc::new(DiskDevice::default());
     let writer = mikros_storage::Writer::default();
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &reactor, &spawner).await {
@@ -117,6 +120,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some(disk) = &disk {
                         disk.transport.stop(&reactor).await;
@@ -132,12 +136,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let Some(disk) = disk.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
@@ -158,6 +164,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -178,6 +185,7 @@ async fn start(
         .resources
         .into_iter()
         .find(|r| kind(r) == Some(KIND_DMA));
+
     let dma = dma.ok_or(Status::InvalidArgs)?;
     let device = DeviceAsyncClient::new(ClientEnd::new(bus), reactor.clone());
     let started =
@@ -209,6 +217,7 @@ async fn add_disk(
     let added = manager
         .add_device(DISK_NAME.into(), vec![DISK_ID.into()], properties, vec![])
         .await;
+
     if let Ok(Ok(added)) = added {
         device.set(added.id);
     }

@@ -271,6 +271,7 @@ impl<C, S> Tree<C, S> {
         if path.is_empty() || path.starts_with('/') {
             return Err(Error::Invalid);
         }
+
         let path = path.strip_suffix('/').unwrap_or(path);
         let mut components: Vec<String> = Vec::new();
         for c in path.split('/') {
@@ -285,6 +286,7 @@ impl<C, S> Tree<C, S> {
         let mut rest: Vec<String> = components.into_iter().rev().collect();
         let mut stack = alloc::vec![dir];
         let mut followed = 0;
+
         while let Some(name) = rest.pop() {
             let at = *stack.last().expect("the stack holds `dir`");
             match name.as_str() {
@@ -297,6 +299,7 @@ impl<C, S> Tree<C, S> {
                 _ => {}
             }
             let directory = self.dir(at)?;
+
             let found = match directory.get(&name) {
                 None if folded => match directory.get_folded(&name) {
                     Some(_) if rest.is_empty() && create => return Err(Error::Exists),
@@ -310,6 +313,7 @@ impl<C, S> Tree<C, S> {
                 }
                 return Err(Error::NotFound);
             };
+
             let Some(Kind::Symlink(target)) = self.get(node).map(|n| &n.kind) else {
                 stack.push(node);
                 continue;
@@ -322,6 +326,7 @@ impl<C, S> Tree<C, S> {
             if followed > LINKS_MAX {
                 return Err(Error::Loop);
             }
+
             if stays_within(stack.len() - 1, target) {
                 rest.extend(
                     target
@@ -339,6 +344,7 @@ impl<C, S> Tree<C, S> {
             }
             return Ok(Resolved::Redirect(redirect));
         }
+
         Ok(Resolved::Node(
             *stack.last().expect("the stack holds `dir`"),
         ))
@@ -362,6 +368,7 @@ impl<C, S> Tree<C, S> {
         self.next += 1;
         let names = alloc::vec![(dir, String::from(name))];
         // A directory's default list becomes the new node's access list,
+
         // and a new directory's default list.
         let default = self.nodes.get(&dir).and_then(|d| d.default_acl.as_deref());
         let directory = matches!(kind, Kind::Directory(_));
@@ -403,6 +410,7 @@ impl<C, S> Tree<C, S> {
     ) -> Result<Removed, Error> {
         let id = self.lookup(dir, name)?;
         let node = self.nodes.get(&id).ok_or(Error::NotFound)?;
+
         match (node.directory(), directory) {
             (Some(_), false) => return Err(Error::IsDirectory),
             (None, true) => return Err(Error::NotDirectory),
@@ -478,6 +486,7 @@ impl<C, S> Tree<C, S> {
         if moving_dir && self.is_within(to, id) {
             return Err(Error::Invalid);
         }
+
         let replaced = match self.dir(to)?.get(new_name) {
             // Two names of the same node: POSIX leaves both.
             Some(existing) if existing == id => return Ok(None),
@@ -492,6 +501,7 @@ impl<C, S> Tree<C, S> {
             }
             None => None,
         };
+
         self.dir_mut(from)?.remove(name);
         self.dir_mut(to)?.insert(new_name, id);
         self.touch(from, now);
@@ -530,6 +540,7 @@ impl<C, S> Tree<C, S> {
             return Err(Error::Invalid);
         }
         self.dir_mut(from)?.remove(name);
+
         self.dir_mut(to)?.remove(other);
         self.dir_mut(from)?.insert(name, b);
         self.dir_mut(to)?.insert(other, a);
@@ -566,6 +577,7 @@ impl<C, S> Tree<C, S> {
     ) -> Result<Id, Error> {
         check_name(new_name)?;
         let id = self.lookup(from, name)?;
+
         if self.get(id).is_some_and(Node::is_directory) {
             return Err(Error::IsDirectory);
         }

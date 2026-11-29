@@ -59,6 +59,7 @@ impl Compositor {
         let Ok(info) = device.get_info().await else {
             return;
         };
+
         let info = info.info;
         if !accepted {
             return;
@@ -77,10 +78,12 @@ impl Compositor {
         }
         let mut report = Report::default();
         let mut time = 0;
+
         while let Ok(DeviceEvent::OnEvents(batch)) = device.next_event().await {
             let mut keyed = false;
             for event in &batch.events {
                 time = (event.timestamp / 1_000_000) as u32;
+
                 match (event.r#type, event.code) {
                     (EV_REL, REL_X) => report.dx += event.value,
                     (EV_REL, REL_Y) => report.dy += event.value,
@@ -96,6 +99,7 @@ impl Compositor {
                             _ => report.y = Some(scale(y_info, event.value, height)),
                         }
                     }
+
                     (EV_KEY, code) if BUTTONS.contains(&code) => {
                         if pointer && event.value != 2 {
                             report.buttons.push((u32::from(code), event.value == 1));
@@ -113,10 +117,12 @@ impl Compositor {
                     _ => {}
                 }
             }
+
             if keyed {
                 self.flush_all();
             }
         }
+
         if let Some(keys) = &mut keys {
             keys.release_all(&self, time);
             self.flush_all();
@@ -155,6 +161,7 @@ impl Compositor {
             }
             server.pointer_frame();
         }
+
         self.flush_all();
         self.changed.notify();
     }

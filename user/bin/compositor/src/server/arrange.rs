@@ -63,6 +63,7 @@ impl Server {
         if !maximized && !snapped {
             return false;
         }
+
         let Some(before) = self.take_restore(surface) else {
             return false;
         };
@@ -100,12 +101,14 @@ impl Server {
                 height: area.height,
             },
         };
+
         let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
             return;
         };
         if xdg.fullscreen || frame.width < 1 || frame.height < 1 {
             return;
         }
+
         let was_maximized = std::mem::replace(&mut xdg.maximized, false);
         // What it had before it was maximized or snapped is what it goes
         // back to.
@@ -119,6 +122,7 @@ impl Server {
         let Some(kept) = kept.flatten() else {
             return;
         };
+
         self.with_window(surface, |w| {
             w.restore = Some(kept);
             w.snapped = Some(side);
@@ -171,6 +175,7 @@ impl Server {
             self.super_pressed(pressed);
             return false;
         }
+
         if pressed {
             self.other_key_pressed();
         }
@@ -191,6 +196,7 @@ impl Server {
             self.keyboard.swallowed.insert(key);
             return true;
         }
+
         if !pressed {
             // The release of a key whose press was a shortcut is not a
             // client's either.
@@ -198,6 +204,7 @@ impl Server {
         }
         let super_keys = self.super_held();
         let window = self.keyboard_focus();
+
         let handled = match key {
             KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT if super_keys => {
                 if let Some(surface) = window {
@@ -214,6 +221,7 @@ impl Server {
                 }
                 true
             }
+
             // With Ctrl too it is the switch to another screen, not for windows.
             KEY_F4
                 if self.alt_held()
@@ -227,6 +235,7 @@ impl Server {
             }
             _ => false,
         };
+
         if handled {
             self.keyboard.swallowed.insert(key);
         }

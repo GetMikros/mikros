@@ -19,6 +19,7 @@ impl Screen {
             (b"", b'M') => self.reverse_index(),
             (b"", b'c') => self.reset(),
             (b"", b'=') => self.modes.app_keypad = true,
+
             (b"", b'>') => self.modes.app_keypad = false,
             (b"(", b'0') => self.cursor.line_drawing = true,
             (b"(", _) => self.cursor.line_drawing = false,
@@ -34,6 +35,7 @@ impl Screen {
             _ => {}
         }
     }
+
     pub(super) fn save_cursor(&mut self) {
         self.saved[usize::from(self.on_alternate)] = self.cursor;
     }
@@ -47,6 +49,7 @@ impl Screen {
     pub(super) fn reset(&mut self) {
         *self = Screen::new(self.cols, self.rows);
     }
+
     /// Switches to the alternate screen, or back.
     pub(super) fn alternate(&mut self, on: bool, clear: bool) {
         if self.on_alternate == on {
@@ -58,6 +61,7 @@ impl Screen {
         }
         self.touch();
     }
+
     pub(super) fn set_mode(&mut self, private: bool, mode: u32, on: bool) {
         match (private, mode) {
             (false, 4) => self.modes.insert = on,
@@ -74,6 +78,7 @@ impl Screen {
             (true, 7) => self.modes.autowrap = on,
             (true, 25) => self.modes.cursor_visible = on,
             (true, 47 | 1047) => self.alternate(on, mode == 1047),
+
             (true, 1048) => match on {
                 true => self.save_cursor(),
                 false => self.restore_cursor(),

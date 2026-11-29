@@ -31,6 +31,7 @@ const PAGE: u64 = 4096;
 /// The class requests.
 const MASS_STORAGE_RESET: u8 = 0xFF;
 const GET_MAX_LUN: u8 = 0xFE;
+
 /// How long a command may take.
 const COMMAND_LIMIT: i64 = 20_000 * MS;
 /// How long a command whose channel closed waits for a new one: the
@@ -124,6 +125,7 @@ impl Bot {
         process: sys::Handle,
     ) -> Result<Bot, Status> {
         let page = mikros_rt::hardware::pinned_memory(dma.raw(), PAGE, 0).map_err(kernel)?;
+
         let mapping =
             Mapping::new(process, PERM_READ | PERM_WRITE, page.raw(), 0, PAGE).map_err(kernel)?;
         Ok(Bot {
@@ -266,6 +268,7 @@ impl Bot {
     pub async fn command(&self, lun: u8, command: &[u8], data: Data<'_>) -> Result<u32, Failure> {
         let mut tries = 0;
         let mut resends = 0;
+
         loop {
             let channel = self.channels.get();
             let result = self.command_once(lun, command, data).await;
@@ -283,6 +286,7 @@ impl Bot {
                 self.reset_recovery().await;
                 return Err(Failure::Transport(Status::Internal));
             }
+
             tries += 1;
             if result != Err(Failure::Transport(Status::PeerClosed))
                 || self.closed.get() != Some(channel)
@@ -320,6 +324,7 @@ impl Bot {
         cbw[4..8].copy_from_slice(&tag.to_le_bytes());
         cbw[8..12].copy_from_slice(&length.to_le_bytes());
         cbw[12] = if input { 0x80 } else { 0 };
+
         cbw[13] = lun;
         cbw[14] = command.len() as u8;
         cbw[15..15 + command.len()].copy_from_slice(command);
@@ -342,6 +347,7 @@ impl Bot {
                 ..
             } => self.bulk(endpoint, memory, offset, length).await,
         };
+
         let moved = match moved {
             Ok(moved) => moved,
             Err(Status::BadState) => {
@@ -362,6 +368,7 @@ impl Bot {
             self.clear_halt(self.bulk_in).await.map_err(transport)?;
             read = self.bulk(self.bulk_in, &self.page, CSW_AT, CSW_SIZE).await;
         }
+
         let got = match read {
             Ok(got) => got,
             Err(status @ (Status::PeerClosed | Status::TimedOut)) => return Err(transport(status)),
@@ -372,6 +379,7 @@ impl Bot {
         };
         let csw = self.read(CSW_AT, CSW_SIZE as usize);
         let le32 = |at: usize| u32::from_le_bytes([csw[at], csw[at + 1], csw[at + 2], csw[at + 3]]);
+
         let valid = got == CSW_SIZE
             && le32(0) == CSW_SIGNATURE
             && le32(4) == tag

@@ -120,6 +120,7 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
     let cpu = crate::percpu::this();
     let tss = cpu.tss.get();
     // SAFETY: nothing else uses the TSS or the GDT before they are loaded
+
     // here, on the only running processor.
     unsafe {
         let ist = [
@@ -137,6 +138,7 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
             (&raw mut (*tss).ist[usize::from(entry) - 1]).write_unaligned(start);
         }
         let entry_stack = crate::percpu::set_entry_stack_top();
+
         (&raw mut (*tss).rsp[0]).write_unaligned(entry_stack);
         let gdt = cpu.gdt.get().cast::<u64>();
         let limit = (IO_BITMAP_OFFSET + IO_BITMAP_SIZE) as u32;
@@ -155,6 +157,7 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
         let gs = read_msr(IA32_GS_BASE);
         let kernel_gs = read_msr(IA32_KERNEL_GS_BASE);
         // The far return reloads CS; the other data segment registers
+
         // take the kernel data or the null selector.
         asm!(
             "lgdt [{pointer}]",
@@ -194,6 +197,7 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
             out("edx") _,
         );
     }
+
     crate::isolation::add_cpu(cpu, [double_fault, nmi, machine_check, debug]);
 }
 

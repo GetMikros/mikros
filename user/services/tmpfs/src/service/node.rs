@@ -52,6 +52,7 @@ pub async fn serve(
     folded: bool,
 ) {
     let server = Rc::new(NodeAsyncServer::new(end, fs.reactor.clone()));
+
     let owner = fs.owner();
     let closed = Rc::new(Cell::new(false));
     let mut connection = Connection {
@@ -65,6 +66,7 @@ pub async fn serve(
         owner,
         closed: closed.clone(),
     };
+
     while let Ok(request) = server.next().await {
         match request {
             // A lock that waits does not hold up the connection's other
@@ -88,6 +90,7 @@ pub async fn serve(
                     let _ = r.reply(server.server(), locked.map(|()| NodeLockResponse {}));
                 });
             }
+
             NodeRequest::Lock(q, r) => {
                 let locked = connection.lock(q).await;
                 let _ = r.reply(server.server(), locked.map(|()| NodeLockResponse {}));
@@ -100,6 +103,7 @@ pub async fn serve(
             request => connection.handle(request, server.server()),
         }
     }
+
     // Before the locks go, which wakes the waiting ones.
     closed.set(true);
     connection.fs.unlock(node, owner, (0, u64::MAX));
@@ -137,6 +141,7 @@ impl Connection {
     fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => {
@@ -156,6 +161,7 @@ impl Connection {
                     info: self.fs.info(),
                 }),
             ),
+
             R::Read(q, r) => r.reply(
                 s,
                 self.read(q.offset, q.count)
@@ -179,6 +185,7 @@ impl Connection {
             }
             R::Seek(q, r) => r.reply(s, self.seek(q.offset, q.origin)),
             R::Open(q, r) => r.reply(s, self.open(q)),
+
             R::ReadDirectory(q, r) => r.reply(s, self.read_directory(q.cookie, q.attributes)),
             R::Unlink(q, r) => r.reply(
                 s,
@@ -200,6 +207,7 @@ impl Connection {
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::SetOwner(q, r) => r.reply(s, self.set_owner(q.owner)),
             R::GetAcl(q, r) => r.reply(s, self.get_acl(q.default)),
+
             R::Access(_, r) => r.reply(s, self.access()),
             R::SetAcl(_, r) => r.reply(s, Err(Error::Invalid)),
             R::Restrict(q, r) => r.reply(s, self.restrict(q)),
@@ -290,6 +298,7 @@ impl Connection {
             true => None,
             false => Some(mikros_acl::midl::from_midl(&q.entries)?),
         };
+
         if let Some(subject) = &self.subject
             && mikros_acl::needs_manage(Some(subject), owner)
             && !self.fs.may_manage(subject).await
@@ -327,6 +336,7 @@ impl Connection {
             admin: q.admin,
             portable_checksum: Checksum::new(&q.portable_checksum).ok_or(Error::Invalid)?,
         };
+
         self.fs.serve(
             q.node,
             self.node,
@@ -463,6 +473,7 @@ impl Connection {
             return Err(Error::AccessDenied);
         }
         let write = flags.contains(MemoryFlags::WRITE);
+
         let private = flags.contains(MemoryFlags::PRIVATE);
         if write {
             self.allowed(self.node, Rights::WRITE)?;
@@ -495,6 +506,7 @@ impl Connection {
         } else {
             Rights::READ
         })?;
+
         let range = range(q.start, q.length)?;
         poll_fn(|cx| {
             if self.closed.get() {
@@ -529,6 +541,7 @@ impl Connection {
         };
         let mode = q.mode & MODE_BITS;
         let mut tree = self.fs.tree.borrow_mut();
+
         let created = tree.create(
             self.node,
             &q.name,
@@ -667,6 +680,7 @@ impl Connection {
             .borrow()
             .resolve_with(self.node, &q.path, no_follow, folded, create)
             .map_err(fs::error)?;
+
         let id = match resolved {
             Resolved::Redirect(target) => {
                 return Ok(NodeOpenResponse {
@@ -674,6 +688,7 @@ impl Connection {
                     redirect: Some(target),
                 });
             }
+
             Resolved::Missing { parent, name } if q.flags.contains(OpenFlags::CREATE) => {
                 self.allowed(parent, Rights::WRITE)?;
                 let kind = match q.flags.contains(OpenFlags::DIRECTORY) {
@@ -696,6 +711,7 @@ impl Connection {
             }
             Resolved::Node(id) => id,
         };
+
         let r#type = self.attributes(id)?.r#type;
         if want_dir && r#type != NodeType::Directory {
             return Err(Error::NotDirectory);
@@ -805,6 +821,7 @@ impl Connection {
             tree.rename(to, own, to, &q.new_name, fs::now())
                 .map_err(fs::error)?;
         }
+
         drop(tree);
         let cookie = self.fs.watches.move_cookie();
         let from = event(WatchKind::MovedFrom, cookie, &q.name);
@@ -842,6 +859,7 @@ impl Connection {
             .borrow_mut()
             .exchange(self.node, &name, to, &other, fs::now())
             .map_err(fs::error)?;
+
         // Each node moved from its name to the other's.
         for (node, (from, old), (into, new)) in [
             (a, (self.node, &name), (to, &other)),

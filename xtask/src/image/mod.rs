@@ -48,6 +48,7 @@ pub struct Args {
     /// Boot an image with `cargo xtask run`, with the same edition.
     #[arg(long, value_enum, default_value_t = Edition::Desktop, conflicts_with = "tests")]
     pub edition: Edition,
+
     /// Install the files of DIRECTORY, laid out as /system, in the image:
     /// `bin/` in /system/bin, `libraries/*.dlib` in /system/libraries and
     /// `share/` in /system/share, so that programs and libraries built
@@ -63,6 +64,7 @@ pub struct Args {
     /// changes.
     #[arg(long)]
     pub live: bool,
+
     /// Sign the EFI executables for Secure Boot and add the files for
     /// enrolling the signing key in the firmware.
     #[arg(long)]
@@ -147,6 +149,7 @@ fn write_image(path: &Path, parts: &[Part]) -> Result<()> {
     }
     let mut disk = File::create(path).with_context(|| format!("creating {}", path.display()))?;
     disk.set_len(sectors * gpt::SECTOR)?;
+
     let table: Vec<gpt::Partition> = parts
         .iter()
         .zip(&places)
@@ -191,6 +194,7 @@ pub fn run(args: &Args) -> Result<()> {
     for demo in demos {
         files.push((demo.at, build::without_debug_info(args.kind, &demo.source)?));
     }
+
     if !files.is_empty() {
         let bytes: u64 = files
             .iter()
@@ -202,6 +206,7 @@ pub fn run(args: &Args) -> Result<()> {
             bytes.div_ceil(1 << 20)
         );
     }
+
     for (name, commit) in crate::prebuilt::held(args.edition)? {
         println!("prebuilt {name} {commit}");
     }
@@ -216,6 +221,7 @@ pub fn run(args: &Args) -> Result<()> {
     if !args.tests {
         words.push(RENEW_GUIDS);
     }
+
     create_parts(
         args.kind,
         &built,
@@ -229,6 +235,7 @@ pub fn run(args: &Args) -> Result<()> {
         },
         key.as_ref(),
     )?;
+
     if args.kind != Kind::Production && (args.tests || args.edition == Edition::Desktop) {
         match (&built.stand_in_account, args.tests) {
             (Some(account), false) => {
@@ -251,6 +258,7 @@ pub fn run(args: &Args) -> Result<()> {
             ),
         }
     }
+
     if args.kind == Kind::Staging {
         println!(
             "staging image: built as production is, with the stand-ins of its edition; for \
@@ -280,6 +288,7 @@ fn esp_files(
 ) -> Result<Vec<(String, Vec<u8>)>> {
     let read = |path: &Path| fs::read(path).with_context(|| format!("reading {}", path.display()));
     let bootmenu = read(&built.bootmenu)?;
+
     let mut files: Vec<(String, Vec<u8>)> = [
         ("EFI/Mikros/bootmenu.efi", bootmenu.clone()),
         ("EFI/BOOT/BOOTX64.EFI", bootmenu),
@@ -435,6 +444,7 @@ fn create_parts(
     let _one = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+
     let root_guid = Uuid::new_v4();
     let mut command_line = format!("root=PARTUUID={root_guid}");
     if !extra.is_empty() {
@@ -451,6 +461,7 @@ fn create_parts(
         .collect();
     let total = files.iter().map(|(_, d)| d.len() as u64).sum();
     let esp = esp::build(esp::size_for(total), &files)?;
+
     let root = root::create(
         kind,
         system,
@@ -473,6 +484,7 @@ fn create_parts(
             data: Data::File(&root),
         },
     ];
+
     let test = [0; 4096];
     if extras.test_partitions {
         for (type_guid, name) in TEST_TYPES {
@@ -544,6 +556,7 @@ mod tests {
         contents.extend_from_slice(b"root");
         fs::write(&second, &contents).unwrap();
         let image = dir.join("disk.img");
+
         let parts = [
             Part {
                 type_guid: ESP_TYPE,

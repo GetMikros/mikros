@@ -17,6 +17,7 @@ use kernel_core::exception::{self, DEBUG_EVENTS};
 use kernel_core::firmware;
 use kernel_core::log::{MESSAGE_MAX, RECORD_SIZE, Severity};
 use kernel_core::object::budget::{Budget, INFO_BUDGET, Scratch};
+
 use kernel_core::object::channel::{BYTES_MAX, Endpoint, HANDLES_MAX, Message};
 use kernel_core::object::handles::Handle;
 use kernel_core::object::handles::{Entry, HANDLE_INVALID, HandleTable};
@@ -160,6 +161,7 @@ pub fn object_get_info(
     let mut list = Vec::new();
     let mut scratch = Scratch::new(Some(current_process()?.budget()));
     let kind = handle.object.header().kind();
+
     let size = match topic {
         INFO_BASIC => copy(&mut record, &basic_info(&*handle.object, handle.rights)),
         INFO_BUDGET if kind == ObjectType::Budget => {
@@ -183,6 +185,7 @@ pub fn object_get_info(
         }
         _ => return Err(Error::WrongType),
     };
+
     let record = match topic {
         crate::process::INFO_THREADS => &list[..],
         _ => &record[..size],
@@ -283,6 +286,7 @@ pub fn process_start(
             .check(arg.value, &[], rights::TRANSFER)?;
     }
     let (process, thread) = (object::<Process>(process), object::<Thread>(thread));
+
     // The caller's table is locked until `arg` is closed in it, so the
     // handle cannot change in between. Process::start documents why it
     // may be locked within the new process's.
@@ -343,6 +347,7 @@ fn end_thread(thread: &Arc<Thread>) {
         }
         crate::exception::withdraw_report(thread);
     }
+
     match thread.process() {
         Some(process) if process.debug_events() && state != NEW => {
             thread.request_exit();
@@ -423,6 +428,7 @@ pub fn mem_create_physical(
         return Err(Error::AccessDenied);
     }
     page_aligned(&[base, size])?;
+
     let policy = match cache {
         0 => Policy::Cached,
         1 => Policy::Uncached,
@@ -524,6 +530,7 @@ pub fn mem_read(mem: Checked, offset: u64, buf: UserOut<u8>, len: u64) -> Result
             return Err(e);
         }
     };
+
     // Pages of the source that `buf` is backed by are copied first, so
     // that writing `buf` does not change what is still to be read.
     if let Err(e) = source.snapshot(outputs.frames(), budget, &mut work) {
@@ -591,6 +598,7 @@ pub fn vm_map(
     }
     let handle_rights = mem.rights;
     let mem = object::<MemoryObject>(mem);
+
     mem.check_range(offset, len)?;
     mem.check_revoked()?;
     if options.perms & kernel_core::regions::PERM_WRITE != 0 {
@@ -707,6 +715,7 @@ fn send(
     if len > BYTES_MAX as u64 || count > HANDLES_MAX as u64 {
         return Err(Error::OutOfRange);
     }
+
     let (len, count) = (len as usize, count as usize);
     let process = current_process()?;
     // The message's charge covers its buffers from the start.
@@ -720,6 +729,7 @@ fn send(
     }
     let mut values = [0; HANDLES_MAX];
     let values = &mut values[..count];
+
     handles.read_into(values)?;
     for (i, &h) in values.iter().enumerate() {
         if h == value || values[..i].contains(&h) {
@@ -736,6 +746,7 @@ fn send(
     for &h in values.iter() {
         entries.push(table.check(h, &[], rights::TRANSFER)?.clone());
     }
+
     reject_own_channel(endpoint, &entries)?;
     let mut message = Message::charged(data, entries, Some(charge));
     message.charge_transit(process.budget())?;
@@ -776,6 +787,7 @@ pub fn channel_call(
     let value = channel.value;
     let endpoint: Arc<Endpoint> = object(channel);
     let process = current_process()?;
+
     // The request's handles go on every failure before the request is
     // written but those about the handles themselves, so that the caller
     // never holds them after the call (MIKSPEC-0009.R36).
@@ -798,6 +810,7 @@ pub fn channel_call(
         Some(id),
     )
     .map_err(unwritten);
+
     let reply =
         request.and_then(|()| crate::wait::wait_call(&endpoint, &process, value, id, deadline));
     let reply = match reply {
@@ -819,6 +832,7 @@ pub fn channel_call(
         publish_sizes(&process, &sizes, len, count)?;
         return Err(Error::BufferTooSmall);
     }
+
     if !rd_bytes.fits(len) || !rd_handles.fits(count) {
         return Err(Error::InvalidArgs);
     }
@@ -937,6 +951,7 @@ pub fn channel_read(
     let endpoint = object::<Endpoint>(channel);
     let sizes = [out_len, out_count];
     // The outputs are prepared for the oldest message's sizes with no lock
+
     // held; when another reader takes it meanwhile, this one starts again.
     loop {
         let (len, count) = endpoint.front_sizes()?;
@@ -951,6 +966,7 @@ pub fn channel_read(
             &process,
             &message_ranges(&bytes, &handles, &sizes, len, count),
         )?;
+
         let mut table = process.handles().lock();
         let taken = endpoint.take(|data, entries| {
             if (data.len() as u64, entries.len() as u64) != (len, count) {
@@ -962,6 +978,7 @@ pub fn channel_read(
                 Some(process.budget()),
             )?)
         });
+
         drop(table);
         let mut work = Work::new(crate::sched::preempt_point);
         match taken {
@@ -1003,6 +1020,7 @@ pub fn thread_resume_from_exception(
     if thread.state() != crate::sched::EXCEPTION || thread.report_id() != report_id {
         return Err(Error::BadState);
     }
+
     match action {
         exception::RESUME => {
             crate::sched::resume_exception(&thread, crate::sched::RESUMED);
@@ -1071,6 +1089,7 @@ pub fn process_read_memory(
     if !buf.fits(len) {
         return Err(Error::InvalidArgs);
     }
+
     // Every page is obtained and kept before any byte is written, so
     // that revocation either fails the call here or waits for it.
     let mut work = Work::new(crate::sched::preempt_point);
@@ -1083,6 +1102,7 @@ pub fn process_read_memory(
                 .hold_for_read(piece.offset, piece.len, false, budget, &mut work)?,
         );
     }
+
     let aspace = caller.aspace();
     let outputs = Outputs::prepare(&[(buf.0, len)], budget, &mut work, |page| {
         aspace.hold_for_write(page)
@@ -1091,6 +1111,7 @@ pub fn process_read_memory(
     // source.
     let mut chunk = [0u8; 256];
     let mut done = 0;
+
     for (piece, source) in pieces.iter().zip(&sources) {
         let end = piece.offset + piece.len;
         let mut at = piece.offset;
@@ -1128,6 +1149,7 @@ pub fn process_write_memory(
     }
     let mut work = Work::new(crate::sched::preempt_point);
     // The caller's buffer is held whole first, so that reading it cannot
+
     // fail once a byte has been written.
     let first_source = buf.0 / PAGE_SIZE * PAGE_SIZE;
     let source_count = match len {
@@ -1148,6 +1170,7 @@ pub fn process_write_memory(
     let count: u64 = pieces.iter().map(|p| page_range(p).count() as u64).sum();
     let mut held = Vec::new();
     scratch.reserve_exact(&mut held, count as usize)?;
+
     for piece in &pieces {
         for index in page_range(piece) {
             work.item();
@@ -1162,6 +1185,7 @@ pub fn process_write_memory(
     let mut pages = held.iter();
     let mut chunk = [0u8; 256];
     let mut done = 0;
+
     for piece in &pieces {
         let end = piece.offset + piece.len;
         let mut at = piece.offset;
@@ -1186,6 +1210,7 @@ pub fn process_write_memory(
             }
         }
     }
+
     for page in held.into_iter().chain(sources) {
         page.release(&mut work);
     }
@@ -1246,6 +1271,7 @@ pub fn thread_read_state(
         publish(outputs, &[&thread_state::debug_bytes(&regs)]);
         return Ok(());
     }
+
     // The state is copied to kernel buffers while the thread is held and
     // published after it is let go.
     let mut general = [0u8; GENERAL_SIZE];
@@ -1292,6 +1318,7 @@ pub fn thread_write_state(
             .with_stopped_debug(|r| *r = regs)
             .ok_or(Error::BadState);
     }
+
     if kind == STATE_GENERAL {
         let state: &[u8; GENERAL_SIZE] = bytes[..].try_into().expect("the GENERAL size");
         let user = |a| crate::aspace::in_user_range(a, 1);
@@ -1305,6 +1332,7 @@ pub fn thread_write_state(
     }
     let (count, area) = bytes.split_at(8);
     let count = u64::from_le_bytes(count.try_into().expect("8 bytes"));
+
     thread
         .with_stopped_state(|_, _, ext| {
             let mask = thread_state::mxcsr_mask(ext.bytes());
@@ -1335,6 +1363,7 @@ pub fn signal_set_action(signo: u32, action: UserIn<u8>, old: UserOut<u8>) -> Re
             crate::aspace::in_user_range(a, 1)
         })?)
     };
+
     if !old.is_null() && !old.fits(ACTION_SIZE as u64) {
         return Err(Error::InvalidArgs);
     }
@@ -1602,6 +1631,7 @@ pub fn firmware_variable_get(
     data.resize(room, 0);
     let (status, len, attrs) = crate::uefi::get_variable(&name, &mut data)?;
     let process = current_process()?;
+
     if status == firmware::EFI_BUFFER_TOO_SMALL {
         let needed = len as u64;
         // A variable that fits `size` but not what the kernel reads at
@@ -1615,6 +1645,7 @@ pub fn firmware_variable_get(
     }
     firmware::result(status)?;
     let len = len.min(data.len());
+
     let outputs = prepare(
         &process,
         &[
@@ -1658,6 +1689,7 @@ pub fn resource_create(
     if !out.fits(1) {
         return Err(Error::InvalidArgs);
     }
+
     let request = Request {
         kind,
         base,
@@ -1718,6 +1750,7 @@ pub fn interrupt_create_msi(
     if !object::<Resource>(resource).grants(KIND_MSI, 0, 0) {
         return Err(Error::AccessDenied);
     }
+
     let n = count as usize;
     if options != 0 || !(1..=MSI_MAX).contains(&n) {
         return Err(Error::InvalidArgs);
@@ -1731,6 +1764,7 @@ pub fn interrupt_create_msi(
         &process,
         &[out.range(u64::from(count)), messages.range(len)],
     )?;
+
     let source = object::<crate::bti::Bti>(bti).requester_id();
     let made = Interrupt::new_msi(process.budget(), source, n)?;
     let mut entries = Vec::new();
@@ -1744,6 +1778,7 @@ pub fn interrupt_create_msi(
         bytes[16 * i..16 * i + 8].copy_from_slice(&message.address.to_le_bytes());
         bytes[16 * i + 8..16 * i + 12].copy_from_slice(&message.data.to_le_bytes());
     }
+
     let mut values = [0; MSI_MAX];
     process.handles().lock().insert_many_then::<MSI_MAX>(
         &entries,
@@ -1919,6 +1954,7 @@ pub fn thread_get_affinity(thread: Checked, mask: UserOut<u8>, len: u64) -> Resu
     let process = current_process()?;
     let outputs = prepare(&process, &[mask.range(len)])?;
     let mut work = Work::new(crate::sched::preempt_point);
+
     let mut written = 0u64;
     while written < len {
         let piece = (len - written).min(bytes.len() as u64) as usize;
@@ -1974,6 +2010,7 @@ pub fn port_wait(port: Checked, deadline: i64, out: UserOut<u8>) -> Result<(), E
     // (MIKSPEC-0007.R23).
     let watch = crate::wait::CloseWatch::new(&process, handle)?;
     // The packet leaves the queue only once its output is prepared; when
+
     // another waiter takes it meanwhile, this one waits again.
     loop {
         port.wait_queued(deadline, || watch.closed())?;
@@ -2273,6 +2310,7 @@ pub fn mem_clone(
     if options & CLONE_WRITE != 0 {
         rights |= kernel_core::object::rights::WRITE;
     }
+
     let source = object::<MemoryObject>(mem);
     // A clone of a paged object is not one the pager can wait on or manage.
     if source.is_paged() {
@@ -2381,6 +2419,7 @@ pub fn pager_query_dirty(
     }
     let process = current_process()?;
     let mut scratch = Scratch::new(Some(process.budget()));
+
     let ranges = paged_of(pager, mem)?.dirty_ranges(offset, len, cap, &mut scratch)?;
     let n = ranges.len() as u64;
     if !out.fits(n * 16) {
@@ -2463,6 +2502,7 @@ pub fn diag_snapshot(
     let written = kernel_core::diag::summary(&mut text)
         .and_then(|()| crate::diag::records(&mut text, true))
         .and_then(|()| kernel_core::diag::tasks(&mut text));
+
     written.map_err(|_| Error::NoMemory)?;
     let text = &text.0[..];
     let needed = text.len() as u64;

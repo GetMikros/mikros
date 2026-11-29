@@ -193,6 +193,7 @@ impl Reader {
         let ty_value = map.require("type")?;
         let ty = self.ty(ty_value)?;
         let dir_value = map.require("dir")?;
+
         let dir = match dir_value.as_str()? {
             "in" => Dir::In,
             "out" => Dir::Out,
@@ -208,6 +209,7 @@ impl Reader {
                 .at
                 .error(format!("`{name}` cannot have this direction")));
         }
+
         let handle = if ty == Type::Handle {
             let object = map.require("object")?;
             let types = match &object.node {
@@ -226,6 +228,7 @@ impl Reader {
                 _ if object.as_str()? == "any" => None,
                 _ => Some(vec![self.one_of(object, &OBJECT_TYPES, "object type")?]),
             };
+
             let rights_value = map.require("rights")?;
             let mut rights = Vec::new();
             for (right, at) in self.strings(rights_value)? {
@@ -234,6 +237,7 @@ impl Reader {
                 }
                 rights.push(right);
             }
+
             let allow_invalid = match map.get("allow_invalid") {
                 Some(v) => v.as_bool()?,
                 None => false,
@@ -255,6 +259,7 @@ impl Reader {
             }
             None
         };
+
         let returns = match map.get("object") {
             Some(object) if handle.is_none() => {
                 Some(self.one_of(object, &OBJECT_TYPES, "object type")?)
@@ -287,6 +292,7 @@ impl Reader {
             arches.push(arch);
         }
         let fuzz_only = map.require("fuzz_only")?.as_bool()?;
+
         let diag_only = match map.get("diag_only") {
             Some(v) => v.as_bool()?,
             None => false,
@@ -306,6 +312,7 @@ impl Reader {
         if spec.is_empty() {
             return Err(map.at().error(format!("`{name}` lists no requirement")));
         }
+
         let args = match map.get("args") {
             Some(v) => v
                 .as_list()?
@@ -320,6 +327,7 @@ impl Reader {
             )));
         }
         let mut seen = HashMap::new();
+
         for arg in &args {
             if seen.insert(arg.name.as_str(), ()).is_some() {
                 return Err(map
@@ -351,6 +359,7 @@ pub fn read(bytes: &[u8]) -> Result<Read, Error> {
     let mut calls = Vec::new();
     let mut names = HashMap::new();
     let mut numbers = HashMap::new();
+
     for entry in entries.as_list()? {
         let call = reader.call(entry)?;
         if names.insert(call.name.clone(), ()).is_some() {
