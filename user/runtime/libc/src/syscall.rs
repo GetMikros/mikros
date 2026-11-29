@@ -31,6 +31,7 @@ const SYS_MMAP: i64 = 9;
 const SYS_MPROTECT: i64 = 10;
 const SYS_MUNMAP: i64 = 11;
 const SYS_BRK: i64 = 12;
+
 const SYS_RT_SIGACTION: i64 = 13;
 const SYS_RT_SIGPROCMASK: i64 = 14;
 const SYS_IOCTL: i64 = 16;
@@ -45,6 +46,7 @@ const SYS_GETPID: i64 = 39;
 const SYS_GETUID: i64 = 102;
 const SYS_GETGID: i64 = 104;
 const SYS_GETEUID: i64 = 107;
+
 const SYS_GETEGID: i64 = 108;
 const SYS_GETGROUPS: i64 = 115;
 const SYS_DUP2: i64 = 33;
@@ -59,6 +61,7 @@ const SYS_GETCWD: i64 = 79;
 const SYS_CHDIR: i64 = 80;
 const SYS_FCHDIR: i64 = 81;
 const SYS_READLINK: i64 = 89;
+
 const SYS_SETPGID: i64 = 109;
 const SYS_GETPPID: i64 = 110;
 const SYS_SETSID: i64 = 112;
@@ -74,6 +77,7 @@ const SYS_TKILL: i64 = 200;
 const SYS_FUTEX: i64 = 202;
 const SYS_SET_THREAD_AREA: i64 = 205;
 const SYS_GETDENTS64: i64 = 217;
+
 const SYS_SET_TID_ADDRESS: i64 = 218;
 const SYS_CLOCK_GETTIME: i64 = 228;
 const SYS_CLOCK_NANOSLEEP: i64 = 230;
@@ -88,6 +92,7 @@ const SYS_EPOLL_WAIT: i64 = 232;
 const SYS_EPOLL_CTL: i64 = 233;
 const SYS_EPOLL_PWAIT: i64 = 281;
 const SYS_EPOLL_CREATE1: i64 = 291;
+
 const SYS_TIMERFD_CREATE: i64 = 283;
 const SYS_TIMERFD_SETTIME: i64 = 286;
 const SYS_TIMERFD_GETTIME: i64 = 287;
@@ -103,6 +108,7 @@ const SYS_MKDIR: i64 = 83;
 const SYS_RMDIR: i64 = 84;
 const SYS_LINK: i64 = 86;
 const SYS_UNLINK: i64 = 87;
+
 const SYS_SYMLINK: i64 = 88;
 const SYS_CHMOD: i64 = 90;
 const SYS_FCHMOD: i64 = 91;
@@ -117,6 +123,7 @@ const SYS_LCHOWN: i64 = 94;
 const SYS_STATFS: i64 = 137;
 const SYS_FSTATFS: i64 = 138;
 const SYS_MKDIRAT: i64 = 258;
+
 const SYS_FCHOWNAT: i64 = 260;
 const SYS_UNLINKAT: i64 = 263;
 const SYS_RENAMEAT: i64 = 264;
@@ -199,6 +206,7 @@ extern "C" fn __mikros_syscall(
         SYS_OPENAT => fs::open(a1, a2 as *const u8, a3 as u32, created(a3, a4)),
         SYS_CLOSE => fd::close(a1),
         SYS_STAT => stat::fstatat(fs::AT_FDCWD, a1 as *const u8, a2 as *mut stat::Kstat, 0),
+
         SYS_LSTAT => {
             let out = a2 as *mut stat::Kstat;
             stat::fstatat(
@@ -214,6 +222,7 @@ extern "C" fn __mikros_syscall(
         SYS_UMASK => files::umask(a1 as u32),
         SYS_FSYNC | SYS_FDATASYNC => files::fsync(a1),
         // Every process has the priority 0, which none may change. The
+
         // system call gives 20 minus the priority, as Linux's does.
         SYS_GETPRIORITY => 20,
         SYS_SETPRIORITY => -errno::EPERM,
@@ -229,6 +238,7 @@ extern "C" fn __mikros_syscall(
         ),
         SYS_RENAMEAT => files::renameat(a1, a2 as *const u8, a3, a4 as *const u8, 0),
         SYS_RENAMEAT2 => files::renameat(a1, a2 as *const u8, a3, a4 as *const u8, a5),
+
         SYS_LINK => files::linkat(
             fs::AT_FDCWD,
             a1 as *const u8,
@@ -242,6 +252,7 @@ extern "C" fn __mikros_syscall(
         SYS_CHMOD => files::fchmodat(fs::AT_FDCWD, a1 as *const u8, a2 as u32, 0),
         SYS_FCHMOD => files::fchmod(a1, a2 as u32),
         SYS_FCHMODAT => files::fchmodat(a1, a2 as *const u8, a3 as u32, 0),
+
         SYS_FCHMODAT2 => files::fchmodat(a1, a2 as *const u8, a3 as u32, a4),
         SYS_TRUNCATE => files::truncate(a1 as *const u8, a2),
         SYS_FTRUNCATE => files::ftruncate(a1, a2),
@@ -256,6 +267,7 @@ extern "C" fn __mikros_syscall(
             a3 as u32,
             files::AT_SYMLINK_NOFOLLOW,
         ),
+
         SYS_FCHOWN => files::fchown(a1, a2 as u32, a3 as u32),
         SYS_FCHOWNAT => files::fchownat(a1, a2 as *const u8, a3 as u32, a4 as u32, a5),
         SYS_NEWFSTATAT => stat::fstatat(a1, a2 as *const u8, a3 as *mut stat::Kstat, a4),
@@ -269,6 +281,7 @@ extern "C" fn __mikros_syscall(
         SYS_ACCESS => fs::access(fs::AT_FDCWD, a1 as *const u8, a2, 0),
         SYS_FACCESSAT => fs::access(a1, a2 as *const u8, a3, 0),
         SYS_FACCESSAT2 => fs::access(a1, a2 as *const u8, a3, a4),
+
         SYS_PIPE => fd::pipe(a1 as *mut [i32; 2], 0),
         SYS_PIPE2 => fd::pipe(a1 as *mut [i32; 2], a2 as u32),
         SYS_MEMFD_CREATE => crate::memfd::create(a1 as *const u8, a2 as u32),
@@ -283,6 +296,7 @@ extern "C" fn __mikros_syscall(
             None => -EBADF,
         },
         SYS_MMAP => mmap(a1 as u64, a2 as u64, a3, a4, a5, a6),
+
         SYS_MPROTECT => mprotect(a1 as u64, a2 as u64, a3),
         // SAFETY: unmapping takes no pointers.
         SYS_MUNMAP => munmap(a1 as u64, a2 as u64),
@@ -295,6 +309,7 @@ extern "C" fn __mikros_syscall(
         SYS_SET_TID_ADDRESS => thread::set_tid_address(a1 as usize, TID.load(Ordering::Relaxed)),
         SYS_GETTID => thread::gettid(),
         SYS_FUTEX => futex::futex(a1 as *const u32, a2, a3, a4 as *const futex::Timeout, a6),
+
         SYS_RT_SIGACTION => signal::sigaction(
             a1,
             a2 as *const signal::KSigaction,
@@ -311,6 +326,7 @@ extern "C" fn __mikros_syscall(
             a3 as *const [i64; 2],
             a4 as u64,
         ),
+
         SYS_SIGALTSTACK => {
             signal::sigaltstack(a1 as *const signal::Stack, a2 as *mut signal::Stack)
         }
@@ -322,6 +338,7 @@ extern "C" fn __mikros_syscall(
         SYS_GETPGID => process::getpgid(a1),
         SYS_SETSID => process::setsid(),
         SYS_GETSID => process::getsid(a1),
+
         // SAFETY: musl passes what `execve` takes.
         SYS_EXECVE => unsafe {
             spawn::execve(a1 as *const _, a2 as *const *const _, a3 as *const *const _)
@@ -337,6 +354,7 @@ extern "C" fn __mikros_syscall(
             a3 as *const clock::Timespec,
             a4 as *const u64,
         ),
+
         SYS_SELECT => poll::select(a1, a2 as *mut _, a3 as *mut _, a4 as *mut _, a5 as *const _),
         SYS_EPOLL_CREATE => epoll::create_sized(a1),
         SYS_EPOLL_CREATE1 => epoll::create(a1),
@@ -350,6 +368,7 @@ extern "C" fn __mikros_syscall(
         SYS_TIMERFD_GETTIME => timerfd::gettime(a1, a2 as *mut timerfd::Itimerspec),
         SYS_EPOLL_CTL => epoll::ctl(a1, a2, a3, a4 as *const epoll::Event),
         SYS_EPOLL_WAIT => epoll::pwait(a1, a2 as *mut epoll::Event, a3, a4, core::ptr::null(), 8),
+
         SYS_EPOLL_PWAIT => epoll::pwait(
             a1,
             a2 as *mut epoll::Event,
@@ -366,6 +385,7 @@ extern "C" fn __mikros_syscall(
             a5 as *const clock::Timespec,
             a6 as *const [u64; 2],
         ),
+
         SYS_GETRANDOM => getrandom(a1 as *mut u8, a2 as u64),
         SYS_UNAME => uname::uname(a1 as *mut u8),
         SYS_SYSINFO => crate::sysinfo::sysinfo(a1 as *mut u8),
@@ -442,6 +462,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
     let Some(size) = len.checked_next_multiple_of(PAGE_SIZE) else {
         return -errno::ENOMEM;
     };
+
     // Only the file is mapped from the object; anonymous memory needs a
     // new one.
     let file = if flags & MAP_ANONYMOUS == 0 {
@@ -457,6 +478,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
     };
     let fixed = flags & MAP_FIXED != 0;
     let mut options = 0;
+
     if fixed {
         options |= SPECIFIC;
         // SAFETY: unmapping takes no pointers. Nothing may be mapped
@@ -471,6 +493,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
             Err(e) => -e,
         };
     };
+
     let offset = offset as u64;
     let in_file = memory_size(file.memory.raw())
         .saturating_sub(offset)
@@ -486,6 +509,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
         (file.memory, offset)
     };
     let track = file.track;
+
     if in_file == len {
         let mut mapped = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -510,12 +534,14 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
         }
         return errno::result(status, mapped as i64);
     }
+
     // The range runs past the end of the file. It is reserved without
     // access, and the part in the file then mapped over the reservation.
     let base = match map_anonymous(options, at, size) {
         Ok(base) => base,
         Err(e) => return -e,
     };
+
     if in_file > 0 {
         let pages = in_file.next_multiple_of(PAGE_SIZE);
         let mut mapped = 0;
@@ -534,6 +560,7 @@ fn mmap(addr: u64, len: u64, prot: i64, flags: i64, fd: i64, offset: i64) -> i64
                 &mut mapped,
             )
         };
+
         if status != mikros_rt::OK {
             // SAFETY: unmapping takes no pointers.
             unsafe { sys::vm_unmap(process(), base, size) };
@@ -593,6 +620,7 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
     let execute = prot & PROT_EXEC != 0;
     let description = fd::get(fd).ok_or(EBADF)?;
     // A memory descriptor maps its object, or a copy-on-write clone of
+
     // all of it, so that the mapping's offset stays the same.
     if let Description::Memory(m) = &*description {
         let memory = m.mapped(private, 0, memory_size(m.object.raw()))?;
@@ -616,6 +644,7 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
         Ok(Err(e)) => Err(e),
         Err(_) => Err(FsError::Io),
     };
+
     let execute_flag = if execute { MemoryFlags::EXECUTE.0 } else { 0 };
     let write_flag = if write { MemoryFlags::WRITE.0 } else { 0 };
     let (wanted, clone) = match (private, write, execute) {
@@ -631,6 +660,7 @@ fn file_memory(fd: i64, prot: i64, flags: i64) -> Result<FileMemory, i64> {
     // private copy is the mapping's own, and one that runs cannot be
     // written.
     let track = private && !write && !execute && wanted & MemoryFlags::PRIVATE.0 == 0;
+
     match ask(wanted) {
         Ok(memory) => Ok(FileMemory {
             memory,
@@ -710,6 +740,7 @@ fn mprotect(addr: u64, len: u64, prot: i64) -> i64 {
             return -EACCES;
         }
     }
+
     if perms & PERM_WRITE != 0 {
         let Some(size) = len.checked_next_multiple_of(PAGE_SIZE) else {
             return -errno::ENOMEM;
@@ -746,6 +777,7 @@ fn replace_by_clone(run: &privmap::Run, perms: u32) -> Result<(), i64> {
             &mut mapped,
         )
     };
+
     if status == mikros_rt::OK {
         return Ok(());
     }
@@ -810,6 +842,7 @@ fn fcntl(fd: i64, cmd: i64, arg: i64) -> i64 {
         F_SETFD => fd::set_close_on_exec(fd, arg & FD_CLOEXEC != 0),
         F_ADD_SEALS => crate::memfd::fcntl_seals(fd, true, arg),
         F_GET_SEALS => crate::memfd::fcntl_seals(fd, false, 0),
+
         F_GETFL | F_SETFL => {
             let Some(description) = fd::get(fd) else {
                 return -EBADF;
@@ -834,6 +867,7 @@ fn fcntl(fd: i64, cmd: i64, arg: i64) -> i64 {
                     };
                 }
             };
+
             if cmd == F_GETFL {
                 return i64::from(flags.load(Ordering::Relaxed));
             }
@@ -844,6 +878,7 @@ fn fcntl(fd: i64, cmd: i64, arg: i64) -> i64 {
             );
             0
         }
+
         _ => -EINVAL,
     }
 }

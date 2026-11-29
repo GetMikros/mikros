@@ -61,6 +61,7 @@ enum Op {
     /// Drops the handle of a budget without direct charges, other than
     /// the root, which the kernel keeps.
     DropHandle(u8),
+
     Charge {
         budget: u8,
         pages: bool,
@@ -76,6 +77,7 @@ enum Op {
         budget: u8,
         amount: Amount,
     },
+
     DropHeld(u8),
     NewScratch(Option<u8>),
     ScratchCharge {
@@ -88,6 +90,7 @@ enum Op {
         exact: bool,
     },
     DropScratch(u8),
+
     SetLimits {
         budget: u8,
         kernel: Limit,
@@ -158,6 +161,7 @@ impl Model {
                 alive[b] = true;
             }
         }
+
         // Parents and charged budgets come before the budgets that hold
         // them.
         for i in (0..self.nodes.len()).rev() {
@@ -225,6 +229,7 @@ impl Model {
     fn check(&self) {
         let alive = self.alive();
         let used = self.used();
+
         for (i, n) in self.nodes.iter().enumerate() {
             let budget = n.weak.upgrade();
             assert_eq!(budget.is_some(), alive[i], "budget {i} alive");
@@ -276,6 +281,7 @@ impl Model {
         }
         let fits = added == 0 || room.budget.is_none_or(|b| self.fits(b, 0, added));
         let room = &mut self.scratch[s];
+
         let result = if exact {
             room.scratch.reserve_exact(&mut room.vec, additional)
         } else {
@@ -312,6 +318,7 @@ fuzz_target!(|ops: Vec<Op>| {
         held: Vec::new(),
         scratch: Vec::new(),
     };
+
     for op in ops.iter().take(256) {
         match *op {
             Op::Child {
@@ -329,6 +336,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     .as_ref()
                     .is_none_or(|(c, _)| m.fits(*c, 0, BUDGET_COST));
                 let limits = limits(kernel, pages);
+
                 let child = Budget::child(&parent, limits[0], limits[1], charge.as_ref().map(|c| &c.1));
                 let Ok(child) = child else {
                     assert_eq!(child.err(), Some(Error::NoResources));
@@ -347,12 +355,14 @@ fuzz_target!(|ops: Vec<Op>| {
                     handle: Some(child),
                 });
             }
+
             Op::DropHandle(i) => {
                 let i = usize::from(i) % m.nodes.len();
                 if i > 0 && m.nodes[i].direct == [0, 0] {
                     m.nodes[i].handle = None;
                 }
             }
+
             Op::Charge {
                 budget,
                 pages,
@@ -375,6 +385,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
                 m.nodes[i].direct[kind] -= amount;
             }
+
             Op::Hold { budget, amount } => {
                 let Some((i, b)) = m.live(budget) else { continue };
                 let amount = amount.get();
@@ -391,6 +402,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     Err(e) => assert!(!fits && e == Error::NoResources),
                 }
             }
+
             Op::DropHeld(i) => {
                 if !m.held.is_empty() {
                     let i = usize::from(i) % m.held.len();
@@ -406,6 +418,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     vec: Vec::new(),
                 });
             }
+
             Op::ScratchCharge { scratch, amount } => {
                 let Some(s) = usize::from(scratch).checked_rem(m.scratch.len()) else { continue };
                 let amount = amount.get();
@@ -422,6 +435,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     room.bytes += amount;
                 }
             }
+
             Op::ScratchReserve {
                 scratch,
                 additional,
@@ -432,6 +446,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     m.reserve(s, usize::from(additional % 4096), exact);
                 }
             }
+
             Op::DropScratch(i) => {
                 if !m.scratch.is_empty() {
                     let i = usize::from(i) % m.scratch.len();
@@ -448,6 +463,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 b.set_limits(limits[0], limits[1]);
                 m.nodes[i].limits = limits;
             }
+
             Op::SetThresholds {
                 budget,
                 kernel,
@@ -458,6 +474,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 b.set_thresholds(thresholds[0], thresholds[1]);
                 m.nodes[i].thresholds = thresholds;
             }
+
             Op::AddProcess(i) => {
                 let Some((i, b)) = m.live(i) else { continue };
                 b.add_process();
@@ -473,6 +490,7 @@ fuzz_target!(|ops: Vec<Op>| {
         }
         m.check();
     }
+
     // Dropping everything but the root releases every charge.
     m.held.clear();
     m.scratch.clear();

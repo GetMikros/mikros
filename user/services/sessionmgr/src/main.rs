@@ -82,6 +82,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .position(|h| h.role == HandleRole::Provider)
         .map(|at| managed.handles.remove(at).handle);
     // A kernel log handle, which a test image gives, is used; otherwise
+
     // messages go to the log service.
     match managed
         .handles
@@ -102,6 +103,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let header = managed.header;
     let directory = Rc::new(DirectoryAsyncClient::new(header.directory, reactor.clone()));
     let launcher = Rc::new(LauncherAsyncClient::new(header.launcher, reactor.clone()));
+
     executor.block_on(async move {
         let Ok((accounts, server)) = endpoints::<Accounts>() else {
             return;
@@ -123,6 +125,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         if !matches!(connected, Ok(Ok(_))) {
             return;
         }
+
         let requests = Rc::new(authorize::Requests::new(
             Rc::new(AccountsAsyncClient::new(authorizing, reactor.clone())),
             launcher.clone(),
@@ -144,10 +147,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             spawner
                 .spawn(async move { authorize::register_prompter(&directory, requests, s).await });
         }
+
         if let Some(provider) = provider {
             let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
             let (requests, spawner) = (requests.clone(), spawner.clone());
             let directory = directory.clone();
+
             spawner.clone().spawn(async move {
                 while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
                     // Other protocols and named instances are not ours;
@@ -155,6 +160,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     if c.instance.is_some() {
                         continue;
                     }
+
                     if c.protocol == AUTHORIZATION && c.client.app_id == BROKER_APP {
                         let end = ServerEnd::new(c.server);
                         let serving = authorize::serve(requests.clone(), end, spawner.clone());
@@ -168,6 +174,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             c.client,
                             spawner.clone(),
                         );
+
                         spawner.spawn(serving);
                     } else if [desktop::WAYLAND, desktop::OPENER, desktop::FILE_PICKER]
                         .contains(&c.protocol.as_str())
@@ -186,11 +193,13 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             });
         }
+
         let (Ok((seat, seat_server)), Ok((login_client, login_server))) =
             (endpoints::<Seat>(), endpoints::<TextLogin>())
         else {
             return;
         };
+
         // With a desktop installed, the console's screens follow the
         // desktop's.
         let desktop = match (&system, &config) {
@@ -204,6 +213,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         let Some(arguments) = spawn::block(console_arguments, &[]) else {
             return;
         };
+
         let request = SpawnRequest {
             path: CONSOLE.into(),
             arguments,
@@ -226,6 +236,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             working_directory: None,
             umask: u32::MAX,
         };
+
         match launcher.spawn(request).await {
             Ok(Ok(spawned)) => {
                 mikros_rt::log!(
@@ -243,6 +254,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 return;
             }
         }
+
         let seats = seat::Seats::new(
             directory.clone(),
             reactor.clone(),
@@ -252,6 +264,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         *requests.seats.borrow_mut() = Some(seats.clone());
         spawner.spawn(seats.clone().switches(requests.clone(), seats.console()));
         spawner.spawn(seats.clone().keep_giving());
+
         let greeting = match desktop {
             true => connect_accounts(&directory, &reactor).await,
             false => None,
@@ -263,6 +276,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             spawner.clone(),
         );
         let q = requests.clone();
+
         spawner.spawn(async move {
             // The compositor in greeter mode owns the seat while it runs,
             // and the console once the compositor failed.
