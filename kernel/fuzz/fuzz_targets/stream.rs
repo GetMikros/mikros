@@ -38,6 +38,7 @@ fuzz_target!(|ops: Vec<Op>| {
                         })
                         .collect();
                     let room = QUEUE_BYTES - queued[to].len();
+
                     let expected = if ends[to].is_none() {
                         Err(Error::PeerClosed)
                     } else if room == 0 || (bytes.len() <= ATOMIC_WRITE && bytes.len() > room) {
@@ -45,6 +46,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     } else {
                         Ok(bytes.len().min(room))
                     };
+
                     assert_eq!(end.write(&bytes), expected);
                     if let Ok(n) = expected {
                         queued[to].extend(&bytes[..n]);
@@ -63,6 +65,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     assert_eq!(result, Err(if closed { Error::PeerClosed } else { Error::ShouldWait }));
                     continue;
                 }
+
                 let n = result.unwrap();
                 assert_eq!(n, buf.len().min(queued[at].len()));
                 assert!(buf[..n].iter().eq(queued[at].iter().take(n)));
@@ -70,6 +73,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     queued[at].drain(..n);
                 }
             }
+
             Op::Close { which } => {
                 ends[usize::from(which)] = None;
             }

@@ -28,6 +28,7 @@ enum Op {
     Write { from: bool, len: u16, repeat: u8, handles: u8 },
     Read { at: bool, refuse: bool },
     Close { which: bool },
+
     /// Starts a call through end 0.
     Call,
     /// Writes from end 1 a reply to an earlier call, picked by index,
@@ -54,6 +55,7 @@ fuzz_target!(|ops: Vec<Op>| {
             Op::Write { from, len, repeat, handles } => {
                 let (from, to) = (usize::from(from), usize::from(!from));
                 let Some(end) = &ends[from] else { continue };
+
                 for _ in 0..=repeat % 4 {
                     sequence = sequence.wrapping_add(1);
                     let bytes = vec![sequence; usize::from(len) % 70_000];
@@ -61,6 +63,7 @@ fuzz_target!(|ops: Vec<Op>| {
                         .map(|_| Entry::new(object.clone(), ALL))
                         .collect();
                     let count = handles.len();
+
                     let message = Message::new(bytes.clone(), handles, None).unwrap();
                     match end.write(message) {
                         Ok(_) => queued[to].push_back((bytes, count)),
@@ -77,6 +80,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     assert_eq!(Some((bytes.to_vec(), handles.len())), expected);
                     if refuse { Err(Error::BufferTooSmall) } else { Ok(()) }
                 });
+
                 match (result, expected) {
                     (Ok(()), Some(_)) => {
                         assert!(!refuse);
@@ -111,6 +115,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 let message = Message::new(id.to_le_bytes().to_vec(), Vec::new(), None).unwrap();
                 let result = end.write(message);
                 let open = calls.iter().position(|c| c.0 == id && !c.1);
+
                 if ends[0].is_none() {
                     assert!(result.is_err());
                 } else if let Some(i) = open {
@@ -131,6 +136,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
                 let i = usize::from(i) % calls.len();
                 let (id, arrived) = calls[i];
+
                 let reply = end.take_reply(id).expect("replies carry no endpoints");
                 assert_eq!(reply.is_some(), arrived);
                 if let Some(reply) = reply {
@@ -150,6 +156,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     abandoned.push(id);
                 }
             }
+
             Op::Close { which } => {
                 let which = usize::from(which);
                 ends[which] = None;

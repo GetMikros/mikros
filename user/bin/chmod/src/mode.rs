@@ -24,6 +24,7 @@ pub static COMMAND: Spec = Spec {
         Opt::long("reference", "use the mode of <file>, and take no mode")
             .takes("file", Kind::File),
     ],
+
     // A symbolic mode may start with `-`, as `-w` does.
     dash_operand: Some(|a| a.len() > 1 && Mode::parse(a).is_some()),
     ..Spec::new(
@@ -105,6 +106,7 @@ impl Mode {
                 // The mask filters the permission bits only.
                 None => (BITS, !(umask & 0o777)),
             };
+
             for action in &clause.actions {
                 let bits = match action.perm {
                     Perm::Bits { bits, search } => {
@@ -113,6 +115,7 @@ impl Mode {
                     }
                     Perm::Copy(shift) => ((mode >> shift) & 0o7) * 0o111,
                 };
+
                 let bits = bits & who & filter;
                 match action.op {
                     '+' => mode |= bits,
@@ -130,6 +133,7 @@ impl Mode {
 fn clause(text: &str) -> Option<Clause> {
     let mut chars = text.chars().peekable();
     let mut who = None;
+
     while let Some(&c) = chars.peek() {
         let class = match c {
             'u' => USER,
@@ -165,6 +169,7 @@ fn clause(text: &str) -> Option<Clause> {
                         'r' => bits |= 0o444,
                         'w' => bits |= 0o222,
                         'x' => bits |= EXECUTE,
+
                         'X' => search = true,
                         's' => bits |= 0o6000,
                         't' => bits |= 0o1000,
@@ -172,6 +177,7 @@ fn clause(text: &str) -> Option<Clause> {
                     }
                     chars.next();
                 }
+
                 Perm::Bits { bits, search }
             }
         };
@@ -216,6 +222,7 @@ pub fn request(run: &Run) -> Result<(Source, Vec<String>), String> {
     if let Some(file) = run.value("--reference") {
         return Ok((Source::Reference(file.into()), run.operands.clone()));
     }
+
     let (mode, paths) = run.operands.split_first().ok_or("missing operand <mode>")?;
     if paths.is_empty() {
         return Err("missing operand <path>...".into());
@@ -268,6 +275,7 @@ mod tests {
         assert_eq!(apply("u=rw,go=r", 0o777), 0o644);
         assert_eq!(apply("ug+rw-x", 0o711), 0o661);
         assert_eq!(apply("g=u", 0o740), 0o770);
+
         assert_eq!(apply("o+g", 0o650), 0o655);
         assert_eq!(apply("u+s", 0o755), 0o4755);
         assert_eq!(apply("+t", 0o755), 0o1755);
@@ -311,6 +319,7 @@ mod tests {
         assert_eq!(paths, ["a", "b"]);
         let (source, paths) = request(&run(&["--reference", "r", "a"])).unwrap();
         assert_eq!(source, Source::Reference("r".into()));
+
         assert_eq!(paths, ["a"]);
         assert_eq!(
             request(&run(&["755"])),

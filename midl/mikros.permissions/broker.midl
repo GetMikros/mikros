@@ -24,6 +24,7 @@ protocol Broker {
     @6 ListGrants(user u32) -> (grants vector<Grant, 256>) error base.Status;
     @7 GrantSystem(app_id string<128>,
                    permissions vector<string<64>, 32>) -> () error base.Status;
+
     @8 RegisterPrompter(prompter client_end<Prompter>) -> () error base.Status;
     @9 WatchConfirmed(permission string<64>) -> () error base.Status;
     @10 -> OnRevokedConfirmed(sequence u64, user u32, app_id string<128>,

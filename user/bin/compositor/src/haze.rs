@@ -64,6 +64,7 @@ pub fn haze(
     if width == 0 || height == 0 {
         return Vec::new();
     }
+
     let (w, h) = (width.div_ceil(SCALE), height.div_ceil(SCALE));
 
     let mut small = reduce(pixels, width, height, stride);
@@ -72,6 +73,7 @@ pub fn haze(
         small = blur(&small, h, w, w, 1);
     }
     let (colour, share) = tint(scheme);
+
     for pixel in &mut small {
         for c in pixel.iter_mut() {
             *c = *c * (1.0 - share) + colour * share;
@@ -100,6 +102,7 @@ fn pixel(c: [f32; 3]) -> u32 {
 fn reduce(pixels: &[u32], width: usize, height: usize, stride: usize) -> Vec<[f32; 3]> {
     let (w, h) = (width.div_ceil(SCALE), height.div_ceil(SCALE));
     let mut small = vec![[0.0; 3]; w * h];
+
     for (i, out) in small.iter_mut().enumerate() {
         let (x0, y0) = ((i % w) * SCALE, (i / w) * SCALE);
         let (x1, y1) = ((x0 + SCALE).min(width), (y0 + SCALE).min(height));
@@ -110,6 +113,7 @@ fn reduce(pixels: &[u32], width: usize, height: usize, stride: usize) -> Vec<[f3
                 (0..3).for_each(|k| sum[k] += c[k]);
             }
         }
+
         let n = ((x1 - x0) * (y1 - y0)) as f32;
         *out = sum.map(|s| s / n);
     }
@@ -133,6 +137,7 @@ fn blur(src: &[[f32; 3]], length: usize, lines: usize, step: usize, next: usize)
             let c = at(line, i);
             (0..3).for_each(|k| sum[k] += c[k]);
         }
+
         for i in 0..length {
             out[line * next + i * step] = sum.map(|s| s / width);
             let (enter, leave) = (
@@ -155,6 +160,7 @@ fn enlarge(small: &[[f32; 3]], w: usize, h: usize, width: usize, height: usize) 
     };
     let columns: Vec<_> = (0..width).map(|x| place(x, w)).collect();
     let mut out = Vec::with_capacity(width * height);
+
     for y in 0..height {
         let (y0, y1, fy) = place(y, h);
         for &(x0, x1, fx) in &columns {
@@ -197,6 +203,7 @@ mod tests {
     #[test]
     fn blurs_an_edge_smoothly() {
         let (width, height) = (400, 40);
+
         let wallpaper: Vec<u32> = (0..width * height)
             .map(|i| {
                 if i % width < width / 2 {
@@ -214,6 +221,7 @@ mod tests {
         assert!(row.windows(2).all(|w| w[0] <= w[1]));
         // The blur spreads the edge over far more than one pixel.
         let between = row.iter().filter(|&&c| c > 2 && c < 59).count();
+
         assert!(between > 100, "{between}");
         assert!(
             (row[width / 2] as i32 - 30).abs() <= 2,

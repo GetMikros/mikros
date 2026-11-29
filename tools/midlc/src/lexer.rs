@@ -8,6 +8,7 @@ pub enum Token {
     /// An unsigned integer literal, decimal or hexadecimal.
     Int(u64),
     Str(String),
+
     /// The text of a `///` comment line, without the slashes.
     Doc(String),
     /// `->`.
@@ -31,6 +32,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
     while i < chars.len() {
         let c = chars[i];
         let start = span(line, col);
+
         let mut advance = |n: usize, i: &mut usize| {
             for _ in 0..n {
                 if chars[*i] == '\n' {
@@ -49,6 +51,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
             let end = (i..chars.len())
                 .find(|&j| chars[j] == '\n')
                 .unwrap_or(chars.len());
+
             if text_at(&chars, i, "///") {
                 let doc: String = chars[i + 3..end].iter().collect();
                 let doc = doc.strip_prefix(' ').map(str::to_string).unwrap_or(doc);
@@ -67,6 +70,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
                 .find(|&j| !(chars[j].is_ascii_alphanumeric() || chars[j] == '_'))
                 .unwrap_or(chars.len());
             let literal: String = chars[i..end].iter().filter(|&&c| c != '_').collect();
+
             let value = match literal.strip_prefix("0x") {
                 Some(hex) => u64::from_str_radix(hex, 16),
                 None => literal.parse(),
@@ -82,6 +86,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
                 match chars.get(j) {
                     None | Some('\n') => return Err(start.error("unterminated string literal")),
                     Some('"') => break,
+
                     Some('\\') => {
                         value.push(match chars.get(j + 1) {
                             Some('n') => '\n',
@@ -91,6 +96,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
                         });
                         j += 2;
                     }
+
                     Some(&c) => {
                         value.push(c);
                         j += 1;
@@ -105,6 +111,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
             advance(2, &mut i);
         } else if "{}()<>,;:=?|@.-".contains(c) {
             out.push((Token::Punct(c), start));
+
             advance(1, &mut i);
         } else {
             return Err(start.error(format!("unexpected character {c:?}")));

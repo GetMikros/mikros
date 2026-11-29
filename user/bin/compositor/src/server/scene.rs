@@ -15,6 +15,7 @@ pub struct Shown {
     pub buffer: BufferId,
     pub x: i32,
     pub y: i32,
+
     /// The size that it is drawn at, which is its own unless a window is
     /// stretched to its frame (MIKSPEC-0074.R15).
     pub width: i32,
@@ -48,6 +49,7 @@ impl Server {
             Visit(SurfaceId, (i32, i32)),
             Emit(Shown),
         }
+
         let root = own.surface;
         let mut own = Some(own);
         let first = (
@@ -67,6 +69,7 @@ impl Server {
                     Work::Visit(id, at) => {
                         popups.extend(self.popups_of(id));
                         let mut paint = Vec::new();
+
                         for member in self.subsurfaces.stack(id) {
                             if member == id {
                                 let entry = if id == root {
@@ -76,6 +79,7 @@ impl Server {
                                         Some(make(id, root, s.current.buffer?, at.0, at.1, None, s))
                                     })
                                 };
+
                                 paint.extend(entry.map(Work::Emit));
                             } else if self
                                 .surfaces
@@ -104,9 +108,11 @@ impl Server {
     /// The windows, bottom first, then the configured panels.
     pub fn shown(&self) -> Vec<Shown> {
         let screen = self.screen.unwrap_or((0, 0));
+
         let shown = |id, root, buffer, x, y, dest: Option<(i32, i32)>, s: &super::Surface| {
             let extent = self.extent(s);
             let (width, height) = dest.unwrap_or(extent);
+
             Shown {
                 surface: id,
                 root,
@@ -114,6 +120,7 @@ impl Server {
                 x,
                 y,
                 width,
+
                 height,
                 extent,
                 source: s.current.viewport.source,
@@ -133,6 +140,7 @@ impl Server {
                 .filter(|(_, l)| l.current.layer == layer)
                 .filter_map(|(&id, l)| Some((l.mapped_at?, id)))
                 .collect();
+
             mapped.sort_unstable();
             let mut out = Vec::new();
 
@@ -144,6 +152,7 @@ impl Server {
                     continue;
                 };
                 let extent = self.extent(s);
+
                 let Some(place) = self.layer_place(id, extent) else {
                     continue;
                 };
@@ -171,6 +180,7 @@ impl Server {
                 continue;
             };
             let dest = Some((window.frame.width, window.frame.height));
+
             let (id, x, y) = (window.surface, window.frame.x, window.frame.y);
             let own = shown(id, id, buffer, x, y, dest, s);
             let out = if active == Some(id) {
@@ -185,6 +195,7 @@ impl Server {
             let Some(buffer) = s.current.buffer else {
                 continue;
             };
+
             match (s.role, &s.panel) {
                 (Role::Panel, Some(panel)) if panel.configured => {
                     let place = panel.place(screen);
@@ -194,6 +205,7 @@ impl Server {
                 _ => {}
             }
         }
+
         shown_windows.extend(layer(2));
         shown_windows.extend(fullscreen);
         shown_windows.extend(layer(3));
@@ -216,6 +228,7 @@ mod tests {
             pending: SurfaceState::default(),
             attached: false,
             sync: None,
+
             current: SurfaceState {
                 buffer,
                 ..SurfaceState::default()
@@ -237,6 +250,7 @@ mod tests {
         configured.thickness = 48;
         configured.configured = true;
         let waiting = PanelState::new(8, Edge::Top);
+
         server
             .surfaces
             .insert(1, surface(Role::Panel, Some(10), Some(configured)));
@@ -254,6 +268,7 @@ mod tests {
             .surfaces
             .insert(5, surface(Role::None, Some(13), None));
         server.buffer_sizes.insert(11, (400, 300));
+
         let shown: Vec<_> = server
             .shown()
             .iter()

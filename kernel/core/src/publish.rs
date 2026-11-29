@@ -129,13 +129,16 @@ impl<P: Page> Outputs<P> {
             outputs.release(work);
             return Err(Error::NoMemory);
         }
+
         for &(addr, len) in ranges {
             outputs.ranges.push((addr, len, outputs.pages.len()));
             let (first, pages) = span(addr, len).expect("every range was spanned above");
+
             for i in 0..pages as u64 {
                 work.item();
                 match page(first + i * PAGE_SIZE) {
                     Ok(p) => outputs.pages.push(p),
+
                     Err(e) => {
                         outputs.release(work);
                         return Err(e);
@@ -163,6 +166,7 @@ impl<P: Page> Outputs<P> {
             let n = (PAGE_SIZE as usize - inside).min(bytes.len() - done);
             let page = &self.pages[first + ((target - start) / PAGE_SIZE) as usize];
             work.copy(n);
+
             // SAFETY: the page stays writable while held, and `n` bytes
             // from `inside` lie in it. The source is a kernel buffer, which
             // never lies in a destination page.
@@ -241,6 +245,7 @@ mod tests {
         }
         assert_eq!(checks.get(), 0);
         work.copy(1);
+
         assert_eq!(checks.get(), 1);
         work.copy(COPY_STEP - 1);
         assert_eq!(checks.get(), 1);
@@ -258,6 +263,7 @@ mod tests {
         let seen = RefCell::new(Vec::new());
         let mut work = Work::new(|| {});
         let ranges = [(0x1ffe, 4), (0x5000, 0), (0x8000, 0x2001)];
+
         let outputs = Outputs::prepare(&ranges, None, &mut work, |addr| {
             seen.borrow_mut().push(addr);
             Ok(fake(&live, addr))
@@ -275,6 +281,7 @@ mod tests {
         let live = Rc::new(Cell::new(0));
         let root = Budget::root();
         let mut work = Work::new(|| {});
+
         let result = Outputs::prepare(&[(0x1000, 0x3000)], Some(&root), &mut work, |addr| {
             if addr == 0x3000 {
                 Err(Error::InvalidArgs)
@@ -291,6 +298,7 @@ mod tests {
         let live = Rc::new(Cell::new(0));
         let root = Budget::root();
         let mut work = Work::new(|| {});
+
         for range in [
             (u64::MAX - 3, 8),
             (u64::MAX - 0x800, 0x400),
@@ -313,6 +321,7 @@ mod tests {
         let refused = Outputs::prepare(&[(0x1000, 1)], Some(&small), &mut work, |a| {
             Ok(fake(&live, a))
         });
+
         assert_eq!(refused.err(), Some(Error::NoResources));
         let outputs = Outputs::prepare(&[(0x1000, 1)], Some(&root), &mut work, |a| {
             Ok(fake(&live, a))
@@ -342,6 +351,7 @@ mod tests {
             read.extend_from_slice(&page.bytes[from..]);
         }
         assert_eq!(&read[..payload.len()], payload.as_slice());
+
         assert!(read[payload.len()..].iter().all(|&b| b == 0xa5));
         assert_eq!(&outputs.pages[0].bytes[..0xff0], &[0xa5; 0xff0][..]);
         assert_eq!(

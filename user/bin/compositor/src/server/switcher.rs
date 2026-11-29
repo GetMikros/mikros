@@ -60,6 +60,7 @@ impl Server {
             .copied()
             .filter(|s| windows.contains(s))
             .collect();
+
         let rest: Vec<SurfaceId> = windows
             .iter()
             .rev()
@@ -79,12 +80,14 @@ impl Server {
             .filter(|(_, c)| c.has_role(role))
             .map(|(&id, _)| id)
             .collect();
+
         for client in clients {
             let shells = self.objects_of(client, Resource::Shell);
             let output = self
                 .objects_of(client, Resource::Output)
                 .first()
                 .map(|&(id, _)| id);
+
             if let Some(c) = self.clients.get_mut(&client) {
                 for (shell, _) in shells {
                     send(&mut c.out, shell, output);
@@ -98,6 +101,7 @@ impl Server {
         let Some(s) = self.surfaces.get(&surface) else {
             return Default::default();
         };
+
         let app_id = self
             .clients
             .get(&s.client)
@@ -117,12 +121,14 @@ impl Server {
             } else {
                 (open.selected + 1) % n
             };
+
             let selected = open.selected as u32;
             self.tell_role("switcher", &|out, shell, _| {
                 mikros_shell_v1::send_switcher_select(out, shell, selected);
             });
             return;
         }
+
         let items = self.switch_order();
         if items.is_empty() {
             return;
@@ -137,11 +143,13 @@ impl Server {
         // The compositor keeps the keyboard while Alt is held.
         self.focus_keyboard(None);
         let shown: Vec<(String, String)> = items.iter().map(|&s| self.switcher_item(s)).collect();
+
         self.switching.open = Some(Open {
             items,
             selected,
             before,
         });
+
         self.tell_role("switcher", &|out, shell, _| {
             mikros_shell_v1::send_switcher_show(out, shell);
             for (app_id, title) in &shown {
@@ -158,6 +166,7 @@ impl Server {
         let Some(open) = self.switching.open.take() else {
             return;
         };
+
         self.tell_role("switcher", &|out, shell, _| {
             mikros_shell_v1::send_switcher_hide(out, shell);
         });
@@ -232,6 +241,7 @@ mod tests {
                 .connect_component(vec!["switcher".into(), "start-menu".into()], "test".into()),
             imports: Default::default(),
         };
+
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(&mut server, 2, &wl_output::INTERFACE, 4);
         client.bind(&mut server, 2, &mikros_shell_v1::INTERFACE, SHELL);
@@ -250,6 +260,7 @@ mod tests {
                 1 => &wl_display::EVENTS,
                 2 => &wl_registry::EVENTS,
                 4 => &wl_output::EVENTS,
+
                 _ => &mikros_shell_v1::EVENTS,
             })
             .into_iter()
@@ -292,6 +303,7 @@ mod tests {
         server.focus_keyboard(Some(1));
         events(&mut server, &client);
         press(&mut server, &[ALT, TAB]);
+
         release(&mut server, &[TAB]);
         let sent = events(&mut server, &client);
         let kinds: Vec<u16> = sent.iter().map(|e| e.0).collect();
@@ -307,6 +319,7 @@ mod tests {
         assert_eq!(events(&mut server, &client)[0].1, [Arg::Uint(2)]);
         // Shift and Tab go back.
         press(&mut server, &[SHIFT, TAB]);
+
         release(&mut server, &[TAB, SHIFT]);
         assert_eq!(events(&mut server, &client)[0].1, [Arg::Uint(1)]);
         // Alt let go: window 2, the selection, gets the keyboard, on top.
@@ -324,6 +337,7 @@ mod tests {
         press(&mut server, &[ALT, SHIFT, TAB]);
         let sent = events(&mut server, &client);
         assert_eq!(sent.last().unwrap().1, [Arg::Uint(2)]);
+
         release(&mut server, &[TAB, SHIFT]);
         press(&mut server, &[ESC]);
         release(&mut server, &[ESC, ALT]);
@@ -337,6 +351,7 @@ mod tests {
     fn a_minimized_window_is_restored_when_it_is_chosen() {
         let (mut server, client) = setup();
         server.focus_keyboard(Some(1));
+
         // The order is 1, then 3 and 2 from the top of the stack down.
         server
             .surfaces
@@ -346,6 +361,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .minimized = true;
+
         events(&mut server, &client);
         press(&mut server, &[ALT, TAB]);
         release(&mut server, &[TAB, ALT]);
@@ -374,6 +390,7 @@ mod tests {
         press(&mut server, &[SUPER]);
         release(&mut server, &[SUPER]);
         let sent = events(&mut server, &client);
+
         assert_eq!(sent.len(), 1);
         assert_eq!(
             (sent[0].0, &sent[0].1[..]),
@@ -414,6 +431,7 @@ mod tests {
         server.focus_new_windows();
         // The selection has the keyboard, and the new window waits below.
         assert_eq!(server.keyboard_focus(), Some(3));
+
         assert!(
             server
                 .windows()
@@ -433,6 +451,7 @@ mod tests {
         let order: Vec<SurfaceId> = server.windows().iter().map(|w| w.surface).collect();
         let top = *order.last().unwrap();
         server.focus_keyboard(Some(top));
+
         // Super and Down minimize the focused window, and the keyboard goes
         // to the highest window that is left, before any pointer event.
         press(&mut server, &[SUPER, DOWN]);

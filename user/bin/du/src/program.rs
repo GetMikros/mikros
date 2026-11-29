@@ -32,10 +32,12 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let paint = match show.json {
         true => Paint::never(),
         false => Paint::stdout(&run),
     };
+
     let mut walker = Walker {
         run: &run,
         show,
@@ -57,6 +59,7 @@ pub fn main() -> ExitCode {
     if show.total {
         walker.emit("total", total);
     }
+
     let mut written = Ok(());
     if show.json {
         let text = space::json(&walker.all);
@@ -81,6 +84,7 @@ impl Walker<'_> {
                 return 0;
             }
         };
+
         if !self.seen.insert((metadata.dev(), metadata.ino())) {
             return 0;
         }
@@ -90,6 +94,7 @@ impl Walker<'_> {
             false => metadata.blocks().saturating_mul(512),
         };
         let folder = metadata.is_dir();
+
         if folder {
             for name in self.entries(path) {
                 let below = self.measure(&path.join(name), depth + 1);
@@ -111,6 +116,7 @@ impl Walker<'_> {
                 return Vec::new();
             }
         };
+
         let mut names = Vec::new();
         for item in listing {
             match item {

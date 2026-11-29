@@ -17,11 +17,13 @@ const BOOT_IMAGE_PAGES: u64 = 256;
 fuzz_target!(|data: &[u8]| {
     let mut memory = data.to_vec();
     memory.resize(data.len().next_multiple_of(PAGE_SIZE as usize), 0);
+
     let map = [
         MemoryMapEntry {
             phys_start: INPUT,
             page_count: memory.len() as u64 / PAGE_SIZE,
             kind: Kind::BootloaderReclaimable as u32,
+
             reserved: 0,
         },
         MemoryMapEntry {
@@ -65,6 +67,7 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(offset, 0);
             continue;
         }
+
         // Contents start on a page of their own, after the index, and
         // stay inside the object.
         assert_eq!(offset % PAGE_SIZE, 0);

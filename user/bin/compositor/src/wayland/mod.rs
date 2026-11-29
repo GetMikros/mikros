@@ -42,12 +42,14 @@ mod tests {
             1,
             vec![Arg::Object(None), Arg::Int(3), Arg::Int(-4)],
         );
+
         match wl_surface::Request::decode(1, args) {
             Ok(wl_surface::Request::Attach { buffer, x, y }) => {
                 assert_eq!((buffer, x, y), (None, 3, -4))
             }
             other => panic!("{other:?}"),
         }
+
         let bind = vec![
             Arg::Uint(5),
             Arg::Untyped {
@@ -77,6 +79,7 @@ mod tests {
             xdg_toplevel::Request::decode(2, args),
             Ok(xdg_toplevel::Request::SetTitle { title }) if title == "Files"
         ));
+
         assert!(matches!(
             wl_surface::Request::decode(200, vec![]),
             Err(DecodeError::Opcode)
@@ -91,6 +94,7 @@ mod tests {
         wl_callback::send_done(&mut out, 7, 1234);
         let (bytes, _) = out.take().unwrap();
         let (header, body, _) = wire::split(&bytes).unwrap();
+
         assert_eq!((header.sender, header.opcode), (7, 0));
         let args = wire::decode(&wl_callback::EVENTS[0], body, &mut VecDeque::new());
         assert_eq!(args, Ok(vec![Arg::Uint(1234)]));

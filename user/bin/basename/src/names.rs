@@ -40,6 +40,7 @@ pub fn basename(name: &str, suffix: Option<&str>) -> String {
     if trimmed.is_empty() {
         return "/".into();
     }
+
     let last = match trimmed.rfind('/') {
         Some(at) => &trimmed[at + 1..],
         None => trimmed,
@@ -59,6 +60,7 @@ pub fn output(run: &Run, paint: Paint) -> Result<String, String> {
         false => '\n',
     };
     let operands = &run.operands;
+
     let (names, suffix) = match run.has("-a") || run.has("-s") {
         true => (&operands[..], run.value("-s")),
         false if operands.len() > 2 => {
@@ -66,6 +68,7 @@ pub fn output(run: &Run, paint: Paint) -> Result<String, String> {
         }
         false => (&operands[..1], operands.get(1).map(String::as_str)),
     };
+
     let mut text = String::new();
     for name in names {
         let kind = Role::Path(paint.entry_type(name));

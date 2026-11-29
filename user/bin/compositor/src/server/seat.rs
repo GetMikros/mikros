@@ -52,6 +52,7 @@ impl Default for Cursor {
 struct Focus {
     surface: SurfaceId,
     client: ClientId,
+
     object: ObjectId,
     origin: (i32, i32),
     /// The size that its buffer is drawn at, and the buffer's, which differ
@@ -66,6 +67,7 @@ struct Focus {
 pub struct Pointer {
     pub x: f64,
     pub y: f64,
+
     focus: Option<Focus>,
     pub(super) pressed: Vec<u32>,
     /// The pointer devices that are connected, with the buttons that each
@@ -73,6 +75,7 @@ pub struct Pointer {
     /// the press, or none when the compositor used the press itself
     /// (MIKSPEC-0066.R39).
     devices: std::collections::BTreeMap<String, Vec<u32>>,
+
     press_client: std::collections::BTreeMap<u32, Option<ClientId>>,
     entered: std::collections::BTreeMap<ClientId, u32>,
     /// The clients that got events since the last frame.
@@ -112,6 +115,7 @@ impl Server {
                         request.version,
                         Resource::Pointer,
                     )?;
+
                     // A pointer made while the client's surface has the
                     // pointer learns so at once.
                     if let Some(focus) = self.pointer.focus.filter(|f| f.client == request.client) {
@@ -143,6 +147,7 @@ impl Server {
                         hotspot_x,
                         hotspot_y,
                     } => self.set_cursor(request, serial, surface, (hotspot_x, hotspot_y)),
+
                     wl_pointer::Request::Release => {
                         self.client_mut(request).destroy(request.object);
                         Ok(())
@@ -186,6 +191,7 @@ impl Server {
         if self.pointer.entered.get(&request.client) != Some(&serial) {
             return Ok(());
         }
+
         let Some(surface) = surface else {
             self.client_mut(request).cursor = Cursor::Hidden;
             return Ok(());
@@ -204,6 +210,7 @@ impl Server {
                 "a cursor surface that has another role",
             ));
         }
+
         s.role = Role::Cursor;
         self.client_mut(request).cursor = Cursor::Surface {
             surface: id,
@@ -220,6 +227,7 @@ impl Server {
             .focus
             .and_then(|f| self.clients.get(&f.client))
             .map(|c| c.cursor);
+
         match chosen {
             // A cursor surface that is gone shows the default.
             Some(Cursor::Surface { surface, .. }) if !self.surfaces.contains_key(&surface) => {
@@ -246,6 +254,7 @@ impl Server {
         self.shown().into_iter().rev().find_map(|shown| {
             let buffer = shown.extent;
             let (lx, ly) = (x - shown.x, y - shown.y);
+
             if lx < 0 || ly < 0 || lx >= shown.width || ly >= shown.height {
                 return None;
             }
@@ -261,6 +270,7 @@ impl Server {
             {
                 return None;
             }
+
             Some(Focus {
                 surface: shown.surface,
                 client: s.client,
@@ -316,6 +326,7 @@ impl Server {
         self.focus_new_windows();
         self.keep_keyboard_focus();
         self.update_toplevel_lists();
+
         if let Some(focus) = self.pointer.focus
             && !self.surfaces.contains_key(&focus.surface)
         {
@@ -332,6 +343,7 @@ impl Server {
             self.pointer.focus = under;
             return;
         }
+
         if let Some(old) = old {
             let serial = self.next_serial();
             for (pointer, _) in self.pointers_of(old.client) {
@@ -341,6 +353,7 @@ impl Server {
             }
             self.pointer.framed.push(old.client);
         }
+
         self.pointer.focus = under;
         if let Some(new) = under {
             let serial = self.next_serial();
@@ -388,6 +401,7 @@ impl Server {
             return;
         };
         let serial = self.next_serial();
+
         for (pointer, _) in self.pointers_of(old.client) {
             if let Some(c) = self.clients.get_mut(&old.client) {
                 wl_pointer::send_leave(&mut c.out, pointer, serial, old.object);
@@ -407,6 +421,7 @@ impl Server {
             return;
         }
         self.refocus();
+
         let Some(focus) = self.pointer.focus else {
             return;
         };
@@ -429,6 +444,7 @@ impl Server {
     pub fn pointer_button_of(&mut self, device: &str, button: u32, pressed: bool, time: u32) {
         let holds = self.pointer.devices.entry(device.to_owned()).or_default();
         holds.retain(|&b| b != button);
+
         if pressed {
             holds.push(button);
         } else {
@@ -453,6 +469,7 @@ impl Server {
                 self.release_gone(button, time);
             }
         }
+
         if self.pointer.devices.is_empty() {
             self.leave_pointer_focus();
         } else if self.pointer.pressed.is_empty() {
@@ -472,6 +489,7 @@ impl Server {
                 self.release_gone(button, time);
             }
         }
+
         let rest = self.pointer.pressed.clone();
         for button in rest {
             self.release_gone(button, time);
@@ -489,6 +507,7 @@ impl Server {
         if !self.pointer.pressed.contains(&button) {
             return;
         }
+
         self.pointer.pressed.retain(|&b| b != button);
         let to = self.pointer.press_client.remove(&button).flatten();
         if self.pointer.moving.is_some_and(|m| m.button == button) {
@@ -511,6 +530,7 @@ impl Server {
     /// Presses or releases the button `button`, an evdev code, at `time`.
     pub fn pointer_button(&mut self, button: u32, pressed: bool, time: u32) {
         let held = self.pointer.pressed.contains(&button);
+
         match (pressed, held) {
             (true, false) => {
                 self.pointer.pressed.push(button);
@@ -522,6 +542,7 @@ impl Server {
             }
             _ => return,
         }
+
         // A Super key before a button was not alone.
         if pressed {
             self.other_key_pressed();
@@ -536,6 +557,7 @@ impl Server {
         if pressed && self.press_resizes(button) {
             return;
         }
+
         // A press outside the client of a popup that grabbed ends the grab.
         if pressed {
             let under = self.pointer.focus.map(|f| f.client);
@@ -552,6 +574,7 @@ impl Server {
         if pressed && window {
             self.raise(top);
             self.focus_keyboard(Some(top));
+
             // Super and the primary button move the window, whose client
             // does not get the press.
             if button == super::grabs::BTN_LEFT
@@ -563,6 +586,7 @@ impl Server {
                 return;
             }
         }
+
         // A press on a layer surface that takes the keyboard gives it.
         if pressed && self.layer_takes_focus(top) {
             self.focus_keyboard(Some(top));
@@ -577,6 +601,7 @@ impl Server {
             true => wl_pointer::button_state::PRESSED,
             false => wl_pointer::button_state::RELEASED,
         };
+
         for (pointer, _) in self.pointers_of(focus.client) {
             if let Some(c) = self.clients.get_mut(&focus.client) {
                 wl_pointer::send_button(&mut c.out, pointer, serial, time, button, state);
@@ -604,6 +629,7 @@ impl Server {
             let Some(c) = self.clients.get_mut(&focus.client) else {
                 continue;
             };
+
             for (axis, notches) in axes.into_iter().filter(|&(_, n)| n != 0) {
                 if version >= FRAMES {
                     let source = wl_pointer::axis_source::WHEEL;
@@ -614,6 +640,7 @@ impl Server {
                 } else if version >= FRAMES {
                     wl_pointer::send_axis_discrete(&mut c.out, pointer, axis, notches);
                 }
+
                 let value = Fixed::from_f64(f64::from(notches) * NOTCH);
                 wl_pointer::send_axis(&mut c.out, pointer, time, axis, value);
             }
@@ -627,6 +654,7 @@ impl Server {
         let mut clients = std::mem::take(&mut self.pointer.framed);
         clients.sort_unstable();
         clients.dedup();
+
         for client in clients {
             for (pointer, version) in self.pointers_of(client) {
                 if version >= FRAMES
@@ -655,6 +683,7 @@ mod tests {
         client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
         client.bind(server, 2, &wl_seat::INTERFACE, 4);
+
         client.send(server, 4, 0, vec![Arg::NewId(NewId(5))]);
         client.send(server, 3, 0, vec![Arg::NewId(NewId(6))]);
         let (&id, surface) = server.surfaces.iter_mut().next().unwrap();
@@ -692,6 +721,7 @@ mod tests {
             4 => &wl_seat::EVENTS,
             _ => &wl_registry::EVENTS,
         });
+
         let capabilities = events.iter().find(|e| (e.0, e.1) == (4, 0)).unwrap();
         assert_eq!(capabilities.2, [Arg::Uint(wl_seat::capability::POINTER)]);
         assert!(events.iter().any(|e| (e.0, e.1) == (4, 1)));
@@ -709,6 +739,7 @@ mod tests {
         server.pointer_frame();
         let events = pointer_events(&mut server, &client);
         let kinds: Vec<u16> = events.iter().map(|e| e.1).collect();
+
         assert_eq!(kinds, [ENTER, MOTION, FRAME]);
         assert_eq!(
             events[0].2[1..],
@@ -741,6 +772,7 @@ mod tests {
         let surface = server.surfaces.get_mut(&above).unwrap();
         surface.role = Role::Toplevel;
         surface.current.buffer = Some(98);
+
         server.buffer_sizes.insert(98, (100, 50));
         server.windows();
         server.move_window(above, 50, 0);
@@ -772,6 +804,7 @@ mod tests {
         let client = with_window(&mut server);
         let surface = *server.surfaces.keys().next().unwrap();
         pointer_events(&mut server, &client);
+
         // The 100 by 50 buffer is stretched to 200 by 100.
         server.set_frame(
             surface,
@@ -794,6 +827,7 @@ mod tests {
                 Arg::Fixed(Fixed(40 * 256))
             ]
         );
+
         // Beyond the buffer, inside the frame, it is still the window.
         assert!(server.surface_at(199, 99).is_some());
         assert!(server.surface_at(200, 50).is_none());
@@ -823,6 +857,7 @@ mod tests {
         server.pointer_button(0x110, false, 5);
         // The pointer is the client's again afterwards.
         server.pointer_motion(500.0, 500.0, 6);
+
         assert_eq!(frame(&server), (65, 100, 135, 50));
         // Outside the band nothing resizes.
         server.pointer_motion(40.0, 125.0, 7);
@@ -843,6 +878,7 @@ mod tests {
             40,
             true,
         );
+
         let surface = *server.surfaces.keys().next().unwrap();
         server.move_window(surface, 100, 100);
         pointer_events(&mut server, &client);
@@ -879,6 +915,7 @@ mod tests {
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 103]);
+
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(frame(&server).0, 0);
         assert_eq!(frame(&server).1, 0);
@@ -895,6 +932,7 @@ mod tests {
         chord(&mut server, &[125, 105]);
         assert_eq!(frame(&server), (0, 0, 640, 800));
         chord(&mut server, &[125, 106]);
+
         assert_eq!(frame(&server), (640, 0, 640, 800));
         // Down puts it back where it was before the first snap.
         chord(&mut server, &[125, 108]);
@@ -924,6 +962,7 @@ mod tests {
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
         server.pointer_motion(0.0, 300.0, 4);
+
         server.pointer_button(0x110, false, 5);
         assert_eq!(frame(&server), (0, 0, 640, 800));
         // Dragged again to the top edge: maximized.
@@ -943,6 +982,7 @@ mod tests {
         assert_eq!(frame(&server), (640, 0, 640, 800));
         server.pointer_motion(960.0, 400.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
+
         server.pointer_button(0x110, true, 3);
         // The window is 100 by 50 again, the pointer half way along it.
         assert_eq!(frame(&server), (910, 0, 100, 50));
@@ -962,6 +1002,7 @@ mod tests {
         chord(&mut server, &[125, 105]);
         // The snapped frame is (0, 0, 640, 800): its right band is at 640.
         server.pointer_motion(644.0, 400.0, 1);
+
         server.pointer_button(0x110, true, 2);
         server.pointer_motion(700.0, 400.0, 3);
         server.pointer_button(0x110, false, 4);
@@ -1003,6 +1044,7 @@ mod tests {
         server.pointer_motion(95.0, 125.0, 1);
         server.pointer_button(0x110, true, 2);
         assert!(server.pointer.resizing.is_some());
+
         server.record_press(client.id, 7);
         server.request_move(client.id, surface, 7);
         server.request_resize(client.id, surface, 7, 8);
@@ -1035,6 +1077,7 @@ mod tests {
             .unwrap()
             .maximized = true;
         assert_eq!(frame(&server), (0, 0, 1280, 800));
+
         pointer_events(&mut server, &client);
         server.pointer_motion(640.0, 10.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
@@ -1078,6 +1121,7 @@ mod tests {
         assert!(events.iter().any(|e| e.1 == LEAVE));
         assert_eq!(events.last().map(|e| e.1), Some(FRAME));
         assert!(server.pointer.pressed.is_empty());
+
         // The button is new for the next pointer.
         server.pointer_device_added("b");
         server.pointer_motion(11.0, 10.0, 4);
@@ -1094,6 +1138,7 @@ mod tests {
         server.pointer_device_added("b");
         server.pointer_motion(10.0, 10.0, 1);
         server.pointer_button_of("a", 0x110, true, 2);
+
         server.pointer_button_of("b", 0x110, true, 3);
         pointer_events(&mut server, &client);
         server.pointer_device_gone("a", 4);
@@ -1111,6 +1156,7 @@ mod tests {
         server.pointer_device_added("a");
         server.pointer_device_added("b");
         server.pointer_motion(10.0, 10.0, 1);
+
         server.pointer_button_of("a", 0x110, true, 2);
         server.pointer_button_of("b", 0x110, true, 3);
         server.pointer_button_of("a", 0x110, false, 4);
@@ -1128,6 +1174,7 @@ mod tests {
         server.move_window(surface, 100, 100);
         server.pointer_device_added("a");
         pointer_events(&mut server, &client);
+
         server.pointer_motion(95.0, 125.0, 1);
         server.pointer_button_of("a", 0x110, true, 2);
         assert!(server.pointer.resizing.is_some());
@@ -1146,6 +1193,7 @@ mod tests {
         server.pointer_motion(10.0, 10.0, 1);
         server.pointer_button_of("a", 0x110, true, 2);
         server.pointer_button_of("b", 0x111, true, 3);
+
         pointer_events(&mut server, &client);
         server.pointer_seat_lost(4);
         let events = pointer_events(&mut server, &client);
@@ -1163,6 +1211,7 @@ mod tests {
         let surface = *server.surfaces.keys().next().unwrap();
         server.move_window(surface, 100, 100);
         pointer_events(&mut server, &client);
+
         server.pointer_motion(95.0, 125.0, 1);
         server.pointer_button(0x110, true, 2);
         assert!(server.pointer.resizing.is_some());
@@ -1178,6 +1227,7 @@ mod tests {
         let surface = *server.surfaces.keys().next().unwrap();
         server.move_window(surface, 100, 100);
         pointer_events(&mut server, &client);
+
         server.pointer_motion(150.0, 120.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
@@ -1194,6 +1244,7 @@ mod tests {
         let surface = *server.surfaces.keys().next().unwrap();
         server.move_window(surface, 100, 100);
         pointer_events(&mut server, &client);
+
         // Near the bottom right corner of the window.
         server.pointer_motion(190.0, 145.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
@@ -1214,6 +1265,7 @@ mod tests {
         server.pointer_button(0x110, true, 3);
         assert_eq!(button_events(&mut server, &client), 0);
         server.pointer_motion(110.0, 60.0, 4);
+
         assert_eq!(corner(&server), (100, 50));
         server.pointer_button(0x110, false, 5);
         assert_eq!(button_events(&mut server, &client), 0);
@@ -1249,6 +1301,7 @@ mod tests {
         let serial = server.activation.last_press().unwrap();
         // A serial that is not of a press that it got does nothing.
         server.request_move(client.id, surface, serial + 100);
+
         server.pointer_motion(60.0, 40.0, 3);
         assert_eq!(corner(&server), (0, 0));
         // The pointer holds the window where it is, at (60, 40).
@@ -1272,6 +1325,7 @@ mod tests {
             .iter()
             .map(|e| e.1)
             .collect();
+
         assert_eq!(kinds, [ENTER, MOTION, BUTTON, MOTION, FRAME]);
         server.pointer_button(0x110, false, 4);
         server.pointer_frame();
@@ -1290,6 +1344,7 @@ mod tests {
         pointer_events(&mut server, &client);
         server.pointer_axis(2, 0, 5);
         server.pointer_frame();
+
         let events = pointer_events(&mut server, &client);
         let axis = events.iter().find(|e| e.1 == AXIS).unwrap();
         let vertical = wl_pointer::axis::VERTICAL_SCROLL;
@@ -1309,6 +1364,7 @@ mod tests {
             Arg::Uint(serial) => *serial,
             other => panic!("{other:?}"),
         };
+
         // An older serial is ignored, the last one hides the cursor.
         client.send(
             &mut server,
@@ -1338,6 +1394,7 @@ mod tests {
         assert_eq!(server.cursor(), Cursor::Hidden);
         // A surface of its own as the cursor; the window cannot be one.
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(7))]);
+
         client.send(
             &mut server,
             5,
@@ -1349,6 +1406,7 @@ mod tests {
                 Arg::Int(4),
             ],
         );
+
         let Cursor::Surface { hotspot, .. } = server.cursor() else {
             panic!("a cursor surface");
         };
@@ -1365,6 +1423,7 @@ mod tests {
                 Arg::Int(0),
             ],
         );
+
         assert_eq!(client.error(&mut server), Some(wl_pointer::error::ROLE));
         // Away from the window, the default shape.
         server.pointer_motion(600.0, 600.0, 2);

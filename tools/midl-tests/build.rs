@@ -11,6 +11,7 @@ fn main() {
         .map(|e| e.expect("midl/ is readable").path())
         .collect();
     paths.sort();
+
     let texts: Vec<String> = paths
         .iter()
         .map(|p| std::fs::read_to_string(p).expect("readable"))
@@ -34,6 +35,7 @@ fn main() {
     for (name, text) in midlc::c::generate(&model) {
         std::fs::write(headers.join(name), text).expect("OUT_DIR is writable");
     }
+
     cc::Build::new()
         .file("c/tests.c")
         .include("c")

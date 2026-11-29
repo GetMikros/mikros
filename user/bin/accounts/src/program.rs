@@ -21,6 +21,7 @@ const FOREVER: i64 = i64::MAX;
 struct Termios {
     iflag: u32,
     oflag: u32,
+
     cflag: u32,
     lflag: u32,
     line: u8,
@@ -92,6 +93,7 @@ pub fn main() -> ExitCode {
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail(FAILURE, "cannot reach the service directory");
     };
+
     let accounts = match directory.connect(ACCOUNTS) {
         Ok(client) => AccountsClient::new(client),
         Err(why) => return fail(FAILURE, &why),
@@ -133,6 +135,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
             full_name,
         } => {
             let password = new_password()?;
+
             let kind = if admin {
                 UserKind::Admin
             } else {
@@ -160,6 +163,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
                     (caller, me.map_or_else(|| caller.to_string(), |u| u.name))
                 }
             };
+
             let own = id == caller;
             terminal()?;
             let current = match own {
@@ -181,6 +185,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
             let done = accounts.set_kind(id, kind, FOREVER);
             called(&name, done.map(|r| r.map(drop)), false)
         }
+
         Request::FullName { name, text } => {
             let id = find(accounts, &name)?;
             let done = accounts.set_full_name(id, text, FOREVER);
@@ -196,6 +201,7 @@ fn change(accounts: &AccountsClient, request: Request, paint: Paint) -> Result<(
                     (caller, caller.to_string())
                 }
             };
+
             let mode = match desktop {
                 true => LoginMode::Desktop,
                 false => LoginMode::Console,
@@ -224,6 +230,7 @@ fn list(accounts: &AccountsClient) -> Result<Vec<User>, String> {
             let login = accounts
                 .get_login_mode(u.id, FOREVER)
                 .map_err(|e| format!("GetLoginMode failed: {e:?}"))?;
+
             all.push(User {
                 id: u.id,
                 name: u.name,
@@ -232,6 +239,7 @@ fn list(accounts: &AccountsClient) -> Result<Vec<User>, String> {
                     UserKind::Admin => "admin",
                     _ => "standard",
                 },
+
                 login: match login {
                     Ok(r) if r.mode == LoginMode::Console => "console",
                     Ok(_) => "desktop",
@@ -266,6 +274,7 @@ fn new_password() -> Result<Secret, String> {
     terminal()?;
     let first = ask_secret("new password: ")?;
     let again = ask_secret("new password again: ")?;
+
     if first.0 != again.0 {
         return Err("the passwords differ".into());
     }
@@ -283,6 +292,7 @@ fn new_password() -> Result<Secret, String> {
 /// a signal ends the program before.
 fn ask_secret(prompt: &str) -> Result<Secret, String> {
     let mut saved = std::mem::MaybeUninit::<Termios>::uninit();
+
     // SAFETY: the pointer is valid for a `Termios`.
     if unsafe { tcgetattr(0, saved.as_mut_ptr()) } != 0 {
         return Err("standard input is not a terminal".into());
@@ -296,6 +306,7 @@ fn ask_secret(prompt: &str) -> Result<Secret, String> {
     unsafe { *core::ptr::addr_of_mut!(SAVED) = Some(saved) };
     // SAFETY: `restore` may run as a handler.
     let before = ENDING.map(|sig| unsafe { signal(sig, restore) });
+
     let mut err = std::io::stderr();
     let _ = err.write_all(prompt.as_bytes());
     // SAFETY: the pointer is valid for a `Termios`.
@@ -310,6 +321,7 @@ fn ask_secret(prompt: &str) -> Result<Secret, String> {
             break false;
         }
         let byte = byte[0];
+
         if ENTER.contains(&byte) {
             break true;
         }
@@ -326,6 +338,7 @@ fn ask_secret(prompt: &str) -> Result<Secret, String> {
         // The bytes of a character gather until they make one.
         // SAFETY: the bytes are checked before they are taken as text.
         unsafe { bytes.0.as_mut_vec().push(byte) };
+
         match std::str::from_utf8(bytes.0.as_bytes()) {
             Ok(c) => {
                 answer.0.push_str(c);

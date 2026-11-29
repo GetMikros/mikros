@@ -56,6 +56,7 @@ pub enum ArgType {
     String {
         nullable: bool,
     },
+
     Object {
         nullable: bool,
     },
@@ -97,6 +98,7 @@ pub enum Arg {
     Fixed(Fixed),
     String(Option<String>),
     Object(Option<ObjectId>),
+
     NewId(NewId),
     /// A new object of the interface and version that the message names.
     Untyped {
@@ -116,6 +118,7 @@ pub enum DecodeError {
     Size,
     /// Its arguments end before its signature does, or go on after it.
     Length,
+
     /// A string without its terminating zero, or not UTF-8.
     String,
     /// A null object or string where the signature allows none, or a new
@@ -147,6 +150,7 @@ pub fn split(bytes: &[u8]) -> Result<(Header, &[u8], &[u8]), DecodeError> {
         return Err(DecodeError::Size);
     }
     let second = word_at(bytes, 4);
+
     let header = Header {
         sender: word_at(bytes, 0),
         opcode: second as u16,
@@ -192,6 +196,7 @@ impl Reader<'_> {
             return Ok(None);
         }
         let bytes = self.padded(len)?;
+
         let (text, zero) = bytes.split_at(len - 1);
         if zero != [0] {
             return Err(DecodeError::String);
@@ -223,6 +228,7 @@ pub fn decode(
             ArgType::Int => Arg::Int(reader.word()? as i32),
             ArgType::Uint => Arg::Uint(reader.word()?),
             ArgType::Fixed => Arg::Fixed(Fixed(reader.word()? as i32)),
+
             ArgType::String { nullable } => match reader.string()? {
                 None if !nullable => return Err(DecodeError::Null),
                 text => Arg::String(text),
@@ -239,6 +245,7 @@ pub fn decode(
                 version: reader.word()?,
                 id: reader.new_id()?,
             },
+
             ArgType::Array => {
                 let len = reader.word()? as usize;
                 Arg::Array(reader.padded(len)?.to_vec())
@@ -302,6 +309,7 @@ impl Outgoing {
                 Arg::String(text) => self.string(text.as_deref()),
                 Arg::Object(id) => self.word(id.unwrap_or(0)),
                 Arg::NewId(id) => self.word(id.0),
+
                 Arg::Untyped {
                     interface,
                     version,
@@ -311,6 +319,7 @@ impl Outgoing {
                     self.word(version);
                     self.word(id.0);
                 }
+
                 Arg::Array(bytes) => self.padded(bytes.len(), &bytes),
                 Arg::Fd(fd) => self.fds.push(fd),
             }
@@ -336,6 +345,7 @@ impl Outgoing {
     fn front_end(&self) -> Option<((usize, usize), usize)> {
         let mut end = *self.ends.front()?;
         let mut count = 1;
+
         for &(bytes, fds) in self.ends.iter().skip(1) {
             if bytes > CHANNEL_BYTES || fds > CHANNEL_HANDLES {
                 break;
@@ -370,6 +380,7 @@ impl Outgoing {
     pub fn take(&mut self) -> Option<(Vec<u8>, Vec<Fd>)> {
         let (end, count) = self.front_end()?;
         self.ends.drain(..count);
+
         for at in self.ends.iter_mut() {
             *at = (at.0 - end.0, at.1 - end.1);
         }
@@ -397,6 +408,7 @@ mod tests {
         ArgType::Array,
         ArgType::Fd,
     ];
+
     const MESSAGE: Message = Message {
         name: "every",
         since: 1,
@@ -415,6 +427,7 @@ mod tests {
             Arg::NewId(NewId(13)),
             Arg::Untyped {
                 interface: "wl_output".into(),
+
                 version: 4,
                 id: NewId(14),
             },
@@ -430,6 +443,7 @@ mod tests {
         let (bytes, fds) = out.take().expect("one message");
         assert!(out.is_empty());
         let (header, body, rest) = split(&bytes).expect("a whole message");
+
         assert_eq!(
             header,
             Header {
@@ -438,6 +452,7 @@ mod tests {
                 size: bytes.len()
             }
         );
+
         assert!(rest.is_empty());
         let mut fds = VecDeque::from(fds);
         assert_eq!(decode(&MESSAGE, body, &mut fds), Ok(every()));
@@ -452,6 +467,7 @@ mod tests {
             0,
             vec![Arg::String(Some("abc".into())), Arg::Array(vec![9])],
         );
+
         let (bytes, _) = out.take().unwrap();
         // The header, the length 4 and "abc\0", the length 1 and one
         // padded byte.
@@ -485,6 +501,7 @@ mod tests {
             decoded(&[ArgType::Object { nullable: false }], &null),
             Err(DecodeError::Null)
         );
+
         let id = ArgType::NewId {
             interface: Some("wl_callback"),
         };
@@ -508,6 +525,7 @@ mod tests {
             decoded(&[ArgType::Fd], &encoded(vec![])),
             Err(DecodeError::MissingFd)
         );
+
         // A string whose last byte is not zero, and one that is not UTF-8.
         let mut bad = encoded(vec![Arg::String(Some("abc".into()))]);
         bad[15] = b'd';
@@ -542,6 +560,7 @@ mod tests {
         assert_eq!(first.len(), 16 * 4096);
         let (second, _) = out.take().unwrap();
         assert_eq!(second.len(), 4 * 4096);
+
         assert_eq!(split(&second).unwrap().0.sender, 16);
         assert!(out.take().is_none());
         // And no more handles than one holds.
@@ -561,6 +580,7 @@ mod tests {
         out.send(2, 0, vec![Arg::Uint(3)]);
         // What could not be sent stays, the same each time.
         let (bytes, fds) = out.front().unwrap();
+
         assert_eq!((bytes.len(), fds), (8 + 12, &[Fd(7)][..]));
         assert_eq!(out.front().unwrap().0.len(), 20);
         assert_eq!(out.queued(), (20, 1));

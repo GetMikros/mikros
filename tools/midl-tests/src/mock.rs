@@ -97,6 +97,7 @@ impl State {
                 .remove(&entry.object)
                 .map(|e| e.queue.into_iter().collect())
                 .unwrap_or_default();
+
             if let Some(p) = self.endpoints.get_mut(&peer) {
                 p.peer_closed = true;
             }
@@ -116,12 +117,14 @@ impl State {
             }
             return Err(PEER_CLOSED);
         };
+
         // A message shorter than a header, which the kernel writes too,
         // replies to no call.
         let txid = message
             .bytes
             .get(..4)
             .map_or(0, |b| u32::from_le_bytes(b.try_into().expect("4 bytes")));
+
         match target.calls.get_mut(&txid) {
             Some(slot @ None) => *slot = Some(message),
             _ => target.queue.push_back(message),
@@ -172,6 +175,7 @@ pub fn channel_create() -> Result<(u32, u32), i32> {
             ..Endpoint::default()
         },
     );
+
     s.endpoints.insert(
         b,
         Endpoint {
@@ -185,6 +189,7 @@ pub fn channel_create() -> Result<(u32, u32), i32> {
         s.add(Entry {
             object: a,
             kind: CHANNEL,
+
             rights,
         }),
         s.add(Entry {
@@ -228,6 +233,7 @@ pub fn channel_write(ch: u32, bytes: &[u8], handles: &[u32]) -> Result<(), i32> 
     let mut guard = state();
     let s = guard.as_mut().expect("initialized");
     let entries = take_all(s, handles);
+
     let result = match endpoint_of(s, ch) {
         Ok(from) => s.deliver(
             from,
@@ -236,6 +242,7 @@ pub fn channel_write(ch: u32, bytes: &[u8], handles: &[u32]) -> Result<(), i32> 
                 handles: entries,
             },
         ),
+
         Err(e) => {
             for h in entries {
                 s.release(h);
@@ -243,6 +250,7 @@ pub fn channel_write(ch: u32, bytes: &[u8], handles: &[u32]) -> Result<(), i32> 
             Err(e)
         }
     };
+
     CHANGED.notify_all();
     result
 }
@@ -260,6 +268,7 @@ pub fn channel_read(ch: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
         .endpoints
         .get_mut(&at)
         .expect("open handles have endpoints");
+
     match endpoint.queue.pop_front() {
         Some(message) => Ok(received(s, message)),
         None if endpoint.peer_closed => Err(PEER_CLOSED),
@@ -274,6 +283,7 @@ pub fn channel_call(
     _deadline: i64,
 ) -> Result<(Vec<u8>, Vec<u32>), i32> {
     let mut guard = state();
+
     let s = guard.as_mut().expect("initialized");
     let entries = take_all(s, handles);
     let at = endpoint_of(s, ch)?;
@@ -287,6 +297,7 @@ pub fn channel_call(
         .expect("open")
         .calls
         .insert(txid, None);
+
     s.deliver(
         at,
         Message {
@@ -315,6 +326,7 @@ pub fn channel_call(
         let (g, timeout) = CHANGED
             .wait_timeout(guard, Duration::from_secs(5))
             .unwrap_or_else(|e| e.into_inner());
+
         guard = g;
         if timeout.timed_out() {
             return Err(TIMED_OUT);
@@ -331,6 +343,7 @@ pub fn wait_readable(ch: u32, _deadline: i64) -> Result<(), i32> {
         if !endpoint.queue.is_empty() || endpoint.peer_closed {
             return Ok(());
         }
+
         let (g, timeout) = CHANGED
             .wait_timeout(guard, Duration::from_secs(5))
             .unwrap_or_else(|e| e.into_inner());
@@ -357,6 +370,7 @@ pub fn readable(_reactor: &Reactor, ch: u32) -> impl Future<Output = Result<(), 
             Err(e) => return Poll::Ready(Err(e)),
         };
         let endpoint = &s.endpoints[&at];
+
         if !endpoint.queue.is_empty() || endpoint.peer_closed {
             return Poll::Ready(Ok(()));
         }
@@ -423,6 +437,7 @@ pub mod c {
                 unsafe { *out = h };
                 0
             }
+
             Err(s) => i64::from(s),
         }
     }

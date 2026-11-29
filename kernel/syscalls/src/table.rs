@@ -170,6 +170,7 @@ impl Reader {
                 Err(value.at.error(format!("unknown pointer target `{t}`")))
             }
         };
+
         if let Some(t) = text.strip_prefix("*const ") {
             Ok(Type::Const(target(t)?))
         } else if let Some(t) = text.strip_prefix("*mut ") {
@@ -200,6 +201,7 @@ impl Reader {
             "inout" => Dir::InOut,
             other => return Err(dir_value.at.error(format!("unknown direction `{other}`"))),
         };
+
         let fits = match ty {
             Type::Int(_) | Type::Handle | Type::Const(_) => dir == Dir::In,
             Type::Mut(_) => dir != Dir::In,
@@ -212,6 +214,7 @@ impl Reader {
 
         let handle = if ty == Type::Handle {
             let object = map.require("object")?;
+
             let types = match &object.node {
                 yaml::Node::List(_) => Some(
                     self.strings(object)?
@@ -225,6 +228,7 @@ impl Reader {
                         })
                         .collect::<Result<_, _>>()?,
                 ),
+
                 _ if object.as_str()? == "any" => None,
                 _ => Some(vec![self.one_of(object, &OBJECT_TYPES, "object type")?]),
             };
@@ -249,6 +253,7 @@ impl Reader {
             })
         } else {
             let returns_handle = ty == Type::Mut("Handle".into());
+
             for key in ["object", "rights", "allow_invalid"] {
                 if key == "object" && returns_handle {
                     continue;
@@ -267,6 +272,7 @@ impl Reader {
             _ => None,
         };
         self.done(&map);
+
         Ok(Arg {
             name,
             ty,
@@ -284,6 +290,7 @@ impl Reader {
             return Err(name_value.at.error(format!("bad call name `{name}`")));
         }
         let number = map.require("number")?.as_int(0, i128::from(u32::MAX))? as u32;
+
         let mut arches = Vec::new();
         for (arch, at) in self.strings(map.require("arch")?)? {
             if !ARCHES.contains(&arch.as_str()) {
@@ -302,6 +309,7 @@ impl Reader {
                 .at()
                 .error(format!("`{name}` cannot be both fuzz_only and diag_only")));
         }
+
         let mut spec = Vec::new();
         for (id, at) in self.strings(map.require("spec")?)? {
             if !is_requirement_id(&id) {
@@ -321,6 +329,7 @@ impl Reader {
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
+
         if arches.iter().any(|a| a == "x86_64") && args.len() > MAX_ARGS_X86_64 {
             return Err(map.at().error(format!(
                 "`{name}` has more than {MAX_ARGS_X86_64} arguments"
@@ -336,6 +345,7 @@ impl Reader {
             }
         }
         self.done(&map);
+
         Ok(Call {
             name,
             number,
@@ -365,6 +375,7 @@ pub fn read(bytes: &[u8]) -> Result<Read, Error> {
         if names.insert(call.name.clone(), ()).is_some() {
             return Err(entry.at.error(format!("`{}` is defined twice", call.name)));
         }
+
         if let Some(other) = numbers.insert(call.number, call.name.clone()) {
             return Err(entry.at.error(format!(
                 "`{}` has the number {} of `{other}`",
@@ -373,6 +384,7 @@ pub fn read(bytes: &[u8]) -> Result<Read, Error> {
         }
         calls.push(call);
     }
+
     reader.done(&map);
     calls.sort_by_key(|c| c.number);
     Ok(Read {

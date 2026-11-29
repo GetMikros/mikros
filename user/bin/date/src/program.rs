@@ -28,6 +28,7 @@ struct Tm {
     min: c_int,
     hour: c_int,
     mday: c_int,
+
     mon: c_int,
     year: c_int,
     wday: c_int,
@@ -51,6 +52,7 @@ pub fn main() -> ExitCode {
         Ok(request) => request,
         Err(why) => return fail(&run, (INVALID, why)),
     };
+
     let (seconds, nanos) = match when(&request) {
         Ok(when) => when,
         Err(failure) => return fail(&run, failure),
@@ -70,6 +72,7 @@ pub fn main() -> ExitCode {
             Paint::stdout(&run).paint(Role::Secondary, text.trim_end_matches('\n'))
         ),
     };
+
     match std::io::stdout().write_all(text.as_bytes()) {
         Ok(()) => ExitCode::from(SUCCESS),
         Err(_) => ExitCode::from(FAILURE),
@@ -89,12 +92,14 @@ fn begin() -> Run {
         start(&COMMAND, &mikros_command::list);
     }
     let arguments = request::with_iso_default(std::env::args().skip(1).collect());
+
     match COMMAND.parse(arguments) {
         Parsed::Run(run) => run,
         Parsed::Help(path) => {
             let _ = std::io::stdout().write_all(COMMAND.help(&path).as_bytes());
             std::process::exit(i32::from(SUCCESS));
         }
+
         Parsed::Invalid(why) => {
             let no_color = std::env::var("NO_COLOR").ok();
             let paint = Paint::new(None, std::io::stderr().is_terminal(), no_color.as_deref());
@@ -127,6 +132,7 @@ fn split(time: SystemTime) -> (i64, u32) {
             n => 1_000_000_000 - n,
         },
     };
+
     // `seconds` rounds toward 1970; a time before it with nanoseconds
     // lies in the second before.
     match time < UNIX_EPOCH && nanos != 0 {
@@ -145,6 +151,7 @@ fn resolve(text: &str, utc: bool) -> Result<(i64, u32), Failure> {
             Given::Epoch(seconds, nanos) => return Ok((seconds, nanos)),
             Given::Civil { date, time, offset } => (date, time, offset),
         };
+
     let date = match date {
         Some(date) => date,
         None => today(utc),
@@ -170,6 +177,7 @@ fn today(utc: bool) -> (i64, u32, u32) {
 fn local_to_utc(date: (i64, u32, u32), time: (u32, u32, u32)) -> Option<i64> {
     let (year, month, day) = date;
     let (hour, minute, second) = time;
+
     let mut tm = Tm {
         sec: second as c_int,
         min: minute as c_int,
@@ -177,6 +185,7 @@ fn local_to_utc(date: (i64, u32, u32), time: (u32, u32, u32)) -> Option<i64> {
         mday: day as c_int,
         mon: month as c_int - 1,
         year: c_int::try_from(year - 1900).ok()?,
+
         wday: 0,
         yday: 0,
         // Whether daylight saving time applies is for mktime to find.
@@ -202,6 +211,7 @@ fn moment(seconds: i64, nanos: u32, utc: bool) -> Moment {
         offset: 0,
         zone: "UTC".into(),
     };
+
     if utc {
         return in_utc;
     }
@@ -219,6 +229,7 @@ fn moment(seconds: i64, nanos: u32, utc: bool) -> Moment {
         false => unsafe { CStr::from_ptr(tm.zone) }
             .to_string_lossy()
             .into_owned(),
+
         true => crate::format::strftime(
             "%z",
             &Moment {
@@ -227,6 +238,7 @@ fn moment(seconds: i64, nanos: u32, utc: bool) -> Moment {
             },
         ),
     };
+
     Moment {
         seconds,
         nanos,
@@ -244,6 +256,7 @@ fn set(seconds: i64, nanos: u32) -> Result<(), Failure> {
         .checked_mul(NANOS)
         .and_then(|n| n.checked_add(i64::from(nanos)))
         .ok_or_else(|| failed("the time is out of range".into()))?;
+
     let directory = Directory::new(std::os::mikros::directory().as_raw_handle())
         .ok_or_else(|| failed("cannot reach the service directory".into()))?;
     let clock = ClockClient::new(directory.connect(CLOCK).map_err(failed)?);

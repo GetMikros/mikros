@@ -16,6 +16,7 @@ fn special(keysym: u32) -> Option<Key> {
         0xFF52 => Key::Up,
         0xFF54 => Key::Down,
         0xFF53 => Key::Right,
+
         0xFF51 => Key::Left,
         0xFF50 => Key::Home,
         0xFF57 => Key::End,
@@ -62,6 +63,7 @@ pub enum Pressed {
     Bytes(Vec<u8>),
     /// Ctrl, Alt and F12, which show the log while held.
     LogView,
+
     /// Ctrl, Alt and one of F1 to F6, which show that text console.
     Switch(u8),
     /// In the diagnostic build, Ctrl, Alt and F11, which show the system
@@ -107,6 +109,7 @@ impl Keyboard {
         if matches!(keysym, F12 | SWITCH_VT_12) && mods.ctrl && mods.alt {
             return Pressed::LogView;
         }
+
         if mods.ctrl
             && mods.alt
             && let Some(number) = screen_key(keysym)
@@ -123,6 +126,7 @@ impl Keyboard {
         }
         let text = self.keymap.text(code);
         let mut chars = text.chars();
+
         match (chars.next(), chars.next()) {
             // With Ctrl, xkb gives the control character, which encode
             // makes again from the letter; Alt adds ESC.
@@ -133,6 +137,7 @@ impl Keyboard {
                 };
                 Pressed::Bytes(encode(Key::Char(c), mods, modes))
             }
+
             (Some(_), Some(_)) => Pressed::Bytes(text.into_bytes()),
             (None, _) => Pressed::Nothing,
         }
@@ -149,6 +154,7 @@ impl Keyboard {
             Pressed::Nothing
         };
         self.keymap.update(code, pressed);
+
         match (pressed, &meaning) {
             (true, Pressed::LogView) => self.log_key = Some(code),
             #[cfg(mikros_diag)]
