@@ -69,6 +69,7 @@ fn main() -> ExitCode {
     let captured = format!("let g = ({greeting} | lines)\nprint $g.0");
     let unparenthesized = format!("let g = {greeting} | lines\nprint $g.0");
 
+    #[rustfmt::skip]
     let checks: Vec<(Vec<&str>, &str, Ran)> = vec![
         (vec!["-c", "print hello"], "", ran("hello\n", "", 0)),
         (
@@ -76,9 +77,11 @@ fn main() -> ExitCode {
             "",
             ran("", "msh: -c:1: nosuch: command not found\n", 127),
         ),
+
         // A script on standard input.
         (vec![], "print (1 + 2)\nexit 4\n", ran("3\n", "", 4)),
         (vec![OPTIONS, "--n", "41", "x"], "", ran("42 x\n", "", 0)),
+
         (
             vec![OPTIONS],
             "",
@@ -88,13 +91,16 @@ fn main() -> ExitCode {
                 1,
             ),
         ),
+
         (
             vec!["-c", "print $args", "a", "b"],
             "",
             ran("a\nb\n", "", 0),
         ),
+
         // Pipes between programs, and redirections.
         (vec!["-c", &piped], "", ran(GREETING, "", 0)),
+
         (
             vec!["-c", "msh -c nosuch 2>&1 | spawn-std echo"],
             "",
@@ -104,19 +110,23 @@ fn main() -> ExitCode {
                 127,
             ),
         ),
+
         (
             vec!["-c", "print x | spawn-std echo >&2"],
             "",
             ran("", "x\n", 0),
         ),
+
         // A program's output as a value.
         (vec!["-c", &captured], "", ran(GREETING, "", 0)),
         (vec!["-c", &unparenthesized], "", ran(GREETING, "", 0)),
+
         (
             vec!["-c", "env.FOO = 'bar'\nspawn-std env FOO"],
             "",
             ran("bar\n", "", 0),
         ),
+
         // `env.NAME=value` before a command sets it for that command only.
         (
             vec![
@@ -126,27 +136,32 @@ fn main() -> ExitCode {
             "",
             ran("bar\nunset\n", "", 0),
         ),
+
         (
             vec!["-c", "print /system/share/hello/*.txt"],
             "",
             ran("/system/share/hello/greeting.txt\n", "", 0),
         ),
+
         (
             vec!["-c", "cd /system/share\npwd"],
             "",
             ran("/system/share\n", "", 0),
         ),
+
         // A program starts in msh's current folder.
         (
             vec!["-c", "cd /system/share\nspawn-std cwd"],
             "",
             ran("/system/share\n", "", 0),
         ),
+
         (
             vec!["-c", "run spawn-std exit 3"],
             "",
             ran("", "msh: -c:1: spawn-std: exited with status 3\n", 3),
         ),
+
         // A job in the background, ended by `kill` and waited for by `fg`.
         (
             vec!["-c", "spawn-std sleep &\nkill %1\nfg"],

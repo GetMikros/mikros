@@ -5376,77 +5376,87 @@ mod manager {
         ensure("starting the ACPI server and its service", logged)
     }
 
+    // at 00:1f.0, with their hardware IDs, and the device manager starts
+    // the test driver for 00:00.0. Its `Start` succeeds only when its bus
+    // channel serves that function as `mikros.pci.Device`. It also starts
+    // the test driver for QEMU's edu device, whose `Start` succeeds only
+    // when the device's message-signaled interrupt arrives and INTx is
+    // handed out as it should be. The test driver for the e1000e function
+    // at 00:01.0 ends at each start, and the device manager has the bus
+    // driver reset the function before each of its five restarts.
+
+    // The virtio-blk driver drives the test machine's disk, adds it as
+    // `disk-0`, publishes its raw access service, and serves `Block` to the
+    // partition driver for the disk. The NVMe driver does the same for the
+    // scratch disk behind the NVMe controller, as `disk-1`, and the AHCI
+    // driver for the one on port 2 of the AHCI controller, as `disk-2`.
+
+    // The xHCI driver drives the controller at 00:1d.0 and adds the
+    // interface of the USB mass storage device on it and that of the
+    // keyboard behind the USB hub on it, which the USB HID driver publishes
+    // as an input device, and the USB mass storage driver adds the scratch
+    // disk behind it as `disk-0`.
+
+    // Each disk device has the properties `serial`, here `mikros`, and
+    // `removable`, here `false` and for the USB disk `true`, and the device
+    // manager gives each disk and partition the property `cache`, here
+    // `write-back`, since the root partition's file system, which the
+    // device manager connects to once it is published, has no storage
+    // profiles, and `quick-disconnect` for the USB disk and its partition
+    // and for the boot's EFI system partition (MIKSPEC-0025.R73).
+
+    // The partition driver reads each disk's GPT and adds its partitions:
+    // the scratch partition `part-1` of each scratch disk, and the EFI
+    // system partition `part-1` and root partition `part-2` of the test
+    // machine's disk. Each publishes its raw access service and serves
+    // `Block` to the driver for the partition.
+
+    // For the scratch partitions that is the test driver, whose `Start`
+    // succeeds only when reads, writes, flushes, the writable lock and
+    // refusals work as they should, and when the device manager's removal
+    // service, once the driver has granted itself `user.volumes.access`,
+    // lists at most the USB disk as removable and refuses to eject its
+    // partition.
+
+    // For the EFI system partition it is the FAT server, which publishes
+    // the volume's `filesystem` service, and the test driver for the root
+    // partition succeeds only when that service reads, writes, renames and
+    // removes as it should. Each partition's `filesystem` service is also
+    // published under `partuuid-<guid>`, the root partition's also as
+    // `root`, and that of the EFI system partition on the root partition's
+    // disk as `esp`, neither of them as a `volume-<guid>`.
+
+    // The btrfs test driver sets the time zone through the time service,
+    // which makes `config/localtime` on the root a link to the zone's file
+    // of the root's `system/share/zoneinfo`.
+
+    // It then kills the virtio-blk driver while it writes a file on the
+    // root, and goes on writing and syncing: the device manager keeps the
+    // disk and its partitions, has the device reset and restarts the
+    // driver, which adds the disk again under its old ID, and reconnects
+    // the partition driver, which sends the requests that had not completed
+    // again, so that the file reads back whole. The device manager says all
+    // of it in the log.
+
     /// From a boot image with the service manager, the broker, the
     /// device manager, the PCI bus driver and a test driver for the q35
     /// host bridge's function 00:00.0, with their manifests, the device
     /// manager starts the bus driver for the host bridge. The bus driver
     /// adds the functions it finds, among them 00:00.0 and the LPC bridge
-    /// at 00:1f.0, with their hardware IDs, and the device manager
-    /// starts the test driver for 00:00.0. Its `Start` succeeds only when
-    /// its bus channel serves that function as `mikros.pci.Device`. It
-    /// also starts the test driver for QEMU's edu device, whose `Start`
-    /// succeeds only when the device's message-signaled interrupt
-    /// arrives and INTx is handed out as it should be. The test driver for
-    /// the e1000e function at 00:01.0 ends at each start, and the device
-    /// manager has the bus driver reset the function before each of its
-    /// five restarts. The virtio-blk driver drives the test machine's
-    /// disk, adds it as `disk-0`, publishes its raw access service, and
-    /// serves `Block` to the partition driver for the disk. The NVMe
-    /// driver does the same for the scratch disk
-    /// behind the NVMe controller, as `disk-1`, and the AHCI driver for
-    /// the one on port 2 of the AHCI controller, as `disk-2`. The xHCI
-    /// driver drives the controller at 00:1d.0 and adds the interface of
-    /// the USB mass storage device on it and that of the keyboard behind
-    /// the USB hub on it, which the USB HID driver publishes as an input
-    /// device, and the USB mass storage driver
-    /// adds the scratch disk behind it as `disk-0`. Each disk device has
-    /// the properties `serial`, here `mikros`, and `removable`, here
-    /// `false` and for the USB disk `true`, and the device manager gives
-    /// each disk and partition the property `cache`, here `write-back`,
-    /// since the root partition's file system, which the device manager
-    /// connects to once it is published, has no storage profiles, and
-    /// `quick-disconnect` for the USB disk and its partition and for the
-    /// boot's EFI system partition (MIKSPEC-0025.R73). The
-    /// partition driver reads each disk's GPT and adds its partitions:
-    /// the scratch partition `part-1` of each scratch disk, and the EFI
-    /// system partition `part-1` and root partition `part-2` of the test
-    /// machine's disk. Each publishes its raw access service and serves
-    /// `Block` to the driver for the partition. For the scratch
-    /// partitions that is the test driver, whose `Start` succeeds only
-    /// when reads, writes, flushes, the writable lock and refusals work
-    /// as they should, and when the device manager's removal service,
-    /// once the driver has granted itself `user.volumes.access`, lists at
-    /// most the USB disk as removable and refuses to eject its
-    /// partition. For the EFI system partition it is the FAT server,
-    /// which publishes the volume's `filesystem` service, and the test
-    /// driver for the root partition succeeds only when that service
-    /// reads, writes, renames and removes as it should. Each partition's
-    /// `filesystem` service is also published under `partuuid-<guid>`,
-    /// the root partition's also as `root`, and that of the EFI system
-    /// partition on the root partition's disk as `esp`, neither of them
-    /// as a `volume-<guid>`. The btrfs test
-    /// driver sets the time zone through the time service, which makes
-    /// `config/localtime` on the root a link to the zone's file of the root's
-    /// `system/share/zoneinfo`. It then kills the virtio-blk driver while it writes a file on
-    /// the root, and goes on writing and syncing: the device manager
-    /// keeps the disk and its partitions, has the device reset and
-    /// restarts the driver, which adds the disk again under its old ID,
-    /// and reconnects the partition driver, which sends the requests that
-    /// had not completed again, so that the file reads back whole. The
-    /// device manager says all of it in the log.
     pub fn device_manager_starts_the_pci_bus_driver(s: &Startup) -> Result {
         // The bus, its storage, file systems and services take about two
-
         // minutes when the processor is emulated, more than other device
         // tests are given.
         const PCI_SECONDS: i64 = 300;
 
+        #[rustfmt::skip]
         const EXPECTED: &[(&[u8], usize)] = &[
             (
                 b"device-manager: bound driver pcibus to device 1, pci-host-0, as platform:pci-host-ecam",
                 1,
             ),
             (b"device-manager: started driver pcibus for device 1 as pid", 1),
+
             // PCI functions are known by their vendor and device IDs, as
             // the AMD IOMMU takes a slot of its own and moves the others.
             (b", as pci:v8086d29c0sv", 1),
@@ -5455,15 +5465,18 @@ mod manager {
             (b"device-manager: started driver test-pci for device", 1),
             (b"device-manager: bound driver test-edu to device", 1),
             (b"device-manager: started driver test-edu for device", 1),
+
             // The watchdog's 16-byte BAR, mapped through its page.
             (b"device-manager: bound driver test-small-bar to device", 1),
             (b"device-manager: started driver test-small-bar for device", 1),
             (b"test-small-bar: mapped BAR 0 at ", 1),
             (b"device-manager: the driver of device 1 ", 6),
             (b"device-manager: bound driver virtioblk to device ", 1),
+
             // Its function's ID when added and when bound.
             (b", as pci:v1af4d1042", 2),
             (b"device-manager: started driver virtioblk for device ", 2),
+
             // The btrfs test driver kills the disk's driver, which is
             // restarted with the disk and its partitions kept; the disk is
             // added again and the partition driver reconnected to it.
@@ -5474,9 +5487,11 @@ mod manager {
             (b"device-manager: reconnected device ", 1),
             (b"device-manager: started driver test-disk for device", 3),
             (b"device-manager: bound driver fat to device", 1),
+
             (b"device-manager: started driver fat for device", 1),
             (b"device-manager: bound driver test-fat to device", 1),
             (b"device-manager: started driver test-fat for device", 1),
+
             // The FAT and btrfs file systems, each under its service ID
             // and its partition GUID, btrfs also as the root, and FAT,
             // the EFI system partition on the root's disk, as the ESP.
@@ -5485,10 +5500,8 @@ mod manager {
             (b"device-manager: published device.filesystem root for device", 1),
             (b"device-manager: published device.filesystem esp for device", 1),
             (b"process-manager: namespaces come from the root file system", 1),
-            (
-                b"process-manager: serving the EFI system partition as /system/boot/efi",
-                1,
-            ),
+            (b"process-manager: serving the EFI system partition as /system/boot/efi", 1),
+
             // By its ID, its partition's name and root, as its file
             // system.
             (b"device-manager: published device.subvolumes ", 3),
@@ -5499,41 +5512,30 @@ mod manager {
             (b"device-manager: bound driver test-btrfs to device", 1),
             (b"device-manager: started driver test-btrfs for device", 1),
             (b"device-manager: bound driver partition to device", 4),
+
             (b"device-manager: started driver partition for device", 4),
-            (
-                b", part-1, as gpt:0fc63daf-8483-4772-8e79-3d69d8477de4, under",
-                3,
-            ),
-            (
-                b", part-1, as gpt:c12a7328-f81f-11d2-ba4b-00a0c93ec93b, under",
-                1,
-            ),
-            (
-                b", part-2, as gpt:fa730af6-8ba3-42d9-b155-466909d08135, under",
-                1,
-            ),
-            (
-                b", part-3, as gpt:eb1f4cf2-5884-4f87-880c-3dd4d8286764, under",
-                1,
-            ),
-            (
-                b", part-4, as gpt:38a2aae9-c051-4fe5-a24a-441d4a220d2a, under",
-                1,
-            ),
+            (b", part-1, as gpt:0fc63daf-8483-4772-8e79-3d69d8477de4, under", 3),
+            (b", part-1, as gpt:c12a7328-f81f-11d2-ba4b-00a0c93ec93b, under", 1),
+            (b", part-2, as gpt:fa730af6-8ba3-42d9-b155-466909d08135, under", 1),
+            (b", part-3, as gpt:eb1f4cf2-5884-4f87-880c-3dd4d8286764, under", 1),
+            (b", part-4, as gpt:38a2aae9-c051-4fe5-a24a-441d4a220d2a, under", 1),
             (b"device-manager: bound driver nvme to device", 1),
             (b", as pci:c010802", 1),
             (b"device-manager: started driver nvme for device", 1),
             (b", disk-1, as storage:disk, under", 1),
+
             (b"device-manager: bound driver ahci to device", 1),
             (b", as pci:c010601", 1),
             (b"device-manager: started driver ahci for device", 1),
             (b", disk-2, as storage:disk, under", 1),
+
             // The xHCI controller, the USB mass storage device's
             // interface, and the USB disk, which is removable.
             (b"device-manager: bound driver xhci to device", 1),
             (b", as pci:v1b36d000dsv", 1),
             (b"device-manager: started driver xhci for device", 1),
             (b", as usb:v46f4p0001i00, under", 1),
+
             // The keyboard behind the USB hub, whose interface the USB
             // HID driver publishes as an input device; the hub itself
             // adds no device.
@@ -5544,21 +5546,22 @@ mod manager {
             (b"device-manager: bound driver usbstorage to device", 1),
             (b"device-manager: started driver usbstorage for device", 1),
             (b", disk-0, as storage:disk, under", 2),
+
             // The three fixed disks, each with the serial number
             // `mikros`, and the USB disk.
             (b", serial mikros, removable false", 3),
             (b", serial mikros, removable true", 1),
+
             // The three fixed disks and five of the six partitions on
             // them, none of them removable; the boot's EFI system
             // partition, and the USB disk and its partition.
             (b", cache write-back", 8),
             (b", cache quick-disconnect", 3),
+
             // The root partition's file system, which has no storage
             // profiles, so the defaults above apply.
-            (
-                b"device-manager: reading storage profiles from the root file system",
-                1,
-            ),
+            (b"device-manager: reading storage profiles from the root file system", 1),
+
             // The disks and partitions, and the disk of the restarted
             // virtio-blk driver again, under its old ID.
             (b"device-manager: published device.storage ", 12),
@@ -5567,6 +5570,7 @@ mod manager {
             (b" failed after 5 restarts", 1),
         ];
 
+        #[rustfmt::skip]
         const FAILED: &[&[u8]] = &[
             b"driver pcibus declined",
             b"driver pcibus for device 1 terminated",
@@ -5576,6 +5580,7 @@ mod manager {
             b"driver test-small-bar declined",
             b"driver virtioblk declined",
             b"driver test-disk declined",
+
             b"driver nvme declined",
             b"driver ahci declined",
             b"driver xhci declined",
@@ -5586,6 +5591,7 @@ mod manager {
             b"driver btrfs declined",
             b"driver test-btrfs declined",
             b"driver usbhid declined",
+
             b"usbhid: reading interface",
             // The only file systems are the root's and the ESP's, which
             // are not volumes.
@@ -5597,13 +5603,15 @@ mod manager {
         ensure("adding the PCI functions and starting their driver", logged)
     }
 
-    /// Starts the service manager from the boot image member `image`,
-    /// giving it the root resource, the log and init's platform
-    /// information, with its framebuffer flag set and a copy of the
-    /// framebuffer's memory object, or a stand-in for it when the machine
-    /// has none, when `framebuffer`: the process manager, init's
-    /// bootstrap client, a reader of the log past the lines that it already
-    /// held, and the service manager's process.
+    // Starts the service manager from the boot image member `image`,
+    // giving it the root resource, the log and init's platform
+    // information, with its framebuffer flag set and a copy of the
+    // framebuffer's memory object, or a stand-in for it when the machine
+    // has none, when `framebuffer`: the process manager, init's
+    // bootstrap client, a reader of the log past the lines that it already
+    // held, and the service manager's process.
+
+    /// Starts the service manager from the boot image member `image`.
     fn services_from(
         s: &Startup,
         image: &[u8],
@@ -5810,27 +5818,13 @@ mod manager {
         // minutes when the processor is emulated.
         const ROOT_SECONDS: i64 = 300;
 
+        #[rustfmt::skip]
         const EXPECTED: &[(&[u8], usize)] = &[
-            (
-                b"device-manager: published device.filesystem root for device",
-                1,
-            ),
-            (
-                b"device-manager: published device.filesystem esp for device",
-                1,
-            ),
-            (
-                b"device-manager: published device.subvolumes root for device",
-                1,
-            ),
-            (
-                b"process-manager: namespaces come from the root file system",
-                1,
-            ),
-            (
-                b"process-manager: serving the EFI system partition as /system/boot/efi",
-                1,
-            ),
+            (b"device-manager: published device.filesystem root for device", 1),
+            (b"device-manager: published device.filesystem esp for device", 1),
+            (b"device-manager: published device.subvolumes root for device", 1),
+            (b"process-manager: namespaces come from the root file system", 1),
+            (b"process-manager: serving the EFI system partition as /system/boot/efi", 1),
         ];
 
         const FAILED: &[&[u8]] = &[
@@ -6117,18 +6111,14 @@ mod manager {
     /// the order of the lines.
     pub fn takeover_scenario(s: &Startup) -> i64 {
         const SECONDS: i64 = 300;
+
+        #[rustfmt::skip]
         const EXPECTED: &[(&[u8], usize)] = &[
             (b", as display:boot-framebuffer", 1),
-            (
-                b"process-manager: namespaces come from the root file system",
-                1,
-            ),
+            (b"process-manager: namespaces come from the root file system", 1),
             (b"device-manager: driver test-takeover takes over device", 1),
             (b"which another driver takes over", 1),
-            (
-                b"device-manager: started driver test-takeover for device",
-                1,
-            ),
+            (b"device-manager: started driver test-takeover for device", 1),
         ];
 
         const FAILED: &[&[u8]] = &[b"did not start", b"declined"];
@@ -6226,17 +6216,22 @@ mod manager {
         }
     }
 
-    /// Starts the service manager from the boot image member `image`,
-    /// giving it the root resource, the log and init's platform
-    /// information, which the device manager gets, after skipping what
-    /// the log already holds. When `framebuffer`
-    /// is true, it also gets a memory object in place of a framebuffer,
-    /// and the platform information has its framebuffer flag set. Then
-    /// reads the log, for at most `seconds` from the service manager's
-    /// start, until each line of `expected` has appeared as many times as
-    /// it gives, or a line has appeared with a part of `failed`, a failure
-    /// to start the broker or the device manager, or the device manager's
-    /// end. Returns whether each line appeared exactly as many times.
+    // Starts the service manager from the boot image member `image`,
+    // giving it the root resource, the log and init's platform
+    // information, which the device manager gets, after skipping what the
+    // log already holds. When `framebuffer` is true, it also gets a memory
+    // object in place of a framebuffer, and the platform information has
+    // its framebuffer flag set.
+
+    // Then reads the log, for at most `seconds` from the service
+    // manager's start, until each line of `expected` has appeared as many
+    // times as it gives, or a line has appeared with a part of `failed`, a
+    // failure to start the broker or the device manager, or the device
+    // manager's end. Returns whether each line appeared exactly as many
+    // times.
+
+    /// Starts the service manager from `image` and reads the log until
+    /// the lines of `expected` have appeared.
     fn device_manager_logs(
         s: &Startup,
         image: &[u8],
@@ -6259,6 +6254,8 @@ mod manager {
         expected: &[(&[u8], usize)],
         failed: &[&[u8]],
     ) -> Result<bool> {
+        let (m, _init, reader, process) = services_from_with(s, image, framebuffer, command_line)?;
+
         // The processes of earlier tests may still log, so the lines
         // name what they are about.
         const ENDED: &[&[u8]] = &[
@@ -6269,7 +6266,7 @@ mod manager {
             b"service devicemgr exited",
             b"service devicemgr ended",
         ];
-        let (m, _init, reader, process) = services_from_with(s, image, framebuffer, command_line)?;
+
         let deadline = super::within(seconds);
         let mut seen = alloc::vec![0; expected.len()];
 
@@ -6541,40 +6538,16 @@ mod bootfs {
             )?;
 
             // Rights, flags and paths are checked.
+            #[rustfmt::skip]
             let refused = [
-                (
-                    MANAGER,
-                    none,
-                    Rights::READ | Rights::WRITE,
-                    Error::AccessDenied,
-                ),
+                (MANAGER, none, Rights::READ | Rights::WRITE, Error::AccessDenied),
                 ("missing", none, Rights::READ, Error::NotFound),
-                (
-                    "missing",
-                    OpenFlags::CREATE,
-                    Rights::READ,
-                    Error::AccessDenied,
-                ),
-                (
-                    MANAGER,
-                    OpenFlags::CREATE | OpenFlags::EXCLUSIVE,
-                    Rights::READ,
-                    Error::Exists,
-                ),
-                (
-                    "system/init",
-                    OpenFlags::DIRECTORY,
-                    Rights::READ,
-                    Error::NotDirectory,
-                ),
+                ("missing", OpenFlags::CREATE, Rights::READ, Error::AccessDenied),
+                (MANAGER, OpenFlags::CREATE | OpenFlags::EXCLUSIVE, Rights::READ, Error::Exists),
+                ("system/init", OpenFlags::DIRECTORY, Rights::READ, Error::NotDirectory),
                 ("system/init/x", none, Rights::READ, Error::NotDirectory),
                 ("/system/init", none, Rights::READ, Error::Invalid),
-                (
-                    "system/../system/init",
-                    none,
-                    Rights::READ,
-                    Error::AccessDenied,
-                ),
+                ("system/../system/init", none, Rights::READ, Error::AccessDenied),
             ];
 
             for (path, flags, rights, error) in refused {
@@ -6605,37 +6578,15 @@ mod bootfs {
                 cookie = listed.next;
             }
 
-            ensure(
-                "listing a directory",
-                names
-                    == [
-                        "acpi-restart.img",
-                        "acpi.img",
-                        "broker.img",
-                        "bus.img",
-                        "call-server",
-                        "channel-echo",
-                        "debuggee",
-                        "devices.img",
-                        "durable.img",
-                        "failing.img",
-                        "input.img",
-                        "launcher.img",
-                        "log.img",
-                        "managed",
-                        "pci.img",
-                        "pie",
-                        "ports.img",
-                        "power.img",
-                        "restart.img",
-                        "root.img",
-                        "services.img",
-                        "setup.img",
-                        "term.img",
-                        "time.img",
-                        "tmpfs.img",
-                    ],
-            )?;
+            #[rustfmt::skip]
+            let expected = [
+                "acpi-restart.img", "acpi.img", "broker.img", "bus.img", "call-server", "channel-echo", "debuggee", "devices.img", "durable.img",
+
+                "failing.img", "input.img", "launcher.img", "log.img", "managed", "pci.img", "pie", "ports.img", "power.img",
+
+                "restart.img", "root.img", "services.img", "setup.img", "term.img", "time.img", "tmpfs.img",
+            ];
+            ensure("listing a directory", names == expected)?;
 
             // A clone gets no more rights than its connection.
             let (_, server) = endpoints::<Node>().map_err(|_| failed("creating a channel"))?;
@@ -6659,6 +6610,7 @@ fn clock_page_rights(s: &Startup) -> Result {
     )
 }
 
+#[rustfmt::skip]
 const TESTS: [(&str, Test); 79] = [
     ("boot_memory_uncharged", boot_memory_uncharged),
     ("log_writes_and_reads", log_writes_and_reads),
@@ -6668,87 +6620,43 @@ const TESTS: [(&str, Test); 79] = [
     ("queued_thread_preempts", queued_thread_preempts),
     ("stop_continue_and_kill", stop_continue_and_kill),
     ("stopped_wait_goes_on", stopped_wait_goes_on),
+
     ("loader_runs_pie", loader_runs_pie),
     ("loader_refuses_bad_images", loader_refuses_bad_images),
-    (
-        "startup_transfer_accepted",
-        managed::startup_transfer_accepted,
-    ),
-    (
-        "startup_transfer_refused",
-        managed::startup_transfer_refused,
-    ),
-    (
-        "process_manager_serves_init",
-        manager::process_manager_serves_init,
-    ),
-    (
-        "process_manager_refuses_bad_start",
-        manager::process_manager_refuses_bad_start,
-    ),
-    (
-        "process_manager_serves_launcher",
-        manager::process_manager_serves_launcher,
-    ),
-    (
-        "ported_software_passes_its_tests",
-        manager::ported_software_passes_its_tests,
-    ),
-    (
-        "permission_broker_serves",
-        manager::permission_broker_serves,
-    ),
-    (
-        "service_manager_starts_boot_services",
-        manager::service_manager_starts_boot_services,
-    ),
-    (
-        "tmpfs_serves_its_clients",
-        manager::tmpfs_serves_its_clients,
-    ),
-    (
-        "log_service_collects_records",
-        manager::log_service_collects_records,
-    ),
-    (
-        "terminal_service_serves_terminals",
-        manager::terminal_service_serves_terminals,
-    ),
+    ("startup_transfer_accepted", managed::startup_transfer_accepted),
+    ("startup_transfer_refused", managed::startup_transfer_refused),
+    ("process_manager_serves_init", manager::process_manager_serves_init),
+    ("process_manager_refuses_bad_start", manager::process_manager_refuses_bad_start),
+    ("process_manager_serves_launcher", manager::process_manager_serves_launcher),
+    ("ported_software_passes_its_tests", manager::ported_software_passes_its_tests),
+    ("permission_broker_serves", manager::permission_broker_serves),
+    ("service_manager_starts_boot_services", manager::service_manager_starts_boot_services),
+
+    ("tmpfs_serves_its_clients", manager::tmpfs_serves_its_clients),
+    ("log_service_collects_records", manager::log_service_collects_records),
+    ("terminal_service_serves_terminals", manager::terminal_service_serves_terminals),
     ("time_service_keeps_utc", manager::time_service_keeps_utc),
-    (
-        "device_manager_adds_platform_devices",
-        manager::device_manager_adds_platform_devices,
-    ),
-    (
-        "device_manager_handles_failing_drivers",
-        manager::device_manager_handles_failing_drivers,
-    ),
+    ("device_manager_adds_platform_devices", manager::device_manager_adds_platform_devices),
+    ("device_manager_handles_failing_drivers", manager::device_manager_handles_failing_drivers),
     (
         "device_manager_keeps_children_across_a_restart",
         manager::device_manager_keeps_children_across_a_restart,
     ),
+
     ("log_readers", log_readers),
     ("memory_operations", memory_operations),
     ("large_memory_operations", large_memory_operations),
-    (
-        "region_charges_reach_the_limit",
-        region_charges_reach_the_limit,
-    ),
+    ("region_charges_reach_the_limit", region_charges_reach_the_limit),
     ("channel_calls", channel_calls),
     ("futexes_across_processes", futexes_across_processes),
     ("outputs_outside_user_range", outputs_outside_user_range),
     ("inputs_outside_user_memory", inputs_outside_user_memory),
     ("reserved_hardware_refused", reserved_hardware_refused),
-    (
-        "resources_report_their_ranges",
-        resources_report_their_ranges,
-    ),
+    ("resources_report_their_ranges", resources_report_their_ranges),
+
     ("firmware_variables", firmware_variables),
     ("kill_blocked_thread", kill_blocked_thread),
-    (
-        "exception_reports_and_actions",
-        exception_reports_and_actions,
-    ),
+    ("exception_reports_and_actions", exception_reports_and_actions),
     ("out_of_memory_report", out_of_memory_report),
     ("kill_budget", kill_budget),
     ("thread_events", thread_events),
@@ -6756,10 +6664,8 @@ const TESTS: [(&str, Test); 79] = [
     ("kill_stopped_thread", kill_stopped_thread),
     ("debug_at_syscall_entry", debug_at_syscall_entry),
     ("kill_new_thread", kill_new_thread),
-    (
-        "kill_thread_with_queued_report",
-        kill_thread_with_queued_report,
-    ),
+
+    ("kill_thread_with_queued_report", kill_thread_with_queued_report),
     ("kill_thread_after_report", kill_thread_after_report),
     ("endpoint_cycles_reclaimed", endpoint_cycles_reclaimed),
     ("coverage", coverage),
@@ -6768,10 +6674,8 @@ const TESTS: [(&str, Test); 79] = [
     ("ioports_as_granted", ioports_as_granted),
     ("ioports_resource_checks", ioports_resource_checks),
     ("interrupt_create_checks", interrupt_create_checks),
-    (
-        "interrupt_delivered_and_acked",
-        interrupt_delivered_and_acked,
-    ),
+    ("interrupt_delivered_and_acked", interrupt_delivered_and_acked),
+
     ("exception_report_ids", exception_report_ids),
     ("boot_partition_named", boot_partition_named),
     ("dma_isolation_reported", dma_isolation_reported),
@@ -6782,11 +6686,9 @@ const TESTS: [(&str, Test); 79] = [
     ("contiguous_and_pinned_memory", contiguous_and_pinned_memory),
     ("physical_memory_objects", physical_memory_objects),
     ("read_process_memory", read_process_memory),
+
     ("stack_guard_page_kept", stack_guard_page_kept),
-    (
-        "budget_creation_and_thresholds",
-        budget_creation_and_thresholds,
-    ),
+    ("budget_creation_and_thresholds", budget_creation_and_thresholds),
     ("memory_charged_to_a_budget", memory_charged_to_a_budget),
     ("signal_frame_reserved_bytes", signal_frame_reserved_bytes),
     ("startup_handle_rights", startup_handle_rights),
@@ -6795,25 +6697,18 @@ const TESTS: [(&str, Test); 79] = [
     ("processes_and_channels", processes_and_channels),
     ("init_segments_as_loaded", init_segments_as_loaded),
     ("boot_memory_reclaimed", boot_memory_reclaimed),
+
     // Next to last, and after the fuzz build's hook tests, as its bus
     // driver outlives the test and keeps exclusive resources, the BTI
     // range of segment 0 and the BARs of q35, and its processes keep
     // allocating.
-    (
-        "device_manager_starts_the_acpi_server",
-        manager::device_manager_starts_the_acpi_server,
-    ),
-    (
-        "device_manager_starts_the_pci_bus_driver",
-        manager::device_manager_starts_the_pci_bus_driver,
-    ),
+    ("device_manager_starts_the_acpi_server", manager::device_manager_starts_the_acpi_server),
+    ("device_manager_starts_the_pci_bus_driver", manager::device_manager_starts_the_pci_bus_driver),
     // After the others: its pager thread stays for good and blocks no
     // signals, so it could take a process-directed signal that a test
     // blocks on its own thread, whose default action then ends init.
-    (
-        "bootfs_serves_the_boot_image",
-        bootfs::bootfs_serves_the_boot_image,
-    ),
+    ("bootfs_serves_the_boot_image", bootfs::bootfs_serves_the_boot_image),
+
     // Runs last: it closes the boot image.
     ("boot_image_object", boot_image_object),
 ];
