@@ -22,6 +22,7 @@ pub fn main() -> ExitCode {
         Ok(devices) => devices,
         Err(message) => return fail(&run, FAILURE, &message),
     };
+
     let text = match run.has("--json") {
         true => listing::json(&devices),
         false => listing::text(&devices, Paint::stdout(&run)),
@@ -44,6 +45,7 @@ fn list(class: Option<&str>) -> Result<Vec<Device>, String> {
     let devices = connect()?;
     let mut all = Vec::new();
     let mut after: Option<String> = None;
+
     loop {
         let page = devices
             .list(class.map(String::from), after.clone(), FOREVER)
@@ -54,6 +56,7 @@ fn list(class: Option<&str>) -> Result<Vec<Device>, String> {
             name: e.name,
             description: e.description,
         }));
+
         if ended {
             return Ok(all);
         }

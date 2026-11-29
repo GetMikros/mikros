@@ -15,6 +15,7 @@ pub struct HostBuffer {
     memory: vk::DeviceMemory,
     /// The image that shows the pixels of a wallpaper or a cursor.
     picture: Option<Picture>,
+
     pub(super) size: u64,
     mapped: *mut u8,
     pub width: u32,
@@ -27,6 +28,7 @@ impl HostBuffer {
     /// Its pixels, rows of its width, when it has an image to show them.
     pub fn pixels(&self) -> Option<Pixels> {
         let picture = self.picture.as_ref()?;
+
         Some(Pixels {
             image: picture.image,
             view: picture.view,
@@ -36,6 +38,7 @@ impl HostBuffer {
                 row: self.width,
                 first: 0,
             }),
+
             width: self.width,
             height: self.height,
             alpha: self.alpha,
@@ -51,6 +54,7 @@ impl HostBuffer {
             at as u64 + bytes as u64 <= self.size,
             "a write beyond the buffer"
         );
+
         // SAFETY: the mapping is at least `size` bytes long, and no frame
         // being drawn reads the buffer.
         unsafe {
@@ -74,6 +78,7 @@ impl Renderer {
                 vk::WHOLE_SIZE,
                 vk::MemoryMapFlags::empty(),
             )?;
+
             for y in 0..height {
                 let row = base
                     .cast::<u8>()
@@ -108,6 +113,7 @@ impl Renderer {
                 // SAFETY: the info lives for the call.
                 Ok(unsafe { d.allocate_memory(&info, None)? })
             });
+
         let memory = match memory {
             Ok(memory) => memory,
             Err(e) => {
@@ -135,6 +141,7 @@ impl Renderer {
                 height: 0,
                 alpha: false,
             }),
+
             Err(e) => {
                 // SAFETY: the buffer and the memory are unused.
                 unsafe {
@@ -155,6 +162,7 @@ impl Renderer {
         height: u32,
     ) -> Result<HostBuffer, Error> {
         let mut buffer = self.host_buffer(std::mem::size_of_val(pixels) as u64)?;
+
         buffer.write(0, pixels);
         buffer.width = width;
         buffer.height = height;
@@ -171,6 +179,7 @@ impl Renderer {
         alpha: bool,
     ) -> Result<HostBuffer, Error> {
         let mut buffer = self.host_pixels(pixels, width, height)?;
+
         match self.picture(width, height) {
             Ok(picture) => buffer.picture = Some(picture),
             Err(e) => {
@@ -186,6 +195,7 @@ impl Renderer {
         if let Some(picture) = buffer.picture.take() {
             self.forget_picture(picture);
         }
+
         // SAFETY: no frame being drawn uses the buffer, and its memory is
         // mapped.
         unsafe {

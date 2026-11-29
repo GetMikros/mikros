@@ -43,6 +43,7 @@ pub fn long(entries: &[Entry], paint: Paint) -> String {
         text.push_str(&paint.paint(Role::Secondary, &time::local(entry.modified)));
         text.push(' ');
         text.push_str(&paint.paint(Role::Path(entry_type(entry)), &entry.path));
+
         if matches!(entry.kind, Kind::Link | Kind::Hard) {
             // The archive does not say what the target is.
             text.push_str(" -> ");
@@ -63,6 +64,7 @@ pub fn json(entries: &[Entry]) -> String {
                 Kind::Link | Kind::Hard => json_string(&e.target),
                 _ => "null".into(),
             };
+
             format!(
                 "{{\"path\":{},\"type\":\"{}\",\"size\":{},\"modified\":{},\"target\":{target}}}",
                 json_string(&e.path),
@@ -95,6 +97,7 @@ mod tests {
         assert_eq!(names(&sample(), Paint::never()), "d/\nd/f\nl\n");
         let text = long(&sample(), Paint::never());
         let lines: Vec<&str> = text.lines().collect();
+
         assert!(
             lines[0].starts_with("d    0 ") && lines[0].ends_with(" d/"),
             "{}",

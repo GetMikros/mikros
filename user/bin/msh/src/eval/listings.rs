@@ -5,6 +5,7 @@
 //! with the same time, is read each time. The names of folders are kept
 //! for one line only, as some file systems, FAT's among them, do not
 //! change a folder's time when its names change; the programs of the
+
 //! folders of `PATH` are kept across lines, and on such a file system
 //! show a new program only once the folder's time changes.
 //!
@@ -72,6 +73,7 @@ impl Listings {
     pub fn start_reader(&mut self, disk: Arc<dyn Disk>, changed: impl Fn() + Send + 'static) {
         let (ask, asked) = mpsc::channel();
         let kept = self.kept.clone();
+
         let started = thread::Builder::new()
             .name("listings".into())
             .spawn(move || read_asked(&*disk, &kept, &asked, &changed));
@@ -93,6 +95,7 @@ impl Listings {
         let Some(modified) = settled(modified, now) else {
             return read();
         };
+
         if let Some(entries) = self.kept(folder, modified, |l| l.entries.clone()) {
             return entries;
         }
@@ -112,6 +115,7 @@ impl Listings {
         let Some(modified) = settled(modified, now) else {
             return read();
         };
+
         if let Some(programs) = self.kept(folder, modified, |l| l.programs.clone()) {
             return programs;
         }
@@ -178,6 +182,7 @@ impl Listings {
         take: impl FnOnce(&Listing) -> Option<T>,
     ) -> Option<T> {
         let kept = self.lock();
+
         kept.listings
             .get(folder)
             .filter(|l| l.modified == modified)
@@ -205,6 +210,7 @@ fn keep(kept: &mut Kept, folder: &str, modified: SystemTime, set: impl FnOnce(&m
     if kept.listings.len() >= KEPT_MAX && !kept.listings.contains_key(folder) {
         kept.listings.clear();
     }
+
     let fresh = || Listing {
         modified,
         entries: None,
@@ -229,6 +235,7 @@ fn settled(modified: Option<SystemTime>, now: SystemTime) -> Option<SystemTime> 
 fn read_asked(disk: &dyn Disk, kept: &Mutex<Kept>, asked: &Receiver<Ask>, changed: &dyn Fn()) {
     for (folder, programs) in asked {
         let modified = disk.modified(&folder);
+
         // A folder read again for its names keeps its programs too.
         let programs = programs
             || lock(kept)
@@ -243,6 +250,7 @@ fn read_asked(disk: &dyn Disk, kept: &Mutex<Kept>, asked: &Receiver<Ask>, change
                     l.modified == m && l.entries.is_some() && (!programs || l.programs.is_some())
                 })
             });
+
             if current {
                 k.asked.remove(&(folder.clone(), false));
                 k.asked.remove(&(folder.clone(), true));
@@ -260,6 +268,7 @@ fn read_asked(disk: &dyn Disk, kept: &Mutex<Kept>, asked: &Receiver<Ask>, change
                 .map(|(name, _)| name.clone())
                 .collect::<Vec<_>>()
         });
+
         let mut k = lock(kept);
         k.asked.remove(&(folder.clone(), false));
         k.asked.remove(&(folder.clone(), true));
@@ -274,6 +283,7 @@ fn read_asked(disk: &dyn Disk, kept: &Mutex<Kept>, asked: &Receiver<Ask>, change
                 l.programs = Some(found);
             }
         });
+
         let differs = k.listings.get(&folder) != before.as_ref();
         drop(k);
         if differs {
@@ -300,6 +310,7 @@ mod tests {
             names.iter().map(|n| n.to_string()).collect::<Vec<_>>()
         };
         let now = at(100);
+
         assert_eq!(
             listings.programs("/bin", Some(at(1)), now, || read(&["cat"])),
             ["cat"]
@@ -321,6 +332,7 @@ mod tests {
             listings.entries("/bin", Some(at(2)), now, entries),
             entries()
         );
+
         let other = || Some(vec![("other".to_string(), false)]);
         assert_eq!(listings.entries("/bin", Some(at(2)), now, other), entries());
         assert_eq!(
@@ -342,6 +354,7 @@ mod tests {
             listings.entries("/bin", Some(at(1)), now, || entries("b")),
             entries("a")
         );
+
         listings.forget_entries();
         assert_eq!(
             listings.entries("/bin", Some(at(1)), now, || entries("b")),
@@ -361,6 +374,7 @@ mod tests {
             reads.set(reads.get() + 1);
             vec!["cat".to_string()]
         };
+
         for _ in 0..2 {
             listings.programs("/bin", None, at(100), read);
             listings.programs("/bin", Some(at(99)), at(100), read);
@@ -401,6 +415,7 @@ mod tests {
             let folders = self.folders.lock().unwrap();
             folders.get(path).map(|(time, _)| at(*time))
         }
+
         fn entries(&self, path: &str) -> Option<Vec<(String, bool)>> {
             let folders = self.folders.lock().unwrap();
             let (_, names) = folders.get(path)?;
@@ -420,6 +435,7 @@ mod tests {
         let (tell, told) = mpsc::channel();
         let mut listings = Listings::default();
         assert!(!listings.reading_in_background());
+
         listings.start_reader(fake.clone(), move || {
             let _ = tell.send(());
         });
@@ -436,6 +452,7 @@ mod tests {
         let held = fake.gate.lock().unwrap();
         fake.set("/bin", 2, &["cat*", "ls*"]);
         assert_eq!(listings.programs_now("/bin"), ["cat"]);
+
         drop(held);
         told.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(listings.programs_now("/bin"), ["cat", "ls"]);

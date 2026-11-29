@@ -38,6 +38,7 @@ struct GlyphSlot {
     next: *mut c_void,
     glyph_index: c_uint,
     generic: Generic,
+
     metrics: [Pos; 8],
     linear_hori_advance: c_long,
     linear_vert_advance: c_long,
@@ -78,6 +79,7 @@ struct Face {
     num_glyphs: c_long,
     family_name: *mut c_char,
     style_name: *mut c_char,
+
     num_fixed_sizes: c_int,
     available_sizes: *mut c_void,
     num_charmaps: c_int,
@@ -98,6 +100,7 @@ const FT_LOAD_TARGET_LIGHT: i32 = 1 << 16;
 unsafe extern "C" {
     fn FT_Init_FreeType(library: *mut Library) -> c_int;
     fn FT_Done_FreeType(library: Library) -> c_int;
+
     fn FT_New_Face(
         library: Library,
         path: *const c_char,
@@ -150,6 +153,7 @@ impl Font {
                 FT_Done_FreeType(library);
                 return None;
             }
+
             let mut font = Font {
                 library,
                 face,
@@ -169,6 +173,7 @@ impl Font {
             if FT_Set_Pixel_Sizes(self.face, 0, size) != 0 {
                 return None;
             }
+
             let metrics = &(*(*self.face).size).metrics;
             let ascender = pixels(metrics.ascender);
             let descender = pixels(-metrics.descender);
@@ -193,6 +198,7 @@ impl Font {
             {
                 return None;
             }
+
             let slot = &*(*self.face).glyph;
             let bitmap = &slot.bitmap;
             let (width, rows) = (bitmap.width as usize, bitmap.rows as usize);
@@ -209,6 +215,7 @@ impl Font {
                     );
                 }
             }
+
             Some(Glyph {
                 width,
                 rows,

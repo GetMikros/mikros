@@ -70,6 +70,7 @@ fn append(mut base: PathBuf, rest: &[Component]) -> PathBuf {
     for part in rest {
         match part {
             Component::Normal(name) => base.push(name),
+
             Component::ParentDir => {
                 base.pop();
             }
@@ -84,6 +85,7 @@ fn append(mut base: PathBuf, rest: &[Component]) -> PathBuf {
 /// when `mode` lets the rest be missing.
 pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
     let absolute = current.join(path);
+
     let first = match std::fs::canonicalize(&absolute) {
         Ok(resolved) => return Ok(resolved),
         Err(e) => e,
@@ -105,6 +107,7 @@ pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
             false => Err(first),
         };
     }
+
     match mode {
         Mode::Missing => Ok(append(PathBuf::from("/"), &parts)),
         _ => Err(first),
@@ -167,6 +170,7 @@ mod tests {
         let dir = fs::canonicalize(&dir).unwrap();
         let at = |p: &str| dir.join(p);
         let resolve = |p: &str, mode| resolve(Path::new(p), &dir, mode);
+
         assert_eq!(resolve("link", Mode::Existing).unwrap(), at("sub/file"));
         assert_eq!(resolve("sub/new", Mode::Last).unwrap(), at("sub/new"));
         assert!(resolve("sub/new", Mode::Existing).is_err());

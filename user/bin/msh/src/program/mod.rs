@@ -21,6 +21,7 @@ use crate::edit::render::{View, draw, finish};
 use crate::eval::{Failure, Flow, Shell, Stream, System};
 use crate::parse::parse;
 use crate::prompt::{self, Context};
+
 use crate::value::{Value, scalar_text};
 use os::Os;
 use std::fs::OpenOptions;
@@ -62,6 +63,7 @@ fn start(args: &[String]) -> i64 {
             1
         }
         [flag, text, rest @ ..] if flag == "-c" => script("-c", text, rest),
+
         [path, rest @ ..] => match std::fs::read_to_string(path) {
             Ok(text) => script(path, &text, rest),
             Err(e) => {
@@ -82,6 +84,7 @@ fn report(shell: &mut Shell<Os>, failure: &Failure) {
         (Some(script), at) => line.push_str(&format!("{script}:{at}: ")),
         (None, _) => {}
     }
+
     if !failure.command.is_empty() {
         line.push_str(&format!("{}: ", failure.command));
     }
@@ -109,6 +112,7 @@ fn run_script(shell: &mut Shell<Os>, text: &str, args: &[String]) -> Option<i64>
             return Some(1);
         }
     };
+
     let ran = shell.options(&block, args).and_then(|()| shell.top(&block));
     match ran {
         Ok(()) | Err(Flow::Return(_)) => None,
@@ -146,6 +150,7 @@ fn prompt(shell: &Shell<Os>) -> String {
     let user = shell.env("USER").map(scalar_text).unwrap_or_default();
     let folder = shell.system.current_dir();
     let home = home(shell);
+
     let cx = Context {
         user: &user,
         host: &sys::host_name(),
@@ -199,6 +204,7 @@ impl Wake {
             writer,
             rung: AtomicBool::new(false),
         };
+
         if WAKE.set(wake).is_ok() {
             shell.read_folders_in_background(Arc::new(os::Disk), || {
                 if let Some(wake) = WAKE.get() {
@@ -239,6 +245,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
         // would make it come in slower than it was typed.
         if !term::input_within(0) {
             let (columns, rows) = term::size();
+
             // The commands on the line are declared before the line is
             // completed or coloured.
             for name in highlight::command_words(editor.line().text(), &shell.without_waiting()) {
@@ -258,6 +265,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
                 suggestion: &suggestion,
                 below: &below,
             };
+
             let frame = draw(&view, columns, row);
             show(&frame.text);
             row = frame.cursor_row;
@@ -274,6 +282,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
                     wake.answer();
                     continue;
                 }
+
                 match term::read_input(&mut buf) {
                     Ok(0) | Err(_) => break Typed::End,
                     Ok(n) => decoder.feed(&buf[..n]),
@@ -289,12 +298,14 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
                     show("\x1b[H\x1b[2J");
                     row = 0;
                 }
+
                 done => {
                     outcome = Some(done);
                     break;
                 }
             }
         }
+
         match outcome {
             None => {}
             Some(Outcome::Accept(text)) => break Typed::Line(text),
@@ -330,6 +341,7 @@ fn read_entry(shell: &mut Shell<Os>, terminal: Option<&Terminal>) -> Option<Stri
                 Typed::End if entry.is_empty() => return None,
                 Typed::End => return Some(entry),
             },
+
             None => {
                 shell.system.write(Stream::Output, shown.as_bytes());
                 let mut line = String::new();
@@ -361,6 +373,7 @@ fn remember(shell: &mut Shell<Os>, line: &str, file: Option<&str>) {
         paths: relative_paths(line, &folder),
         folder: Some(folder),
     };
+
     let encoded = history::encode(&entry);
     shell.history.push(entry);
     let Some(file) = file else {
@@ -406,6 +419,7 @@ fn interactive() -> i64 {
         }
         shell.script = None;
     }
+
     let history = home.as_ref().map(|h| format!("{h}/.msh_history"));
     if let Some(text) = history
         .as_ref()
@@ -421,6 +435,7 @@ fn interactive() -> i64 {
                 .system
                 .write(Stream::Error, format!("{line}\n").as_bytes());
         }
+
         let Some(entry) = read_entry(&mut shell, terminal.as_ref()) else {
             return shell.status();
         };
@@ -439,6 +454,7 @@ fn interactive() -> i64 {
             }
         };
         shell.expand_aliases(&mut block);
+
         match shell.top(&block) {
             Ok(()) | Err(Flow::Return(_)) => {}
             Err(Flow::Exit(status)) => return status,

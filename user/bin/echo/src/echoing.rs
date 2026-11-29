@@ -5,6 +5,7 @@ use mikros_cli::{Kind, Operand, Opt, Spec};
 
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any("text", Kind::Text, "the text to write")],
+
     options: &[
         Opt::short('n', "write no line feed at the end"),
         Opt::short('e', "read the escapes of the text, such as \\n and \\t"),
@@ -69,6 +70,7 @@ pub fn arguments(arguments: Vec<String>) -> (Vec<String>, How) {
             }
         }
     }
+
     let mut parsed: Vec<String> = arguments[..leading].to_vec();
     parsed.push("--".into());
     parsed.extend_from_slice(&arguments[leading..]);
@@ -78,10 +80,12 @@ pub fn arguments(arguments: Vec<String>) -> (Vec<String>, How) {
 /// What echo writes for `texts`.
 pub fn text(texts: &[String], how: How) -> Vec<u8> {
     let mut out = Vec::new();
+
     for (i, text) in texts.iter().enumerate() {
         if i > 0 {
             out.push(b' ');
         }
+
         match how.escapes {
             true => {
                 if !unescape(text.as_bytes(), &mut out) {
@@ -91,6 +95,7 @@ pub fn text(texts: &[String], how: How) -> Vec<u8> {
             false => out.extend_from_slice(text.as_bytes()),
         }
     }
+
     if !how.no_newline {
         out.push(b'\n');
     }
@@ -120,6 +125,7 @@ fn unescape(text: &[u8], out: &mut Vec<u8>) -> bool {
             b'e' => 0x1b,
             b'f' => 0x0c,
             b'n' => b'\n',
+
             b'r' => b'\r',
             b't' => b'\t',
             b'v' => 0x0b,
@@ -138,6 +144,7 @@ fn unescape(text: &[u8], out: &mut Vec<u8>) -> bool {
                 i += used;
                 value
             }
+
             other => {
                 out.push(b'\\');
                 other
@@ -154,6 +161,7 @@ fn unescape(text: &[u8], out: &mut Vec<u8>) -> bool {
 fn digits(text: &[u8], most: usize, radix: u32) -> (u8, usize) {
     let mut value: u32 = 0;
     let mut used = 0;
+
     while used < most {
         let Some(digit) = text.get(used).and_then(|&b| (b as char).to_digit(radix)) else {
             break;
@@ -192,6 +200,7 @@ mod tests {
         assert_eq!(echo(&["-x", "a"]), b"-x a\n");
         assert_eq!(echo(&["--", "a"]), b"-- a\n");
         assert_eq!(echo(&["-", "a"]), b"- a\n");
+
         assert_eq!(echo(&["-nx"]), b"-nx\n");
         assert_eq!(echo(&["--help", "a"]), b"--help a\n");
         assert_eq!(echo(&["--color=never", "-n", "a"]), b"a");
@@ -206,6 +215,7 @@ mod tests {
         assert_eq!(echo(&["-e", "a\\tb\\n"]), b"a\tb\n\n");
         assert_eq!(echo(&["-eE", "a\\tb"]), b"a\\tb\n");
         assert_eq!(echo(&["-Ee", "a\\tb"]), b"a\tb\n");
+
         assert_eq!(
             echo(&["-e", "\\\\\\a\\b\\e\\f\\r\\v"]),
             b"\\\x07\x08\x1b\x0c\r\x0b\n"

@@ -29,6 +29,7 @@ pub fn main() -> ExitCode {
         );
         return ExitCode::from(INVALID);
     };
+
     let operand = run.operands.first().map_or("-", String::as_str);
     let input: io::Result<Box<dyn Read>> = match operand {
         "-" => Ok(Box::new(io::stdin().lock())),
@@ -47,6 +48,7 @@ pub fn main() -> ExitCode {
         true => decode(&mut input, &mut out, run.has("-i")),
         false => encode(&mut input, &mut out, columns),
     };
+
     let done = done.and_then(|()| out.flush().map_err(Stop::Write));
     match done {
         Ok(()) => ExitCode::from(SUCCESS),
@@ -81,6 +83,7 @@ fn encode(input: &mut dyn Read, out: &mut dyn Write, columns: usize) -> Result<(
     let mut encoder = Encoder::new(columns);
     let mut buffer = vec![0; 48 * 1024];
     let mut text = Vec::new();
+
     loop {
         let bytes = piece(input, &mut buffer)?;
         if bytes.is_empty() {
@@ -98,6 +101,7 @@ fn decode(input: &mut dyn Read, out: &mut dyn Write, ignore: bool) -> Result<(),
     let mut decoder = Decoder::new(ignore);
     let mut buffer = vec![0; 64 * 1024];
     let mut bytes = Vec::new();
+
     loop {
         let text = piece(input, &mut buffer)?;
         if text.is_empty() {

@@ -15,6 +15,7 @@ use std::process::ExitCode;
 pub fn main() -> ExitCode {
     let run = start(&COMMAND, &mikros_command::list);
     let mut failed = false;
+
     if run.operands.is_empty() {
         match node::entries() {
             Ok(entries) => {
@@ -27,6 +28,7 @@ pub fn main() -> ExitCode {
                     }
                 }
             }
+
             Err(e) => {
                 complain(&COMMAND, &run, &format!("cannot list the namespace: {e}"));
                 failed = true;

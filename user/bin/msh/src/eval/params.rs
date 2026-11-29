@@ -10,11 +10,13 @@ use crate::value::Value;
 /// The literal `text` is, if it is one.
 fn literal(text: &str) -> Option<Literal> {
     let block = parse(&format!("let x = {text}")).ok()?;
+
     match &block.statements.first()?.kind {
         StatementKind::Let {
             value: Expr::Literal(l),
             ..
         } => Some(l.clone()),
+
         StatementKind::Let {
             value: Expr::Unary(_, inner),
             ..
@@ -40,6 +42,7 @@ pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
         | ParamType::Command
         | ParamType::Thing(_)
         | ParamType::From(_) => Some(Value::String(text.into())),
+
         ParamType::Choices(words) => words
             .iter()
             .any(|w| w == text)
@@ -59,6 +62,7 @@ pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
         ParamType::Size => parsed().filter(|v| matches!(v, Value::Size(_))),
         ParamType::Duration => parsed().filter(|v| matches!(v, Value::Duration(_))),
         ParamType::Date => parsed().filter(|v| matches!(v, Value::Date(_))),
+
         ParamType::List => Some(Value::List(
             text.split(',')
                 .filter(|s| !s.is_empty())
@@ -81,6 +85,7 @@ impl<S: System> Shell<S> {
                 _ => None,
             })
             .collect();
+
         let mut given: Vec<(String, Value)> = Vec::new();
         let mut rest = Vec::new();
         let mut args = args.iter();
@@ -90,6 +95,7 @@ impl<S: System> Shell<S> {
                 rest.push(Value::String(arg.clone()));
                 continue;
             };
+
             let (name, inline) = match option.split_once('=') {
                 Some((n, v)) => (n, Some(v.to_owned())),
                 None => (option, None),
@@ -107,6 +113,7 @@ impl<S: System> Shell<S> {
                     .cloned()
                     .ok_or_else(|| self.fail(format!("the option `--{name}` needs a value")))?,
             };
+
             let value = typed(&param.kind, &text).ok_or_else(|| {
                 let kind = param.kind.written();
                 self.fail(format!(
@@ -128,6 +135,7 @@ impl<S: System> Shell<S> {
             };
             self.set_global(&param.name, value);
         }
+
         self.set_global("args", Value::List(rest));
         Ok(())
     }
@@ -149,6 +157,7 @@ mod tests {
             Err(Flow::Error(f)) => return Err(f.message),
             Err(other) => panic!("{other:?}"),
         }
+
         Ok(["count", "big", "fast", "args"]
             .iter()
             .map(|n| s.lookup(n).map_or_else(|| "-".into(), scalar_text))
@@ -179,6 +188,7 @@ mod tests {
             options(SCRIPT, &["--count", "1", "--x", "1"]).unwrap_err(),
             "the script has no option `--x`"
         );
+
         assert_eq!(
             options(SCRIPT, &["--count", "many"]).unwrap_err(),
             "the option `--count` takes a int, not `many`"
@@ -199,6 +209,7 @@ mod tests {
             options(script, &["--count", "two", "--big", "src", "--fast", "cat"]).unwrap(),
             ["two", "src", "cat", "[]"]
         );
+
         assert_eq!(
             options(script, &["--count", "three"]).unwrap_err(),
             "the option `--count` takes a [one two], not `three`"

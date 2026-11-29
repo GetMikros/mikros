@@ -103,6 +103,7 @@ impl Pointer {
         if self.size > limit {
             return None;
         }
+
         let cursor = self.pack.cursor_or_default(shape);
         let (frame, next) = frame_at(cursor, now_ms);
 
@@ -117,6 +118,7 @@ impl Pointer {
             self.made += 1;
             self.plane = Some((key, image, self.made));
         }
+
         let (_, image, id) = self.plane.as_ref()?;
         Some(PlaneImage {
             id: *id,
@@ -138,6 +140,7 @@ impl Pointer {
         at: (i32, i32),
     ) -> Option<(&HostBuffer, (i32, i32), Option<u64>)> {
         let cursor = self.pack.cursor_or_default(shape);
+
         let (frame, next) = frame_at(cursor, now_ms);
         let key = Key {
             theme: self.theme.clone(),
@@ -155,6 +158,7 @@ impl Pointer {
                 .ok()?;
             self.image = Some((key, buffer, image.hotspot));
         }
+
         let (_, buffer, (hx, hy)) = self.image.as_ref()?;
         Some((buffer, (at.0 - hx, at.1 - hy), next))
     }
@@ -168,6 +172,7 @@ fn frame_at(cursor: &cp::Cursor, now_ms: u64) -> (usize, Option<u64>) {
         return (0, None);
     }
     let mut at = now_ms % total;
+
     for (i, frame) in cursor.frames.iter().enumerate() {
         let duration = u64::from(frame.duration_ms);
         if at < duration {
@@ -184,6 +189,7 @@ fn load(name: &str) -> cp::Pack {
     let pack = std::fs::read(&path)
         .map_err(|e| format!("{e}"))
         .and_then(|bytes| cp::Pack::parse(&bytes).map_err(|e| format!("{e:?}")));
+
     match pack {
         Ok(pack) => pack,
         Err(e) => {
@@ -219,6 +225,7 @@ fn built_in() -> cp::Pack {
             (10.9, 14.1),
             (16.6, 14.0),
         ],
+
         fill: Some(cp::Fill {
             rule: cp::FillRule::NonZero,
             paint: cp::Paint::Solid([0, 0, 0, 255]),

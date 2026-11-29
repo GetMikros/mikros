@@ -26,6 +26,7 @@ pub fn sgr(pen: &mut Cell, params: &[Option<u32>], sub: &[Vec<Option<u32>>]) {
                 Some(0) => pen.attrs &= !UNDERLINE,
                 _ => pen.attrs |= UNDERLINE,
             },
+
             5 | 6 => pen.attrs |= BLINK,
             7 => pen.attrs |= REVERSE,
             8 => pen.attrs |= INVISIBLE,
@@ -45,6 +46,7 @@ pub fn sgr(pen: &mut Cell, params: &[Option<u32>], sub: &[Vec<Option<u32>>]) {
             49 => pen.bg = Color::Default,
             90..=97 => pen.fg = Color::Indexed((p - 90 + 8) as u8),
             100..=107 => pen.bg = Color::Indexed((p - 100 + 8) as u8),
+
             38 | 48 => {
                 let (color, used) = extended(&params[i + 1..], &sub[i]);
                 if let Some(color) = color {
@@ -54,6 +56,7 @@ pub fn sgr(pen: &mut Cell, params: &[Option<u32>], sub: &[Vec<Option<u32>>]) {
                         pen.bg = color;
                     }
                 }
+
                 i += used;
             }
             _ => {}
@@ -68,6 +71,7 @@ pub fn sgr(pen: &mut Cell, params: &[Option<u32>], sub: &[Vec<Option<u32>>]) {
 /// with how many of those it took.
 fn extended(rest: &[Option<u32>], sub: &[Option<u32>]) -> (Option<Color>, usize) {
     let byte = |v: Option<u32>| u8::try_from(v.unwrap_or(0)).ok();
+
     if !sub.is_empty() {
         let color = match sub {
             [Some(5), n, ..] => byte(*n).map(Color::Indexed),
@@ -77,6 +81,7 @@ fn extended(rest: &[Option<u32>], sub: &[Option<u32>]) -> (Option<Color>, usize)
                 byte(*g).unwrap_or(0),
                 byte(*b).unwrap_or(0),
             )),
+
             _ => None,
         };
         return (color, 0);
@@ -92,6 +97,7 @@ fn extended(rest: &[Option<u32>], sub: &[Option<u32>]) -> (Option<Color>, usize)
             );
             (Some(rgb), 4)
         }
+
         _ => (None, rest.len()),
     }
 }

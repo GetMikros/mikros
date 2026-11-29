@@ -32,6 +32,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let mode = match source {
         Source::Mode(mode) => mode,
         Source::Reference(file) => match fs::metadata(&file) {
@@ -53,6 +54,7 @@ pub fn main() -> ExitCode {
     for path in &paths {
         changer.change(Path::new(path), true);
     }
+
     if changer.kept_execute {
         let paint = Paint::stderr(&run);
         eprintln!("{}: {}", COMMAND.name, paint.paint(Role::Warning, NOTE));
@@ -83,6 +85,7 @@ impl Changer<'_> {
             true => fs::metadata(path),
             false => fs::symlink_metadata(path),
         };
+
         let metadata = match metadata {
             Ok(m) => m,
             Err(e) => return self.fail(&format!("cannot access {}: {e}", path.display())),
@@ -100,6 +103,7 @@ impl Changer<'_> {
         };
         let old = metadata.mode() & 0o7777;
         let new = self.mode.apply(old, folder, self.umask);
+
         match fs::set_permissions(path, Permissions::from_mode(new)) {
             Ok(()) => {
                 self.kept_execute |= mode::keeps_execute(old, new);
@@ -109,6 +113,7 @@ impl Changer<'_> {
             }
             Err(e) => self.fail(&format!("changing the mode of {}: {e}", path.display())),
         }
+
         for entry in entries {
             self.change(&path.join(entry), false);
         }
@@ -123,6 +128,7 @@ impl Changer<'_> {
                 return Vec::new();
             }
         };
+
         let mut names = Vec::new();
         for item in listing {
             match item {

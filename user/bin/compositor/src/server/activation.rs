@@ -51,6 +51,7 @@ pub struct Activation {
     /// sets.
     clock: u64,
     tokens: Vec<Issued>,
+
     presses: VecDeque<Press>,
     /// The serials that the tokens being made name, by client and object.
     making: BTreeMap<(ClientId, ObjectId), Making>,
@@ -115,6 +116,7 @@ impl Server {
     pub(super) fn record_press(&mut self, client: ClientId, serial: u32) {
         let focused = self.keyboard_client() == Some(client);
         let a = &mut self.activation;
+
         a.presses.push_back(Press {
             serial,
             client,
@@ -140,6 +142,7 @@ impl Server {
                     xdg_activation_v1::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
+
                     xdg_activation_v1::Request::GetActivationToken { id } => {
                         let interface = &xdg_activation_token_v1::INTERFACE;
                         let c = self.client_mut(request);
@@ -159,6 +162,7 @@ impl Server {
                         else {
                             unreachable!("a wl_surface object is a surface");
                         };
+
                         self.activate_with(&token, id);
                     }
                 }
@@ -176,6 +180,7 @@ impl Server {
                             seat,
                             &wl_seat::INTERFACE,
                         )?;
+
                         if let Some(made) = self.activation.making.get_mut(&key) {
                             made.serial = Some(serial);
                         }
@@ -189,6 +194,7 @@ impl Server {
                                 made.committed = true;
                                 made.serial
                             }
+
                             _ => {
                                 return Err(ProtocolError::new(
                                     request.object,
@@ -197,6 +203,7 @@ impl Server {
                                 ));
                             }
                         };
+
                         let value = self.issue_token(request.client, serial);
                         let c = self.client_mut(request);
                         xdg_activation_token_v1::send_done(&mut c.out, request.object, &value);
@@ -225,6 +232,7 @@ impl Server {
     fn issue_token(&mut self, client: ClientId, serial: Option<u32>) -> String {
         self.activation.expire();
         let component = self.clients.get(&client).is_some_and(|c| c.roles.is_some());
+
         let pressed = serial.is_some_and(|serial| {
             self.activation
                 .presses
@@ -240,6 +248,7 @@ impl Server {
                 value: value.clone(),
                 at,
             });
+
             if tokens.len() > TOKENS {
                 tokens.remove(0);
             }
@@ -299,6 +308,7 @@ mod tests {
         } else {
             server.connect()
         };
+
         let client = TestClient {
             id,
             imports: Default::default(),
@@ -311,6 +321,7 @@ mod tests {
         client.send(server, 3, 0, vec![Arg::NewId(NewId(6))]);
         server.buffer_sizes.insert(99, (100, 50));
         let (&own, surface) = server.surfaces.iter_mut().last().unwrap();
+
         surface.role = Role::Toplevel;
         surface.current.buffer = Some(99);
         server.windows();
@@ -339,6 +350,7 @@ mod tests {
             client.send(server, object, 0, arguments);
         }
         client.send(server, object, 3, vec![]);
+
         let events = client.events(server, &|id| match id {
             1 => &wl_display::EVENTS,
             2 => &wl_registry::EVENTS,
@@ -376,6 +388,7 @@ mod tests {
         let (client, own) = connect(&mut server, true);
         let value = token(&mut server, &client, None);
         server.set_clock(1_000 + LIFETIME - 1);
+
         let other = token(&mut server, &client, None);
         server.set_clock(1_000 + LIFETIME);
         activate(&mut server, &client, &value);
@@ -394,6 +407,7 @@ mod tests {
         assert_ne!(server.keyboard_focus(), Some(own));
         // A press that it got without the keyboard focus.
         server.record_press(client.id, 41);
+
         let value = token(&mut server, &client, Some(41));
         activate(&mut server, &client, &value);
         assert_ne!(server.keyboard_focus(), Some(own));
@@ -436,6 +450,7 @@ mod tests {
         let value = token(&mut server, &client, None);
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(10))]);
         let later = *server.surfaces.keys().last().unwrap();
+
         client.send(
             &mut server,
             4,

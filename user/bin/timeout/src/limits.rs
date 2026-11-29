@@ -109,6 +109,7 @@ pub struct Plan {
     /// How long the command may run, `None` for ever.
     pub limit: Option<Duration>,
     pub signal: i32,
+
     /// How long after the signal KILL follows, if at all.
     pub kill_after: Option<Duration>,
     pub preserve: bool,
@@ -129,6 +130,7 @@ pub fn plan(run: &Run) -> Result<Plan, String> {
         Some(text) => duration_of(text)?,
         None => None,
     };
+
     Ok(Plan {
         limit,
         signal,
@@ -158,6 +160,7 @@ pub fn nanos(text: &str) -> Option<u128> {
         (at, 'd') => (&text[..at], 86_400),
         _ => (text, 1),
     };
+
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
     if whole.len() + fraction.len() == 0 || !digits(whole) || !digits(fraction) {
@@ -174,6 +177,7 @@ pub fn nanos(text: &str) -> Option<u128> {
         scale /= 10;
         part += u128::from(b - b'0') * scale;
     }
+
     Some(
         whole
             .saturating_mul(NANOS)
@@ -201,6 +205,7 @@ pub fn status(timed_out: bool, preserve: bool, code: Option<i32>, signal: Option
     if timed_out && !preserve {
         return TIMED_OUT;
     }
+
     match (code, signal) {
         (Some(code), _) => (code & 0xff) as u8,
         (None, Some(signal)) => (128 + (signal & 0x7f)) as u8,
@@ -239,6 +244,7 @@ mod tests {
         assert!(plan.foreground && !plan.preserve);
         assert_eq!(plan.command, ["sleep", "-k", "9"]);
         let plan = plan_of(&["0", "true"]).unwrap();
+
         assert_eq!(
             (plan.limit, plan.signal, plan.kill_after),
             (None, SIGTERM, None)
@@ -259,6 +265,7 @@ mod tests {
             plan_of(&["-k", "x", "1", "true"]),
             Err("invalid duration x".into())
         );
+
         assert_eq!(
             plan_of(&["-s", "NOPE", "1", "true"]),
             Err("invalid signal NOPE".into())

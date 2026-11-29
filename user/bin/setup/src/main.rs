@@ -38,6 +38,7 @@ struct Termios {
     iflag: u32,
     oflag: u32,
     cflag: u32,
+
     lflag: u32,
     line: u8,
     cc: [u8; 32],
@@ -79,6 +80,7 @@ fn host_name() -> Option<String> {
             "" => HOST_SUGGESTED.to_owned(),
             name => name.to_owned(),
         };
+
         if valid_host(&name) {
             return Some(name);
         }
@@ -112,6 +114,7 @@ fn ask_secret(prompt: &str) -> Option<String> {
         // SAFETY: the pointer is valid for a `Termios`.
         unsafe { tcsetattr(0, TCSANOW, &quiet) };
     }
+
     let line = ask(prompt);
     if echoing {
         // SAFETY: as above; `saved` was filled in.
@@ -130,6 +133,7 @@ fn accounts() -> Option<AccountsClient> {
     if unsafe { sys::handle_duplicate(directory, SAME_RIGHTS, &mut raw) } != mikros_rt::OK {
         return None;
     }
+
     // SAFETY: the kernel just made the handle for us.
     let directory = DirectoryClient::new(ClientEnd::new(unsafe { OwnedHandle::from_raw(raw) }));
     let (client, server) = endpoints::<Accounts>().ok()?;
@@ -151,6 +155,7 @@ fn account() -> Option<(String, String, String)> {
             "A user name starts with a lowercase letter, followed by at most 31 lowercase letters, digits and hyphens."
         );
     };
+
     let full_name = loop {
         let full_name = ask("Full name: ")?;
         if !full_name.trim().is_empty() && full_name.len() <= FULL_NAME_MAX {
@@ -165,6 +170,7 @@ fn account() -> Option<(String, String, String)> {
             println!("Enter a password of 1 to {PASSWORD_MAX} bytes.");
             continue;
         }
+
         if ask_secret("Repeat the password: ")? == password {
             break password;
         }
@@ -183,6 +189,7 @@ fn main() {
         println!("Writing the computer's name failed: {e}.");
         std::process::exit(1);
     }
+
     println!();
     println!("Create the first account, which administers this computer.");
     println!();
@@ -204,6 +211,7 @@ fn main() {
             Ok(Err(Status::AlreadyExists)) => {
                 println!("{name} exists already. Choose another name.")
             }
+
             Ok(Err(Status::AccessDenied)) => {
                 println!("An account exists already, so setup is not needed.");
                 std::process::exit(1);
@@ -214,6 +222,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
+
         println!();
     }
 }

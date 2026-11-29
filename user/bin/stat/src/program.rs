@@ -57,6 +57,7 @@ pub fn main() -> ExitCode {
             failed = true;
             continue;
         };
+
         match &form {
             Form::Text => {
                 if !out.is_empty() {
@@ -87,6 +88,7 @@ fn gather(run: &Run, path: &str, names: &mut Names) -> Option<Facts> {
         true => fs::metadata(path),
         false => fs::symlink_metadata(path),
     };
+
     let metadata = match metadata {
         Ok(m) => m,
         Err(e) => {
@@ -110,6 +112,7 @@ fn gather(run: &Run, path: &str, names: &mut Names) -> Option<Facts> {
         inode: metadata.ino(),
         links: metadata.nlink(),
         access,
+
         owner: names.user(metadata.uid()),
         mode: metadata.mode() & 0o7777,
         // The C library's `stat` carries no creation time; std says so.
@@ -157,6 +160,7 @@ fn lists(path: &Path, kind: Type, names: &mut Names) -> Lists {
             .collect();
         Some(lines)
     };
+
     let acl = list(false);
     let default_acl = match kind {
         Type::Folder => list(true),
@@ -197,6 +201,7 @@ impl Names {
         let directory = self.directory.get_or_insert_with(|| {
             mikros_command::Directory::new(std::os::mikros::directory().as_raw_handle())
         });
+
         let id = directory
             .as_ref()
             .and_then(|d| d.app_id(app))
@@ -211,6 +216,7 @@ impl Names {
             OWNER => Tag::Owner,
             USER => Tag::User(self.user(id)),
             GROUP => Tag::Group,
+
             APP => Tag::App(self.app(id)),
             MASK => Tag::Mask,
             OTHER => Tag::Other,
@@ -223,6 +229,7 @@ impl Names {
 fn lookup(user: u32) -> String {
     // SAFETY: the call takes no pointers.
     let entry = unsafe { getpwuid(user) };
+
     // SAFETY: a non-null entry and its name stay valid until the next
     // call of getpwuid.
     match unsafe { entry.as_ref() } {

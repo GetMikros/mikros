@@ -76,6 +76,7 @@ fn inserting_and_deleting() {
     assert_eq!(line(&s, 0), "ab  cdef");
     s.write(b"\x1b[3P");
     assert_eq!(line(&s, 0), "abdef");
+
     s.write(b"\x1b[4hXY\x1b[4l");
     assert_eq!(line(&s, 0), "abXYdef");
     let mut s = screen(b"1\r\n2\r\n3\r\n4\x1b[2H\x1b[L");
@@ -90,6 +91,7 @@ fn scroll_regions() {
     // The region is set and the cursor goes home.
     assert_eq!(s.cursor(), Some((0, 0)));
     s.write(b"\x1b[3H\nx");
+
     assert_eq!(
         [line(&s, 0), line(&s, 1), line(&s, 2), line(&s, 3)],
         ["1", "3", "x", "4"]
@@ -115,6 +117,7 @@ fn attributes_and_colours() {
         (BOLD | UNDERLINE, Color::Indexed(1), Color::Indexed(2))
     );
     assert_eq!(s.cell(0, 1).attrs, REVERSE);
+
     assert_eq!(
         *s.cell(0, 2),
         crate::emulator::cell::Cell {
@@ -136,6 +139,7 @@ fn utf8_and_wide_characters() {
     assert_eq!(s.cursor(), Some((0, 4)));
     // A combining mark adds no column.
     s.write("e\u{301}".as_bytes());
+
     assert_eq!(s.cursor(), Some((0, 5)));
     // A wide character at the last column wraps whole.
     let s = screen("123456789漢".as_bytes());
@@ -222,6 +226,7 @@ fn writes_to_the_normal_screen_behind_the_alternate_one() {
     s.write_normal(b"kept\r\n");
     // The alternate screen and its cursor are untouched.
     assert_eq!(line(&s, 0), "pager");
+
     assert_eq!(line(&s, 1), "");
     assert_eq!(s.cursor_position(), (3, 2));
     // Leaving it shows what was kept, with the cursor after it.

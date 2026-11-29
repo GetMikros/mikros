@@ -50,6 +50,7 @@ impl Server {
                         else {
                             unreachable!("surfaces are wl_surface objects");
                         };
+
                         if self.viewports.objects.contains_key(&surface_id) {
                             return Err(ProtocolError::new(
                                 request.object,
@@ -98,6 +99,7 @@ impl Server {
                             return Err(bad(wp_viewport::error::NO_SURFACE, "the surface is gone"));
                         };
                         let all_unset = [x.0, y.0, width.0, height.0] == [-256; 4];
+
                         s.pending.viewport.source = if all_unset {
                             None
                         } else if x.0 < 0 || y.0 < 0 || width.0 <= 0 || height.0 <= 0 {
@@ -114,6 +116,7 @@ impl Server {
                         let Some(s) = self.surfaces.get_mut(&surface) else {
                             return Err(bad(wp_viewport::error::NO_SURFACE, "the surface is gone"));
                         };
+
                         s.pending.viewport.destination = if (width, height) == (-1, -1) {
                             None
                         } else if width <= 0 || height <= 0 {
@@ -126,6 +129,7 @@ impl Server {
                         };
                     }
                 }
+
                 Ok(())
             }
 
@@ -147,6 +151,7 @@ impl Server {
         let Some(&(_, object)) = self.viewports.objects.get(&surface) else {
             return Ok(());
         };
+
         let viewport = s.pending.viewport;
         // The newest buffer that was attached, which a commit may have
         // staged, held or made wait, as well as shown.
@@ -181,6 +186,7 @@ impl Server {
                     | wl_output_transform::FLIPPED_90
                     | wl_output_transform::FLIPPED_270
             );
+
             let (width, height) = if turned {
                 (height, width)
             } else {
@@ -192,6 +198,7 @@ impl Server {
                 i64::from(width) * 256 / scale,
                 i64::from(height) * 256 / scale,
             );
+
             if i64::from(x) + i64::from(w) > bw || i64::from(y) + i64::from(h) > bh {
                 return Err(bad(
                     wp_viewport::error::OUT_OF_BUFFER,
@@ -209,6 +216,7 @@ impl Server {
             return (0, 0);
         };
         let viewport = surface.current.viewport;
+
         match (viewport.destination, viewport.source) {
             (Some(destination), _) => destination,
             (None, Some([_, _, w, h])) => (w / 256, h / 256),
@@ -238,6 +246,7 @@ mod tests {
         client.send(server, 5, 0, vec![Arg::NewId(NewId(4))]);
         let (&id, surface) = server.surfaces.iter_mut().next().unwrap();
         surface.role = Role::Toplevel;
+
         surface.current.buffer = Some(99);
         server.buffer_sizes.insert(99, (100, 50));
         client.send(
@@ -268,6 +277,7 @@ mod tests {
         assert_eq!(size_of_window(&server), (100, 50));
         client.send(&mut server, 4, 6, vec![]);
         assert_eq!(size_of_window(&server), (300, 150));
+
         assert_eq!(server.shown()[0].extent, (300, 150));
         // Unset with -1 by -1, and by destroying the viewport.
         client.send(&mut server, 6, 2, vec![Arg::Int(-1), Arg::Int(-1)]);
@@ -286,6 +296,7 @@ mod tests {
         let (client, _) = client(&mut server);
         client.send(&mut server, 6, 1, fixed([10, 5, 40, 20]));
         client.send(&mut server, 4, 6, vec![]);
+
         assert_eq!(size_of_window(&server), (40, 20));
         assert_eq!(server.shown()[0].source, Some([2560, 1280, 10240, 5120]));
         // With a destination, that is the size.
@@ -303,6 +314,7 @@ mod tests {
         assert_eq!(code(&mut server), Some(wp_viewport::error::BAD_VALUE));
         let mut server = Server::new();
         let (client, _) = self::client(&mut server);
+
         client.send(&mut server, 6, 1, fixed([-5, 0, 10, 10]));
         assert_eq!(
             client.error(&mut server),
@@ -321,12 +333,14 @@ mod tests {
         // A source of a fraction of a pixel and no destination.
         let mut server = Server::new();
         let (client, _) = self::client(&mut server);
+
         let half = vec![
             Arg::Fixed(Fixed(0)),
             Arg::Fixed(Fixed(0)),
             Arg::Fixed(Fixed(128)),
             Arg::Fixed(Fixed(256)),
         ];
+
         client.send(&mut server, 6, 1, half);
         client.send(&mut server, 4, 6, vec![]);
         assert_eq!(
@@ -342,6 +356,7 @@ mod tests {
         let get = |id| vec![Arg::NewId(NewId(id)), Arg::Object(Some(4))];
         client.send(&mut server, 6, 0, vec![]);
         client.send(&mut server, 3, 1, get(7));
+
         assert_eq!(client.error(&mut server), None);
         client.send(&mut server, 3, 1, get(8));
         let exists = wp_viewporter::error::VIEWPORT_EXISTS;

@@ -11,6 +11,7 @@ pub enum Key {
     Ctrl(char),
     /// A character typed with Alt.
     Alt(char),
+
     Enter,
     Tab,
     /// Shift-Tab.
@@ -25,6 +26,7 @@ pub enum Key {
     Down,
     Left,
     Right,
+
     /// The cursor keys with Ctrl or Alt.
     WordLeft,
     WordRight,
@@ -51,6 +53,7 @@ impl Decoder {
         self.pending.extend_from_slice(bytes);
         let mut keys = Vec::new();
         let mut at = 0;
+
         while at < self.pending.len() {
             match decode(&self.pending[at..]) {
                 Some((key, used)) => {
@@ -73,6 +76,7 @@ impl Decoder {
     /// no sequence followed is the Escape key.
     pub fn flush(&mut self) -> Vec<Key> {
         let pending = std::mem::take(&mut self.pending);
+
         match pending.split_first() {
             None => Vec::new(),
             Some((0x1B, rest)) => {
@@ -81,6 +85,7 @@ impl Decoder {
                 keys.extend(self.flush());
                 keys
             }
+
             // A cut UTF-8 character.
             Some(_) => vec![Key::Unknown],
         }
@@ -91,12 +96,14 @@ impl Decoder {
 /// they end inside it.
 fn decode(bytes: &[u8]) -> Option<(Key, usize)> {
     let first = *bytes.first()?;
+
     let key = match first {
         b'\r' | b'\n' => Key::Enter,
         b'\t' => Key::Tab,
         0x7F | 0x08 => Key::Backspace,
         0x1B => return escape(bytes),
         0x00 => Key::Ctrl('@'),
+
         0x01..=0x1A => Key::Ctrl(char::from(b'a' + first - 1)),
         0x1C..=0x1F => Key::Unknown,
         0x20..=0x7E => Key::Char(char::from(first)),
@@ -113,6 +120,7 @@ fn utf8(bytes: &[u8]) -> Option<(Key, usize)> {
         0xF0..=0xF7 => 4,
         _ => return Some((Key::Unknown, 1)),
     };
+
     if bytes.len() < len {
         return None;
     }
@@ -125,6 +133,7 @@ fn utf8(bytes: &[u8]) -> Option<(Key, usize)> {
 /// The key of an escape sequence, `bytes` starting with ESC.
 fn escape(bytes: &[u8]) -> Option<(Key, usize)> {
     let second = *bytes.get(1)?;
+
     match second {
         b'[' => csi(bytes),
         b'O' => {
@@ -147,6 +156,7 @@ fn csi(bytes: &[u8]) -> Option<(Key, usize)> {
         .map(|p| p.parse().unwrap_or(1))
         .collect();
     let modifier = params.get(1).copied().unwrap_or(1);
+
     let key = match bytes[end] {
         b'Z' => Key::BackTab,
         b'~' => match params.first() {
@@ -164,6 +174,7 @@ fn csi(bytes: &[u8]) -> Option<(Key, usize)> {
 /// `modifier`: 1 plus Shift 1, Alt 2 and Ctrl 4.
 fn cursor(last: u8, modifier: u32) -> Key {
     let word = modifier > 1 && (modifier - 1) & 6 != 0;
+
     match (last, word) {
         (b'A', _) => Key::Up,
         (b'B', _) => Key::Down,
@@ -199,6 +210,7 @@ mod tests {
                 Key::Ctrl('w'),
             ]
         );
+
         assert_eq!(keys("é€".as_bytes()), [Key::Char('é'), Key::Char('€')]);
     }
 
@@ -231,6 +243,7 @@ mod tests {
                 Key::Unknown,
             ]
         );
+
         assert_eq!(
             keys(b"\x1bb\x1bf\x1b\x7f"),
             [Key::Alt('b'), Key::Alt('f'), Key::AltBackspace]
@@ -244,6 +257,7 @@ mod tests {
         assert!(d.waiting());
         assert_eq!(d.feed(b"1;5"), []);
         assert_eq!(d.feed(b"C"), [Key::WordRight]);
+
         assert_eq!(d.feed(&"€".as_bytes()[..2]), []);
         assert_eq!(d.feed(&"€".as_bytes()[2..]), [Key::Char('€')]);
         // A lone escape is the Escape key once nothing follows it.

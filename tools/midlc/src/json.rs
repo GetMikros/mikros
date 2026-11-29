@@ -9,6 +9,7 @@ use serde_json::{Value as Json, json};
 /// layout.
 pub fn describe(model: &Model) -> Json {
     let layout = Layout { model };
+
     let libraries: Vec<Json> = model
         .libraries
         .iter()
@@ -38,6 +39,7 @@ fn decl(layout: &Layout, d: &Decl) -> Json {
                 Value::Str(s) => json!(s),
             },
         }),
+
         DeclKind::Alias(t) => json!({ "kind": "alias", "type": ty(t) }),
         DeclKind::Struct(fields) => {
             let (shape, offsets) = layout.struct_shape(fields);
@@ -57,6 +59,7 @@ fn decl(layout: &Layout, d: &Decl) -> Json {
         | DeclKind::Bits {
             strictness: s,
             underlying,
+
             members,
         } => {
             let kind = if matches!(d.kind, DeclKind::Enum { .. }) {
@@ -64,6 +67,7 @@ fn decl(layout: &Layout, d: &Decl) -> Json {
             } else {
                 "bits"
             };
+
             let members: Vec<Json> = members
                 .iter()
                 .map(|m| json!({ "name": m.name, "doc": m.doc, "value": m.value.to_string() }))
@@ -115,9 +119,11 @@ fn method(m: &Method) -> Json {
             "response": fields(response),
             "error": error.as_ref().map(ty),
         }),
+
         MethodKind::OneWay(args) => json!({ "kind": "one_way", "request": fields(args) }),
         MethodKind::Event(args) => json!({ "kind": "event", "request": fields(args) }),
     };
+
     out["name"] = json!(m.name);
     out["doc"] = json!(m.doc);
     out["ordinal"] = json!(m.ordinal);
@@ -134,6 +140,7 @@ fn ty(t: &Type) -> Json {
         Type::String { max, optional } => {
             json!({ "kind": "string", "max": max, "optional": optional })
         }
+
         Type::Vector {
             element,
             max,
@@ -152,6 +159,7 @@ fn ty(t: &Type) -> Json {
         } => {
             json!({ "kind": "handle", "object_type": object, "rights": rights, "optional": optional })
         }
+
         Type::Endpoint {
             client,
             protocol,
@@ -161,6 +169,7 @@ fn ty(t: &Type) -> Json {
             "protocol": protocol,
             "optional": optional,
         }),
+
         Type::Named { name, optional } => {
             json!({ "kind": "named", "name": name, "optional": optional })
         }

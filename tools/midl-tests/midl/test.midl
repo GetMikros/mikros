@@ -22,6 +22,7 @@ type Everything = struct {
     numbers vector<u32, LIMIT>;
     nested vector<Inner, 2>;
     words vector<string<4>, 3>;
+
     fixed array<u16, 3>;
     inner Inner;
     boxed Inner?;

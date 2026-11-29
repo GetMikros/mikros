@@ -61,6 +61,7 @@ impl Int {
             "i32" => Int::I32,
             "i64" => Int::I64,
             "u8" => Int::U8,
+
             "u16" => Int::U16,
             "u32" => Int::U32,
             "u64" => Int::U64,
@@ -80,6 +81,7 @@ pub enum Type {
         max: u64,
         optional: bool,
     },
+
     Vector {
         element: Box<Type>,
         max: u64,
@@ -101,6 +103,7 @@ pub enum Type {
         protocol: String,
         optional: bool,
     },
+
     /// A structure, enumeration, bit set, union or table, by its full
     /// name, such as `mikros.base.Status`.
     Named {
@@ -165,6 +168,7 @@ pub enum DeclKind {
         ty: Type,
         value: Value,
     },
+
     Alias(Type),
     Struct(Vec<Field>),
     Enum {

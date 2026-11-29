@@ -13,6 +13,7 @@ protocol TextLogin {
                       via string<128>, action string<64>, reason string<256>,
                       name string<32>);
     @6 Answer(request u32, name string<32>, password string<1024>)
+
         -> () error base.Status;
     @7 Cancel(request u32) -> () error base.Status;
     @8 -> OnAuthorizeEnded(request u32);

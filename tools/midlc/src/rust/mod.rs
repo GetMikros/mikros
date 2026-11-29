@@ -33,6 +33,7 @@ pub fn generate(model: &Model, options: &Options) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     writeln!(out, "/// What the generated bindings share.\n#[allow(dead_code)]\npub mod __midl {{\n{runtime}\n}}\n").unwrap();
+
     let mut tree = Tree::default();
     for library in &model.libraries {
         let mut node = &mut tree;
@@ -61,6 +62,7 @@ impl Tree<'_> {
                 depth,
                 counter: Cell::new(0),
             };
+
             for line in &library.doc {
                 writeln!(out, "//! {line}").unwrap();
             }
@@ -105,6 +107,7 @@ impl Gen<'_> {
         if library == self.library {
             return name.to_string();
         }
+
         let parts: Vec<String> = library.split('.').map(ident).collect();
         format!(
             "{}{}::{name}",
@@ -136,6 +139,7 @@ pub(crate) fn ident(name: &str) -> String {
         "mut", "pub", "ref", "return", "static", "struct", "trait", "true", "type", "unsafe",
         "use", "where", "while", "abstract", "box", "gen", "try",
     ];
+
     match name {
         "self" | "super" | "Self" | "crate" => format!("{name}_"),
         _ if KEYWORDS.contains(&name) => format!("r#{name}"),
@@ -150,6 +154,7 @@ pub(crate) fn camel(name: &str) -> String {
         .filter(|p| !p.is_empty())
         .map(|p| {
             let upper = !p.chars().any(|c| c.is_ascii_lowercase());
+
             let mut chars = p.chars();
             let first = chars.next().map(|c| c.to_ascii_uppercase());
             let rest = chars.map(|c| if upper { c.to_ascii_lowercase() } else { c });
@@ -161,6 +166,7 @@ pub(crate) fn camel(name: &str) -> String {
 /// `Spawn` as `spawn`, and `GetInfo` as `get_info`.
 pub(crate) fn snake(name: &str) -> String {
     let mut out = String::new();
+
     for (i, c) in name.chars().enumerate() {
         if c.is_ascii_uppercase() {
             if i > 0 && !out.ends_with('_') {
