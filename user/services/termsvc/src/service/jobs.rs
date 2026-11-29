@@ -63,6 +63,7 @@ async fn background(
     let Some(session) = tty.session.get() else {
         return Ok(());
     };
+
     let (_, group, theirs) = caller(service, client).await?;
     if theirs != session || tty.foreground.get() == Some(group) {
         return Ok(());
@@ -82,6 +83,7 @@ pub async fn make_controlling(
 ) -> Result<(), Status> {
     let (pid, group, session) = caller(service, client).await?;
     let leader = pid == session;
+
     let has_one = service.has_controlling(session);
     let other = tty.session.get().is_some_and(|s| s != session);
     if !leader || has_one || other {
@@ -103,6 +105,7 @@ pub async fn set_foreground(
     pgid: u32,
 ) -> Result<(), Status> {
     let (_, _, session) = caller(service, client).await?;
+
     if tty.session.get() != Some(session) {
         return Err(Status::AccessDenied);
     }
@@ -126,6 +129,7 @@ async fn group_in(service: &Service, pgid: u32, session: u32) -> bool {
     let Ok(listed) = service.launcher.list().await else {
         return false;
     };
+
     for pid in listed.pids {
         if let Ok(Ok(r)) = service.launcher.get_info(pid).await
             && r.info.process_group == pgid
@@ -147,6 +151,7 @@ pub async fn events(service: Rc<Service>, tty: Rc<Tty>) {
                 Event::Signal(Signal::Interrupt) => Some(SIGINT),
                 Event::Signal(Signal::Quit) => Some(SIGQUIT),
                 Event::Signal(Signal::Suspend) => Some(SIGTSTP),
+
                 Event::WindowChanged => Some(SIGWINCH),
                 Event::HungUp => {
                     if let (Some(leader), Some(koid)) = (tty.session.get(), tty.leader.get()) {

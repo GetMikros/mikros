@@ -17,6 +17,7 @@ use mikros_rt::interfaces::mikros::service::Provider;
 /// The only class of `CLASSES` that installed drivers may publish
 /// (MIKSPEC-0025.R69).
 const INSTALLED_CLASS: &str = "gpu";
+
 /// The classes of services that drivers may publish, and the permission
 /// that connecting to each one's instances needs.
 const CLASSES: [(&str, &str); 8] = [
@@ -37,6 +38,7 @@ const SUBVOLUMES: &str = "subvolumes";
 /// The property of a partition's GUID, and the instance name of the root
 /// partition's file system.
 const PARTITION_GUID: &str = "partition_guid";
+
 const ROOT: &str = "root";
 /// The prefix of the instance name of a partition's file system.
 const PARTUUID: &str = "partuuid-";
@@ -124,6 +126,7 @@ pub async fn publish(
         *count += 1;
         *count - 1
     };
+
     let id = m.service_ids.get(caller, &class, nth);
     if class == FILESYSTEM {
         published.filesystem.set(Some(id));
@@ -143,6 +146,7 @@ pub async fn publish(
         _ => Vec::new(),
     };
     let name = m.names.get(caller, &class, nth);
+
     let provider = provider.into_handle();
     let mut copies = Vec::new();
     for _ in 0..=aliases.len() {
@@ -163,6 +167,7 @@ pub async fn publish(
             ClientEnd::new(provider),
         )
         .await;
+
     match registered {
         Ok(Ok(_)) => {}
         Ok(Err(status)) => return Err(status),
@@ -178,6 +183,7 @@ pub async fn publish(
         "published",
     )
     .await;
+
     let registered = registrar
         .register(
             protocol.clone(),
@@ -208,11 +214,13 @@ pub async fn publish(
                 ClientEnd::new(copy),
             )
             .await;
+
         match registered {
             Ok(Ok(_)) => {
                 m.volumes.note(&protocol, &alias, true);
                 keep(m, published, caller, protocol.clone(), alias, "published").await
             }
+
             failed => mikros_rt::log!(
                 Error,
                 "device-manager: publishing {protocol} {alias} for device {caller} failed: {:?}",
@@ -230,6 +238,7 @@ pub async fn publish(
 /// property is not `true`.
 fn aliases(m: &Manager, caller: u64) -> Vec<String> {
     let devices = m.devices.borrow();
+
     let Some(device) = devices.get(caller) else {
         return Vec::new();
     };
@@ -248,6 +257,7 @@ fn aliases(m: &Manager, caller: u64) -> Vec<String> {
     if esp {
         aliases.push(String::from(ESP));
     }
+
     let no_automount = device
         .properties
         .iter()
@@ -275,6 +285,7 @@ async fn keep(
         Info,
         "device-manager: {how} {protocol} {instance} for device {caller}"
     );
+
     if published.ended.get() {
         unregister(m, &protocol, &instance).await;
     } else {
@@ -303,6 +314,7 @@ async fn unregister(m: &Manager, protocol: &str, instance: &str) {
     let Some(registrar) = &m.registrar else {
         return;
     };
+
     match registrar.unregister(protocol.into(), instance.into()).await {
         Ok(Ok(_)) | Ok(Err(Status::NotFound)) => {
             mikros_rt::log!(Info, "device-manager: unregistered {protocol} {instance}")

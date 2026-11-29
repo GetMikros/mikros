@@ -13,6 +13,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use mikros_manifest::{Driver, Need};
 use mikros_rt::exec::Reactor;
+
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::driver::{
@@ -34,6 +35,7 @@ const PAGE_SIZE: u64 = 4096;
 const KIND_IOPORT: u32 = 2;
 const KIND_DMA: u32 = 4;
 const KIND_PRIORITY: u32 = 5;
+
 const SHARED: u32 = 1 << 0;
 const INFO_RESOURCE: u32 = 5;
 const INFO_RESOURCE_SIZE: usize = 0x18;
@@ -59,6 +61,7 @@ pub struct Starter {
     pub root: OwnedHandle,
     pub priority: Option<OwnedHandle>,
     pub reactor: Reactor,
+
     /// The framebuffer's memory object, for the boot framebuffer's
     /// driver alone.
     framebuffer: Option<OwnedHandle>,
@@ -113,6 +116,7 @@ impl Starter {
                 "device-manager: creating the PRIORITY resource failed: {status}"
             );
         }
+
         Starter {
             launcher,
             broker,
@@ -166,6 +170,7 @@ impl Starter {
             .broker
             .as_ref()
             .ok_or_else(|| String::from("there is no permission broker"))?;
+
         match broker
             .grant_system(app_id.clone(), driver.permissions.clone())
             .await
@@ -182,6 +187,7 @@ impl Starter {
             handle: server.into_handle(),
         }];
         handles.extend(self.priority(driver.priority)?);
+
         if framebuffer {
             let framebuffer = self
                 .framebuffer
@@ -189,6 +195,7 @@ impl Starter {
                 .ok_or_else(|| String::from("there is no framebuffer"))?;
             let framebuffer =
                 duplicate(framebuffer).map_err(|s| format!("duplicating the framebuffer: {s}"))?;
+
             handles.push(StartupHandle {
                 role: HandleRole::User,
                 id: FRAMEBUFFER_ID,
@@ -208,6 +215,7 @@ impl Starter {
             working_directory: None,
             umask: u32::MAX,
         };
+
         let spawned = match self.launcher.spawn(request).await {
             Ok(Ok(spawned)) => spawned,
             Ok(Err(status)) => return Err(format!("Spawn failed: {status:?}")),
@@ -227,6 +235,7 @@ impl Starter {
         };
         // SAFETY: the call takes no pointers.
         let status = unsafe { sys::log_console_release(log.raw()) };
+
         if status == mikros_rt::OK {
             mikros_rt::log!(Info, "device-manager: released the kernel console");
         } else {
@@ -249,6 +258,7 @@ impl Starter {
         let started = driver
             .start(prepared.description, prepared.resources, bus, manager)
             .await;
+
         match started {
             Ok(Ok(_)) => Started::Yes,
             Ok(Err(status)) => Started::Declined(status),
@@ -274,6 +284,7 @@ impl Starter {
     /// terminated, which `BAD_STATE` says, is left as it is.
     pub async fn kill(&self, pid: u32) {
         let killed = self.launcher.kill(pid, KILL).await;
+
         if let Ok(Err(status)) = killed
             && status != Status::BadState
         {
@@ -296,6 +307,7 @@ impl Starter {
                 resources.push(duplicate(resource).map_err(|s| format!("a resource: {s}"))?);
             }
         }
+
         if needs(Need::Dma) {
             let dma = resource(&self.root, KIND_DMA, 0, 0, 0)
                 .map_err(|s| format!("creating its DMA resource: {s}"))?;
@@ -323,6 +335,7 @@ impl Starter {
         let size = (priority - PRIORITY_FIRST + 1) as u64;
         let handle = resource(own, KIND_PRIORITY, PRIORITY_FIRST as u64, size, 0)
             .map_err(|status| format!("creating its PRIORITY resource: {status}"))?;
+
         Ok(Some(StartupHandle {
             role: HandleRole::Priority,
             id: 0,
@@ -341,6 +354,7 @@ fn resource(
     options: u32,
 ) -> Result<OwnedHandle, sys::Status> {
     let mut out = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::resource_create(parent.raw(), kind, base, size, options, &mut out) };
     if status != mikros_rt::OK {
@@ -354,6 +368,7 @@ fn resource(
 fn kind(resource: &OwnedHandle) -> Result<u32, sys::Status> {
     let mut info = [0u8; INFO_RESOURCE_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `info` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -364,6 +379,7 @@ fn kind(resource: &OwnedHandle) -> Result<u32, sys::Status> {
             &mut len,
         )
     };
+
     if status != mikros_rt::OK {
         return Err(status);
     }
@@ -392,6 +408,7 @@ fn arguments(program: &str) -> Result<OwnedHandle, sys::Status> {
     let mut mem = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::mem_create(size, 0, &mut mem) };
+
     if status != mikros_rt::OK {
         return Err(status);
     }
@@ -412,6 +429,7 @@ pub fn description(device: &Device) -> DeviceDescription {
         id: device.id,
         name: device.name.clone(),
         hardware_ids: device.hardware_ids.clone(),
+
         properties: device
             .properties
             .iter()

@@ -49,6 +49,7 @@ pub fn handle_close(handle: u32) {
 fn basic_info(handle: u32) -> Option<[u8; INFO_BASIC_SIZE]> {
     let mut record = [0u8; INFO_BASIC_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let s = unsafe {
         sys::object_get_info(
@@ -103,6 +104,7 @@ pub fn channel_write(channel: u32, bytes: &[u8], handles: &[u32]) -> Result<(), 
             handles.len() as u64,
         )
     };
+
     if s != crate::OK {
         // A failed write leaves the handles with the caller.
         close_all(handles);
@@ -121,6 +123,7 @@ pub fn channel_read(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
     let Some(lease) = lease_slot() else {
         return channel_read_sized(channel);
     };
+
     let reply = lease.buffers;
     // SAFETY: the lease owns the buffers, which are big enough.
     let (reply_bytes, reply_handles) = unsafe {
@@ -131,6 +134,7 @@ pub fn channel_read(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
     };
 
     let (mut len, mut count) = (0u64, 0u64);
+
     // SAFETY: the pointers and capacities describe the buffers.
     let s = unsafe {
         sys::channel_read(
@@ -163,6 +167,7 @@ pub fn channel_read(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
         // slot is only given back, without the bookkeeping of a use.
         release_unused(lease);
     }
+
     match message {
         Some(message) => Ok(message),
         // A message beyond the largest size cannot be queued, but one that
@@ -181,6 +186,7 @@ fn channel_read_sized(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
     loop {
         let mut bytes = vec![0u8; len as usize];
         let mut handles: Vec<Handle> = vec![0; count as usize];
+
         // SAFETY: the pointers and capacities describe the buffers.
         let s = unsafe {
             sys::channel_read(
@@ -263,6 +269,7 @@ fn ticks() -> u64 {
         // SAFETY: reading the timestamp counter has no preconditions.
         unsafe { core::arch::x86_64::_rdtsc() }
     }
+
     #[cfg(not(target_arch = "x86_64"))]
     {
         let mut now = 0;
@@ -305,6 +312,7 @@ fn lease_slot() -> Option<Lease> {
             }
             slot.buffers.store(buffers, Ordering::Relaxed);
         }
+
         return Some(Lease {
             slot: Some(at),
             buffers,
@@ -346,6 +354,7 @@ fn release(lease: Lease) {
         unsafe { dealloc(lease.buffers.cast(), reply_layout()) };
         return;
     };
+
     let now = ticks();
     SLOTS_KEPT[at].idle_since.store(now, Ordering::Relaxed);
     SLOTS_KEPT[at].busy.store(false, Ordering::Release);
@@ -362,6 +371,7 @@ fn release(lease: Lease) {
         }
         // Still unused for as long, now that the slot is ours.
         let buffers = slot.buffers.load(Ordering::Relaxed);
+
         if !buffers.is_null()
             && now.wrapping_sub(slot.idle_since.load(Ordering::Relaxed)) >= IDLE_TICKS
         {
@@ -388,6 +398,7 @@ pub fn channel_call(
 ) -> Result<(Vec<u8>, Vec<u32>), i32> {
     let Some(lease) = lease() else {
         close_all(handles);
+
         return Err(NO_MEMORY as i32);
     };
     let reply = lease.buffers;
@@ -399,6 +410,7 @@ pub fn channel_call(
             core::ptr::addr_of_mut!((*reply).handles).cast::<Handle>(),
         )
     };
+
     let args: [u64; 8] = [
         bytes.as_ptr() as u64,
         bytes.len() as u64,
@@ -425,6 +437,7 @@ pub fn channel_call(
     let result = match s {
         crate::OK => {
             let (len, count) = (out[0] as usize, out[1] as usize);
+
             // SAFETY: the kernel wrote `len` bytes and `count` handles to
             // the buffers, which the lease still owns.
             let copied = unsafe {
@@ -435,6 +448,7 @@ pub fn channel_call(
             };
             Ok(copied)
         }
+
         // Failures about the handles themselves leave them with the
         // caller, whose handles this call consumes.
         INVALID_ARGS | ACCESS_DENIED => {
@@ -453,6 +467,7 @@ pub fn channel_call(
 /// Waits until `channel` is readable or its peer closed.
 pub fn wait_readable(channel: u32, deadline: i64) -> Result<(), i32> {
     let mut observed = 0;
+
     // SAFETY: the out pointer is valid for the call.
     status(unsafe {
         sys::object_wait_one(

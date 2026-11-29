@@ -17,6 +17,7 @@ use core::pin::pin;
 use core::task::Poll;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
+
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::process::{HandleRole, LauncherAsyncClient};
 use mikros_rt::interfaces::mikros::service::{ProviderAsyncServer, ProviderRequest};
@@ -89,6 +90,7 @@ pub fn now() -> i64 {
 pub fn koid(handle: &OwnedHandle) -> Option<u64> {
     let mut info = [0u8; 24];
     let mut len = 0;
+
     // SAFETY: the pointers describe `info` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -106,6 +108,7 @@ pub fn koid(handle: &OwnedHandle) -> Option<u64> {
 pub async fn first<A: Future, B: Future>(a: A, b: B) -> Option<A::Output> {
     let mut a = pin!(a);
     let mut b = pin!(b);
+
     poll_fn(|cx| {
         if let Poll::Ready(out) = a.as_mut().poll(cx) {
             return Poll::Ready(Some(out));
@@ -128,6 +131,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     // The service has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
     let Some(at) = managed
@@ -155,6 +159,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 (true, FACTORY) => {
                     spawner.spawn(serve_factory(service.clone(), ServerEnd::new(c.server)))
                 }
+
                 (true, TERMINAL) => {
                     let end = ServerEnd::new(c.server);
                     spawner.spawn(serve::serve(service.clone(), end, c.client));
@@ -184,12 +189,14 @@ fn open(service: &Rc<Service>, size: [u16; 4]) -> Result<FactoryOpenResponse, St
     // SAFETY: the kernel just created the handles for us.
     let (ours, theirs) = unsafe { (OwnedHandle::from_raw(ours), OwnedHandle::from_raw(theirs)) };
     let mut event = 0;
+
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::event_create(0, &mut event) } != mikros_rt::OK {
         return Err(Status::NoResources);
     }
     // SAFETY: the kernel just created the handle for us.
     let event = unsafe { OwnedHandle::from_raw(event) };
+
     let mut token = 0;
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::handle_duplicate(event.raw(), TOKEN_RIGHTS, &mut token) } != mikros_rt::OK {
@@ -209,6 +216,7 @@ fn open(service: &Rc<Service>, size: [u16; 4]) -> Result<FactoryOpenResponse, St
     service
         .spawner
         .spawn(tty.clone().write_master(reactor.clone()));
+
     service
         .spawner
         .spawn(jobs::events(service.clone(), tty.clone()));

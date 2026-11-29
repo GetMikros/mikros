@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::ServerEnd;
+
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::fs::NodeAsyncClient;
 use mikros_rt::interfaces::mikros::permissions::{BrokerAsyncClient, Decision};
@@ -49,6 +50,7 @@ pub struct Time {
     watchers: RefCell<Vec<Weak<ClockAsyncServer>>>,
     /// Whether `SetUtc` changed the time since boot.
     set_since_boot: Cell<bool>,
+
     /// The root file system, once it is available, the system time zone,
     /// UTC until then, and whether the real-time clock keeps local time.
     root: RefCell<Option<Rc<NodeAsyncClient>>>,
@@ -68,6 +70,7 @@ impl Time {
             broker,
             boot_time,
             watchers: RefCell::new(Vec::new()),
+
             set_since_boot: Cell::new(false),
             root: RefCell::new(None),
             zone: RefCell::new(Zone::utc()),
@@ -89,6 +92,7 @@ impl Time {
         if !rtc_local || self.set_since_boot.get() {
             return;
         }
+
         let offset = match self.rtc_reading.get() {
             Some(reading) => self.rtc_offset(reading),
             None => self
@@ -120,6 +124,7 @@ impl Time {
         if self.set_since_boot.get() {
             return;
         }
+
         let read = rtc.get().await;
         let at = now();
         let Ok(Ok(read)) = read else {
@@ -132,6 +137,7 @@ impl Time {
             return;
         }
         let reading = (read.utc.div_euclid(NANOS_PER_SECOND), at);
+
         let Some(offset) = self.rtc_offset(reading) else {
             return;
         };
@@ -148,6 +154,7 @@ impl Time {
             return;
         };
         let utc = self.utc().div_euclid(NANOS_PER_SECOND);
+
         let seconds = match self.rtc_local.get() {
             true => self.zone.borrow().local_of_utc(utc),
             false => utc,
@@ -166,6 +173,7 @@ impl Time {
         let root = self.root.borrow().clone().ok_or(Status::BadState)?;
         let zone = root::set_zone(&root, name, reactor).await?;
         *self.zone.borrow_mut() = zone;
+
         self.changed();
         // A clock that keeps local time keeps the new zone's.
         if self.rtc_local.get() {
@@ -238,6 +246,7 @@ pub async fn serve(
                         time.write_rtc().await;
                         Ok(ClockSetUtcResponse {})
                     }
+
                     false => Err(Status::AccessDenied),
                 };
                 responder.reply(s, result)
@@ -255,6 +264,7 @@ pub async fn serve(
                 };
                 responder.reply(s, result.map(|()| ClockSetTimezoneResponse {}))
             }
+
             ClockRequest::Watch(_, responder) => {
                 time.watchers.borrow_mut().push(Rc::downgrade(&server));
                 responder.reply(s, Ok(ClockWatchResponse {}))

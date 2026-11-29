@@ -34,6 +34,7 @@ pub fn check<S: Source + ?Sized>(
                 .read(given, entry)
                 .map_err(|_| Status::InvalidArgs)?,
         ),
+
         None => None,
     };
 
@@ -42,6 +43,7 @@ pub fn check<S: Source + ?Sized>(
         false => base_copy(root, &manifest.id)?,
     };
     let base = base.as_ref().map(|list| list.as_deref());
+
     check_install(new.as_deref(), base).map_err(|why| {
         eprintln!(
             "pkgsvc: the grant list of {} is refused: {why:?}",
@@ -58,6 +60,7 @@ fn base_copy(root: &Root, id: &str) -> Result<Option<Option<Vec<u8>>>, Status> {
         return Ok(None);
     }
     let folder = format!("{BASE_COPIES}/{id}");
+
     match root.open(
         &format!("{folder}/{MANIFEST}"),
         OpenFlags(0),
@@ -68,6 +71,7 @@ fn base_copy(root: &Root, id: &str) -> Result<Option<Option<Vec<u8>>>, Status> {
         Err(Status::NotFound) => return Ok(None),
         Err(e) => return Err(e),
     }
+
     match root.read(&format!("{folder}/{GRANTS_FILE}")) {
         Ok(bytes) => Ok(Some(Some(bytes))),
         Err(Status::NotFound) => Ok(Some(None)),

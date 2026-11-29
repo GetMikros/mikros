@@ -9,6 +9,7 @@
 //! a client writes takes its pid and app ID from the client's identity
 //! as the directory gave it, and its message is also copied into the
 //! kernel log, whose records from this process are not taken again.
+
 //! The service manager adds the standard output and error of services
 //! through `mikros.log.Sources`, which `system.log_sources.create` lets it use,
 //! and the process manager those that it gives processes through
@@ -29,6 +30,7 @@ mod reader;
 mod sources;
 mod writer;
 use crate::service::log::Log;
+
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use mikros_rt::exec::Executor;
@@ -47,6 +49,7 @@ const READER: &str = "mikros.log.Reader";
 const OWN_READER: &str = "mikros.log.OwnReader";
 const SAME_RIGHTS: u32 = 1 << 31;
 const SOURCES: &str = "mikros.log.Sources";
+
 const PROCESS_SOURCES: &str = "mikros.log.ProcessSources";
 /// The `id` of the `log_manage` boot handle among the `USER` startup
 /// handles.
@@ -78,6 +81,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let Some(provider) = take(&mut managed.handles, |h| h.role == HandleRole::Provider) else {
         return PANIC_EXIT_CODE;
     };
@@ -92,10 +96,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .as_ref()
         .is_some_and(|info| command_line(info).split_whitespace().any(|w| w == LIVE));
     let log = Rc::new(Log::new(kernel_log.as_ref().map(|h| h.raw())));
+
     match &kernel_log {
         Some(handle) => {
             mikros_rt::log::set_handle(handle.raw());
             let own = koid(managed.header.process.raw());
+
             spawner.spawn(crate::service::kernel::read(
                 log.clone(),
                 reactor.clone(),
@@ -113,6 +119,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     // A second connection to the directory, for the readers of their own
     // records, which find the packages that their apps own.
     let mut raw = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let duplicated = unsafe {
         sys::handle_duplicate(
@@ -130,6 +137,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             reactor.clone(),
         ))
     });
+
     let directory = DirectoryAsyncClient::new(managed.header.directory, reactor.clone());
     spawner.spawn(crate::service::files::watch(
         log.clone(),
@@ -158,6 +166,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 ));
             } else if c.protocol == READER {
                 let end = ServerEnd::new(c.server);
+
                 let task = crate::service::reader::serve(
                     log.clone(),
                     end,
@@ -190,6 +199,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 spawner.spawn(task);
             } else if c.protocol == PROCESS_SOURCES {
                 let end = ServerEnd::new(c.server);
+
                 let task = crate::service::sources::serve_process(
                     log.clone(),
                     end,
@@ -221,6 +231,7 @@ fn koid(handle: sys::Handle) -> u64 {
     const INFO_BASIC: u32 = 1;
     let mut record = [0u8; 24];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status =
         unsafe { sys::object_get_info(handle, INFO_BASIC, record.as_mut_ptr(), 24, &mut len) };
@@ -240,6 +251,7 @@ async fn stop(log: Rc<Log>, reactor: mikros_rt::exec::Reactor) {
             .sleep_until(crate::service::log::now().saturating_add(POLL))
             .await;
     }
+
     log.stop();
     let deadline = crate::service::log::now().saturating_add(FINISH_LIMIT);
     while log.open_files.get() > 0 && crate::service::log::now() < deadline {
@@ -260,6 +272,7 @@ fn command_line(mem: &OwnedHandle) -> alloc::string::String {
         let status = unsafe { sys::mem_read(mem.raw(), at, bytes.as_mut_ptr(), 4) };
         (status == mikros_rt::OK).then(|| u32::from_le_bytes(bytes))
     };
+
     let (Some(offset), Some(len)) = (word(CMDLINE_OFFSET), word(CMDLINE_LEN)) else {
         return alloc::string::String::new();
     };

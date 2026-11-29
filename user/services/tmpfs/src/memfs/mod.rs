@@ -74,6 +74,7 @@ impl Directory {
             let cookie = self.names.get(name)?;
             return Some((self.entries.get(cookie)?.0.as_str(), id));
         }
+
         self.entries
             .values()
             .find(|(entry, _)| mikros_casefold::equal(entry, name))
@@ -177,6 +178,7 @@ impl<C, S> Tree<C, S> {
             times: Times::at(now),
             names: Vec::new(),
         };
+
         let mut nodes = BTreeMap::new();
         nodes.insert(ROOT, root);
         Tree {
@@ -232,6 +234,7 @@ impl<C, S> Tree<C, S> {
         let Some(node) = self.nodes.get(&id) else {
             return 0;
         };
+
         match node.directory() {
             Some(d) => {
                 let subdirs = d
@@ -282,6 +285,7 @@ impl<C, S> Tree<C, S> {
                 c => components.push(String::from(c)),
             }
         }
+
         // The components still to resolve, the last one first.
         let mut rest: Vec<String> = components.into_iter().rev().collect();
         let mut stack = alloc::vec![dir];
@@ -307,6 +311,7 @@ impl<C, S> Tree<C, S> {
                 },
                 found => found,
             };
+
             let Some(node) = found else {
                 if rest.is_empty() {
                     return Ok(Resolved::Missing { parent: at, name });
@@ -337,6 +342,7 @@ impl<C, S> Tree<C, S> {
                 );
                 continue;
             }
+
             let mut redirect = target.clone();
             for c in rest.iter().rev() {
                 redirect.push('/');
@@ -361,6 +367,7 @@ impl<C, S> Tree<C, S> {
         now: i64,
     ) -> Result<Id, Error> {
         check_name(name)?;
+
         if self.dir(dir)?.get(name).is_some() {
             return Err(Error::Exists);
         }
@@ -378,6 +385,7 @@ impl<C, S> Tree<C, S> {
             Node {
                 kind,
                 mode: inherited.mode,
+
                 owner,
                 acl: inherited.access,
                 default_acl: inherited.default,
@@ -385,6 +393,7 @@ impl<C, S> Tree<C, S> {
                 names,
             },
         );
+
         self.dir_mut(dir)?.insert(name, id);
         self.touch(dir, now);
         Ok(id)
@@ -419,6 +428,7 @@ impl<C, S> Tree<C, S> {
         }
         self.dir_mut(dir)?.remove(name);
         self.touch(dir, now);
+
         let node = self.nodes.get_mut(&id).ok_or(Error::NotFound)?;
         node.names.retain(|(d, n)| !(*d == dir && n == name));
         node.times.changed = now;
@@ -441,6 +451,7 @@ impl<C, S> Tree<C, S> {
     pub fn ancestors(&self, id: Id) -> Vec<Id> {
         let mut out = Vec::new();
         let mut current = id;
+
         for _ in 0..self.nodes.len() {
             match self.nodes.get(&current).and_then(|n| n.names.first()) {
                 Some((parent, _)) => {
@@ -456,6 +467,7 @@ impl<C, S> Tree<C, S> {
     /// Whether the directory `dir` is `ancestor` or lies below it.
     fn is_within(&self, dir: Id, ancestor: Id) -> bool {
         let mut current = dir;
+
         for _ in 0..self.nodes.len() {
             if current == ancestor {
                 return true;
@@ -480,6 +492,7 @@ impl<C, S> Tree<C, S> {
         now: i64,
     ) -> Result<Option<Removed>, Error> {
         check_name(new_name)?;
+
         let id = self.lookup(from, name)?;
         let moving_dir = self.get(id).is_some_and(Node::is_directory);
         self.dir(to)?;
@@ -490,6 +503,7 @@ impl<C, S> Tree<C, S> {
         let replaced = match self.dir(to)?.get(new_name) {
             // Two names of the same node: POSIX leaves both.
             Some(existing) if existing == id => return Ok(None),
+
             Some(existing) => {
                 let target_dir = self.get(existing).is_some_and(Node::is_directory);
                 match (moving_dir, target_dir) {
@@ -507,6 +521,7 @@ impl<C, S> Tree<C, S> {
         self.touch(from, now);
         self.touch(to, now);
         let node = self.nodes.get_mut(&id).ok_or(Error::NotFound)?;
+
         for (d, n) in node.names.iter_mut() {
             if *d == from && n == name {
                 *d = to;
@@ -529,6 +544,7 @@ impl<C, S> Tree<C, S> {
         now: i64,
     ) -> Result<(), Error> {
         let a = self.lookup(from, name)?;
+
         let b = self.lookup(to, other)?;
         if a == b {
             return Ok(());
@@ -550,11 +566,13 @@ impl<C, S> Tree<C, S> {
             }
             node.times.changed = now;
         };
+
         renamed(
             self.nodes.get_mut(&a).ok_or(Error::NotFound)?,
             (from, name),
             (to, other),
         );
+
         renamed(
             self.nodes.get_mut(&b).ok_or(Error::NotFound)?,
             (to, other),
@@ -584,6 +602,7 @@ impl<C, S> Tree<C, S> {
         if self.dir(to)?.get(new_name).is_some() {
             return Err(Error::Exists);
         }
+
         self.dir_mut(to)?.insert(new_name, id);
         self.touch(to, now);
         let node = self.nodes.get_mut(&id).ok_or(Error::NotFound)?;
@@ -601,6 +620,7 @@ impl<C, S> Tree<C, S> {
         max: usize,
     ) -> Result<(Vec<(String, Id)>, u64), Error> {
         let directory = self.dir(dir)?;
+
         let mut next = cookie;
         let mut out = Vec::new();
         for (&at, (name, id)) in directory.entries.range(cookie..).take(max) {
@@ -618,6 +638,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
         return false;
     }
     let mut depth = depth as isize;
+
     for c in target.split('/') {
         match c {
             "" | "." => {}
@@ -627,6 +648,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
                     return false;
                 }
             }
+
             _ => depth += 1,
         }
     }

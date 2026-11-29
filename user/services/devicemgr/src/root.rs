@@ -23,6 +23,7 @@ pub const CALLER: &str = "system.servicemgr";
 /// `RootAvailable`, on any connection, others fail with `BAD_STATE`.
 pub async fn serve(m: Rc<Manager>, end: ServerEnd<RootDrivers>) {
     let server = RootDriversAsyncServer::new(end, m.reactor.clone());
+
     while let Ok(RootDriversRequest::RootAvailable(request, responder)) = server.next().await {
         let reply = match m.root_drivers.replace(true) {
             true => Err(Status::BadState),
@@ -34,6 +35,7 @@ pub async fn serve(m: Rc<Manager>, end: ServerEnd<RootDrivers>) {
                 Ok(RootDriversRootAvailableResponse {})
             }
         };
+
         let _ = responder.reply(server.server(), reply);
     }
 }
@@ -43,9 +45,11 @@ pub async fn serve(m: Rc<Manager>, end: ServerEnd<RootDrivers>) {
 /// has them take over the devices that a fallback driver runs.
 async fn add_drivers(m: &Rc<Manager>, drivers: &NodeAsyncClient) {
     let read = drivers::read_all(drivers, ".", &m.reactor).await;
+
     let added = {
         let mut known = m.drivers.borrow_mut();
         let mut added = 0;
+
         for driver in read {
             if known.iter().any(|k| k.name == driver.name) {
                 mikros_rt::log!(
@@ -58,6 +62,7 @@ async fn add_drivers(m: &Rc<Manager>, drivers: &NodeAsyncClient) {
             known.push(driver);
             added += 1;
         }
+
         known.sort_by(|a, b| a.name.cmp(&b.name));
         added
     };
@@ -69,6 +74,7 @@ async fn add_drivers(m: &Rc<Manager>, drivers: &NodeAsyncClient) {
     if added == 0 {
         return;
     }
+
     let bound = {
         let drivers = m.drivers.borrow();
         let mut devices = m.devices.borrow_mut();
@@ -94,6 +100,7 @@ async fn add_drivers(m: &Rc<Manager>, drivers: &NodeAsyncClient) {
 fn takeovers(m: &Manager) -> Vec<(u64, String)> {
     let drivers = m.drivers.borrow();
     let kind = |name: &str| drivers.iter().find(|d| d.name == name).map(|d| d.kind);
+
     m.devices
         .borrow()
         .running()
@@ -128,6 +135,7 @@ async fn take_over(m: Rc<Manager>, id: u64, normal: String) {
             device.taken_over = true;
             (device.client.clone(), device.pid)
         }
+
         None => return,
     };
     supervise::stop(&m, client, pid).await;

@@ -29,6 +29,7 @@ impl Owners {
     /// The owners in `text`, leaving out lines that are not owners.
     pub fn parse(text: &str) -> Owners {
         let mut owners = BTreeMap::new();
+
         for line in text.lines() {
             let mut words = line.split(' ');
             let scope = match words.next() {
@@ -39,6 +40,7 @@ impl Owners {
                 },
                 None => continue,
             };
+
             let (Some(name), Some(id), None) = (words.next(), words.next(), words.next()) else {
                 continue;
             };
@@ -77,6 +79,7 @@ impl Owners {
         providers: &'a [Command],
     ) -> Option<&'a Command> {
         let recorded = self.0.get(&(scope, name.into()));
+
         recorded
             .and_then(|id| providers.iter().find(|c| &c.id == id))
             .or_else(|| providers.iter().min_by(|a, b| a.id.cmp(&b.id)))
@@ -160,6 +163,7 @@ mod tests {
         owners
             .0
             .insert((Owner::User(1000), "edit".into()), "org.example.b".into());
+
         let text = owners.encode();
         assert_eq!(
             text,
@@ -178,6 +182,7 @@ mod tests {
         let names = ["edit".to_string(), "view".to_string()];
         // The new package's ID sorts first, but the old one keeps it.
         owners.install(Owner::Global, "org.example.a", &names, &[], &before);
+
         let after = provided(&[
             ("edit", &["org.example.a", "org.example.b"]),
             ("view", &["org.example.a"]),
@@ -194,6 +199,7 @@ mod tests {
             &names[..1],
             &provided(&[("edit", &["org.example.b"])]),
         );
+
         assert_eq!(
             owners.resolve(Owner::Global, &after)["edit"].id,
             "org.example.a"
@@ -207,6 +213,7 @@ mod tests {
             .0
             .insert((Owner::Global, "edit".into()), "org.example.c".into());
         owners.forget(Owner::Global, "org.example.c");
+
         let left = provided(&[("edit", &["org.example.d", "org.example.b"])]);
         assert_eq!(
             owners.resolve(Owner::Global, &left)["edit"].id,
@@ -222,6 +229,7 @@ mod tests {
             Owner::Global,
             &provided(&[("edit", &["org.g"]), ("view", &["org.g"])]),
         );
+
         let local = owners.resolve(Owner::User(1000), &provided(&[("edit", &["org.l"])]));
         let seen = visible(global, local);
         assert_eq!(seen["edit"].id, "org.l");

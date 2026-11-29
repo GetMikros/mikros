@@ -38,6 +38,7 @@ async fn open_with(
     dir_of: &Dir,
 ) -> Result<NodeAsyncClient, Error> {
     let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
+
     flat(dir.open(name.into(), flags, mode, rights, server).await)?;
     Ok(NodeAsyncClient::new(client, dir_of.view.reactor.clone()))
 }
@@ -51,6 +52,7 @@ pub async fn copy_lists(
     directory: bool,
 ) -> Result<(), Error> {
     let access = flat(source.get_acl(false).await)?.entries;
+
     let mut sets = alloc::vec![(false, access)];
     if directory {
         sets.push((true, flat(source.get_acl(true).await)?.entries));
@@ -65,6 +67,7 @@ pub async fn copy_lists(
         if plain {
             continue;
         }
+
         match flat(copy.set_acl(default, entries).await) {
             Ok(_) | Err(Error::NotSupported) => {}
             Err(e) => return Err(e),
@@ -79,6 +82,7 @@ async fn lower_dir(dir: &Dir, path: &[alloc::string::String]) -> Option<Rc<NodeA
     for root in dir.view.roots.iter().skip(1) {
         let mut current = root.clone();
         let mut found = true;
+
         for name in path {
             match open_in(&current, name, &dir.view.reactor).await {
                 Ok((node, NodeType::Directory)) => current = Rc::new(node),
@@ -88,6 +92,7 @@ async fn lower_dir(dir: &Dir, path: &[alloc::string::String]) -> Option<Rc<NodeA
                 }
             }
         }
+
         if found {
             return Some(current);
         }
@@ -109,6 +114,7 @@ impl Dir {
             let opened = open_with(&current, name, OpenFlags::DIRECTORY, 0, RW, self).await;
             current = match opened {
                 Ok(node) => Rc::new(node),
+
                 Err(Error::NotFound) => {
                     let lower = lower_dir(self, &self.path[..=at]).await;
                     let mode = match &lower {
@@ -117,6 +123,7 @@ impl Dir {
                         }
                         None => 0o755,
                     };
+
                     let flags = OpenFlags(
                         OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0 | OpenFlags::EXCLUSIVE.0,
                     );
@@ -165,6 +172,7 @@ impl Dir {
         kind: NodeType,
     ) -> Result<Rc<NodeAsyncClient>, Error> {
         let upper = self.upper().await?;
+
         if layer == 0 {
             return Ok(upper);
         }
@@ -172,6 +180,7 @@ impl Dir {
         let holder = self.layers[layer].as_ref().ok_or(Error::Io)?;
         let (source, _) = open_in(holder, name, &self.view.reactor).await?;
         let attrs = flat(source.get_attributes().await)?.attributes;
+
         match kind {
             NodeType::Symlink => {
                 let target = flat(source.read_link().await)?.target;
@@ -186,10 +195,12 @@ impl Dir {
         let copy = open_with(&upper, name, flags, attrs.mode, RW, self).await?;
         let (clone_source, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
         flat(source.clone(server, Rights::READ).await)?;
+
         match flat(copy.clone_range(clone_source, 0, 0, attrs.size).await) {
             Ok(_) => {}
             Err(Error::CrossDevice | Error::NotSupported) => {
                 let mut at = 0;
+
                 while at < attrs.size {
                     let data = flat(source.read(at, CHUNK).await)?.data;
                     if data.is_empty() {
@@ -220,6 +231,7 @@ impl Dir {
         let whited = self.unwhite(&upper, name).await?;
         let flags =
             OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0 | OpenFlags::EXCLUSIVE.0);
+
         let made = open_with(&upper, name, flags, mode, RW, self).await?;
         if whited {
             let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
@@ -244,11 +256,13 @@ impl Dir {
                 if !dir.entries(false).await?.is_empty() {
                     return Err(Error::NotEmpty);
                 }
+
                 if dir.layers[0].is_some() {
                     // Its whiteouts and marker go with it.
                     let up = dir.upper().await?;
                     let mut cookie = 0;
                     let mut names = Vec::new();
+
                     loop {
                         let listed = flat(up.read_directory(cookie, false).await)?;
                         if listed.entries.is_empty() {
@@ -257,6 +271,7 @@ impl Dir {
                         cookie = listed.next;
                         names.extend(listed.entries.into_iter().map(|e| e.name));
                     }
+
                     for name in names {
                         flat(up.unlink(name, false).await)?;
                     }
@@ -296,6 +311,7 @@ impl Dir {
     /// cannot move.
     pub async fn rename(&self, name: &str, to: &Dir, new_name: &str) -> Result<(), Error> {
         check_name(new_name)?;
+
         let upper = match self.lookup(name).await? {
             Found::Missing => return Err(Error::NotFound),
             Found::Dir(dir) if dir.layers.iter().skip(1).any(Option::is_some) => {
@@ -304,6 +320,7 @@ impl Dir {
             Found::Dir(_) => self.upper().await?,
             Found::Other { layer, kind } => self.copy_up(name, layer, kind).await?,
         };
+
         let target = to.upper().await?;
         to.unwhite(&target, new_name).await?;
         let token = flat(target.get_token().await)?.token;
@@ -320,6 +337,7 @@ impl Dir {
             Found::Dir(_) => return Err(Error::IsDirectory),
             Found::Other { layer, kind } => self.copy_up(name, layer, kind).await?,
         };
+
         let target = to.upper().await?;
         to.unwhite(&target, new_name).await?;
         let token = flat(target.get_token().await)?.token;

@@ -43,6 +43,7 @@ fn creates_and_finds_nodes() {
     assert_eq!(t.resolve(ROOT, "a/f", false), Ok(Resolved::Node(f)));
     assert_eq!(t.resolve(ROOT, "./a/./f", false), Ok(Resolved::Node(f)));
     assert_eq!(t.resolve(ROOT, "a/", false), Ok(Resolved::Node(a)));
+
     assert_eq!(
         t.resolve(ROOT, "a/new", false),
         Ok(Resolved::Missing {
@@ -50,6 +51,7 @@ fn creates_and_finds_nodes() {
             name: "new".into()
         })
     );
+
     assert_eq!(t.resolve(ROOT, "b/new", false), Err(Error::NotFound));
     assert_eq!(t.resolve(ROOT, "a/f/x", false), Err(Error::NotDirectory));
     assert_eq!(t.create(a, "f", Kind::File(0), 0, 0, 1), Err(Error::Exists));
@@ -75,6 +77,7 @@ fn follows_links_that_stay_inside() {
     let a = mkdir(&mut t, ROOT, "a");
     let b = mkdir(&mut t, ROOT, "b");
     let f = file(&mut t, b, "f");
+
     link(&mut t, a, "to-f", "../b/f");
     link(&mut t, a, "out", "../../etc");
     link(&mut t, a, "abs", "/etc/passwd");
@@ -92,6 +95,7 @@ fn follows_links_that_stay_inside() {
         t.resolve(ROOT, "a/out/x/y", false),
         Ok(Resolved::Redirect("../../etc/x/y".into()))
     );
+
     assert_eq!(
         t.resolve(ROOT, "a/abs", false),
         Ok(Resolved::Redirect("/etc/passwd".into()))
@@ -107,6 +111,7 @@ fn unlinks_and_forgets() {
     let f = file(&mut t, a, "f");
     assert_eq!(t.unlink(ROOT, "a", true, 2), Err(Error::NotEmpty));
     assert_eq!(t.unlink(ROOT, "a", false, 2), Err(Error::IsDirectory));
+
     assert_eq!(t.unlink(a, "f", true, 2), Err(Error::NotDirectory));
     t.link(a, "f", ROOT, "g", 2).unwrap();
     assert_eq!(t.links(f), 2);
@@ -122,6 +127,7 @@ fn unlinks_and_forgets() {
     // A node with no name stays until it is forgotten, as open files do.
     assert!(t.get(f).is_some());
     assert!(t.forget(f).is_some());
+
     assert!(t.get(f).is_none());
     assert_eq!(
         t.unlink(ROOT, "a", true, 4),
@@ -138,6 +144,7 @@ fn renames_as_posix_does() {
     let f = file(&mut t, ROOT, "f");
     let g = file(&mut t, ROOT, "g");
     assert_eq!(t.rename(ROOT, "a", b, "x", 2), Err(Error::Invalid));
+
     assert_eq!(t.rename(ROOT, "f", ROOT, "a", 2), Err(Error::IsDirectory));
     assert_eq!(t.rename(ROOT, "a", ROOT, "f", 2), Err(Error::NotDirectory));
     // A file replaces a file.
@@ -157,6 +164,7 @@ fn renames_as_posix_does() {
         t.rename(a, "b", ROOT, "c", 3),
         Ok(Some(Removed { id: c, last: true }))
     );
+
     assert_eq!(t.lookup(ROOT, "c"), Ok(b));
     // Two names of one node stay as they are.
     t.link(ROOT, "g", ROOT, "h", 4).unwrap();
@@ -176,6 +184,7 @@ fn lists_in_a_stable_order() {
         first.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
         ["c", "a"]
     );
+
     // Entries that come and go before the cookie do not shift the rest.
     t.unlink(ROOT, "c", false, 2).unwrap();
     file(&mut t, ROOT, "d");
@@ -193,6 +202,7 @@ fn ancestors_lead_to_the_root() {
     let a = mkdir(&mut t, ROOT, "a");
     let b = mkdir(&mut t, a, "b");
     let f = file(&mut t, b, "f");
+
     assert_eq!(t.ancestors(f), vec![b, a, ROOT]);
     assert_eq!(t.ancestors(a), vec![ROOT]);
     assert_eq!(t.ancestors(ROOT), Vec::<Id>::new());
@@ -222,6 +232,7 @@ fn finds_names_case_insensitively() {
             name: "STRASSE".to_string()
         })
     );
+
     assert_eq!(
         t.resolve_with(ROOT, "dir/straße", false, true, true),
         Err(Error::Exists)
@@ -240,6 +251,7 @@ fn new_nodes_take_their_directorys_default_list() {
     use mikros_acl::{READ, Tag, WRITE};
     let mut t = T::new(0o755, 0, 0);
     let a = mkdir(&mut t, ROOT, "a");
+
     let list = vec![
         Entry::new(Tag::Owner, 0, READ | WRITE),
         Entry::new(Tag::User, 1001, READ),
@@ -257,6 +269,7 @@ fn new_nodes_take_their_directorys_default_list() {
     let b_node = t.get(b).unwrap();
     assert_eq!(b_node.acl.as_ref(), Some(&list));
     assert_eq!(b_node.default_acl.as_ref(), Some(&list));
+
     // Without a default list, nothing is inherited.
     let g = file(&mut t, ROOT, "g");
     assert_eq!(
@@ -275,6 +288,7 @@ fn exchanges_entries() {
     t.exchange(a, "f", b, "g", 2).unwrap();
     assert_eq!(t.lookup(a, "f").unwrap(), g);
     assert_eq!(t.lookup(b, "g").unwrap(), f);
+
     assert_eq!(t.get(f).unwrap().names, vec![(b, "g".to_string())]);
     // Directories, in one folder.
     t.exchange(ROOT, "a", ROOT, "b", 3).unwrap();

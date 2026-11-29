@@ -75,6 +75,7 @@ impl Asks {
         {
             return Begin::Refused;
         }
+
         match self.open.get_mut(grant) {
             Some(waiting) => {
                 waiting.push(koid);
@@ -93,6 +94,7 @@ impl Asks {
         let Some(waiting) = self.open.remove(grant) else {
             return;
         };
+
         if unanswered {
             for koid in waiting.into_iter().filter(|&k| k != 0) {
                 self.refused
@@ -108,6 +110,7 @@ impl Asks {
         while times.front().is_some_and(|&t| t <= now - ASK_PERIOD) {
             times.pop_front();
         }
+
         if times.len() >= MOST_ASKS {
             return false;
         }
@@ -139,6 +142,7 @@ mod tests {
         assert_eq!(grant, other);
         assert_eq!(asks.begin(&grant, 7, 0), Begin::Ask);
         assert_eq!(asks.begin(&other, 8, 5), Begin::Join);
+
         // Another permission, app or user has a question of its own.
         let mic = Grant::of(id("org.example.app", 7, ""), "user.microphone.use");
         assert_eq!(asks.begin(&mic, 7, 5), Begin::Ask);
@@ -158,6 +162,7 @@ mod tests {
         asks.end(&grant, true, 100);
         // Both are refused for the permission, until a minute is over.
         assert_eq!(asks.begin(&grant, 7, 101), Begin::Refused);
+
         assert_eq!(asks.begin(&grant, 8, 100 + REFUSED_FOR - 1), Begin::Refused);
         // Not for another permission, and not for another process.
         let mic = Grant::of(id("org.example.app", 7, ""), "user.microphone.use");
@@ -206,6 +211,7 @@ mod tests {
             assert!(asks.may_ask(1000, "org.example.app", i * 10));
         }
         assert!(!asks.may_ask(1000, "org.example.app", 500));
+
         // Another app, or another user, has its own.
         assert!(asks.may_ask(1000, "org.example.other", 500));
         assert!(asks.may_ask(1001, "org.example.app", 500));

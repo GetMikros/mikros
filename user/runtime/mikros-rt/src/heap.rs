@@ -5,6 +5,7 @@
 //! Afterwards, small blocks come from regions of `REGION_SIZE` bytes,
 //! each a memory object of its own. A block larger than `SMALL_MAX` gets
 //! a mapping of its own that freeing unmaps, except that a block up to
+
 //! `LARGE_MAX` bytes has a mapping of a power-of-two number of pages, and
 //! a freed one stays mapped, up to `KEEP_MAX` bytes of them in all, for
 //! the next block of its size: mapping and unmapping cost far more than
@@ -79,6 +80,7 @@ unsafe impl Sync for Heap {}
 #[global_allocator]
 static HEAP: Heap = Heap {
     locked: AtomicBool::new(false),
+
     state: UnsafeCell::new(State {
         free: [None; CLASSES],
         large: [None; LARGE_CLASSES],
@@ -135,6 +137,7 @@ fn map(len: usize) -> Option<usize> {
             &mut addr,
         )
     };
+
     // The mapping keeps the memory object alive.
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(mem) };
@@ -196,6 +199,7 @@ impl Heap {
                 s.kept -= PAGE_SIZE << c;
             })
         };
+
         if let Some(block) = kept {
             return (block.as_ptr().cast(), false);
         }
@@ -216,6 +220,7 @@ impl Heap {
                 let Some(c) = (0..LARGE_CLASSES).find(|&c| s.large[c].is_some()) else {
                     return;
                 };
+
                 let block = s.large[c].take().expect("a kept block");
                 // SAFETY: a kept block holds a `Free`.
                 s.large[c] = unsafe { block.as_ref().next };
@@ -244,6 +249,7 @@ impl Heap {
         if at + size > s.end || s.end == 0 {
             let start = if !s.arena_used && PROCESS.load(Ordering::Acquire) == 0 {
                 s.arena_used = true;
+
                 self.arena.0.get() as usize
             } else {
                 match map(REGION_SIZE) {
@@ -255,6 +261,7 @@ impl Heap {
                     None => return ptr::null_mut(),
                 }
             };
+
             let len = if self.in_arena(start) {
                 ARENA_SIZE
             } else {
@@ -275,6 +282,7 @@ unsafe impl GlobalAlloc for Heap {
         match class(layout) {
             Some(c) => {
                 let mut s = self.lock();
+
                 match s.free[c] {
                     Some(free) => {
                         // SAFETY: blocks on a free list are free and hold
@@ -305,6 +313,7 @@ unsafe impl GlobalAlloc for Heap {
             // SAFETY: the caller's layout is passed on.
             None => (unsafe { self.alloc(layout) }, false),
         };
+
         if !block.is_null() && !fresh {
             // SAFETY: the block has `layout.size()` bytes.
             unsafe { block.write_bytes(0, layout.size()) };
@@ -327,6 +336,7 @@ unsafe impl GlobalAlloc for Heap {
                 if let Some(c) = large_class(layout) {
                     let len = PAGE_SIZE << c;
                     let mut s = self.lock();
+
                     if s.kept + len <= KEEP_MAX {
                         let free = block.cast::<Free>();
                         // SAFETY: the block is a mapping of `len` bytes

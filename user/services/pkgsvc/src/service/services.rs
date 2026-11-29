@@ -35,6 +35,7 @@ pub fn check<S: mikros_mika::format::Source + ?Sized>(
 ) -> Result<(), Status> {
     for (key, path) in &manifest.services {
         let entry = package.find(path).ok_or(Status::InvalidArgs)?;
+
         let bytes = package
             .read(given, entry)
             .map_err(|_| Status::InvalidArgs)?;
@@ -66,6 +67,7 @@ fn all(root: &Root) -> Result<Vec<(String, String, String)>, Status> {
             let Some(at) = place::subvolume(kind, &id, &Scope::Global) else {
                 continue;
             };
+
             let Ok(bytes) = root.read(&format!("{at}/{MANIFEST}")) else {
                 continue;
             };
@@ -77,6 +79,7 @@ fn all(root: &Root) -> Result<Vec<(String, String, String)>, Status> {
             }
         }
     }
+
     found.sort();
     Ok(found)
 }
@@ -91,6 +94,7 @@ pub fn list(
     if caller.app_id != SERVICE_MANAGER {
         return Err(Status::AccessDenied);
     }
+
     let root = shared.root()?;
     Ok(all(&root)?
         .into_iter()
@@ -107,6 +111,7 @@ pub fn manifest(shared: &Shared, caller: &ClientIdentity, name: &str) -> Result<
         return Err(Status::AccessDenied);
     }
     let root = shared.root()?;
+
     let (_, _, path) = all(&root)?
         .into_iter()
         .find(|(n, ..)| n == name)
@@ -123,6 +128,7 @@ pub fn manifest(shared: &Shared, caller: &ClientIdentity, name: &str) -> Result<
 pub fn changed(shared: &Shared) {
     let told = (|| {
         let (client, server) = endpoints::<PackageServices>().map_err(|_| Status::NoResources)?;
+
         {
             let directory = shared.directory.lock().map_err(|_| Status::Internal)?;
             match directory.connect(PACKAGE_SERVICES.into(), None, server.into_handle(), FOREVER) {
@@ -131,12 +137,14 @@ pub fn changed(shared: &Shared) {
                 Err(_) => return Err(Status::Io),
             }
         }
+
         match PackageServicesClient::new(client).services_changed(FOREVER) {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(status)) => Err(status),
             Err(_) => Err(Status::Io),
         }
     })();
+
     if let Err(status) = told {
         eprintln!("pkgsvc: telling the service manager that services changed failed: {status:?}");
     }

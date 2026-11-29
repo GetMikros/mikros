@@ -32,6 +32,7 @@ const TMPFS: &str = "mikros.fs.Filesystem";
 /// live system.
 const SYSTEM_DIRECTORY: [&str; 1] = ["logs"];
 const LIVE_DIRECTORY: [&str; 2] = ["live", "logs"];
+
 const ESP_DIRECTORY: [&str; 2] = ["EFI", "Mikros"];
 const BOOT_LOG: &str = "boot.log";
 /// The most bytes the files of the root take together.
@@ -64,10 +65,12 @@ pub async fn watch(
     if live {
         match tmpfs(&directory, &reactor).await {
             Some(fs) => to_root(log, fs, &LIVE_DIRECTORY, reactor).await,
+
             None => mikros_rt::log!(Error, "log: connecting to {TMPFS} failed"),
         }
         return;
     }
+
     if !matches!(directory.watch(FILESYSTEM.into()).await, Ok(Ok(_))) {
         mikros_rt::log!(Error, "log: watching {FILESYSTEM} failed");
         return;
@@ -81,11 +84,13 @@ pub async fn watch(
             Ok(Err(_)) => Vec::new(),
             Err(_) => return,
         };
+
         for (instance, started) in [(ROOT, &mut root), (ESP, &mut esp)] {
             if *started || !listed.iter().any(|i| i == instance) {
                 continue;
             }
             *started = true;
+
             let Some(fs) = connect(&directory, &reactor, instance).await else {
                 mikros_rt::log!(Error, "log: connecting to {FILESYSTEM} {instance} failed");
                 continue;
@@ -117,6 +122,7 @@ async fn connect(
     instance: &str,
 ) -> Option<NodeAsyncClient> {
     let (client, server) = endpoints::<Filesystem>().ok()?;
+
     let connected = directory
         .connect(
             FILESYSTEM.into(),
@@ -172,6 +178,7 @@ async fn directory(
     reactor: &Reactor,
 ) -> Option<NodeAsyncClient> {
     let mut dir = root;
+
     for name in path {
         let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0);
         dir = open(&dir, name, flags, reactor).await?;
@@ -190,6 +197,7 @@ impl Output {
     /// appended, or None when an append failed.
     async fn append_new(&mut self, log: &Log) -> Option<u64> {
         let mut appended = 0;
+
         while let Some((lines, last)) = log.lines_after(self.written, APPEND_MAX) {
             let len = lines.len() as u64;
             ok(self.file.append(lines).await)?;
@@ -221,12 +229,14 @@ fn number(name: &str) -> Option<u64> {
 async fn boot_files(dir: &NodeAsyncClient) -> Option<Vec<(u64, u64)>> {
     let mut files = Vec::new();
     let mut cookie = 0;
+
     loop {
         let read = ok(dir.read_directory(cookie, true).await)?;
         if read.entries.is_empty() {
             files.sort_unstable();
             return Some(files);
         }
+
         for entry in read.entries {
             if let Some(n) = number(&entry.name) {
                 files.push((n, entry.attributes.map_or(0, |a| a.size)));
@@ -250,6 +260,7 @@ async fn to_root(log: Rc<Log>, root: NodeAsyncClient, path: &[&str], reactor: Re
         mikros_rt::log!(Error, "log: making {shown} failed");
         return;
     };
+
     let Some(mut older) = boot_files(&dir).await else {
         mikros_rt::log!(Error, "log: listing {shown} failed");
         return;
@@ -272,6 +283,7 @@ async fn to_root(log: Rc<Log>, root: NodeAsyncClient, path: &[&str], reactor: Re
         };
         size += appended;
         let mut total = size + older.iter().map(|&(_, s)| s).sum::<u64>();
+
         while total > KEPT && !older.is_empty() {
             let (oldest, oldest_size) = older.remove(0);
             let _ = dir.unlink(file_name(oldest), false).await;
@@ -294,6 +306,7 @@ async fn to_esp(log: Rc<Log>, esp: NodeAsyncClient, reactor: Reactor) {
         mikros_rt::log!(Error, "log: making EFI/Mikros failed");
         return;
     };
+
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let Some(file) = open(&dir, BOOT_LOG, flags, &reactor).await else {
         mikros_rt::log!(Error, "log: creating EFI/Mikros/{BOOT_LOG} failed");
@@ -313,6 +326,7 @@ async fn to_esp(log: Rc<Log>, esp: NodeAsyncClient, reactor: Reactor) {
             output.finish(&log).await;
             return;
         }
+
         log.newer(output.written).await;
         // Records that come meanwhile go with these.
         let deadline = now().saturating_add(ESP_EVERY);

@@ -17,6 +17,7 @@ use crate::{clock, fs, process};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
+
 use alloc::vec::Vec;
 use core::ffi::{CStr, c_char};
 use mikros_rt::interfaces::__midl::{self, OwnedHandle};
@@ -37,6 +38,7 @@ const POSIX_SPAWN_SETSIGMASK: i32 = 8;
 const POSIX_SPAWN_USEVFORK: i32 = 64;
 /// The most handles a `SpawnRequest` carries.
 const HANDLES_MAX: usize = 32;
+
 /// Rights that a duplicate keeps: those of the original.
 const SAME_RIGHTS: u32 = 1 << 31;
 /// The user ID that names the caller's.
@@ -83,6 +85,7 @@ unsafe fn strings<'a>(array: *const *const c_char) -> Vec<&'a [u8]> {
     if array.is_null() {
         return out;
     }
+
     let mut i = 0;
     // SAFETY: the caller passes a null-terminated array.
     while let Some(s) = unsafe { (*array.add(i)).as_ref() } {
@@ -99,6 +102,7 @@ fn arguments(args: &[&[u8]], env: &[&[u8]]) -> Result<OwnedHandle, i64> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&(args.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&(env.len() as u32).to_le_bytes());
+
     for s in args.iter().chain(env) {
         bytes.extend_from_slice(s);
         bytes.push(0);
@@ -114,6 +118,7 @@ fn arguments(args: &[&[u8]], env: &[&[u8]]) -> Result<OwnedHandle, i64> {
     }
     // SAFETY: the kernel just created the handle for us.
     let mem = unsafe { OwnedHandle::from_raw(mem) };
+
     // SAFETY: the buffer holds `bytes.len()` bytes.
     let status = unsafe { sys::mem_write(mem.raw(), 0, bytes.as_ptr(), bytes.len() as u64) };
     match status {
@@ -153,6 +158,7 @@ unsafe fn apply(descriptors: &mut Descriptors, actions: *const Fdop) -> Result<S
                     let (description, _) = descriptors.get(&src).cloned().ok_or(EBADF)?;
                     descriptors.insert(fd()?, (description, false));
                 }
+
                 FDOP_OPEN => {
                     let path = CStr::from_ptr(action.path.as_ptr()).to_bytes();
                     let mut at = fs::normalize(&folder, path).ok_or(ENOENT)?.into_bytes();
@@ -195,6 +201,7 @@ fn handles(descriptors: &Descriptors) -> Result<Vec<StartupHandle>, i64> {
         if out.len() == HANDLES_MAX || fd > fd::ID_FD as usize {
             return Err(E2BIG);
         }
+
         let (raw, kind) = fd::shared_handle(description).ok_or(EBADF)?;
         let mut copy = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -209,6 +216,7 @@ fn handles(descriptors: &Descriptors) -> Result<Vec<StartupHandle>, i64> {
             2 => HandleRole::Stderr,
             _ => HandleRole::User,
         };
+
         out.push(StartupHandle {
             role,
             id: fd as u32 | kind << 28,
@@ -279,6 +287,7 @@ unsafe fn request(
     let handles = handles(descriptors)?;
     // SAFETY: the caller passes null-terminated arrays of C strings.
     let (args, env) = unsafe { (strings(argv), strings(envp)) };
+
     Ok(SpawnRequest {
         path,
         arguments: arguments(&args, &env)?,
@@ -308,6 +317,7 @@ pub unsafe fn execve(
     // SAFETY: the caller passes what `execve` takes.
     let request = match unsafe { request(path, &descriptors(), fs::cwd(), argv, envp) } {
         Ok(request) => request,
+
         Err(e) => return -e,
     };
 
@@ -320,6 +330,7 @@ pub unsafe fn execve(
             unsafe { sys::process_exit(0) };
             unreachable!("process_exit returned")
         }
+
         Ok(Err(status)) => -errno::from_start_status(i64::from(status.into_raw())),
         Err(_) => -EIO,
     }
@@ -338,6 +349,7 @@ unsafe fn spawn(
     // SAFETY: the caller passes attributes or null.
     if let Some(attr) = unsafe { attr.as_ref() } {
         let known = POSIX_SPAWN_RESETIDS | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_USEVFORK;
+
         let mask_flag = attr.flags & POSIX_SPAWN_SETSIGMASK != 0;
         if attr.flags & !(known | POSIX_SPAWN_SETSIGMASK) != 0
             || mask_flag && attr.mask.iter().any(|&w| w != 0)
@@ -352,6 +364,7 @@ unsafe fn spawn(
     // SAFETY: the caller passes what `posix_spawn` takes.
     let request = unsafe { request(path, &descriptors, folder, argv, envp) }?;
     let client = process::launcher();
+
     match process::unsignalled(|| client.spawn(request, FOREVER)) {
         Ok(Ok(spawned)) => {
             CHILDREN.lock().insert(spawned.pid, spawned.process);
@@ -376,6 +389,7 @@ extern "C" fn mikros_process_handle(pid: i32) -> i64 {
     let taken = u32::try_from(pid)
         .ok()
         .and_then(|pid| CHILDREN.lock().remove(&pid));
+
     match taken {
         Some(handle) => i64::from(handle.into_raw()),
         None => -ECHILD,
@@ -389,6 +403,7 @@ pub fn wait4(pid: i64, status: *mut i32, options: i64, rusage: *mut u8) -> i64 {
     if options & !(WNOHANG | WUNTRACED | WCONTINUED) != 0 {
         return -EINVAL;
     }
+
     let Ok(selector) = i32::try_from(pid) else {
         return -ECHILD;
     };
@@ -418,6 +433,7 @@ pub fn wait4(pid: i64, status: *mut i32, options: i64, rusage: *mut u8) -> i64 {
         Err(__midl::Error::Status(INTERRUPTED)) => return -EINTR,
         Err(_) => return -EIO,
     };
+
     let s = &ended.status;
     // A child that ended is gone, and so is its handle.
     if s.kind == StatusKind::Exited {
@@ -430,6 +446,7 @@ pub fn wait4(pid: i64, status: *mut i32, options: i64, rusage: *mut u8) -> i64 {
         _ if s.term_signal != 0 => s.term_signal as i32 & 0x7f,
         _ => (s.exit_code as i32 & 0xff) << 8,
     };
+
     if !status.is_null() {
         // SAFETY: musl passes room for the status.
         unsafe { status.write(encoded) };

@@ -28,6 +28,7 @@ pub async fn watch(
     spawner: Spawner,
 ) {
     let directory = Rc::new(directory);
+
     for protocol in [FILESYSTEM, RTC] {
         if !matches!(directory.watch(protocol.into()).await, Ok(Ok(_))) {
             mikros_rt::log!(Warning, "time: watching {protocol} failed");
@@ -46,6 +47,7 @@ pub async fn watch(
             spawner.spawn(task);
         }
     };
+
     // Instances published before the watches were set are only listed.
     for protocol in [FILESYSTEM, RTC] {
         for instance in listed(&directory, protocol).await {

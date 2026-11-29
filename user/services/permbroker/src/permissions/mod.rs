@@ -47,6 +47,7 @@ pub fn via(caller_app: &str, caller_koid: u64, client_koid: u64) -> String {
 pub const SERVICE_MANAGER: &str = "system.servicemgr";
 /// The permission that holds the user's folders too (MIKSPEC-0037.R57).
 pub const FULL_DISK: &str = "user.full_disk.access";
+
 /// The folder permissions that `FULL_DISK` answers for (MIKSPEC-0037.R57).
 pub const FOLDERS: [&str; 7] = [
     "user.desktop.access",
@@ -69,6 +70,7 @@ pub const SERVICE_MANAGER_PERMISSIONS: &[&str] = &[
     "system.devices.manage",
     "admin.power.control",
 ];
+
 /// The start of the app IDs of system apps, the only ones with grant lists.
 const SYSTEM_APPS: &str = "system.mikros.";
 /// The most grants one `SystemGrants.List` reply holds.
@@ -106,6 +108,7 @@ pub struct Identity<'a> {
     pub app_id: &'a str,
     /// The administrator who elevated the client's process, 0 for none.
     pub admin: u32,
+
     /// The kernel object ID of the client's process, 0 for none.
     pub koid: u64,
     /// The checksum of the portable app's package, `build` for a build,
@@ -148,6 +151,7 @@ pub enum Call {
     Request,
     Watch,
     SetGrant,
+
     ListGrants,
     GrantSystem,
     GrantList,
@@ -173,6 +177,7 @@ impl Call {
             Call::Check | Call::Watch => "system.permissions.read",
             Call::Request => "system.permissions.request",
             Call::SetGrant | Call::ListGrants | Call::ListSystemGrants => "system.grants.manage",
+
             Call::GrantSystem | Call::GrantList | Call::RegistrationsDone => {
                 "system.permissions.set"
             }
@@ -186,6 +191,7 @@ impl Call {
 pub enum Requested {
     /// The decision, without asking anyone.
     Decided(Decision),
+
     /// The permission is a `user` one that the user has not decided:
     /// the prompter must be asked, and its answer recorded with
     /// `Store::record`.
@@ -207,6 +213,7 @@ pub struct Store {
     lists: BTreeMap<String, BTreeSet<String>>,
     /// Whether `RegistrationsDone` has succeeded.
     done: bool,
+
     /// The grants, by user, app ID, the checksum of a portable app's
     /// package or nothing for an installed app (MIKSPEC-0101.R46), and
     /// permission. None is `Undetermined`.
@@ -227,6 +234,7 @@ impl Store {
     /// unknown or neither a `system` nor an `admin` one.
     pub fn bootstrap(own_app_id: &str, permissions: &[String]) -> Result<Store, Failure> {
         let mut store = Store::default();
+
         let manager = SERVICE_MANAGER_PERMISSIONS.iter().map(|p| String::from(*p));
         store
             .system
@@ -243,6 +251,7 @@ impl Store {
         if let Some(&number) = self.numbers.get(app_id) {
             return (number, false);
         }
+
         let number = (1..)
             .find(|n| !self.app_ids.contains_key(n))
             .expect("fewer than u32::MAX app IDs");
@@ -267,11 +276,13 @@ impl Store {
     /// how many lines it skipped.
     pub fn load_numbers(&mut self, bytes: &[u8]) -> usize {
         let mut skipped = 0;
+
         for line in lines(bytes) {
             let parsed = line.split_once(' ').and_then(|(number, app_id)| {
                 let number: u32 = number.parse().ok()?;
                 (number != 0 && storable(app_id)).then_some((number, app_id))
             });
+
             match parsed {
                 Some((number, app_id))
                     if !self.app_ids.contains_key(&number)
@@ -280,6 +291,7 @@ impl Store {
                     self.numbers.insert(app_id.into(), number);
                     self.app_ids.insert(number, app_id.into());
                 }
+
                 _ => skipped += 1,
             }
         }
@@ -291,6 +303,7 @@ impl Store {
     /// ` <checksum>` for a portable app's.
     pub fn encode_grants(&self) -> Vec<u8> {
         let mut text = String::new();
+
         for ((user, app_id, checksum, permission), decision) in &self.grants {
             let decision = match decision {
                 Decision::Allowed => "allowed",
@@ -300,6 +313,7 @@ impl Store {
             if !storable(app_id) || (!checksum.is_empty() && !storable(checksum)) {
                 continue;
             }
+
             text.push_str(&alloc::format!("{user} {app_id} {permission} {decision}"));
             if !checksum.is_empty() {
                 text.push_str(&alloc::format!(" {checksum}"));
@@ -337,6 +351,7 @@ impl Store {
                         "denied" => Some(Decision::Denied),
                         _ => None,
                     };
+
                     user.parse()
                         .ok()
                         .zip(decision)
@@ -358,6 +373,7 @@ impl Store {
                     g.permission.clone(),
                 )
             });
+
             match (parsed, key) {
                 (Some(grant), Some(key))
                     if Store::check_grant(&grant).is_ok() && !self.grants.contains_key(&key) =>
@@ -395,6 +411,7 @@ impl Store {
         if client.build() {
             return Decision::Undetermined;
         }
+
         let key = (
             client.user,
             client.app_id.into(),
@@ -440,6 +457,7 @@ impl Store {
         permission: &str,
     ) -> Result<(Decision, bool), Failure> {
         let scope = scope(permission).ok_or(Failure::NotFound)?;
+
         // A build holds what it was allowed only while its process runs.
         let grant = match client.build() && self.holds(client, permission) {
             true => Decision::Allowed,
@@ -453,6 +471,7 @@ impl Store {
             Scope::System if self.excluded(client, permission) => Decision::Denied,
             Scope::Admin if self.holds(client, permission) => Decision::Allowed,
             Scope::System | Scope::Admin => Decision::Undetermined,
+
             Scope::User if FOLDERS.contains(&permission) && self.full_disk(client) => {
                 Decision::Allowed
             }
@@ -460,6 +479,7 @@ impl Store {
             Scope::Default if grant == Decision::Denied => Decision::Denied,
             Scope::Default => Decision::Allowed,
         };
+
         let elevated = client.admin != 0 && matches!(scope, Scope::Admin | Scope::User);
         Ok(match decision {
             Decision::Allowed => (decision, false),
@@ -487,6 +507,7 @@ impl Store {
         permission: &str,
     ) -> Result<(Requested, bool), Failure> {
         let (decision, elevated) = self.check(client, permission)?;
+
         let undetermined = decision == Decision::Undetermined;
         Ok(match scope(permission) {
             Some(Scope::User) if undetermined => (Requested::Ask, false),
@@ -537,6 +558,7 @@ impl Store {
         } else {
             Decision::Denied
         };
+
         if client.build() {
             if allowed && client.koid != 0 {
                 self.held.insert((client.koid, permission.into()));
@@ -566,6 +588,7 @@ impl Store {
         if self.is_registered(&grant.app_id, &grant.permission) {
             return Err(Failure::InvalidArgs);
         }
+
         let before = self.put(grant.user, &grant.app_id, &grant.permission, grant.decision);
         let after = grant.decision;
         let taken = (before == Decision::Allowed && after != Decision::Allowed)
@@ -592,6 +615,7 @@ impl Store {
                     String::new(),
                     folder.into(),
                 ));
+
                 if own != Some(&Decision::Allowed) {
                     taken.push(Revoked {
                         user: grant.user,
@@ -623,6 +647,7 @@ impl Store {
             .take(LIST_MAX)
             .map(|((user, app_id, _, permission), decision)| Grant {
                 user: *user,
+
                 app_id: app_id.clone(),
                 permission: permission.clone(),
                 decision: *decision,
@@ -691,6 +716,7 @@ impl Store {
             return Err(Failure::BadState);
         }
         let source = Source::List { greeter: false };
+
         if !app_id.starts_with(SYSTEM_APPS)
             || permissions
                 .iter()
