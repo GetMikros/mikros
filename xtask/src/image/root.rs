@@ -19,6 +19,7 @@ pub fn version(kind: Kind) -> String {
 
 /// The directories of a system version (MIKSPEC-0100.R2), with the empty
 /// folders at which the writable entries appear.
+#[rustfmt::skip]
 const SYSTEM_DIRS: [&str; 13] = [
     "bin",
     "services",
@@ -27,6 +28,7 @@ const SYSTEM_DIRS: [&str; 13] = [
     "libraries",
     "share",
     "include",
+
     "utilities",
     "config",
     "state",
@@ -38,16 +40,19 @@ const SYSTEM_DIRS: [&str; 13] = [
 /// The subvolumes at the top level beside `@system` (MIKSPEC-0100.R4),
 /// whose contents an archive holds at the same paths. Each folder directly
 /// below those of `PER_FOLDER` is a subvolume of its own.
+#[rustfmt::skip]
 const SHARED_DIRS: [&str; 8] = [
     "config",
     "state",
     "logs",
     "drivers",
+
     "libraries",
     "apps",
     "public",
     "users",
 ];
+
 const PER_FOLDER: [&str; 5] = ["drivers", "libraries", "apps", "public", "users"];
 
 /// The name of the version that `@system/previous` names in a root file
@@ -257,12 +262,16 @@ fn size_with(demos: &[(String, PathBuf)]) -> u64 {
     SIZE + bytes + bytes / 8
 }
 
-/// Creates the root file system for `kind`, holding the files of the
-/// archive `boot_image` and then the system of the archive `system`,
-/// with `kernel` and the boot list of the files of `boot_image` in the
-/// system version, and returns the path of its image. With `previous`,
-/// `@system/previous` names a copy of that version, `previous_version`.
-/// The files `demos` are in the system version, but not in the boot list.
+// The root file system holds the files of the archive `boot_image` and
+// then the system of the archive `system`, with `kernel` and the boot list
+// of the files of `boot_image` in the system version.
+
+// With `previous`, `@system/previous` names a copy of that version,
+// `previous_version`. The files `demos` are in the system version, but not
+// in the boot list.
+
+/// Creates the root file system for `kind` and returns the path of its
+/// image; the comments above say what it holds.
 pub fn create(
     kind: Kind,
     system: &Path,
@@ -272,6 +281,7 @@ pub fn create(
     demos: &[(String, PathBuf)],
 ) -> Result<PathBuf> {
     let dir = crate::workspace_root().join("target/image");
+
     let tree = dir.join(format!("root-{}", kind.name()));
     if tree.exists() {
         fs::remove_dir_all(&tree).with_context(|| format!("removing {}", tree.display()))?;
@@ -378,42 +388,26 @@ mod tests {
         );
         let args: Vec<&str> = args.iter().map(|a| a.to_str().unwrap()).collect();
 
-        assert_eq!(
-            args,
-            [
-                "-q",
-                "-f",
-                "--csum",
-                "crc32c",
-                "--rootdir",
-                "tree",
-                "--subvol",
-                "@system",
-                "--subvol",
-                "ro:@system/1.0-debug",
-                "--subvol",
-                "ro:@system/0.9-debug",
-                "--subvol",
-                "config",
-                "--subvol",
-                "state",
-                "--subvol",
-                "logs",
-                "--subvol",
-                "drivers",
-                "--subvol",
-                "libraries",
-                "--subvol",
-                "apps",
-                "--subvol",
-                "public",
-                "--subvol",
-                "users",
-                "--subvol",
-                "users/ada",
-                "root.btrfs"
-            ]
-        );
+        #[rustfmt::skip]
+        let expected = [
+            "-q", "-f", "--csum", "crc32c", "--rootdir", "tree",
+            "--subvol", "@system",
+            "--subvol", "ro:@system/1.0-debug",
+            "--subvol", "ro:@system/0.9-debug",
+
+            "--subvol", "config",
+            "--subvol", "state",
+            "--subvol", "logs",
+            "--subvol", "drivers",
+            "--subvol", "libraries",
+
+            "--subvol", "apps",
+            "--subvol", "public",
+            "--subvol", "users",
+            "--subvol", "users/ada",
+            "root.btrfs"
+        ];
+        assert_eq!(args, expected);
     }
 
     #[cfg(unix)]
@@ -490,20 +484,13 @@ mod tests {
             .collect();
 
         top.sort();
-        assert_eq!(
-            top,
-            [
-                "@system",
-                "apps",
-                "config",
-                "drivers",
-                "libraries",
-                "logs",
-                "public",
-                "state",
-                "users"
-            ]
-        );
+        #[rustfmt::skip]
+        let expected = [
+            "@system", "apps", "config", "drivers", "libraries",
+            "logs", "public", "state", "users"
+        ];
+        assert_eq!(top, expected);
+
         fs::remove_dir_all(&dir).unwrap();
     }
 }

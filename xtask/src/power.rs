@@ -45,35 +45,34 @@ const SHUTDOWN: [&str; 6] = [
     "stopped service permbroker",
 ];
 
-/// An SSDT, assembled from the following, whose `\_PTS` writes an I/O
-/// port and reads a byte of the ECAM range at `0xE0000000` through a
-/// region that it creates as it runs, as some firmware's does. The read
-/// only works while the device manager still grants resources, so the
-/// run only powers off when the preparation for S5 runs before the
-/// device manager exits:
-///
-/// ```text
-/// DefinitionBlock ("", "SSDT", 2, "MIKROS", "PTSPORT", 1)
-/// {
-///     OperationRegion (PTSP, SystemIO, 0x80, 1)
-///     Field (PTSP, ByteAcc, NoLock, Preserve)
-///     {
-///         PTSB, 8
-///     }
-///
-///     Method (\_PTS, 1, Serialized)
-///     {
-///         OperationRegion (ECAM, SystemMemory, 0xE0000000, 1)
-///         Field (ECAM, ByteAcc, NoLock, Preserve)
-///         {
-///             VEND, 8
-///         }
-///
-///         PTSB = Arg0
-///         Local0 = VEND
-///     }
-/// }
-/// ```
+// The read of the SSDT below only works while the device manager still
+// grants resources, so the run only powers off when the preparation for S5
+// runs before the device manager exits. Its source:
+
+// DefinitionBlock ("", "SSDT", 2, "MIKROS", "PTSPORT", 1)
+// {
+//     OperationRegion (PTSP, SystemIO, 0x80, 1)
+//     Field (PTSP, ByteAcc, NoLock, Preserve)
+//     {
+//         PTSB, 8
+//     }
+
+//     Method (\_PTS, 1, Serialized)
+//     {
+//         OperationRegion (ECAM, SystemMemory, 0xE0000000, 1)
+//         Field (ECAM, ByteAcc, NoLock, Preserve)
+//         {
+//             VEND, 8
+//         }
+
+//         PTSB = Arg0
+//         Local0 = VEND
+//     }
+// }
+
+/// An SSDT, assembled from the source in the comments above, whose `\_PTS`
+/// writes an I/O port and reads a byte of the ECAM range at `0xE0000000`
+/// through a region that it creates as it runs, as some firmware's does.
 const PTS_TABLE: [u8; 105] = [
     0x53, 0x53, 0x44, 0x54, 0x69, 0x00, 0x00, 0x00, 0x02, 0x56, 0x4d, 0x49, 0x4b, 0x52, 0x4f, 0x53,
     0x50, 0x54, 0x53, 0x50, 0x4f, 0x52, 0x54, 0x00, 0x01, 0x00, 0x00, 0x00, 0x49, 0x4e, 0x54, 0x4c,
@@ -296,17 +295,20 @@ mod tests {
     /// PCI host with a function, its disk with a partition, and a device
     /// that was removed before the shutdown, and its removals in `order`.
     fn devices(order: &[u64]) -> String {
+        #[rustfmt::skip]
         let mut lines = vec![
             "device-manager: added device 1, pci-host-0, as platform:pci-host-ecam, with 1 resource".to_owned(),
             "device-manager: added device 2, acpi, as platform:acpi, with 0 resources".into(),
             "device-manager: added device 3, rtc, as acpi:pnp0b00, under 2, with 2 resources".into(),
             "device-manager: added device 4, pci-0000:00:02.0, as pci:c010802, under 1".into(),
+
             "device-manager: added device 5, disk-0, as storage:disk, under 4".into(),
             "device-manager: added device 6, part-1, as storage:partition, under 5".into(),
             "device-manager: added device 7, part-2, as storage:partition, under 5".into(),
             "device-manager: removed device 7, part-2".into(),
             STOPPING.into(),
         ];
+
         lines.extend(order.iter().map(|d| format!("{REMOVED}{d}, x")));
         lines.push(REMOVED_ALL.into());
         lines.join("\n")

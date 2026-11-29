@@ -168,11 +168,12 @@ fn boolean(table: &toml::Table, what: &str, key: &str) -> Result<bool> {
 }
 
 fn strings(table: &toml::Table, what: &str, key: &str) -> Result<Vec<String>> {
-    table
+    let list = table
         .get(key)
         .and_then(|v| v.as_array())
-        .with_context(|| format!("{what} has no list `{key}`"))?
-        .iter()
+        .with_context(|| format!("{what} has no list `{key}`"))?;
+
+    list.iter()
         .map(|v| {
             v.as_str()
                 .map(str::to_owned)
@@ -231,19 +232,19 @@ fn parse_origin(from: &str, table: &toml::Table, what: &str) -> Result<Origin> {
 
 fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
     let what = format!("[build] of {name}");
-    only(
-        table,
-        &what,
-        &[
-            "output",
-            "sources",
-            "optimization",
-            "warnings",
-            "includes",
-            "link",
-            "protocols",
-        ],
-    )?;
+
+    #[rustfmt::skip]
+    let allowed = [
+        "output",
+        "sources",
+        "optimization",
+        "warnings",
+        "includes",
+        "link",
+        "protocols",
+    ];
+
+    only(table, &what, &allowed)?;
     let sources = strings(table, &what, "sources")?;
     if sources.is_empty() {
         bail!("{what} has no sources");
@@ -328,22 +329,23 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
 
 fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
     let what = format!("a system app of {name}");
-    only(
-        table,
-        &what,
-        &[
-            "id",
-            "kind",
-            "version",
-            "name",
-            "description",
-            "executable",
-            "portable",
-            "installable",
-            "shell_parts",
-            "files",
-        ],
-    )?;
+
+    #[rustfmt::skip]
+    let allowed = [
+        "id",
+        "kind",
+        "version",
+        "name",
+        "description",
+
+        "executable",
+        "portable",
+        "installable",
+        "shell_parts",
+        "files",
+    ];
+
+    only(table, &what, &allowed)?;
 
     let id = string(table, &what, "id")?;
     if !id.starts_with("system.mikros.") || !mikros_mika::id::is_valid(&id) {
@@ -606,7 +608,9 @@ pub fn order(standins: &[StandIn]) -> Result<Vec<String>> {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = r#"
+    #[rustfmt::skip]
+    const EXAMPLE: &str = concat!(
+        r#"
 [stand-in]
 stand_in = true
 name = "greeter-probe"
@@ -614,14 +618,18 @@ reason = "MIKSPEC-0075.R14"
 editions = ["desktop"]
 uses = ["sdl-probe"]
 enables_desktop = true
+"#,
 
+        r#"
 [build]
 output = "greeter-probe"
 sources = ["greeter.c"]
 optimization = "-O2"
 warnings = ["-Wall", "-Wextra", "-Werror"]
 includes = ["vulkan-headers", "generated-protocols"]
-link = [
+"#,
+
+        r#"link = [
   { port = "wayland", file = "libwayland.dlib", linking = "dynamic" },
   { port = "sdl3", file = "libSDL3.slib", linking = "static" },
 ]
@@ -630,7 +638,9 @@ protocols = [
   { name = "mikros-buffer-v1", from = "component:compositor" },
   { name = "tablet-v2", from = "sysroot", path = "share/wayland-protocols/stable/tablet/tablet-v2.xml" },
 ]
+"#,
 
+        r#"
 [[system_apps]]
 id = "system.mikros.greeter_probe"
 kind = "app"
@@ -640,24 +650,31 @@ description = "The greeter of the desktop run"
 executable = "greeter-probe"
 portable = false
 installable = false
-shell_parts = [
+"#,
+
+        r#"shell_parts = [
   { roles = ["greeter"], executable = "greeter-probe", arguments = ["--login", "dee", "{password}"] },
 ]
 files = [
   { name = "greeter-probe", from = "self", executable = true },
   { name = "sdl-probe", from = "sdl-probe", executable = true },
 ]
+"#,
 
+        r#"
 [[installs]]
 path = "config/desktop/shell.yaml"
 file = "shell.yaml"
+"#,
 
+        r#"
 [account]
 name = "dee"
 full_name = "Dee"
 kind = "admin"
 login = "console"
-"#;
+"#,
+    );
 
     /// A folder with the files that `EXAMPLE` names.
     fn folder(tag: &str) -> PathBuf {
@@ -708,54 +725,30 @@ login = "console"
     fn refuses_what_a_stand_in_cannot_be() {
         let dir = folder("refuse");
 
-        for (from, to, reason) in [
+        #[rustfmt::skip]
+        let cases = [
             ("stand_in = true", "stand_in = false", "not a stand-in"),
             ("MIKSPEC-0075.R14", "the greeter", "not a requirement ID"),
             ("MIKSPEC-0075.R14", "MIKSPEC-0075", "not a requirement ID"),
             ("[\"desktop\"]", "[]", "no editions"),
-            (
-                "[\"desktop\"]",
-                "[\"tablet\"]",
-                "no edition is named tablet",
-            ),
-            (
-                "system.mikros.greeter_probe",
-                "org.example.greeter",
-                "not an ID of a system app",
-            ),
+            ("[\"desktop\"]", "[\"tablet\"]", "no edition is named tablet"),
+            ("system.mikros.greeter_probe", "org.example.greeter", "not an ID of a system app"),
             ("kind = \"app\"", "kind = \"library\"", "kind is not `app`"),
             ("-Wall", "Wall", "not a warning option"),
             ("-O2", "O2", "not an optimization option"),
+
             ("\"vulkan-headers\"", "\"mesa\"", "not a header folder"),
             ("port = \"wayland\"", "port = \"zlib\"", "not a port"),
-            (
-                "linking = \"static\"",
-                "linking = \"dynamic\"",
-                "cannot be linked",
-            ),
+            ("linking = \"static\"", "linking = \"dynamic\"", "cannot be linked"),
             ("from = \"staged\"", "from = \"nowhere\"", "not staged"),
-            (
-                "kind = \"admin\"",
-                "kind = \"root\"",
-                "not admin or standard",
-            ),
+            ("kind = \"admin\"", "kind = \"root\"", "not admin or standard"),
             ("greeter.c", "missing.c", "is not in"),
-            (
-                "file = \"shell.yaml\"",
-                "file = \"other.yaml\"",
-                "is not in the folder",
-            ),
-            (
-                "path = \"config/",
-                "path = \"/config/",
-                "not a path under /system",
-            ),
-            (
-                "from = \"sdl-probe\"",
-                "from = \"mesa\"",
-                "neither this stand-in's program",
-            ),
-        ] {
+            ("file = \"shell.yaml\"", "file = \"other.yaml\"", "is not in the folder"),
+            ("path = \"config/", "path = \"/config/", "not a path under /system"),
+            ("from = \"sdl-probe\"", "from = \"mesa\"", "neither this stand-in's program"),
+        ];
+
+        for (from, to, reason) in cases {
             let text = EXAMPLE.replacen(from, to, 1);
 
             assert!(error(&text, &dir).contains(reason), "{from} -> {to}");

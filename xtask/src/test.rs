@@ -212,28 +212,31 @@ pub(crate) fn verdict(code: Option<i32>, serial: &str) -> Result<(), String> {
     }
 }
 
-/// The scratch disks of the test machine, in the directory of its serial
-/// log: one behind an NVMe controller, one on port 2 of the q35
-/// machine's AHCI controller, one USB mass storage device on the xHCI
-/// controller, and, in the durability run only, one behind a virtio-blk
-/// controller, each with the GUIDs of its table and of its one
+/// The scratch disks of the test machine, in the directory of its serial log: one
+/// behind an NVMe controller, one on port 2 of the q35 machine's AHCI controller, one
+/// USB mass storage device on the xHCI controller, and, in the durability run only, one
+/// behind a virtio-blk controller, each with the GUIDs of its table and of its one
 /// partition.
+#[rustfmt::skip]
 const SCRATCH_DISKS: [(&str, &str, &str); 4] = [
     (
         "nvme.img",
         "4e564d65-0000-4000-8000-0000000000d1",
         "4e564d65-0000-4000-8000-000000000001",
     ),
+
     (
         "ahci.img",
         "41484349-0000-4000-8000-0000000000d2",
         "41484349-0000-4000-8000-000000000002",
     ),
+
     (
         "usb.img",
         "55534221-0000-4000-8000-0000000000d3",
         "55534221-0000-4000-8000-000000000003",
     ),
+
     (
         "virtio.img",
         "56495254-0000-4000-8000-0000000000d4",
@@ -282,20 +285,24 @@ pub fn scratch_disks(log: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The arguments of `qemu::args` with the serial port written to `log`,
-/// no display, the debug exit device, QEMU's `edu` device for DMA tests,
-/// able to reach the first 4 GiB, an xHCI controller at 00:1d.0, the
-/// scratch disks of `scratch_disks` with the serial number `mikros`, the
-/// last as a USB mass storage device on port 1 of that controller, a USB
-/// hub on its port 2 with a USB keyboard on the hub's port 1, QEMU's
-/// i6300esb watchdog, whose memory BAR is 16 bytes long, and no
-/// reboot. The devices follow
-/// the IOMMU, which must come first.
-///
-/// With `logged`, as the durability run has it, QEMU logs every write and
-/// flush that reaches a scratch disk in the disk's `writes_log`, with its
-/// `blklogwrites` block driver, and the machine has the virtio-blk scratch
-/// disk too, after the other devices.
+// The arguments of `qemu::args` with the serial port written to `log`,
+// no display, the debug exit device, QEMU's `edu` device for DMA tests,
+// able to reach the first 4 GiB, an xHCI controller at 00:1d.0, the
+// scratch disks of `scratch_disks` with the serial number `mikros`, the
+// last as a USB mass storage device on port 1 of that controller, a USB
+// hub on its port 2 with a USB keyboard on the hub's port 1, QEMU's
+// i6300esb watchdog, whose memory BAR is 16 bytes long, and no
+// reboot. The devices follow
+// the IOMMU, which must come first.
+
+// With `logged`, as the durability run has it, QEMU logs every write and
+// flush that reaches a scratch disk in the disk's `writes_log`, with its
+// `blklogwrites` block driver, and the machine has the virtio-blk scratch
+// disk too, after the other devices.
+
+/// The arguments of `qemu::args` for the test machine, with the serial
+/// port written to `log` and the scratch disks attached; with `logged`,
+/// QEMU logs the writes to them too.
 pub fn test_args(mut args: Vec<String>, log: &Path, logged: bool) -> Vec<String> {
     if let Some(i) = args.iter().position(|a| a == "-serial") {
         args[i + 1] = format!("file:{}", log.display());
@@ -308,22 +315,27 @@ pub fn test_args(mut args: Vec<String>, log: &Path, logged: bool) -> Vec<String>
             let drive = format!("if=none,id={id},format=raw,file={}", path.display());
             return vec!["-drive".into(), drive];
         }
+
         let writes = dir.join(writes_log(name));
+        let file_dev = format!(
+            "driver=file,node-name={id}-file,filename={}",
+            path.display()
+        );
+        let log_dev = format!(
+            "driver=file,node-name={id}-log,filename={}",
+            writes.display()
+        );
+
+        let logger = format!(
+            "driver=blklogwrites,node-name={id},file={id}-file,log={id}-log,log-sector-size=512"
+        );
         vec![
             "-blockdev".into(),
-            format!(
-                "driver=file,node-name={id}-file,filename={}",
-                path.display()
-            ),
+            file_dev,
             "-blockdev".into(),
-            format!(
-                "driver=file,node-name={id}-log,filename={}",
-                writes.display()
-            ),
+            log_dev,
             "-blockdev".into(),
-            format!(
-                "driver=blklogwrites,node-name={id},file={id}-file,log={id}-log,log-sector-size=512"
-            ),
+            logger,
         ]
     };
 
@@ -423,9 +435,10 @@ fn boot(
     }
 }
 
+// `what` tells the run apart in the messages.
+
 /// Runs the integration tests of `disk` on `processor`, prints their
 /// results and fails unless they passed and the kernel logged `expected`.
-/// `what` tells the run apart in the messages.
 fn integration(
     args: &Args,
     processor: qemu::Processor,
@@ -436,6 +449,7 @@ fn integration(
     expected: &str,
 ) -> Result<()> {
     let code = boot(args, processor, timeout, disk, log)?;
+
     let serial = fs::read(log).with_context(|| format!("reading {}", log.display()))?;
     let serial = String::from_utf8_lossy(&serial);
     for line in serial.lines().filter(|l| l.contains("TEST")) {
@@ -516,27 +530,20 @@ pub fn run(args: &Args) -> Result<()> {
     image::create_for_tests(args.kind, &built, &disk, &cmdline)?;
     let log = dir.join("serial.log");
     let processor = qemu::Processor::available();
+
     // The boots run in lanes, each one after another, and the lanes side
     // by side, as many at once as `--jobs` says. The runs of the first
     // lane share the scratch disks of `dir`; those of the others each have
-
     // a directory of their own.
     let lanes: Vec<Lane<'_>> = vec![
         (
             "kernel",
             Box::new(|| {
-                integration(
-                    args,
-                    processor,
-                    args.timeout,
-                    &disk,
-                    &log,
-                    "",
-                    UEFI_SELFTEST_PASSED,
-                )?;
+                let expected = UEFI_SELFTEST_PASSED;
+                integration(args, processor, args.timeout, &disk, &log, "", expected)?;
+
                 // The kernel's tests once more on QEMU's AMD IOMMU, without the suites
                 // of ported projects, which do not depend on the IOMMU. Emulated, its
-
                 // DMA translation is about three times slower than the Intel one's.
                 if !args.machine.no_iommu {
                     let mut amd = args.clone();
@@ -563,7 +570,6 @@ pub fn run(args: &Args) -> Result<()> {
                 // Kernel page-table isolation applies only to Intel processors that do
                 // not report RDCL_NO: the host's under KVM with the bit hidden, or
                 // QEMU's emulated processor when it names that vendor. Emulation takes
-
                 // about five times as long as KVM.
                 if args.kind != Kind::Fuzz {
                     let isolation_disk = dir.join("isolation-disk.img");
@@ -930,17 +936,26 @@ mod tests {
 
     #[test]
     fn finds_the_interrupt_code_and_its_closures() {
-        let symbols = "\
+        #[rustfmt::skip]
+        let symbols = concat!(
+            "\
 ffffffff8006b040 0000000000000219 t kernel::idt::interrupt
 ffffffff8006aa30 00000000000001c3 t kernel::idt::after_interrupt
 ffffffff800929f0 0000000000000015 t kernel::timer::interrupt
+",
+
+            "\
 ffffffff8006fc40 00000000000003fb t kernel_core::sched::timer_interrupt
 ffffffff80070a30 0000000000000140 t kernel_core::sched::maintain
 ffffffff800cc860 0000000000000054 t kernel_core::sched::maintain::{closure#0}
+",
+
+            "\
 ffffffff800f9690 000000000000007a t <core::option::Option<i64>>::map_or::<i64, kernel_core::sched::maintain::{closure#0}>
 ffffffff8005be30 0000000000000010 t kernel::time::maintain
 ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
-";
+",
+        );
         let ranges = code_ranges(symbols, &INTERRUPT_FUNCTIONS).unwrap();
         assert_eq!(ranges.len(), 7);
 

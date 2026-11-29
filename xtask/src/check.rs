@@ -322,38 +322,19 @@ pub fn run(args: &Args) -> Result<()> {
     const MODULE_LAYOUT: [&str; 2] = ["-D", "clippy::self_named_module_files"];
 
     // The UEFI code of the boot manager and the bootloader is only compiled
-
     // for the UEFI target, and the kernel's for its own target.
+    #[rustfmt::skip]
     let clippy_runs: [&[&str]; 3] = [
+        &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+
         &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
+            "clippy", "--package", "bootmenu", "--package", "mikrosboot",
+            "--target", "x86_64-unknown-uefi", "--", "-D", "warnings",
         ],
+
         &[
-            "clippy",
-            "--package",
-            "bootmenu",
-            "--package",
-            "mikrosboot",
-            "--target",
-            "x86_64-unknown-uefi",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        &[
-            "clippy",
-            "--package",
-            "kernel-x86_64",
-            "--target",
-            crate::build::KERNEL_TARGET,
-            "--",
-            "-D",
-            "warnings",
+            "clippy", "--package", "kernel-x86_64",
+            "--target", crate::build::KERNEL_TARGET, "--", "-D", "warnings",
         ],
     ];
 

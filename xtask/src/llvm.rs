@@ -23,6 +23,7 @@ pub const SOURCE: &str = "llvm-project-23.1.4.src";
 const STAMP: &str = ".mikros-patches";
 
 /// The CMake options of the build: Clang and LLD for x86_64 only.
+#[rustfmt::skip]
 const CMAKE_OPTIONS: [&str; 16] = [
     "-DCMAKE_BUILD_TYPE=Release",
     "-DCMAKE_C_COMPILER=clang",
@@ -31,6 +32,7 @@ const CMAKE_OPTIONS: [&str; 16] = [
     "-DLLVM_ENABLE_PROJECTS=clang;lld",
     "-DLLVM_TARGETS_TO_BUILD=X86",
     "-DLLVM_ENABLE_ASSERTIONS=OFF",
+
     "-DLLVM_INCLUDE_TESTS=OFF",
     "-DLLVM_INCLUDE_BENCHMARKS=OFF",
     "-DLLVM_INCLUDE_EXAMPLES=OFF",
@@ -130,6 +132,7 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
     let build = dir().join("builtins");
     let target = crate::sysroot::TRIPLE;
 
+    #[rustfmt::skip]
     let args = [
         format!(
             "-DLLVM_DIR={}",
@@ -140,10 +143,12 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
         format!("-DCMAKE_ASM_COMPILER={}", tool("clang").display()),
         format!("-DCMAKE_AR={}", tool("llvm-ar").display()),
         format!("-DCMAKE_RANLIB={}", tool("llvm-ranlib").display()),
+
         format!("-DCMAKE_C_COMPILER_TARGET={target}"),
         format!("-DCMAKE_ASM_COMPILER_TARGET={target}"),
         "-DCMAKE_BUILD_TYPE=Release".to_owned(),
         "-DCMAKE_SYSTEM_NAME=Generic".to_owned(),
+
         // The C library is not built yet, only its headers installed.
         "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY".to_owned(),
         format!(
@@ -154,6 +159,7 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
             "-DCMAKE_ASM_FLAGS=-march=x86-64-v3 --sysroot={}",
             sysroot.display()
         ),
+
         "-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON".to_owned(),
         "-DCOMPILER_RT_BAREMETAL_BUILD=ON".to_owned(),
         "-DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON".to_owned(),
@@ -177,12 +183,16 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
         .context("building the compiler-rt builtins")
 }
 
+// Only the directories `parts` of the source are extracted, or all of it
+// when there are none, and without the directories `left_out`.
+
+// Extraction restores the archive's file times, so the files that the old
+// or the new patches touch are marked as changed for Ninja to rebuild what
+// depends on them.
+
 /// The source in `dir`, extracted from `archive` with every patch in the
 /// directory `patches` applied, and extracted again whenever the patches
-/// changed: only the directories `parts` of it, or all of it when there
-/// are none, and without the directories `left_out`. Extraction restores
-/// the archive's file times, so the files that the old or the new patches
-/// touch are marked as changed for Ninja to rebuild what depends on them.
+/// changed.
 pub fn patched_source(
     archive: &Path,
     dir: &Path,
