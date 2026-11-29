@@ -14,6 +14,7 @@ pub const USER0: u32 = 1 << 24;
 pub const USER1: u32 = 1 << 25;
 pub const INVALID_ARGS: i64 = -10;
 pub const BAD_HANDLE: i64 = -11;
+
 pub const ACCESS_DENIED: i64 = -13;
 pub const OUT_OF_RANGE: i64 = -14;
 pub const BUFFER_TOO_SMALL: i64 = -15;
@@ -98,6 +99,7 @@ pub fn spawn2(
     let stack = create_memory(stack_size)?;
     let at = map(s.process(), stack, stack_size)?;
     let mut thread = 0;
+
     let name = b"helper";
     // SAFETY: the pointers describe `name` and `thread`.
     let status =
@@ -121,6 +123,7 @@ pub fn call(
     deadline: i64,
 ) -> (i64, [u64; 2], [u8; 64], Handle) {
     let mut bytes = [0u8; 64];
+
     bytes[4..4 + request.len()].copy_from_slice(request);
     let handles = [handle.unwrap_or(0)];
     let mut reply = [0u8; 64];
@@ -137,6 +140,7 @@ pub fn call(
         1,
     ];
     let mut out = [0u64; 2];
+
     // SAFETY: the structure and the buffers it points to are valid.
     let status = unsafe {
         sys::channel_call(
@@ -242,6 +246,7 @@ pub fn futex_wake(addr: u64, count: u32) -> Result<u32> {
 pub fn read_sizes(channel: Handle, cap: usize, handles_cap: usize) -> (i64, u64, u64) {
     let (mut bytes, mut handles) = ([0u8; 16], [0 as Handle; 2]);
     let (mut len, mut count) = (0, 0);
+
     // SAFETY: the capacities are at most the sizes of the buffers.
     let status = unsafe {
         sys::channel_read(
@@ -254,6 +259,7 @@ pub fn read_sizes(channel: Handle, cap: usize, handles_cap: usize) -> (i64, u64,
             &mut count,
         )
     };
+
     (status, len, count)
 }
 

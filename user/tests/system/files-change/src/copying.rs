@@ -35,6 +35,7 @@ fn mv() -> String {
 fn tree(name: &str) -> Result<Scratch, Failure> {
     let dir = scratch(name)?;
     dir.write("a", "hello\n")?;
+
     std::fs::create_dir_all(dir.at("x/y")).map_err(|_| Failure {
         what: "making folders",
         status: -1,
@@ -54,11 +55,13 @@ fn cp_copies_a_file() -> Result<(), Failure> {
         "succeeding",
         copied.status == 0 && copied.err.is_empty(),
     )?;
+
     ensure(
         &copied,
         "naming the copy",
         copied.out == format!("{a} -> {b}\n"),
     )?;
+
     holds(
         "the same contents",
         dir.read("b").as_deref() == Some("hello\n"),
@@ -79,6 +82,7 @@ fn cp_copies_into_a_folder() -> Result<(), Failure> {
         "a in the folder",
         dir.read("x/y/a").as_deref() == Some("hello\n"),
     )?;
+
     holds(
         "f in the folder",
         dir.read("x/y/f").as_deref() == Some("one"),
@@ -111,6 +115,7 @@ fn cp_copies_folders_with_r() -> Result<(), Failure> {
     let copied = run(&cp(), &["-r", &x, &z])?;
     ensure(&copied, "succeeding with -r", copied.status == 0)?;
     holds("the file", dir.read("z/f").as_deref() == Some("one"))?;
+
     holds(
         "the folder's file",
         dir.read("z/y/g").as_deref() == Some("two"),
@@ -127,12 +132,14 @@ fn cp_archive_keeps_links() -> Result<(), Failure> {
         what: "making a link",
         status: -1,
     })?;
+
     let copied = run(&cp(), &["-a", &dir.at("x"), &dir.at("z")])?;
     ensure(
         &copied,
         "succeeding with -a",
         copied.status == 0 && copied.err.is_empty(),
     )?;
+
     let link = std::fs::read_link(dir.at("z/l")).ok();
     holds(
         "the link as a link",
@@ -154,6 +161,7 @@ fn cp_keeps_times_and_links() -> Result<(), Failure> {
         "succeeding with -p",
         kept.status == 0 && kept.err.is_empty(),
     )?;
+
     let modified = |p: &str| {
         std::fs::metadata(p)
             .ok()
@@ -172,6 +180,7 @@ fn cp_keeps_times_and_links() -> Result<(), Failure> {
         inode(&a).is_some() && inode(&a) == inode(&dir.at("h")),
     )?;
     let soft = run(&cp(), &["-s", &a, &dir.at("s")])?;
+
     ensure(&soft, "succeeding with -s", soft.status == 0)?;
     holds(
         "a link to the file",
@@ -188,6 +197,7 @@ fn cp_does_not_clobber() -> Result<(), Failure> {
     let b = dir.write("b", "old")?;
     let kept = run(&cp(), &["-n", &dir.at("a"), &b])?;
     ensure(&kept, "succeeding with -n", kept.status == 0)?;
+
     holds("the old contents", dir.read("b").as_deref() == Some("old"))?;
     let update = run(&cp(), &["-u", &dir.at("a"), &b])?;
     ensure(&update, "succeeding with -u", update.status == 0)?;
@@ -204,6 +214,7 @@ fn cp_names_a_missing_source() -> Result<(), Failure> {
     let missing = dir.at("nothing");
     let copied = run(&cp(), &[&missing, &dir.at("a"), &dir.at("x")])?;
     ensure(&copied, "failing", copied.status == 1)?;
+
     ensure(
         &copied,
         "naming the missing source",
@@ -227,6 +238,7 @@ fn cp_bad_arguments() -> Result<(), Failure> {
         ensure(&run, "refusing the arguments", run.status == 2)?;
         ensure(&run, "naming the command", run.err.starts_with("cp: "))?;
     }
+
     let several = run(&cp(), &[&a, &a, &dir.at("x/f")])?;
     ensure(&several, "failing without a folder", several.status == 1)?;
     ensure(
@@ -246,6 +258,7 @@ fn mv_renames() -> Result<(), Failure> {
         "succeeding",
         moved.status == 0 && moved.err.is_empty(),
     )?;
+
     ensure(
         &moved,
         "naming the move",
@@ -263,6 +276,7 @@ fn mv_renames() -> Result<(), Failure> {
         "in the folder",
         dir.read("x/b").as_deref() == Some("hello\n"),
     )?;
+
     let folder = run(&mv(), &[&dir.at("x"), &dir.at("w")])?;
     ensure(&folder, "renaming a folder", folder.status == 0)?;
     holds(
@@ -288,6 +302,7 @@ fn mv_names_a_missing_source() -> Result<(), Failure> {
     let missing = dir.at("nothing");
     let moved = run(&mv(), &[&missing, &dir.at("a"), &dir.at("x")])?;
     ensure(&moved, "failing", moved.status == 1)?;
+
     ensure(
         &moved,
         "naming the missing source",
@@ -313,6 +328,7 @@ fn mv_bad_arguments() -> Result<(), Failure> {
     let dir = tree("mv-arguments")?;
     let a = dir.at("a");
     let refused: [&[&str]; 2] = [&[&a], &["-T", &a, &dir.at("x"), &dir.at("b")]];
+
     for arguments in refused {
         let run = run(&mv(), arguments)?;
         ensure(&run, "refusing the arguments", run.status == 2)?;

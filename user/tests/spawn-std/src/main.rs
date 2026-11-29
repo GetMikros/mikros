@@ -47,6 +47,7 @@ fn main() -> ExitCode {
             Err(step) => ExitCode::from(step),
         },
         ["exit", n] => ExitCode::from(n.parse::<u8>().unwrap_or(255)),
+
         ["echo"] => {
             let mut input = Vec::new();
             let copied = std::io::stdin().read_to_end(&mut input).is_ok()
@@ -57,6 +58,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+
         ["env", name] => {
             println!("{}", std::env::var(name).as_deref().unwrap_or("unset"));
             ExitCode::SUCCESS
@@ -69,6 +71,7 @@ fn main() -> ExitCode {
             }
             Err(_) => ExitCode::FAILURE,
         },
+
         ["hostname"] => {
             let mut name = [0u8; 256];
             // SAFETY: the buffer is valid for its length.
@@ -79,6 +82,7 @@ fn main() -> ExitCode {
             println!("{}", String::from_utf8_lossy(&name[..end]));
             ExitCode::SUCCESS
         }
+
         ["sleep"] => loop {
             std::thread::sleep(Duration::from_secs(60));
         },
@@ -95,6 +99,7 @@ fn checks() -> Result<(), u8> {
     };
     // A C program's output and status.
     let hello = Command::new(HELLO).arg("world").output();
+
     match &hello {
         Ok(o) if !o.status.success() => {
             println!("{HELLO} ended with {}", o.status);
@@ -119,6 +124,7 @@ fn checks() -> Result<(), u8> {
         .args(["env", "SPAWN_STD"])
         .env("SPAWN_STD", "given")
         .output();
+
     check(env.is_ok_and(|o| o.stdout == b"given\n"))?;
     let cleared = Command::new(ME).args(["env", "PATH"]).env_clear().output();
     check(cleared.is_ok_and(|o| o.stdout == b"unset\n"))?;
@@ -141,6 +147,7 @@ fn checks() -> Result<(), u8> {
         child.kill()?;
         Ok((id, child.wait()?))
     });
+
     check(killed.is_ok_and(|(id, s)| id != 0 && s.signal() == Some(SIGKILL)))?;
     // Options that need fork are not supported.
     let unsupported = |command: &mut Command| {
@@ -159,6 +166,7 @@ fn checks() -> Result<(), u8> {
     check(unsupported(Command::new(ME).uid(0)))?;
     check(unsupported(Command::new(ME).gid(0)))?;
     check(unsupported(Command::new(ME).setsid(true)))?;
+
     // Nor can a child be given a process group.
     check(unsupported(Command::new(ME).process_group(0)))?;
     // A child starts in the folder it is given, or else in its parent's.
@@ -200,6 +208,7 @@ fn handles() -> Option<()> {
     let (mut reader, writer) = std::io::pipe().ok()?;
     let stream = writer.handle().ok()?;
     let mut actual = 0;
+
     // SAFETY: the pointers describe the bytes and `actual`.
     let status =
         unsafe { mikros_stream_write(stream.as_raw_handle(), b"raw".as_ptr(), 3, &mut actual) };
@@ -217,6 +226,7 @@ fn handles() -> Option<()> {
     child.take_process_handle().is_err().then_some(())?;
     // SAFETY: the call takes no pointers.
     let status = unsafe { mikros_process_signal(process.as_raw_handle(), SIGKILL as u32, 0) };
+
     let ended = child.wait().ok()?;
     (status == 0 && ended.signal() == Some(SIGKILL)).then_some(())?;
     let waited = Command::new(ME).args(["exit", "0"]).spawn().ok()?;

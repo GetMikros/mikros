@@ -14,6 +14,7 @@ const BASENAME: &str = "/system/bin/basename";
 fn tree(dir: &Folder, name: &str) -> Result<String, Failure> {
     let root = dir.path.join(name);
     let _ = fs::remove_dir_all(&root);
+
     fs::create_dir_all(root.join("sub/empty")).map_err(|_| failed("making the tree"))?;
     fs::write(root.join("a.txt"), b"12345").map_err(|_| failed("writing a.txt"))?;
     fs::write(root.join("b.log"), b"").map_err(|_| failed("writing b.log"))?;
@@ -47,6 +48,7 @@ pub fn names_and_types(dir: &Folder) -> Result<(), Failure> {
         "/sub/c.txt",
         "/sub/empty",
     ];
+
     found(&all, &root, "every entry, in the order of names", &every)?;
     let run_ = run(FIND, &[&root, "-name", "*.txt"])?;
     found(&run_, &root, "-name", &["/a.txt", "/sub/c.txt"])?;
@@ -72,6 +74,7 @@ pub fn names_and_types(dir: &Folder) -> Result<(), Failure> {
         "depths, -o and parentheses",
         &["/b.log", "/sub"],
     )?;
+
     let run_ = run(
         FIND,
         &[
@@ -90,6 +93,7 @@ pub fn sizes_and_empty(dir: &Folder) -> Result<(), Failure> {
     found(&run_, &root, "-size in bytes", &["/a.txt"])?;
     let run_ = run(FIND, &[&root, "-empty"])?;
     found(&run_, &root, "-empty", &["/b.log", "/sub/empty"])?;
+
     // tmpfs keeps times since boot, so the files are given the time of
     // now first.
     for file in ["a.txt", "b.log", "sub/c.txt"] {
@@ -107,6 +111,7 @@ pub fn sizes_and_empty(dir: &Folder) -> Result<(), Failure> {
         "-mmin and -mtime",
         &["/a.txt", "/b.log", "/sub/c.txt"],
     )?;
+
     let run_ = run(
         FIND,
         &[
@@ -131,6 +136,7 @@ pub fn exec(dir: &Folder) -> Result<(), Failure> {
         FIND,
         &[&root, "-name", "*.txt", "-exec", BASENAME, "-a", "{}", "+"],
     )?;
+
     wrote(&batch, "-exec ... {} + with every entry", "a.txt\nc.txt\n")?;
     let false_ = run(
         FIND,
@@ -153,6 +159,7 @@ pub fn exec(dir: &Folder) -> Result<(), Failure> {
             ";",
         ],
     )?;
+
     refused(
         &missing,
         "a command that does not start",
@@ -169,6 +176,7 @@ pub fn json(dir: &Folder) -> Result<(), Failure> {
         format!("[{{\"path\":\"{root}/a.txt\",\"type\":\"file\",\"size\":5,\"modified\":\"");
     let ok = run_.status == 0 && run_.out.starts_with(&start) && run_.out.ends_with("Z\"}]\n");
     ensure(&run_, "an array of one object", ok)?;
+
     let run_ = run(FIND, &["--json", &root, "-name", "*.zzz"])?;
     wrote(&run_, "an empty array", "[]\n")?;
     let run_ = run(FIND, &[&root, "-maxdepth", "1", "-type", "l", "--json"])?;
@@ -188,6 +196,7 @@ pub fn delete(dir: &Folder) -> Result<(), Failure> {
     let kept = Path::new(&format!("{root}/b.log")).exists();
     ensure(&run_, "the others kept", kept)?;
     let run_ = run(FIND, &[&root, "-path", "*/sub*", "-delete"])?;
+
     let gone = !Path::new(&format!("{root}/sub")).exists();
     ensure(
         &run_,
@@ -221,6 +230,7 @@ pub fn unreadable_folder(dir: &Folder) -> Result<(), Failure> {
         "find: cannot read folder ",
         "gone",
     )?;
+
     let after = lines(&run_, &root);
     ensure(&run_, "going on", after == ["/a.txt", "/sub/c.txt"])?;
     let run_ = run(
@@ -235,6 +245,7 @@ pub fn unreadable_folder(dir: &Folder) -> Result<(), Failure> {
         "find: cannot access ",
         "nothing",
     )?;
+
     ensure(
         &run_,
         "still walking the other",

@@ -32,6 +32,7 @@
 #include <mikros/syscalls.h>
 #include <errno.h>
 #include <stdint.h>
+
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -63,6 +64,7 @@ struct state {
 	 * typed: 1 until the frame of the second colour is presented, then
 	 * 2. */
 	int keymap, repeat, focused, typed;
+
 	/* Whether the key L asked for the second login: 1 until the login
 	 * was made, then 2. */
 	int again;
@@ -228,6 +230,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 	if (vkCreateSemaphore(device, &semaphore_info, NULL, &acquired) != VK_SUCCESS ||
 	    vkCreateSemaphore(device, &semaphore_info, NULL, &drawn) != VK_SUCCESS)
 		return 50;
+
 	uint32_t index;
 	if (vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE,
 				  &index) != VK_SUCCESS)
@@ -251,6 +254,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 		return 53;
 	VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 	vkBeginCommandBuffer(commands, &begin);
+
 	VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 	VkImageMemoryBarrier barrier = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -274,6 +278,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 	vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
 			     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &barrier);
 	if (vkEndCommandBuffer(commands) != VK_SUCCESS)
+
 		return 54;
 	VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
 	VkSubmitInfo submit = {
@@ -297,6 +302,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 		.pSwapchains = &swapchain,
 		.pImageIndices = &index,
 	};
+
 	if (vkQueuePresentKHR(queue, &present_info) != VK_SUCCESS)
 		return 56;
 	return 0;
@@ -314,6 +320,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		.pApplicationName = "greeter-probe",
 		.apiVersion = VK_API_VERSION_1_1,
 	};
+
 	VkInstanceCreateInfo instance_info = {
 		.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
 		.pApplicationInfo = &app,
@@ -340,6 +347,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		return 32;
 	/* The first queue family that draws and presents. */
 	VkQueueFamilyProperties families[8];
+
 	uint32_t family_count = 8, family = UINT32_MAX;
 	vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, families);
 	for (uint32_t i = 0; i < family_count && family == UINT32_MAX; i++) {
@@ -367,6 +375,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		.enabledExtensionCount = 1,
 		.ppEnabledExtensionNames = device_extensions,
 	};
+
 	VkDevice device;
 	if (vkCreateDevice(physical, &device_info, NULL, &device) != VK_SUCCESS)
 		return 34;
@@ -381,6 +390,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 	uint32_t format_count = 16;
 	VkResult got = vkGetPhysicalDeviceSurfaceFormatsKHR(physical, target, &format_count, formats);
 	if (got != VK_SUCCESS && got != VK_INCOMPLETE)
+
 		return 36;
 	int unorm = 0;
 	for (uint32_t i = 0; i < format_count; i++)
@@ -397,6 +407,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		.minImageCount = images_wanted,
 		.imageFormat = VK_FORMAT_B8G8R8A8_UNORM,
 		.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+
 		.imageExtent = {(uint32_t)s->width, (uint32_t)s->height},
 		.imageArrayLayers = 1,
 		.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
@@ -429,6 +440,7 @@ static int log_in(const char *name, const char *password)
 	if (login == 0)
 		return 60;
 	mikros_midl_arena_t arena;
+
 	mikros_midl_arena_init(&arena, arena_memory, sizeof arena_memory);
 	mikros_midl_string_t n = {name, strlen(name)};
 	mikros_midl_string_t p = {password, strlen(password)};
@@ -457,6 +469,7 @@ static int control(void)
  * manager's `wayland` protocol, and reads its globals: 0 when it did, 10
  * when there is no connection and 11 when the registry cannot be read. */
 static int client(void)
+
 {
 	struct wl_display *display = wl_display_connect(NULL);
 	if (!display) {
@@ -464,6 +477,7 @@ static int client(void)
 		return 10;
 	}
 	struct wl_registry *registry = wl_display_get_registry(display);
+
 	if (!registry || wl_display_roundtrip(display) < 0) {
 		fprintf(stderr, "greeter-probe: no registry (errno %d)\n", errno);
 		return 11;
@@ -484,6 +498,7 @@ int main(int argc, char **argv)
 		return control();
 	if (argc == 2 && strcmp(argv[1], "--client") == 0)
 		return client();
+
 	if (argc == 2 && strcmp(argv[1], "--window") == 0)
 		return window();
 	if (argc == 2 && strcmp(argv[1], "--protocols") == 0)
@@ -499,6 +514,7 @@ int main(int argc, char **argv)
 	struct wl_display *display = fd < 0 ? NULL : wl_display_connect_to_fd(fd);
 	if (!display)
 		return 10;
+
 	struct wl_registry *registry = wl_display_get_registry(display);
 	wl_registry_add_listener(registry, &registry_listener, &s);
 	if (wl_display_roundtrip(display) < 0 || !s.compositor || !s.wm_base)
@@ -514,6 +530,7 @@ int main(int argc, char **argv)
 	xdg_surface_add_listener(xdg, &surface_listener, &s);
 	struct xdg_toplevel *toplevel = xdg_surface_get_toplevel(xdg);
 	xdg_toplevel_add_listener(toplevel, &toplevel_listener, &s);
+
 	xdg_toplevel_set_fullscreen(toplevel, NULL);
 	wl_surface_commit(surface);
 	while (!s.configured)
@@ -528,6 +545,7 @@ int main(int argc, char **argv)
 	/* With `--then <name> <password>` after the first login, the key L
 	 * logs that second user in. */
 	const char *then_name = NULL, *then_password = NULL;
+
 	if (argc == 7 && strcmp(argv[4], "--then") == 0) {
 		then_name = argv[5];
 		then_password = argv[6];
@@ -544,6 +562,7 @@ int main(int argc, char **argv)
 			if (failed)
 				return failed;
 		}
+
 		if (s.typed == 1) {
 			s.typed = 2;
 			failed = present(&s, &TYPED);

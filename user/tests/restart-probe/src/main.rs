@@ -8,6 +8,7 @@
 //! - As `system.restart-probe`, in the bus restart runs of `cargo xtask
 //!   test`, with the root file system on a disk behind a virtio-blk, NVMe
 //!   or AHCI controller, it kills the PCI bus driver, and then every
+
 //!   driver of a disk controller, among them the one of the root's disk.
 //!   Around each kill it writes and syncs part of a file on the root
 //!   before the kill and the rest after it, and the file must read back
@@ -32,6 +33,7 @@ use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::__midl::{ClientEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::fs::{
     Filesystem, FilesystemAsyncClient, Node, NodeAsyncClient, OpenFlags, Rights,
 };
@@ -50,6 +52,7 @@ const LOG_ID: u32 = 2;
 const FILESYSTEM: &str = "device.filesystem";
 const RTC: &str = "device.rtc";
 const BUS_DRIVER: &str = "system.driver.pcibus";
+
 /// The drivers of the disk controllers that the root's disk can be
 /// behind. The probe kills them all, as it cannot tell which process
 /// serves the root's disk.
@@ -77,6 +80,7 @@ const LIBRARY_USER: &str = "/system/bin/library-user";
 /// The user of the caller, for `Spawn`, and the rights of a handle copy.
 const CALLER_USER: u32 = u32::MAX;
 const SAME_RIGHTS: u32 = 1 << 31;
+
 /// How long the root may take to be published, the processor emulated,
 /// and how long the bus driver may take to run again.
 const ROOT_LIMIT: i64 = 240_000 * MS;
@@ -92,6 +96,7 @@ const SETTLE: i64 = 3_000 * MS;
 /// run is not about. The AHCI driver takes about a second to look at the
 /// ports of an empty controller.
 const STABLE: i64 = 3_000 * MS;
+
 const STARTING: i64 = 5_000 * MS;
 /// The file written across each kill, in pieces of `PIECE` bytes:
 /// `BEFORE` before the kill and `AFTER` after it, each synced.
@@ -129,6 +134,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let log = managed
         .handles
         .iter()
@@ -149,6 +155,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         true => executor.block_on(acpi(&directory, &launcher, &reactor)),
         false => executor.block_on(bus(&directory, &launcher, &reactor, log)),
     };
+
     if passed.is_some() {
         mikros_rt::log!(Info, "restart-probe: PASSED");
     }
@@ -164,6 +171,7 @@ async fn drivers(launcher: &LauncherAsyncClient) -> Option<BTreeSet<(String, u32
         return failed("listing the processes");
     };
     let mut drivers = BTreeSet::new();
+
     for pid in listed.pids {
         if let Ok(Ok(info)) = launcher.get_info(pid).await
             && info.info.app_id.starts_with(DRIVER_PREFIX)
@@ -178,6 +186,7 @@ async fn drivers(launcher: &LauncherAsyncClient) -> Option<BTreeSet<(String, u32
 /// published.
 async fn root(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Option<NodeAsyncClient> {
     let limit = now() + ROOT_LIMIT;
+
     loop {
         let listed = directory.list(FILESYSTEM.into()).await;
         if matches!(&listed, Ok(Ok(l)) if l.instances.iter().any(|i| i == "root")) {
@@ -196,6 +205,7 @@ async fn root(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Option<Nod
     if !matches!(connected, Ok(Ok(_))) {
         return failed("connecting to the root file system");
     }
+
     let fs = FilesystemAsyncClient::new(ClientEnd::new(client.into_handle()), reactor.clone());
     let (node, node_server) = endpoints::<Node>().ok()?;
     let rights = Rights(Rights::READ.0 | Rights::WRITE.0);
@@ -214,6 +224,7 @@ async fn kill(
     apps: &[&str],
 ) -> Option<(BTreeSet<(String, u32)>, Vec<(String, u32)>)> {
     let mut before = drivers(launcher).await?;
+
     let mut since = now();
     while now() < since + STABLE {
         let _ = reactor.sleep_until(now() + 100 * MS).await;
@@ -233,6 +244,7 @@ async fn kill(
     if found.is_empty() {
         return failed("finding a driver to kill");
     }
+
     for (app, pid) in &found {
         if !matches!(launcher.kill(*pid, KILL).await, Ok(Ok(_))) {
             return failed("killing the driver");
@@ -263,6 +275,7 @@ async fn restarted(
                 .filter(|&(a, pid)| a == app && !killed.contains(&(a.clone(), *pid)));
             new.count() >= killed.iter().filter(|(a, _)| a == app).count()
         };
+
         if killed.iter().all(|(app, _)| again(app)) {
             break;
         }
@@ -291,6 +304,7 @@ async fn acpi(
     reactor: &Reactor,
 ) -> Option<()> {
     let rtc = rtc(directory, reactor).await?;
+
     let (before, killed) = kill(launcher, reactor, &[ACPI_DRIVER]).await?;
     restarted(launcher, reactor, &killed, &before).await?;
     match rtc.get().await {
@@ -302,6 +316,7 @@ async fn acpi(
 /// The clock's service, once it is published.
 async fn rtc(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Option<RtcAsyncClient> {
     let limit = now() + ROOT_LIMIT;
+
     let instance = loop {
         if let Ok(Ok(listed)) = directory.list(RTC.into()).await
             && let Some(instance) = listed.instances.into_iter().next()
@@ -313,6 +328,7 @@ async fn rtc(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Option<RtcA
         }
         let _ = reactor.sleep_until(now() + 50 * MS).await;
     };
+
     let (client, server) = endpoints::<Rtc>().ok()?;
     let connected = directory
         .connect(RTC.into(), Some(instance), server.into_handle())
@@ -333,6 +349,7 @@ async fn bus(
     log: Option<OwnedHandle>,
 ) -> Option<()> {
     let root = root(directory, reactor).await?;
+
     let (file, server) = endpoints::<Node>().ok()?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rights = Rights(Rights::READ.0 | Rights::WRITE.0);
@@ -344,6 +361,7 @@ async fn bus(
         return failed("creating the file");
     }
     let file = NodeAsyncClient::new(file, reactor.clone());
+
     let write = async |i: u32| -> Option<()> {
         let at = u64::from(i) * PIECE as u64;
         let written = file.write(at, piece(i)).await;
@@ -360,6 +378,7 @@ async fn bus(
         for i in 0..pieces {
             let at = u64::from(i) * PIECE as u64;
             let mut read = Vec::new();
+
             while read.len() < PIECE {
                 let want = (PIECE - read.len()) as u32;
                 let data = match file.read(at + read.len() as u64, want).await {
@@ -371,6 +390,7 @@ async fn bus(
                 }
                 read.extend_from_slice(&data);
             }
+
             if read != piece(i) {
                 return failed("finding what was written");
             }
@@ -384,6 +404,7 @@ async fn bus(
             write(i).await?;
         }
         let (before, killed) = kill(launcher, reactor, apps).await?;
+
         for i in pieces + BEFORE..pieces + BEFORE + AFTER {
             write(i).await?;
         }
@@ -391,6 +412,7 @@ async fn bus(
         pieces += BEFORE + AFTER;
         read_back(pieces).await?;
     }
+
     if !matches!(root.unlink(FILE.into(), false).await, Ok(Ok(_))) {
         return failed("removing the file");
     }
@@ -407,6 +429,7 @@ async fn dynamic(launcher: &LauncherAsyncClient, log: Option<OwnedHandle>) -> Op
     {
         return failed("finding the dynamic program only on the root");
     }
+
     let handles = log
         .map(|handle| StartupHandle {
             role: HandleRole::User,
@@ -419,6 +442,7 @@ async fn dynamic(launcher: &LauncherAsyncClient, log: Option<OwnedHandle>) -> Op
     let Ok(pid) = spawn(launcher, BINARY, &[BINARY, DYNAMIC], handles).await else {
         return failed("starting a copy of the probe");
     };
+
     match exit_code(launcher, pid).await {
         Some(0) => {
             mikros_rt::log!(Info, "restart-probe: ran {LIBRARY_USER} from the root");
@@ -443,6 +467,7 @@ async fn library_user(launcher: &LauncherAsyncClient) -> i64 {
             return 1;
         }
     };
+
     match exit_code(launcher, pid).await {
         Some(0) => 0,
         code => {
@@ -462,6 +487,7 @@ async fn spawn(
 ) -> Result<u32, Option<Status>> {
     let request = SpawnRequest {
         path: path.into(),
+
         arguments: argument_memory(arguments).ok_or(None)?,
         handles,
         app_id: None,
@@ -496,6 +522,7 @@ fn argument_memory(arguments: &[&str]) -> Option<OwnedHandle> {
         bytes.extend_from_slice(argument.as_bytes());
         bytes.push(0);
     }
+
     let mut mem = 0;
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::mem_create(4096, 0, &mut mem) } != mikros_rt::OK {
@@ -517,6 +544,7 @@ fn arguments(mem: &OwnedHandle) -> Vec<String> {
     if read != mikros_rt::OK {
         return Vec::new();
     }
+
     let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
     bytes[8..]
         .split(|&b| b == 0)

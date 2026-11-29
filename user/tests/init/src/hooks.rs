@@ -7,6 +7,7 @@ use crate::{
     touch_stack, u32_at, wait, wait_until_blocked, write_faults,
 };
 use core::cell::Cell;
+
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use mikros_rt::sys::{self, Handle};
 use mikros_rt::{Startup, log};
@@ -71,6 +72,7 @@ fn fail_each(
     mut undo: impl FnMut() -> Result,
 ) -> Result<u64> {
     let before = charges(s)?;
+
     let mut failed = 0;
 
     for after in 1..=256 {
@@ -80,12 +82,14 @@ fn fail_each(
             check("succeeding when no allocation fails", status)?;
             return Ok(failed);
         }
+
         match status {
             0 => undo()?,
             NO_MEMORY => {
                 ensure("changing nothing", unchanged()?)?;
                 failed += 1;
             }
+
             _ => {
                 let what = "failing with ERR_NO_MEMORY";
                 return Err(Failure { what, status });
@@ -93,6 +97,7 @@ fn fail_each(
         }
         ensure("keeping the charges", charges(s)? == before)?;
     }
+
     ensure("reaching the end of the allocations", false)?;
     Ok(0)
 }
@@ -111,6 +116,7 @@ fn failed_allocations(s: &Startup) -> Result {
     // Faults on the stack would allocate frames while one is to fail.
     touch_stack();
     let (out, other) = (Cell::new(0), Cell::new(0));
+
     let none = || Ok(out.get() == 0);
     let close_out = || close(out.get());
     let create_event = || {
@@ -147,6 +153,7 @@ fn failed_allocations(s: &Startup) -> Result {
     let read_back = || {
         let mut buf = [0u8; 100];
         let (mut len, mut count) = (0, 0);
+
         // SAFETY: the pointers describe the buffers.
         check("reading the message back", unsafe {
             sys::channel_read(
@@ -160,6 +167,7 @@ fn failed_allocations(s: &Startup) -> Result {
             )
         })
     };
+
     let n = fail_each(s, HEAP, write, kept, read_back)?;
     ensure("allocating for a message", n > 0)?;
     ensure("moving the handle once written", koid(event.get()).is_err())?;
@@ -173,6 +181,7 @@ fn failed_allocations(s: &Startup) -> Result {
         // SAFETY: the pointer and length describe the bytes.
         let commit = || unsafe { sys::mem_write(mem, offset, [1u8; 8].as_ptr(), 8) };
         let zero = || Ok(mem_read_at::<8>(mem, offset)? == [0; 8]);
+
         // SAFETY: the call takes no pointers.
         let decommit = || {
             check("decommitting", unsafe {
@@ -189,6 +198,7 @@ fn failed_allocations(s: &Startup) -> Result {
         // SAFETY: the out pointer is valid for the call.
         unsafe { sys::vm_map(s.process, PERM_READ, 0, mem, 0, PAGE_SIZE, at.as_ptr()) }
     };
+
     // SAFETY: the call takes no pointers.
     let unmap = || {
         check("unmapping", unsafe {
@@ -210,12 +220,14 @@ fn failed_allocations(s: &Startup) -> Result {
         let n = fail_each(s, kind, create_process, none, close_out)?;
         ensure("allocating for a process", n > 0)?;
         let process = out.get();
+
         let create_thread = || {
             other.set(0);
             // SAFETY: the pointers describe `name` and `other`.
             unsafe { sys::thread_create(process, name.as_ptr(), 7, other.as_ptr()) }
         };
         let close_other = || close(other.get());
+
         let n = fail_each(s, kind, create_thread, || Ok(other.get() == 0), close_other)?;
         ensure("allocating for a thread", n > 0)?;
         close(other.get())?;
@@ -231,6 +243,7 @@ fn allocation_failures_per_thread(s: &Startup) -> Result {
     const FAR: u64 = 1 << 40;
     let name = b"other";
     let mut other = 0;
+
     // SAFETY: the pointers describe `name` and `other`.
     check("creating a thread", unsafe {
         sys::thread_create(s.process, name.as_ptr(), 5, &mut other)
@@ -252,6 +265,7 @@ fn allocation_failures_per_thread(s: &Startup) -> Result {
         "reporting the thread's frame failure",
         fail_alloc(other, FRAMES, 0)? == 3,
     )?;
+
     let left = fail_alloc(s.thread, HEAP, 0)?;
     ensure(
         "keeping the test's own failure",
@@ -264,6 +278,7 @@ fn allocation_failures_per_thread(s: &Startup) -> Result {
 /// and returns whether it terminated.
 fn terminated_or_readable(process: Handle, channel: Handle) -> Result<bool> {
     let deadline = in_time();
+
     loop {
         if wait(process, TERMINATED, 0).1 & TERMINATED != 0 {
             return Ok(true);
@@ -293,6 +308,7 @@ fn unqueued_exception_report(s: &Startup) -> Result {
             check("creating an exception channel", unsafe {
                 sys::exception_channel_create(process, 0, &mut channel)
             })?;
+
             let (koids, count) = thread_list(process)?;
             ensure("listing the thread", count == 1)?;
             let status;
@@ -300,6 +316,7 @@ fn unqueued_exception_report(s: &Startup) -> Result {
             check("getting the thread", status)?;
             fail_alloc(thread, HEAP, failed + 1).map(drop)
         })?;
+
         let mut handles = [thread, channel, bootstrap, process, 0];
         let terminated = terminated_or_readable(process, channel)?;
         let reached = fail_alloc(thread, HEAP, 0)? == 0;
@@ -322,6 +339,7 @@ fn unqueued_exception_report(s: &Startup) -> Result {
                     Info,
                     "{unqueued} of {failed} failed allocations left a report unqueued"
                 );
+
                 ensure(
                     "reporting the undefined instruction",
                     u32_at(&report, 0) == UNDEFINED_INSTRUCTION,
@@ -366,6 +384,7 @@ fn maintenance_deadlines(_: &Startup) -> Result {
     let start = now();
     let clock = set_interval(CLOCK, 2 * MS)?;
     let reseed = set_interval(RESEED, 25 * MS)?;
+
     sleep_ms(200);
     let end = now();
     let clock_after = set_interval(CLOCK, -1)?;
@@ -384,6 +403,7 @@ fn maintenance_deadlines(_: &Startup) -> Result {
         "reseeding no more often than the interval",
         reseeded <= 1 + (now() - start) / (25 * MS),
     )?;
+
     ensure(
         "reseeding within the interval",
         reseed_after[2] >= end - 50 * MS,
@@ -414,6 +434,7 @@ fn random_sources() -> u32 {
     let rdseed = __cpuid(0).eax >= 7 && __cpuid_count(7, 0).ebx & (1 << 18) != 0;
     let rdrand = __cpuid(1).ecx & (1 << 30) != 0;
     let mut sources = 0;
+
     if rdseed {
         sources |= RDSEED;
     }
@@ -438,6 +459,7 @@ fn reseeded() -> Result<(bool, i64)> {
 /// the other alone, when CPUID reports it.
 fn failed_random_sources(_: &Startup) -> Result {
     let sources = random_sources();
+
     ensure("finding a hardware random source", sources != 0)?;
     set_interval(RESEED, 5 * MS)?;
     fail_random(RDSEED | RDRAND)?;
@@ -452,6 +474,7 @@ fn failed_random_sources(_: &Startup) -> Result {
         check("drawing again", sys::system_get_random(b.as_mut_ptr(), 64))?;
     }
     ensure("drawing new bytes", a != b && a != [0; 64] && b != [0; 64])?;
+
     for (failing, other) in [(RDSEED, RDRAND), (RDRAND, RDSEED), (0, sources)] {
         if sources & other == 0 {
             continue;
@@ -495,6 +518,7 @@ extern "sysv64" fn act_at_stop(event: u64, mem: u64) -> ! {
             false => seal(mem, 1 << 3),
         };
     }
+
     ACTED.store(status as u64, Ordering::Release);
     // SAFETY: the calls take no pointers.
     unsafe {
@@ -514,6 +538,7 @@ const REGIONS: u64 = 513;
 /// the status of `vm_protect`, and the address of the pages.
 fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Result<(i64, u64)> {
     let len = REGIONS * PAGE_SIZE;
+
     let range = create_memory(len)?;
     let base = map(s.process, range, len)?;
     // SAFETY: the call takes no pointers.
@@ -529,6 +554,7 @@ fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Resul
             _ => middle,
         };
         let mut at = 0;
+
         let options = PERM_READ | SPECIFIC;
         let addr = base + page * PAGE_SIZE;
         // SAFETY: the out pointer is valid for the call.
@@ -542,6 +568,7 @@ fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Resul
     check("creating an event", unsafe {
         sys::event_create(0, &mut event)
     })?;
+
     let acted_on = if REVOKING.load(Ordering::Acquire) {
         last
     } else {
@@ -558,6 +585,7 @@ fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Resul
         wait(helper, TERMINATED, in_time()).0 == 0,
     )?;
     check("sealing or revoking", ACTED.load(Ordering::Acquire) as i64)?;
+
     ensure(
         "stopping at the point",
         wait(event, USER0 | USER1, 0).1 == USER0 | USER1,
@@ -575,6 +603,7 @@ fn protect_beside(s: &Startup, point: u32, first: Handle, last: Handle) -> Resul
 /// so does one revoked between the steps that change them.
 fn protect_meets_seal_and_revocation(s: &Startup) -> Result {
     const SEGV: u32 = 11;
+
     let mut action = [0u8; 32];
     action[0x00..0x08].copy_from_slice(&(skip_fault as *const () as u64).to_le_bytes());
     action[0x10..0x18].copy_from_slice(&(signal_restorer as *const () as u64).to_le_bytes());
@@ -591,6 +620,7 @@ fn protect_meets_seal_and_revocation(s: &Startup) -> Result {
         let (status, base) = protect_beside(s, REGION_CHECK, first, last)?;
         ensure("refusing the sealed region", status == ACCESS_DENIED)?;
         ensure("keeping the sealed region", write_faults(base))?;
+
         ensure("changing the next region", !write_faults(base + PAGE_SIZE))?;
         ensure(
             "changing the last region",
@@ -606,6 +636,7 @@ fn protect_meets_seal_and_revocation(s: &Startup) -> Result {
         let (status, base) = protect_beside(s, REGION_CHANGE, unsealed, paged)?;
         ensure("refusing the revoked region", status == ACCESS_DENIED)?;
         ensure("changing the first region", !write_faults(base))?;
+
         ensure("changing the next region", !write_faults(base + PAGE_SIZE))?;
         // SAFETY: the call takes no pointers.
         check("unmapping", unsafe { sys::vm_unmap(s.process, base, len) })?;
@@ -614,6 +645,7 @@ fn protect_meets_seal_and_revocation(s: &Startup) -> Result {
         }
         Ok(())
     })();
+
     // SAFETY: the pointer describes `old`.
     unsafe { sys::signal_set_action(SEGV, old.as_ptr(), core::ptr::null_mut()) };
     result
@@ -629,6 +661,7 @@ extern "sysv64" fn change_handle_value(event: u64, value: u64) -> ! {
     if wait(event as Handle, USER0, in_time()).0 == 0 {
         HANDLE_VALUE.store(value as Handle, Ordering::Release);
     }
+
     // SAFETY: the calls take no pointers.
     unsafe {
         sys::object_signal(event as Handle, 0, USER1);
@@ -643,6 +676,7 @@ extern "sysv64" fn change_handle_value(event: u64, value: u64) -> ! {
 /// the one that is moved.
 fn message_handles_read_once(s: &Startup) -> Result {
     let (mut a, mut b, mut named, mut other, mut event) = (0, 0, 0, 0, 0);
+
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
         check("creating a channel", sys::channel_create(0, &mut a, &mut b))?;
@@ -657,6 +691,7 @@ fn message_handles_read_once(s: &Startup) -> Result {
     wait_until_blocked(helper)?;
     preempt_at(MESSAGE_HANDLES, 1, event)?;
     let values = HANDLE_VALUE.as_ptr();
+
     // SAFETY: the handle array is the one value in `HANDLE_VALUE`.
     let status = unsafe { sys::channel_write(a, core::ptr::null(), 0, values, 1) };
     preempt_at(MESSAGE_HANDLES, 0, INVALID)?;
@@ -674,6 +709,7 @@ fn message_handles_read_once(s: &Startup) -> Result {
     ensure("keeping the other handle", koid(other).is_ok())?;
     let mut received = 0;
     let (mut len, mut count) = (0, 0);
+
     // SAFETY: the pointers describe one handle and the sizes.
     check("reading the message", unsafe {
         sys::channel_read(

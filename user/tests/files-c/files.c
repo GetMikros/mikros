@@ -16,6 +16,7 @@
 #include <pwd.h>
 #include <sched.h>
 #include <spawn.h>
+
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -48,6 +49,7 @@ static int fails_with(int result, int error)
 /* Copies the file `from` to the new file `to`, and returns 0 when it
  * did. */
 static int copy(const char *from, const char *to)
+
 {
 	char buffer[4096];
 	ssize_t n;
@@ -69,6 +71,7 @@ int main(int argc, char **argv)
 	int status;
 	if (argc == 2 && strcmp(argv[1], "--umask") == 0)
 		return umask(0);
+
 	if (argc != 2)
 		return 100;
 	snprintf(dir, sizeof dir, "%s/files-c", argv[1]);
@@ -111,6 +114,7 @@ int main(int argc, char **argv)
 	CHECK(utimensat(AT_FDCWD, a, times, 0) == 0);
 	CHECK(stat(a, &st) == 0 && st.st_atime == 1000 && st.st_mtime == 2000);
 	struct timespec omit[2] = {{0, UTIME_OMIT}, {3000, 0}};
+
 	CHECK(utimensat(AT_FDCWD, a, omit, 0) == 0);
 	CHECK(stat(a, &st) == 0 && st.st_atime == 1000 && st.st_mtime == 3000);
 	/* Now is known once the time service gave the time. */
@@ -160,6 +164,7 @@ int main(int argc, char **argv)
 	errno = 0;
 	CHECK(getpriority(PRIO_PROCESS, 0) == 0 && errno == 0);
 	CHECK(fails_with(setpriority(PRIO_PROCESS, 0, 0), EPERM));
+
 	CHECK(nice(0) == 0 && fails_with(nice(1), EPERM));
 	/* Yielding the processor succeeds, also as pthread_yield, which the
 	 * C library exports without a header declaring it. */
@@ -175,6 +180,7 @@ int main(int argc, char **argv)
 		listed_self |= pids[i] == getpid();
 	CHECK(listed > 0 && listed_self && mikros_process_list(NULL, 0) > 0);
 	struct mikros_process_info own;
+
 	CHECK(mikros_process_info(getpid(), &own) == 0 && own.pid == getpid()
 	      && own.parent == getppid() && own.user == getuid()
 	      && strcmp(own.app_id, "system.cli") == 0
@@ -198,6 +204,7 @@ int main(int argc, char **argv)
 	CHECK(pw->pw_gid == uid && (pw = getpwnam("ada")) && pw->pw_uid == uid);
 	CHECK((pw = getpwuid(0)) && strcmp(pw->pw_name, "system") == 0 && strcmp(pw->pw_dir, "/") == 0);
 	errno = 0;
+
 	CHECK(!getpwnam("nobody") && errno == 0);
 	struct group *gr = getgrgid(1);
 	CHECK(gr && strcmp(gr->gr_name, "admin") == 0 && gr->gr_mem[0] && !gr->gr_mem[1]);

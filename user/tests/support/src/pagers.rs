@@ -29,6 +29,7 @@ pub extern "sysv64" fn pager_thread(port: u64, mem: u64) -> ! {
         let Ok(source) = create_memory(PAGE_SIZE) else {
             break;
         };
+
         let text = [
             b'p',
             b'a',
@@ -38,6 +39,7 @@ pub extern "sysv64" fn pager_thread(port: u64, mem: u64) -> ! {
             // Tests check the label of the first pages only.
             b'0'.wrapping_add((offset / PAGE_SIZE) as u8),
         ];
+
         let _ = mem_write_at(source, 0, &text);
         // SAFETY: the call takes no pointers.
         unsafe { sys::pager_supply(pager, mem as Handle, offset, PAGE_SIZE, source, 0) };
@@ -52,6 +54,7 @@ pub extern "sysv64" fn pager_thread(port: u64, mem: u64) -> ! {
 /// pager thread, and its pager.
 pub fn paged_object(s: &impl Context, pages: u64, options: u32) -> Result<(Handle, Handle)> {
     let (mut pager, mut port, mut mem) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;

@@ -36,6 +36,7 @@ fn own_endpoints_not_sent(_: &Own) -> Result {
     check("creating a channel", unsafe {
         sys::channel_create(0, &mut a, &mut b)
     })?;
+
     let mut copy = 0;
     // SAFETY: the out pointer is valid for the call.
     check("duplicating", unsafe {
@@ -49,6 +50,7 @@ fn own_endpoints_not_sent(_: &Own) -> Result {
         ensure(what, status == INVALID_ARGS)?;
         ensure(what, call(a, &byte, Some(h), 64, soon()).0 == INVALID_ARGS)?;
     }
+
     ensure("keeping the handles", read_message(b, 1).is_err())?;
     for h in [a, b, copy] {
         // SAFETY: the call takes no pointers.
@@ -64,6 +66,7 @@ fn channel_read_into_a_full_table(s: &Own) -> Result {
     const NO_RESOURCES: i64 = -3;
     const SAME_RIGHTS: u32 = 1 << 31;
     const LIMIT: u64 = 65536;
+
     let (mut a, mut b, mut event) = (0, 0, 0);
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
@@ -78,6 +81,7 @@ fn channel_read_into_a_full_table(s: &Own) -> Result {
             sys::handle_duplicate(event, SAME_RIGHTS, copy)
         })?;
     }
+
     // SAFETY: the pointers describe the byte and `sent`.
     check("writing two handles", unsafe {
         sys::channel_write(a, b"x".as_ptr(), 1, sent.as_ptr(), 2)
@@ -96,12 +100,14 @@ fn channel_read_into_a_full_table(s: &Own) -> Result {
         if status == NO_RESOURCES {
             break;
         }
+
         check("filling the table", status)?;
         ensure("staying within the store", count < LIMIT)?;
         // SAFETY: the store holds `LIMIT` handles.
         unsafe { kept.add(count as usize).write(copy) };
         count += 1;
     }
+
     let close_last = |count: &mut u64| {
         *count -= 1;
         // SAFETY: the store holds the handle; the call takes no pointers.
@@ -119,6 +125,7 @@ fn channel_read_into_a_full_table(s: &Own) -> Result {
         "refusing a read without room for its handles",
         refused == (NO_RESOURCES, 1, 2),
     )?;
+
     ensure("reading it once there is room", read == (0, 1, 2))?;
     // SAFETY: the calls take no pointers.
     unsafe {
@@ -141,6 +148,7 @@ fn channel_errors(s: &Own) -> Result {
         check("creating a channel", sys::channel_create(0, &mut a, &mut b))?;
         check("creating an event", sys::event_create(0, &mut event))?;
     }
+
     // 65 handles, one more than a message holds, each transferable.
     let mut many = [0 as Handle; 65];
     for h in &mut many {
@@ -197,6 +205,7 @@ fn channel_errors(s: &Own) -> Result {
     check("creating a handle to send", unsafe {
         sys::event_create(0, &mut event)
     })?;
+
     // SAFETY: the out pointer is valid for the call.
     check("restricting its rights", unsafe {
         sys::handle_replace(event, rights, &mut sent)
@@ -227,6 +236,7 @@ fn channel_errors(s: &Own) -> Result {
         "keeping the rights",
         u32_at(&info::<0x18>(m.handles[0], 1)?, 20) == rights,
     )?;
+
     // SAFETY: the calls take no pointers.
     unsafe {
         check(
@@ -277,6 +287,7 @@ fn failed_outputs(s: &Own) -> Result {
     })?;
     // SAFETY: the pointers are valid; the count lies on a read-only page.
     let status = unsafe { sys::stream_write(a, b"lost".as_ptr(), 4, ro_u64) };
+
     ensure("failing a write", status == INVALID_ARGS)?;
     let mut buf = [0u8; 8];
     ensure(
@@ -291,6 +302,7 @@ fn failed_outputs(s: &Own) -> Result {
     let mut actual = 0;
     // SAFETY: the buffer lies on a read-only page; the count is valid.
     let status = unsafe { sys::stream_read(b, ro as *mut u8, 8, &mut actual) };
+
     ensure(
         "failing a read into read-only bytes",
         status == INVALID_ARGS,
@@ -335,6 +347,7 @@ fn failed_outputs(s: &Own) -> Result {
     }
     // SAFETY: the information output lies on a read-only page.
     let status = unsafe { sys::signal_wait(rt, soon(), ro as *mut u8) };
+
     ensure("failing a signal wait", status == INVALID_ARGS)?;
     let mut info = [0u8; 64];
     // SAFETY: the pointer describes `info`, which holds a record.
@@ -352,6 +365,7 @@ fn failed_outputs(s: &Own) -> Result {
 fn undefined_options_refused(s: &Own) -> Result {
     let mem = create_memory(PAGE_SIZE)?;
     let (mut pager, mut port) = (0, 0);
+
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
         check("creating a pager", sys::pager_create(0, &mut pager))?;
@@ -400,6 +414,7 @@ fn undefined_options_refused(s: &Own) -> Result {
         "writing no output",
         outs == [Handle::MAX; 2] && addr == u64::MAX,
     )?;
+
     for h in [mem, pager, port] {
         // SAFETY: the call takes no pointers.
         check("closing", unsafe { sys::handle_close(h) })?;
@@ -413,6 +428,7 @@ fn syscall_clears_flags(_: &Own) -> Result {
     const FLAGS: u64 = (1 << 10) | (1 << 14) | (1 << 18);
     const HANDLE_CLOSE: i64 = 1;
     let status: i64;
+
     // SAFETY: closing handle 0 only fails. The block steps over the red
     // zone before it pushes, and clears the flags again before it ends.
     unsafe {
