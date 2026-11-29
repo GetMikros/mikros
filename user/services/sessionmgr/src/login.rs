@@ -343,24 +343,14 @@ async fn runs(launcher: &LauncherAsyncClient, session: u32) -> bool {
     false
 }
 
-/// Whether the text setup program is needed: no user account exists and
-/// either no desktop is installed or the fallback to the text console is in
-/// force (MIKSPEC-0057.R48). With a desktop, the graphical setup program
-/// sets up the first boot (MIKSPEC-0104.R1).
-async fn needs_setup(accounts: &AccountsAsyncClient, requests: &Requests) -> bool {
-    let desktop = requests.desktops.installed.get();
-    (!desktop || requests.desktops.fallback.get()) && !any_user(accounts).await.unwrap_or(true)
-}
-
 /// Runs the setup program as user 0 on the terminal of `token`, and
 /// returns once it has exited.
 async fn setup(
     accounts: &AccountsAsyncClient,
     launcher: &LauncherAsyncClient,
-    requests: &Requests,
     token: OwnedHandle,
 ) -> Result<TextLoginRunSetupResponse, Status> {
-    if !needs_setup(accounts, requests).await {
+    if any_user(accounts).await? {
         return Err(Status::BadState);
     }
     let environment = [PATH.into(), TERM_VALUE.into()];
@@ -440,7 +430,7 @@ pub async fn serve(
         let s = server.server();
         match request {
             TextLoginRequest::NeedsSetup(_, r) => {
-                let needed = needs_setup(&accounts, &requests).await;
+                let needed = !any_user(&accounts).await.unwrap_or(true);
                 let _ = r.reply(s, TextLoginNeedsSetupResponse { needed });
             }
             TextLoginRequest::RunSetup(q, r) => {
@@ -452,9 +442,9 @@ pub async fn serve(
                 in_setup.set(true);
                 let (accounts, launcher, server) =
                     (accounts.clone(), launcher.clone(), server.clone());
-                let (in_setup, requests) = (in_setup.clone(), requests.clone());
+                let in_setup = in_setup.clone();
                 spawner.spawn(async move {
-                    let done = setup(&accounts, &launcher, &requests, q.terminal).await;
+                    let done = setup(&accounts, &launcher, q.terminal).await;
                     in_setup.set(false);
                     let _ = r.reply(server.server(), done);
                 });
