@@ -39,6 +39,16 @@ fn offered(path: &str) -> bool {
     }
 }
 
+/// The zones of `names` whose name holds `filter`, ignoring case and taking
+/// an underscore for a space.
+pub fn matching<'a>(names: &'a [String], filter: &str) -> Vec<&'a String> {
+    let filter = filter.trim().to_lowercase().replace(' ', "_");
+    names
+        .iter()
+        .filter(|n| filter.is_empty() || n.to_lowercase().contains(&filter))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,5 +83,14 @@ mod tests {
                 "UTC"
             ]
         );
+    }
+
+    #[test]
+    fn filters_by_a_part_of_the_name() {
+        let found = names(&files(&["Europe/Berlin", "America/New_York", "UTC"]));
+        assert_eq!(matching(&found, "new york").len(), 1);
+        assert_eq!(matching(&found, "BERL")[0], "Europe/Berlin");
+        assert_eq!(matching(&found, "").len(), 3);
+        assert!(matching(&found, "zzz").is_empty());
     }
 }

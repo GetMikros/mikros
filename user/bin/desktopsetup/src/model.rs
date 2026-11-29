@@ -57,19 +57,6 @@ pub const HOST_MAX: usize = 63;
 pub const FULL_NAME_MAX: usize = 128;
 pub const PASSWORD_MAX: usize = 1024;
 
-/// The indices of the labels in `labels` that hold `filter`, ignoring case and
-/// taking a space for an underscore, in order; all of them for an empty
-/// filter.
-pub fn filter_indices(labels: &[String], filter: &str) -> Vec<usize> {
-    let filter = filter.trim().to_lowercase().replace('_', " ");
-    labels
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| filter.is_empty() || l.to_lowercase().replace('_', " ").contains(&filter))
-        .map(|(i, _)| i)
-        .collect()
-}
-
 /// Whether `name` is a host name that MIKSPEC-0100.R21 allows: 1 to 63
 /// ASCII letters, digits and `-`, not starting or ending with `-`.
 pub fn valid_host(name: &str) -> bool {
@@ -136,20 +123,6 @@ mod tests {
         assert_eq!(Step::Done.back(), Step::Done);
         assert_eq!(Step::Done.number(), None);
         assert_eq!(Step::User.number(), Some(STEPS));
-    }
-
-    #[test]
-    fn filters_labels_by_a_part_ignoring_case_and_underscores() {
-        let labels: Vec<String> = ["English (US)", "America/New_York", "Europe/Berlin"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
-        assert_eq!(filter_indices(&labels, ""), [0, 1, 2]);
-        assert_eq!(filter_indices(&labels, "new york"), [1]);
-        assert_eq!(filter_indices(&labels, "NEW_YORK"), [1]);
-        assert_eq!(filter_indices(&labels, "e"), [0, 1, 2]);
-        assert_eq!(filter_indices(&labels, "berl"), [2]);
-        assert!(filter_indices(&labels, "zzz").is_empty());
     }
 
     #[test]
