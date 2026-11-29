@@ -51,6 +51,7 @@ pub const CAP_AF: u8 = 0x13;
 /// capability's capabilities byte.
 const PCIE_FLR: u32 = 1 << 28;
 const AF_FLR: u32 = 1 << 1;
+
 /// The `No_Soft_Reset` bit of the power management control register.
 const PM_NO_SOFT_RESET: u32 = 1 << 3;
 /// The most capabilities a function's list is followed for.
@@ -165,6 +166,7 @@ pub fn bridges(config: &impl Config, bus_start: u8, bus_end: u8) -> Vec<Address>
 /// The functions whose header has `wanted` as its layout.
 fn with_layout(config: &impl Config, bus_start: u8, bus_end: u8, wanted: u8) -> Vec<Address> {
     let mut found = Vec::new();
+
     for bus in bus_start..=bus_end {
         for device in 0..32 {
             let first = Address {
@@ -181,6 +183,7 @@ fn with_layout(config: &impl Config, bus_start: u8, bus_end: u8, wanted: u8) -> 
             } else {
                 1
             };
+
             for function in 0..functions {
                 let at = Address {
                     bus,
@@ -255,6 +258,7 @@ pub fn claims(functions: &[&[Bar]]) -> Vec<Vec<Claim>> {
     };
     let touched: Vec<Vec<Range<u64>>> = functions.iter().map(|bars| memory(bars)).collect();
     let overlap = |a: &Range<u64>, b: &Range<u64>| a.start < b.end && b.start < a.end;
+
     functions
         .iter()
         .enumerate()
@@ -268,6 +272,7 @@ pub fn claims(functions: &[&[Bar]]) -> Vec<Vec<Claim>> {
             // The page ranges of the function's memory BARs that get a
             // resource, merged where they overlap.
             let mut groups: Vec<Range<u64>> = Vec::new();
+
             let mut own: Vec<Range<u64>> = bars
                 .iter()
                 .filter(|b| b.kind == BarKind::Mmio)
@@ -281,12 +286,14 @@ pub fn claims(functions: &[&[Bar]]) -> Vec<Vec<Claim>> {
                     _ => groups.push(range),
                 }
             }
+
             bars.iter()
                 .map(|bar| match bar.kind {
                     BarKind::Io => Claim::Io {
                         base: bar.base,
                         size: bar.size,
                     },
+
                     BarKind::Mmio => {
                         let range = pages(bar);
                         if shared(&range) {
@@ -319,6 +326,7 @@ pub fn size_bars(config: &mut impl Config, at: Address) -> Vec<Bar> {
     config.write(at, COMMAND, 2, command & !decoding);
     let mut bars = Vec::new();
     let mut index = 0;
+
     while index < BARS {
         let offset = BAR0 + 4 * u16::from(index);
         let original = config.read(at, offset, 4);
@@ -335,6 +343,7 @@ pub fn size_bars(config: &mut impl Config, at: Address) -> Vec<Bar> {
         } else {
             (0, 0)
         };
+
         let io = original & BAR_IO != 0;
         let flags = if io { BAR_IO_FLAGS } else { BAR_MEMORY_FLAGS };
         let mask = (u64::from(high) << 32) | u64::from(low & !flags);
@@ -351,6 +360,7 @@ pub fn size_bars(config: &mut impl Config, at: Address) -> Vec<Bar> {
         }
         index += if wide { 2 } else { 1 };
     }
+
     config.write(at, COMMAND, 2, command);
     bars
 }
@@ -393,6 +403,7 @@ pub fn kept_bars(
     let mut bars = Vec::new();
     let mut named = 0;
     let mut index = 0;
+
     while index < BARS {
         let offset = BAR0 + 4 * u16::from(index);
         let original = config.read(at, offset, 4);
@@ -410,6 +421,7 @@ pub fn kept_bars(
             index += 1;
             continue;
         }
+
         let size = size??;
         named += 1;
         let io = original & BAR_IO != 0;
@@ -428,6 +440,7 @@ pub fn kept_bars(
         });
         index += if wide { 2 } else { 1 };
     }
+
     // A `bar` property for a BAR that the registers do not show, such as
     // the upper half of a 64-bit pair, does not match.
     let properties_named = properties
@@ -548,6 +561,7 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
             .find(|(c, _)| *c == id)
             .map(|&(_, offset)| offset)
     };
+
     if let Some(cap) = find(CAP_PCIE)
         && config.read(at, cap + 4, 4) & PCIE_FLR != 0
     {
@@ -563,6 +577,7 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
     {
         return Some(Reset::PowerCycle(cap));
     }
+
     let bridge = (bus_start..at.bus).find_map(|bus| {
         (0..32u8).find_map(|device| {
             let first = Address {
@@ -577,6 +592,7 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
                 0 => 1,
                 _ => 8,
             };
+
             (0..functions)
                 .map(|function| Address {
                     bus,
@@ -590,6 +606,7 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
                 })
         })
     })?;
+
     let alone = (0..32u8).filter(|&d| d != at.device).all(|device| {
         let other = Address {
             bus: at.bus,

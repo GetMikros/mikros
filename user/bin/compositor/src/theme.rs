@@ -80,6 +80,7 @@ pub fn parse(text: &[u8]) -> Result<(Values, Vec<String>), String> {
     let root =
         mikros_yaml::parse(text).map_err(|e| at(e.line, e.column, &format!("{:?}", e.kind)))?;
     let map = root.map().map_err(|e| at(e.line, e.column, "not a map"))?;
+
     let known = ["accent", "scheme", "font", "font_size", "cursor"];
     let ignored = map
         .unknown(&known)
@@ -98,6 +99,7 @@ pub fn parse(text: &[u8]) -> Result<(Values, Vec<String>), String> {
             Err(_) => Err(at(node.line, node.column, &format!("{key} is not text"))),
         },
     };
+
     let at = |(line, column): (usize, usize), what: &str| at(line, column, what);
     if let Some((place, text)) = text("accent")? {
         values.accent = Some(colour(text).ok_or_else(|| at(place, "accent is not #rrggbb"))?);
@@ -115,6 +117,7 @@ pub fn parse(text: &[u8]) -> Result<(Values, Vec<String>), String> {
         }
         values.font = Some(text.into());
     }
+
     if let Some((place, text)) = text("cursor")? {
         // A file name in /system/share/cursors.
         let name = text

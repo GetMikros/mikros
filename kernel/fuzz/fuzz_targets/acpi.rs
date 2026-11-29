@@ -51,10 +51,12 @@ fuzz_target!(|data: &[u8]| {
         for _ in madt::entries(table) {}
         for _ in madt::nmi_inputs(table, 0) {}
     }
+
     if let Ok(Some(table)) = tables.find(*b"DMAR") {
         let config = Config(data);
         let _ = dmar::flags(table);
         let mut units = Vec::new();
+
         for structure in dmar::structures(table) {
             if let dmar::Structure::Unit {
                 segment,
@@ -78,12 +80,14 @@ fuzz_target!(|data: &[u8]| {
                 });
             }
         }
+
         for rid in [0, 0xF8, 0x1_0000, u64::from(u16::MAX)] {
             if let Some(i) = dmar::covering(&units, rid) {
                 let _ = units[i].alias(rid);
             }
         }
     }
+
     if let Ok(Some(table)) = tables.find(*b"IVRS") {
         for unit in ivrs::units(table) {
             for device in [0, 0xA0, u16::MAX] {

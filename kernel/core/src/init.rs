@@ -71,6 +71,7 @@ fn modules(info: &BootInfo) -> BootImage {
     // boot memory, after init has started.
     let entries =
         modules::decode(unsafe { physical(info.modules_phys, count * modules::ENTRY_SIZE as u64) });
+
     // SAFETY: `check` reads a path only once it lies in
     // BootloaderReclaimable memory, as the array does, and the others are
     // read after it.
@@ -84,6 +85,7 @@ fn modules(info: &BootInfo) -> BootImage {
         .find(|m| path(m) == b"init")
         .unwrap_or_else(|| panic!("there is no boot module init"));
     let mut runs = Vec::new();
+
     for (m, &offset) in entries.iter().zip(&layout.offsets) {
         if m.size == 0 {
             continue;
@@ -102,6 +104,7 @@ fn modules(info: &BootInfo) -> BootImage {
     }
     let object = MemoryObject::from_frame_runs(layout.size, &runs)
         .unwrap_or_else(|e| panic!("no memory for the boot image object: {e:?}"));
+
     let mut rest = &layout.index[..];
     // This runs during boot, where no other thread could run.
     let mut work = crate::publish::Work::new(|| {});
@@ -161,6 +164,7 @@ fn load_segment(process: &Process, file: &[u8], segment: &Segment) {
     let mem = map(process, pages.start, pages.end - pages.start, perms);
     let data = &file[segment.offset as usize..][..segment.filesz as usize];
     let mut rest = data;
+
     // This runs during boot, where no other thread could run.
     let mut work = crate::publish::Work::new(|| {});
     mem.write(
@@ -210,6 +214,7 @@ fn load(info: &BootInfo, budget: &Arc<Budget>) -> Loaded {
         .aspace()
         .choose(STACK_SIZE + PAGE_SIZE)
         .unwrap_or_else(|e| panic!("no room for the init stack: {e:?}"));
+
     map_up_to(&process, guard, PAGE_SIZE, 0, 0);
     let stack = guard + PAGE_SIZE;
     map(&process, stack, STACK_SIZE, PERM_READ | PERM_WRITE);
@@ -271,6 +276,7 @@ pub fn start(info: &BootInfo) {
             info.cmdline_len as usize,
         )
     };
+
     let bytes = startup::message(
         info,
         loaded.boot_image.size,
@@ -289,6 +295,7 @@ pub fn start(info: &BootInfo) {
         entry(budget.clone(), ObjectType::Budget),
         Entry::new(clock_page, READ_ONLY),
     ];
+
     if let Some(fb) = framebuffer(info) {
         handles.push(Entry::new(fb, PHYSICAL));
     }
@@ -302,6 +309,7 @@ pub fn start(info: &BootInfo) {
         .unwrap_or_else(|e| panic!("no memory for the bootstrap channel: {e:?}"));
     let message = Message::new(bytes, handles, None)
         .unwrap_or_else(|e| panic!("no memory for the startup message: {e:?}"));
+
     if let Err((e, _)) = ours.write(message) {
         panic!("writing the startup message: {e:?}");
     }

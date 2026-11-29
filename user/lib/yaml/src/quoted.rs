@@ -16,6 +16,7 @@ impl Parser<'_> {
         let quote = self.peek();
         self.bump();
         let mut text = String::new();
+
         loop {
             match self.peek() {
                 None => return Err(self.error(ErrorKind::Unterminated)),
@@ -29,6 +30,7 @@ impl Parser<'_> {
                     return Ok(text);
                 }
                 Some(b'\\') if quote == Some(b'"') => self.escape(&mut text)?,
+
                 Some(b' ' | b'\t') => {
                     let start = self.pos;
                     self.skip_spaces();
@@ -102,11 +104,13 @@ impl Parser<'_> {
             Some(b'P') => Some('\u{2029}'),
             _ => None,
         };
+
         if let Some(c) = simple {
             self.bump();
             text.push(c);
             return Ok(());
         }
+
         let digits = match self.peek() {
             Some(b'x') => 2,
             Some(b'u') => 4,
@@ -131,6 +135,7 @@ impl Parser<'_> {
                 return Err(self.error(ErrorKind::BadEscape));
             }
         };
+
         self.bump();
         let hex = self.text.get(self.pos..self.pos + digits);
         let c = hex

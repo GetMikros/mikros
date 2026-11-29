@@ -79,6 +79,7 @@ fn escaped(chars: &[char], at: usize) -> (char, usize) {
         'v' => Some('\x0b'),
         _ => None,
     };
+
     if let Some(s) = simple {
         return (s, at + 2);
     }
@@ -108,6 +109,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
     };
     let mut items = Vec::new();
     let mut at = 0;
+
     while at < chars.len() {
         if chars[at] == '[' && at + 1 < chars.len() {
             match chars[at + 1] {
@@ -129,6 +131,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
                         continue;
                     }
                 }
+
                 _ => {
                     let (c, next) = escaped(&chars, at + 1);
                     if chars.get(next) == Some(&'*')
@@ -150,6 +153,7 @@ fn items(text: &str) -> Result<Vec<Item>, String> {
                 }
             }
         }
+
         let (c, next) = escaped(&chars, at);
         if chars.get(next) == Some(&'-') && next + 1 < chars.len() {
             let (end, after) = escaped(&chars, next + 1);
@@ -273,6 +277,7 @@ impl Tr {
         let (complement, delete, squeeze) = (run.has("-c"), run.has("-d"), run.has("-s"));
         let set1 = first_set(&run.operands[0])?;
         let set2 = run.operands.get(1);
+
         match (delete, squeeze, set2) {
             (true, false, Some(extra)) => Err(format!(
                 "unexpected argument {extra}: only one set is deleted"
@@ -292,6 +297,7 @@ impl Tr {
                 ..Tr::default()
             }),
             (false, false, None) => Err("missing set2, the characters to put in place".into()),
+
             (false, _, Some(set2)) => {
                 let set2 = second_set(set2, set1.len(), true)?;
                 if set2.is_empty() && (complement || !set1.is_empty()) {
@@ -312,6 +318,7 @@ impl Tr {
                         Map::Table(table)
                     }
                 };
+
                 Ok(Tr {
                     map: Some(map),
                     squeeze: squeeze.then(|| Set::new(set2, false)),

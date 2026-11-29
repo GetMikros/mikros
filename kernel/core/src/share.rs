@@ -131,6 +131,7 @@ pub fn lend(
     anchor: Option<(&Arc<MemoryObject>, u64)>,
 ) -> Result<(), Error> {
     let mut shares = SHARES.lock();
+
     if let Some(share) = shares.get_mut(&phys) {
         if share
             .group
@@ -139,6 +140,7 @@ pub fn lend(
         {
             return Err(Error::BadState);
         }
+
         if let Some((source, index)) = anchor {
             match &mut share.group {
                 Some(group) => group.add(source, index)?,
@@ -158,6 +160,7 @@ pub fn lend(
         share.lent += 1;
         return Ok(());
     }
+
     let _claim = nodes::claim_insert()?;
     let group = match anchor {
         Some((source, index)) => {
@@ -172,6 +175,7 @@ pub fn lend(
         }
         None => None,
     };
+
     shares.insert(
         phys,
         Share {
@@ -362,6 +366,7 @@ pub fn create_moved(
         retired: false,
         held: 0,
     })?;
+
     for (mem, index) in members {
         group.add(mem, *index)?;
     }
@@ -415,6 +420,7 @@ pub fn members(phys: u64) -> Result<Vec<(Arc<MemoryObject>, u64)>, Error> {
             .try_reserve_exact(wanted)
             .map_err(|_| Error::NoMemory)?;
     }
+
     let mut found = Vec::new();
     found
         .try_reserve_exact(snapshot.len())
@@ -448,6 +454,7 @@ pub fn copy(
         share.copies += 1;
         return Ok(());
     }
+
     let _claim = nodes::claim_insert()?;
     if let Some(caller) = caller {
         caller.charge_kernel(SHARE_COST)?;
@@ -498,6 +505,7 @@ pub fn release(phys: u64, kind: Kind) -> Released {
     if SHARED.load(Ordering::Acquire) == 0 {
         return Released::Alone;
     }
+
     let (released, refund) = {
         let mut shares = SHARES.lock();
         let Some(share) = shares.get_mut(&phys) else {
@@ -513,6 +521,7 @@ pub fn release(phys: u64, kind: Kind) -> Released {
         if share.uses > 1 || share.copies > 0 || share.lent > 0 || held {
             return Released::Used;
         }
+
         if share.uses == 1 {
             // Only the owner's slot is left: the frame is not shared any
             // more, and the owner's slot holds its page and its charge as
@@ -526,6 +535,7 @@ pub fn release(phys: u64, kind: Kind) -> Released {
             (Released::Last(share.charge), share.bookkeeping)
         }
     };
+
     // The entry's charge goes back with no lock held.
     if let Some(budget) = refund {
         budget.release_kernel(SHARE_COST);

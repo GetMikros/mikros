@@ -45,6 +45,7 @@ pub async fn follow(supervisor: Rc<Supervisor>) {
     mikros_rt::log!(Info, "the root file system is available");
     // Read before any service whose manifest the root holds starts.
     let new = new_services(&supervisor, &system).await;
+
     let names: Vec<_> = supervisor
         .services
         .borrow()
@@ -82,6 +83,7 @@ async fn give_drivers(
             failed => return Err(alloc::format!("opening /system: {failed:?}")),
         }
         let (folder, server) = endpoints::<Node>().map_err(|e| alloc::format!("{e:?}"))?;
+
         match drivers.clone(server, Rights::READ).await {
             Ok(Ok(_)) => {}
             failed => return Err(alloc::format!("opening /system/drivers: {failed:?}")),
@@ -99,6 +101,7 @@ async fn give_drivers(
             failed => Err(alloc::format!("{failed:?}")),
         }
     };
+
     if let Err(why) = given.await {
         mikros_rt::log!(
             Warning,
@@ -131,6 +134,7 @@ fn usable_permissions(
         .into_iter()
         .filter(|name| {
             let source = mikros_manifest::Source::Program;
+
             if let Err(why) = mikros_manifest::check_grant(name, source) {
                 mikros_rt::log!(Error, "{path}: {name} is ignored: {why:?}");
                 false
@@ -156,6 +160,7 @@ async fn register_programs(
     services: &[alloc::string::String],
 ) {
     let reactor = &supervisor.reactor;
+
     let names = match files::list(system, reactor, PROGRAMS, NodeType::File, SUFFIX).await {
         Ok(names) => names,
         Err(Failure::Fs(Error::NotFound)) => Vec::new(),
@@ -173,6 +178,7 @@ async fn register_programs(
     };
     let known = crate::grants::known_permissions(&broker).await;
     let mut registered = 0;
+
     for name in names {
         let path = format!("{PROGRAMS_PATH}/{name}");
         let relative = files::join(PROGRAMS, &name);
@@ -196,6 +202,7 @@ async fn register_programs(
                 continue;
             }
         };
+
         let service = services
             .iter()
             .any(|s| program.app_id == format!("system.{s}"));
@@ -237,6 +244,7 @@ pub async fn start_services(
     for (i, why) in plan.blocked.iter().filter(|(i, _)| *i >= first) {
         mikros_rt::log!(Error, "service {} will not start: {why:?}", all[*i].name);
     }
+
     supervisor.dir.add_services(first, &added, |i| {
         if plan.blocked.iter().any(|(b, _)| *b == i) {
             Initially::Never

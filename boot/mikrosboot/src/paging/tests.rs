@@ -87,6 +87,7 @@ fn picks_the_largest_page_alignment_allows() {
             Access::DATA,
         )
         .unwrap();
+
     let root = mapper.root();
     let page_at = |pool: &mut Pool, off: u64| translate(pool, root, virt + off).map(|t| t.1);
     assert_eq!(page_at(&mut pool, 0), Some(PAGE_SIZE));
@@ -146,6 +147,7 @@ fn entry(start: u64, pages: u64, kind: Kind) -> MemoryMapEntry {
 fn builds_the_entry_tables() {
     let kernel = Kernel {
         entry: KERNEL_RANGE_START + 0x1000,
+
         segments: vec![
             Segment {
                 vaddr: KERNEL_RANGE_START + 0x1000,
@@ -169,12 +171,14 @@ fn builds_the_entry_tables() {
                 flags: PF_W,
             },
         ],
+
         version: (1, 0),
         relocatable: false,
         relocations: Vec::new(),
     };
     let layout = crate::load::layout(&kernel);
     let kernel_phys = 0x20_0000;
+
     let memory_map = [
         entry(0, 0x9f, Kind::Usable),
         entry(0x10_0000, 0x100, Kind::KernelImage),
@@ -192,6 +196,7 @@ fn builds_the_entry_tables() {
         direct_map_base: DIRECT_MAP_BASE,
         switch_code: (0x9000, 0x2000),
     };
+
     let mut pool = Pool::new(64);
     let root = build(&mut pool, true, &placement).unwrap();
     let runs: Vec<_> = direct_runs(&memory_map).collect();

@@ -84,6 +84,7 @@ impl Settings {
             status: Status::Default,
         };
         let mut bs = None;
+
         for operand in operands {
             let Some((key, value)) = operand.split_once('=') else {
                 return Err(format!("unknown operand {operand}"));
@@ -96,6 +97,7 @@ impl Settings {
                     .filter(|&n| n > 0)
                     .ok_or_else(|| format!("invalid size in {operand}"))
             };
+
             match key {
                 "if" => s.input = Some(value.into()),
                 "of" => s.output = Some(value.into()),
@@ -116,6 +118,7 @@ impl Settings {
                         }
                     }
                 }
+
                 "status" => {
                     s.status = match value {
                         "none" => Status::None,
@@ -127,6 +130,7 @@ impl Settings {
                 _ => return Err(format!("unknown operand {operand}")),
             }
         }
+
         if let Some(bs) = bs {
             s.ibs = bs;
             s.obs = bs;
@@ -186,6 +190,7 @@ pub fn copy<I: Input, W: Write>(
     let mut block = vec![0u8; ibs];
     let mut pending: Vec<u8> = Vec::new();
     let mut blocks = 0u64;
+
     while settings.count.is_none_or(|most| blocks < most) {
         let read = loop {
             match input.read(&mut block) {
@@ -194,6 +199,7 @@ pub fn copy<I: Input, W: Write>(
             }
         };
         blocks += 1;
+
         let mut length = match read {
             Ok(0) => break,
             Ok(n) => {
@@ -218,6 +224,7 @@ pub fn copy<I: Input, W: Write>(
                 return Err(Failure::Read(e));
             }
         };
+
         if settings.sync && length < ibs {
             block[length..].fill(0);
             length = ibs;
@@ -235,6 +242,7 @@ pub fn copy<I: Input, W: Write>(
         }
         progress(tally);
     }
+
     flush(settings, output, &mut pending, tally)?;
     output.flush().map_err(Failure::Write)
 }

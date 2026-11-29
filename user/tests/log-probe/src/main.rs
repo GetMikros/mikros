@@ -77,6 +77,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             .and_then(|()| say(&managed.handles, HandleRole::Stderr, CHILD_ERROR));
         return if said.is_some() { 0 } else { 30 };
     }
+
     let me = (managed.header.pid, managed.header.app_id.clone());
     let program = managed.header.program.clone();
     let directory = DirectoryClient::new(managed.header.directory);
@@ -123,6 +124,7 @@ fn streams(
         _ => return Err(13),
     }
     let reader = ReaderClient::new(reader);
+
     let found = |records: &[Record], message: &str, severity: Severity| {
         records.iter().any(|r| {
             r.message == message && r.pid == me.0 && r.app_id == me.1 && r.severity == severity
@@ -204,6 +206,7 @@ fn given(directory: &DirectoryClient, launcher: &LauncherClient, program: &str) 
         working_directory: None,
         umask: u32::MAX,
     };
+
     let spawned = match launcher.spawn(request, FOREVER) {
         Ok(Ok(spawned)) => spawned,
         _ => return Err(21),
@@ -217,6 +220,7 @@ fn given(directory: &DirectoryClient, launcher: &LauncherClient, program: &str) 
         _ => return Err(22),
     }
     let (reader, server) = endpoints::<Reader>().map_err(|_| 23)?;
+
     match directory.connect(
         "mikros.log.Reader".into(),
         None,
@@ -234,6 +238,7 @@ fn given(directory: &DirectoryClient, launcher: &LauncherClient, program: &str) 
             r.severity == severity && (added || written)
         })
     };
+
     let deadline = now() + WAIT;
     let mut records: Vec<Record> = Vec::new();
     loop {
@@ -304,6 +309,7 @@ fn check(directory: &DirectoryClient, me: &(u32, String)) -> Result<(), i64> {
         }
         records.extend(read.records);
     }
+
     // Sequence numbers count from 1, one by one.
     let numbered = records
         .iter()

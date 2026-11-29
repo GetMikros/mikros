@@ -144,6 +144,7 @@ fn deliver(event: Event) {
         Ok(()) => String::new(),
         Err(failure) => failure.message().to_owned(),
     };
+
     match event {
         Event::Users(Ok(users)) => {
             ui.selected.set(0);
@@ -212,6 +213,7 @@ fn Screen() -> impl IntoView {
     let shut_down = ui.clone();
     let start = ui.clone();
     let tick = ui.clone();
+
     elg! {
         ZStack(alignment: .center) {
             VStack(spacing: 0) {
@@ -224,6 +226,7 @@ fn Screen() -> impl IntoView {
                         Chip(index: entry.0, user: entry.1.clone(), selected: selected)
                     }
                 }
+
                 TextField("Password", password, secure: true, on_submit: move || submit.log_in())
                     .focused(focus)
                     .on_key_press_capture(.up, move || selected.set(model::step(selected.get(), users.get().len(), false)))
@@ -237,6 +240,7 @@ fn Screen() -> impl IntoView {
                     .padding(top: 8)
                 Spacer().frame(height: 72)
             }
+
             VStack {
                 Spacer()
                 HStack(spacing: 12) {

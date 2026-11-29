@@ -107,9 +107,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverAsyncServer::new(end, reactor.clone());
     let mut running: Option<(Rc<Hid>, DeviceManagerAsyncClient)> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     if running.is_some() {
@@ -128,6 +130,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(request, responder) => match &running {
                     Some((hid, _)) => {
                         let bus = ClientEnd::<Interface>::new(request.bus);
@@ -149,6 +152,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         PANIC_EXIT_CODE
     })
 }
@@ -174,6 +178,7 @@ fn device_info(info: &InterfaceInfo, application: Application, device: &Device) 
         false => format!("{} {kind}", info.product),
     };
     name.truncate(name.floor_char_boundary(128));
+
     DeviceInfo {
         name,
         bus: Bus::Usb,
@@ -215,6 +220,7 @@ async fn start(
         Ok(reply) => reply.data,
         Err(_) => return Err(Status::PeerClosed),
     };
+
     let number = info.number;
     let len =
         crate::driver::usb::report_descriptor_len(&configuration, number).ok_or_else(|| {
@@ -231,6 +237,7 @@ async fn start(
         Status::NotSupported
     })?;
     let applications = mapping::applications(&parsed);
+
     if applications
         .iter()
         .any(|&(_, a)| a == Application::Keyboard)
@@ -249,6 +256,7 @@ async fn start(
         devices: RefCell::new(Vec::new()),
     });
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
+
     for (at, application) in applications {
         let device = Rc::new(RefCell::new(Device::new(&parsed, at)));
         let device_info = device_info(&info, application, &device.borrow());
@@ -291,6 +299,7 @@ async fn read(hid: Rc<Hid>) {
         }
     })
     .await;
+
     if hid.generation.get() == generation {
         mikros_rt::log!(
             Warning,

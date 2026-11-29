@@ -27,6 +27,7 @@ fuzz_target!(|ops: Vec<Op>| {
     let mut frames = Frames::new(&mut bits);
     let mut free: BTreeSet<u64> = BTreeSet::new();
     let mut allocations: Vec<(u64, u64)> = Vec::new();
+
     for op in ops.iter().take(512) {
         match *op {
             Op::Add { first, count } => {
@@ -38,6 +39,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     free.extend((first..first + count).filter(|&f| f < FRAMES));
                 }
             }
+
             Op::Reserve { first, count } => {
                 let (first, count) = (u64::from(first) % FRAMES, u64::from(count) % 256);
                 frames.reserve(first, count);
@@ -53,6 +55,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
                 None => assert!(free.is_empty()),
             },
+
             Op::AllocContiguous { count, align_log, limit } => {
                 let count = u64::from(count) % 64 + 1;
                 let align = 1u64 << (u32::from(align_log) % (MAX_ALIGN.trailing_zeros() + 1));
@@ -77,6 +80,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Free(i) => {
                 if allocations.is_empty() {
                     continue;
@@ -86,6 +90,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 free.extend(first..first + count);
             }
         }
+
         assert_eq!(frames.free_count(), free.len() as u64);
     }
 });

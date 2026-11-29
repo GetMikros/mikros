@@ -16,6 +16,7 @@ mod cursors;
 mod dawn;
 mod debug;
 mod debug_build;
+
 mod debuginfo;
 mod desktop;
 mod durability;
@@ -33,6 +34,7 @@ mod input;
 mod llvm;
 mod llvm_port;
 mod loader_check;
+
 mod machine_state;
 mod mesa;
 mod meson;
@@ -49,6 +51,7 @@ mod root_disk;
 mod run;
 mod rust_std;
 mod scenario;
+
 mod sdl;
 mod secure_boot;
 mod setup;
@@ -94,6 +97,7 @@ enum Command {
     Cursors(cursors::Args),
     /// Build Dawn, the WebGPU library, for Mikros, as a static library.
     Dawn(dawn::Args),
+
     /// Boot the disk image in QEMU halted and attach GDB to the kernel.
     Debug(debug::Args),
     /// Run a host fuzz target.
@@ -140,6 +144,7 @@ fn main() -> ExitCode {
         Command::Sysroot(args) => sysroot::run(&args),
         Command::Test(args) => test::run(&args),
     };
+
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

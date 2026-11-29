@@ -105,6 +105,7 @@ pub struct Unit {
     /// The context table of each bus that has one.
     contexts: [u64; 256],
     domains: Map<u64, Domain>,
+
     next_domain: u16,
     max_domains: u32,
     queue: u64,
@@ -135,6 +136,7 @@ impl Unit {
                 ((first + ECAP) as *const u64).read_volatile(),
             )
         };
+
         space::unmap_device(first, phys, PAGE_SIZE);
         // The fault recording registers may lie beyond the first page.
         let faults = (cap >> 24 & 0x3FF) * 16;
@@ -151,6 +153,7 @@ impl Unit {
         if ecap & ECAP_QI == 0 {
             return Err(Error::NotSupported);
         }
+
         let mut unit = Unit {
             regs,
             coherent: ecap & ECAP_C != 0,
@@ -169,6 +172,7 @@ impl Unit {
             faults,
             records,
         };
+
         // Queued invalidation is set up anew, as firmware may have used
         // it with its own queue; translation may stay on meanwhile.
         if unit.read32(GSTS) & QIE != 0 {
@@ -332,6 +336,7 @@ impl Unit {
             self.flush(at as *mut u64);
             self.tail = (self.tail + 1) % QUEUE_ENTRIES;
         }
+
         self.write64(IQT, self.tail << 4);
         for _ in 0..POLLS {
             // SAFETY: as above; the unit writes the word.
@@ -391,6 +396,7 @@ impl Unit {
             // Insertions with a claim do not fail.
             let _claim = nodes::claim_insert()?;
             let id = self.next_domain;
+
             self.next_domain += 1;
             let devfn = rid & 0xFF;
             let low = entry(self.contexts[bus], 2 * devfn);

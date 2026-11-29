@@ -12,6 +12,7 @@ pub static COMMAND: Spec = Spec {
         Operand::optional("step", Kind::Text, "the step, 1 when absent"),
         Operand::one("last", Kind::Text, "the last number"),
     ],
+
     options: &[
         Opt::both(
             "separator",
@@ -31,6 +32,7 @@ pub static COMMAND: Spec = Spec {
         )
         .takes("format", Kind::Text),
     ],
+
     dash_operand: Some(negative),
     ..Spec::new(
         "seq",
@@ -116,6 +118,7 @@ impl Format {
                 };
                 numbers::float(&d, value)
             }
+
             Format::General => numbers::float(
                 &Directive {
                     conversion: b'g',
@@ -133,6 +136,7 @@ pub fn given(text: &str) -> Result<Format, String> {
     let mut parts: Vec<String> = vec![String::new()];
     let mut directive = None;
     let mut chars = text.char_indices().peekable();
+
     while let Some((at, c)) = chars.next() {
         if c != '%' {
             if let Some(part) = parts.last_mut() {
@@ -146,6 +150,7 @@ pub fn given(text: &str) -> Result<Format, String> {
             }
             continue;
         }
+
         if directive.is_some() {
             return Err(format!("format '{text}' has too many % directives"));
         }
@@ -160,6 +165,7 @@ pub fn given(text: &str) -> Result<Format, String> {
                 _ => {}
             }
         }
+
         let digits = |chars: &mut std::iter::Peekable<std::str::CharIndices>| {
             let mut value: Option<usize> = None;
             while let Some((_, c)) = chars.next_if(|(_, c)| c.is_ascii_digit()) {
@@ -173,6 +179,7 @@ pub fn given(text: &str) -> Result<Format, String> {
             d.precision = Some(digits(&mut chars).unwrap_or(0));
         }
         while chars.next_if(|(_, c)| *c == 'L').is_some() {}
+
         match chars.next() {
             Some((_, c)) if "eEfFgG".contains(c) => d.conversion = c as u8,
             Some((_, c)) if "aA".contains(c) => {
@@ -189,6 +196,7 @@ pub fn given(text: &str) -> Result<Format, String> {
         directive = Some(d);
         parts.push(String::new());
     }
+
     match directive {
         None => Err(format!("format '{text}' has no % directive")),
         Some(d) => Ok(Format::Given(parts[0].clone(), d, parts[1].clone())),
@@ -229,6 +237,7 @@ pub fn numbers(operands: &[String], format: Option<&str>, equal: bool) -> Result
         decimals: 0,
         exponent: false,
     };
+
     let (first, step, last) = match parsed[..] {
         [last] => (one, one, last),
         [first, last] => (first, one, last),
@@ -242,6 +251,7 @@ pub fn numbers(operands: &[String], format: Option<&str>, equal: bool) -> Result
     if format.is_some() && equal {
         return Err("-f and -w do not go together".into());
     }
+
     if let (None, Some(f), Some(s), Some(l)) = (format, first.integer, step.integer, last.integer) {
         let width = match equal {
             true => f.to_string().len().max(l.to_string().len()),
@@ -254,6 +264,7 @@ pub fn numbers(operands: &[String], format: Option<&str>, equal: bool) -> Result
             width,
         });
     }
+
     let format = match format {
         Some(text) => given(text)?,
         None if first.exponent || step.exponent || last.exponent => Format::General,
@@ -303,6 +314,7 @@ impl Iterator for Numbers {
                 };
                 Some(numbers::integer(&d, value))
             }
+
             Numbers::Floats {
                 first,
                 step,
@@ -316,6 +328,7 @@ impl Iterator for Numbers {
                 }
                 let value = *first + *index as f64 * *step;
                 *index += 1;
+
                 let beyond = (*step > 0.0 && value > *last) || (*step < 0.0 && value < *last);
                 if !beyond {
                     return Some(format.write(value));

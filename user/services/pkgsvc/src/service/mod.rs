@@ -209,9 +209,11 @@ fn inspect(package: ClientEnd<Node>) -> Result<InstallerInspectResponse, Status>
 /// never occupies more than that thread (MIKSPEC-0101.R75).
 fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity) {
     let server = InstallerServer::new(end);
+
     while let Ok(request) = server.next(FOREVER) {
         use InstallerRequest as R;
         let s = &server;
+
         let _ = match request {
             R::Inspect(q, r) => r.reply(s, inspect(q.package)),
             R::List(q, r) => r.reply(
@@ -228,6 +230,7 @@ fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity)
                 remove::remove(&shared, &caller, &q.id, q.global, q.keep_data)
                     .map(|()| InstallerRemoveResponse {}),
             ),
+
             R::CreatePublic(_, r) => r.reply(
                 s,
                 public::create(&shared, &caller).map(|()| InstallerCreatePublicResponse {}),
@@ -242,6 +245,7 @@ fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity)
                 commands::command_owner(&shared, &caller, &q.name, q.user)
                     .map(|id| InstallerCommandOwnerResponse { id }),
             ),
+
             R::Open(q, r) => r.reply(s, open_package(&caller, q.package, q.server)),
             R::Services(q, r) => r.reply(
                 s,
@@ -258,6 +262,7 @@ fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity)
                 commands::commands(&shared, &caller, q.server)
                     .map(|()| InstallerCommandsResponse {}),
             ),
+
             R::AddComponent(q, r) => r.reply(
                 s,
                 components::add(&shared, &caller, &q.id, &q.component)
@@ -296,6 +301,7 @@ pub fn main() -> ExitCode {
         root: Mutex::new(None),
         subvolumes: Mutex::new(None),
     });
+
     let provider = ProviderServer::new(ServerEnd::<Provider>::new(provider));
     while let Ok(ProviderRequest::Connect(c)) = provider.next(FOREVER) {
         // Other protocols and named instances are not ours; dropping the

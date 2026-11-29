@@ -200,6 +200,7 @@ fn c_program(
     let Ok(Ok(opened)) = factory.open(size, FOREVER) else {
         return failed("the C program's Open");
     };
+
     let (master, token) = (opened.master, opened.terminal);
     // Descriptors 0, 1 and 2, of kind 8, a slave terminal.
     let standard = |role, fd: u32| {
@@ -214,6 +215,7 @@ fn c_program(
         standard(HandleRole::Stdout, 1)?,
         standard(HandleRole::Stderr, 2)?,
     ];
+
     let request = SpawnRequest {
         path: C_PROGRAM.into(),
         arguments: argument_memory(&[C_PROGRAM])?,
@@ -234,6 +236,7 @@ fn c_program(
         "the C program's first line",
         shown(&master, ready.len()) == ready.as_bytes(),
     )?;
+
     type_in(&master, b"line\r")?;
     check(
         "the echo of the typed line",

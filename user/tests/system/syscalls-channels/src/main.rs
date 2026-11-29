@@ -44,6 +44,7 @@ fn own_endpoints_not_sent(_: &Own) -> Result {
     check("duplicating", unsafe {
         sys::handle_duplicate(a, 0x8000_0000, &mut copy)
     })?;
+
     let byte = [1u8];
     for (what, h) in [("the writing end", copy), ("its peer", b)] {
         // SAFETY: the pointers describe `byte` and `h`.
@@ -73,6 +74,7 @@ fn channel_read_into_a_full_table(s: &Own) -> Result {
         check("creating an event", sys::event_create(0, &mut event))?;
     }
     let mut sent = [0; 2];
+
     for copy in &mut sent {
         // SAFETY: the out pointer is valid for the call.
         check("duplicating", unsafe {
@@ -89,6 +91,7 @@ fn channel_read_into_a_full_table(s: &Own) -> Result {
     let at = map(s.process, store, size)?;
     let kept = at as *mut Handle;
     let mut count = 0;
+
     loop {
         let mut copy = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -108,6 +111,7 @@ fn channel_read_into_a_full_table(s: &Own) -> Result {
         unsafe { sys::handle_close(kept.add(*count as usize).read()) };
     };
     close_last(&mut count);
+
     let refused = read_sizes(b, 16, 2);
     close_last(&mut count);
     let read = read_sizes(b, 16, 2);
@@ -150,6 +154,7 @@ fn channel_errors(s: &Own) -> Result {
     }
     let big = 17 * PAGE_SIZE;
     let at = map(s.process, create_memory(big)?, big)?;
+
     // SAFETY: the bytes and handles lie in mapped memory.
     let refused = unsafe {
         [
@@ -175,6 +180,7 @@ fn channel_errors(s: &Own) -> Result {
             ),
         ]
     };
+
     for (what, status, expected) in refused {
         ensure(what, status == expected)?;
     }
@@ -198,6 +204,7 @@ fn channel_errors(s: &Own) -> Result {
     check("writing", unsafe {
         sys::channel_write(a, b"eight by".as_ptr(), 8, &sent, 1)
     })?;
+
     ensure(
         "moving the handle out of the table",
         // SAFETY: the call takes no pointers.
@@ -210,6 +217,7 @@ fn channel_errors(s: &Own) -> Result {
         )?;
     }
     let m = read_message(b, 1)?;
+
     ensure(
         "keeping the message",
         &m.bytes[..m.len] == b"eight by" && m.count == 1,
@@ -226,6 +234,7 @@ fn channel_errors(s: &Own) -> Result {
         )?;
         check("closing one end", sys::handle_close(a))?;
     }
+
     ensure(
         "reporting the closed peer",
         read_sizes(b, 16, 2).0 == PEER_CLOSED,
@@ -274,6 +283,7 @@ fn failed_outputs(s: &Own) -> Result {
         stream_io(b, false, &mut buf).0 == SHOULD_WAIT,
     )?;
     ensure("writing", stream_io(a, true, &mut { *b"kept" }) == (0, 4))?;
+
     // SAFETY: the buffer is valid; the count lies on a read-only page.
     let status = unsafe { sys::stream_read(b, buf.as_mut_ptr(), 8, ro_u64) };
     ensure("failing a read", status == INVALID_ARGS)?;
@@ -350,6 +360,7 @@ fn undefined_options_refused(s: &Own) -> Result {
     let mut addr = u64::MAX;
     let (out, out1) = (outs.as_mut_ptr(), outs[1..].as_mut_ptr());
     let undefined = 1 << 31;
+
     // SAFETY: the out pointers are valid for the calls.
     let statuses = unsafe {
         [
@@ -387,6 +398,7 @@ fn undefined_options_refused(s: &Own) -> Result {
             ),
         ]
     };
+
     for (what, status) in statuses {
         ensure(what, status == INVALID_ARGS)?;
     }
@@ -408,6 +420,7 @@ fn syscall_clears_flags(_: &Own) -> Result {
     const HANDLE_CLOSE: i64 = 1;
     let status: i64;
     // SAFETY: closing handle 0 only fails. The block steps over the red
+
     // zone before it pushes, and clears the flags again before it ends.
     unsafe {
         core::arch::asm!(

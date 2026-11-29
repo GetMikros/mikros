@@ -27,6 +27,7 @@ pub fn run(algorithm: &'static Algorithm, list: Lister) -> ExitCode {
         false => run.operands.clone(),
     };
     let mut out = io::BufWriter::new(io::stdout().lock());
+
     let mut failed = match run.has("-c") {
         true => check(a, &run, &operands, &mut out),
         false => hash(a, &run, &operands, &mut out),
@@ -85,6 +86,7 @@ fn hash(a: &Algorithm, run: &Run, operands: &[String], out: &mut dyn Write) -> b
     };
     let mut failed = false;
     let mut rows = Vec::new();
+
     for operand in operands {
         let sum = open(operand.as_bytes()).and_then(|mut input| (a.digest)(&mut input));
         match sum {
@@ -105,6 +107,7 @@ fn hash(a: &Algorithm, run: &Run, operands: &[String], out: &mut dyn Write) -> b
             }
         }
     }
+
     if json {
         return write(a, run, out, sums::json(&rows).as_bytes()) || failed;
     }
@@ -129,6 +132,7 @@ fn write(a: &Algorithm, run: &Run, out: &mut dyn Write, bytes: &[u8]) -> bool {
 /// could not be read, or the list itself failed.
 fn check(a: &Algorithm, run: &Run, lists: &[String], out: &mut dyn Write) -> bool {
     let mut failed = false;
+
     for list in lists {
         let mut text = Vec::new();
         if let Err(e) = open(list.as_bytes()).and_then(|mut l| l.read_to_end(&mut text)) {
@@ -140,6 +144,7 @@ fn check(a: &Algorithm, run: &Run, lists: &[String], out: &mut dyn Write) -> boo
             "-" => "standard input",
             name => name,
         };
+
         match check_list(a, run, shown, &text, out) {
             None => return true,
             Some(tally) => {
@@ -152,6 +157,7 @@ fn check(a: &Algorithm, run: &Run, lists: &[String], out: &mut dyn Write) -> boo
                     failed = true;
                     continue;
                 }
+
                 if !run.has("--status") {
                     let paint = Paint::stderr(run);
                     for warning in tally.warnings() {
@@ -186,6 +192,7 @@ fn check_list(
     let end = if run.has("-z") { b'\0' } else { b'\n' };
     let mut tally = Tally::default();
     let text = text.strip_suffix(b"\n").unwrap_or(text);
+
     for (number, line) in text.split(|&b| b == b'\n').enumerate() {
         if line.first() == Some(&b'#') {
             continue;
@@ -205,6 +212,7 @@ fn check_list(
             }
             continue;
         };
+
         tally.listed += 1;
         let sum = open(&listed.name).and_then(|mut input| (a.digest)(&mut input));
         let (verdict, role) = match sum {
@@ -220,6 +228,7 @@ fn check_list(
                 ("FAILED", Role::Error)
             }
         };
+
         if status || (quiet && role == Role::Ok) {
             continue;
         }

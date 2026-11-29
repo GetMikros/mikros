@@ -108,6 +108,7 @@ fn target(field: &Field, u: u32) -> Option<Target> {
             1..=5 => Some(Target::Key(BUTTONS[usize::from(id) - 1])),
             _ => None,
         },
+
         GENERIC_DESKTOP => {
             let axis = match id {
                 X => REL_X,
@@ -220,12 +221,14 @@ impl Device {
             absolute_axes: Vec::new(),
             leds: 0,
         };
+
         for field in self.fields.iter().filter(|f| f.kind == Kind::Input) {
             let n = if field.variable() {
                 field.count
             } else {
                 u32::MAX
             };
+
             let mut add = |t| match t {
                 Target::Key(key) => {
                     set_bit(&mut c.keys, key);
@@ -246,6 +249,7 @@ impl Device {
                     c.event_types |= 1 << EV_ABS;
                 }
             };
+
             for span in &field.usages {
                 // A variable field uses at most `count` usages.
                 let last = span
@@ -258,6 +262,7 @@ impl Device {
                 }
             }
         }
+
         if let Some((_, _, leds)) = &self.leds {
             for &(code, _, _) in leds {
                 c.leds |= 1 << code;
@@ -287,10 +292,12 @@ impl Device {
             return Vec::new();
         }
         let mut events = Vec::new();
+
         for (at, field) in self.fields.iter().enumerate() {
             if !mine(field) {
                 continue;
             }
+
             if field.variable() {
                 for n in 0..field.count.min(1024) {
                     let Some(value) = field.value(data, n) else {
@@ -300,6 +307,7 @@ impl Device {
                         continue;
                     };
                     let previous = self.values[at][n as usize].replace(value);
+
                     match t {
                         Target::Key(key) => {
                             let down = value != 0;
@@ -323,6 +331,7 @@ impl Device {
                         _ => None,
                     })
                     .collect();
+
                 let held = &self.held[at];
                 for &key in held.iter().filter(|k| !keys.contains(k)) {
                     events.push((EV_KEY, key, 0));
@@ -348,6 +357,7 @@ impl Device {
         if self.report_ids {
             report[0] = *id;
         }
+
         for &(code, at, n) in map {
             if leds & (1 << code) == 0 {
                 continue;

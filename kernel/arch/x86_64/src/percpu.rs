@@ -40,6 +40,7 @@ pub struct PerCpu {
     /// The coverage buffer of the running thread in kernel space, or 0
     /// when it collects none, and the number of addresses it holds.
     pub cov_area: AtomicU64,
+
     pub cov_capacity: AtomicU64,
     /// The depth of hardware interrupt handling, during which no
     /// coverage is collected.
@@ -56,6 +57,7 @@ pub struct PerCpu {
     /// The processor's task state segment and GDT, which the processor
     /// reads as it runs and `gdt` changes.
     pub tss: UnsafeCell<Tss>,
+
     pub gdt: UnsafeCell<Gdt>,
     /// The stack that the processor switches to on an interrupt or
     /// exception in user mode, and that returns to user mode leave from.
@@ -74,6 +76,7 @@ pub struct PerCpu {
     /// switching them in needs no allocation. Locked after a process's
     /// ports.
     pub open_ports: SpinLock<Vec<(u64, u64)>>,
+
     /// The depth of interrupt and exception handling, which nothing may
     /// enable interrupts or switch threads within.
     pub handling: AtomicU64,
@@ -109,6 +112,7 @@ impl PerCpu {
             scratch: AtomicU64::new(0),
             kernel_cr3: AtomicU64::new(0),
             user_cr3: AtomicU64::new(0),
+
             tss: UnsafeCell::new(Tss::new()),
             gdt: UnsafeCell::new([0; 8]),
             entry_stack: UnsafeCell::new([0; ENTRY_STACK_SIZE]),

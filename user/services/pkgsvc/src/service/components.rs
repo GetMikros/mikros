@@ -101,6 +101,7 @@ fn install_component(
     fresh: bool,
 ) -> Result<(), Status> {
     let (package, manifest, _) = super::check(bytes)?;
+
     if !manifest.id.starts_with(&format!("{id}.")) {
         return Err(Status::InvalidArgs);
     }
@@ -116,6 +117,7 @@ fn install_component(
         dev: false,
         commands: &[],
     };
+
     let check = |root: &Root| {
         let owner = find(root)?;
         if fresh
@@ -132,6 +134,7 @@ fn install_component(
     };
     let (_, checked) = check(root)?;
     let name = manifest.name.as_deref().unwrap_or(&manifest.id);
+
     let (permission, reason) = match checked.scope {
         Scope::Global => (
             PERMISSION,
@@ -164,6 +167,7 @@ pub fn add(
         return Err(Status::InvalidArgs);
     }
     let root = shared.root()?;
+
     let find = |root: &Root| {
         let owner = owner_of(shared, caller, root, id)?;
         let installed = root

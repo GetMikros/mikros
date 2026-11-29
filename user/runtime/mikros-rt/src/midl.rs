@@ -129,6 +129,7 @@ pub fn channel_read(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
             core::ptr::addr_of_mut!((*reply).handles).cast::<Handle>(),
         )
     };
+
     let (mut len, mut count) = (0u64, 0u64);
     // SAFETY: the pointers and capacities describe the buffers.
     let s = unsafe {
@@ -142,6 +143,7 @@ pub fn channel_read(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
             &mut count,
         )
     };
+
     let message = if s == 0 {
         // SAFETY: the call stored `len` bytes and `count` handles.
         Some(unsafe {
@@ -153,6 +155,7 @@ pub fn channel_read(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
     } else {
         None
     };
+
     if s == 0 {
         release(lease);
     } else {
@@ -174,6 +177,7 @@ pub fn channel_read(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
 /// read when the kept buffers cannot be had.
 fn channel_read_sized(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
     let (mut len, mut count) = (0u64, 0u64);
+
     loop {
         let mut bytes = vec![0u8; len as usize];
         let mut handles: Vec<Handle> = vec![0; count as usize];
@@ -189,6 +193,7 @@ fn channel_read_sized(channel: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
                 &mut count,
             )
         };
+
         // The call stored the sizes of a message too large for the
         // buffers. Another thread may take it first, so this repeats.
         if s == BUFFER_TOO_SMALL {
@@ -290,6 +295,7 @@ fn lease_slot() -> Option<Lease> {
             continue;
         }
         let mut buffers = slot.buffers.load(Ordering::Relaxed);
+
         if buffers.is_null() {
             // SAFETY: the layout is not empty.
             buffers = unsafe { alloc(reply_layout()) }.cast::<Reply>();
@@ -343,6 +349,7 @@ fn release(lease: Lease) {
     let now = ticks();
     SLOTS_KEPT[at].idle_since.store(now, Ordering::Relaxed);
     SLOTS_KEPT[at].busy.store(false, Ordering::Release);
+
     for slot in &SLOTS_KEPT[1..] {
         if slot.buffers.load(Ordering::Relaxed).is_null()
             || now.wrapping_sub(slot.idle_since.load(Ordering::Relaxed)) < IDLE_TICKS
@@ -384,6 +391,7 @@ pub fn channel_call(
         return Err(NO_MEMORY as i32);
     };
     let reply = lease.buffers;
+
     // SAFETY: the lease owns the buffers, which are big enough.
     let (reply_bytes, reply_handles) = unsafe {
         (
@@ -402,6 +410,7 @@ pub fn channel_call(
         HANDLES_MAX as u64,
     ];
     let mut out = [0u64; 2];
+
     // SAFETY: the arguments and the buffers they point to are valid.
     let s = unsafe {
         sys::channel_call(
@@ -412,6 +421,7 @@ pub fn channel_call(
             out.as_mut_ptr().cast(),
         )
     };
+
     let result = match s {
         crate::OK => {
             let (len, count) = (out[0] as usize, out[1] as usize);
@@ -435,6 +445,7 @@ pub fn channel_call(
         // closed them when it did not (MIKSPEC-0009.R36).
         _ => Err(s as i32),
     };
+
     release(lease);
     result
 }

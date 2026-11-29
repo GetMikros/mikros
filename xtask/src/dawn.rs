@@ -136,6 +136,7 @@ fn build_shared_program(install: &Path) -> Result<PathBuf> {
             .display()
             .to_string(),
     ]);
+
     build::c_build(
         "dawn-shared",
         &[
@@ -157,6 +158,7 @@ fn build_window_program(install: &Path) -> Result<PathBuf> {
     let xkbcommon = crate::ports::build(&crate::ports::load("xkbcommon")?)?;
     let vulkan = crate::vulkan::loader()?;
     let mut args = link_args(install)?;
+
     args.extend([
         "-Werror".to_string(),
         format!("-I{}", sdl.join("include").display()),
@@ -176,6 +178,7 @@ fn build_window_program(install: &Path) -> Result<PathBuf> {
             .display()
             .to_string(),
     ]);
+
     build::c_build(
         "dawn-sdl",
         &["user/tests/dawn-sdl/dawn_sdl.cpp"],
@@ -202,6 +205,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
             window: &window,
         },
     )?;
+
     let system = built
         .dawn_image
         .as_deref()
@@ -220,6 +224,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
         &dir,
         timeout,
     )?;
+
     if passed != 2 {
         bail!("{passed} tests passed, two were expected");
     }
@@ -236,6 +241,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
         .as_deref()
         .context("the build made no desktop system for the Dawn run")?;
     let mut machine = args.machine.clone();
+
     machine
         .memory
         .get_or_insert_with(|| DESKTOP_MEMORY.to_owned());
@@ -288,6 +294,7 @@ pub fn build() -> Result<PathBuf> {
     options.push(format!("-DDAWN_VULKAN_HEADERS_DIR={}", headers.display()));
     let sysroot = crate::sysroot::dir();
     let libdir = sysroot.join("libraries/pkgconfig");
+
     let install = crate::build_systems::cmake_with_env(
         &port.name,
         &source,

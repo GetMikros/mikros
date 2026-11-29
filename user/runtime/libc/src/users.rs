@@ -70,6 +70,7 @@ fn records() -> Result<Vec<Record>, i32> {
         full_name: String::new(),
         admin: false,
     }];
+
     let mut after = 0;
     loop {
         let listed = accounts
@@ -154,6 +155,7 @@ unsafe extern "C" fn __mikros_user(
 ) -> i32 {
     // SAFETY: musl passes null or a name.
     let name = unsafe { name_of(name) };
+
     let records = match records() {
         Ok(records) => records,
         Err(e) => return e,
@@ -197,6 +199,7 @@ unsafe extern "C" fn __mikros_group(
 ) -> i32 {
     // SAFETY: musl passes null or a name.
     let name = unsafe { name_of(name) };
+
     let records = match records() {
         Ok(records) => records,
         Err(e) => return e,
@@ -210,6 +213,7 @@ unsafe extern "C" fn __mikros_group(
         Some(name) => name == ADMIN.as_bytes(),
         None => gid == ADMIN_GROUP,
     };
+
     let (found, listed): (Option<(u32, &str)>, &[&str]) = if is_admin {
         (Some((ADMIN_GROUP, ADMIN)), &admins)
     } else {
@@ -227,6 +231,7 @@ unsafe extern "C" fn __mikros_group(
         list.extend_from_slice(member.as_bytes());
         list.push(0);
     }
+
     list.push(0);
     if list.len() > size {
         return ERANGE as i32;

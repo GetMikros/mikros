@@ -150,6 +150,7 @@ fn page(run: &Run, terminal: &Terminal, input: Box<dyn Read + Send>, name: Strin
     });
     let reader = shared.clone();
     let source = name.clone();
+
     std::thread::spawn(move || read_lines(input, &source, &reader));
     // SAFETY: the handlers only store to atomics.
     unsafe {
@@ -165,6 +166,7 @@ fn page(run: &Run, terminal: &Terminal, input: Box<dyn Read + Send>, name: Strin
     let mut pager = Pager::new(&name, columns, rows);
     let mut drawn: Option<Shown> = None;
     let mut keys = [0u8; 64];
+
     'paging: while !STOPPED.load(Ordering::Relaxed) {
         take_lines(&shared, &mut pager);
         if RESIZED.swap(false, Ordering::Relaxed) {
@@ -180,6 +182,7 @@ fn page(run: &Run, terminal: &Terminal, input: Box<dyn Read + Send>, name: Strin
         if !readable(OUTPUT, POLL_MS) {
             continue;
         }
+
         // SAFETY: the buffer is valid for its length.
         let got = unsafe { read(OUTPUT, keys.as_mut_ptr().cast(), keys.len()) };
         if got <= 0 {
@@ -194,6 +197,7 @@ fn page(run: &Run, terminal: &Terminal, input: Box<dyn Read + Send>, name: Strin
             }
         }
     }
+
     let _ = out.write_all(NORMAL).and_then(|()| out.flush());
     terminal.restore();
     let error = shared.input.lock().map(|i| i.error.clone()).unwrap_or(None);
@@ -227,6 +231,7 @@ fn take_lines(shared: &Shared, pager: &mut Pager) {
 fn read_lines(mut input: Box<dyn Read + Send>, name: &str, shared: &Shared) {
     let mut partial = Vec::new();
     let mut chunk = [0u8; 4096];
+
     loop {
         let Ok(mut state) = shared.input.lock() else {
             return;
@@ -242,6 +247,7 @@ fn read_lines(mut input: Box<dyn Read + Send>, name: &str, shared: &Shared) {
         let Ok(mut state) = shared.input.lock() else {
             return;
         };
+
         match got {
             Ok(0) => {
                 if !partial.is_empty() {
@@ -253,6 +259,7 @@ fn read_lines(mut input: Box<dyn Read + Send>, name: &str, shared: &Shared) {
                 state.ended = true;
                 return;
             }
+
             Ok(n) => {
                 for piece in chunk[..n].split_inclusive(|&b| b == b'\n') {
                     match piece.split_last() {

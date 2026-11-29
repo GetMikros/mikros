@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
     subcommands: &[
         Spec {
             operands: &[Operand::some("file", Kind::File, "the package files")],
+
             options: &[
                 Opt::long(
                     "dependency",
@@ -36,6 +37,7 @@ pub static COMMAND: Spec = Spec {
         },
         Spec {
             operands: &[ID],
+
             options: &[Opt::long(
                 "keep-data",
                 "keep the users' data of a removed app",
@@ -59,6 +61,7 @@ pub static COMMAND: Spec = Spec {
         },
         Spec {
             operands: &[Operand::one("folder", Kind::Folder, "the folder to pack")],
+
             options: &[
                 Opt::short('o', "write the package to this file").takes("file", Kind::File),
                 Opt::long(
@@ -88,6 +91,7 @@ pub enum Request {
         id: String,
         component: String,
     },
+
     Remove {
         id: String,
         keep_data: bool,
@@ -107,6 +111,7 @@ pub enum Request {
 pub fn read(run: &Run) -> Result<Request, String> {
     let operands = &run.operands;
     let one = || operands[0].clone();
+
     Ok(match run.subcommand() {
         None => return Err("a subcommand is missing".into()),
         Some("install") => Request::Install {
@@ -118,6 +123,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
             id: one(),
             component: operands[1].clone(),
         },
+
         Some("remove") => Request::Remove {
             id: one(),
             keep_data: run.has("--keep-data"),
@@ -157,6 +163,7 @@ mod tests {
                 dev: true
             })
         );
+
         assert_eq!(
             r(&["add", "org.example.x", "org.example.x.part"]),
             Ok(Request::Add {
@@ -172,6 +179,7 @@ mod tests {
             })
         );
         assert_eq!(r(&["list", "--json"]), Ok(Request::List { json: true }));
+
         assert_eq!(
             r(&["info", "org.example.x"]),
             Ok(Request::Info("org.example.x".into()))
@@ -184,6 +192,7 @@ mod tests {
                 sysroot: None,
             })
         );
+
         assert_eq!(
             r(&["pack", "dir", "--sysroot", "/build/sysroot"]),
             Ok(Request::Pack {

@@ -151,6 +151,7 @@ pub fn pending() -> Result<(), Failed> {
         .or(failed(67, "listing ada's home"))?
         .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()))
         .collect();
+
     ensure(
         ["documents", "pictures"]
             .iter()
@@ -167,6 +168,7 @@ pub fn pending() -> Result<(), Failed> {
     println!("ready");
     let mut input = std::io::stdin().lock();
     let mut line = String::new();
+
     let mut next = |line: &mut String| {
         line.clear();
         let _ = input.read_line(line);
@@ -181,6 +183,7 @@ pub fn pending() -> Result<(), Failed> {
         68,
         &format!("the denied pictures folder gave {refused:?}"),
     )?;
+
     println!("denied");
     ensure(next(&mut line) == "documents", 69, "the second word")?;
     documents().map_err(|Failed(_, what)| Failed(69, what))?;
@@ -259,6 +262,7 @@ fn services() -> Result<(), Failed> {
 /// one starts 32 records on.
 fn logs() -> Result<(), Failed> {
     let mut after = 0;
+
     for _ in 0..2000 {
         let mut records: Vec<LogRecord> = Vec::with_capacity(32);
         let mut count = 0;
@@ -271,6 +275,7 @@ fn logs() -> Result<(), Failed> {
             after += 32;
             continue;
         };
+
         after = last.sequence;
         let mut seen = false;
         for r in &records {
@@ -304,6 +309,7 @@ fn protocols() -> Result<(), Failed> {
         48,
         &format!("registering gave {registered}"),
     )?;
+
     let (mut ours, mut theirs) = (0, 0);
     // SAFETY: the out pointers are valid.
     let made = unsafe { mikros_channel_create(0, &mut ours, &mut theirs) };
@@ -321,6 +327,7 @@ fn protocols() -> Result<(), Failed> {
         app_id: [0; 129],
         koid: 0,
     };
+
     // SAFETY: the buffers have the sizes of the header.
     let accepted = unsafe {
         mikros_service_accept(
@@ -338,6 +345,7 @@ fn protocols() -> Result<(), Failed> {
         49,
         &format!("the connection {expected:?}"),
     )?;
+
     // SAFETY: the handles are ours.
     unsafe {
         mikros_handle_close(server);

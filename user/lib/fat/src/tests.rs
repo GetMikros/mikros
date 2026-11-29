@@ -209,6 +209,7 @@ fn reads_volumes_of_each_type() {
         assert_eq!(read_all(&mut volume, &mut readme), b"hello");
         let docs = volume.find(root, "documents AND settings").unwrap();
         let docs = docs.as_dir(root).unwrap();
+
         assert_eq!(
             names(&mut volume, docs),
             ["A rather long file name.data", "empty"]
@@ -251,6 +252,7 @@ fn refuses_entries_with_clusters_outside_the_volume() {
         root.create_dir("D").unwrap();
     });
     let clusters = Layout::parse(&bytes[..512], size as u64).unwrap().clusters;
+
     for cluster in [1, clusters + 2, 0xFFFF] {
         let mut bytes = bytes.clone();
         set_first_cluster(&mut bytes, b"A       TXT", cluster);
@@ -331,6 +333,7 @@ fn heals_a_volume_left_in_use() {
         false,
     )
     .unwrap();
+
     assert!(!clean.was_dirty() && !clean.read_only());
     let mut volume = Volume::mount_healing(Mem(crashed()), size as u64, true, false).unwrap();
     assert!(volume.was_dirty() && !volume.read_only());
@@ -367,6 +370,7 @@ fn marks_changes_in_progress_for_quick_disconnection() {
     assert!(!volume.read_only());
     assert_ne!(fat(&volume_bytes_ref(&mut volume)) & 0x8000, 0);
     volume.begin_change().unwrap();
+
     let changing = volume_bytes_ref(&mut volume);
     assert_eq!(fat(&changing) & 0x8000, 0);
     let root = volume.root();
@@ -386,6 +390,7 @@ fn marks_changes_in_progress_for_quick_disconnection() {
 #[test]
 fn writes_files_that_fatfs_reads() {
     let now = Stamp::new(2026, 11, 7, 13, 30, 41, 250);
+
     for (size, ty, _) in TYPES {
         let bytes = image(size, ty, sample);
         let mut volume = Volume::mount(Mem(bytes), size as u64, true).unwrap();
@@ -404,6 +409,7 @@ fn writes_files_that_fatfs_reads() {
         let mut big = volume.find(docs, "A rather long file name.data").unwrap();
         volume.truncate(&mut big, 600, now).unwrap();
         volume.truncate(&mut big, 700, now).unwrap();
+
         volume.unmount().unwrap();
         let mut bytes = volume_bytes(volume);
         let readme = fatfs_read(&mut bytes, "readme.txt");
@@ -446,6 +452,7 @@ fn fatfs_names(bytes: &mut Vec<u8>, path: &str) -> Vec<String> {
 #[test]
 fn writes_what_fatfs_reads() {
     let now = Stamp::new(2026, 11, 7, 13, 30, 41, 250);
+
     for (size, ty, _) in TYPES {
         let bytes = image(size, ty, sample);
         let mut volume = Volume::mount(Mem(bytes), size as u64, true).unwrap();
@@ -463,6 +470,7 @@ fn writes_what_fatfs_reads() {
             .unwrap()
             .as_dir(root)
             .unwrap();
+
         for i in 0..40 {
             let name = std::format!("entry number {i} with a long name");
             volume.create(dir, &name, false, now).unwrap();
@@ -479,6 +487,7 @@ fn writes_what_fatfs_reads() {
         );
         let mut readme = volume.find(root, "readme.txt").unwrap();
         volume.truncate(&mut readme, 2, now).unwrap();
+
         volume
             .rename(root, "readme.txt", dir, "Read Me First.txt")
             .unwrap();
@@ -495,6 +504,7 @@ fn writes_what_fatfs_reads() {
             Err(Error::NotEmpty)
         );
         volume.remove(docs, "empty", true).unwrap();
+
         // Moving a directory updates its `..`.
         volume
             .rename(root, "Documents and Settings", dir, "Docs")
@@ -556,6 +566,7 @@ fn makes_unique_short_names() {
     }
     volume.unmount().unwrap();
     let mut bytes = volume_bytes(volume);
+
     let fs = fatfs::FileSystem::new(Cursor::new(&mut bytes), fatfs::FsOptions::new()).unwrap();
     let mut shorts: Vec<String> = fs
         .root_dir()
@@ -605,6 +616,7 @@ fn counts_free_clusters_as_fatfs_does_in_few_reads() {
         let reads = std::rc::Rc::new(core::cell::Cell::new(0));
         let device = Counted(Mem(bytes), reads.clone());
         let mut volume = Volume::mount(device, size as u64, false).unwrap();
+
         let before = reads.get();
         assert_eq!(volume.free_clusters().unwrap(), fatfs_free, "{expected:?}");
         // A 40 MiB FAT32 volume of 512-byte clusters has a FAT of 640
