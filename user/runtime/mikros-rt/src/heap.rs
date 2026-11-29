@@ -122,6 +122,7 @@ fn map(len: usize) -> Option<usize> {
         return None;
     }
     let mut addr = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let status = unsafe {
         sys::vm_map(
@@ -221,6 +222,7 @@ impl Heap {
                 s.kept -= PAGE_SIZE << c;
                 (block, PAGE_SIZE << c)
             };
+
             // SAFETY: the block is a kept mapping of `len` bytes that
             // nothing uses.
             unsafe {
@@ -238,6 +240,7 @@ impl Heap {
     fn carve(&self, s: &mut State, c: usize) -> *mut u8 {
         let size = MIN_BLOCK << c;
         let mut at = s.next.next_multiple_of(size);
+
         if at + size > s.end || s.end == 0 {
             let start = if !s.arena_used && PROCESS.load(Ordering::Acquire) == 0 {
                 s.arena_used = true;
@@ -261,6 +264,7 @@ impl Heap {
             s.end = start + len;
             at = start;
         }
+
         s.next = at + size;
         at as *mut u8
     }
@@ -281,6 +285,7 @@ unsafe impl GlobalAlloc for Heap {
                     None => self.carve(&mut s, c),
                 }
             }
+
             None => match large_class(layout) {
                 Some(c) => self.take_large(c).0,
                 None if layout.align() <= PAGE_SIZE => {
@@ -317,6 +322,7 @@ unsafe impl GlobalAlloc for Heap {
                 unsafe { free.write(Free { next: s.free[c] }) };
                 s.free[c] = NonNull::new(free);
             }
+
             None => {
                 if let Some(c) = large_class(layout) {
                     let len = PAGE_SIZE << c;
@@ -331,6 +337,7 @@ unsafe impl GlobalAlloc for Heap {
                         return;
                     }
                 }
+
                 let len = match large_class(layout) {
                     Some(c) => PAGE_SIZE << c,
                     None => layout.size().next_multiple_of(PAGE_SIZE),

@@ -33,6 +33,7 @@ pub fn needed(shared: &Shared, root: &Root) -> Result<BTreeSet<String>, Status> 
         );
     }
     let mut needed = BTreeSet::new();
+
     for scope in &scopes {
         for (folder, kind, _) in place::folders(scope) {
             for id in root.folders(&folder)? {
@@ -92,6 +93,7 @@ pub fn clean(shared: &Shared, root: &Txn<'_>) -> Result<(), Status> {
     }
     let needed = needed(shared, root)?;
     let subvolumes = shared.subvolumes()?;
+
     for id in ids {
         let current: BTreeSet<String> = root
             .files(&format!("libraries/{id}"))?

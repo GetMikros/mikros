@@ -23,6 +23,7 @@ fn stat_shows_a_file() -> Result<(), Failure> {
     ensure(&run, "the size", has("    Size: 5"))?;
     let starts = |start: &str| run.out.lines().any(|l| l.starts_with(start));
     ensure(&run, "what the caller may do", starts("  Access: rw"))?;
+
     ensure(&run, "the owner", starts("   Owner: "))?;
     ensure(&run, "the stored mode", starts("    Mode: 0"))?;
     // tmpfs, which holds $TMPDIR, keeps times since boot, so only the
@@ -52,6 +53,7 @@ fn stat_formats_and_json() -> Result<(), Failure> {
     )?;
     let json = run(&utility("stat"), &["--json", &file, &file])?;
     ensure(&json, "succeeding with --json", json.status == 0)?;
+
     ensure(
         &json,
         "an object per path",
@@ -86,6 +88,7 @@ fn stat_folders_and_links() -> Result<(), Failure> {
         shown.out.contains("\n Default: "),
     )?;
     let link = dir.at("l");
+
     holds(
         "making a link",
         std::os::unix::fs::symlink(&file, &link).is_ok(),

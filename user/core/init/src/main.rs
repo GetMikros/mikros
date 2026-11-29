@@ -31,6 +31,7 @@ fn main(startup: &Startup) -> i64 {
             fb.phys_base
         );
     }
+
     match manager::start(startup) {
         Ok(managers) => watch(&managers),
         Err(failure) => log!(Error, "{failure}"),
@@ -67,6 +68,7 @@ fn watch(managers: &manager::Managers) {
             return;
         }
     }
+
     loop {
         let mut packet = [0u8; PACKET_SIZE];
         // SAFETY: the buffer holds a packet.

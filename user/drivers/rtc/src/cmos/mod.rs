@@ -107,6 +107,7 @@ pub fn decode(registers: &Registers, format: Format) -> Option<i64> {
     };
     let day = format.value(registers.day)?;
     let month = format.value(registers.month)?;
+
     let year = format.value(registers.year)?;
     let century = match registers.century {
         Some(century) => format.value(century)?,
@@ -142,6 +143,7 @@ pub fn encode(seconds: i64, format: Format, century: bool) -> Option<Registers> 
     // 1970-01-01 was a Thursday, day 5 of the week.
     let weekday = (days + 4).rem_euclid(7) as u8 + 1;
     let hours = (time / 3600) as u8;
+
     let hours = match format.hours_24 {
         true => format.register(hours),
         false => {

@@ -21,6 +21,7 @@ const TO_SECOND: u8 = 0xD4;
 /// The configuration byte's bits: the ports' interrupts, their clocks
 /// being off, and translation to scan code set 1.
 const FIRST_INTERRUPT: u8 = 1 << 0;
+
 const SECOND_INTERRUPT: u8 = 1 << 1;
 const FIRST_CLOCK_OFF: u8 = 1 << 4;
 const SECOND_CLOCK_OFF: u8 = 1 << 5;
@@ -109,6 +110,7 @@ impl<P: Ports> Controller<P> {
         let has_second = config & SECOND_CLOCK_OFF != 0;
         self.config = config & !(FIRST_INTERRUPT | SECOND_INTERRUPT | TRANSLATION);
         self.write_config()?;
+
         match self.controller_reply(SELF_TEST)? {
             SELF_TEST_PASSED => {}
             answer => return Err(Error::SelfTest(answer)),

@@ -182,6 +182,7 @@ impl Keys {
             let _ = self.seat.server().send_on_switch_requested(screen);
             self.switched.push(code);
         }
+
         keymap.update(code, pressed);
         match pressed {
             true => self.held.push(code),

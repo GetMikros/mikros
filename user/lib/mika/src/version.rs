@@ -39,6 +39,7 @@ impl Version {
             return None;
         }
         // Pre-releases of letters, digits, `.` and `-`, whose identifiers
+
         // between dots are not empty, as Semantic Versioning orders them.
         let pre = match pre {
             None => None,
@@ -92,6 +93,7 @@ impl Ord for Version {
     fn cmp(&self, other: &Version) -> Ordering {
         let core =
             (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch));
+
         core.then_with(|| match (&self.pre, &other.pre) {
             (None, None) => Ordering::Equal,
             // A pre-release comes before its release.

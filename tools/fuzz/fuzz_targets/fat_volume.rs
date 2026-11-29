@@ -24,6 +24,7 @@ fn fat(bytes: Vec<u8>) {
     let mut dirs = vec![root];
     let mut visited = 0;
     let mut buf = vec![0u8; 4096];
+
     while let Some(dir) = dirs.pop() {
         let Ok((nodes, _)) = volume.list(dir, 0, 64) else {
             continue;
@@ -59,6 +60,7 @@ fn exfat(bytes: Vec<u8>) {
     let mut dirs = vec![volume.root()];
     let mut visited = 0;
     let mut buf = vec![0u8; 4096];
+
     while let Some(dir) = dirs.pop() {
         let Ok((nodes, _)) = volume.list(dir, 0, 64) else {
             continue;

@@ -102,6 +102,7 @@ fn setup(text: &str, detected: usize) -> (Config, Menu) {
             icon: None,
         })
         .collect();
+
     let focus =
         (!cards.is_empty()).then(|| (Item::Card(config.default_index()), FocusSource::Keyboard));
     let menu = Menu {
@@ -255,6 +256,7 @@ fn starts_the_default_entry_when_the_screen_is_lost_after_the_menu() {
         .collect();
     let exit = run(&mut firmware, &config, menu);
     assert_eq!(exit, Exit::NoScreen(Err(String::from("y"))));
+
     assert_eq!(
         firmware.calls,
         [
@@ -288,6 +290,7 @@ fn returns_to_the_menu_with_the_reason_an_entry_failed() {
     .into_iter()
     .collect();
     run(&mut firmware, &config, menu);
+
     let calls: Vec<&Call> = firmware
         .calls
         .iter()

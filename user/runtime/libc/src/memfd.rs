@@ -120,6 +120,7 @@ impl Memory {
             }
         }
         let mut done = 0;
+
         while done < len {
             let n = (len - done).min(CHUNK);
             // SAFETY: the caller's buffer holds `len` bytes, and `done + n`
@@ -151,6 +152,7 @@ impl Memory {
         let Some(pages) = pages_for(size) else {
             return -EINVAL;
         };
+
         if pages != pages_for(state.size).unwrap_or(0) {
             // SAFETY: the call takes no pointers.
             let status = unsafe { sys::mem_set_size(self.object.raw(), pages) };
@@ -285,6 +287,7 @@ pub fn create(name: *const u8, flags: u32) -> i64 {
     }
     // SAFETY: the kernel just created the handle for us.
     let object = unsafe { OwnedHandle::from_raw(raw) };
+
     if flags & MFD_ALLOW_SEALING == 0 {
         // SAFETY: the call takes no pointers.
         let status = unsafe { sys::mem_seal(object.raw(), F_SEAL_SEAL) };

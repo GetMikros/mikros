@@ -32,6 +32,7 @@ const PEER_CLOSED: u32 = 1 << 2;
 /// Serves the source adder on `end` until it closes the connection.
 pub async fn serve(log: Rc<Log>, end: ServerEnd<Sources>, reactor: Reactor, spawner: Spawner) {
     let server = SourcesAsyncServer::new(end, reactor.clone());
+
     while let Ok(SourcesRequest::Add(add, responder)) = server.next().await {
         let (pid, app_id) = (add.pid, add.app_id);
         let output = lines(
@@ -68,6 +69,7 @@ pub async fn serve_process(
         return;
     }
     let server = ProcessSourcesAsyncServer::new(end, reactor.clone());
+
     while let Ok(ProcessSourcesRequest::Add(add, responder)) = server.next().await {
         let streams = [(add.output, INFO), (add.error, ERROR)];
         for (stream, severity) in streams {
@@ -103,6 +105,7 @@ async fn lines(
     };
     let mut lines = Lines::new(MESSAGE_MAX);
     let mut buf = [0u8; 4096];
+
     loop {
         let mut read = 0;
         // SAFETY: the pointers describe `buf` and `read`.

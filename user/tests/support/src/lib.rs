@@ -126,6 +126,7 @@ pub fn read_message(channel: Handle, ms: i64) -> Result<Message> {
         handles: [0; 8],
         count: 0,
     };
+
     for _ in 0..ms {
         let (mut len, mut count) = (0u64, 0u64);
         // SAFETY: the pointers and capacities describe the buffers in `m`.
@@ -148,6 +149,7 @@ pub fn read_message(channel: Handle, ms: i64) -> Result<Message> {
         (m.len, m.count) = (len as usize, count as usize);
         return Ok(m);
     }
+
     Err(Failure {
         what: "waiting for a message",
         status: SHOULD_WAIT,

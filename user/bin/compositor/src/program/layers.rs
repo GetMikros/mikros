@@ -59,6 +59,7 @@ impl Compositor {
             }
             _ => false,
         };
+
         {
             let mut store = self.store.borrow_mut();
             let mut importer = Importer {
@@ -88,6 +89,7 @@ impl Compositor {
             mikros_rt::log!(Error, "compositor: watching {PERMISSION} failed");
             return;
         }
+
         while let Ok(event) = broker.next_event().await {
             let BrokerEvent::OnRevokedConfirmed(e) = event else {
                 continue;

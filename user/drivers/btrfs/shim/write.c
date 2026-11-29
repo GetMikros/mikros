@@ -179,6 +179,7 @@ int mikros_btrfs_set_attributes(struct mikros_node *node, u32 mask, u32 mode,
 		ia.ia_valid |= ATTR_MTIME | ATTR_MTIME_SET;
 		ia.ia_mtime = timespec(modified);
 	}
+
 	if (mask & MIKROS_SET_OWNER) {
 		ia.ia_valid |= ATTR_UID;
 		ia.ia_vfsuid = VFSUIDT_INIT(make_kuid(&init_user_ns, owner));

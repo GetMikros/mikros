@@ -78,6 +78,7 @@ fn wait(waiting: usize) {
     // SAFETY: `AcpiOsInstallInterruptHandler` passes a box for this
     // thread alone.
     let waiting = unsafe { Box::from_raw(waiting as *mut Waiting) };
+
     while !REMOVED.load(Ordering::Acquire) {
         let mut observed = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -112,6 +113,7 @@ extern "C" fn AcpiOsInstallInterruptHandler(
     let Some(sci) = *SCI.lock() else {
         return AE_NOT_EXIST;
     };
+
     // Only the SCI has a handler.
     if number != sci.number {
         return AE_BAD_PARAMETER;
@@ -146,6 +148,7 @@ fn install(sci: Sci, handler: Handler, context: *mut c_void) -> Status {
     if created != mikros_rt::OK {
         return AE_ERROR;
     }
+
     let waiting = Box::into_raw(Box::new(Waiting {
         handler,
         context: context as usize,

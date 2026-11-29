@@ -75,6 +75,7 @@ pub fn find(bytes: &[u8], partition_bytes: u64) -> Option<Found> {
         let value = u64::from_le_bytes(at(bytes, 0x48, 8)?.try_into().ok()?);
         return found("fs:ntfs", format!("{value:016x}"));
     }
+
     if let Some(sector) = at(bytes, 0, 512)
         && let Ok(layout) = mikros_fat::Layout::parse(sector, partition_bytes)
     {

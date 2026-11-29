@@ -102,6 +102,7 @@ pub fn summary(out: &mut dyn Write) -> fmt::Result {
 /// The records of every process and of its threads.
 pub fn tasks(out: &mut dyn Write) -> fmt::Result {
     let processes: Vec<Arc<Process>> = crate::process::all().map_err(|_| fmt::Error)?;
+
     for process in &processes {
         let threads = process
             .live_threads(&mut Scratch::new(None))
@@ -115,6 +116,7 @@ pub fn tasks(out: &mut dyn Write) -> fmt::Result {
             process.mapped_bytes(),
             field(process.name().as_str())
         )?;
+
         for t in &threads {
             writeln!(
                 out,

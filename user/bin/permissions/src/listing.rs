@@ -22,6 +22,7 @@ pub static COMMAND: Spec = Spec {
         "json",
         "write the grants as a JSON array of objects",
     )],
+
     subcommands: &[
         Spec {
             operands: DECIDE,
@@ -202,6 +203,7 @@ mod tests {
                 json: true
             })
         );
+
         assert_eq!(
             read_args(&["allow", "app.a", "user.camera.use"]),
             Ok(Request::Set {
@@ -252,6 +254,7 @@ mod tests {
              app.zed  user.camera.use      denied\n"
         );
         assert_eq!(text(&[], Paint::never()), "APP ID  PERMISSION  DECISION\n");
+
         let on = Paint::new(Some("always"), false, None);
         assert_eq!(
             text(&grants[..2], on).lines().nth(1),

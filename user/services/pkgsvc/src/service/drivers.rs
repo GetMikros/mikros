@@ -44,6 +44,7 @@ pub fn check<S: mikros_mika::format::Source + ?Sized>(
     let bytes = package
         .read(given, entry)
         .map_err(|_| Status::InvalidArgs)?;
+
     let driver = mikros_manifest::parse_driver(&manifest.id, &bytes)
         .map_err(|e| {
             eprintln!(

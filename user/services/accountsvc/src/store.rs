@@ -59,6 +59,7 @@ impl Store {
         )
         .map_err(|_| Unreadable)?;
         let dir = NodeAsyncClient::new(client, reactor.clone());
+
         let users = match files::read(&dir, reactor, FILE, FILE_MAX).await {
             Ok(bytes) => mikros_userdb::decode(&bytes).map_err(|_| Unreadable)?,
             Err(Failure::Fs(Error::NotFound)) => Users::new(),

@@ -123,6 +123,7 @@ fuzz_target!(|input: Input| {
         layout,
         pixels: vec![UNTOUCHED; layout.stride * height],
     };
+
     let rows = if columns == 0 { 0 } else { (height / CELL_HEIGHT).min(count / columns) };
     let mut m = Model {
         columns,

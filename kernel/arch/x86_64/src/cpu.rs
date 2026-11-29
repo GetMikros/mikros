@@ -194,6 +194,7 @@ pub fn init() {
     // pages, and no PCIDs, so that every load of CR3 flushes.
     let isolation = crate::mitigations::isolation();
     let mut cr4 = control::cr4(read_cr4(), features);
+
     if isolation {
         cr4 &= !(CR4_PGE | CR4_PCIDE);
     }
@@ -344,6 +345,7 @@ pub fn serialize_lfence() {
     }
     let eax = __cpuid(1).eax;
     let base = (eax >> 8) & 0xF;
+
     let family = if base == 0xF {
         base + ((eax >> 20) & 0xFF)
     } else {

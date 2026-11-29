@@ -124,6 +124,7 @@ pub async fn view(
             Err(_) => Err(Status::PeerClosed),
         }
     };
+
     match made.await {
         Ok(view) => grants
             .current(user, app_id, permission, key)
@@ -152,6 +153,7 @@ pub async fn watch(shared: Rc<Shared>, broker: BrokerAsyncClient) {
             mikros_rt::log!(Error, "process-manager: watching {permission} failed");
         }
     }
+
     while let Ok(event) = broker.next_event().await {
         let BrokerEvent::OnRevokedConfirmed(e) = event else {
             continue;
@@ -159,6 +161,7 @@ pub async fn watch(shared: Rc<Shared>, broker: BrokerAsyncClient) {
         // Before anything waits for the union server, so that no call
         // that arrives meanwhile asks again.
         shared.grants.revoke_gates(e.user, &e.app_id, &e.permission);
+
         if let Some(key) = shared.grants.revoked(e.user, &e.app_id, &e.permission) {
             let revoked = match union(&shared).await {
                 Some(union) => matches!(union.revoke(key).await, Ok(Ok(_))),

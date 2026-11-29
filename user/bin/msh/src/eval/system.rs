@@ -77,6 +77,7 @@ pub trait System: glob::Folders {
     fn modified(&self, _path: &str) -> Option<std::time::SystemTime> {
         None
     }
+
     fn run(&mut self, run: Run) -> Result<Ran, String>;
     fn write(&mut self, stream: Stream, bytes: &[u8]);
     /// The jobs, one line each as `jobs` lists them.

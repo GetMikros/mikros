@@ -13,6 +13,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to read, or - for standard input",
     )],
+
     options: &[
         Opt::both(
             "lines",
@@ -135,6 +136,7 @@ fn last_lines(file: &mut (impl Read + Seek), size: u64, n: u64) -> io::Result<u6
     let mut block = vec![0; 64 * 1024];
     let mut end = size;
     let mut found = 0;
+
     while end > 0 {
         let begin = end.saturating_sub(block.len() as u64);
         let length = (end - begin) as usize;
@@ -171,6 +173,7 @@ pub fn copy(part: Part, input: &mut impl BufRead, out: &mut impl Write) -> Resul
             }
             copy_all(input, out)
         }
+
         Part::LastBytes(n) => last_bytes_of_stream(n, input, out),
         Part::FromByte(n) => {
             let skip = n.saturating_sub(1);
@@ -210,6 +213,7 @@ fn last_bytes_of_stream(
 ) -> Result<(), Failed> {
     let n = usize::try_from(n).unwrap_or(usize::MAX);
     let mut held: Vec<u8> = Vec::new();
+
     loop {
         let available = match input.fill_buf() {
             Ok(b) => b,

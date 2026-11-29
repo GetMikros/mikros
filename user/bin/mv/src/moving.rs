@@ -11,6 +11,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the sources, then the target unless -t names it",
     )],
+
     options: &[
         Opt::both("force", 'f', "replace destinations without asking"),
         Opt::both("interactive", 'i', "ask before replacing a destination"),
@@ -110,6 +111,7 @@ pub fn plan(
     if let Some(folder) = target {
         return into(folder, operands);
     }
+
     if operands.len() < 2 {
         let first = operands.first().map_or("", String::as_str);
         return Err(Refused::Invalid(format!(
@@ -226,6 +228,7 @@ mod tests {
                 "cannot move /: it has no name to move under".into()
             )])
         );
+
         assert_eq!(
             pairs(&["a"], None, false),
             Err(Refused::Invalid("missing destination after a".into()))

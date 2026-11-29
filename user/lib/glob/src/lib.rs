@@ -26,6 +26,7 @@ impl Pattern {
         let chars: Vec<char> = text.chars().collect();
         let mut tokens = Vec::new();
         let mut i = 0;
+
         while i < chars.len() {
             match chars[i] {
                 '*' => tokens.push(Token::Any),
@@ -56,6 +57,7 @@ impl Pattern {
         let (mut p, mut t) = (0, 0);
         // Where the last `*` is, and where in the text it stops for now.
         let mut star: Option<(usize, usize)> = None;
+
         while t < text.len() {
             if tokens.get(p) == Some(&Token::Any) {
                 star = Some((p, t));
@@ -104,6 +106,7 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
             &c => Some((c, i + 1)),
         }
     };
+
     loop {
         if chars.get(i) == Some(&']') && i > first {
             return Some((Token::Set(negated, ranges), i + 1));

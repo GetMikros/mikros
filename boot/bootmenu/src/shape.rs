@@ -166,6 +166,7 @@ pub fn stroke_arc(
     }
     let half = width / 2.0;
     let outer = r + half;
+
     fill_distance(
         canvas,
         (cx - outer, cy - outer, cx + outer, cy + outer),
@@ -214,6 +215,7 @@ pub fn fill_polygon(canvas: &mut Canvas, points: &[(f32, f32)], color: Color) {
     let top = (libm::floorf(y0) as i32).max(0);
     let right = (libm::ceilf(x1) as i32).min(canvas.width() as i32);
     let bottom = (libm::ceilf(y1) as i32).min(canvas.height() as i32);
+
     for y in top..bottom {
         for x in left..right {
             let mut hits = 0u32;

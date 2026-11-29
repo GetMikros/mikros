@@ -109,6 +109,7 @@ extern "C" fn found(context: *mut c_void, raw: *const RawDevice) {
         // SAFETY: as above.
         .map(|&cid| unsafe { string(cid) })
         .collect();
+
     let resources = raw.resources[..(raw.resource_count as usize).min(RESOURCES_MAX)]
         .iter()
         .filter_map(|r| {
@@ -128,6 +129,7 @@ extern "C" fn found(context: *mut c_void, raw: *const RawDevice) {
             })
         })
         .collect();
+
     devices.push(Device {
         // SAFETY: as above.
         path: unsafe { string(raw.path) },

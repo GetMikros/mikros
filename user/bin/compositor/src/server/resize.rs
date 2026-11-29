@@ -48,6 +48,7 @@ impl Server {
         if edges == 0 || fixed {
             return;
         }
+
         // Resizing ends a snap, which the frame before it is not kept for.
         self.with_window(surface, |w| {
             if w.snapped.take().is_some() {
@@ -88,6 +89,7 @@ impl Server {
             self.pointer.x as i32 - resize.pointer.0,
             self.pointer.y as i32 - resize.pointer.1,
         );
+
         let mut frame = resize_frame(resize.frame, resize.edges, delta, min, max);
         // The top edge stays in the work area (MIKSPEC-0074.R8).
         let top = self.work_area().y;
@@ -190,6 +192,7 @@ impl Server {
             self.start_resize(surface, edges, button);
             return true;
         }
+
         if button == super::grabs::BTN_RIGHT
             && self.super_held()
             && let Some(surface) = self.toplevel_under_pointer()

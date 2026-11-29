@@ -101,6 +101,7 @@ pub struct Facts {
     pub links: u64,
     /// What the caller may do, as `rwx`, when it is known.
     pub access: Option<String>,
+
     /// The owner's name, or number.
     pub owner: String,
     /// The permission bits of the stored mode.
@@ -163,6 +164,7 @@ pub fn text(facts: &Facts, paint: Paint) -> String {
         Some(access) => access.clone(),
         None => paint.paint(Role::Secondary, "-"),
     };
+
     line(&mut text, "Access", &access);
     line(&mut text, "Owner", &facts.owner);
     let mode = format!("{:04o} (stored, for compatibility only)", facts.mode);
@@ -187,6 +189,7 @@ pub fn text(facts: &Facts, paint: Paint) -> String {
 pub fn format(format: &str, facts: &Facts) -> String {
     let mut out = String::new();
     let mut chars = format.chars();
+
     while let Some(c) = chars.next() {
         if c != '%' {
             out.push(c);
@@ -196,6 +199,7 @@ pub fn format(format: &str, facts: &Facts) -> String {
             out.push('%');
             break;
         };
+
         match directive {
             'n' => out.push_str(&facts.name),
             's' => out.push_str(&facts.size.to_string()),
@@ -213,6 +217,7 @@ pub fn format(format: &str, facts: &Facts) -> String {
             }
         }
     }
+
     out.push('\n');
     out
 }
@@ -237,6 +242,7 @@ pub fn json(all: &[Facts]) -> String {
         .iter()
         .map(|f| {
             let created = f.created.map(time::utc);
+
             format!(
                 "{{\"name\":{},\"target\":{},\"type\":\"{}\",\"size\":{},\"space\":{},\
                  \"inode\":{},\"links\":{},\"access\":{},\"owner\":{},\"stored_mode\":\"{:04o}\",\
@@ -261,6 +267,7 @@ pub fn json(all: &[Facts]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -312,6 +319,7 @@ mod tests {
             modified: 300,
             accessed: 300,
             changed: 300,
+
             acl: Some(vec![
                 AclLine {
                     tag: Tag::Owner,

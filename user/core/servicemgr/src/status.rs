@@ -82,6 +82,7 @@ impl Supervisor {
         order.sort_by(|&a, &b| services[a].name.cmp(&services[b].name));
         let (status, running) = (self.status.borrow(), self.running.borrow());
         let more = order.len() > PAGE;
+
         let entries = order
             .into_iter()
             .take(PAGE)

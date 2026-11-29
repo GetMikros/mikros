@@ -72,6 +72,7 @@ impl Store {
         message: String,
     ) -> u64 {
         self.latest += 1;
+
         let entry = Entry {
             sequence: self.latest,
             timestamp,
@@ -131,6 +132,7 @@ pub fn line(entry: &Entry) -> String {
         2 => 'W',
         _ => 'E',
     };
+
     let _ = write!(
         line,
         " {}.{:09} {severity} {} {} ",

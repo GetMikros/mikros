@@ -90,6 +90,7 @@ pub fn choose(current: &str, previous: Option<&str>, read: Result<Option<Attempt
     let Ok(read) = read else {
         return boot(current, None);
     };
+
     match read {
         Some(a) if a.version == current.as_bytes() && a.good => boot(current, None),
         Some(a) if a.version == current.as_bytes() && a.tries_left > 0 => {

@@ -38,6 +38,7 @@ fn writes_packages_that_read_back() {
             "share/up"
         ]
     );
+
     let app = package.find("bin/app").unwrap();
     assert!(app.executable() && app.data_offset.is_multiple_of(ALIGN));
     assert_eq!(package.read(&bytes[..], app).unwrap(), b"\x7fELF program");
@@ -80,6 +81,7 @@ fn reads_compressed_files() {
     bytes.extend_from_slice(&frame);
     bytes[at..at + 8].copy_from_slice(&offset.to_le_bytes());
     bytes[at + 0x10..at + 0x18].copy_from_slice(&(frame.len() as u64).to_le_bytes());
+
     bytes[at + 0x21] = 1;
     let package = Package::open(&bytes[..]).unwrap();
     let entry = package.find("share/data.txt").unwrap();
@@ -115,6 +117,7 @@ fn refuses_packages_that_break_the_format() {
         b[first..first + ENTRY].copy_from_slice(&c);
         b[second..second + ENTRY].copy_from_slice(&a);
     }));
+
     let app = entry_at(&good, "bin/app");
     // Data that is not page-aligned, and an unknown type.
     assert!(refused(&|b| b[app] = 1));
@@ -151,6 +154,7 @@ fn refuses_bad_paths_and_links_and_a_missing_manifest() {
             "{path} -> {target}"
         );
     }
+
     for path in ["a//b", "./a", "a/..", "/a"] {
         let mut b = Builder::default();
         b.file(MANIFEST, MANIFEST_TEXT.to_vec(), false);

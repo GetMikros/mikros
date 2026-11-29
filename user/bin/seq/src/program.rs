@@ -20,6 +20,7 @@ pub fn main() -> ExitCode {
     let mut out = io::BufWriter::new(io::stdout().lock());
     let mut written = Ok(());
     let mut any = false;
+
     for number in numbers {
         if any {
             written = out.write_all(separator.as_bytes());

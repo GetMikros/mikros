@@ -61,6 +61,7 @@ pub fn plan(run: &Run) -> Result<Plan, String> {
             }
         }
     }
+
     command.extend(operands.cloned());
     let plan = Plan {
         clear: run.has("-i"),

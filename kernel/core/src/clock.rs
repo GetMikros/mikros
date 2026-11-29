@@ -39,6 +39,7 @@ impl Extender {
         let half = 1u64 << (self.bits - 1);
         let raw = raw & mask;
         let mut last = self.last.load(Ordering::Relaxed);
+
         loop {
             let ahead = raw.wrapping_sub(last) & mask;
             // A reading from before the newest extended value gets the
@@ -132,6 +133,7 @@ mod tests {
         let counter = Arc::new(AtomicU64::new(0));
         let e = Arc::new(Extender::new(16));
         let barrier = Arc::new(Barrier::new(THREADS as usize));
+
         let threads: std::vec::Vec<_> = (0..THREADS)
             .map(|_| {
                 let (counter, e, barrier) = (counter.clone(), e.clone(), barrier.clone());

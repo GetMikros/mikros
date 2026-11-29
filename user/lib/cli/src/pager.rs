@@ -66,6 +66,7 @@ fn window() -> Option<(usize, usize)> {
     let token = unsafe { OwnedHandle::from_raw(token) };
     let mut raw = 0;
     let directory = std::os::mikros::directory().as_raw_handle();
+
     // SAFETY: the out pointer is valid for the call.
     if unsafe { mikros_rt::sys::handle_duplicate(directory, SAME_RIGHTS, &mut raw) }
         != mikros_rt::OK

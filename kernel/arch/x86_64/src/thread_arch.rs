@@ -152,6 +152,7 @@ impl ArchThread {
             return;
         }
         // SAFETY: disabled breakpoints get address 0 and enabled ones were
+
         // checked to be user addresses; DR6 keeps only its lower half; DR7
         // was checked to enable only local, non-I/O breakpoints.
         unsafe {
@@ -322,6 +323,7 @@ pub fn user_entry(_: usize) {
         // state and user bases before switching to it.
         unsafe { context::enter_user(rip, rsp, arg1, arg2) }
     }
+
     let mut frame = crate::idt::Frame {
         rdi: arg1,
         rsi: arg2,

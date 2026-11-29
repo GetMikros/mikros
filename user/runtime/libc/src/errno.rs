@@ -20,6 +20,7 @@ pub const EEXIST: i64 = 17;
 pub const EXDEV: i64 = 18;
 pub const ENODEV: i64 = 19;
 pub const ENOTDIR: i64 = 20;
+
 pub const EISDIR: i64 = 21;
 pub const EINVAL: i64 = 22;
 pub const EMFILE: i64 = 24;
@@ -90,6 +91,7 @@ pub fn from_fs(error: Error) -> i64 {
         Error::ReadOnly => EROFS,
         Error::AccessDenied => EACCES,
         Error::Invalid => EINVAL,
+
         Error::NameTooLong => ENAMETOOLONG,
         Error::CrossDevice => EXDEV,
         Error::Loop => ELOOP,

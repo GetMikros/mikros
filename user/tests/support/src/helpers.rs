@@ -125,6 +125,7 @@ pub fn call(
     let handles = [handle.unwrap_or(0)];
     let mut reply = [0u8; 64];
     let mut reply_handles = [0 as Handle; 1];
+
     let fields: [u64; 8] = [
         bytes.as_ptr() as u64,
         4 + request.len() as u64,

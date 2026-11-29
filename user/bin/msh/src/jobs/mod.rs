@@ -118,6 +118,7 @@ impl Jobs {
     /// contains it.
     pub fn find(&self, id: &str) -> Result<usize, Lookup> {
         let spec = id.strip_prefix('%').ok_or(Lookup::Invalid)?;
+
         let found = match spec {
             "" | "%" | "+" => self.current(),
             "-" => self.previous(),
@@ -125,6 +126,7 @@ impl Jobs {
                 let n: usize = spec.parse().map_err(|_| Lookup::NoSuchJob)?;
                 self.get(n).map(|j| j.number)
             }
+
             _ => {
                 let matches: Vec<usize> = match spec.strip_prefix('?') {
                     Some(part) => self

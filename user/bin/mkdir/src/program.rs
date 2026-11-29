@@ -39,6 +39,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let mut maker = Maker {
         run: &run,
         paint: Paint::stdout(&run),
@@ -94,6 +95,7 @@ impl Maker<'_> {
                 return false;
             }
         }
+
         if self.run.has("-v") {
             let path = self
                 .paint

@@ -137,6 +137,7 @@ fn next_events(timer: Option<&uefi::Event>, pointers: &mut Pointers) -> Vec<Even
                     .chain(timer)
                     .chain(pointers.wait_events())
                     .collect();
+
                 match boot::wait_for_event(&events) {
                     Ok(1) if has_timer => return vec![Event::Second],
                     Ok(0) | Err(_) => {}
@@ -149,6 +150,7 @@ fn next_events(timer: Option<&uefi::Event>, pointers: &mut Pointers) -> Vec<Even
                     }
                 }
             }
+
             match input.read_key() {
                 Ok(Some(key)) => return vec![translate(key)],
                 Ok(None) => continue,
@@ -176,6 +178,7 @@ fn show(menu: &mut Menu, mut screen: Screen, text: &mut Text, default: usize) ->
     let mut pointers = Pointers::open(width, height);
     let mut timer = menu.countdown.as_ref().and_then(|_| second_timer());
     redraw(menu, &input, text, &mut canvas, &mut screen);
+
     let item = 'outer: loop {
         let mut changed = false;
         for event in next_events(timer.as_ref(), &mut pointers) {
@@ -259,6 +262,7 @@ pub fn run() -> Status {
         Some(volume) if loaded.config.detect => others::find(&loaded.config, volume),
         _ => Vec::new(),
     };
+
     load::apply_detection(&mut loaded, detected.len());
     let Loaded { config, notice, .. } = loaded;
     let mut file_system = image_file_system();

@@ -50,6 +50,7 @@ pub struct Copied {
 pub fn copy<W: Write>(input: &mut impl Read, outputs: &mut [Output<W>], pipes: bool) -> Copied {
     let mut copied = Copied::default();
     let mut buffer = vec![0; 64 * 1024];
+
     loop {
         if outputs.iter().all(|o| o.writer.is_none()) {
             return copied;
@@ -63,6 +64,7 @@ pub fn copy<W: Write>(input: &mut impl Read, outputs: &mut [Output<W>], pipes: b
                 return copied;
             }
         };
+
         for output in outputs.iter_mut() {
             let Some(writer) = output.writer.as_mut() else {
                 continue;

@@ -41,6 +41,7 @@ pub fn main() -> ExitCode {
         koid: me.koid,
         portable_checksum: String::new(),
     };
+
     let start = Instant::now();
     let reason = "check that a forged client is not asked about".into();
     let requested = broker.request(forged.clone(), PERMISSION.into(), reason, FOREVER);

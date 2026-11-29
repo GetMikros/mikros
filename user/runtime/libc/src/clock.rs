@@ -141,6 +141,7 @@ pub fn nanosleep(clock: i64, flags: i64, req: *const Timespec, rem: *mut Timespe
             (true, CLOCK_MONOTONIC) => ns,
             (true, _) => now.saturating_add(ns.saturating_sub(realtime()?)),
         };
+
         // SAFETY: the call takes no pointers.
         match unsafe { sys::thread_sleep(deadline) } {
             mikros_rt::OK => Ok(0),
@@ -211,6 +212,7 @@ pub fn monotonic() -> Result<i64, i64> {
             return Ok(ns_base.wrapping_add((product >> shift) as i64));
         }
     }
+
     let mut now = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::clock_get_monotonic(&mut now) };
@@ -260,6 +262,7 @@ fn connect_clock() -> Result<ClockClient, i64> {
         OwnedHandle::from_raw(raw)
     })));
     let (mut ours, mut theirs) = (0, 0);
+
     // SAFETY: the out pointers are valid for the call.
     let status = unsafe { sys::channel_create(0, &mut ours, &mut theirs) };
     if status != mikros_rt::OK {
@@ -302,6 +305,7 @@ fn cpu_time(handle: Handle, topic: u32) -> Result<i64, i64> {
             &mut len,
         )
     };
+
     if status != mikros_rt::OK {
         return Err(errno::from_status(status));
     }
@@ -332,6 +336,7 @@ unsafe extern "C" fn __mikros_timezone(name: *mut u8, len: usize, refresh: i32) 
             .map(|r| r.name);
         *known = Some(asked.unwrap_or_default());
     }
+
     let zone = known.as_deref().unwrap_or("");
     let safe = !zone.is_empty()
         && !zone.starts_with('/')

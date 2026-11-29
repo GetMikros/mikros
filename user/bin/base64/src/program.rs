@@ -34,6 +34,7 @@ pub fn main() -> ExitCode {
         "-" => Ok(Box::new(io::stdin().lock())),
         path => File::open(path).map(|f| Box::new(f) as Box<dyn Read>),
     };
+
     let mut input = match input {
         Ok(input) => input,
         Err(e) => {

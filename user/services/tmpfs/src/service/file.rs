@@ -67,6 +67,7 @@ impl File {
     /// none.
     fn reserve(&mut self, size: u64) -> Result<(), Failed> {
         let capacity = size.next_multiple_of(PAGE).max(PAGE);
+
         match &self.mem {
             None => {
                 let mut raw = 0;
@@ -86,6 +87,7 @@ impl File {
                 self.mem = Some(Rc::new(unsafe { OwnedHandle::from_raw(raw) }));
                 Ok(())
             }
+
             Some(mem) if capacity > self.size.next_multiple_of(PAGE).max(PAGE) => {
                 // SAFETY: the call takes no pointers.
                 match unsafe { sys::mem_set_size(mem.raw(), capacity) } {
@@ -128,6 +130,7 @@ impl File {
     /// gains read as zero.
     pub fn truncate(&mut self, size: u64) -> Result<(), Failed> {
         self.not_run()?;
+
         if size > self.size {
             self.reserve(size)?;
         } else if let Some(mem) = &self.mem {
@@ -137,6 +140,7 @@ impl File {
             if self.paged.as_ref().is_some_and(|p| !p.resize(capacity)) {
                 return Err(Failed::Io);
             }
+
             // SAFETY: the call takes no pointers.
             if unsafe { sys::mem_set_size(mem.raw(), capacity) } != mikros_rt::OK {
                 // The file keeps its size, and so does the clients' object.
@@ -153,6 +157,7 @@ impl File {
                 unsafe { sys::mem_write(mem.raw(), size, zeros.as_ptr(), tail as u64) };
             }
         }
+
         self.size = size;
         Ok(())
     }
@@ -180,6 +185,7 @@ impl File {
         if execute && self.paged.as_ref().is_some_and(|p| p.busy_for_execute()) {
             return Err(Failed::Busy);
         }
+
         self.reserve(self.size)?;
         let paged = match &self.paged {
             Some(paged) => paged.clone(),

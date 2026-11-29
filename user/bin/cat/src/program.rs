@@ -29,6 +29,7 @@ pub fn main() -> ExitCode {
     };
     let mut out = io::stdout().lock();
     let mut failed = false;
+
     for operand in &operands {
         let copied = match operand.as_str() {
             "-" => copy(&mut io::stdin().lock(), &mut out, show, &mut lines),
@@ -49,6 +50,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     if let Err(e) = out.flush() {
         fail(&run, &format!("cannot write: {e}"), &mut failed);
     }
@@ -72,6 +74,7 @@ fn copy(
 ) -> Result<(), Stop> {
     let mut buffer = vec![0; CHUNK];
     let mut shown = Vec::new();
+
     loop {
         let count = match input.read(&mut buffer) {
             Ok(0) => return Ok(()),

@@ -34,6 +34,7 @@ fn tar_round_trip() -> Result<(), Failure> {
         "listing every entry",
         listed.out == "src/\nsrc/a.txt\nsrc/link\nsrc/run\nsrc/sub/\nsrc/sub/b.txt\n",
     )?;
+
     holds(
         "making the target",
         std::fs::create_dir(dir.path("out")).is_ok(),
@@ -63,6 +64,7 @@ fn tar_gzip_round_trip() -> Result<(), Failure> {
         })?;
     holds("creating to standard output", gzip.status.success())?;
     holds("gzip's magic", gzip.stdout.starts_with(&[0x1f, 0x8b]))?;
+
     holds(
         "making the target",
         std::fs::create_dir(dir.path("out")).is_ok(),
@@ -100,6 +102,7 @@ fn tar_lists_long_lines_and_json() -> Result<(), Failure> {
         "a line per entry",
         long.status == 0 && lines.len() == 2,
     )?;
+
     ensure(
         &long,
         "the type, size and name",
@@ -166,6 +169,7 @@ fn tar_refuses_entries_that_lead_out() -> Result<(), Failure> {
         "making the target",
         std::fs::create_dir(dir.path("out")).is_ok(),
     )?;
+
     let run = run_in(&dir, TAR, &["-x", "-C", "out"], Some(&archive))?;
     ensure(&run, "failing", run.status == 1)?;
     ensure(

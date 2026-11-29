@@ -97,6 +97,7 @@ impl<D: Device> Volume<D> {
                 _ => {}
             }
         }
+
         let cluster = u64::from(self.layout.cluster_size);
         let ((first, len), checksum) = table.ok_or(Error::Invalid)?;
         let clusters = self.clusters(first, false, Some(len.div_ceil(cluster)))?;
@@ -250,6 +251,7 @@ impl<D: Device> Volume<D> {
             }
             return Ok((first..first + count as u32).collect());
         }
+
         let mut chain = Vec::new();
         let mut at = first;
         loop {
@@ -281,6 +283,7 @@ impl<D: Device> Volume<D> {
         if index >= heap || !self.layout.is_data(first) {
             return Err(Error::Io);
         }
+
         if contiguous {
             let at = u64::from(first) + index;
             return match at < heap + 2 {
@@ -331,6 +334,7 @@ fn boot_region<D: Device>(disk: &mut Disk<D>, size: u64) -> Result<Layout, Error
             return Ok(layout);
         }
     }
+
     for shift in 9..=12 {
         let len = boot::REGION_SECTORS << shift;
         if 2 * len > size {

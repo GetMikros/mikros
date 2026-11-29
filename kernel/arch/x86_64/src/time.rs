@@ -89,6 +89,7 @@ fn pm_read() -> u64 {
 fn counter() -> u64 {
     match SOURCE.load(Ordering::Relaxed) {
         TSC => rdtsc(),
+
         HPET => {
             let address = ADDRESS.load(Ordering::Relaxed);
             // A read of all ones means the HPET did not answer; no
@@ -255,6 +256,7 @@ pub fn init(info: &BootInfo) {
             None
         }
     };
+
     let pm = match find(*b"FACP") {
         Ok(table) => table.and_then(acpi::pm_timer),
         Err(e) => {
@@ -322,6 +324,7 @@ pub fn init(info: &BootInfo) {
             SOURCE.store(TSC, Ordering::Relaxed);
             "the TSC"
         }
+
         (Some(Source::Hpet), Some((virt, period_fs, wide)), _) => {
             ADDRESS.store(virt, Ordering::Relaxed);
             RATE.store(period_fs, Ordering::Relaxed);
@@ -337,6 +340,7 @@ pub fn init(info: &BootInfo) {
         }
         _ => panic!("no clock source: no invariant TSC, HPET or ACPI PM timer"),
     };
+
     BASE.store(counter(), Ordering::Release);
     log!(Info, "monotonic clock from {name}");
 }

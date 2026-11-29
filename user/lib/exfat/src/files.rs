@@ -133,6 +133,7 @@ impl<D: Device> Volume<D> {
         let end = offset
             .checked_add(data.len() as u64)
             .ok_or(Error::NoSpace)?;
+
         if end > node.set.size {
             self.resize(node, end)?;
         }

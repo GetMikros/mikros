@@ -89,6 +89,7 @@ pub enum Type {
         element: Box<Type>,
         len: u64,
     },
+
     /// A handle with the object type and rights it must have, if any.
     Handle {
         object: Option<u32>,
@@ -171,6 +172,7 @@ pub enum DeclKind {
         underlying: Int,
         members: Vec<ValueMember>,
     },
+
     Bits {
         strictness: Strictness,
         underlying: Int,

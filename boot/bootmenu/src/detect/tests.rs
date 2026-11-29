@@ -352,6 +352,7 @@ fn adds_known_images_on_the_boot_volume_after_load_options() {
         BOOT,
         Some(&windows.to_lowercase()),
     );
+
     disks.option(1, "Other", 2, Some("\\EFI\\other.efi"));
     disks.files.push((BOOT, windows, Vec::new()));
     disks.files.push((BOOT, refind, Vec::new()));
@@ -413,6 +414,7 @@ fn adds_shim_or_grub_from_other_folders_by_name() {
         ],
         ..FakeDisks::default()
     };
+
     assert_eq!(
         found(&mut disks, &config("")),
         [

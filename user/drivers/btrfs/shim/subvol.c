@@ -77,6 +77,7 @@ int mikros_btrfs_subvolume_snapshot(struct mikros_node *source, struct mikros_no
 	ret = fd;
 	if (fd < 0)
 		goto free;
+
 	fd_install(fd, get_file(file));
 	args->fd = fd;
 	args->flags = read_only ? BTRFS_SUBVOL_RDONLY : 0;
@@ -157,6 +158,7 @@ static int search(struct mikros_node *node, struct btrfs_ioctl_search_args *args
 		args->key.nr_items = 1;
 		ret = ioctl(node, BTRFS_IOC_TREE_SEARCH, args);
 		if (ret)
+
 			return ret;
 		if (!args->key.nr_items)
 			return 0;
@@ -173,6 +175,7 @@ static int search(struct mikros_node *node, struct btrfs_ioctl_search_args *args
 		}
 		offset = 0;
 	}
+
 	*found = *header;
 	memcpy(data, header + 1, min_t(size_t, size, header->len));
 	return 1;
@@ -211,6 +214,7 @@ static int subvolume_path(struct mikros_node *node, struct btrfs_ioctl_search_ar
 		lookup->objectid = le64_to_cpu(item.ref.dirid);
 		ret = ioctl(node, BTRFS_IOC_INO_LOOKUP, lookup);
 		if (ret)
+
 			goto out;
 		dir_len = strnlen(lookup->name, sizeof(lookup->name));
 		part = dir_len + name_len + (len ? 1 : 0);
@@ -225,6 +229,7 @@ static int subvolume_path(struct mikros_node *node, struct btrfs_ioctl_search_ar
 		len += part;
 		id = header.offset;
 	}
+
 	ret = len;
 out:
 	kfree(lookup);
@@ -273,6 +278,7 @@ int mikros_btrfs_subvolumes(struct mikros_node *node, u64 *cursor, mikros_subvol
 		}
 		*cursor = header.objectid;
 	}
+
 out:
 	kfree(path);
 	kfree(args);

@@ -117,6 +117,7 @@ impl Keyboard {
         if matches!(keysym, F11 | SWITCH_VT_11) && mods.ctrl && mods.alt {
             return Pressed::Overview;
         }
+
         if let Some(key) = special(keysym) {
             return Pressed::Bytes(encode(key, mods, modes));
         }

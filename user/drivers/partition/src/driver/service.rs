@@ -31,6 +31,7 @@ pub async fn serve_provider(
     spawner: Spawner,
 ) {
     let server = ProviderAsyncServer::new(end, reactor.clone());
+
     while let Ok(ProviderRequest::Connect(request)) = server.next().await {
         if request.protocol != PROTOCOL {
             continue;
@@ -61,6 +62,7 @@ async fn open(
     spawner: Spawner,
 ) {
     let server = BlockDeviceAsyncServer::new(end, reactor.clone());
+
     while let Ok(BlockDeviceRequest::Open(request, responder)) = server.next().await {
         let writable = request.writable;
         if writable && !writers.open().await {
@@ -74,6 +76,7 @@ async fn open(
                 closer.close();
             }
         };
+
         let block = request.block.into_handle();
         let task = partition::serve(
             disk.clone(),

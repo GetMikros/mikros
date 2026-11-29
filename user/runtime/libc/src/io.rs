@@ -45,6 +45,7 @@ pub fn read(fd: i64, buf: *mut u8, len: u64) -> i64 {
     let Some(description) = fd::get(fd) else {
         return -EBADF;
     };
+
     match &*description {
         Description::Stream(stream) => loop {
             let mut actual = 0;
@@ -61,6 +62,7 @@ pub fn read(fd: i64, buf: *mut u8, len: u64) -> i64 {
                 status => return errno::result(status, actual as i64),
             }
         },
+
         Description::File(node) => {
             let count = len.min(CHUNK_MAX) as u32;
             match node.node.lock().read_next(count, FOREVER) {
@@ -100,6 +102,7 @@ pub fn write(fd: i64, buf: *const u8, len: u64) -> i64 {
     let Some(description) = fd::get(fd) else {
         return -EBADF;
     };
+
     match &*description {
         Description::Stream(stream) => loop {
             let mut actual = 0;
@@ -122,6 +125,7 @@ pub fn write(fd: i64, buf: *const u8, len: u64) -> i64 {
                 status => return errno::result(status, actual as i64),
             }
         },
+
         Description::File(node) => match node.node.lock().write_next(copy_in(buf, len), FOREVER) {
             Ok(Ok(r)) => i64::from(r.written),
             Ok(Err(e)) => -errno::from_fs(e),
@@ -142,6 +146,7 @@ pub fn pread(fd: i64, buf: *mut u8, len: u64, offset: i64) -> i64 {
     let Ok(offset) = u64::try_from(offset) else {
         return -EINVAL;
     };
+
     match &*description {
         Description::File(node) => {
             match node
@@ -200,6 +205,7 @@ pub fn lseek(fd: i64, offset: i64, whence: i64) -> i64 {
         SEEK_END => SeekOrigin::End,
         _ => return -EINVAL,
     };
+
     match &*description {
         Description::File(node) => match node.node.lock().seek(offset, origin, FOREVER) {
             Ok(Ok(r)) => r.position as i64,
@@ -225,6 +231,7 @@ pub fn vectored(fd: i64, iov: *const Iovec, count: i64, writing: bool) -> i64 {
         return -EINVAL;
     }
     let mut total = 0;
+
     for i in 0..count as usize {
         // SAFETY: musl passes `count` buffers.
         let v = unsafe { &*iov.add(i) };

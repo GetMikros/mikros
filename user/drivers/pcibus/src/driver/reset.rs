@@ -41,6 +41,7 @@ pub async fn reset(bus: &Bus, function: &Function) -> Result<(), Status> {
     let bars: [u32; 6] = core::array::from_fn(|i| config.read(at, BAR0 + 4 * i as u16, 4));
     let line = config.read(at, INTERRUPT_LINE, 1);
     let method = reset_method(&config, at, bus.ecam.bus_start());
+
     let result = match method {
         None => Err(Status::NotSupported),
         Some(method) => {
@@ -70,6 +71,7 @@ async fn start(bus: &Bus, function: &Function, method: Reset) {
         let value = config.read(at, offset, width);
         config.write(at, offset, width, value | bits);
     };
+
     match method {
         Reset::PcieFlr(cap) => set(at, cap + 8, 2, PCIE_INITIATE_FLR),
         Reset::AfFlr(cap) => set(at, cap + 4, 1, AF_INITIATE_FLR),

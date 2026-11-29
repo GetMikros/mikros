@@ -156,6 +156,7 @@ pub unsafe fn taking(pages: &mut impl Pages, block: NonNull<u8>, c: usize) -> Re
             record,
         ));
     }
+
     let words = block.cast::<u64>();
     let changed = (1..size / 8).find_map(|w| {
         let expected = if w == 1 { FREED } else { POISON };
@@ -202,6 +203,7 @@ pub unsafe fn freeing(
     let Some(r) = record else {
         return Ok(());
     };
+
     if r != class_record(c) || block.as_ptr() as usize % (MIN_CLASS << c) != 0 {
         return Err(fault(
             "freeing a block that the heap did not hand out with this size",

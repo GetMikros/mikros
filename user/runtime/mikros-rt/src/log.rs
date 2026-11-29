@@ -119,6 +119,7 @@ pub fn write(severity: Severity, args: fmt::Arguments) {
         return;
     }
     let writer = WRITER_CHANNEL.load(Ordering::Acquire);
+
     if writer == 0 {
         return;
     }

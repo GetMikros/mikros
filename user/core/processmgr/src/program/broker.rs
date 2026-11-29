@@ -65,6 +65,7 @@ impl Permissions {
         let connected = directory
             .connect(PROTOCOL.into(), None, server.into_handle())
             .await;
+
         if !matches!(connected, Ok(Ok(_))) {
             return;
         }

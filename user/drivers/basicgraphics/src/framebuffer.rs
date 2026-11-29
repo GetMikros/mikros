@@ -41,6 +41,7 @@ impl Description {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
             lower.then(|| u32::from_str_radix(digits, 16).ok())?
         };
+
         let d = Description {
             size: decimal("size")?,
             width: u32::try_from(decimal("width")?).ok()?,

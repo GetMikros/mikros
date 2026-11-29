@@ -179,6 +179,7 @@ pub fn create(clock: i64, flags: i64) -> i64 {
     if status != mikros_rt::OK {
         return -errno::from_status(status);
     }
+
     let timerfd = Timerfd {
         // SAFETY: the kernel just created the handle for us.
         timer: unsafe { OwnedHandle::from_raw(timer) },
@@ -211,6 +212,7 @@ pub fn settime(fd: i64, flags: i64, new: *const Itimerspec, old: *mut Itimerspec
         let Description::Timer(timerfd) = &*description else {
             return Err(EINVAL);
         };
+
         let now = clock::monotonic()?;
         // SAFETY: musl passes a valid `struct itimerspec`.
         let spec = unsafe { new.read() };
@@ -252,6 +254,7 @@ pub fn read(timerfd: &Timerfd, buf: *mut u8, len: u64) -> i64 {
     if len < 8 {
         return -EINVAL;
     }
+
     result((|| {
         loop {
             {
@@ -267,6 +270,7 @@ pub fn read(timerfd: &Timerfd, buf: *mut u8, len: u64) -> i64 {
                     return Ok(8);
                 }
             }
+
             if timerfd.flags.load(Ordering::Relaxed) & O_NONBLOCK != 0 {
                 return Err(EAGAIN);
             }

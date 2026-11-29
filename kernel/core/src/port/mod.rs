@@ -131,6 +131,7 @@ impl Port {
             state.waiters.try_reserve(1).map_err(|_| Error::NoMemory)?;
             state.waiters.push(thread.clone());
         }
+
         let result = loop {
             // Nothing is taken once the port's handle is closed
             // (MIKSPEC-0007.R23).
@@ -150,6 +151,7 @@ impl Port {
                 break Err(e);
             }
         };
+
         self.state
             .lock()
             .waiters
@@ -315,6 +317,7 @@ fn reserve(
         .lock()
         .queue
         .add_registration(|| budget.charge_kernel(REGISTRATION_COST))?;
+
     let wait = Wait {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         koid: object.header().koid(),
@@ -346,6 +349,7 @@ pub fn wait_timeline(
     value: u64,
 ) -> Result<(), Error> {
     let mut registration = reserve(object, process, handle, port, key, 0, Some(value))?;
+
     if current >= value {
         registration.queue(TIMELINE, &current.to_le_bytes());
         registration.extra.release();
@@ -385,6 +389,7 @@ pub fn wait_async(
         return Err(Error::InvalidArgs);
     }
     let mut registration = reserve(object, process, handle, port, key, signals, None)?;
+
     registration.wait.edge = options & EDGE != 0;
     let header = object.header();
     let mut registrations = REGISTRATIONS.lock();

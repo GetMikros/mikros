@@ -17,6 +17,7 @@ pub static COMMAND: Spec = Spec {
             "the file to write, standard output when absent",
         ),
     ],
+
     options: &[
         Opt::both("count", 'c', "put how often each line occurs before it"),
         Opt::both(
@@ -93,6 +94,7 @@ impl Merge {
         }
         let rest = &line[at..];
         let rest = &rest[characters(rest, self.skip_chars)..];
+
         let rest = match self.check_chars {
             Some(n) => &rest[..characters(rest, n)],
             None => rest,

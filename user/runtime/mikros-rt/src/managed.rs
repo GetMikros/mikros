@@ -119,6 +119,7 @@ impl Transfer {
         if header.version != VERSION {
             return Err(Refused::Version);
         }
+
         if header.handle_count > COUNT_MAX || header.namespace_count > COUNT_MAX {
             return Err(Refused::Count);
         }
@@ -158,6 +159,7 @@ impl Transfer {
                 self.handles_received += count;
                 Ok(None)
             }
+
             BootstrapRequest::Namespace(batch) => {
                 if !self.handles_filled() {
                     return Err(Refused::Order);

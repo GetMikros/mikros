@@ -67,6 +67,7 @@ fn yes_repeats_until_the_pipe_closes() -> Result<(), Failure> {
         .stdout(Stdio::piped())
         .output()
         .map_err(|_| failed("running head"))?;
+
     let out = String::from_utf8_lossy(&head.stdout);
     if out != "ab c\nab c\nab c\n" {
         let _ = yes.kill();
@@ -165,6 +166,7 @@ fn tail_follows_a_growing_file() -> Result<(), Failure> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed("starting tail"))?;
+
     std::thread::sleep(Duration::from_secs(1));
     let added = std::fs::OpenOptions::new()
         .append(true)

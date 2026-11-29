@@ -54,6 +54,7 @@ fn symbolize(log: &str, mut places: impl FnMut(&str, u64) -> Vec<Place>) -> Stri
     let mut out = String::with_capacity(log.len());
     // The build ID of the report being read, empty before its build line.
     let mut report: Option<String> = None;
+
     for line in log.split_inclusive('\n') {
         let text = line.trim_end_matches(['\r', '\n']);
         let ending = &line[text.len()..];
@@ -77,6 +78,7 @@ fn symbolize(log: &str, mut places: impl FnMut(&str, u64) -> Vec<Place>) -> Stri
                 }
             }
         }
+
         out.push_str(line);
     }
     out
@@ -129,6 +131,7 @@ fn find(loader: &addr2line::Loader, address: u64) -> Vec<Place> {
             });
         }
     }
+
     if places.is_empty()
         && let Some(symbol) = loader.find_symbol(address)
     {
@@ -189,6 +192,7 @@ mod tests {
                 _ => Vec::new(),
             }
         });
+
         assert_eq!(
             asked,
             [

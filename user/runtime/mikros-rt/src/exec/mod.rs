@@ -148,6 +148,7 @@ impl Executor {
         let mut main = core::pin::pin!(main);
         let main_waker = self.waker(MAIN);
         self.ready.ids.lock().push_back(MAIN);
+
         loop {
             self.adopt();
             // Each round polls the tasks that were ready when it began,
@@ -170,6 +171,7 @@ impl Executor {
                     self.poll_task(id);
                 }
             }
+
             // With nothing ready to run, the wait below takes the next
             // packet, if one is queued, without a call before it.
             if !self.ready.ids.lock().is_empty() || !self.spawner.new.borrow().is_empty() {

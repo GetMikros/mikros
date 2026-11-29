@@ -21,6 +21,7 @@ pub(super) fn decompress(compression: u8, data: &[u8], size: u64) -> Result<Vec<
     let mut source = data;
     decoder.init(&mut source).map_err(corrupt)?;
     let mut out = Vec::with_capacity(size as usize);
+
     loop {
         decoder
             .decode_blocks(&mut source, BlockDecodingStrategy::UptoBlocks(1))

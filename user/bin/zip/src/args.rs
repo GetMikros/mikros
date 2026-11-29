@@ -13,6 +13,7 @@ pub static COMMAND: Spec = Spec {
             "the files and folders to add, or with -d the entries to remove",
         ),
     ],
+
     options: &[
         Opt::short('r', "add folders with what they hold"),
         Opt::short('q', "print nothing but errors"),

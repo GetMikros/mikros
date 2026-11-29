@@ -53,6 +53,7 @@ impl Records {
     /// The records in `text`, leaving out lines that are not records.
     pub fn parse(text: &str) -> Records {
         let mut records = BTreeMap::new();
+
         for line in text.lines() {
             let mut words = line.split(' ');
             let Some(scope) = words.next().and_then(scope_of) else {
@@ -62,6 +63,7 @@ impl Records {
                 continue;
             };
             let mut record = Record::default();
+
             for word in words {
                 match word {
                     "dependency" => record.dependency = true,
@@ -152,6 +154,7 @@ mod tests {
             "global org.example.editor.spell owner=org.example.editor\n\
              user:1000 org.example.lib dependency\n"
         );
+
         assert_eq!(Records::parse(&text), records);
         assert_eq!(records.get(Owner::User(1000), "org.example.lib"), lib);
         assert_eq!(
@@ -187,6 +190,7 @@ mod tests {
         };
         records.set(Owner::User(1000), "org.example.app.plugin", same);
         let text = records.encode();
+
         assert_eq!(
             text,
             "global org.example.app.driver owner=org.example.app owner-in=user:1000\n\

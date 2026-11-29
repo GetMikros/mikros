@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to cut, or - for standard input",
     )],
+
     options: &[
         Opt::both("bytes", 'b', "select the bytes of the list").takes("list", Kind::Text),
         Opt::both("characters", 'c', "select the characters of the list").takes("list", Kind::Text),
@@ -65,6 +66,7 @@ impl List {
                 None => return invalid("positions are numbers from 1"),
             }
         }
+
         ranges.sort();
         let mut joined: Vec<(usize, usize)> = Vec::new();
         for (start, end) in ranges {
@@ -121,6 +123,7 @@ impl Cut {
             [one] => *one,
             _ => return Err("give only one list".into()),
         };
+
         if unit != Unit::Fields && (run.has("-d") || run.has("-s")) {
             return Err("-d and -s apply only to fields".into());
         }
@@ -155,6 +158,7 @@ impl Cut {
                 self.items(&items, out);
             }
             Unit::Characters => self.items(&characters(line), out),
+
             Unit::Fields => {
                 let fields = split(line, &self.delimiter);
                 if fields.len() == 1 {

@@ -42,6 +42,7 @@ pub fn main() -> ExitCode {
             }
         },
     };
+
     let mut changer = Changer {
         run: &run,
         mode,
@@ -91,6 +92,7 @@ impl Changer<'_> {
         }
         let folder = metadata.is_dir();
         // The entries are read before the folder's mode changes, which
+
         // could stop them being read.
         let entries = match folder && self.run.has("-R") {
             true => self.entries(path),

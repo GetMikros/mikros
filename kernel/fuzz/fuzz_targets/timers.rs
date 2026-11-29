@@ -18,6 +18,7 @@ fuzz_target!(|ops: Vec<Op>| {
     let mut deadlines: Deadlines<u16> = Deadlines::default();
     // The waiting items with their deadlines, in insertion order.
     let mut model: Vec<(i64, u16)> = Vec::new();
+
     for (n, op) in ops.iter().take(1024).enumerate() {
         match *op {
             Op::Insert { deadline, infinite } => {
@@ -38,6 +39,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 let popped = deadlines.pop_expired(now);
                 assert_eq!(popped, expected.map(|i| model.remove(i).1));
             }
+
             Op::Remove(item) => {
                 let at = model.iter().position(|&(_, i)| i == item);
                 assert_eq!(deadlines.remove(&item), at.is_some());
@@ -46,6 +48,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
             }
         }
+
         assert_eq!(deadlines.len(), model.len());
         assert_eq!(deadlines.next(), model.iter().map(|&(d, _)| d).min());
     }

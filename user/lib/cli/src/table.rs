@@ -25,6 +25,7 @@ pub fn columns(header: &[&str], rows: &[Vec<Cell>], right: &[bool], paint: Paint
         })
         .collect();
     let mut text = String::new();
+
     for row in all {
         for (c, (cell, role)) in row.iter().enumerate() {
             let pad = " ".repeat(widths[c] - cell.chars().count());
@@ -68,6 +69,7 @@ mod tests {
                 cell("-", None),
             ],
         ];
+
         let plain = columns(
             &["NAME", "PID", "STATE"],
             &rows,

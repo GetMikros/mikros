@@ -26,6 +26,7 @@ fn check_table(package: &str, table: &toml::Table, problems: &mut Vec<String>) {
             continue;
         }
         let rev = dependency.get("rev").and_then(toml::Value::as_str);
+
         if !rev.is_some_and(is_commit) {
             problems.push(format!(
                 "{package}: the git dependency {name} has no `rev` of 40 lowercase hexadecimal digits"
@@ -55,6 +56,7 @@ pub fn check_manifest(package: &str, text: &str) -> Result<Vec<String>> {
             tables.push(t);
         }
     }
+
     if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
         for target in targets.values().filter_map(toml::Value::as_table) {
             for key in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -88,6 +90,7 @@ pub fn check_lock(text: &str) -> Result<Vec<String>> {
         .get("package")
         .and_then(toml::Value::as_array)
         .map_or(&[][..], Vec::as_slice);
+
     for package in packages.iter().filter_map(toml::Value::as_table) {
         let name = package
             .get("name")
@@ -99,6 +102,7 @@ pub fn check_lock(text: &str) -> Result<Vec<String>> {
         let Some(rest) = source.strip_prefix("git+") else {
             continue;
         };
+
         let ok = rest.split_once('#').is_some_and(|(address, commit)| {
             address.split_once("?rev=").is_some_and(|(before, rev)| {
                 !before.is_empty()
@@ -185,6 +189,7 @@ mod tests {
             format!("{{ git = \"https://example.org/y\", rev = \"{REV}\", branch = \"main\" }}"),
         ] {
             let problems = check_manifest("x", &manifest(&bad)).unwrap();
+
             assert!(!problems.is_empty(), "{bad}");
             assert!(
                 problems[0].starts_with("x: the git dependency y"),

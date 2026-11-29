@@ -37,6 +37,7 @@ pub async fn read(log: Rc<Log>, reactor: Reactor, handle: sys::Handle, own: u64)
         return;
     }
     let mut record = [0u8; RECORD_SIZE];
+
     loop {
         // SAFETY: the record holds the bytes the call writes.
         let status = unsafe { sys::log_reader_read(reader, record.as_mut_ptr()) };

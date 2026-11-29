@@ -150,6 +150,7 @@ fn tls_image() -> TlsImage {
                 bias = ehdr as u64 - field(p, 16);
             }
         }
+
         for i in 0..phnum {
             let p = phdr(i);
             if p.cast::<u32>().read_unaligned() == PT_TLS {
@@ -162,6 +163,7 @@ fn tls_image() -> TlsImage {
             }
         }
     }
+
     TlsImage {
         data: 0,
         file_size: 0,
@@ -241,6 +243,7 @@ fn spawn(work: usize) -> Option<()> {
     }
     // The entry's `call` leaves the stack as a function's entry expects.
     let sp = stack + STACK_SIZE - 16;
+
     // SAFETY: the stack is mapped and the thread's alone.
     let started = unsafe {
         sys::thread_start(
@@ -336,6 +339,7 @@ extern "C" fn mikros_host_realtime() -> i64 {
         // process runs.
         unsafe { core::ptr::read_volatile(at as *const u64) }
     };
+
     let offset = loop {
         let before = read(page) as u32;
         core::sync::atomic::fence(Ordering::Acquire);

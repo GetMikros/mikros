@@ -57,6 +57,7 @@ fn builds_files_directories_and_links() {
             size: 5
         }
     );
+
     assert_eq!(
         (t.nodes[sh].mode, t.nodes[sh].owner, t.nodes[sh].mtime),
         (0o644, 7, 9)
@@ -211,6 +212,7 @@ fn shows_boot_modules_in_system() {
             size: 2
         }
     );
+
     assert_eq!((t.nodes[pm].mode, t.nodes[pm].owner), (0o555, 0));
     let init = node(&t, 0, "system/init");
     assert_eq!(t.nodes[init].links, 1);

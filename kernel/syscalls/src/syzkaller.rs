@@ -42,6 +42,7 @@ fn arg_type(call: &Call, i: usize) -> String {
         Dir::Out => "out",
         Dir::InOut => "inout",
     };
+
     match &arg.ty {
         Type::Handle => match arg.handle.as_ref().and_then(|h| h.types.as_deref()) {
             Some([object]) => resource(object),
@@ -56,6 +57,7 @@ fn arg_type(call: &Call, i: usize) -> String {
                 _ => int(ty).into(),
             }
         }
+
         Type::Const(pointee) | Type::Mut(pointee) => {
             let followed_by_length = call.args.get(i + 1).is_some_and(is_length);
             let element = match pointee.as_str() {

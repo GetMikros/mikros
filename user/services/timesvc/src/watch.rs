@@ -34,6 +34,7 @@ pub async fn watch(
         }
     }
     let (mut root_seen, mut rtc_seen) = (false, false);
+
     let mut seen = |protocol: &str, instance: String| {
         if protocol == FILESYSTEM && instance == ROOT && !root_seen {
             root_seen = true;

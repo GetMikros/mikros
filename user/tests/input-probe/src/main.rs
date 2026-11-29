@@ -84,6 +84,7 @@ pub async fn instances(
     count: usize,
 ) -> Option<Vec<String>> {
     let deadline = now() + PUBLISH_LIMIT;
+
     loop {
         if let Ok(Ok(listed)) = directory.list(service.into()).await {
             let names: Vec<String> = listed
@@ -136,6 +137,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         mikros_rt::log::set_handle(log.handle.raw());
     }
     let header = managed.header;
+
     // SAFETY: nothing reads it yet.
     unsafe { PROCESS = header.process.raw() };
     let directory = DirectoryAsyncClient::new(header.directory, reactor.clone());

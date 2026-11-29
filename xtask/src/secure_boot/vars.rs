@@ -58,6 +58,7 @@ pub fn enroll(template: &[u8], cert: &[u8], unix: u64) -> Result<Vec<u8>> {
     }
     let time = enroll::efi_time(unix);
     let list = enroll::signature_list(cert);
+
     let mut variables = Vec::new();
     for (name, vendor) in VARIABLES {
         variables.extend(variable(name, vendor, ATTRIBUTES, time, &list));
@@ -96,6 +97,7 @@ mod tests {
         let store = enroll(&template(), b"certificate", 0).unwrap();
         let mut at = 100;
         let mut names = Vec::new();
+
         while store[at..at + 2] == START_ID.to_le_bytes() {
             assert_eq!(store[at + 2], VAR_ADDED);
             let size = |o: usize| {

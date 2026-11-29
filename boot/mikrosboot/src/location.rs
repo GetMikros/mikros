@@ -43,6 +43,7 @@ pub fn location(pci: PciLocation, nodes: &[(u8, u8, Vec<u8>)]) -> Result<String,
         pci.devfn >> 3,
         pci.devfn & 7
     );
+
     for &(kind, sub, ref data) in &nodes[after..] {
         let unlocated = Unlocated { kind, sub };
         let u16_at = |data: &[u8]| Some(u16::from_le_bytes(data.get(..2)?.try_into().ok()?));
@@ -99,6 +100,7 @@ mod tests {
             location(pci(0, 0, 0x1F, 2), &sata),
             Ok("pci-0000:00:1f.2/sata-2".into())
         );
+
         // A stick on port 3 of a hub on root port 1 (parent ports 0 and 2).
         let mut usb = to_pci(0x14, false);
         usb.push((MESSAGING, USB, vec![0, 0]));

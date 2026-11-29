@@ -89,6 +89,7 @@ fn workload() -> Duration {
         page[0] = 1;
     }
     std::hint::black_box(&pages);
+
     drop(pages);
     let (to_echo, echo_in) = std::sync::mpsc::channel::<usize>();
     let (echo_out, back) = std::sync::mpsc::channel::<usize>();
@@ -119,6 +120,7 @@ fn run_tests(names: &[String], timeout: Duration) -> i32 {
             return 1;
         }
     };
+
     let chosen = match report::selected(&available, names) {
         Ok(chosen) => chosen,
         Err(e) => {
@@ -168,6 +170,7 @@ fn run(path: &Path, timeout: Duration) -> Ending {
         }
     };
     let start = Instant::now();
+
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return ending(status),

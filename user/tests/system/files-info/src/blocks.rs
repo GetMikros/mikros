@@ -26,6 +26,7 @@ fn dd_copies_blocks() -> Result<(), Failure> {
         "skip=1".into(),
         "conv=fsync".into(),
     ];
+
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let run = run(&utility("dd"), &arguments)?;
     ensure(&run, "succeeding", run.status == 0 && run.out.is_empty())?;
@@ -58,6 +59,7 @@ fn dd_streams_and_notrunc() -> Result<(), Failure> {
     )?;
     let target = dir.write("target", &[b'.'; 50])?;
     let patch = dir.write("patch", b"0123456789")?;
+
     let arguments = [
         format!("if={patch}"),
         format!("of={target}"),

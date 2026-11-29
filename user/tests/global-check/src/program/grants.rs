@@ -46,6 +46,7 @@ pub fn revoke_while_open(program: &str) -> Result<(), Failed> {
         52,
         &format!("the app said {line:?}"),
     )?;
+
     let start = Instant::now();
     permissions("deny", 53)?;
     ensure(

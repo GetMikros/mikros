@@ -39,6 +39,7 @@ fn missing(sections: &str, symbols: &str, start: &str) -> Vec<&'static str> {
         missing.push("overflow checks");
     }
     // `core` checks the preconditions of unsafe functions only with
+
     // debug assertions.
     if !symbols.contains("precondition_check") {
         missing.push("debug assertions");

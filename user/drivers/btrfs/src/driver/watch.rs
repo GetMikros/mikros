@@ -100,6 +100,7 @@ impl Watches {
     /// `OVERFLOW` first. A watch whose watcher has closed ends.
     pub fn notify(&self, node: Key, events: &[WatchEvent]) {
         let mut list = self.list.borrow_mut();
+
         list.retain_mut(|w| {
             if w.node != node {
                 return true;
@@ -112,6 +113,7 @@ impl Watches {
             if selected.is_empty() {
                 return true;
             }
+
             if w.overflowed {
                 let overflow = alloc::vec![event(WatchKind::Overflow, 0, "")];
                 match w.watcher.on_events(w.cookie, overflow) {

@@ -167,6 +167,7 @@ fn drain(log: &Log<SLOTS>, model: &RefCell<Model>, writes: &[Entry], nested: boo
     });
     let mut m = model.borrow_mut();
     let head = m.head();
+
     // Each record comes out once, in order, as it was written.
     assert!(out.windows(2).all(|w| w[0].sequence < w[1].sequence));
     for r in &out {
@@ -220,6 +221,7 @@ fuzz_target!(|ops: Vec<Op>| {
         written: Vec::new(),
         drained: 0,
     });
+
     for op in ops.iter().take(512) {
         let head = model.borrow().head();
         let near = |d: u8| (head + 2).saturating_sub(u64::from(d) % (2 * SLOTS as u64 + 4));
@@ -241,6 +243,7 @@ fuzz_target!(|ops: Vec<Op>| {
         }
         assert_eq!(log.head(), model.borrow().head());
     }
+
     for v in 0..8 {
         assert_eq!(Severity::from_u32(v).map(|s| s as u32), (v < 4).then_some(v));
     }

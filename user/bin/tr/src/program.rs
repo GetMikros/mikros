@@ -21,6 +21,7 @@ pub fn main() -> ExitCode {
     let mut translator = Translator::new(&tr);
     let mut buffer = vec![0; 64 * 1024];
     let mut out = Vec::with_capacity(buffer.len());
+
     loop {
         let n = match input.read(&mut buffer) {
             Ok(0) => break,

@@ -35,6 +35,7 @@ const CONTROL_LIMIT: i64 = 1_000_000_000;
 pub fn report_descriptor_len(configuration: &[u8], number: u8) -> Option<u16> {
     let mut at = 0;
     let mut ours = false;
+
     while at + 2 <= configuration.len() {
         let len = usize::from(configuration[at]);
         if len < 2 || at + len > configuration.len() {
@@ -175,6 +176,7 @@ pub async fn poll(
     let mut front = transfer(bus.clone(), endpoint, length);
     let mut back = transfer(bus.clone(), endpoint, length);
     let mut back_done: Option<Result<Vec<u8>, Status>> = None;
+
     loop {
         let done = poll_fn(|cx| {
             // Polling the second sends its request too, and keeps a

@@ -82,6 +82,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
             Err(_) => return Err(format!("invalid process ID {pid}")),
         }
     }
+
     if let Some(name) = run.value("--severity") {
         match SEVERITIES.iter().position(|s| *s == name) {
             Some(severity) => filter.severity = severity as u8,
@@ -161,6 +162,7 @@ pub fn line(entry: &Entry, paint: Paint) -> String {
         );
         return paint.paint(Role::Secondary, &line);
     }
+
     let severity = match entry.severity {
         3 => paint.paint(Role::Error, &severity),
         2 => paint.paint(Role::Warning, &severity),
@@ -246,6 +248,7 @@ mod tests {
             "-n3",
             "-f",
         ];
+
         assert_eq!(
             read_args(&args),
             Ok(Request {
