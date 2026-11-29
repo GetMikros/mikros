@@ -6,27 +6,23 @@ use crate::{Check, Failure, ensure, file, path, refused, run, run_with, utility,
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+#[rustfmt::skip]
 pub fn checks() -> Vec<(&'static str, Check)> {
     vec![
         ("echo_writes_its_operands", echo_writes_its_operands),
-        (
-            "yes_repeats_until_the_pipe_closes",
-            yes_repeats_until_the_pipe_closes,
-        ),
-        (
-            "yes_refuses_an_unknown_option",
-            yes_refuses_an_unknown_option,
-        ),
+        ("yes_repeats_until_the_pipe_closes", yes_repeats_until_the_pipe_closes),
+        ("yes_refuses_an_unknown_option", yes_refuses_an_unknown_option),
+
         ("head_writes_the_first_lines", head_writes_the_first_lines),
         ("head_names_a_missing_file", head_names_a_missing_file),
+
         ("tail_writes_the_last_lines", tail_writes_the_last_lines),
         ("tail_names_a_missing_file", tail_names_a_missing_file),
         ("tail_follows_a_growing_file", tail_follows_a_growing_file),
+
         ("tee_copies_to_files", tee_copies_to_files),
-        (
-            "tee_names_a_file_it_cannot_open",
-            tee_names_a_file_it_cannot_open,
-        ),
+        ("tee_names_a_file_it_cannot_open", tee_names_a_file_it_cannot_open),
+
         ("wc_counts", wc_counts),
         ("wc_names_a_missing_file", wc_names_a_missing_file),
     ]
