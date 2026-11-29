@@ -49,6 +49,7 @@ fn get(port: u16, count: u16) -> Result<(), (Refused, bool)> {
     {
         return Err((status, false));
     }
+
     let base = u64::from(port);
     let resource = match crate::acpica::host().request(KIND_IOPORT, base, u64::from(count), true) {
         Ok(resource) => resource,
@@ -104,6 +105,7 @@ pub fn read(port: u16, width: u32) -> Option<u32> {
         return None;
     }
     // SAFETY: the process may use the ports, which only the hardware
+
     // reads.
     unsafe {
         Some(match width {

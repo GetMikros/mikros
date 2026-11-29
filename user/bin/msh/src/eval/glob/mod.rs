@@ -32,6 +32,7 @@ pub fn has_wildcards(text: &str) -> bool {
 /// The tokens of `pieces`, as path components.
 fn components(pieces: &[Piece]) -> Vec<Vec<Token>> {
     let mut components = vec![Vec::new()];
+
     for piece in pieces {
         match piece {
             Piece::Literal(text) => {
@@ -43,9 +44,11 @@ fn components(pieces: &[Piece]) -> Vec<Vec<Token>> {
                     }
                 }
             }
+
             Piece::Pattern(text) => {
                 let chars: Vec<char> = text.chars().collect();
                 let mut i = 0;
+
                 while i < chars.len() {
                     let c = chars[i];
                     let token = match c {
@@ -66,6 +69,7 @@ fn components(pieces: &[Piece]) -> Vec<Vec<Token>> {
                         },
                         c => Token::Char(c),
                     };
+
                     components.last_mut().expect("one").push(token);
                     i += 1;
                 }
@@ -85,6 +89,7 @@ fn class(chars: &[char]) -> Option<(Token, usize)> {
     }
     let mut items = Vec::new();
     let mut first = true;
+
     while i < chars.len() {
         let c = chars[i];
         if c == ']' && !first {
@@ -161,6 +166,7 @@ pub fn expand(pieces: &[Piece], folders: &dyn Folders) -> Result<Vec<String>, St
     };
     let mut found = Vec::new();
     walk(&start, components, folders, &mut found);
+
     found.sort();
     found.dedup();
     if found.is_empty() {
@@ -200,6 +206,7 @@ fn walk(prefix: &str, components: &[Vec<Token>], folders: &dyn Folders, found: &
         }
         return;
     }
+
     if let Some(name) = literal(first) {
         // A component without wildcards must exist, but is not listed.
         let path = join(prefix, &name);

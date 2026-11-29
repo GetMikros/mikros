@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the folders to list and files to name",
     )],
+
     options: &[
         Opt::both(
             "all",
@@ -213,6 +214,7 @@ pub fn long(entries: &[Entry], show: Show, paint: Paint) -> String {
         .collect();
     let width = sizes.iter().map(String::len).max().unwrap_or(0);
     let mut text = String::new();
+
     for (entry, size) in entries.iter().zip(&sizes) {
         let access = entry.access.as_deref().unwrap_or("???");
         let acl = if entry.acl { '+' } else { ' ' };
@@ -247,6 +249,7 @@ pub fn names(entries: &[Entry], show: Show, paint: Paint, columns: Option<usize>
     }
     // The fewest rows whose columns, two spaces apart, fit.
     let mut rows = 1;
+
     let widths = loop {
         let count = shown.len().div_ceil(rows);
         let widths: Vec<usize> = (0..count)
@@ -264,6 +267,7 @@ pub fn names(entries: &[Entry], show: Show, paint: Paint, columns: Option<usize>
         }
         rows += 1;
     };
+
     let mut text = String::new();
     for row in 0..rows {
         let mut line = String::new();
@@ -378,6 +382,7 @@ mod tests {
         assert!(lines[0].starts_with("-rw-+   10 "), "{}", lines[0]);
         assert!(lines[0].ends_with(" b"));
         assert!(lines[1].starts_with("d???  4096 "));
+
         assert!(lines[2].starts_with("-rw-  2000 "));
         assert!(lines[3].starts_with("lrw-     3 ") && lines[3].ends_with(" l -> b"));
         let human = Show {
@@ -411,6 +416,7 @@ mod tests {
             names(&entries, show, Paint::never(), Some(1)),
             "aa\nb\ncccc\nd\ne\n"
         );
+
         assert_eq!(
             names(&entries, show, Paint::never(), None),
             "aa\nb\ncccc\nd\ne\n"

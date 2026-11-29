@@ -44,6 +44,7 @@ pub fn zoneinfo() -> Result<PathBuf> {
             fs::remove_dir_all(d).with_context(|| format!("removing {}", d.display()))?;
         }
     }
+
     fs::create_dir_all(&source)?;
     println!("extracting {}", archive.display());
     let gz = flate2::read::GzDecoder::new(File::open(&archive)?);

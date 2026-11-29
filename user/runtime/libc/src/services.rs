@@ -71,6 +71,7 @@ unsafe fn string(at: *const u8, max: usize) -> Result<String, i64> {
         return Err(raw(Status::InvalidArgs));
     }
     let mut bytes = Vec::new();
+
     loop {
         // SAFETY: the string goes on until its NUL, as the caller ensures.
         let byte = unsafe { *at.add(bytes.len()) };
@@ -140,6 +141,7 @@ unsafe extern "C" fn mikros_service_connect(
 ) -> i64 {
     // SAFETY: the caller gives the handle over in every case.
     let server = unsafe { OwnedHandle::from_raw(server) };
+
     let named = || -> Result<(String, Option<String>), i64> {
         // SAFETY: as the caller ensures.
         let protocol = unsafe { string(protocol, PROTOCOL_MAX) }?;
@@ -179,6 +181,7 @@ unsafe extern "C" fn mikros_service_register(
             status => Err(status),
         }
     };
+
     if provider.is_null() {
         return raw(Status::InvalidArgs);
     }
@@ -250,6 +253,7 @@ unsafe extern "C" fn mikros_service_accept(
     // closes it.
     let end = unsafe { OwnedHandle::from_raw(provider) };
     let provider = ManuallyDrop::new(ProviderServer::new(ServerEnd::new(end)));
+
     let request = match provider.next(FOREVER) {
         Ok(request) => request,
         Err(_) => return raw(Status::PeerClosed),
@@ -287,6 +291,7 @@ unsafe extern "C" fn mikros_service_status(name: *const u8, status: *mut Service
     if status.is_null() {
         return raw(Status::InvalidArgs);
     }
+
     let found = || -> Result<ServiceStatus, i64> {
         // SAFETY: as the caller ensures.
         let name = unsafe { string(name, NAME_MAX) }?;
@@ -311,6 +316,7 @@ unsafe extern "C" fn mikros_service_status(name: *const u8, status: *mut Service
             }
         }
     };
+
     match found() {
         Ok(found) => {
             // SAFETY: the out pointer is valid, as the caller ensures.
@@ -374,6 +380,7 @@ unsafe extern "C" fn mikros_own_log_read(
     if count.is_null() || (records.is_null() && max > 0) {
         return raw(Status::InvalidArgs);
     }
+
     let read = || -> Result<u32, i64> {
         let reader = OwnReaderClient::new(connect(OWN_READER)?);
         let got = reader
@@ -398,6 +405,7 @@ unsafe extern "C" fn mikros_own_log_read(
         }
         Ok(n)
     };
+
     match read() {
         Ok(n) => {
             // SAFETY: the out pointer is valid, as the caller ensures.

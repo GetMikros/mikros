@@ -64,6 +64,7 @@ pub fn patched_source(
             fs::remove_dir_all(stale).with_context(|| format!("removing {}", stale.display()))?;
         }
     }
+
     println!("extracting {}", archive.display());
     let unpacked = if archive.extension().is_some_and(|e| e == "xz") {
         let mut tarball = Vec::new();

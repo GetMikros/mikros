@@ -90,6 +90,7 @@ fn an_absolute_pointer_with_a_wheel() {
     );
     assert!(bit(&c.keys, BTN_LEFT) && bit(&c.keys, BTN_MIDDLE) && !bit(&c.keys, BTN_SIDE));
     assert_eq!(c.relative_axes, 1 << REL_WHEEL);
+
     assert_eq!(
         c.absolute_axes,
         vec![
@@ -105,6 +106,7 @@ fn an_absolute_pointer_with_a_wheel() {
             },
         ]
     );
+
     assert_eq!(t.led_report(1), None);
     assert_eq!(
         t.decode(&[0b001, 0x00, 0x10, 0x00, 0x20, 0x00]),
@@ -139,6 +141,7 @@ fn a_relative_mouse_with_report_ids_and_horizontal_scrolling() {
     .unwrap();
     let mut m = Device::new(&d, 0);
     let c = m.capabilities();
+
     assert_eq!(
         c.relative_axes,
         1 << REL_X | 1 << REL_Y | 1 << REL_WHEEL | 1 << REL_HWHEEL

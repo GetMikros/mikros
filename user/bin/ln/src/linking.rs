@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "what to link to, then the link's name or the folder for the links",
     )],
+
     options: &[
         Opt::both("symbolic", 's', "create symbolic links, not hard links"),
         Opt::both("force", 'f', "remove names that exist"),
@@ -73,6 +74,7 @@ pub fn plan(
             })
             .collect()
     };
+
     match (into, no_folder, operands) {
         (Some(_), true, _) => Err(Wrong::Usage("-t and -T cannot be combined".into())),
         (Some(folder), false, targets) => Ok(into_folder(folder, targets)),
@@ -85,6 +87,7 @@ pub fn plan(
         (None, true, [_, _, extra, ..]) => {
             Err(Wrong::Usage(format!("unexpected argument {extra}")))
         }
+
         (None, _, [target]) => Ok(vec![Link {
             target: target.clone(),
             name: base(target).into(),

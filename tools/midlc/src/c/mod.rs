@@ -81,6 +81,7 @@ impl Gen<'_> {
                 _ => {}
             })
         };
+
         for decl in &self.library.decls {
             match &decl.kind {
                 DeclKind::Const { ty, .. } | DeclKind::Alias(ty) => note(ty),
@@ -88,6 +89,7 @@ impl Gen<'_> {
                 DeclKind::Union { members, .. } | DeclKind::Table(members) => {
                     members.iter().for_each(|m| note(&m.ty))
                 }
+
                 DeclKind::Protocol(methods) => {
                     for m in methods {
                         match &m.kind {
@@ -110,6 +112,7 @@ impl Gen<'_> {
                 DeclKind::Enum { .. } | DeclKind::Bits { .. } => {}
             }
         }
+
         used.remove(&self.library.name);
         used
     }

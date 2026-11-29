@@ -30,6 +30,7 @@ impl<D: Device> Volume<D> {
             Err(Error::NotFound) => {}
             Err(e) => return Err(e),
         }
+
         let mut set = Set {
             attributes: if directory { DIRECTORY } else { ARCHIVE },
             created: now,
@@ -42,6 +43,7 @@ impl<D: Device> Volume<D> {
             name: units,
         };
         let mut extent = Extent::of(&set, self.layout.cluster_size);
+
         if directory {
             self.grow(&mut extent, 1, true)?;
             extent.apply(&mut set);
@@ -100,6 +102,7 @@ impl<D: Device> Volume<D> {
         {
             return Err(Error::Invalid);
         }
+
         match self.find(to, new_name) {
             Ok(existing) if existing.parent == node.parent && existing.slot == node.slot => {}
             Ok(existing) => {
@@ -176,6 +179,7 @@ impl<D: Device> Volume<D> {
             count,
         };
         self.grow(&mut extent, count + 1, true)?;
+
         let Dir::Sub(first) = dir else {
             return Ok(());
         };

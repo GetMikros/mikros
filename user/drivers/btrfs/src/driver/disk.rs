@@ -70,6 +70,7 @@ impl Link {
                 &mut at,
             )
         };
+
         (mapped == mikros_rt::OK).then_some(Link {
             block,
             buffer: created.buffer,
@@ -149,6 +150,7 @@ impl Disk {
         let max = u64::from(info.max_transfer_blocks.max(1)) * block_size;
         let slot_size = max.min(SLOT_MAX) / block_size * block_size;
         let link = Link::new(block, slot_size * SLOTS as u64, process)?;
+
         Some(Disk {
             link: Spin::new(Arc::new(link)),
             slot_size,
@@ -219,6 +221,7 @@ impl Disk {
     fn turn(&self, number: u64) -> Option<(Arc<Link>, u64)> {
         loop {
             let seen = self.changed.load(Ordering::Acquire);
+
             let deadline = {
                 let mut gate = self.gate.lock();
                 if gate.failed {
@@ -243,6 +246,7 @@ impl Disk {
                     gate.lost_at + RECONNECT_LIMIT
                 }
             };
+
             // SAFETY: the word stays valid while the thread waits on it.
             unsafe { sys::futex_wait(self.changed.as_ptr(), seen, deadline) };
         }
@@ -286,6 +290,7 @@ impl Disk {
         self.changed();
         let block = BlockClient::new(ClientEnd::new(bus));
         let info = block.get_info(FOREVER).ok().map(|r| r.info);
+
         if !info.is_some_and(|i| same_disk(&i, &self.info)) {
             mikros_rt::log!(
                 Error,
@@ -356,10 +361,12 @@ impl Disk {
         let slot = self.take();
         let mut done = 0;
         let mut ret = 0;
+
         while done < len {
             let n = (len - done).min(self.slot_size as usize);
             let (block, count) = (offset / block_size, (n as u64 / block_size) as u32);
             let at = slot as u64 * self.slot_size;
+
             let ok = self.request(|link| {
                 let slot_at = (link.at + at) as *mut u8;
                 // SAFETY: the shim's buffer holds `len` bytes, which
@@ -383,6 +390,7 @@ impl Disk {
                     Err(_) => Attempt::Lost,
                 }
             });
+
             if !ok {
                 ret = -EIO;
                 break;
@@ -390,6 +398,7 @@ impl Disk {
             done += n;
             offset += n as u64;
         }
+
         self.give_back(slot);
         ret
     }

@@ -32,6 +32,7 @@ impl Parser<'_> {
             let (line, column) = (self.line, self.column());
             let item = self.flow_node()?;
             self.flow_space()?;
+
             // `[key: value]` holds a map with one entry.
             let item = if self.peek() == Some(b':') {
                 let Value::Scalar(key, _) = item.value else {
@@ -53,6 +54,7 @@ impl Parser<'_> {
             } else {
                 item
             };
+
             items.push(item);
             if !self.flow_next(b']')? {
                 return Ok(items);
@@ -84,6 +86,7 @@ impl Parser<'_> {
                     kind: ErrorKind::DuplicateKey,
                 });
             }
+
             self.flow_space()?;
             let value = if self.peek() == Some(b':') {
                 self.bump();
@@ -165,6 +168,7 @@ impl Parser<'_> {
     /// A node inside a flow collection.
     fn flow_node(&mut self) -> Result<Node, Error> {
         let (line, column) = (self.line, self.column());
+
         match self.peek() {
             Some(b'[' | b'{') => self.flow(),
             Some(b'\'' | b'"') => {
@@ -175,6 +179,7 @@ impl Parser<'_> {
                 Err(self.error(ErrorKind::Unsupported))
             }
             Some(b'&' | b'*' | b'!') => Err(self.error(ErrorKind::Unsupported)),
+
             _ => {
                 let mut text = String::from(self.plain_line(true)?);
                 // A plain scalar goes on over line breaks, folded.
@@ -186,6 +191,7 @@ impl Parser<'_> {
                         self.bump();
                     }
                     let next = self.peek();
+
                     let ends = next.is_none()
                         || is_flow(next)
                         || next == Some(b'#')
@@ -202,6 +208,7 @@ impl Parser<'_> {
                     }
                     text.push_str(self.plain_text(true));
                 }
+
                 Ok(self.node(Value::Scalar(text, Style::Plain), line, column))
             }
         }

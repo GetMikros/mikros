@@ -76,6 +76,7 @@ impl Gpu {
         let (memory, pin) = pinned(&dma, transport.bti(), size)?;
         let mapping = Mapping::new(process, PERM_READ | PERM_WRITE, memory.raw(), 0, size)
             .map_err(|_| Status::NoMemory)?;
+
         let slots = Slots {
             mapping,
             pages: pages(&memory, SLOTS as u64)?,
@@ -132,6 +133,7 @@ impl Gpu {
             mapping.write(at, command);
             None
         };
+
         let mut buffers = match &large {
             Some((_, _, _, addresses)) => addresses.clone(),
             None => vec![Buffer {
@@ -145,6 +147,7 @@ impl Gpu {
             len: response as u32,
             device_writes: true,
         });
+
         let queue_ok = buffers.len() <= usize::from(queue.size());
         if queue_ok {
             queue.submit(&buffers).await;
@@ -172,6 +175,7 @@ impl Gpu {
             .map_err(|_| Status::NoMemory)?;
         mapping.write(0, command);
         let mut left = command.len() as u64;
+
         let buffers = pages(&memory, size / PAGE)?
             .into_iter()
             .map(|address| {
@@ -244,6 +248,7 @@ impl Gpu {
         self.next_resource.set(id + 1);
         self.ok(&protocol::resource_create_2d(id, format, width, height))
             .await?;
+
         if let Err(status) = self
             .ok(&protocol::attach_backing(
                 id,

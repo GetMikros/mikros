@@ -56,6 +56,7 @@ pub fn arguments(arguments: Vec<String>) -> (Vec<String>, How) {
         .iter()
         .take_while(|a| is_short(a) || is_colour(a))
         .count();
+
     for argument in &arguments[..leading] {
         if !is_short(argument) {
             continue;
@@ -100,6 +101,7 @@ pub fn text(texts: &[String], how: How) -> Vec<u8> {
 /// the output there.
 fn unescape(text: &[u8], out: &mut Vec<u8>) -> bool {
     let mut i = 0;
+
     while i < text.len() {
         let b = text[i];
         if b != b'\\' || i + 1 == text.len() {
@@ -109,6 +111,7 @@ fn unescape(text: &[u8], out: &mut Vec<u8>) -> bool {
         }
         let next = text[i + 1];
         i += 2;
+
         let byte = match next {
             b'\\' => b'\\',
             b'a' => 0x07,
@@ -125,6 +128,7 @@ fn unescape(text: &[u8], out: &mut Vec<u8>) -> bool {
                 i += used;
                 value
             }
+
             b'x' => {
                 let (value, used) = digits(&text[i..], 2, 16);
                 if used == 0 {
@@ -139,6 +143,7 @@ fn unescape(text: &[u8], out: &mut Vec<u8>) -> bool {
                 other
             }
         };
+
         out.push(byte);
     }
     true

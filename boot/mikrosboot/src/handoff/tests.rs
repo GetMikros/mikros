@@ -32,6 +32,7 @@ fn prepared() -> Prepared {
         trampoline: Some(0x8000),
         info_phys: INFO,
         cmdline_len: 12,
+
         entries_phys: ENTRIES,
         entries_capacity: 64,
         firmware_map_phys: 0x32_3000,
@@ -115,6 +116,7 @@ fn keeps_handoff_data_reclaimable_and_direct_mapped() {
             ENTRIES + (p.entries_capacity * size_of::<MemoryMapEntry>()) as u64,
         ),
     ];
+
     for (start, end) in handoff {
         for page in (start..end).step_by(P as usize) {
             assert_eq!(
@@ -146,6 +148,7 @@ fn reports_runtime_ranges_with_runtime_kinds() {
     firmware.push((0x7e0_8000, 1, 10, runtime));
     firmware.push((0xffc0_0000, 0x400, 11, EFI_MEMORY_RUNTIME | 1));
     p.memory_map(&mut map, firmware.into_iter(), &[]).unwrap();
+
     let entries = map.entries();
     assert_eq!(
         kind_at(entries, 0x7e0_0000),
@@ -198,6 +201,7 @@ fn splits_runtime_code_by_the_memory_attributes_table() {
         FirmwareRuntimeMixed,
         FirmwareRuntime,
     ];
+
     assert_eq!(runtime_code_kinds(&table(2, 48, &entries)), kinds.map(Some));
     let mixed = [
         FirmwareRuntimeMixed,
@@ -238,6 +242,7 @@ fn fills_boot_info_with_physical_addresses() {
     assert_eq!(info.cmdline_len, 12);
     assert_eq!(info.uefi_system_table_phys, 0x7f0_0000);
     assert_eq!(info.firmware_table_phys, 0x7fe_0014);
+
     assert_eq!(info.arch_data0, 0x8000);
     assert_eq!(info.framebuffer.phys_base, 0xfd00_0000);
     assert_eq!(info.flags, flags::FRAMEBUFFER_PRESENT);
@@ -251,6 +256,7 @@ fn fills_boot_info_with_physical_addresses() {
         ),
         (0, 3, 16, 1)
     );
+
     let mapped = Prepared {
         runtime_services_mapped: true,
         ..prepared()
@@ -311,6 +317,7 @@ fn gives_zero_addresses_for_what_is_absent() {
     // Without a framebuffer, its PCI function is not given either.
     assert_eq!(info.framebuffer_pci_valid, 0);
     assert_eq!(info.cmdline_phys, 0);
+
     assert_eq!(info.arch_data0, 0);
     assert_eq!(info.framebuffer, Framebuffer::default());
     assert_eq!(info.flags, 0);

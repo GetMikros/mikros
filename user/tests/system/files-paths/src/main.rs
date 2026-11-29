@@ -87,6 +87,7 @@ fn main() {
         ("find_unreadable_folder", find::unreadable_folder),
         ("find_bad_arguments", find::bad_arguments),
     ];
+
     let folder = match make_folder() {
         Ok(folder) => folder,
         Err(Failure { what, status }) => {
@@ -137,6 +138,7 @@ pub fn run_with(program: &str, arguments: &[&str], with: &With) -> Result<Run, F
     if let Some(folder) = with.folder {
         command.current_dir(folder);
     }
+
     for (name, value) in with.env {
         match value {
             Some(value) => command.env(name, value),
@@ -202,6 +204,7 @@ fn pwd_writes_the_folder(dir: &Folder) -> Result<(), Failure> {
         env: &[("PWD", None)],
     };
     wrote(&run_with(PWD, &[], &plain)?, "the folder", &resolved)?;
+
     let logical = With {
         folder: Some(&sub),
         env: &[("PWD", Some(&given))],
@@ -258,6 +261,7 @@ fn realpath_names_what_is_missing(dir: &Folder) -> Result<(), Failure> {
         r.out == format!("{}\n", dir.resolved("a")),
     )?;
     let r = run(REALPATH, &["-e", &dir.at("new")])?;
+
     refused(
         &r,
         "a missing last component with -e",
@@ -381,6 +385,7 @@ fn mktemp_makes_files_and_folders(dir: &Folder) -> Result<(), Failure> {
         &["-d", "-p", &dir.at(""), "--suffix=.d", "x.XXXX"],
         &with,
     )?;
+
     let path = r.out.trim_end();
     let named = path.starts_with(&dir.at("x.")) && path.ends_with(".d");
     ensure(&r, "a folder of the template", r.status == 0 && named)?;

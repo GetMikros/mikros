@@ -52,6 +52,7 @@ pub fn coalesce(rects: &[Rect], extra: i64) -> Vec<Rect> {
     if list.len() > 128 {
         return join(&list, 1);
     }
+
     loop {
         let mut found = None;
         'pairs: for i in 0..list.len() {
@@ -85,6 +86,7 @@ pub fn join(rects: &[Rect], most: usize) -> Vec<Rect> {
         let all = list.iter().copied().reduce(union);
         return all.into_iter().collect();
     }
+
     while list.len() > most {
         let mut best = (0, 1, i64::MAX);
         for i in 0..list.len() {
@@ -118,6 +120,7 @@ impl Server {
             .chain(&state.buffer_damage)
             .copied()
             .collect();
+
         if rects.is_empty() && new_buffer {
             rects.push(Rect {
                 x: 0,
@@ -137,6 +140,7 @@ impl Server {
     pub fn take_damage(&mut self) -> Vec<Rect> {
         let mut damage = Vec::new();
         let mut now = std::collections::BTreeMap::new();
+
         for shown in self.shown() {
             let Some(&buffer) = self.buffer_sizes.get(&shown.buffer) else {
                 continue;
@@ -150,6 +154,7 @@ impl Server {
             let stretched = (shown.width, shown.height) != (buffer.0 as i32, buffer.1 as i32)
                 || shown.source.is_some();
             now.insert(shown.surface, rect);
+
             match self.drawn.get(&shown.surface) {
                 // A stretched buffer is drawn again whole when it changes.
                 Some(&old) if old == rect && stretched => {
@@ -165,6 +170,7 @@ impl Server {
                 old => damage.extend(old.into_iter().copied().chain([rect])),
             }
         }
+
         // What is no longer shown.
         damage.extend(
             self.drawn
@@ -236,6 +242,7 @@ mod tests {
         let many: Vec<Rect> = (0..20).map(|i| r(i * 100, 0, 10, 10)).collect();
         let joined = join(&many, 16);
         assert_eq!(joined.len(), 16);
+
         for m in &many {
             assert!(joined.iter().any(|j| {
                 j.x <= m.x

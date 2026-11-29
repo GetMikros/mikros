@@ -52,6 +52,7 @@ pub async fn works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> bool 
         return failed("connecting to the acpi service");
     }
     let acpi = AcpiAsyncClient::new(client, reactor.clone());
+
     for (device, pin) in [(1, 4), (2, 1), (0x1f, 1)] {
         match acpi.get_pci_route(0, 0, device, pin).await {
             Ok(Ok(r)) if LINKS.contains(&r.route.gsi) && r.route.level => {}
@@ -64,6 +65,7 @@ pub async fn works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> bool 
     ) {
         return failed("refusing pin 0");
     }
+
     if !matches!(
         acpi.get_pci_route(0, 0x80, 0, 1).await,
         Ok(Err(Status::NotFound))
@@ -118,6 +120,7 @@ pub async fn rtc_works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> b
         return failed("connecting to the rtc service");
     }
     let rtc = RtcAsyncClient::new(client, reactor.clone());
+
     let (read, at) = match rtc.get().await {
         Ok(Ok(read)) if PLAUSIBLE.contains(&read.utc) => (read.utc, crate::now()),
         _ => return failed("reading the clock"),

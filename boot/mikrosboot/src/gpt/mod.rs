@@ -81,6 +81,7 @@ impl fmt::Display for Error {
                 write!(f, "no partition {} on the boot disk", guid_text(guid))?;
                 candidates
             }
+
             Error::NotOne {
                 wanted: None,
                 candidates,
@@ -97,6 +98,7 @@ impl fmt::Display for Error {
                 candidates
             }
         };
+
         write!(f, "; Mikros root partitions:")?;
         if candidates.is_empty() {
             write!(f, " none")?;
@@ -159,6 +161,7 @@ pub fn raw(
     let count = u64::from(u32_at(&header, 80));
     let entry_size = u32_at(&header, 84);
     let entries_size = count * u64::from(entry_size);
+
     let valid = crc32(&copy) == u32_at(&header, 16)
         && u64_at(&header, 24) == lba
         && entry_size >= ENTRY_MIN
@@ -171,6 +174,7 @@ pub fn raw(
         return Ok(None);
     }
     let mut entries = vec![0; entries_size as usize];
+
     disk.read(entries_lba * block, &mut entries)?;
     if crc32(&entries) != u32_at(&header, 88) {
         return Ok(None);

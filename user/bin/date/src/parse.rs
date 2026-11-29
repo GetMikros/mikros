@@ -100,6 +100,7 @@ fn zone(text: &str) -> Option<(&str, Option<i32>)> {
         return Some((text, None));
     };
     let (rest, sign_and_offset) = text.split_at(at);
+
     if !rest.contains(':') {
         return Some((text, None));
     }

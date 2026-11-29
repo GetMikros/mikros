@@ -101,6 +101,7 @@ pub async fn named(
     instance: &str,
 ) -> Option<NodeAsyncClient> {
     let deadline = now() + PUBLISH_LIMIT;
+
     loop {
         let listed = directory.list(FILESYSTEM.into()).await;
         if matches!(&listed, Ok(Ok(l)) if l.instances.iter().any(|i| i == instance)) {
@@ -122,6 +123,7 @@ pub async fn named(
             ok(fs.get_root(node_server, rights).await)?;
             return Some(NodeAsyncClient::new(node, reactor.clone()));
         }
+
         if now() > deadline {
             return None;
         }
@@ -137,6 +139,7 @@ pub async fn root(
     kind: &str,
 ) -> Option<NodeAsyncClient> {
     let deadline = now() + PUBLISH_LIMIT;
+
     loop {
         if let Ok(Ok(listed)) = directory.list(FILESYSTEM.into()).await {
             for instance in listed.instances {
@@ -160,6 +163,7 @@ pub async fn root(
                 }
             }
         }
+
         if now() > deadline {
             return None;
         }
@@ -355,6 +359,7 @@ async fn waiting_lock(file: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
         settle.as_mut().poll(cx).map(|_| true)
     })
     .await;
+
     expect(waited)?;
     let mut unlocking = pin!(waiter.unlock(8, 1));
     let mut timeout = pin!(reactor.sleep_until(now() + LIMIT));
@@ -410,6 +415,7 @@ pub async fn logged(
     const LOG_LIMIT: i64 = 180_000_000_000;
     let deadline = now() + LOG_LIMIT;
     let mut text = Vec::new();
+
     loop {
         if let Ok((file, _)) = open(dir, path, OpenFlags(0), reactor).await {
             loop {

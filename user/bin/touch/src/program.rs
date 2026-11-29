@@ -80,6 +80,7 @@ fn times(run: &Run) -> Result<[Timespec; 2], (String, u8)> {
         sec: 0,
         nsec: UTIME_NOW,
     };
+
     let (access, modified) = if let Some(text) = run.value("-d") {
         let when = stamps::date(text, today());
         let when = when.ok_or((format!("invalid date {text}"), INVALID))?;
@@ -104,6 +105,7 @@ fn times(run: &Run) -> Result<[Timespec; 2], (String, u8)> {
     } else {
         (now, now)
     };
+
     let which = Which::of(run);
     let omit = Timespec {
         sec: 0,
@@ -203,6 +205,7 @@ fn touch(path: &Path, times: &[Timespec; 2], no_create: bool) -> Result<(), Stri
         }
         Err(e) => return Err(format!("cannot touch {shown}: {e}")),
     }
+
     let c_path = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| format!("cannot touch {shown}: the path holds a NUL"))?;
     // SAFETY: the path is NUL-terminated and `times` holds two.

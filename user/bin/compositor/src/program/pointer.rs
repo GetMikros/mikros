@@ -105,6 +105,7 @@ impl Pointer {
         }
         let cursor = self.pack.cursor_or_default(shape);
         let (frame, next) = frame_at(cursor, now_ms);
+
         let key = Key {
             theme: self.theme.clone(),
             cursor: cursor.name.clone(),
@@ -144,6 +145,7 @@ impl Pointer {
             frame,
             size: self.size,
         };
+
         if self.image.as_ref().is_none_or(|(k, _, _)| *k != key) {
             self.forget(renderer);
             let cursor = self.pack.cursor_or_default(shape);
@@ -207,6 +209,7 @@ fn built_in() -> cp::Pack {
             cp::Verb::Line,
             cp::Verb::Close,
         ],
+
         points: vec![
             (4.0, 3.0),
             (4.0, 19.0),
@@ -228,6 +231,7 @@ fn built_in() -> cp::Pack {
             paint: cp::Paint::Solid([255, 255, 255, 255]),
         }),
     };
+
     cp::Pack {
         size: 24,
         cursors: vec![cp::Cursor {

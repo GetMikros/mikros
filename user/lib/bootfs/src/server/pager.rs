@@ -59,6 +59,7 @@ impl Pager {
                 return Err(status);
             }
         }
+
         let files = files
             .into_iter()
             .map(|(offset, size)| File {
@@ -102,6 +103,7 @@ impl Pager {
             |p: &[u8], at: usize| u64::from_le_bytes(p[at..at + 8].try_into().expect("8 bytes"));
         let half =
             |p: &[u8], at: usize| u32::from_le_bytes(p[at..at + 4].try_into().expect("4 bytes"));
+
         loop {
             let mut packet = [0u8; PACKET_SIZE];
             // SAFETY: the pointer describes `packet`, a whole packet.
@@ -120,6 +122,7 @@ impl Pager {
             if mem == 0 {
                 continue;
             }
+
             let start = (at as usize).min(file.size);
             let count = (len as usize).min(file.size - start);
             let bytes = &self.image[file.offset + start..file.offset + start + count];
@@ -167,6 +170,7 @@ fn spawn(process: Handle, pager: &'static Pager) -> Result<(), Status> {
     unsafe { sys::handle_close(stack) };
     check(mapped)?;
     let mut thread = 0;
+
     // SAFETY: the name and the out pointer are valid for the call.
     let created =
         unsafe { sys::thread_create(process, NAME.as_ptr(), NAME.len() as u64, &mut thread) };

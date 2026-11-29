@@ -12,6 +12,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Text,
         "the name to make, ending in at least three X",
     )],
+
     options: &[
         Opt::both("directory", 'd', "make a folder, not a file"),
         Opt::both("dry-run", 'u', "make nothing, only write a name not taken"),
@@ -91,6 +92,7 @@ pub fn plan(run: &Run, tmpdir: Option<&str>) -> Result<Plan, String> {
         let tmpdir = tmpdir.filter(|t| !t.is_empty()).unwrap_or("/tmp");
         Some(PathBuf::from(chosen.unwrap_or(tmpdir)))
     };
+
     let folder = if run.has("-t") {
         if template.contains('/') {
             return Err(format!("with -t, the template {template} must have no /"));

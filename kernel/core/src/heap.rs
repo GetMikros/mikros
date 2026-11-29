@@ -109,6 +109,7 @@ impl<P: Pages> Heap<P> {
         if self.free[c].is_none() {
             self.refill(c)?;
         }
+
         let block = self.free[c]?;
         // SAFETY: a block recorded with its class is the heap's.
         #[cfg(feature = "diag")]
@@ -166,6 +167,7 @@ impl<P: Pages> Heap<P> {
                     self.fault = Some(fault);
                     return;
                 }
+
                 let block = block.cast::<Free>();
                 // SAFETY: the caller gives the block back, so the heap may
                 // write to it; it is aligned for `Free`.
@@ -178,6 +180,7 @@ impl<P: Pages> Heap<P> {
                     self.in_use[c] = self.in_use[c].saturating_sub(1);
                 }
             }
+
             None => {
                 #[cfg(feature = "diag")]
                 if let Err(fault) = check::pages_freed(&mut self.pages, block, pages_for(layout)) {
@@ -238,6 +241,7 @@ mod tests {
                 self.live.push((base + at * PAGE_SIZE, count));
                 return NonNull::new((base + at * PAGE_SIZE) as *mut u8);
             }
+
             #[cfg(not(feature = "diag"))]
             {
                 let layout = Layout::from_size_align(count * PAGE_SIZE, PAGE_SIZE).unwrap();
@@ -247,6 +251,7 @@ mod tests {
                 Some(p)
             }
         }
+
         fn free(&mut self, start: NonNull<u8>, count: usize) {
             let i = self
                 .live
@@ -392,6 +397,7 @@ mod tests {
                     .what
                     .starts_with("freeing a block that")
             );
+
             let big = Layout::from_size_align(2 * PAGE_SIZE, 8).unwrap();
             let p = h.alloc(big).unwrap();
             // SAFETY: as above.

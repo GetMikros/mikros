@@ -85,6 +85,7 @@ impl Timeline {
                 thread: thread.clone(),
             });
         }
+
         let result = loop {
             if closed() {
                 break Err(Error::Canceled);

@@ -43,6 +43,7 @@ int main(void)
 		return 23;
 	if (!say("ready ") || !say(name) || !say("\n"))
 		return 14;
+
 	/* A canonical read returns the line the probe typed. */
 	ssize_t n = read(0, buf, sizeof buf);
 	if (n != 5 || memcmp(buf, "line\n", 5) != 0)

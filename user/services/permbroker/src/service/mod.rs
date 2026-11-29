@@ -64,6 +64,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     let directory = DirectoryAsyncClient::new(managed.header.directory, reactor.clone());
     let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
+
     let broker = crate::service::broker::Broker::new(
         store,
         directory,
@@ -72,6 +73,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         spawner.clone(),
     );
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor);
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
@@ -109,6 +111,7 @@ fn manifest_store(mem: &OwnedHandle) -> Option<Store> {
     if len < INFO_MEMORY_SIZE {
         return None;
     }
+
     let size = u64::from_le_bytes(record[..8].try_into().ok()?);
     let seals = u32::from_le_bytes(record[16..20].try_into().ok()?);
     if seals & SEAL_WRITE == 0 || size > mikros_yaml::SIZE_MAX as u64 {

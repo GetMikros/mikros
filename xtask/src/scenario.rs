@@ -46,6 +46,7 @@ const SCENARIOS: [Scenario; 3] = [
         cmdline: "test=wait",
         raise: Some("nmi"),
         title: "NMI (vector 2)",
+
         screen: false,
         console: true,
     },
@@ -296,6 +297,7 @@ pub fn start_on(
     let vars = disk.with_extension("vars.fd");
     fs::copy(&firmware.vars, &vars)?;
     let mut machine = machine.clone();
+
     machine.gpu = qemu::Gpu::Basic;
     crate::test::scratch_disks(&dir.join("serial.log"))?;
     prepare(dir)?;
@@ -331,6 +333,7 @@ fn boot(
     let screen = dir.join("screen.ppm");
     let mut qemu = start(machine, dir, false)?;
     let deadline = Instant::now() + timeout;
+
     let result = (|| {
         let mut problem = None;
         if let Some(command) = scenario.raise {
@@ -341,6 +344,7 @@ fn boot(
             monitor(&socket, command)?;
         }
         let serial = wait_for_line(&log, PANIC_END, &mut qemu, deadline)?;
+
         if scenario.screen && serial.contains(PAINTED) {
             // The report goes to the serial port before the screen, which
             // an emulated machine may draw seconds later, so the screen is
@@ -361,6 +365,7 @@ fn boot(
         }
         Ok((serial, problem))
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     result
@@ -379,6 +384,7 @@ pub fn run(
         let dir = dir.join(scenario.name);
         fs::create_dir_all(&dir)?;
         image::create_with(kind, built, &dir.join("disk.img"), scenario.cmdline, &[])?;
+
         let (serial, screen) = boot(machine, &dir, scenario, timeout).with_context(|| {
             format!(
                 "scenario {} failed; serial output in {}",

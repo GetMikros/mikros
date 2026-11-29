@@ -45,6 +45,7 @@ pub fn main() -> ExitCode {
         out: BufWriter::new(std::io::stdout()),
         all: Vec::new(),
     };
+
     let operands: Vec<String> = match run.operands.is_empty() {
         true => vec![".".into()],
         false => run.operands.clone(),
@@ -83,6 +84,7 @@ impl Walker<'_> {
         if !self.seen.insert((metadata.dev(), metadata.ino())) {
             return 0;
         }
+
         let mut bytes = match self.show.apparent {
             true => metadata.size(),
             false => metadata.blocks().saturating_mul(512),

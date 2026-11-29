@@ -112,6 +112,7 @@ impl Link {
         spawner: Spawner,
     ) -> Rc<Link> {
         let block_size = u64::from(identity.block_size);
+
         Rc::new(Link {
             process,
             identity,
@@ -206,6 +207,7 @@ impl Link {
     {
         let number = self.next.get();
         self.next.set(number + 1);
+
         loop {
             if let Err(status) = self.turn(number).await {
                 self.finish(number);
@@ -253,6 +255,7 @@ impl Link {
             return Err(Status::Io);
         }
         let ids: Vec<u32> = self.buffers.borrow().keys().copied().collect();
+
         for id in ids {
             let Some(size) = self.buffers.borrow().get(&id).map(|b| b.size) else {
                 continue;
@@ -274,6 +277,7 @@ impl Link {
             // The old disk memory goes, with its mapping.
             buffer.copy = Some((created.memory, view));
         }
+
         if self.locked.get() {
             flatten(disk.lock_writable().await)?;
         }
@@ -329,6 +333,7 @@ impl Link {
         };
         let id = self.next_buffer.get();
         self.next_buffer.set(id + 1);
+
         self.buffers.borrow_mut().insert(
             id,
             Buffer {
@@ -383,6 +388,7 @@ impl Link {
         count: u32,
     ) -> Result<(), Status> {
         let len = u64::from(count) * self.block_size;
+
         self.request(|disk| {
             let link = self.clone();
             async move {
@@ -411,6 +417,7 @@ impl Link {
         fua: bool,
     ) -> Result<(), Status> {
         let len = u64::from(count) * self.block_size;
+
         self.request(|disk| {
             let link = self.clone();
             async move {

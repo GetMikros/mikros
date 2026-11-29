@@ -102,6 +102,7 @@ impl Zone {
             let ty = usize::from(*b.get(index_at + i)?);
             transitions.push((time, offset_of(ty)?));
         }
+
         // The type of times before the first transition is type 0.
         let initial = offset_of(0)?;
         let footer_at = second + 44 + data_len(counts(b, second)?, 8);
@@ -151,6 +152,7 @@ impl Zone {
             self.offset_at(local + 86_400),
         ];
         let mut best: Option<(i64, i32)> = None;
+
         for offset in candidates {
             let utc = local - i64::from(offset);
             if self.offset_at(utc) == offset {
@@ -182,6 +184,7 @@ impl Rule {
             });
         }
         name(&mut s)?;
+
         let daylight = match s.first() {
             Some(b',') => standard + 3600,
             _ => -offset(&mut s)?,
@@ -257,6 +260,7 @@ fn offset(s: &mut &[u8]) -> Option<i32> {
         }
         _ => 1,
     };
+
     let mut seconds = number(s)? * 3600;
     for unit in [60, 1] {
         match s.strip_prefix(b":") {
@@ -291,6 +295,7 @@ fn date(s: &mut &[u8]) -> Option<(Date, i32)> {
         }
         _ => Date::Zero(u16::try_from(number(s)?).ok()?),
     };
+
     let time = match s.strip_prefix(b"/") {
         Some(rest) => {
             *s = rest;
@@ -305,6 +310,7 @@ impl Date {
     /// The day of `year` that the date names, in days since 1970-01-01.
     fn day(self, year: i64) -> i64 {
         let jan1 = days(year, 1, 1);
+
         match self {
             Date::Julian(n) => {
                 let n = i64::from(n) - 1;
@@ -313,6 +319,7 @@ impl Date {
                 jan1 + n + i64::from(leap)
             }
             Date::Zero(n) => jan1 + i64::from(n),
+
             Date::Month(m, w, d) => {
                 let first = days(year, u32::from(m), 1);
                 // 1970-01-01 was a Thursday, day 4 of the week.

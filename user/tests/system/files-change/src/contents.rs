@@ -111,6 +111,7 @@ fn touch_creates_files() -> Result<(), Failure> {
         "making the file",
         dir.read("new").as_deref() == Some(""),
     )?;
+
     let contents = dir.read("kept");
     ensure(
         &made,
@@ -144,6 +145,7 @@ fn touch_sets_times() -> Result<(), Failure> {
     ensure(&stamp, "succeeding with -t", stamp.status == 0)?;
     let local = run(&touch, &["-d", "2001-02-03 04:05:06", &f])?;
     ensure(&local, "succeeding with a local -d", local.status == 0)?;
+
     holds(
         "-t and -d reading local time alike",
         times(&f)? == times(&g)?,
@@ -181,6 +183,7 @@ fn touch_names_what_fails() -> Result<(), Failure> {
     ensure(&partly, "naming the file", partly.err.starts_with(&named))?;
     ensure(&partly, "still making the other", dir.exists("made"))?;
     let missing = dir.at("nothing");
+
     let reference = run(&touch, &["-r", &missing, &made])?;
     ensure(
         &reference,

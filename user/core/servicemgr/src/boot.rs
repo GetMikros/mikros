@@ -135,6 +135,7 @@ impl BootHandles {
     /// is left out; any other missing handle fails.
     pub fn give(&self, wanted: &[BootHandle]) -> Result<Vec<StartupHandle>, String> {
         let mut given = Vec::new();
+
         for &which in wanted {
             let (own, id, name) = match which {
                 BootHandle::RootResource => {
@@ -153,6 +154,7 @@ impl BootHandles {
                 }
                 return Err(format!("init gave no {name}"));
             };
+
             let rights = if which == BootHandle::PlatformInfo {
                 let (_, rights) = mikros_rt::midl::handle_info(own.raw())
                     .ok_or_else(|| format!("inspecting {name}"))?;
@@ -173,6 +175,7 @@ impl BootHandles {
                 handle: unsafe { OwnedHandle::from_raw(copy) },
             });
         }
+
         Ok(given)
     }
 }

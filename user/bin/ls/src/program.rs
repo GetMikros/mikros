@@ -61,6 +61,7 @@ pub fn main() -> ExitCode {
         out: String::new(),
         all: Vec::new(),
     };
+
     let operands: Vec<String> = match run.operands.is_empty() {
         true => vec![".".into()],
         false => run.operands.clone(),
@@ -114,6 +115,7 @@ impl Lister<'_> {
         let titled = operands.len() > 1 || self.run.has("-R");
         let had_files = !files.is_empty();
         self.show_entries(files);
+
         let mut first = !had_files;
         let mut queue: Vec<PathBuf> = folders.into_iter().rev().collect();
         queue.sort_by(|a, b| b.cmp(a));
@@ -154,6 +156,7 @@ impl Lister<'_> {
                 entries.extend(self.entry(&folder.join(name), name, true));
             }
         }
+
         for item in listing {
             let item = match item {
                 Ok(item) => item,
@@ -190,6 +193,7 @@ impl Lister<'_> {
             Type::Link => fs::read_link(path).ok().map(|t| t.display().to_string()),
             _ => None,
         };
+
         let (colour, target_colour) = match self.paint.on() {
             true => (
                 EntryType::from_metadata(path, &metadata),
@@ -203,6 +207,7 @@ impl Lister<'_> {
             true => details(path, kind != Type::Link),
             false => (None, false),
         };
+
         Some(Entry {
             name: name.into(),
             kind,

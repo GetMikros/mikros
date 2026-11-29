@@ -39,6 +39,7 @@ unsafe extern "C" {
     fn xkb_keymap_key_repeats(keymap: *mut c_void, key: u32) -> c_int;
     fn xkb_state_new(keymap: *mut c_void) -> *mut c_void;
     fn xkb_state_unref(state: *mut c_void);
+
     fn xkb_state_update_key(state: *mut c_void, key: u32, direction: c_int) -> c_int;
     fn xkb_state_key_get_one_sym(state: *mut c_void, key: u32) -> u32;
     fn xkb_state_key_get_utf8(
@@ -103,6 +104,7 @@ impl Keymap {
             options: options.as_ptr(),
         };
         // SAFETY: the names stay alive for the call; the results are
+
         // checked before use.
         unsafe {
             let context = xkb_context_new(0);

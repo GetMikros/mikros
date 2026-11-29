@@ -120,6 +120,7 @@ pub fn read_write(
     count: u16,
 ) -> (Ata, bool) {
     let forced = write && fua && identity_fua;
+
     let ata = if queued {
         Ata {
             command: if write {
@@ -129,6 +130,7 @@ pub fn read_write(
             },
             features: count,
             lba: block,
+
             device: if forced {
                 DEVICE_LBA | FPDMA_FUA
             } else {

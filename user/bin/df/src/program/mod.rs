@@ -17,6 +17,7 @@ pub fn main() -> ExitCode {
     let json = run.has("--json");
     let mut failed = false;
     let mut volumes: Vec<Volume> = Vec::new();
+
     if run.operands.is_empty() {
         let entries = match node::entries() {
             Ok(entries) => entries,
@@ -37,6 +38,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     for path in &run.operands {
         match holder(Path::new(path)) {
             Ok(volume) => volumes.push(volume),

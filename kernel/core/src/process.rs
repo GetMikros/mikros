@@ -47,6 +47,7 @@ pub struct Process {
     signals: SpinLock<crate::signal::ProcessSignals>,
     /// The signal that terminated the process, or 0.
     term_signal: AtomicU32,
+
     /// The signal that last stopped the process, or 0, and how many
     /// times it stopped and was continued, both wrapping around.
     stop_signal: AtomicU32,
@@ -105,6 +106,7 @@ fn unregister(process: &Process) {
     if prev.is_null() && FIRST_PROCESS.load(Ordering::Relaxed) != this {
         return;
     }
+
     // SAFETY: listed processes are alive, and the lock is held.
     unsafe {
         match prev.is_null() {
@@ -254,6 +256,7 @@ impl Process {
         } else {
             0
         };
+
         let aspace = match AddressSpace::new(budget.clone(), charge) {
             Ok(aspace) => aspace,
             Err(e) => {
@@ -293,6 +296,7 @@ impl Process {
             state: AtomicU32::new(NEW),
             exit_code: AtomicI64::new(0),
             threads: SpinLock::new(crate::lock_order::PROCESS_THREADS, Vec::new()),
+
             started: AtomicU32::new(0),
             exception: SpinLock::new(crate::lock_order::PROCESS_EXCEPTION, None),
             signals: SpinLock::new(
@@ -484,6 +488,7 @@ impl Process {
             .count() as u32;
         let running =
             sched::running_slice(|t| t.process().is_some_and(|p| core::ptr::eq(&**p, self)));
+
         let cpu_time = self.cpu_time.load(Ordering::Relaxed) + running;
         let mut record = [0u8; INFO_PROCESS_SIZE];
         record[0x00..0x08].copy_from_slice(&self.exit_code().to_le_bytes());
@@ -660,6 +665,7 @@ impl Process {
         arg2: u64,
     ) -> Result<(), Error> {
         check_start(entry, stack)?;
+
         let threads = process.threads.lock();
         let ours = thread.process().is_some_and(|p| Arc::ptr_eq(p, process));
         if process.state() != NEW || !ours || thread.state() != sched::NEW {
@@ -757,6 +763,7 @@ impl Process {
             handles
         };
         terminated(self, code);
+
         crate::log::diag!(
             "process {} ({}) exits with code {code}, signal {signo}",
             self.header.koid(),

@@ -94,6 +94,7 @@ fn reads_units_and_reserved_memory() {
     else {
         panic!("a unit");
     };
+
     assert!(*include_all);
     assert_eq!(*base, 0xFED9_1000);
     assert_eq!(
@@ -144,6 +145,7 @@ fn follows_paths_through_bridges() {
         conventional.resolve(0, &Bridges),
         Some(Target::Function(0x428))
     );
+
     assert_eq!(
         conventional.alias(0, &Bridges),
         Some(0x400),
@@ -178,6 +180,7 @@ fn finds_the_covering_unit() {
         },
         Unit {
             segment: 0,
+
             base: 0x2000,
             include_all: true,
             targets: vec![],
@@ -191,6 +194,7 @@ fn finds_the_covering_unit() {
             aliases: vec![],
         },
     ];
+
     assert_eq!(units[0].alias(0x10), Some(0x200));
     assert_eq!(units[0].alias(0x18), None, "an alias of itself");
     assert_eq!(covering(&units, 0x10), Some(0));

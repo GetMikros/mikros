@@ -33,6 +33,7 @@ impl Pattern {
         let chars: Vec<char> = text.chars().collect();
         let mut tokens = Vec::new();
         let mut i = 0;
+
         while i < chars.len() {
             match chars[i] {
                 '*' => tokens.push(Token::Any),
@@ -130,6 +131,7 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
             &c => Some((c, i + 1)),
         }
     };
+
     loop {
         let c = *chars.get(i)?;
         if c == ']' && i > first {
@@ -144,6 +146,7 @@ fn set(chars: &[char], start: usize) -> Option<(Token, usize)> {
             i = end + 2;
             continue;
         }
+
         let (lo, next) = at(i)?;
         match (chars.get(next), chars.get(next + 1)) {
             (Some('-'), Some(&hi)) if hi != ']' => {

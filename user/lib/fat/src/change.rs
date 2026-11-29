@@ -28,6 +28,7 @@ impl<D: Device> Volume<D> {
             Err(Error::NotFound) => {}
             Err(e) => return Err(e),
         }
+
         let mut short = Short {
             attributes: if directory { DIRECTORY } else { ARCHIVE },
             created: now,
@@ -38,6 +39,7 @@ impl<D: Device> Volume<D> {
             },
             ..Short::default()
         };
+
         if directory {
             let cluster = self.allocate(None)?;
             if let Err(e) = self.init_directory(cluster, dir, &short) {
@@ -144,6 +146,7 @@ impl<D: Device> Volume<D> {
     /// a cluster when it has none, unless it is the fixed root.
     fn free_run(&mut self, dir: Dir, count: u32) -> Result<u32, Error> {
         let (mut start, mut run, mut slot) = (0, 0, 0);
+
         loop {
             let at = match self.slot_at(dir, slot)? {
                 Some(at) => at,
@@ -158,6 +161,7 @@ impl<D: Device> Volume<D> {
                 }
             };
             let free = matches!(Slot::parse(&self.read_slot(at)?), Slot::End | Slot::Free);
+
             if free {
                 if run == 0 {
                     start = slot;
@@ -236,6 +240,7 @@ impl<D: Device> Volume<D> {
         {
             return Err(Error::Invalid);
         }
+
         match self.find(to, new_name) {
             Ok(existing) if existing.parent == node.parent && existing.slot == node.slot => {}
             Ok(existing) => {
@@ -250,6 +255,7 @@ impl<D: Device> Volume<D> {
             Err(e) => return Err(e),
         }
         // The new entry comes first, so that a crash leaves the node with
+
         // two names rather than none.
         let inserted = self.insert(to, new_name, node.entry.clone())?;
         self.release(&node)?;

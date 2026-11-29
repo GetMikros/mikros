@@ -121,6 +121,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
             reactor,
             spawner,
         });
+
         let (client, server) = endpoints::<Provider>().map_err(|_| Status::NoResources)?;
         match manager.publish_service(CLASS.into(), client).await {
             Ok(Ok(_)) => {}
@@ -167,6 +168,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
                 Poll::Pending
             })
             .await;
+
             loop {
                 if self.owner.borrow().is_some() {
                     break;
@@ -204,6 +206,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
         let server = DeviceAsyncServer::new(end, self.reactor.clone());
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DeviceRequest::GetInfo(_, r) => r.reply(
                     s,
@@ -211,6 +214,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
                         info: self.backend.info(),
                     },
                 ),
+
                 DeviceRequest::OpenDisplay(q, r) => {
                     let result = if !self.has(Capabilities::DISPLAY) {
                         Err(Status::NotSupported)
@@ -231,6 +235,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
                     };
                     r.reply(s, result)
                 }
+
                 DeviceRequest::OpenRender(q, r) => {
                     let result = match self.has(Capabilities::RENDER) {
                         true => {

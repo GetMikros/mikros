@@ -36,6 +36,7 @@ pub trait Format: Sized + 'static {
     fn healed(&self) -> bool {
         false
     }
+
     fn begin_change(&mut self) -> Result<(), Error>;
     fn end_change(&mut self) -> Result<(), Error>;
     fn unmount(&mut self) -> Result<(), Error>;
@@ -73,6 +74,7 @@ pub trait Format: Sized + 'static {
         accessed: Option<Self::Stamp>,
         modified: Option<Self::Stamp>,
     ) -> Result<(), Error>;
+
     fn create(
         &mut self,
         dir: Self::Dir,

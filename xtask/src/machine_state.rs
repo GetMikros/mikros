@@ -67,6 +67,7 @@ fn translations(tlb: &str) -> BTreeMap<u64, Translation> {
             Some((hex(virt)?, Translation { phys, flags, size }))
         })
         .collect();
+
     let starts: Vec<u64> = map.keys().copied().collect();
     for (i, start) in starts.iter().enumerate() {
         let next = starts.get(i + 1).copied().unwrap_or(u64::MAX);
@@ -132,6 +133,7 @@ fn page_table_problems(tlb: &str, image: &Image) -> Vec<String> {
         ("read-only data", image.rodata, true, false),
         ("writable data", image.data, true, true),
     ];
+
     for (name, (start, end), no_execute, writable) in sections {
         for page in (start & !(PAGE - 1)..end).step_by(PAGE as usize) {
             let Some((at, t)) = covering(&map, page) else {
@@ -171,6 +173,7 @@ fn ist_tops(bytes: &[u8]) -> Option<[u64; 3]> {
 fn ist_problems(tops: [u64; 3], tlb: &str) -> Vec<String> {
     let map = translations(tlb);
     let mut problems = Vec::new();
+
     for (i, &top) in tops.iter().enumerate() {
         let n = i + 1;
         let bottom = top.wrapping_sub(IST_STACK_SIZE);
@@ -226,6 +229,7 @@ fn interrupt_controller_problems(pic: &str, lapic: &str) -> Vec<String> {
     if pins.is_empty() || pins.iter().any(|l| !l.contains("masked")) {
         problems.push("an I/O APIC entry is not masked".into());
     }
+
     let entry = |name: &str| {
         lapic
             .lines()
@@ -256,6 +260,7 @@ fn inspect(
 ) -> Result<Vec<String>> {
     let socket = monitor_socket(dir);
     let mut qemu = start(machine, dir, false)?;
+
     let result = (|| {
         wait_for_line(
             &dir.join("serial.log"),
@@ -280,6 +285,7 @@ fn inspect(
         problems.extend(interrupt_controller_problems(&pic, &lapic));
         Ok(problems)
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     result
@@ -299,6 +305,7 @@ pub fn run(
         .arg(&built.kernel)
         .output()
         .context("failed to run llvm-nm")?;
+
     let Some(image) = image(&String::from_utf8_lossy(&symbols.stdout)) else {
         bail!("{} lacks its section symbols", built.kernel.display());
     };
@@ -368,6 +375,7 @@ ffffffff80002000: 0000000000402000 XG-DA---W
             page_table_problems(&tlb, &IMAGE).is_empty(),
             "inside the direct map"
         );
+
         let tlb = format!("{TLB}0000800000000000: 0000000000400000 XG-DA--UW\n");
         assert_eq!(
             page_table_problems(&tlb, &IMAGE),

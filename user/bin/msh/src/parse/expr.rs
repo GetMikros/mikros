@@ -50,6 +50,7 @@ impl Parser<'_> {
             return self.unary();
         }
         let mut left = self.level(level + 1)?;
+
         loop {
             let save = self.pos;
             self.skip_spaces();
@@ -108,6 +109,7 @@ impl Parser<'_> {
     pub(super) fn operand(&mut self) -> Result<Expr> {
         self.skip_spaces();
         let start = self.pos;
+
         let mut expr = match self.peek() {
             None => return Err(self.incomplete("an expression is missing")),
             Some('$') => Expr::Variable(self.variable()?),
@@ -121,6 +123,7 @@ impl Parser<'_> {
                 self.pos += 4;
                 Expr::Literal(Literal::Bool(true))
             }
+
             _ if self.at_keyword("false") => {
                 self.pos += 5;
                 Expr::Literal(Literal::Bool(false))
@@ -136,6 +139,7 @@ impl Parser<'_> {
                 ));
             }
         };
+
         // Variables took their accesses already.
         for access in self.path(true)? {
             expr = Expr::Access(Box::new(expr), access);
@@ -167,6 +171,7 @@ impl Parser<'_> {
         } else {
             Expr::Pipeline(Box::new(self.pipeline(false)?))
         };
+
         self.skip_blank();
         self.expect(')', "`)`")?;
         // `(command)?` returns its error to the caller.
@@ -227,6 +232,7 @@ impl Parser<'_> {
             self.pos = start + 1;
             return Ok(Expr::Block(self.statements(Some('}'))?));
         }
+
         let mut fields = Vec::new();
         loop {
             self.skip_blank();

@@ -38,6 +38,7 @@ impl<D: Device> Volume<D> {
         } else {
             2
         };
+
         for k in 0..total {
             let cluster = 2 + (start - 2 + k) % total;
             if table::get(&mut self.disk, &self.layout, cluster)? == Entry::Free {
@@ -152,6 +153,7 @@ impl<D: Device> Volume<D> {
         }
         let size = node.size();
         let clusters = end.max(size).div_ceil(u64::from(self.layout.cluster_size)) as u32;
+
         let grown = self.grow(node, clusters);
         // Clusters taken before running out stay with the file, which
         // keeps its size, so that the entry and the chain agree.
@@ -188,6 +190,7 @@ impl<D: Device> Volume<D> {
         }
         let old = node.size();
         let clusters = size.div_ceil(u64::from(self.layout.cluster_size)) as u32;
+
         if size > old {
             let grown = self.grow(node, clusters);
             self.write_entry(node)?;
@@ -209,6 +212,7 @@ impl<D: Device> Volume<D> {
             }
             node.near = (node.entry.cluster, 0);
         }
+
         node.entry.size = size as u32;
         node.entry.modified = Stamp {
             hundredths: 0,

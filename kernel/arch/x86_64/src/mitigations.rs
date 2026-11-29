@@ -18,6 +18,7 @@ const IA32_EFER: u32 = 0xC000_0080;
 const SPEC_CTRL_IBRS: u64 = 1;
 #[cfg(target_os = "none")]
 const PRED_CMD_IBPB: u64 = 1;
+
 #[cfg(target_os = "none")]
 const EFER_AIBRSE: u64 = 1 << 21;
 /// Bits of CPUID.(EAX=7,ECX=0):EDX.
@@ -195,6 +196,7 @@ pub fn init() {
             on(needed.verw)
         );
     }
+
     match needed.ibrs {
         // SAFETY: the processor reports IBRS_ALL, and the bit restricts
         // speculation and changes nothing else.
@@ -211,6 +213,7 @@ pub fn init() {
         Ibrs::OnEntry => IBRS_ON_ENTRY.store(true, Ordering::Relaxed),
         Ibrs::None => {}
     }
+
     if needed.isolation {
         ISOLATION.store(true, Ordering::Relaxed);
     }

@@ -44,6 +44,7 @@ static BOOLEAN names_host_bridge(const ACPI_DEVICE_INFO *info)
  * have an _ADR and no _HID, so that the devices of an LPC bridge are
  * found. */
 static ACPI_STATUS visit(ACPI_HANDLE handle, UINT32 level, void *context, void **ret)
+
 {
     (void)level;
     (void)ret;
@@ -68,6 +69,7 @@ static ACPI_STATUS visit(ACPI_HANDLE handle, UINT32 level, void *context, void *
         }
         return AE_OK;
     }
+
     char path[256];
     ACPI_BUFFER name = { .Length = sizeof(path), .Pointer = path };
     if (ACPI_FAILURE(AcpiGetName(handle, ACPI_FULL_PATHNAME_NO_TRAILING, &name))) {

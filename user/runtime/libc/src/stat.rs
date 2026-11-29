@@ -125,6 +125,7 @@ pub fn fstat(fd: i64, out: *mut Kstat) -> i64 {
     let Some(description) = fd::get(fd) else {
         return -EBADF;
     };
+
     let st = match &*description {
         Description::File(node) | Description::Directory(node, _) => {
             attributes(&node.node.lock(), node.device)
@@ -143,6 +144,7 @@ pub fn fstat(fd: i64, out: *mut Kstat) -> i64 {
             blksize: BLOCK_SIZE,
             ..Kstat::default()
         }),
+
         // A regular file of the byte size, as a memfd is on Linux.
         Description::Memory(m) => Ok(Kstat {
             mode: S_IFREG | 0o600,
@@ -180,6 +182,7 @@ pub fn fstatat(dirfd: i64, path: *const u8, out: *mut Kstat, flag: i64) -> i64 {
     } else {
         0
     };
+
     // SAFETY: musl passes a NUL-terminated path.
     let st = unsafe { fs::c_path(path) }
         .and_then(|bytes| fs::absolute(dirfd, bytes))
@@ -214,6 +217,7 @@ pub struct Statx {
     mode: u16,
     spare0: u16,
     ino: u64,
+
     size: u64,
     blocks: u64,
     attributes_mask: u64,
@@ -251,6 +255,7 @@ pub fn statx(dirfd: i64, path: *const u8, flag: i64, _mask: u32, out: *mut Statx
         reserved: 0,
     };
     let [atime, atime_ns, mtime, mtime_ns, ctime, ctime_ns] = st.times;
+
     let x = Statx {
         mask: STATX_BASIC_STATS | STATX_BTIME,
         blksize: st.blksize as u32,

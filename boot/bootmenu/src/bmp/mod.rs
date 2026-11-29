@@ -112,6 +112,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
         let source_row = if top_down { row } else { height - 1 - row };
         let start = pixel_offset + source_row * stride;
         let line = data.get(start..start + stride).ok_or(Error::Truncated)?;
+
         for x in 0..width {
             pixels[row * width + x] = match bits {
                 1 | 4 | 8 => {
@@ -125,6 +126,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
                     let p = &line[x * 3..x * 3 + 3];
                     0xff00_0000 | u32::from(p[2]) << 16 | u32::from(p[1]) << 8 | u32::from(p[0])
                 }
+
                 _ => {
                     let value = if bits == 16 {
                         u32::from(u16::from_le_bytes([line[x * 2], line[x * 2 + 1]]))
@@ -146,6 +148,7 @@ pub fn decode(data: &[u8]) -> Result<Image, Error> {
             };
         }
     }
+
     Ok(Image {
         width,
         height,
@@ -167,6 +170,7 @@ impl Image {
             ((self.width * max / self.height).max(1), max)
         };
         let mut pixels = Vec::with_capacity(width * height);
+
         for y in 0..height {
             let (y0, y1) = (
                 y * self.height / height,
@@ -191,6 +195,7 @@ impl Image {
                 pixels.push(avg(0) << 24 | avg(1) << 16 | avg(2) << 8 | avg(3));
             }
         }
+
         Image {
             width,
             height,

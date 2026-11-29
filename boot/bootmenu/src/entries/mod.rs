@@ -84,6 +84,7 @@ impl fmt::Display for Error {
         if let Some(line) = self.line {
             write!(f, "line {line}: ")?;
         }
+
         match &self.kind {
             ErrorKind::NotUtf8 => write!(f, "the file is not valid UTF-8"),
             ErrorKind::Tab => write!(f, "tab in indentation"),
@@ -121,6 +122,7 @@ impl Config {
             path: "\\EFI\\Mikros\\mikrosboot.efi".to_string(),
             args: args.map(str::to_string),
         };
+
         Config {
             default: None,
             timeout: Some(0),
@@ -227,6 +229,7 @@ impl<'a> Parser<'a, '_> {
                 ));
             }
             seen.push(pair.key);
+
             match pair.key {
                 "entries" => {
                     if pair.value.is_some() {
@@ -238,6 +241,7 @@ impl<'a> Parser<'a, '_> {
                     default_line = pair.line;
                     config.default = Some(scalar(pair)?.text);
                 }
+
                 "timeout" => {
                     let value = scalar(pair)?;
                     let digits =
@@ -359,6 +363,7 @@ fn entry_from_pairs(pairs: Vec<Pair<'_>>, start: usize) -> Result<Entry, Error> 
         }
         let key = pair.key;
         let value = scalar(pair)?;
+
         match key {
             "id" => {
                 let valid = value

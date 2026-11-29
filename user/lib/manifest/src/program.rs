@@ -74,6 +74,7 @@ pub fn parse_program(file_name: &str, bytes: &[u8]) -> Result<ProgramManifest, E
     if !is_under_system(binary) {
         return Err(error(binary_node, ErrorKind::BadBinary));
     }
+
     let command = match map.get("command") {
         Some(node) => node.boolean()?,
         None => false,
@@ -88,6 +89,7 @@ pub fn parse_program(file_name: &str, bytes: &[u8]) -> Result<ProgramManifest, E
             }
         }
     }
+
     let namespace = namespace(map, &mut unknown)?;
     let program = Program {
         app_id: app_id.into(),

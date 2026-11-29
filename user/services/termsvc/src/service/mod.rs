@@ -138,6 +138,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let provider = managed.handles.remove(at).handle;
+
     let service = Rc::new(Service {
         reactor: reactor.clone(),
         spawner: spawner.clone(),
@@ -145,6 +146,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         ttys: RefCell::new(BTreeMap::new()),
     });
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
@@ -195,6 +197,7 @@ fn open(service: &Rc<Service>, size: [u16; 4]) -> Result<FactoryOpenResponse, St
     }
     // SAFETY: the kernel just created the handle for us.
     let token = unsafe { OwnedHandle::from_raw(token) };
+
     let id = koid(&event).ok_or(Status::NoResources)?;
     let (control, control_server) = endpoints::<Master>().map_err(|_| Status::NoResources)?;
     let tty = Tty::new(service.free_number(), ours, size);

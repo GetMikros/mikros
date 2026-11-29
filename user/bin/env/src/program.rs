@@ -34,6 +34,7 @@ pub fn main() -> ExitCode {
     if plan.clear {
         command.env_clear();
     }
+
     for name in &plan.unset {
         command.env_remove(name);
     }

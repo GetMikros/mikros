@@ -60,6 +60,7 @@ fn layout(image: &[u8]) -> Result<Layout> {
     if count <= CERT_TABLE {
         bail!("the PE image has no certificate table entry");
     }
+
     let table = optional + optional_size;
     let mut ranges = Vec::new();
     for i in 0..sections {
@@ -124,6 +125,7 @@ pub fn signed_data(
         }
         None => (Vec::new(), key.sign(signed)?),
     };
+
     let signer = der::seq(&[
         &der::small_uint(1),
         &der::seq(&[&key.issuer, &key.serial]),
@@ -182,6 +184,7 @@ pub fn sign(image: &[u8], key: &Key) -> Result<Vec<u8>> {
     // The message digest covers the content's value, without its tag and
     // length.
     let value = der::Reader(&indirect).expect(der::SEQUENCE)?.content;
+
     let attributes = [
         attribute(CONTENT_TYPE, &der::oid(SPC_INDIRECT_DATA)),
         attribute(MESSAGE_DIGEST, &der::octets(&Sha256::digest(value))),
@@ -272,6 +275,7 @@ mod tests {
         assert_eq!(offset + size, signed.len());
         assert_eq!(size % 8, 0);
         let length = u32_at(&signed, offset).unwrap();
+
         assert!(length <= size && length + 8 > size);
         assert_eq!(&signed[offset + 4..offset + 8], [0, 2, 2, 0]);
         der::Reader(&signed[offset + 8..offset + length])

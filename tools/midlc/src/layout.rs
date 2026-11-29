@@ -79,6 +79,7 @@ impl Layout<'_> {
                 (s.size * len, s.align)
             }
             Type::Handle { .. } | Type::Endpoint { .. } => (4, 4),
+
             Type::Named { name, optional } => match self.decl(name) {
                 DeclKind::Struct(_) if *optional => (8, 8),
                 DeclKind::Struct(fields) => {
@@ -135,6 +136,7 @@ impl Layout<'_> {
                 elements.plus(self.max_in(element, open)?.times(*max)?)?
             }
             Type::Array { element, len } => self.max_in(element, open)?.times(*len)?,
+
             Type::Handle { .. } | Type::Endpoint { .. } => Max {
                 bytes: 0,
                 handles: 1,
@@ -159,6 +161,7 @@ impl Layout<'_> {
             }
             .plus(self.max_in(ty, open)?)
         };
+
         Some(match self.decl(name) {
             DeclKind::Struct(fields) => {
                 let mut max = Max::ZERO;
@@ -175,6 +178,7 @@ impl Layout<'_> {
                 max
             }
             DeclKind::Enum { .. } | DeclKind::Bits { .. } => Max::ZERO,
+
             DeclKind::Union { members, .. } => {
                 let mut max = Max::ZERO;
                 for m in members {
@@ -209,6 +213,7 @@ impl Layout<'_> {
                 self.carries_in(element, open)
             }
             Type::Handle { .. } | Type::Endpoint { .. } => true,
+
             Type::Named { name, .. } => {
                 // A type being looked at already adds nothing new.
                 if open.contains(name) {

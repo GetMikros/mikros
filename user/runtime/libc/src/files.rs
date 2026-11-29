@@ -256,6 +256,7 @@ pub fn utimensat(dirfd: i64, path: *const u8, times: *const Timespec, flags: i64
     if flags & !AT_SYMLINK_NOFOLLOW != 0 {
         return -EINVAL;
     }
+
     result((|| {
         // SAFETY: musl passes null or two timespecs.
         let given = unsafe { times.as_ref().map(|t| [t, &*times.add(1)]) };
@@ -274,6 +275,7 @@ pub fn utimensat(dirfd: i64, path: *const u8, times: *const Timespec, flags: i64
             };
             mask = mask | bit;
         }
+
         if mask.0 == 0 {
             return Ok(());
         }
@@ -375,6 +377,7 @@ unsafe extern "C" fn __mikros_volume_path(path: *mut u8, len: usize, cap: usize)
         return len;
     };
     let (name, tail) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+
     if name.is_empty() {
         return len;
     }

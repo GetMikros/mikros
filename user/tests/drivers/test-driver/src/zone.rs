@@ -47,6 +47,7 @@ pub async fn set_on_root(directory: &DirectoryAsyncClient, reactor: &Reactor) ->
             _ => return failed("setting the time zone"),
         }
     }
+
     match clock.get_timezone().await {
         Ok(zone) if zone.name == ZONE => {}
         _ => return failed("reading the time zone"),
@@ -84,6 +85,7 @@ async fn in_effect(
     let Ok((file, _)) = open(&esp, "ZONE.TXT", create, reactor).await else {
         return failed("creating ZONE.TXT on the EFI system partition");
     };
+
     if ok(file.write(0, b"zone".to_vec()).await).is_none() {
         return failed("writing ZONE.TXT");
     }

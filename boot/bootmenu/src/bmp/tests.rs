@@ -22,6 +22,7 @@ fn bmp(
     out.extend_from_slice(&height.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&bits.to_le_bytes());
+
     let compression = if masks.is_some() {
         BI_BITFIELDS
     } else {

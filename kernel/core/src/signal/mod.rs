@@ -79,6 +79,7 @@ pub fn send(
     let threads = process.live_threads(&mut Scratch::new(Some(budget)))?;
     let mut state = process.signals().lock();
     discard(&mut state, &threads, discarded_by(info.signo));
+
     let ProcessSignals {
         pending, queued, ..
     } = &mut *state;
@@ -93,6 +94,7 @@ pub fn send(
             .add(info, queued, Some(budget))?,
         None => pending.add(info, queued, Some(budget))?,
     }
+
     drop(state);
     let targets = threads
         .iter()
@@ -215,6 +217,7 @@ pub fn wait_pending(mask: u64, deadline: i64) -> Result<(), Error> {
     let thread = sched::current().ok_or(Error::BadHandle)?;
     let process = thread.process().cloned().ok_or(Error::BadHandle)?;
     let mask = mask & !UNBLOCKABLE;
+
     loop {
         {
             let mut state = process.signals().lock();
@@ -265,6 +268,7 @@ pub fn exception_signal(process: &Process, thread: &Arc<Thread>, kind: u32, addr
         exception_type: kind,
         ..Info::default()
     };
+
     let refused = {
         let mut state = process.signals().lock();
         let ignored = state.actions[signo as usize - 1].ignores(signo);
