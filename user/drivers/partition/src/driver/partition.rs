@@ -70,12 +70,15 @@ pub async fn serve(
     let read_only = info.flags.0 & BlockFlags::READ_ONLY.0 != 0;
     let may_write = access != Access::Open(false) && !read_only;
     let limited = access != Access::Bus;
+
     while let Ok(request) = server.next().await {
         let (disk, partition, writers) = (disk.clone(), partition.clone(), writers.clone());
         let (server, connection) = (server.clone(), connection.clone());
+
         spawner.spawn(async move {
             let s = server.server();
             let p = &*partition;
+
             let _ = match request {
                 R::GetInfo(_, r) => r.reply(
                     s,
@@ -100,6 +103,7 @@ pub async fn serve(
                     };
                     r.reply(s, read.map(|_| BlockReadResponse {}))
                 }
+
                 R::Write(q, r) => {
                     let written = match check(p, &connection, q.buffer, q.block, q.count) {
                         _ if !may_write => Err(Status::AccessDenied),
@@ -116,6 +120,7 @@ pub async fn serve(
                     };
                     r.reply(s, discarded.map(|_| BlockDiscardResponse {}))
                 }
+
                 R::LockWritable(_, r) => {
                     let locked = match access {
                         Access::Open(_) => Err(Status::AccessDenied),
@@ -132,6 +137,7 @@ pub async fn serve(
             };
         });
     }
+
     for (buffer, _) in connection.buffers.take() {
         disk.destroy_buffer(buffer);
     }
@@ -171,6 +177,7 @@ async fn create_buffer(
         .checked_next_multiple_of(PAGE)
         .ok_or(Status::NoResources)?;
     let over = |total: u64| limited && total + rounded > BUFFERS_MAX;
+
     if over(connection.total.get()) {
         return Err(Status::NoResources);
     }

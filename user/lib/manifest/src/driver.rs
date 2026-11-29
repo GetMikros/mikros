@@ -161,6 +161,7 @@ pub fn choose<'a>(drivers: &'a [Driver], hardware_ids: &'a [String]) -> Option<C
     let protected = hardware_ids
         .iter()
         .any(|id| PROTECTED.iter().any(|p| id.starts_with(p)));
+
     [DriverKind::Normal, DriverKind::Fallback]
         .into_iter()
         .find_map(|kind| {
@@ -210,6 +211,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
         None if directory != name => return Err(error(name_node, ErrorKind::FileName)),
         None => String::from(name),
     };
+
     let binary_node = required("binary")?;
     let binary = binary_node.string()?;
     if !is_under_system(binary) {
@@ -230,6 +232,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
         }
         matches.push(id.into());
     }
+
     let kind = match map.get("kind") {
         None => DriverKind::Normal,
         Some(node) => match node.string()? {
@@ -254,6 +257,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
         None => PRIORITY_DEFAULT,
         Some(node) => node.integer(i64::MIN, i64::MAX)?,
     };
+
     for item in list(map, "permissions")? {
         if DRIVER_RESERVED_PERMISSIONS.contains(&item.string()?) {
             return Err(error(item, ErrorKind::ReservedPermission));
@@ -266,6 +270,7 @@ pub fn parse_driver(directory: &str, bytes: &[u8]) -> Result<DriverManifest, Err
         None => false,
         Some(node) => node.boolean()?,
     };
+
     let driver = Driver {
         name: name.into(),
         app_id,

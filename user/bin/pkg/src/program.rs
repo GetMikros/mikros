@@ -136,6 +136,7 @@ fn install(
             Manifest::parse(&manifest).map_err(|e| format!("{file}: {} {}", e.key, e.why))?;
         packages.push((file.clone(), manifest));
     }
+
     let needs: Vec<(String, Vec<String>)> = packages
         .iter()
         .map(|(_, m)| {
@@ -146,6 +147,7 @@ fn install(
         })
         .collect();
     let order = order(&needs).map_err(|id| format!("{id} needs itself through other packages"))?;
+
     for at in order {
         let (file, manifest) = &packages[at];
         let installed = installed(installer)?;
@@ -164,6 +166,7 @@ fn install(
         if let Some(driver) = driver_of(file, manifest) {
             print!("{}", show::describe_driver(&driver));
         }
+
         if !agrees("install? [y/N] ") {
             println!("{} is not installed", manifest.id);
             continue;
@@ -182,6 +185,7 @@ fn install(
                 components.push(path.clone());
             }
         }
+
         // A command that another installed package has stays with it
         // unless it goes to this one (MIKSPEC-0101.R44).
         let own = installed_commands(&manifest.id);
@@ -196,6 +200,7 @@ fn install(
                 commands.push(bin.name.clone());
             }
         }
+
         status(
             &manifest.id,
             installer
@@ -223,6 +228,7 @@ pub fn main() -> ExitCode {
         Err(reason) => return fail(INVALID, &reason),
     };
     // On Mikros, the needed libraries' versions are those installed for
+
     // every user or for this one (MIKSPEC-0101.R29).
     if let Request::Pack {
         folder,
@@ -244,6 +250,7 @@ pub fn main() -> ExitCode {
         Ok(client) => InstallerClient::new(client),
         Err(why) => return fail(FAILURE, &why),
     };
+
     let done = match request {
         Request::Install {
             files,
@@ -257,6 +264,7 @@ pub fn main() -> ExitCode {
                 .map(|r| r.map(|_| ())),
         )
         .map(|()| println!("installed {component}")),
+
         Request::Remove { id, keep_data } => installed(&installer).and_then(|all| {
             let package = all
                 .iter()
@@ -269,6 +277,7 @@ pub fn main() -> ExitCode {
                     .map(|r| r.map(|_| ())),
             )
         }),
+
         Request::List { json } => installed(&installer).map(|all| {
             let rows: Vec<Row> = all
                 .into_iter()
@@ -287,6 +296,7 @@ pub fn main() -> ExitCode {
         Request::Info(target) => info(&installer, &target, paint),
         Request::Pack { .. } => Ok(()),
     };
+
     match done {
         Ok(()) => ExitCode::from(SUCCESS),
         Err(why) => fail(FAILURE, &why),
@@ -307,6 +317,7 @@ fn info(installer: &InstallerClient, target: &str, paint: Paint) -> Result<(), S
         print!("{}", show::describe(&manifest, paint));
         return Ok(());
     }
+
     let all = installed(installer)?;
     let p = all
         .iter()

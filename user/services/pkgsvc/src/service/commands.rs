@@ -44,12 +44,14 @@ struct Subject {
 /// The commands that the packages of `scope` have.
 pub fn provided(root: &Root, scope: &Scope) -> Result<Provided, Status> {
     let mut found = Provided::new();
+
     for (folder, kind, _) in place::folders(scope) {
         let ids = match root.folders(&folder) {
             Ok(ids) => ids,
             Err(Status::NotFound) => continue,
             Err(e) => return Err(e),
         };
+
         for id in ids.into_iter().filter(|id| mikros_mika::id::is_valid(id)) {
             let Some(at) = place::subvolume(kind, &id, scope) else {
                 continue;
@@ -205,6 +207,7 @@ fn open(
             redirect: None,
         });
     };
+
     let user = subject.as_ref().map(|s| s.user);
     let command = visible(shared, user)
         .map_err(error)?
@@ -225,6 +228,7 @@ fn open(
             redirect: None,
         });
     };
+
     // Opened for the install service, then bound to the subject, whose
     // access the file system checks.
     let (node, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
@@ -240,6 +244,7 @@ fn open(
         admin,
         portable_checksum,
     } = subject;
+
     match node.restrict(
         user,
         app,
@@ -273,6 +278,7 @@ fn read_directory(
     }
     let seen = visible(shared, subject.as_ref().map(|s| s.user)).map_err(error)?;
     let root = shared.root().map_err(error)?;
+
     let entries: Vec<DirEntry> = seen
         .into_iter()
         .enumerate()
@@ -301,9 +307,11 @@ fn read_directory(
 fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Option<Subject>) {
     use NodeRequest as R;
     let server = NodeServer::new(end);
+
     while let Ok(request) = server.next(FOREVER) {
         let s = &server;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(
@@ -320,6 +328,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                 false => r.reply(s, Err(Error::AccessDenied)),
             },
             R::Sync(_, r) => r.reply(s, Ok(NodeSyncResponse {})),
+
             R::QueryFilesystem(_, r) => r.reply(
                 s,
                 Ok(NodeQueryFilesystemResponse {
@@ -339,6 +348,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                 s,
                 read_directory(shared, rights, subject.clone(), q.cookie, q.attributes),
             ),
+
             R::Restrict(q, r) => r.reply(
                 s,
                 match &subject {
@@ -357,6 +367,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                     }
                 },
             ),
+
             R::Read(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::ReadNext(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Write(_, r) => r.reply(s, Err(Error::IsDirectory)),
@@ -364,6 +375,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
             R::Append(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Truncate(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Seek(_, r) => r.reply(s, Err(Error::Invalid)),
+
             R::ReadLink(_, r) => r.reply(s, Err(Error::Invalid)),
             R::GetMemoryObject(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::IsDirectory)),
@@ -377,6 +389,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
             // Everything that would change the folder.
             R::SetOwner(_, r) => r.reply(s, Err(read_only(rights))),
             R::SetAcl(_, r) => r.reply(s, Err(read_only(rights))),
+
             R::SetAttributes(_, r) => r.reply(s, Err(read_only(rights))),
             R::CloneRange(_, r) => r.reply(s, Err(read_only(rights))),
             R::Unlink(_, r) => r.reply(s, Err(read_only(rights))),

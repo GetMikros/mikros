@@ -20,6 +20,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::future::poll_fn;
+
 use core::task::{Poll, Waker};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
@@ -102,9 +103,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let mut started: Option<Started> = None;
     let devices = Rc::new(Devices::default());
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &reactor, &spawner).await {
@@ -125,6 +128,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some(hba) = &started {
                         stop(&hba.ports, &hba.disks, &reactor).await;
@@ -132,6 +136,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 // A restarted PCI bus driver gives a new bus channel.
                 DriverRequest::Reconnect(request, responder) => match &started {
                     Some(hba) => {
@@ -146,6 +151,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     if started.is_none() {
                         let _ = responder.reply(s, Err(Status::BadState));
@@ -167,6 +173,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -205,6 +212,7 @@ async fn start(
     let mmio = Rc::new(Mmio::map(process, &bar.resource, bar.base, bar.size)?);
     bus(device.set_bus_master(true).await)?;
     let bti = bus(device.get_bti().await)?.bti;
+
     crate::driver::hba::take_over(&mmio, reactor).await;
     crate::driver::hba::reset(&mmio, reactor)
         .await
@@ -229,6 +237,7 @@ async fn start(
         // A port that cannot start has no disk to identify.
         let _ = port.start(reactor).await;
     }
+
     let ports: Vec<Rc<Port>> = ports.into_iter().map(Rc::new).collect();
     // Through which a port that does not stop has the controller reset.
     let manager = Rc::new(DeviceManagerAsyncClient::new(
@@ -251,6 +260,7 @@ async fn start(
     }
     crate::driver::hba::enable_interrupts(&mmio);
     let page = memory.contiguous(PAGE)?;
+
     let mut disks = Vec::new();
     for port in ports.iter().filter(|p| p.has_disk()) {
         let Ok(identity) = crate::driver::disk::identify(port, &page).await else {
@@ -302,6 +312,7 @@ async fn interrupts(
     manager: &Rc<DeviceManagerAsyncClient>,
 ) -> Result<(), Status> {
     let device = pci.get();
+
     let manager = manager.clone();
     let (handle, msi) = match device.enable_msi(1).await {
         Ok(Ok(enabled)) => match enabled.interrupts.into_iter().next() {
@@ -313,6 +324,7 @@ async fn interrupts(
     let raw = handle.raw();
     let (pci, mmio, ports) = (pci.clone(), mmio.clone(), ports.to_vec());
     let (reactor, tasks) = (reactor.clone(), spawner.clone());
+
     spawner.spawn(async move {
         let _handle = handle;
         while reactor.signals(raw, SIGNALED).await.is_ok() {
@@ -322,6 +334,7 @@ async fn interrupts(
                 let _ = mikros_rt::hardware::interrupt_ack(raw);
             }
             let pending = mmio.read32(crate::driver::hba::IS);
+
             for port in ports.iter().filter(|p| pending & 1 << p.number != 0) {
                 let event = port.interrupt();
                 if matches!(event, Event::None) {
@@ -355,6 +368,7 @@ async fn add_disks(
     spawner: Spawner,
 ) {
     let mut added = BTreeMap::new();
+
     for disk in &disks {
         let name = format!("disk-{}", disk.port.number);
         let info = mikros_storage::Disk::info(&**disk);
@@ -370,6 +384,7 @@ async fn add_disks(
             added.insert(device.id, disk.clone());
         }
     }
+
     devices.set(added);
     for disk in disks {
         if let Ok((client, server)) = endpoints::<Provider>()

@@ -18,6 +18,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdatomic.h>
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -158,6 +159,7 @@ static int close_on_exec_is_kept(void)
 /* stat, fstat and fstatat agree on a file and its directory, and a
    stream is a pipe. */
 static int stat_reports_attributes(void)
+
 {
 	struct stat st, dir, opened, at, out;
 	if (stat(GREETING, &st) != 0 || !S_ISREG(st.st_mode)
@@ -186,6 +188,7 @@ static int stat_reports_attributes(void)
 /* A listing has each entry once, without . and .., with its type, and
    seekdir returns to where telldir was. */
 static int directory_lists_its_entries(void)
+
 {
 	DIR *d = opendir("/system/share/hello");
 	if (!d)
@@ -194,6 +197,7 @@ static int directory_lists_its_entries(void)
 	long second = -1;
 	char again[256] = "";
 	struct dirent *e;
+
 	while ((e = readdir(d))) {
 		if (count++ == 0)
 			second = telldir(d);
@@ -262,6 +266,7 @@ static int links_resolve(void)
    and a mapping longer than the file reserves the rest, which can be
    mapped over. */
 static int files_map(void)
+
 {
 	size_t n = strlen(GREETING_TEXT);
 	int fd = open(GREETING, O_RDONLY);
@@ -277,6 +282,7 @@ static int files_map(void)
 	char first = 0;
 	char *over = mmap(span + 4096, 4096, PROT_READ | PROT_WRITE,
 			  MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS, -1, 0);
+
 	int ok = memcmp(view, GREETING_TEXT, n) == 0
 		&& memcmp(span, GREETING_TEXT, n) == 0 && copy[0] == 'A'
 		&& view[0] == 'a' && pread(fd, &first, 1, 0) == 1 && first == 'a'
@@ -291,6 +297,7 @@ static int files_map(void)
 	   a copy of its pages, whose changes the file does not see, also
 	   when the mapping runs past the end of the file. */
 	char *late = mmap(0, 3 * 4096, PROT_READ, MAP_PRIVATE, fd, 0);
+
 	ok = ok && late != MAP_FAILED
 		&& mprotect(late, 3 * 4096, PROT_READ | PROT_WRITE) == 0;
 	if (ok) {
@@ -304,6 +311,7 @@ static int files_map(void)
 	/* A mapping that can run maps the object that is run from, and one
 	   that cannot is not made to run afterwards. */
 	char *run = mmap(0, n, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
+
 	ok = ok && run != MAP_FAILED && memcmp(run, GREETING_TEXT, n) == 0
 		&& mprotect(view, 4096, PROT_READ | PROT_EXEC) == -1
 		&& errno == EACCES;
@@ -430,6 +438,7 @@ static void *touch_stack(void *arg)
    whole pages, a size that is too small or cannot be rounded is refused,
    and a stack of the size that was set can be used. */
 static int stack_sizes(void)
+
 {
 	pthread_attr_t attr;
 	size_t size;
@@ -446,6 +455,7 @@ static int stack_sizes(void)
 		return 0;
 	if (pthread_attr_setstacksize(&attr, 16384) || pthread_attr_getstacksize(&attr, &size)
 	    || size != 16384)
+
 		return 0;
 	if (pthread_attr_setstacksize(&attr, 0) != EINVAL
 	    || pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN - 1) != EINVAL
@@ -527,6 +537,7 @@ static int affinity_run(void)
 	/* A thread that never had its affinity set is allowed everywhere. */
 	if (sched_getaffinity(0, sizeof all, &all) || CPU_COUNT(&all) != (int)cpus)
 		return affinity_failed(__LINE__, errno);
+
 	CPU_ZERO(&want);
 	CPU_SET(0, &want);
 	if (sched_setaffinity(0, sizeof want, &want) || sched_getaffinity(0, sizeof got, &got)
@@ -542,6 +553,7 @@ static int affinity_run(void)
 	CPU_ZERO(&none);
 	if (sched_setaffinity(0, sizeof none, &none) != -1 || errno != EINVAL)
 		return affinity_failed(__LINE__, errno);
+
 	if (cpus > 8 && (sched_getaffinity(0, 1, &got) != -1 || errno != EINVAL))
 		return affinity_failed(__LINE__, errno);
 	if (pthread_setaffinity_np(pthread_self(), sizeof none, &none) != EINVAL)
@@ -556,6 +568,7 @@ static int affinity_run(void)
 	CPU_ZERO(&everywhere);
 	for (uint32_t i = 0; i < cpus && i < CPU_SETSIZE; i++)
 		CPU_SET(i, &everywhere);
+
 	/* The worker, which can be read while it lives or after it ended
 	   and before it is joined. */
 	for (int tries = 0; tries < 1000 && !affinity_ok; tries++)
@@ -597,6 +610,7 @@ static int threads_run(void)
 	pthread_mutex_unlock(&lock);
 	if (pthread_join(waiter, 0))
 		return 0;
+
 	pthread_attr_t detached;
 	pthread_attr_init(&detached);
 	pthread_attr_setdetachstate(&detached, PTHREAD_CREATE_DETACHED);
@@ -610,6 +624,7 @@ static int threads_run(void)
 	void *unmapped;
 	if (pthread_create(&g, 0, guard_unmapped, 0) || pthread_join(g, &unmapped)
 	    || !unmapped)
+
 		return 0;
 	if (!stack_sizes())
 		return 0;
@@ -682,6 +697,7 @@ static void *wait_for_usr1(void *arg)
    stack when asked, for blocked signals once they are unblocked, and for
    faults; threads are signalled and wait for signals. */
 static int signals_are_handled(void)
+
 {
 	struct sigaction sa = { 0 }, old;
 	sa.sa_sigaction = on_signal;
@@ -696,6 +712,7 @@ static int signals_are_handled(void)
 	sigemptyset(&usr2);
 	sigaddset(&usr2, SIGUSR2);
 	caught = 0;
+
 	if (sigaction(SIGUSR2, &sa, 0) || sigprocmask(SIG_BLOCK, &usr2, 0)
 	    || raise(SIGUSR2) || caught != 0 || sigpending(&pending)
 	    || !sigismember(&pending, SIGUSR2)
@@ -712,6 +729,7 @@ static int signals_are_handled(void)
 	struct sigaction alt = { 0 };
 	alt.sa_handler = on_altstack_signal;
 	alt.sa_flags = SA_ONSTACK;
+
 	if (!ss.ss_sp || sigaltstack(&small, 0) != -1 || errno != ENOMEM
 	    || sigaltstack(&ss, 0) || sigaltstack(0, &got) || got.ss_sp != ss.ss_sp
 	    || got.ss_flags != 0 || sigaction(SIGUSR2, &alt, 0) || raise(SIGUSR2)
@@ -727,6 +745,7 @@ static int signals_are_handled(void)
 		*(volatile int *)16 = 1;
 	if (caught != SIGSEGV || caught_code != SEGV_MAPERR || caught_at != (void *)16)
 		return 0;
+
 	/* The waiter starts with SIGUSR1 blocked, so the signal waits for
 	   it. */
 	pthread_t waiter;
@@ -749,6 +768,7 @@ static int signals_are_handled(void)
 /* Blocked signals stay pending until they are waited for, threads are
    signalled, and alternate stacks are set and reported. */
 static int signals_wait(void)
+
 {
 	sigset_t usr2, pending, mask;
 	sigemptyset(&usr2);
@@ -764,6 +784,7 @@ static int signals_wait(void)
 		return 0;
 	stack_t ss = { .ss_sp = malloc(65536), .ss_size = 65536 }, small = ss, got;
 	small.ss_size = 8192;
+
 	if (!ss.ss_sp || sigaltstack(&small, 0) != -1 || errno != ENOMEM
 	    || sigaltstack(&ss, 0) || sigaltstack(0, &got) || got.ss_sp != ss.ss_sp
 	    || got.ss_size != 65536 || got.ss_flags != 0)
@@ -804,6 +825,7 @@ static int pipes_carry_data(void)
 /* poll reports a pipe's ends as they become ready, waits for its
    timeout, reports closed descriptors and finds files always ready. */
 static int pipes_are_polled(void)
+
 {
 	int p[2];
 	char c;
@@ -817,6 +839,7 @@ static int pipes_are_polled(void)
 	clock_gettime(CLOCK_MONOTONIC, &after);
 	ok = ok && ns(after) - ns(before) >= 20000000;
 	ok = ok && poll(fds, 2, -1) == 1 && fds[0].revents == 0 && fds[1].revents == POLLOUT;
+
 	ok = ok && write(p[1], "x", 1) == 1 && poll(fds, 2, -1) == 2 && fds[0].revents == POLLIN
 		&& fds[1].revents == POLLOUT;
 	ok = ok && read(p[0], &c, 1) == 1 && close(p[1]) == 0;
@@ -834,6 +857,7 @@ static int pipes_are_polled(void)
 /* /dev holds only null, zero, random and urandom: null reads nothing
    and takes every write, and nothing can be created there. */
 static int dev_files_work(void)
+
 {
 	char buf[8];
 	struct stat st;
@@ -857,6 +881,7 @@ static int dev_files_work(void)
 	for (size_t i = 0; i < sizeof zeros; i++)
 		ok = ok && zeros[i] == 0;
 	const char *random_files[] = {"/dev/random", "/dev/urandom"};
+
 	for (int i = 0; i < 2; i++) {
 		memset(noise, 0, sizeof noise);
 		fd = open(random_files[i], O_RDWR);
@@ -868,6 +893,7 @@ static int dev_files_work(void)
 	int found[4] = {0}, others = 0;
 	DIR *dev = opendir("/dev");
 	struct dirent *e;
+
 	while (dev && (e = readdir(dev))) {
 		int known = 0;
 		for (int i = 0; i < 4; i++)
@@ -911,6 +937,7 @@ static void *wake_main(void *arg)
    refuse an invalid time and a clock they cannot sleep on, and a signal
    ends a sleep early with EINTR and the time that was left. */
 static int sleeps_end_in_time(void)
+
 {
 	struct timespec before, after, t = {0, 10000000};
 	clock_gettime(CLOCK_MONOTONIC, &before);
@@ -925,6 +952,7 @@ static int sleeps_end_in_time(void)
 	struct timespec bad = {0, 1000000000};
 	ok = ok && nanosleep(&bad, 0) == -1 && errno == EINVAL;
 	ok = ok && clock_nanosleep(CLOCK_PROCESS_CPUTIME_ID, 0, &t, 0) == EINVAL;
+
 	struct sigaction sa = {.sa_handler = on_wake}, old;
 	sigaction(SIGUSR2, &sa, &old);
 	pthread_t self = pthread_self(), waker;
@@ -982,6 +1010,7 @@ static int stops_are_reported(void)
    ready descriptors in its sets, waits for its timeout, and refuses a
    closed descriptor; pselect and ppoll do the same with a timespec. */
 static int pipes_are_selected(void)
+
 {
 	int p[2];
 	if (pipe(p))
@@ -997,6 +1026,7 @@ static int pipes_are_selected(void)
 	FD_ZERO(&r);
 	FD_SET(p[0], &r);
 	clock_gettime(CLOCK_MONOTONIC, &before);
+
 	ok = ok && select(p[0] + 1, &r, 0, 0, &short_wait) == 0;
 	clock_gettime(CLOCK_MONOTONIC, &after);
 	ok = ok && ns(after) - ns(before) >= 20000000;
@@ -1028,6 +1058,7 @@ static void on_usr2(int signo)
    is back afterwards. pause ends with EINTR after a handler runs, also
    when its action asks for interrupted calls to restart. */
 static int masks_apply_to_waits(void)
+
 {
 	struct sigaction sa = {.sa_handler = on_usr2}, old;
 	sigset_t usr2, before, now, empty;
@@ -1046,6 +1077,7 @@ static int masks_apply_to_waits(void)
 	raise(SIGUSR2);
 	ok = ok && ppoll(&none, 1, &second, &empty) == -1 && errno == EINTR && woken == 2;
 	raise(SIGUSR2);
+
 	ok = ok && pselect(0, 0, 0, 0, &second, &empty) == -1 && errno == EINTR && woken == 3;
 	sigprocmask(SIG_SETMASK, &before, 0);
 	sa.sa_flags = SA_RESTART;
@@ -1076,6 +1108,7 @@ static void on_pipe(int signo)
    returns when the process is the caller, and a write to a pipe whose
    reading end is closed raises SIGPIPE and fails. */
 static int processes_are_signalled(void)
+
 {
 	struct sigaction sa = { 0 };
 	sa.sa_sigaction = on_signal;
@@ -1114,6 +1147,7 @@ static int no_children_to_wait_for(void)
    until descriptor 8 reaches its end, and is not reported ended before.
    With `exec`, spawn-child first replaces itself with execve. */
 static int spawn_and_wait(int search, int exec)
+
 {
 	int p[2], hold[2];
 	if (pipe(p) || dup3(p[0], 6, O_CLOEXEC) != 6 || pipe2(hold, O_CLOEXEC))
@@ -1137,6 +1171,7 @@ static int spawn_and_wait(int search, int exec)
 	posix_spawn_file_actions_destroy(&fa);
 	close(p[1]);
 	close(6);
+
 	close(hold[0]);
 	char buf[64];
 	size_t got = 0;
@@ -1166,6 +1201,7 @@ static int spawn_and_wait(int search, int exec)
    their exit is waited for, and what cannot be done fails as it
    should. */
 static int programs_are_spawned(void)
+
 {
 	char *args[] = { "missing", 0 };
 	pid_t pid;
@@ -1180,6 +1216,7 @@ static int programs_are_spawned(void)
 	int masked = posix_spawn(&pid, "/system/bin/spawn-child", 0, &attr, args, 0);
 	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
 	int grouped = posix_spawn(&pid, "/system/bin/spawn-child", 0, &attr, args, 0);
+
 	const char *failed = !spawn_and_wait(0, 0) ? "spawning by path"
 		: !spawn_and_wait(0, 1) ? "spawning a program that replaces itself"
 		: setenv("PATH", "/nowhere:/system/bin", 1) != 0 || !spawn_and_wait(1, 0)
@@ -1202,6 +1239,7 @@ static int programs_are_spawned(void)
    script whose interpreter is one, are not executables, and a missing
    interpreter is missing. */
 static int scripts_are_run(void)
+
 {
 	pid_t pid;
 	int status;
@@ -1232,6 +1270,7 @@ static int scripts_are_run(void)
    refuses what it cannot watch, a signal ends its waits, also through
    epoll_pwait's mask, and a spawned program does not get it. */
 static int epolls_report_streams(void)
+
 {
 	int p[2];
 	char c;
@@ -1250,6 +1289,7 @@ static int epolls_report_streams(void)
 	ok = ok && epoll_ctl(ep, EPOLL_CTL_MOD, p[0], &ev) == 0 && write(p[1], "c", 1) == 1
 		&& epoll_wait(ep, got, 4, 0) == 1 && got[0].data.u64 == 2 && epoll_wait(ep, got, 4, 0) == 0
 		&& read(p[0], &c, 1) == 1;
+
 	ev = (struct epoll_event){.events = EPOLLOUT, .data.u64 = 3};
 	ok = ok && epoll_ctl(ep, EPOLL_CTL_ADD, p[1], &ev) == 0 && epoll_wait(ep, got, 4, 0) == 1
 		&& got[0].events == EPOLLOUT && got[0].data.u64 == 3
@@ -1267,6 +1307,7 @@ static int epolls_report_streams(void)
 		&& epoll_ctl(file, EPOLL_CTL_ADD, ep, &ev) == -1 && errno == EINVAL
 		&& epoll_wait(ep, got, 0, 0) == -1 && errno == EINVAL
 		&& read(ep, &c, 1) == -1 && errno == EINVAL;
+
 	close(file);
 	/* With nothing to report, only a signal ends the waits. */
 	struct sigaction sa = {.sa_handler = on_wake}, old;
@@ -1290,6 +1331,7 @@ static int epolls_report_streams(void)
 			sigprocmask(SIG_SETMASK, &before, 0);
 		ok = ok && r == -1 && e == EINTR;
 	}
+
 	sigaction(SIGUSR2, &old, 0);
 	char *args[] = { "spawn-child", "closed", "9", 0 };
 	pid_t pid;
@@ -1311,6 +1353,7 @@ static int epolls_report_streams(void)
    setting. Writes and seeks fail, and a spawned program does not get
    the descriptor. */
 static int timerfds_count_expirations(void)
+
 {
 	const long ms = 1000000;
 	uint64_t n = 0;
@@ -1325,6 +1368,7 @@ static int timerfds_count_expirations(void)
 	int ok = timerfd_create(CLOCK_REALTIME, 0) == -1 && errno == EINVAL
 		&& timerfd_create(CLOCK_MONOTONIC, 1) == -1 && errno == EINVAL
 		&& (fcntl(t, F_GETFD) & FD_CLOEXEC) && (fcntl(t, F_GETFL) & O_NONBLOCK)
+
 		/* Disarmed: nothing to read and no time left. */
 		&& read(t, &n, 8) == -1 && errno == EAGAIN && read(t, &n, 4) == -1 && errno == EINVAL
 		&& timerfd_gettime(t, &got) == 0 && got.it_value.tv_sec == 0 && got.it_value.tv_nsec == 0
@@ -1346,6 +1390,7 @@ static int timerfds_count_expirations(void)
 		&& got.it_value.tv_nsec > 0 && got.it_value.tv_nsec <= 5 * ms;
 	/* Edge-triggered epoll sees each expiration after a read. */
 	struct epoll_event ev = {.events = EPOLLIN | EPOLLET, .data.u64 = 7}, e;
+
 	int ep = epoll_create1(0);
 	ok = ok && ep >= 0 && epoll_ctl(ep, EPOLL_CTL_ADD, t, &ev) == 0
 		&& epoll_wait(ep, &e, 1, -1) == 1 && e.events == EPOLLIN && e.data.u64 == 7
@@ -1358,6 +1403,7 @@ static int timerfds_count_expirations(void)
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	struct itimerspec past = {.it_value = now};
 	int file = open(GREETING, O_RDONLY);
+
 	ok = ok && file >= 0 && timerfd_settime(t, TFD_TIMER_ABSTIME, &past, &old) == 0
 		&& old.it_interval.tv_nsec == 5 * ms && read(t, &n, 8) == 8 && n == 1
 		&& timerfd_settime(t, 0, &off, 0) == 0 && fcntl(t, F_SETFL, O_NONBLOCK) == 0
@@ -1387,6 +1433,7 @@ static int timerfds_count_expirations(void)
    one-shot entry reports once until it is changed, EPOLLPRI is never
    reported, and EPOLLEXCLUSIVE is accepted. */
 static int epolls_nest(void)
+
 {
 	int p[2];
 	char c;
@@ -1408,6 +1455,7 @@ static int epolls_nest(void)
 		&& got[0].data.u64 == 1
 		&& poll(&pf, 1, 0) == 1 && read(p[0], &c, 1) == 1
 		&& epoll_wait(inner, got, 2, 0) == 0 && poll(&pf, 1, 0) == 0;
+
 	ev = (struct epoll_event){.events = EPOLLIN | EPOLLONESHOT, .data.u64 = 3};
 	ok = ok && epoll_ctl(inner, EPOLL_CTL_MOD, p[0], &ev) == 0 && write(p[1], "y", 1) == 1
 		&& epoll_wait(inner, got, 2, 0) == 1 && got[0].data.u64 == 3
@@ -1458,6 +1506,7 @@ static int memory_is_reported(void)
    which is then allocated as any other. Started with descriptor 0 open,
    there is nothing to check. */
 static int standard_descriptors_are_reserved(void)
+
 {
 	if (fcntl(0, F_GETFD) != -1)
 		return 1;
@@ -1474,6 +1523,7 @@ static int standard_descriptors_are_reserved(void)
 	int lowest = fd > 0 && copy > 0 && piped && ends[0] > 0 && ends[1] > 0;
 	close(fd);
 	close(copy);
+
 	if (piped) {
 		close(ends[0]);
 		close(ends[1]);
@@ -1514,6 +1564,7 @@ int main(int argc, char **argv)
 		return 9;
 	if (!descriptors_share_offsets())
 		return 10;
+
 	if (!open_fails_as_it_should())
 		return 11;
 	if (!close_on_exec_is_kept())
@@ -1537,6 +1588,7 @@ int main(int argc, char **argv)
 	if (!signals_are_handled())
 		return 21;
 	if (!signals_wait())
+
 		return 22;
 	if (!pipes_carry_data())
 		return 23;
@@ -1560,6 +1612,7 @@ int main(int argc, char **argv)
 		return 32;
 	if (!masks_apply_to_waits())
 		return 33;
+
 	if (!epolls_report_streams())
 		return 35;
 	if (!epolls_nest())

@@ -61,6 +61,7 @@ impl Server {
         id: NewId,
     ) -> Result<(), ProtocolError> {
         let c = self.client_mut(request);
+
         if !["menubar", "taskbar", "capture-picker"]
             .iter()
             .any(|role| c.has_role(role))
@@ -86,6 +87,7 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::ToplevelList => {
                 let key = (request.client, request.object);
@@ -108,6 +110,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::ToplevelHandle(surface) => {
                 match mikros_toplevel_handle_v1::Request::decode(request.opcode, args)
                     .map_err(invalid)?
@@ -125,6 +128,7 @@ impl Server {
                         }
                         self.activate(surface);
                     }
+
                     mikros_toplevel_handle_v1::Request::Minimize => {
                         if let Some(xdg) =
                             self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut())
@@ -146,6 +150,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             _ => unreachable!("toplevel_request handles window lists"),
         }
     }
@@ -188,6 +193,7 @@ impl Server {
         if xdg.is_some_and(|x| x.maximized) {
             state.push(MAXIMIZED);
         }
+
         if xdg.is_some_and(|x| x.fullscreen) {
             state.push(FULLSCREEN);
         }
@@ -216,6 +222,7 @@ impl Server {
         }
         let windows: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
         let mut lists = std::mem::take(&mut self.toplevels.lists);
+
         for ((client, list_object), list) in lists.iter_mut() {
             if list.stopped || !self.clients.contains_key(client) {
                 continue;
@@ -233,6 +240,7 @@ impl Server {
                 .filter(|s| !windows.contains(s))
                 .collect();
             let mut closed = Vec::new();
+
             for surface in gone {
                 if let Some(handle) = list.handles.remove(&surface) {
                     closed.push(handle.object);
@@ -254,6 +262,7 @@ impl Server {
                 list.handles.insert(surface, Handle { object, told: None });
                 created.push(surface);
             }
+
             for &surface in &windows {
                 let info = self.window_info(surface, output);
                 let parent = info
@@ -272,6 +281,7 @@ impl Server {
                 if handle.told.is_none() || told.title != info.title {
                     mikros_toplevel_handle_v1::send_title(&mut c.out, o, &info.title);
                 }
+
                 if handle.told.is_none() || told.app_id != info.app_id {
                     mikros_toplevel_handle_v1::send_app_id(&mut c.out, o, &info.app_id);
                 }
@@ -291,12 +301,14 @@ impl Server {
                 mikros_toplevel_handle_v1::send_done(&mut c.out, o);
                 handle.told = Some(info);
             }
+
             let c = self.clients.get_mut(client).expect("a client of a list");
             for object in closed {
                 mikros_toplevel_handle_v1::send_closed(&mut c.out, object);
             }
             let _ = created;
         }
+
         self.toplevels.lists = lists;
     }
 }
@@ -421,6 +433,7 @@ mod tests {
         let all = events(&mut server, &client);
         let told = of_handles(&all);
         let state: Vec<u8> = [MINIMIZED].iter().flat_map(|v| v.to_ne_bytes()).collect();
+
         assert_eq!(*told[&handles[0]][0].1, [Arg::Array(state)]);
         // Activate it: shown again, on top, with the focus.
         client.send(&mut server, handles[0], 0, vec![Arg::Object(Some(7))]);

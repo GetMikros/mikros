@@ -171,6 +171,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
     use Value::*;
     let name = symbol(op);
     let int = |r: Option<i64>| r.map(Int).ok_or_else(overflow);
+
     Ok(match op {
         Binary::Add => match (a, b) {
             (Int(x), Int(y)) => int(x.checked_add(*y))?,
@@ -186,6 +187,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
                 _ => return Err(mismatch(name, a, b)),
             },
         },
+
         Binary::Subtract => match (a, b) {
             (Int(x), Int(y)) => int(x.checked_sub(*y))?,
             (Size(x), Size(y)) => Size(x.checked_sub(*y).ok_or_else(overflow)?),
@@ -199,6 +201,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
                 _ => return Err(mismatch(name, a, b)),
             },
         },
+
         Binary::Multiply | Binary::Divide => {
             let divide = op == Binary::Divide;
             match (a, b) {
@@ -222,6 +225,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
                 },
             }
         }
+
         Binary::Remainder => match (a, b) {
             (Int(_), Int(0)) => return Err("division by zero".into()),
             (Int(x), Int(y)) => int(x.checked_rem(*y))?,
@@ -241,6 +245,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
                 _ => ordering != Ordering::Less,
             })
         }
+
         Binary::And => Bool(a.truth()? && b.truth()?),
         Binary::Or => Bool(a.truth()? || b.truth()?),
         Binary::Default => match a {
@@ -383,6 +388,7 @@ fn date_literal(d: &Date) -> String {
         secs / 60 % 60,
         secs % 60
     );
+
     if d.nanos != 0 {
         let fraction = format!("{:09}", d.nanos);
         let _ = write!(text, ".{}", fraction.trim_end_matches('0'));
@@ -460,6 +466,7 @@ fn write_json(out: &mut String, value: &Value) {
             }
             out.push(']');
         }
+
         Value::Record(fields) => {
             out.push('{');
             for (i, (key, item)) in fields.iter().enumerate() {
@@ -514,6 +521,7 @@ fn records(value: &Value) -> Option<Vec<&[(String, Value)]>> {
 /// string may already end with.
 pub fn program_text(value: &Value) -> String {
     let mut out = String::new();
+
     match value {
         Value::List(items) if records(value).is_none() => {
             for item in items {
@@ -521,6 +529,7 @@ pub fn program_text(value: &Value) -> String {
                 out.push('\n');
             }
         }
+
         _ => match records(value) {
             Some(rows) => {
                 for row in rows {
@@ -556,6 +565,7 @@ pub fn prompt_text(value: &Value) -> String {
             }
         }
     }
+
     let cells: Vec<Vec<String>> = rows
         .iter()
         .map(|row| {
@@ -570,6 +580,7 @@ pub fn prompt_text(value: &Value) -> String {
                 .collect()
         })
         .collect();
+
     let widths: Vec<usize> = columns
         .iter()
         .enumerate()
@@ -582,6 +593,7 @@ pub fn prompt_text(value: &Value) -> String {
                 .unwrap_or(0)
         })
         .collect();
+
     let line = |items: Vec<&str>| {
         let mut text = String::new();
         for (i, item) in items.iter().enumerate() {

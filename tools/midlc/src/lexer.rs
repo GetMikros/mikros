@@ -27,6 +27,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
         line,
         col,
     };
+
     while i < chars.len() {
         let c = chars[i];
         let start = span(line, col);
@@ -41,6 +42,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
                 *i += 1;
             }
         };
+
         if c.is_whitespace() {
             advance(1, &mut i);
         } else if text_at(&chars, i, "//") {
@@ -57,6 +59,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
             let end = (i..chars.len())
                 .find(|&j| !(chars[j].is_ascii_alphanumeric() || chars[j] == '_'))
                 .unwrap_or(chars.len());
+
             out.push((Token::Ident(chars[i..end].iter().collect()), start));
             advance(end - i, &mut i);
         } else if c.is_ascii_digit() {
@@ -74,6 +77,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
         } else if c == '"' {
             let mut j = i + 1;
             let mut value = String::new();
+
             loop {
                 match chars.get(j) {
                     None | Some('\n') => return Err(start.error("unterminated string literal")),
@@ -93,6 +97,7 @@ pub fn tokens(file: &str, text: &str) -> Result<Vec<(Token, Span)>, Error> {
                     }
                 }
             }
+
             out.push((Token::Str(value), start));
             advance(j + 1 - i, &mut i);
         } else if text_at(&chars, i, "->") {
@@ -129,6 +134,7 @@ mod tests {
     #[test]
     fn splits_tokens_and_keeps_doc_comments() {
         use Token::*;
+
         assert_eq!(
             kinds("/// Doc.\n// skipped\nconst A u32 = 0x1_0; @1 F() -> ();"),
             [

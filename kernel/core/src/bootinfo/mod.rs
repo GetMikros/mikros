@@ -98,6 +98,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         info_flags &= !flags::RUNTIME_SERVICES_MAPPED;
     }
     let mut boot_time = u64_at(d, 0xD0)? as i64;
+
     let boot_time_ns = if size >= BOOT_INFO_SIZE_1_1 as usize && minor >= 1 {
         u64_at(d, 0xE8)? as i64
     } else if info_flags & flags::BOOT_TIME_VALID != 0 {
@@ -120,6 +121,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
     } else {
         (0, 0)
     };
+
     let framebuffer = Framebuffer {
         phys_base: u64_at(d, 0x80)?,
         size: u64_at(d, 0x88)?,
@@ -132,6 +134,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         blue_mask: u32_at(d, 0xA8)?,
         reserved_mask: u32_at(d, 0xAC)?,
     };
+
     Ok(BootInfo {
         magic: MAGIC,
         version_major: u16_at(d, 0x08)?,
@@ -149,6 +152,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         boot_image_phys: u64_at(d, 0x50)?,
         boot_image_size: u64_at(d, 0x58)?,
         cmdline_phys: u64_at(d, 0x60)?,
+
         cmdline_len: u64_at(d, 0x68)?,
         firmware_table_phys: u64_at(d, 0x70)?,
         uefi_system_table_phys: u64_at(d, 0x78)?,
@@ -245,6 +249,7 @@ pub fn check_framebuffer(
     if lines.is_none_or(|n| n > fb.size) {
         return Err(FramebufferError::TooSmall);
     }
+
     let end = fb
         .phys_base
         .checked_add(fb.size)

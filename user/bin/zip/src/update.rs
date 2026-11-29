@@ -96,6 +96,7 @@ fn visit(
             return;
         }
     };
+
     let key = (metadata.dev(), metadata.ino());
     if archive == Some(key) {
         return;
@@ -114,6 +115,7 @@ fn visit(
         modified,
     };
     let file_type = metadata.file_type();
+
     if file_type.is_symlink() {
         match fs::read_link(path) {
             Ok(target) => {
@@ -137,6 +139,7 @@ fn visit(
             ));
             return;
         }
+
         let mut children: Vec<_> = match fs::read_dir(path) {
             Ok(listing) => listing
                 .filter_map(Result::ok)
@@ -149,6 +152,7 @@ fn visit(
         };
         children.sort();
         folders.push(key);
+
         for child in children {
             let child_given = format!(
                 "{}/{}",
@@ -202,6 +206,7 @@ fn store<W: Write + Seek>(
             let data = Data::Bytes(target.as_bytes());
             writer.add(&member.name, member.mode, member.modified, data, level)?
         }
+
         What::File => {
             let mut file = match File::open(&member.path) {
                 Ok(file) => file,
@@ -220,6 +225,7 @@ fn store<W: Write + Seek>(
             )?
         }
     };
+
     Ok(added
         .map(|r| (r.size, r.compressed, r.method))
         .map_err(|e| format!("reading {}: {e}", member.path.display())))
@@ -238,6 +244,7 @@ pub fn update<W: Write + Seek, F: Read + Seek>(
     let mut writer = Writer::new(out);
     // The members by name, the first of each; later ones are refused.
     let mut names = HashSet::new();
+
     let mut unique = Vec::new();
     for member in members {
         match names.insert(member.name.as_str()) {
@@ -250,6 +257,7 @@ pub fn update<W: Write + Seek, F: Read + Seek>(
         }
     }
     let mut done = HashSet::new();
+
     if let Some((from, directory)) = old {
         for record in &directory.records {
             let replacing = unique.iter().find(|m| m.name == record.name);
@@ -268,6 +276,7 @@ pub fn update<W: Write + Seek, F: Read + Seek>(
             }
         }
     }
+
     for member in unique {
         if done.contains(member.name.as_str()) {
             continue;
@@ -294,6 +303,7 @@ pub fn delete<W: Write + Seek, F: Read + Seek>(
     let patterns: Vec<Pattern> = names.iter().map(|n| Pattern::new(n)).collect();
     let mut matched = vec![false; names.len()];
     let mut writer = Writer::new(out);
+
     for record in &directory.records {
         let mut removed = false;
         for (pattern, matched) in patterns.iter().zip(&mut matched) {
@@ -416,6 +426,7 @@ mod tests {
         );
         assert_eq!(members[1].mode, S_IFREG | 0o750);
         assert_eq!(members[2].what, What::Link("f.txt".into()));
+
         // Without -r, a folder alone; without -y, what links lead to.
         let plain = Options {
             recurse: false,
@@ -492,6 +503,7 @@ mod tests {
             &gather(std::slice::from_ref(&d), &junk, None, &mut told),
             &mut told,
         );
+
         fs::write(s.0.join("d/f.txt"), b"changed").unwrap();
         fs::write(s.0.join("new"), b"new").unwrap();
         let mut told = Told::default();
@@ -543,6 +555,7 @@ mod tests {
         let directory = central::read(&mut from).unwrap();
         let mut told = Told::default();
         let patterns = ["*.txt".to_string(), "none".to_string()];
+
         let (out, length) = delete(
             io::Cursor::new(Vec::new()),
             &mut from,

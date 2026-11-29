@@ -58,10 +58,12 @@ impl Server {
         // The popups of each surface of the tree, and then of those
         // popups, lie above all of it.
         let mut popups = std::collections::VecDeque::new();
+
         loop {
             while let Some(item) = work.pop() {
                 match item {
                     Work::Emit(entry) => out.push(entry),
+
                     Work::Visit(id, at) => {
                         popups.extend(self.popups_of(id));
                         let mut paint = Vec::new();
@@ -84,10 +86,12 @@ impl Server {
                                 paint.push(Work::Visit(member, (at.0 + dx, at.1 + dy)));
                             }
                         }
+
                         work.extend(paint.into_iter().rev());
                     }
                 }
             }
+
             let Some(popup) = popups.pop_front() else {
                 break;
             };
@@ -119,6 +123,7 @@ impl Server {
         };
         // The layers, bottom to top: those of the layer surfaces below the
         // windows, the windows, the panels, the layer `top`, the active
+
         // fullscreen window, and the layer `overlay` (MIKSPEC-0076.R24).
         let layer = |layer: u32| -> Vec<Shown> {
             let mut mapped: Vec<(u64, SurfaceId)> = self
@@ -130,6 +135,7 @@ impl Server {
                 .collect();
             mapped.sort_unstable();
             let mut out = Vec::new();
+
             for (_, id) in mapped {
                 let Some(s) = self.surfaces.get(&id) else {
                     continue;
@@ -146,6 +152,7 @@ impl Server {
             }
             out
         };
+
         let active = self.keyboard_focus().filter(|&f| {
             self.surfaces
                 .get(&f)
@@ -155,6 +162,7 @@ impl Server {
         let mut shown_windows = layer(0);
         shown_windows.extend(layer(1));
         let mut fullscreen = Vec::new();
+
         for window in self.windows().into_iter().filter(|w| !w.minimized) {
             let Some(s) = self.surfaces.get(&window.surface) else {
                 continue;
@@ -172,6 +180,7 @@ impl Server {
             };
             self.push_tree(own, &shown, out);
         }
+
         for (&id, s) in &self.surfaces {
             let Some(buffer) = s.current.buffer else {
                 continue;
@@ -237,6 +246,7 @@ mod tests {
         server
             .surfaces
             .insert(3, surface(Role::Panel, Some(12), Some(waiting)));
+
         server
             .surfaces
             .insert(4, surface(Role::Toplevel, None, None));

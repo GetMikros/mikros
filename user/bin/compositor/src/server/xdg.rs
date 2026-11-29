@@ -26,6 +26,7 @@ pub struct XdgState {
     pub(super) initialized: bool,
     pub title: String,
     pub app_id: String,
+
     pub fullscreen: bool,
     pub maximized: bool,
     pub min_size: (i32, i32),
@@ -67,6 +68,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let decoded =
             |e: DecodeError| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::WmBase => self.wm_base(
                 request,
@@ -104,6 +106,7 @@ impl Server {
                 )?;
                 self.new_positioner(request.client, id.0);
             }
+
             xdg_wm_base::Request::GetXdgSurface { id, surface } => {
                 let c = self.client_mut(request);
                 let Resource::Surface(surface_id) =
@@ -119,6 +122,7 @@ impl Server {
                     return Err(role_error("the surface has a role"));
                 }
                 let waits = !s.waiting.is_empty();
+
                 if s.current.buffer.is_some() || s.pending.buffer.is_some() || waits {
                     return Err(ProtocolError::new(
                         request.object,
@@ -138,6 +142,7 @@ impl Server {
                     Resource::XdgSurface(surface_id),
                 )?;
             }
+
             xdg_wm_base::Request::Pong { .. } => {}
         }
         Ok(())
@@ -151,6 +156,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
         let xdg = self.xdg_mut(id)?;
+
         match decoded {
             xdg_surface::Request::Destroy => {
                 if xdg.toplevel.is_some() {
@@ -162,6 +168,7 @@ impl Server {
                 self.surface_mut(id)?.xdg = None;
                 self.client_mut(request).destroy(request.object);
             }
+
             xdg_surface::Request::GetToplevel { id: toplevel } => {
                 if xdg.toplevel.is_some() {
                     return Err(error(
@@ -179,6 +186,7 @@ impl Server {
                     Resource::Toplevel(id),
                 )?;
             }
+
             xdg_surface::Request::GetPopup {
                 id: popup,
                 parent,
@@ -192,6 +200,7 @@ impl Server {
                 }
                 self.get_popup(request, id, popup, parent, positioner)?;
             }
+
             xdg_surface::Request::SetWindowGeometry {
                 x,
                 y,
@@ -208,6 +217,7 @@ impl Server {
                     height,
                 });
             }
+
             xdg_surface::Request::AckConfigure { serial } => {
                 let Some(at) = xdg.sent.iter().position(|&s| s == serial) else {
                     return Err(error(
@@ -244,6 +254,7 @@ impl Server {
         let invalid_parent = |message: &str| {
             ProtocolError::new(request.object, xdg_toplevel::error::INVALID_PARENT, message)
         };
+
         if let xdg_toplevel::Request::SetParent { parent } = decoded {
             let parent = match parent {
                 None => None,
@@ -259,6 +270,7 @@ impl Server {
                     }
                 }
             };
+
             // A parent that has this toplevel among its ancestors would
             // make a ring.
             let mut ancestor = parent;
@@ -271,10 +283,12 @@ impl Server {
             self.xdg_mut(id)?.parent = parent;
             return Ok(());
         }
+
         if let xdg_toplevel::Request::Move { serial, .. } = decoded {
             self.request_move(request.client, id, serial);
             return Ok(());
         }
+
         if let xdg_toplevel::Request::Resize { serial, edges, .. } = decoded {
             if !super::resize::valid_edges(edges) {
                 return Err(ProtocolError::new(
@@ -288,6 +302,7 @@ impl Server {
         }
         let xdg = self.xdg_mut(id)?;
         let mut changed = false;
+
         match decoded {
             xdg_toplevel::Request::Destroy => {
                 xdg.toplevel = None;
@@ -302,6 +317,7 @@ impl Server {
                 }
                 xdg.max_size = (width, height);
             }
+
             xdg_toplevel::Request::SetMinSize { width, height } => {
                 if width < 0 || height < 0 {
                     return Err(error("a negative minimum size"));
@@ -319,6 +335,7 @@ impl Server {
             xdg_toplevel::Request::Resize { .. } => unreachable!("handled before"),
             xdg_toplevel::Request::ShowWindowMenu { .. } => {}
         }
+
         if changed && xdg.initialized {
             self.configure_now(id, None);
         }
@@ -341,6 +358,7 @@ impl Server {
             return Ok(());
         };
         let error = |code, message: &str| ProtocolError::new(xdg.object, code, message);
+
         if xdg.toplevel.is_none() && s.role == Role::None {
             return Err(error(
                 xdg_surface::error::NOT_CONSTRUCTED,
@@ -401,6 +419,7 @@ impl Server {
         let toplevel = xdg.toplevel?;
         let mut states = vec![xdg_toplevel::state::ACTIVATED];
         let (mut width, mut height) = (0, 0);
+
         if xdg.fullscreen {
             states.push(xdg_toplevel::state::FULLSCREEN);
             (width, height) = screen.unwrap_or((0, 0));
@@ -469,6 +488,7 @@ mod tests {
         client.send(&mut server, 4, 6, vec![]);
         let sent = events(&client, &mut server);
         let states: Vec<u8> = [4u32, 2].iter().flat_map(|s| s.to_ne_bytes()).collect();
+
         assert_eq!(
             sent[0],
             (
@@ -564,6 +584,7 @@ mod tests {
         // The first size goes out; the sizes after it wait.
         server.ask_size(surface, (300, 200));
         let sent = configures(&events(&client, &mut server));
+
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, (300, 200));
         server.ask_size(surface, (310, 210));
@@ -599,6 +620,7 @@ mod tests {
         // The final size goes out although the client has not answered, and
         // the size that waited is dropped.
         server.configure_now(surface, Some((320, 220)));
+
         let last = configures(&events(&client, &mut server));
         assert_eq!(last.len(), 1);
         assert_eq!(last[0].0, (320, 220));
@@ -681,6 +703,7 @@ mod tests {
             button: 0x110,
             asked: (frame.width, frame.height),
         });
+
         server
             .surfaces
             .get_mut(&surface)
@@ -693,6 +716,7 @@ mod tests {
         server.ask_size(surface, (300, 200));
         assert_eq!(configures(&events(&client, &mut server)).len(), 1);
         assert!(server.end_resize(0x110));
+
         let all = events(&client, &mut server);
         let sent = configures(&all);
         assert_eq!(sent.len(), 1);
@@ -750,6 +774,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .resizing = true;
+
         server.ask_size(surface, (300, 200));
         let all = events(&client, &mut server);
         let Some((_, _, args)) = all.iter().find(|e| (e.0, e.1) == (7, 0)) else {
@@ -785,6 +810,7 @@ mod tests {
             client.error(&mut server),
             Some(xdg_surface::error::INVALID_SERIAL)
         );
+
         let client = with_toplevel(&mut server);
         client.send(&mut server, 6, 0, vec![]);
         assert_eq!(

@@ -51,6 +51,7 @@ pub struct Thread {
     /// The processor that owns the thread: whose run queue or sleepers
     /// hold it, or that runs it.
     cpu: AtomicU32,
+
     /// The processors the thread may run on, a bit for each.
     affinity: [AtomicU64; crate::smp::MAX_CPUS / 64],
     /// Set from when the thread starts a slice until its state is saved
@@ -68,6 +69,7 @@ pub struct Thread {
     coverage: SpinLock<Option<crate::coverage::Buffer>>,
     #[cfg(feature = "fuzz")]
     alloc_failures: crate::fuzz::AllocFailures,
+
     entity: SpinLock<Entity>,
     /// The thread's priority, from 0 to `MAX_PRIORITY`.
     priority: AtomicU32,
@@ -84,6 +86,7 @@ pub struct Thread {
     restart: AtomicBool,
     /// `RESUMED` or `HANDLER_GONE` once the thread leaves `EXCEPTION`.
     woken: AtomicU32,
+
     /// The type of the exception the thread is or was last in.
     exception_kind: AtomicU32,
     /// The identifier of the thread's latest exception report, 0 before
@@ -117,6 +120,7 @@ impl Thread {
             }
             Error::NoMemory
         };
+
         let arch = ThreadData::new().ok_or_else(release)?;
         let stack = crate::arch::kernel_pages_alloc(KERNEL_STACK_SIZE).ok_or_else(release)?;
         // Every thread that can run has room in its owner's run queue
@@ -128,6 +132,7 @@ impl Thread {
             return Err(release());
         }
         // The thread frees its stack and releases its charge when it goes,
+
         // also when it cannot be allocated.
         crate::fallible::try_arc(Thread {
             header: Header::new(ObjectType::Thread),
@@ -149,6 +154,7 @@ impl Thread {
                 crate::lock_order::THREAD_ENTITY,
                 Entity::new(DEFAULT_PRIORITY),
             ),
+
             priority: AtomicU32::new(DEFAULT_PRIORITY),
             cpu_time: AtomicI64::new(0),
             #[cfg(feature = "diag")]
@@ -473,6 +479,7 @@ pub struct CpuSched {
     /// The thread that ran before the switch in progress, which may run
     /// elsewhere once its state is saved.
     prev: Option<Arc<Thread>>,
+
     /// That thread, held out of the queue with its state, when it stays
     /// runnable but may no longer run here.
     migrating: Option<(Queued, Entity)>,
@@ -616,6 +623,7 @@ fn steal() -> bool {
     let Some(data) = crate::cpu::of(victim) else {
         return false;
     };
+
     let stolen = {
         let mut sched = data.sched.lock();
         let free = |q: &Queued| {
@@ -632,6 +640,7 @@ fn steal() -> bool {
             Some((q, entity))
         })
     };
+
     match stolen {
         Some((queued, entity)) => {
             this_cpu().lock().enqueue(me, queued, entity);
@@ -661,6 +670,7 @@ fn relocate(thread: &Thread) {
             data.assigned.fetch_sub(1, Ordering::AcqRel);
         }
     };
+
     let moved = {
         let (mut sched, from) = owner(thread);
         let queued = Queued(thread);
@@ -723,6 +733,7 @@ pub fn set_affinity(thread: &Arc<Thread>, mask: &[u8]) -> Result<(), Error> {
             .fold(0u64, |v, b| v | 1 << b);
         slot.store(value, Ordering::Release);
     }
+
     let cpu = thread.cpu.load(Ordering::Acquire) as usize;
     if allowed(thread, cpu) {
         return Ok(());
@@ -867,6 +878,7 @@ fn schedule(requeue: bool) {
     if let Some(process) = &current.process {
         process.add_cpu_time(ran);
     }
+
     cpu.fair.charge(ran);
     // A thread made DEAD by another goes on running until it reaches
     // `exit_if_dead`, so it is queued again like a runnable one.
@@ -890,6 +902,7 @@ fn schedule(requeue: bool) {
         }
     }
     let picked = cpu.fair.pick();
+
     if let Some((next, entity)) = picked
         && next.0 == Arc::as_ptr(&current)
     {
@@ -901,6 +914,7 @@ fn schedule(requeue: bool) {
     }
     let save = current.arch.saved_context();
     current.switch_out();
+
     let load = match picked {
         Some((next, entity)) => {
             let next = next.take();
@@ -924,6 +938,7 @@ fn schedule(requeue: bool) {
             cpu.idle_rsp
         }
     };
+
     // A DEAD thread that is queued again runs once more, to
     // `exit_if_dead`, so its stack stays until it stops for good.
     if !requeue && !queued_again && current.state() == DEAD {
@@ -968,6 +983,7 @@ fn arm(cpu: &CpuSched) {
         .flatten()
         .chain([cpu.clock_due, cpu.reseed_due])
         .fold(slice_end, i64::min);
+
     // The watchdog needs every processor's timer to interrupt it.
     #[cfg(feature = "diag")]
     let at = at.min(watchdog::heartbeat(crate::arch::monotonic_now()));
@@ -996,6 +1012,7 @@ pub fn sleep_until(deadline: i64) -> Result<(), Error> {
     if deadline <= crate::arch::monotonic_now() {
         return Ok(());
     }
+
     {
         let mut cpu = this_cpu().lock();
         let Some(current) = cpu.current.clone() else {
@@ -1020,6 +1037,7 @@ pub fn sleep_until(deadline: i64) -> Result<(), Error> {
             return Ok(());
         }
     }
+
     schedule(false);
     Ok(())
 }
@@ -1132,6 +1150,7 @@ pub fn make_dead(thread: &Arc<Thread>) -> u32 {
     // here, or still among the sleepers, and not queued twice.
     let (mut cpu, index) = owner(thread);
     let was = thread.state.swap(DEAD, Ordering::AcqRel);
+
     if was == BLOCKED {
         let queued = Queued(Arc::as_ptr(thread));
         // The reference the sleeper held moves to the run queue. A thread
@@ -1371,6 +1390,7 @@ pub fn timer_interrupt() {
     // Sleepers whose deadline has passed are queued here, their owner.
     // One whose affinity changed as it slept moves on, as in `queue`,
     // with this processor's state unlocked, a few at a time so that
+
     // nothing allocates.
     loop {
         let mut moving: [Option<Arc<Thread>>; 8] = Default::default();
@@ -1391,6 +1411,7 @@ pub fn timer_interrupt() {
             // Every thread has room in its owner's queue, which this is.
             cpu.enqueue(me, Queued::new(thread), entity);
         }
+
         if count > 0 {
             drop(cpu);
             for thread in moving.iter().flatten() {
@@ -1402,6 +1423,7 @@ pub fn timer_interrupt() {
             break;
         }
     }
+
     if cpu.current.is_some() && now >= cpu.slice_end {
         reschedule().store(true, Ordering::Relaxed);
     }
@@ -1410,6 +1432,7 @@ pub fn timer_interrupt() {
     // Expired timers are signalled with the lock released, as setting a
     // signal can wake threads, a few at a time so that nothing allocates.
     // The timer is armed once the last of them are out of the list, or its
+
     // deadline would be one of theirs, past, and interrupt again at once.
     loop {
         let mut expired: [Option<crate::ktimer::Armed>; 8] = Default::default();
@@ -1499,6 +1522,7 @@ pub fn run() -> ! {
         crate::log::notify_pending();
         let now = crate::arch::monotonic_now();
         let mut cpu = this_cpu().lock();
+
         match cpu.fair.pick() {
             Some((next, entity)) => {
                 let next = next.take();
@@ -1521,6 +1545,7 @@ pub fn run() -> ! {
                 drop(cpu);
                 crate::object::channel::collect_if_needed();
             }
+
             None => {
                 drop(cpu);
                 if steal() {
@@ -1590,6 +1615,7 @@ mod tests {
         crate::arch::mock::set_now(2_000);
         arm(&cpu);
         assert_eq!(crate::arch::mock::timer_deadline(), Some(5_000));
+
         // An earlier one replaces it.
         cpu.clock_due = 3_000;
         arm(&cpu);

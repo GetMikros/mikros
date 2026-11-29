@@ -43,6 +43,7 @@ const INFO_BASIC: u32 = 1;
 const PEER_CLOSED: u32 = 1 << 2;
 const ACCESS_DENIED: sys::Status = -13;
 const INFO_BASIC_SIZE: usize = 24;
+
 /// The app ID of the program when it runs as the restart probe, and as
 /// the on-demand demand probe and its dependency.
 const RESTART_PROBE: &str = "system.restart-probe";
@@ -71,6 +72,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     match managed.header.app_id.as_str() {
         // The restart probe fails at once, every time.
         RESTART_PROBE => return 1,
@@ -84,6 +86,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     if !boot_handles(&managed.handles) {
         return BOOT_HANDLES;
     }
+
     if !priority(&managed.handles, managed.header.thread.raw()) {
         return PRIORITY;
     }
@@ -97,6 +100,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let provider = ServerEnd::<Provider>::new(managed.handles.remove(at).handle);
     let provider = ProviderAsyncServer::new(provider, reactor.clone());
     let header = managed.header;
+
     let own = ClientIdentity {
         pid: header.pid,
         user: header.user,
@@ -133,6 +137,7 @@ fn boot_handles(handles: &[StartupHandle]) -> bool {
         .iter()
         .filter(|h| h.role == HandleRole::User)
         .count();
+
     let (Some(log), Some(info)) = (user(2), user(5)) else {
         return false;
     };
@@ -162,6 +167,7 @@ fn demanded(handles: &mut Vec<StartupHandle>, executor: &mut Executor, reactor: 
     };
     let provider = ServerEnd::<Provider>::new(handles.remove(at).handle);
     let provider = ProviderAsyncServer::new(provider, reactor.clone());
+
     executor.block_on(async {
         let Ok(ProviderRequest::Connect(c)) = provider.next().await else {
             return 1;
@@ -199,6 +205,7 @@ async fn hello(d: &DirectoryAsyncClient, reactor: &Reactor) -> bool {
         }
         let mut bytes = [0u8; 8];
         let (mut len, mut count) = (0, 0);
+
         // SAFETY: the pointers describe `bytes`, `len` and `count`.
         let read = unsafe {
             sys::channel_read(
@@ -386,6 +393,7 @@ async fn probe(
         "checking a permission through the broker",
         decision == Some(Decision::Allowed),
     )?;
+
     check(
         "refusing a missing protocol",
         connect(d, MISSING, None).await.err() == Some(Status::NotFound),
@@ -451,6 +459,7 @@ async fn probe(
         "refusing an unknown permission",
         register(&r, NAMED, "bad", Some("nope")).await.err() == Some(Status::InvalidArgs),
     )?;
+
     let watched = d.watch(NAMED.into()).await;
     check("watching named instances", matches!(watched, Ok(Ok(_))))?;
     let two = register(&r, NAMED, "two", None).await;
@@ -473,6 +482,7 @@ async fn probe(
         "refusing a missing instance",
         connect(d, NAMED, Some("zzz")).await.err() == Some(Status::NotFound),
     )?;
+
     check(
         "refusing a protected instance",
         connect(d, NAMED, Some("secret")).await.err() == Some(Status::AccessDenied),
@@ -496,6 +506,7 @@ async fn probe(
         unregister(&r, "two").await == Err(Status::NotFound),
     )?;
     drop(one);
+
     check(
         "removing an instance whose provider closed",
         told(d, "one", false).await && list(d, NAMED).await == Ok(Vec::new()),

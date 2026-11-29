@@ -106,6 +106,7 @@ pub async fn works(
         return failed("finding the input services");
     };
     let mut opened = Vec::new();
+
     for instance in names {
         let channel = connect::<Input>(directory, INPUT, instance.clone()).await?;
         let input = InputAsyncClient::new(channel, reactor.clone());
@@ -130,6 +131,7 @@ pub async fn works(
             Ok(device) => device,
             Err(_) => return failed("opening after the revocation"),
         };
+
         let Ok(info) = device.get_info().await else {
             return failed("GetInfo");
         };
@@ -145,6 +147,7 @@ pub async fn works(
         } else if !matches!(device.set_leds(1).await, Ok(Err(Status::NotSupported))) {
             return failed("refusing LEDs without LEDs");
         }
+
         if !matches!(device.rumble(1, 1, 1).await, Ok(Err(Status::NotSupported))) {
             return failed("refusing Rumble");
         }
@@ -156,6 +159,7 @@ pub async fn works(
             device: Rc::new(device),
         });
     }
+
     let seen: Rc<RefCell<Vec<Seen>>> = Rc::new(RefCell::new(
         opened.iter().map(|_| Seen::default()).collect(),
     ));
@@ -164,6 +168,7 @@ pub async fn works(
     }
     mikros_rt::log!(Info, "input-probe: waiting for input");
     let deadline = now() + EVENTS_LIMIT;
+
     loop {
         let done = seen
             .borrow()
@@ -198,6 +203,7 @@ async fn watch(
     while let Ok(DeviceEvent::OnEvents(e)) = device.next_event().await {
         let mut seen = seen.borrow_mut();
         let s = &mut seen[at];
+
         for event in &e.events {
             match (event.r#type, event.code, event.value) {
                 (EV_KEY, KEY_A, 1) if !s.key_a => {

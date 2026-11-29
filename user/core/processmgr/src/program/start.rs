@@ -32,6 +32,7 @@ const TMPDIR: [u8; 11] = *b"TMPDIR=/tmp";
 const PERM_READ: u32 = 1 << 0;
 /// The only version of the transfer.
 const VERSION: u32 = 4;
+
 /// The file creation mask of a program whose spawner asks for the
 /// default, which it does with `DEFAULT_UMASK`.
 pub const UMASK: u32 = 0o022;
@@ -122,6 +123,7 @@ fn script_line(file: &[u8]) -> Result<Option<(String, Option<String>)>, Status> 
         .iter()
         .position(|&b| b == b'\n')
         .ok_or(Status::NotSupported)?;
+
     let line = core::str::from_utf8(&head[..end]).map_err(|_| Status::NotSupported)?;
     let blank = [' ', '\t'];
     let line = line.trim_start_matches(blank).trim_end_matches(blank);
@@ -235,6 +237,7 @@ async fn resolve(
 ) -> Result<Program, Status> {
     let normal = path::normalize(path).ok_or(Status::InvalidArgs)?;
     let (origin, rest) = programs.find(&normal).ok_or(Status::NotFound)?;
+
     match origin {
         Origin::None | Origin::Folder { .. } => Err(Status::AccessDenied),
         Origin::Boot(dir) => {
@@ -245,6 +248,7 @@ async fn resolve(
             };
             fs.executable(&at).map(Program::Boot).map_err(status)
         }
+
         Origin::Dir { dir, system, .. } => {
             let name = if rest.is_empty() { "." } else { rest };
             let rights = Rights(Rights::READ.0 | Rights::EXECUTE.0);
@@ -256,6 +260,7 @@ async fn resolve(
                 }
             };
             let attributes = reply(file.get_attributes().await)?.attributes;
+
             if attributes.r#type != NodeType::File
                 || attributes.mode & mikros_bootfs::server::EXECUTE_BITS == 0
             {
@@ -334,6 +339,7 @@ fn load_image(fs: &Rc<Fs>, process: Handle, program: &Program) -> Result<Image, 
         Program::Boot(executable) => executable.shared.raw(),
         Program::File { file, .. } => file.memory.raw(),
     };
+
     let image = mikros_loader::Image {
         file: program.file(),
         shared,
@@ -403,6 +409,7 @@ pub async fn load(
 ) -> Result<(Started, Option<Vec<String>>), Status> {
     let mut executable = resolve_first(fs, lookup, own, path, reactor).await?;
     // A package starts only as one, by a name ending in `.mika`
+
     // (MIKSPEC-0101.R46).
     if executable.file().starts_with(mikros_mika::format::MAGIC) {
         return Err(Status::InvalidArgs);
@@ -427,6 +434,7 @@ pub async fn load(
     let mut process = 0;
     // SAFETY: the pointers describe `name` and `process`.
     check(unsafe { sys::process_create(budget, name.as_ptr(), name.len() as u64, &mut process) })?;
+
     // SAFETY: the handle was just created for us.
     let process = unsafe { OwnedHandle::from_raw(process) };
     let loaded = load_image(fs, process.raw(), &executable)?;
@@ -450,6 +458,7 @@ pub async fn load(
     };
     let top = mikros_loader::stack(process.raw()).map_err(loading)?;
     let mut thread = 0;
+
     // SAFETY: the pointers describe `name` and `thread`.
     check(unsafe {
         sys::thread_create(process.raw(), name.as_ptr(), name.len() as u64, &mut thread)
@@ -462,6 +471,7 @@ pub async fn load(
     check(unsafe { sys::process_start(process.raw(), thread.raw(), entry, top, theirs.raw(), 0) })?;
     // The handle moved into the new process's table.
     let _ = theirs.into_raw();
+
     Ok((
         Started {
             process,
@@ -526,6 +536,7 @@ pub fn with_variables(
     let Some((args, env)) = decode(&bytes) else {
         return Ok(arguments);
     };
+
     let set: Vec<Vec<u8>> = variables
         .iter()
         .map(|(name, value)| format!("{name}={value}").into_bytes())
@@ -648,6 +659,7 @@ pub struct Transfer {
     pub launcher: ClientEnd<Launcher>,
     pub directory: ClientEnd<Directory>,
     pub clock_page: Handle,
+
     /// The time page, when the time service gave it.
     pub time_page: Option<Handle>,
     /// The namespace's entries.
@@ -668,6 +680,7 @@ impl Started {
     pub fn send(&self, transfer: Transfer) -> Result<(), Status> {
         let sent = |r: Result<(), _>| r.map_err(|_| Status::PeerClosed);
         let namespace = transfer.namespace;
+
         let header = StartupHeader {
             version: VERSION,
             pid: transfer.pid,
@@ -681,6 +694,7 @@ impl Started {
             process: same(&self.process)?,
             thread: same(&self.thread)?,
             launcher: transfer.launcher,
+
             directory: transfer.directory,
             time_page: transfer
                 .time_page
@@ -695,6 +709,7 @@ impl Started {
             umask: transfer.umask,
             program: transfer.program,
         };
+
         sent(self.bootstrap.begin(header))?;
         let mut handles = transfer.handles;
         let mut offset = 0;

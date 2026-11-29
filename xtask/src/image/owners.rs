@@ -135,6 +135,7 @@ impl Image {
         leaf: &mut dyn FnMut(&mut [u8]) -> Result<bool>,
     ) -> Result<()> {
         let mut todo = vec![root];
+
         while let Some(logical) = todo.pop() {
             if !seen.insert(logical) {
                 continue;
@@ -191,6 +192,7 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
         "the image is on more than one device"
     );
     let nodesize = u32_at(&sb, 0x94) as usize;
+
     // The system chunks, which the superblock holds, map the chunk tree.
     let array = &sb[0x32b..0x32b + u32_at(&sb, 0xa0) as usize];
     let mut chunks = Vec::new();
@@ -214,6 +216,7 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
     // each maps from as its key's offset.
     let mut all = Vec::new();
     let mut seen = BTreeSet::new();
+
     image.walk(u64_at(&sb, 0x58), &mut seen, &mut |leaf| {
         for i in 0..u32_at(leaf, 0x60) as usize {
             let item = HEADER + ITEM * i;
@@ -238,6 +241,7 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
         }
         Ok(false)
     })?;
+
     let mut seen = BTreeSet::new();
     for root in roots {
         image.walk(root, &mut seen, &mut |leaf| {
@@ -278,6 +282,7 @@ mod tests {
         std::fs::write(tree.join("top"), b"top").unwrap();
         let image = dir.join("owners.btrfs");
         File::create(&image).unwrap().set_len(256 << 20).unwrap();
+
         let made = Command::new("mkfs.btrfs")
             .args([
                 "-q",
@@ -293,6 +298,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(made.success());
+
         make_owned_by_0(&image).unwrap();
         let checked = Command::new("btrfs")
             .args(["check", "--readonly"])
@@ -304,6 +310,7 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&checked.stderr)
         );
+
         // Every inode item of the top level and of the subvolume.
         for tree in ["5", "256"] {
             let dumped = Command::new("btrfs")

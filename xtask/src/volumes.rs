@@ -44,6 +44,7 @@ const RESENT: &str = "sends a command again on a new channel";
 /// types, and the QEMU device ID it is unplugged by.
 const FIRST_LBA: u64 = 34;
 const LAST_LBA: u64 = 2047;
+
 const BTRFS_FIRST_LBA: u64 = 2048;
 const BTRFS_SECTORS: u64 = 128 << 11;
 const EXFAT_FIRST_LBA: u64 = BTRFS_FIRST_LBA + BTRFS_SECTORS;
@@ -58,6 +59,7 @@ const MIKROS_ROOT: &str = "fa730af6-8ba3-42d9-b155-466909d08135";
 const BTRFS_LABEL: &str = "USBBTRFS";
 const EXFAT_LABEL: &str = "GPTEXFAT";
 const DEVICE: &str = "stick";
+
 const LABEL: [u8; 11] = *b"USBSTICK   ";
 /// The second disk: its QEMU device ID, its disk signature, the blocks of
 /// its FAT partition, where its extended partition starts, where its
@@ -72,6 +74,7 @@ const MBR_EXTENDED_FIRST: u64 = 4096;
 const MBR_LOGICAL_OFFSET: u64 = 2048;
 const MBR_SECTORS: u64 = MBR_EXTENDED_FIRST + MBR_LOGICAL_OFFSET + BTRFS_SECTORS;
 const MBR_LABEL: [u8; 11] = *b"MBRFAT     ";
+
 const MBR_BTRFS_LABEL: &str = "MBRBTRFS";
 /// The third disk: its QEMU device ID, its size in sectors and its
 /// label.
@@ -133,6 +136,7 @@ fn write_mbr_stick(dir: &Path) -> Result<()> {
     entry(&mut bytes, 0, 0, 0x01, MBR_FAT_FIRST, MBR_FAT_SECTORS);
     let extended = MBR_SECTORS - MBR_EXTENDED_FIRST;
     entry(&mut bytes, 0, 1, 0x0f, MBR_EXTENDED_FIRST, extended);
+
     // The logical partition starts after its record, by the record's LBA.
     entry(
         &mut bytes,
@@ -182,6 +186,7 @@ fn more_sticks(dir: &Path) -> Vec<String> {
 /// Writes the first USB disk, `usb.img` in `dir`.
 fn write_stick(dir: &Path) -> Result<()> {
     let mut image = Cursor::new(vec![0u8; (SECTORS * gpt::SECTOR) as usize]);
+
     let partitions = [
         gpt::Partition {
             type_guid: uuid::Uuid::parse_str(BASIC_DATA)?,
@@ -205,6 +210,7 @@ fn write_stick(dir: &Path) -> Result<()> {
             last_lba: EXFAT_FIRST_LBA + EXFAT_SECTORS - 1,
         },
     ];
+
     let disk_guid = uuid::Uuid::parse_str(DISK_GUID)?;
     gpt::write(&mut image, SECTORS, disk_guid, &partitions)?;
     let size = (LAST_LBA - FIRST_LBA + 1) * gpt::SECTOR;
@@ -286,6 +292,7 @@ fn exfat_volume(dir: &Path, label: &str) -> Result<Vec<u8>> {
     }
     let bytes = fs::read(&image)?;
     fs::remove_file(&image)?;
+
     let size = bytes.len() as u64;
     let failed = |e| anyhow::anyhow!("putting HELLO.TXT on the exFAT volume: {e:?}");
     let mut volume = mikros_exfat::Volume::mount(Memory(bytes), size, true).map_err(failed)?;
@@ -318,6 +325,7 @@ fn read_exfat(dir: &Path, name: &str) -> Result<Vec<u8>> {
         .output()
         .context("failed to run fsck.exfat")?;
     fs::remove_file(&image)?;
+
     if !output.status.success() {
         bail!(
             "fsck.exfat found the exFAT volume damaged: {}",
@@ -372,6 +380,7 @@ pub fn run(
     let socket = scenario::monitor_socket(dir);
     let extra = more_sticks(dir);
     let mut qemu = scenario::start_with(machine, dir, false, &write_sticks, &extra, false)?;
+
     let deadline = Instant::now() + timeout;
     let ended = (|| -> Result<()> {
         scenario::wait_for_line(&log, READY, &mut qemu, deadline)?;
@@ -396,6 +405,7 @@ pub fn run(
             log.display()
         )
     })?;
+
     if !serial.contains(RESENT) {
         bail!(
             "no command went again across the xHCI restart; serial output in {}",
@@ -417,6 +427,7 @@ pub fn run(
     let sectors = LAST_LBA - FIRST_LBA + 1;
     let again = read_fat(dir, "usb.img", FIRST_LBA, sectors, "AGAIN.TXT")
         .context("reading what the probe wrote across the xHCI restart")?;
+
     if again != AGAIN {
         bail!("AGAIN.TXT on the first FAT volume holds {again:?}");
     }
