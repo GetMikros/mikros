@@ -47,6 +47,7 @@ impl Fake {
         };
         put(VENDOR_ID, &header.vendor_id.to_le_bytes());
         put(DEVICE_ID, &header.device_id.to_le_bytes());
+
         put(
             SUBSYSTEM_VENDOR_ID,
             &header.subsystem_vendor_id.to_le_bytes(),
@@ -196,6 +197,7 @@ fn sizes_bars_with_decoding_off_and_restores_them() {
     function.bar(4, BAR_64, 0x40_0000_0000, 8 << 30, u32::MAX);
     let before: Vec<u32> = (0..6).map(|i| fake.read(f, BAR0 + 4 * i, 4)).collect();
     let bars = size_bars(&mut fake, f);
+
     let bar = |index, kind, prefetchable, base, size| Bar {
         index,
         kind,
@@ -255,6 +257,7 @@ fn walks_capabilities() {
     // Power management, then MSI with 64-bit addresses and masking,
     // then MSI-X, whose next pointer leads back to MSI.
     put(0x40, &[0x01, 0x50]);
+
     put(0x50, &[CAP_MSI, 0x70]);
     put(0x52, &((1u16 << 7) | (1 << 8)).to_le_bytes());
     put(0x70, &[CAP_MSIX, 0x50]);
@@ -282,6 +285,7 @@ fn chooses_how_to_reset_a_function() {
             put(function, offset, &[id, next]);
         }
     };
+
     // A PCI Express function level reset comes first.
     let flr = at(0, 1, 0);
     let f = fake.add(flr, &VIRTIO_BLOCK, 0);
@@ -294,6 +298,7 @@ fn chooses_how_to_reset_a_function() {
     list(f, &[(CAP_PCIE, 0x40), (CAP_AF, 0x50)]);
     put(f, 0x53, &[1 << 1]);
     assert_eq!(reset_method(&fake, af, 0), Some(Reset::AfFlr(0x50)));
+
     // Then D3hot to D0, unless No_Soft_Reset is set.
     let pm = at(0, 3, 0);
     let f = fake.add(pm, &VIRTIO_BLOCK, 0);
@@ -308,6 +313,7 @@ fn chooses_how_to_reset_a_function() {
     // Then the secondary bus reset of the bridge above, for the only
     // device on that bus, but not for one of two.
     let bridge = at(0, 5, 0);
+
     let f = fake.add(bridge, &VIRTIO_BLOCK, 1);
     put(f, usize::from(SECONDARY_BUS), &[1]);
     let alone = at(1, 0, 0);
@@ -347,6 +353,7 @@ fn looks_for_the_bridge_above_a_function_only_where_it_can_be() {
     // A bridge on bus 1 to bus 2, as function 1 of a multi-function
     // device, above the only device of bus 2.
     fake.add(at(1, 4, 0), &VIRTIO_BLOCK, MULTI_FUNCTION);
+
     let f = fake.add(at(1, 4, 1), &VIRTIO_BLOCK, 1);
     f.space[usize::from(SECONDARY_BUS)] = 2;
     let below = at(2, 0, 0);
@@ -388,6 +395,7 @@ fn claims_the_pages_that_memory_bars_touch() {
     // page; an I/O BAR gets exactly its ports; a large BAR its pages.
     let ahci = [memory(5, 0xfcd0_0000, 0x800), io];
     let nvme = [memory(0, 0xfcf0_0000, 0x4000)];
+
     assert_eq!(
         claims(&[&ahci, &nvme]),
         [
@@ -441,6 +449,7 @@ fn claims_nothing_for_a_page_that_another_function_touches() {
             vec![pages_claim(0, 0x50_0000, 0x50_1000)],
         ]
     );
+
     // A BAR of a function that shares one of its pages gets nothing even
     // where another BAR of that function goes on to a page of its own.
     let wide = [memory(0, 0x60_0000, 0x100), memory(1, 0x60_0000, 0x2000)];
@@ -470,6 +479,7 @@ fn writes_and_reads_back_the_bar_properties() {
     );
     function.space[usize::from(COMMAND)] = (COMMAND_IO | COMMAND_MEMORY) as u8;
     let sized = size_bars(&mut fake, f);
+
     let properties = bar_properties(&sized);
     assert_eq!(
         properties,
@@ -499,6 +509,7 @@ fn sizes_again_unless_the_bar_properties_fit() {
         pairs.iter().map(|&(k, v)| (k.into(), v.into())).collect()
     };
     assert!(kept_bars(&fake, f, &good(&[("bar0", "0x1000"), ("bar2", "0x4000")])).is_some());
+
     for properties in [
         // A BAR without its property, or a property without its BAR.
         good(&[("bar0", "0x1000")]),
@@ -544,6 +555,7 @@ fn enables_access_control_on_root_and_downstream_ports() {
     let root = at(0, 1, 0);
     let downstream = at(2, 0, 0);
     let upstream = at(1, 0, 0);
+
     let without = at(0, 2, 0);
     let partial = at(0, 3, 0);
     port(&mut fake, root, 4, Some(0x7F));
@@ -556,6 +568,7 @@ fn enables_access_control_on_root_and_downstream_ports() {
         bridges(&fake, 0, 2),
         [root, without, partial, upstream, downstream]
     );
+
     assert_eq!(enable_acs(&mut fake, root), Some(ACS_WANTED));
     assert_eq!(control(&fake, root), ACS_WANTED);
     assert_eq!(enable_acs(&mut fake, downstream), Some(ACS_WANTED));

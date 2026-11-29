@@ -51,6 +51,7 @@ pub fn main() -> ExitCode {
     let options = Options::of(&run);
     let paint = Paint::stdout(&run);
     let mut failed = false;
+
     for pair in pairs {
         let moved = pair.and_then(|(source, destination)| {
             let done = shift(options, &source, &destination)?;
@@ -71,6 +72,7 @@ pub fn main() -> ExitCode {
             failed = true;
         }
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),
@@ -101,6 +103,7 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
             _ => {}
         }
     }
+
     if metadata.is_dir()
         && let (Ok(from), Some(to)) = (fs::canonicalize(source), resolved(destination))
         && moving::within(&from, &to)
@@ -113,6 +116,7 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
         Err(_) => {}
     }
     // Across file systems: what is in the way goes first, as a rename
+
     // would replace it, then the copy, then the source.
     if let Ok(there) = fs::symlink_metadata(destination) {
         let removed = match there.is_dir() {
@@ -135,6 +139,7 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
 fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), String> {
     let (s, d) = (source.display(), destination.display());
     let kind = metadata.file_type();
+
     if kind.is_symlink() {
         let target = fs::read_link(source).map_err(|e| format!("cannot read the link {s}: {e}"))?;
         std::os::unix::fs::symlink(&target, destination)
@@ -152,6 +157,7 @@ fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), St
         }
     } else if kind.is_file() {
         let mut from = File::open(source).map_err(|e| format!("cannot open {s}: {e}"))?;
+
         let mut to = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -162,6 +168,7 @@ fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), St
     } else {
         return Err(format!("cannot copy {s}: not a file, folder or link"));
     }
+
     if !kind.is_symlink() {
         fs::set_permissions(
             destination,
@@ -201,6 +208,7 @@ const NOT_AUTHORIZED: &str = "not authorized";
 fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
     let from = node::open(source, true).map_err(|e| e.to_string())?;
     let to = node::open(destination, true).map_err(|e| e.to_string())?;
+
     for default in [false, true] {
         if default && !folder {
             continue;
@@ -213,6 +221,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
         if default && entries.is_empty() {
             continue;
         }
+
         let extended = node::extended(&entries);
         match to.set_acl(default, entries, FOREVER) {
             Ok(Ok(_)) => {}

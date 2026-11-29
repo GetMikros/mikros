@@ -14,6 +14,7 @@ pub fn sgr(pen: &mut Cell, params: &[Option<u32>], sub: &[Vec<Option<u32>>]) {
         return;
     }
     let mut i = 0;
+
     while i < params.len() {
         let p = params[i].unwrap_or(0);
         match p {
@@ -35,6 +36,7 @@ pub fn sgr(pen: &mut Cell, params: &[Option<u32>], sub: &[Vec<Option<u32>>]) {
             24 => pen.attrs &= !UNDERLINE,
             25 => pen.attrs &= !BLINK,
             27 => pen.attrs &= !REVERSE,
+
             28 => pen.attrs &= !INVISIBLE,
             29 => pen.attrs &= !STRIKE,
             30..=37 => pen.fg = Color::Indexed((p - 30) as u8),
@@ -56,6 +58,7 @@ pub fn sgr(pen: &mut Cell, params: &[Option<u32>], sub: &[Vec<Option<u32>>]) {
             }
             _ => {}
         }
+
         i += 1;
     }
 }
@@ -78,6 +81,7 @@ fn extended(rest: &[Option<u32>], sub: &[Option<u32>]) -> (Option<Color>, usize)
         };
         return (color, 0);
     }
+
     match rest {
         [Some(5), n, ..] => (byte(*n).map(Color::Indexed), 2),
         [Some(2), r, g, b, ..] => {

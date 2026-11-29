@@ -63,6 +63,7 @@ pub async fn launch(
 ) -> Result<Started, String> {
     handles.extend(boot.priority(service.priority)?);
     handles.extend(boot.give(&service.boot_handles)?);
+
     let (provider, server) = endpoints::<Provider>().map_err(|e| format!("{e:?}"))?;
     handles.push(StartupHandle {
         role: HandleRole::Provider,
@@ -76,6 +77,7 @@ pub async fn launch(
         id: STDOUT_ID,
         handle: output,
     });
+
     handles.push(StartupHandle {
         role: HandleRole::Stderr,
         id: STDERR_ID,
@@ -92,6 +94,7 @@ pub async fn launch(
         working_directory: None,
         umask: u32::MAX,
     };
+
     match launcher.spawn(request).await {
         Ok(Ok(spawned)) => Ok(Started {
             pid: spawned.pid,

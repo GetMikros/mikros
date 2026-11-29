@@ -99,6 +99,7 @@ impl Server {
         self.with_window(surface, |w| w.snapped = None);
         let from = window.frame;
         let along = i64::from(self.pointer.x as i32) - i64::from(from.x);
+
         let x = i64::from(self.pointer.x as i32)
             - along * i64::from(before.width) / i64::from(from.width.max(1));
         let frame = Rect {
@@ -239,6 +240,7 @@ pub(super) fn resize_frame(
     } else {
         i64::from(start.height)
     };
+
     let fit = |size: i64, min: i32, max: i32| {
         let upper = if max > 0 {
             i64::from(max)
@@ -255,6 +257,7 @@ pub(super) fn resize_frame(
     } else {
         i64::from(start.x)
     };
+
     let y = if edges & TOP != 0 && edges & BOTTOM == 0 {
         i64::from(start.y) + i64::from(start.height) - i64::from(height)
     } else {
@@ -304,6 +307,7 @@ pub(super) fn band_edges(frame: Rect, (x, y): (i32, i32)) -> Option<u32> {
     } else if x >= right {
         edges |= RIGHT;
     }
+
     if y < top {
         edges |= TOP;
     } else if y >= bottom {
@@ -360,6 +364,7 @@ mod tests {
             resize_frame(start, RIGHT, (50, 999), free, free),
             rect(100, 100, 450, 300)
         );
+
         // The client's sizes bound it, and the fixed edge stays put.
         assert_eq!(
             resize_frame(start, LEFT, (-500, 0), free, (600, 0)),

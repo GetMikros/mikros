@@ -25,6 +25,7 @@ pub struct Unit {
     pub capability: u16,
     /// The physical address of its registers.
     pub base: u64,
+
     /// The device IDs whose DMA and interrupts it handles.
     pub devices: Vec<RangeInclusive<u16>>,
     /// The I/O APICs behind it, by ID, with the device ID their
@@ -85,6 +86,7 @@ pub fn dte_bits(setting: u8) -> [u64; 2] {
 fn device_entries(bytes: &[u8], unit: &mut Unit) {
     let mut at = 0;
     let mut start = None;
+
     while let Some(&kind) = bytes.get(at) {
         let len = match kind {
             0..64 => 4,
@@ -98,6 +100,7 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
         let Some(entry) = bytes.get(at..at + len) else {
             break;
         };
+
         let id = u16_at(entry, 1).unwrap_or(0);
         let setting = entry[3];
         // Alias entries give the ID the devices' DMA arrives with.
@@ -110,6 +113,7 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
                 unit.settings.push((alias..=alias, setting));
             }
         };
+
         match kind {
             1 => add(unit, 0..=u16::MAX, None, setting),
             2 | 66 | 70 => add(unit, id..=id, alias, setting),
@@ -138,6 +142,7 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
 pub fn units(ivrs: &[u8]) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::new();
     let mut at = BLOCKS;
+
     while let (Some(&kind), Some(len)) = (ivrs.get(at), u16_at(ivrs, at + 2)) {
         let len = usize::from(len);
         let Some(b) = ivrs.get(at..at + len).filter(|_| len >= 4) else {
@@ -154,6 +159,7 @@ pub fn units(ivrs: &[u8]) -> Vec<Unit> {
         else {
             continue;
         };
+
         let mut unit = Unit {
             kind,
             segment,
@@ -198,6 +204,7 @@ pub struct Reserved {
 pub fn reserved(ivrs: &[u8]) -> Vec<Reserved> {
     let mut out = Vec::new();
     let mut at = BLOCKS;
+
     while let (Some(&kind), Some(len)) = (ivrs.get(at), u16_at(ivrs, at + 2)) {
         let len = usize::from(len);
         let Some(b) = ivrs.get(at..at + len).filter(|_| len >= 4) else {
@@ -215,6 +222,7 @@ pub fn reserved(ivrs: &[u8]) -> Vec<Reserved> {
             0x22 => Devices::Range(first..=aux),
             _ => continue,
         };
+
         let flags = b[1];
         out.push(Reserved {
             // These blocks name devices of segment 0.

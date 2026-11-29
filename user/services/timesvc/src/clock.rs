@@ -126,6 +126,7 @@ impl Time {
             mikros_rt::log!(Warning, "time: reading the real-time clock failed");
             return;
         };
+
         // `SetUtc` may have set the time while the clock was read.
         if self.set_since_boot.get() {
             return;
@@ -214,6 +215,7 @@ pub async fn serve(
     client: ClientIdentity,
 ) {
     let server = Rc::new(ClockAsyncServer::new(end, reactor.clone()));
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -226,6 +228,7 @@ pub async fn serve(
                 // connection close.
                 None => return,
             },
+
             ClockRequest::SetUtc(set, responder) => {
                 let reason = String::from("set the time");
                 let result = match time.may_set(&client, reason).await {
@@ -239,6 +242,7 @@ pub async fn serve(
                 };
                 responder.reply(s, result)
             }
+
             ClockRequest::GetTimezone(_, responder) => {
                 let name = time.zone.borrow().name.clone();
                 responder.reply(s, ClockGetTimezoneResponse { name })

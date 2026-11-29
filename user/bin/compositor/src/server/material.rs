@@ -31,6 +31,7 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::Materials => {
                 let mikros_material_v1::Request::GetMaterial { id, surface } =
@@ -54,6 +55,7 @@ impl Server {
                 self.surface_mut(surface)?.material = Some(id.0);
                 Ok(())
             }
+
             Resource::Material(surface) => {
                 match mikros_surface_material_v1::Request::decode(request.opcode, args)
                     .map_err(invalid)?
@@ -91,6 +93,7 @@ impl Server {
         self.client_mut(request)
             .resource(request.object, region, &wl_region::INTERFACE)?;
         let rects = self.regions.get(&(request.client, region));
+
         let area = Area::of(rects.map(Vec::as_slice).unwrap_or_default());
         let Some(surface) = self.surfaces.get_mut(&surface) else {
             let code = mikros_surface_material_v1::error::NO_SURFACE;

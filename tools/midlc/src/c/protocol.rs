@@ -31,6 +31,7 @@ impl Gen<'_> {
             .unwrap();
         }
         out.push('\n');
+
         for m in methods {
             match &m.kind {
                 MethodKind::TwoWay {
@@ -55,6 +56,7 @@ impl Gen<'_> {
     /// statements that fill `midl_request` from them.
     fn params(&self, fields: &[Field]) -> (String, String) {
         let (mut params, mut fill) = (String::new(), String::new());
+
         for f in fields {
             let field = ident(&f.name);
             let param = match TAKEN.contains(&f.name.as_str()) || f.name.starts_with("midl_") {
@@ -62,11 +64,13 @@ impl Gen<'_> {
                 false => field.clone(),
             };
             let target = format!("midl_request.{field}");
+
             match &f.ty {
                 Type::Array { .. } => {
                     write!(params, "const {}, ", self.cdecl(&f.ty, &param)).unwrap();
                     writeln!(fill, "memcpy({target}, {param}, sizeof {target});").unwrap();
                 }
+
                 Type::Named { name, optional } => {
                     let c = self.cname(name);
                     match self.decl_of(name) {
@@ -89,6 +93,7 @@ impl Gen<'_> {
                         }
                     }
                 }
+
                 _ => {
                     write!(params, "{}, ", self.cdecl(&f.ty, &param)).unwrap();
                     writeln!(fill, "{target} = {param};").unwrap();
@@ -144,6 +149,7 @@ impl Gen<'_> {
             Some(e) => (format!(", {}", self.cdecl(e, "*error")), ", error"),
             None => (String::new(), ""),
         };
+
         let body = match error {
             None => format!(
                 "uint32_t at = mikros_midl_claim(d, {resp_size}u);\n{resp_decode}(void)at;\nreturn mikros_midl_decoder_finish(d);\n"
@@ -158,6 +164,7 @@ impl Gen<'_> {
         let reply = format!(
             "/* Decodes the reply to {base} that `d` holds into `response`; on a\n * failure, the values are not valid and their handles are closed. */\nstatic inline mikros_midl_status_t {base}_reply(mikros_midl_decoder_t *d{resp_param}{err_param})\n{{\nuint32_t txid;\nuint32_t ordinal;\nuint16_t flags;\nmikros_midl_header(d, &txid, &ordinal, &flags);\n(void)txid;\nif (ordinal != {base}_ORDINAL || (flags & MIKROS_MIDL_FLAG_FLEXIBLE) != 0) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\nif (d->status == MIKROS_MIDL_OK && (flags & MIKROS_MIDL_FLAG_UNKNOWN_METHOD) != 0) {{\nmikros_midl_status_t s = mikros_midl_decoder_finish(d);\nreturn s == MIKROS_MIDL_OK ? MIKROS_MIDL_UNKNOWN_METHOD : s;\n}}\n{body}}}\n"
         );
+
         out.push_str(&indented(&reply));
         out.push('\n');
         out.push_str(&doc(&m.doc, ""));
@@ -208,6 +215,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let union = match members.is_empty() {
             true => String::new(),
             false => format!("    union {{\n{members}    }};\n"),

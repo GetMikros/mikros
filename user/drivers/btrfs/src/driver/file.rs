@@ -27,6 +27,7 @@ impl Connection {
     ) -> Result<NodeSetAttributesResponse, Error> {
         self.require_write()?;
         self.allowed(&self.open, Rights::WRITE)?;
+
         let changes = Changes {
             mode: q
                 .mask
@@ -96,6 +97,7 @@ impl Connection {
             Err(EAGAIN) => 0,
             Err(e) => return Err(error(e)),
         };
+
         let node = self.open.node.clone();
         blocking(&self.fs.reactor, move || {
             let n = node
@@ -129,6 +131,7 @@ impl Connection {
         // way, as it would change the file under the runner.
         let _writing = self.fs.shares.writing(self.open.key);
         let node = self.open.node.clone();
+
         let written = blocking(&self.fs.reactor, move || {
             let mut done = 0;
             let mut at = offset;
@@ -198,6 +201,7 @@ impl Connection {
         let (_, server_end) = koids(q.source.handle()).ok_or(Error::Invalid)?;
         let connection = self.fs.connections.borrow().get(&server_end).cloned();
         let (source, rights) = connection.ok_or(Error::CrossDevice)?;
+
         if !rights.contains(Rights::READ) {
             return Err(Error::AccessDenied);
         }
@@ -226,6 +230,7 @@ impl Connection {
         if !read && !may_execute {
             return Err(Error::AccessDenied);
         }
+
         self.file()?;
         let private = flags.contains(MemoryFlags::PRIVATE);
         let write = flags.contains(MemoryFlags::WRITE);
@@ -239,6 +244,7 @@ impl Connection {
                 self.require_write()?;
             }
         }
+
         let file = self.fs.shared(&self.open)?;
         // An object to write, or to run from, waits while the other is in
         // use; the check and the making of the object are one step, as
@@ -252,6 +258,7 @@ impl Connection {
         {
             return Err(Error::Busy);
         }
+
         let rights = crate::driver::share::rights(read, write, execute);
         let memory = match private {
             true if write || !self.open.node.unchangeable() => file.clone_private(rights)?,

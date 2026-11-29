@@ -41,6 +41,7 @@ pub fn interactive_args(args: &mut Vec<String>, ps2: bool, display_given: bool, 
             .map(String::from),
         );
     }
+
     if let Some(at) = args.iter().position(|a| a == "-display") {
         if let Some(value) = args.get_mut(at + 1)
             && value.starts_with("gtk")
@@ -105,6 +106,7 @@ pub struct MachineArgs {
     /// Number of processors.
     #[arg(long, default_value_t = 2)]
     pub cpus: u32,
+
     /// The graphics device.
     #[arg(long, value_enum, default_value_t = Gpu::Virtio)]
     pub gpu: Gpu,
@@ -210,6 +212,7 @@ pub fn args(
     if firmware.secure_boot {
         push(&["-global", "driver=cfi.pflash01,property=secure,value=on"]);
     }
+
     push(&[
         "-cpu",
         match processor {
@@ -373,6 +376,7 @@ mod tests {
             image,
         );
         assert_eq!(after(&without, "-cpu"), ["max"]);
+
         let intel = args(
             &machine(),
             Processor::EmulatedIntel,
@@ -385,6 +389,7 @@ mod tests {
             after(&intel, "-machine"),
             ["q35,accel=tcg,kernel-irqchip=split"]
         );
+
         let hidden = args(
             &machine(),
             Processor::HostWithoutRdclNo,
@@ -415,6 +420,7 @@ mod tests {
             image,
         );
         let devices = after(&a, "-device");
+
         assert_eq!(
             devices,
             [
@@ -432,6 +438,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert!(
             !after(&a, "-device")
                 .iter()
@@ -476,6 +483,7 @@ mod tests {
         );
         m.disk = Disk::Ahci;
         m.gpu = Gpu::Venus;
+
         let a = args(
             &m,
             Processor::Emulated,

@@ -57,6 +57,7 @@ fuzz_target!(|ops: Vec<Op>| {
     let mut table = HandleTable::new();
     let mut model: HashMap<Handle, u32> = HashMap::new();
     let object: Arc<dyn Object> = Arc::new(Plain(Header::new(ObjectType::Event)));
+
     for op in ops.iter().take(512) {
         match op {
             Op::Insert(rights) => {
@@ -81,6 +82,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     Err(_) => assert_eq!(expected, None),
                 }
             }
+
             Op::Replace(p, rights) => {
                 let h = pick(p, &model);
                 let expected = model.get(&h).and_then(|&r| derived(r, *rights));
@@ -98,6 +100,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 assert_eq!(table.check(h, &[], *required).is_ok(), expected);
             }
         }
+
         assert_eq!(table.len(), model.len());
         for (&h, &rights) in &model {
             assert_eq!(table.get(h).unwrap().rights, rights);

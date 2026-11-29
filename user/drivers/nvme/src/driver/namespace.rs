@@ -73,6 +73,7 @@ impl Namespace {
         let touched = &pages[first..first + count];
         let prp1 = touched[0] + within;
         let mut list = None;
+
         let prp2 = match count {
             1 => 0,
             2 => touched[1],
@@ -86,6 +87,7 @@ impl Namespace {
                 at
             }
         };
+
         let blocks = (len / u64::from(self.block_size)) as u32;
         let command = Command::read_write(write, self.nsid, block, blocks, prp1, prp2, fua);
         let mark = self.controller.unconfirmed.mark();
@@ -138,6 +140,7 @@ impl Namespace {
                 count -= n;
                 ranges += 1;
             }
+
             let command = Command {
                 opcode: DATASET_MANAGEMENT,
                 nsid: self.nsid,
@@ -153,6 +156,7 @@ impl Namespace {
             }
             done.map_err(Status::from)?;
         }
+
         Ok(())
     }
 }

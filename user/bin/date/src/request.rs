@@ -12,6 +12,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Text,
         "+ and the format to write the time in, with the conversions of strftime",
     )],
+
     options: &[
         Opt::both("utc", 'u', "write and read times in UTC"),
         Opt::both("date", 'd', "write this time instead of now").takes("date", Kind::Text),
@@ -106,6 +107,7 @@ pub fn request(run: &Run) -> Result<Request, String> {
             None => return Err(format!("the format must start with +: {format}")),
         }
     }
+
     if run.has("-I") {
         outputs.push(Output::Iso(precision(run.value("-I"))));
     }
@@ -146,12 +148,14 @@ pub fn with_iso_default(arguments: Vec<String>) -> Vec<String> {
     let mut out = Vec::with_capacity(arguments.len());
     let mut value_next = false;
     let mut ended = false;
+
     for argument in arguments {
         if value_next || ended || argument == "-" || !argument.starts_with('-') {
             value_next = false;
             out.push(argument);
             continue;
         }
+
         if argument == "--" {
             ended = true;
         } else if argument == "--iso-8601" {
@@ -161,6 +165,7 @@ pub fn with_iso_default(arguments: Vec<String>) -> Vec<String> {
             value_next = !long.contains('=') && takes_long(long);
         } else {
             let mut rewritten = None;
+
             for (at, c) in argument.char_indices().skip(1) {
                 let last = at + c.len_utf8() == argument.len();
                 if c == 'I' && last {
@@ -177,6 +182,7 @@ pub fn with_iso_default(arguments: Vec<String>) -> Vec<String> {
                 continue;
             }
         }
+
         out.push(argument);
     }
     out
@@ -254,6 +260,7 @@ mod tests {
             (Source::Now, Output::Iso(Precision::Date))
         );
         let r = request_of(&["-Iseconds", "-r", "f"]).unwrap();
+
         assert_eq!(
             (r.source, r.output),
             (
@@ -304,6 +311,7 @@ mod tests {
         assert_eq!(write(Output::Default), "2026-11-15 10:08:07 CET\n");
         assert_eq!(write(Output::Format("%H".into())), "10\n");
         assert_eq!(write(Output::Iso(Precision::Date)), "2026-11-15\n");
+
         assert_eq!(
             write(Output::Iso(Precision::Seconds)),
             "2026-11-15T10:08:07+01:00\n"

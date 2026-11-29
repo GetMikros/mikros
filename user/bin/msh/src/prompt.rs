@@ -31,11 +31,13 @@ const COLOURS: [&str; 8] = [
 pub fn expand(template: &str, cx: &Context) -> String {
     let mut out = String::new();
     let mut chars = template.chars().peekable();
+
     while let Some(c) = chars.next() {
         if c != '%' {
             out.push(c);
             continue;
         }
+
         match chars.next() {
             Some('n') => out.push_str(cx.user),
             Some('m') => out.push_str(cx.host.split('.').next().unwrap_or("")),
@@ -51,6 +53,7 @@ pub fn expand(template: &str, cx: &Context) -> String {
                 let (y, m, d) = civil_from_days(cx.local_time.div_euclid(86_400));
                 out.push_str(&format!("{:02}-{m:02}-{d:02}", y.rem_euclid(100)));
             }
+
             Some('F') => {
                 let mut name = String::new();
                 if chars.peek() == Some(&'{') {
@@ -66,6 +69,7 @@ pub fn expand(template: &str, cx: &Context) -> String {
                     out.push_str(&code);
                 }
             }
+
             Some('f') => out.push_str("\x1b[39m"),
             Some('B') => out.push_str("\x1b[1m"),
             Some('b') => out.push_str("\x1b[22m"),

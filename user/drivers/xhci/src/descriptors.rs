@@ -121,6 +121,7 @@ impl Configuration {
             interfaces: Vec::new(),
         };
         let mut at = 0;
+
         while at + 2 <= bytes.len() {
             let length = usize::from(bytes[at]);
             if length < 2 || at + length > bytes.len() {
@@ -128,6 +129,7 @@ impl Configuration {
             }
             let d = &bytes[at..at + length];
             let interfaces = &mut configuration.interfaces;
+
             match d[1] {
                 INTERFACE if length >= 9 => interfaces.push(Interface {
                     number: d[2],
@@ -137,6 +139,7 @@ impl Configuration {
                     protocol: d[7],
                     endpoints: Vec::new(),
                 }),
+
                 ENDPOINT if length >= 7 => {
                     if let Some(interface) = interfaces.last_mut() {
                         interface.endpoints.push(Endpoint {
@@ -158,6 +161,7 @@ impl Configuration {
                 }
                 _ => {}
             }
+
             at += length;
         }
         Some(configuration)

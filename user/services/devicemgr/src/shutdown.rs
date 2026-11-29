@@ -106,6 +106,7 @@ pub async fn watch(m: Rc<Manager>) {
             .await;
     }
     mikros_rt::log!(Info, "device-manager: stopping, removing every device");
+
     let roots: Vec<(u64, bool)> = m
         .devices
         .borrow()
@@ -123,6 +124,7 @@ pub async fn watch(m: Rc<Manager>) {
             supervise::remove_within(m.clone(), child, EJECT_STOP_LIMIT).await;
         }
     }
+
     prepare_acpi(&m).await;
     mikros_rt::log!(
         Info,
@@ -153,6 +155,7 @@ async fn prepare_acpi(m: &Manager) {
         pin!(client.prepare_shutdown(m.power_off.get(), resources)),
         pin!(m.reactor.sleep_until(deadline)),
     );
+
     let reply = poll_fn(|cx| {
         if let Poll::Ready(reply) = call.as_mut().poll(cx) {
             return Poll::Ready(Some(reply));
@@ -163,6 +166,7 @@ async fn prepare_acpi(m: &Manager) {
         }
     })
     .await;
+
     match reply {
         Some(Ok(Ok(_))) => {
             mikros_rt::log!(

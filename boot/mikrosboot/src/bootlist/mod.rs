@@ -30,6 +30,7 @@ pub enum Error {
     Missing(String),
     /// The path names a file but leads to something else.
     NotAFile(String),
+
     /// The path names a directory, or leads through one, but leads to
     /// something else.
     NotADirectory(String),
@@ -142,6 +143,7 @@ impl<D: Disk> Walk<'_, D> {
         path: &str,
     ) -> Result<Resolved, Error> {
         let mut queue: Vec<Vec<u8>> = components.iter().rev().map(|c| c.to_vec()).collect();
+
         while let Some(name) = queue.pop() {
             match &name[..] {
                 b"" | b"." => continue,
@@ -157,6 +159,7 @@ impl<D: Disk> Walk<'_, D> {
                 .volume
                 .lookup(dir, &name)?
                 .ok_or_else(|| Error::Missing(path.to_string()))?;
+
             match self.volume.inode(node)?.kind {
                 Kind::Directory => dirs.push(node),
                 Kind::Symlink => {
@@ -174,6 +177,7 @@ impl<D: Disk> Walk<'_, D> {
                 _ => return Err(Error::NotADirectory(path.to_string())),
             }
         }
+
         let node = *dirs.last().expect("the root is never left");
         Ok(Resolved {
             dirs,
@@ -207,6 +211,7 @@ impl<D: Disk> Walk<'_, D> {
         found: &mut Vec<(String, Node)>,
     ) -> Result<(), Error> {
         let dir = *dirs.last().expect("a directory");
+
         for (name, _) in self.volume.entries(dir)? {
             let path = match core::str::from_utf8(&name) {
                 Ok(name) => alloc::format!("{prefix}/{name}"),
@@ -242,6 +247,7 @@ pub fn modules<D: Disk>(
         modules: Vec::new(),
         seen: BTreeSet::new(),
     };
+
     for line in lines {
         let components: Vec<&[u8]> = line.path.split('/').map(str::as_bytes).collect();
         let mut links = 0;

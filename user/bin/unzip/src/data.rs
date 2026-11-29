@@ -31,6 +31,7 @@ pub fn overlapping<F: Read + Seek>(file: &mut F, directory: &Directory) -> Resul
         spans.push((record.offset, end, &record.name));
     }
     spans.sort();
+
     for pair in spans.windows(2) {
         if pair[0].1 > pair[1].0 {
             return Err(format!(
@@ -153,6 +154,7 @@ pub mod tests {
     pub fn archive(entries: &[Crafted]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut central = Vec::new();
+
         for e in entries {
             let packed = match e.deflate {
                 true => {
@@ -166,6 +168,7 @@ pub mod tests {
             let crc = e.crc.unwrap_or_else(|| crc32fast::hash(&e.data));
             let size = e.size.unwrap_or(e.data.len() as u64) as u32;
             let offset = e.offset.unwrap_or(out.len() as u64) as u32;
+
             let fixed = |out: &mut Vec<u8>| {
                 out.extend(20u16.to_le_bytes());
                 out.extend(e.flags.to_le_bytes());
@@ -190,6 +193,7 @@ pub mod tests {
             central.extend(offset.to_le_bytes());
             central.extend(e.name.as_bytes());
         }
+
         let start = out.len() as u32;
         let size = central.len() as u32;
         out.extend(central);

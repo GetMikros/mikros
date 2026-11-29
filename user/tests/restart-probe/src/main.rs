@@ -58,6 +58,7 @@ const DISK_DRIVERS: [&str; 3] = [
     "system.driver.nvme",
     "system.driver.ahci",
 ];
+
 const ACPI_DRIVER: &str = "system.driver.acpi";
 /// The app ID that kills the ACPI server.
 const ACPI_PROBE: &str = "system.acpi-restart-probe";
@@ -70,6 +71,7 @@ const FOREVER: i64 = i64::MAX;
 /// test machine's root partition holds with its libraries and the dynamic
 /// linker, and the probe's boot file system does not.
 const BINARY: &str = "/system/services/system.restart-probe/restart-probe";
+
 const DYNAMIC: &str = "dynamic";
 const LIBRARY_USER: &str = "/system/bin/library-user";
 /// The user of the caller, for `Spawn`, and the rights of a handle copy.
@@ -83,6 +85,7 @@ const RESTART_LIMIT: i64 = 30_000 * MS;
 /// reconnect the drivers below it: the bus driver adds its functions at
 /// once.
 const SETTLE: i64 = 3_000 * MS;
+
 /// Before the kill, how long the drivers must run unchanged, and how long
 /// after that the probe waits for the last of them to complete `Start`:
 /// a driver whose bus channel closes during `Start` fails it, which the
@@ -135,6 +138,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     }
     let log = log.and_then(|log| duplicate(&log.handle));
     let header = managed.header;
+
     let copy = arguments(&header.arguments).iter().any(|a| a == DYNAMIC);
     let directory = DirectoryAsyncClient::new(header.directory, reactor.clone());
     let launcher = LauncherAsyncClient::new(header.launcher, reactor.clone());
@@ -184,6 +188,7 @@ async fn root(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Option<Nod
         }
         let _ = reactor.sleep_until(now() + 50 * MS).await;
     }
+
     let (client, server) = endpoints::<Filesystem>().ok()?;
     let connected = directory
         .connect(FILESYSTEM.into(), Some("root".into()), server.into_handle())
@@ -217,6 +222,7 @@ async fn kill(
             (before, since) = (running, now());
         }
     }
+
     let _ = reactor.sleep_until(now() + STARTING).await;
     let before = drivers(launcher).await?;
     let found: Vec<(String, u32)> = before
@@ -248,6 +254,7 @@ async fn restarted(
 ) -> Option<()> {
     let limit = now() + RESTART_LIMIT;
     let is_killed = |app: &str| killed.iter().any(|(a, _)| a == app);
+
     loop {
         let running = drivers(launcher).await?;
         let again = |app: &String| {
@@ -264,6 +271,7 @@ async fn restarted(
         }
         let _ = reactor.sleep_until(now() + 100 * MS).await;
     }
+
     let _ = reactor.sleep_until(now() + SETTLE).await;
     let after = drivers(launcher).await?;
     for (other, pid) in before.iter().filter(|(a, _)| !is_killed(a)) {
@@ -328,6 +336,7 @@ async fn bus(
     let (file, server) = endpoints::<Node>().ok()?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rights = Rights(Rights::READ.0 | Rights::WRITE.0);
+
     if !matches!(
         root.open(FILE.into(), flags, 0o644, rights, server).await,
         Ok(Ok(_))
@@ -346,6 +355,7 @@ async fn bus(
         }
         Some(())
     };
+
     let read_back = async |pieces: u32| -> Option<()> {
         for i in 0..pieces {
             let at = u64::from(i) * PIECE as u64;
@@ -405,6 +415,7 @@ async fn dynamic(launcher: &LauncherAsyncClient, log: Option<OwnedHandle>) -> Op
         })
         .into_iter()
         .collect();
+
     let Ok(pid) = spawn(launcher, BINARY, &[BINARY, DYNAMIC], handles).await else {
         return failed("starting a copy of the probe");
     };
@@ -460,6 +471,7 @@ async fn spawn(
         working_directory: None,
         umask: u32::MAX,
     };
+
     match launcher.spawn(request).await {
         Ok(Ok(spawned)) => Ok(spawned.pid),
         Ok(Err(status)) => Err(Some(status)),

@@ -24,6 +24,7 @@ pub mod console;
 pub mod coverage;
 pub mod cpu;
 pub mod deadline;
+
 #[cfg(feature = "diag")]
 pub mod diag;
 pub mod elf;
@@ -37,6 +38,7 @@ pub mod gaps;
 pub mod heap;
 pub mod init;
 pub mod ktimer;
+
 pub mod lock_order;
 pub mod log;
 pub mod memory_object;
@@ -50,6 +52,7 @@ pub mod panic;
 pub mod port;
 pub mod process;
 pub mod publish;
+
 pub mod random;
 pub mod ranges;
 pub mod regions;

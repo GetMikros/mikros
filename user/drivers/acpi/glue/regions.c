@@ -79,6 +79,7 @@ static ACPI_STATUS refuse(struct region *region, INT32 status)
  * deactivates it. */
 static ACPI_STATUS setup(ACPI_ADR_SPACE_SETUP inner, ACPI_HANDLE handle, UINT32 function,
                          void *handler_context, void **region_context)
+
 {
     if (function == ACPI_REGION_DEACTIVATE) {
         struct region *region = *region_context;
@@ -98,6 +99,7 @@ static ACPI_STATUS setup(ACPI_ADR_SPACE_SETUP inner, ACPI_HANDLE handle, UINT32 
         *region_context = NULL;
         return status;
     }
+
     struct region *region = ACPI_ALLOCATE_ZEROED(sizeof(*region));
     if (!region) {
         return AE_NO_MEMORY;
@@ -130,6 +132,7 @@ static ACPI_STATUS io_setup(ACPI_HANDLE handle, UINT32 function, void *handler_c
  * pages unless they are already: NULL, with `refused` set, when their
  * resource was refused. */
 static UINT8 *memory_at(struct region *region, UINT64 address, UINT32 bytes, ACPI_STATUS *refused)
+
 {
     struct pages *pages;
     for (pages = region->mapped; pages; pages = pages->next) {
@@ -143,6 +146,7 @@ static UINT8 *memory_at(struct region *region, UINT64 address, UINT32 bytes, ACP
         *refused = refuse(region, status);
         return NULL;
     }
+
     pages = ACPI_ALLOCATE_ZEROED(sizeof(*pages));
     if (!pages) {
         AcpiOsUnmapMemory(ACPI_TO_POINTER(at), bytes);
@@ -173,6 +177,7 @@ static ACPI_STATUS memory_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address
     if (!at) {
         return failed;
     }
+
     switch (function) {
     case ACPI_READ:
         switch (width) {
@@ -191,6 +196,7 @@ static ACPI_STATUS memory_handler(UINT32 function, ACPI_PHYSICAL_ADDRESS address
         }
         return AE_OK;
     case ACPI_WRITE:
+
         switch (width) {
         case 8:
             *(volatile UINT8 *)at = (UINT8)*value;

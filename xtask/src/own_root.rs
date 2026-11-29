@@ -31,6 +31,7 @@ pub fn run(
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
     let system = build::test_image_path(kind, &format!("{name}.img"));
+
     let command_line = format!("test={name} {extra}");
     let command_line = command_line.trim();
     image::create_with_system(kind, built, &system, &dir.join("disk.img"), command_line)?;
@@ -46,6 +47,7 @@ pub fn run(
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let Some(status) = status else {
@@ -94,6 +96,7 @@ fn root_config_file(disk: &Path, name: &str) -> Result<Option<Vec<u8>>> {
     let (start, size) = root
         .range(SECTOR, last)
         .context("the root partition is not on the disk")?;
+
     let disk = Slice {
         disk: image,
         start,

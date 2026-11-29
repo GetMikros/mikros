@@ -74,6 +74,7 @@ impl Edu {
             sys::mem_create_physical(s.root_resource, ECAM, BUS_SIZE, 2, &mut config)
         })?;
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         check("mapping the configuration space", unsafe {
             sys::vm_map(
@@ -90,6 +91,7 @@ impl Edu {
         let dev = (0..32).find(|&d| config_read(d, 0) == EDU_ID);
         ensure("finding the edu device", dev.is_some())?;
         let dev = dev.unwrap_or(0);
+
         let bar = u64::from(config_read(dev, 0x10) & !0xF);
         config_write(dev, 0x04, config_read(dev, 0x04) | 0b110);
         let mut mem = 0;
@@ -98,6 +100,7 @@ impl Edu {
             sys::mem_create_physical(s.root_resource, bar, PAGE_SIZE, 2, &mut mem)
         })?;
         let mut regs = 0;
+
         // SAFETY: the out pointer is valid for the call.
         check("mapping the registers", unsafe {
             sys::vm_map(
@@ -207,6 +210,7 @@ pub fn dma_through_pins(s: &Startup) -> Result {
     let isolated = crate::boot_logged(b"DMA isolated");
     let copied = mem_read_at::<8>(dst, 0)? == [0xA5; 8];
     ensure("blocking an unpinned page", copied != isolated)?;
+
     if isolated {
         // QEMU's AMD IOMMU does not report the direction of an access, so
         // on AMD-Vi a blocked access from the device is what counts.
@@ -257,6 +261,7 @@ pub fn msi_from_device(s: &Startup) -> Result {
     check("creating the device's Bti", status)?;
     let mut interrupt = 0;
     let mut message = [0u8; 16];
+
     // SAFETY: the pointers describe one handle and one message.
     check("creating a message-signaled interrupt", unsafe {
         sys::interrupt_create_msi(
@@ -274,6 +279,7 @@ pub fn msi_from_device(s: &Startup) -> Result {
         "giving an address the local APICs take",
         address >> 20 == 0xFEE,
     )?;
+
     enable_msi(edu.dev, address, data)?;
     ensure(
         "starting clear",

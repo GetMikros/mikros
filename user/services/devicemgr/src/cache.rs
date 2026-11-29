@@ -44,6 +44,7 @@ const PARTITION_GUID: &str = "partition_guid";
 /// disk has for the disk's location, and the hardware ID of the root
 /// devices of PCI host bridges, whose children are PCI functions.
 const LOCATION: &str = "location";
+
 /// The property that only the boot's EFI system partition gets, which
 /// parents may not give (MIKSPEC-0025.R74).
 pub const BOOT_ESP: &str = "boot_esp";
@@ -189,6 +190,7 @@ impl Profiles {
             }
             live |= word == LIVE;
         }
+
         Profiles {
             root,
             decision: Cell::new(Decision::Pending),
@@ -240,6 +242,7 @@ impl Profiles {
         if let Some(at) = &self.boot_location {
             return location(device, devices).as_deref() == Some(at.as_str());
         }
+
         let Some(guid) = &self.esp else {
             return !removable(device);
         };
@@ -288,6 +291,7 @@ impl Profiles {
             return Vec::new();
         }
         self.replied.borrow_mut().push(id);
+
         let ready = if self.any_fixed_disk() {
             match self.due.borrow_mut().as_mut() {
                 None => false,
@@ -328,6 +332,7 @@ impl Profiles {
                 false => Vec::new(),
             };
         }
+
         // The boot disk is there: its partition driver has not replied.
         if devices
             .iter()
@@ -358,6 +363,7 @@ impl Profiles {
             .filter(|d| self.matches_root(d, devices))
             .map(|d| d.id)
             .collect();
+
         let why = match (stopped, on_boot_disk.as_slice()) {
             (Some(why), _) => why,
             (None, [root]) => {
@@ -382,6 +388,7 @@ impl Profiles {
             (None, []) => "the boot disk has no root partition",
             (None, _) => "the boot disk has more than one root partition",
         };
+
         self.decision.set(Decision::Stopped);
         let mut candidates = String::new();
         for d in devices.iter().filter(|d| self.root_candidate(d)) {
@@ -432,6 +439,7 @@ impl Profiles {
             .esp
             .as_deref()
             .is_some_and(|guid| has_guid(device, guid));
+
         for (matches, what) in [(self.root_candidate(device), "root"), (esp, "EFI system")] {
             if matches {
                 mikros_rt::log!(
@@ -462,6 +470,7 @@ impl Profiles {
         let Some(disk) = device.parent else {
             return false;
         };
+
         let on_disk = |d: &&Device| d.parent == Some(disk);
         let root_here = match self.decision.get() {
             Decision::Root(root) => devices.get(root).is_some_and(|r| r.parent == Some(disk)),
@@ -519,6 +528,7 @@ impl Profiles {
                 server.into_handle(),
             )
             .await;
+
         if !matches!(connected, Ok(Ok(_))) {
             mikros_rt::log!(
                 Error,
@@ -530,6 +540,7 @@ impl Profiles {
         let Ok((node, node_server)) = endpoints::<Node>() else {
             return;
         };
+
         match fs.get_root(node_server, Rights::READ).await {
             Ok(Ok(_)) => {
                 *self.fs.borrow_mut() = Some(Rc::new(NodeAsyncClient::new(node, reactor.clone())));
@@ -593,6 +604,7 @@ pub fn set(
     if !applies(ids) {
         return;
     }
+
     let chosen = choose_cache(
         profiles,
         property(properties, SERIAL),

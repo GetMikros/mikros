@@ -107,6 +107,7 @@ impl Service {
                 .sleep_until(now() + delay as i64 * SECOND)
                 .await;
         }
+
         let user = self
             .store
             .users()
@@ -160,6 +161,7 @@ impl Service {
             return Err(Status::AccessDenied);
         }
         let _changing = self.changes.lock().await;
+
         if setup && !first(&self.store.users()) {
             return Err(Status::AccessDenied);
         }
@@ -207,6 +209,7 @@ impl Service {
             }
             found
         };
+
         for (id, name) in users {
             if let Err(e) = crate::homes::own(homes, &name, id, &self.reactor).await {
                 mikros_rt::log!(
@@ -220,6 +223,7 @@ impl Service {
                 continue;
             }
             let walked = crate::homes::own_all(homes, &name, id, &self.reactor).await;
+
             let recorded = match walked {
                 Ok(()) => self
                     .store
@@ -286,6 +290,7 @@ impl Service {
         if new_password.0.is_empty() {
             return Err(Status::InvalidArgs);
         }
+
         if client.user == user {
             let name = self.store.users().get(user).map(|r| r.name.clone());
             let name = name.ok_or(Status::NotFound)?;
@@ -364,6 +369,7 @@ impl Service {
             LoginMode::Desktop => mikros_userdb::LoginMode::Desktop,
             LoginMode::Unknown(_) => return Err(Status::InvalidArgs),
         };
+
         if self.store.users().get(user).is_none() {
             return Err(Status::NotFound);
         }

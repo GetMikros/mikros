@@ -13,6 +13,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Operand::any("path", Kind::Path, "the files and folders to change"),
     ],
+
     options: &[
         Opt::both(
             "recursive",
@@ -97,6 +98,7 @@ impl Mode {
             Mode::Symbolic(clauses) => clauses,
         };
         let mut mode = old & BITS;
+
         for clause in clauses {
             let (who, filter) = match clause.who {
                 Some(who) => (who, BITS),
@@ -119,6 +121,7 @@ impl Mode {
                 }
             }
         }
+
         mode
     }
 }
@@ -139,10 +142,12 @@ fn clause(text: &str) -> Option<Clause> {
         chars.next();
     }
     let mut actions = Vec::new();
+
     while let Some(op) = chars.next() {
         if !matches!(op, '+' | '-' | '=') {
             return None;
         }
+
         let perm = match chars.peek() {
             Some(&c @ ('u' | 'g' | 'o')) => {
                 chars.next();
@@ -152,6 +157,7 @@ fn clause(text: &str) -> Option<Clause> {
                     _ => 0,
                 })
             }
+
             _ => {
                 let (mut bits, mut search) = (0, false);
                 while let Some(&c) = chars.peek() {
@@ -171,6 +177,7 @@ fn clause(text: &str) -> Option<Clause> {
         };
         actions.push(Action { op, perm });
     }
+
     match actions.is_empty() {
         true => None,
         false => Some(Clause { who, actions }),

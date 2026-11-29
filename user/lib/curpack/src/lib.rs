@@ -10,6 +10,7 @@
 //! cursor  = name_len:u8 name hotspot:f32*2 frames:u16 frame*frames
 //! frame   = duration_ms:u32 paths:u16 path*paths
 //! path    = what:u8 [rule:u8 paint] [width:f32 join:u8 cap:u8 miter:f32 paint]
+
 //!           verbs:u32 verb:u8*verbs points:u32 (x:f32 y:f32)*points
 //! paint   = 0 rgba:u8*4
 //!         | 1 x1 y1 x2 y2 spread:u8 transform:f32*6 stops
@@ -215,6 +216,7 @@ impl Pack {
             return Err(Error::Invalid("the size or the number of cursors"));
         }
         let mut names = BTreeSet::new();
+
         for cursor in &self.cursors {
             let name = &cursor.name;
             if name.is_empty() || name.len() > MAX_NAME {
@@ -234,6 +236,7 @@ impl Pack {
                 frame.paths.iter().try_for_each(check_path)?;
             }
         }
+
         if !names.contains("default") {
             return Err(Error::NoDefault);
         }
@@ -308,6 +311,7 @@ fn check_paint(paint: &Paint) -> Result<(), Error> {
             gradient
         }
     };
+
     finite(&gradient.transform)?;
     let stops = &gradient.stops;
     if stops.is_empty() || stops.len() > MAX_STOPS {
@@ -368,6 +372,7 @@ fn put_paint(w: &mut Vec<u8>, paint: &Paint) {
             put_f32s(w, &[start.0, start.1, end.0, end.1]);
             gradient
         }
+
         Paint::Radial {
             centre,
             radius,
@@ -379,6 +384,7 @@ fn put_paint(w: &mut Vec<u8>, paint: &Paint) {
             gradient
         }
     };
+
     w.push(gradient.spread as u8);
     put_f32s(w, &gradient.transform);
     w.push(gradient.stops.len() as u8);
@@ -449,6 +455,7 @@ mod tests {
                     gradient: gradient(),
                 },
             }),
+
             stroke: Some(Stroke {
                 width: 2.0,
                 join: Join::Miter,
@@ -462,6 +469,7 @@ mod tests {
                 },
             }),
         };
+
         let frame = |duration_ms, paths| Frame { duration_ms, paths };
         Pack {
             size: 24,
@@ -507,6 +515,7 @@ mod tests {
             broken(&|p| p.cursors[1].name = "default".into()),
             Err(Error::DuplicateName("default".into()))
         );
+
         let invalid = [
             broken(&|p| p.cursors[0].frames.clear()),
             broken(&|p| p.cursors[0].hotspot.0 = f32::NAN),
@@ -520,6 +529,7 @@ mod tests {
             broken(&|p| {
                 let path = &mut p.cursors[0].frames[0].paths[0];
                 path.fill = None;
+
                 path.stroke = None;
             }),
             broken(&|p| p.cursors[0].frames[0].paths[0].verbs[0] = Verb::Line),
@@ -537,6 +547,7 @@ mod tests {
                 }
             }),
         ];
+
         for (i, result) in invalid.into_iter().enumerate() {
             assert!(
                 matches!(result, Err(Error::Invalid(_))),

@@ -38,6 +38,7 @@ pub fn main() -> ExitCode {
     // SAFETY: the call takes no pointers. It fails for a process that
     // leads its session, which then signals the command alone.
     let group = !plan.foreground && unsafe { setpgid(0, 0) } == 0;
+
     let (program, arguments) = plan.command.split_first().expect("read with a command");
     let mut child = match Command::new(program).args(arguments).spawn() {
         Ok(child) => child,
@@ -51,6 +52,7 @@ pub fn main() -> ExitCode {
     };
     let pid = child.id() as i32;
     let fired = Arc::new(AtomicBool::new(false));
+
     if let Some(limit) = plan.limit {
         let fired = fired.clone();
         let (signal, kill_after) = (plan.signal, plan.kill_after);
@@ -64,6 +66,7 @@ pub fn main() -> ExitCode {
             }
         });
     }
+
     match child.wait() {
         Ok(status) => ExitCode::from(limits::status(
             fired.load(Ordering::SeqCst),

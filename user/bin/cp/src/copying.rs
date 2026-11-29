@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the sources, then the target unless -t names it",
     )],
+
     options: &[
         Opt::both("recursive", 'r', "copy folders with what they hold"),
         Opt::short('R', "copy folders with what they hold, as -r"),
@@ -103,6 +104,7 @@ impl Options {
     pub fn of(run: &Run) -> Options {
         let archive = run.has("-a");
         let recursive = archive || run.has("-r") || run.has("-R");
+
         Options {
             recursive,
             preserve: archive || run.has("-p"),
@@ -118,6 +120,7 @@ impl Options {
                 Some("-i") => Clobber::Ask,
                 _ => Clobber::Always,
             },
+
             force: run.has("-f"),
             update: run.has("-u"),
             verbose: run.has("-v"),
@@ -171,6 +174,7 @@ pub fn plan(
     if let Some(folder) = target {
         return into(folder, operands);
     }
+
     if operands.len() < 2 {
         let first = operands.first().map_or("", String::as_str);
         return Err(Refused::Invalid(format!(
@@ -260,6 +264,7 @@ mod tests {
         assert_eq!((o.clobber, o.reflink), (Clobber::Never, Reflink::Never));
         assert_eq!(Options::of(&run(&["-s", "a", "b"])).make, Make::Symbolic);
         assert_eq!(Options::of(&run(&["-li", "a", "b"])).clobber, Clobber::Ask);
+
         // The last of -n, -i and -f decides.
         assert_eq!(Options::of(&run(&["-ni", "a", "b"])).clobber, Clobber::Ask);
         assert_eq!(

@@ -89,6 +89,7 @@ impl State {
                     .iter()
                     .any(|m| m.handles.iter().any(|h| h.object == entry.object))
             });
+
         if !held {
             let peer = e.peer;
             let messages: Vec<Message> = self
@@ -178,6 +179,7 @@ pub fn channel_create() -> Result<(u32, u32), i32> {
             ..Endpoint::default()
         },
     );
+
     let rights = READ | WRITE | 0x2 | 0x40;
     Ok((
         s.add(Entry {
@@ -278,6 +280,7 @@ pub fn channel_call(
     s.next_txid += 1;
     let txid = 0x8000_0000 | s.next_txid;
     let mut bytes = bytes.to_vec();
+
     bytes[..4].copy_from_slice(&txid.to_le_bytes());
     s.endpoints
         .get_mut(&at)
@@ -291,6 +294,7 @@ pub fn channel_call(
             handles: entries,
         },
     )?;
+
     CHANGED.notify_all();
     loop {
         let s = guard.as_mut().expect("initialized");
@@ -303,6 +307,7 @@ pub fn channel_call(
                 .expect("the reply is there");
             return Ok(received(s, reply));
         }
+
         if endpoint.peer_closed {
             endpoint.calls.remove(&txid);
             return Err(PEER_CLOSED);
@@ -438,6 +443,7 @@ pub mod c {
         if topic != 1 || len < 24 {
             return INVALID_ARGS;
         }
+
         let Some((kind, rights)) = super::handle_info(handle) else {
             return i64::from(super::BAD_HANDLE);
         };
@@ -503,6 +509,7 @@ pub mod c {
             handles.into_iter().for_each(super::handle_close);
             return BUFFER_TOO_SMALL;
         }
+
         // SAFETY: the caller's buffers have room, as just checked.
         unsafe {
             std::ptr::copy_nonoverlapping(data.as_ptr(), bytes, data.len());
@@ -539,6 +546,7 @@ pub mod c {
                     out_count,
                 )
             },
+
             Err(s) => i64::from(s),
         }
     }
@@ -563,6 +571,7 @@ pub mod c {
         // SAFETY: the caller's arguments, as the function says.
         unsafe {
             let a = slice::from_raw_parts(args.cast::<u64>(), 8);
+
             let bytes = items(a[0] as *const u8, a[1]);
             let handles = items(a[2] as *const u32, a[3]);
             let out = out.cast::<u64>();

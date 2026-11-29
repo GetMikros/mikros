@@ -123,6 +123,7 @@ impl Gate {
                 _ => return Answer::Failed(Error::NotFound),
             }
         };
+
         mikros_rt::log!(
             Info,
             "process-manager: asking {} for process {} ({})",
@@ -135,6 +136,7 @@ impl Gate {
             .permissions
             .request(&self.shared.reactor, client, self.permission)
             .await;
+
         match decision {
             Ok(Decision::Allowed) => {}
             Ok(_) => return Answer::Denied,
@@ -166,6 +168,7 @@ impl Gate {
         };
         let directory = NodeAsyncClient::new(directory, self.shared.reactor.clone());
         let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
+
         let Subject {
             user,
             app,
@@ -251,6 +254,7 @@ pub async fn view(
         revoked: Cell::new(false),
         subjects: RefCell::new(Vec::new()),
     });
+
     shared
         .grants
         .add_gate(user, app_id, permission, Rc::downgrade(&gate));
@@ -383,6 +387,7 @@ impl Connection {
             .as_ref()
             .is_none_or(|state| state.machine.borrow().unanswered());
         let route = route(class(&request), self.state.is_some(), unanswered);
+
         let state = match (route, self.state.clone()) {
             (Route::Alone | Route::Lane, Some(state)) => state,
             (Route::Restrict, _) => {
@@ -400,6 +405,7 @@ impl Connection {
         // as long as that holder keeps it, its own `Unlock` included.
         // The others go one after the other: a call that waits for the
         // answer, or that the folder takes long to answer, holds up only
+
         // those after it.
         if route == Route::Alone {
             self.gate.shared.spawner.spawn(async move {
@@ -412,6 +418,7 @@ impl Connection {
         if self.working.replace(true) {
             return;
         }
+
         self.gate.shared.spawner.spawn(async move {
             loop {
                 let next = connection.lane.borrow_mut().pop_front();
@@ -430,6 +437,7 @@ impl Connection {
     /// Answers a quick call as a gate does before it has an answer.
     fn fixed(&self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
+
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(
                 s,
@@ -443,6 +451,7 @@ impl Connection {
                     rights: Rights::READ,
                 }),
             ),
+
             R::QueryFilesystem(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Clone(q, r) => {
                 let cloned = match self.rights.contains(q.rights) {

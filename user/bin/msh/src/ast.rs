@@ -29,6 +29,7 @@ pub enum StatementKind {
         op: AssignOp,
         value: Expr,
     },
+
     /// A pipeline of commands, perhaps run in the background.
     Pipeline(Pipeline),
     /// An expression in parentheses at the start of a line.
@@ -42,6 +43,7 @@ pub enum StatementKind {
         condition: Condition,
         body: Block,
     },
+
     For {
         name: String,
         items: Expr,
@@ -408,6 +410,7 @@ impl Function {
             return None;
         }
         let kind = |key: &str| self.type_of(key).cloned().unwrap_or(ParamType::Any);
+
         Some(Extern {
             command: self.name.clone(),
             subcommands: Vec::new(),
@@ -422,6 +425,7 @@ impl Function {
                     description: None,
                 })
                 .collect(),
+
             options: self
                 .flags
                 .iter()
@@ -461,6 +465,7 @@ pub enum ParamType {
     Date,
     /// A file or a folder.
     Path,
+
     Folder,
     File,
     /// A command's name.
@@ -545,6 +550,7 @@ impl ParamType {
                 return format!("from {cached}({})", source.text);
             }
         };
+
         name.into()
     }
 }

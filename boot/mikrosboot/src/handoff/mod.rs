@@ -42,6 +42,7 @@ pub struct Prepared {
     pub entries_capacity: usize,
     /// The buffer for the final firmware memory map.
     pub firmware_map_phys: u64,
+
     pub firmware_map_size: usize,
     /// A copy of the firmware's Memory Attributes Table, as start and
     /// size, when it has one whose header `attributes::size` accepts;
@@ -81,6 +82,7 @@ impl Prepared {
             }),
             Some(Region {
                 start: self.stack_phys,
+
                 pages: BOOT_STACK_SIZE / PAGE_SIZE,
                 kind: Kind::KernelStack,
             }),
@@ -112,6 +114,7 @@ impl Prepared {
         for (start, pages, uefi_type, attribute) in firmware.clone() {
             map.push_firmware(start, pages, uefi_type, attribute)?;
         }
+
         map.sort()?;
         let ranges = firmware.map(|(start, pages, uefi_type, _)| (start, pages, uefi_type));
         let entries = attributes::entries(table);
@@ -138,6 +141,7 @@ impl Prepared {
         } else {
             0
         };
+
         BootInfo {
             magic: MAGIC,
             version_major: VERSION_MAJOR,
@@ -159,6 +163,7 @@ impl Prepared {
             } else {
                 self.info_phys + CMDLINE_OFFSET
             },
+
             cmdline_len: self.cmdline_len,
             firmware_table_phys: self.rsdp,
             uefi_system_table_phys: self.system_table,

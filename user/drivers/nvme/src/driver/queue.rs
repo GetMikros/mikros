@@ -96,6 +96,7 @@ impl QueuePair {
         let n = u64::from(entries);
         let submission = Contiguous::new(dma, bti, process, SQE * n, false)?;
         let completion = Contiguous::new(dma, bti, process, CQE * n, false)?;
+
         Ok(QueuePair {
             id,
             entries,
@@ -128,6 +129,7 @@ impl QueuePair {
             Poll::Pending
         })
         .await;
+
         {
             let mut state = self.state.borrow_mut();
             let at = u64::from(state.tail) * SQE;
@@ -149,6 +151,7 @@ impl QueuePair {
             fence(Ordering::SeqCst);
             self.regs.ring_submission(self.id, state.tail);
         }
+
         let result = poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
             let command = state
@@ -185,9 +188,11 @@ impl QueuePair {
     /// commands, and moves the completion queue head past them.
     pub fn process(&self) {
         let mut wakers = Vec::new();
+
         {
             let mut state = self.state.borrow_mut();
             let mut moved = false;
+
             loop {
                 let at = u64::from(state.head) * CQE;
                 let dw3 = self.completion.read32(at + 12);
@@ -198,6 +203,7 @@ impl QueuePair {
                 let dw0 = self.completion.read32(at);
                 let cid = dw3 as u16;
                 let status = (dw3 >> 17) as u16;
+
                 if let Some(command) = state.in_flight.get_mut(&cid)
                     && command.result.is_none()
                 {
@@ -214,10 +220,12 @@ impl QueuePair {
                 }
                 moved = true;
             }
+
             if moved {
                 self.regs.ring_completion(self.id, state.head);
             }
         }
+
         for waker in wakers {
             waker.wake();
         }

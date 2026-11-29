@@ -21,6 +21,7 @@ fn main() {
     });
     files.extend(xml_files(&manifest.join("protocols")).unwrap_or_default());
     let mut out = String::new();
+
     for file in &files {
         println!("cargo:rerun-if-changed={}", file.display());
         let text = fs::read_to_string(file).expect("a readable protocol file");
@@ -54,6 +55,7 @@ fn shaders(manifest: &Path) {
         lang_version: (1, 3),
         ..Default::default()
     };
+
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it"));
     for (stage, entry, name) in [
         (naga::ShaderStage::Vertex, "vertex", "compose.vert.spv"),
@@ -180,6 +182,7 @@ impl Argument {
     /// Its fields in a `Request`, with their types.
     fn fields(&self) -> Vec<(String, &'static str)> {
         let name = ident(&self.name);
+
         let ty = match self.kind.as_str() {
             "int" => "i32",
             "uint" => "u32",
@@ -207,6 +210,7 @@ impl Argument {
     fn pattern(&self) -> String {
         let fields = self.fields();
         let name = &fields.last().expect("a field").0;
+
         match self.kind.as_str() {
             "int" => format!("Arg::Int({name})"),
             "uint" => format!("Arg::Uint({name})"),
@@ -335,6 +339,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
          let mut args = args.into_iter();\n\
          match opcode {\n",
     );
+
     for (opcode, request) in requests.iter().enumerate() {
         let variant = camel(&request.name);
         let fields: Vec<String> = request
@@ -349,6 +354,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
         }
         let built = format!("Request::{variant} {{ {} }}", fields.join(", "));
         let nexts = vec!["args.next()"; request.args.len()].join(", ");
+
         let patterns: Vec<String> = request
             .args
             .iter()

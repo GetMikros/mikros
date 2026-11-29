@@ -54,6 +54,7 @@ impl LogScreen {
             .gpu
             .create(width, height, protocol::FORMAT_B8G8R8X8)
             .await;
+
         let old = match created {
             Ok(resource) => self.screen.replace(Some((resource, scanout))),
             Err(status) => {
@@ -107,6 +108,7 @@ impl LogScreen {
                 };
                 (r.id, *scanout, r.width, r.height, r.stride)
             };
+
             if !self.shown.replace(true) {
                 let whole = protocol::Rect {
                     x: 0,
@@ -119,6 +121,7 @@ impl LogScreen {
                     .ok(&protocol::set_scanout(scanout, id, whole))
                     .await;
             }
+
             let rows = protocol::Rect {
                 x: 0,
                 y: first,
@@ -158,6 +161,7 @@ impl Screen for LogScreen {
             return;
         }
         let line = u64::from(y) * u64::from(r.stride);
+
         for (x, pixel) in pixels.take(r.width as usize).enumerate() {
             r.mapping.write32(line + x as u64 * 4, pixel);
         }

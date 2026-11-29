@@ -73,6 +73,7 @@ pub fn add(host: &Host) -> Vec<u64> {
     };
     let mut added = Vec::new();
     let (mut keyboard, mut mouse) = (None, None);
+
     for device in devices {
         if keyboard.is_none() && is_one_of(&device, &KEYBOARDS) {
             keyboard = Some(device);
@@ -95,6 +96,7 @@ pub fn add(host: &Host) -> Vec<u64> {
             ));
         }
     }
+
     if let Some(first) = keyboard.as_ref().or(mouse.as_ref()) {
         let resources: Vec<Resource> = keyboard
             .iter()
@@ -127,6 +129,7 @@ fn add_one(
     resources: &[Resource],
 ) -> Option<u64> {
     let mut granted = Vec::new();
+
     for r in resources.iter().take(RESOURCES_MAX) {
         let kind = match r.kind {
             Kind::Io => KIND_IOPORT,
@@ -144,6 +147,7 @@ fn add_one(
             ),
         }
     }
+
     let mut properties = vec![Property {
         key: "path".into(),
         value: path.into(),

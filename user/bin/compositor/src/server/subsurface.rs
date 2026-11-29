@@ -183,6 +183,7 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::Subcompositor => {
                 match wl_subcompositor::Request::decode(request.opcode, args).map_err(invalid)? {
@@ -221,6 +222,7 @@ impl Server {
         ) else {
             unreachable!("surfaces are wl_surface objects");
         };
+
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
         let s = self.surface_mut(child)?;
         if !matches!(s.role, Role::None | Role::Subsurface)
@@ -232,6 +234,7 @@ impl Server {
                 "a surface that has another role or a subsurface",
             ));
         }
+
         if self.subsurfaces.is_within(parent, child) {
             return Err(error(
                 wl_subcompositor::error::BAD_PARENT,
@@ -242,6 +245,7 @@ impl Server {
         let resource = Resource::Subsurface(child);
         c.create(id, &wl_subsurface::INTERFACE, request.version, resource)?;
         self.surface_mut(child)?.role = Role::Subsurface;
+
         self.subsurfaces.subs.insert(
             child,
             Sub {
@@ -280,6 +284,7 @@ impl Server {
             return Ok(());
         }
         let parent = self.subsurfaces.subs.get(&surface).and_then(|s| s.parent);
+
         let (true, Some(parent)) = (live, parent) else {
             return Ok(());
         };
@@ -321,6 +326,7 @@ impl Server {
         else {
             unreachable!("surfaces are wl_surface objects");
         };
+
         let stack = self.subsurfaces.pending_stack(parent);
         if sibling == surface || !stack.contains(&sibling) {
             return Err(ProtocolError::new(
@@ -353,6 +359,7 @@ impl Server {
             self.give_up_held(surface, sub);
         }
         self.subsurfaces.families.remove(&surface);
+
         let children: Vec<SurfaceId> = self
             .subsurfaces
             .subs
@@ -397,6 +404,7 @@ impl Server {
         let Some(held) = held else {
             return Some(staged);
         };
+
         let merged = match held {
             Some(held) => self.merge_staged(held, staged),
             None => staged,
@@ -431,6 +439,7 @@ impl Server {
         earlier_frames.append(&mut frames);
         let mut earlier_asked = earlier.asked;
         let mut attached_now = attached;
+
         if attached {
             if earlier.attached {
                 self.releases.extend(earlier.state.release);
@@ -766,6 +775,7 @@ mod tests {
                 value: 5
             }]
         );
+
         commit(&mut server, &client, 5);
         let child = surface(&server, 6);
         let current = &server.surfaces[&child].current;
@@ -857,6 +867,7 @@ mod tests {
             }]
         );
     }
+
     /// The surface 5 a toplevel with a buffer, and the surfaces 6 and 7
     /// subsurfaces of it with theirs, at (10, 20) and (1, 2), and the
     /// parent's commit.

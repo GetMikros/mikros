@@ -240,6 +240,7 @@ impl Builder {
                 }
                 *key = Some(value);
             }
+
             Some(Frame::Map(entries, key, _)) => {
                 if let Some(key) = key.take() {
                     entries.push((key, value));
@@ -255,6 +256,7 @@ impl MarkedEventReceiver for Builder {
             return;
         }
         let at = Position::of(mark);
+
         match event {
             Event::DocumentStart => {
                 self.documents += 1;
@@ -276,6 +278,7 @@ impl MarkedEventReceiver for Builder {
                     at,
                 });
             }
+
             Event::SequenceStart(anchor, tag) => {
                 self.open(Frame::List(Vec::new(), at), at, anchor, tag.is_some())
             }

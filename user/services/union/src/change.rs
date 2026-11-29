@@ -55,6 +55,7 @@ pub async fn copy_lists(
     if directory {
         sets.push((true, flat(source.get_acl(true).await)?.entries));
     }
+
     for (default, entries) in sets {
         // The three entries of the mode, or no default list.
         let plain = match default {
@@ -103,6 +104,7 @@ impl Dir {
             return Err(Error::ReadOnly);
         }
         let mut current = self.view.roots[0].clone();
+
         for (at, name) in self.path.iter().enumerate() {
             let opened = open_with(&current, name, OpenFlags::DIRECTORY, 0, RW, self).await;
             current = match opened {
@@ -124,6 +126,7 @@ impl Dir {
                     }
                     Rc::new(made)
                 }
+
                 Err(e) => return Err(e),
             };
         }
@@ -165,6 +168,7 @@ impl Dir {
         if layer == 0 {
             return Ok(upper);
         }
+
         let holder = self.layers[layer].as_ref().ok_or(Error::Io)?;
         let (source, _) = open_in(holder, name, &self.view.reactor).await?;
         let attrs = flat(source.get_attributes().await)?.attributes;
@@ -178,6 +182,7 @@ impl Dir {
             _ => return Err(Error::NotSupported),
         }
         let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
+
         let copy = open_with(&upper, name, flags, attrs.mode, RW, self).await?;
         let (clone_source, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
         flat(source.clone(server, Rights::READ).await)?;
@@ -197,6 +202,7 @@ impl Dir {
             }
             Err(e) => return Err(e),
         }
+
         copy_lists(&source, &copy, false).await?;
         let mask = AttributeMask(AttributeMask::ACCESSED.0 | AttributeMask::MODIFIED.0);
         flat(
@@ -228,10 +234,12 @@ impl Dir {
     pub async fn remove(&self, name: &str, directory: bool) -> Result<(), Error> {
         let found = self.lookup(name).await?;
         let upper = self.upper().await?;
+
         match found {
             Found::Missing => return Err(Error::NotFound),
             Found::Dir(_) if !directory => return Err(Error::IsDirectory),
             Found::Other { .. } if directory => return Err(Error::NotDirectory),
+
             Found::Dir(dir) => {
                 if !dir.entries(false).await?.is_empty() {
                     return Err(Error::NotEmpty);
@@ -255,6 +263,7 @@ impl Dir {
                     flat(upper.unlink(name.into(), true).await)?;
                 }
             }
+
             Found::Other { layer, .. } => {
                 if layer == 0 {
                     flat(upper.unlink(name.into(), false).await)?;
