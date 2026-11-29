@@ -6,11 +6,11 @@
 # The library loads the Vulkan loader at run time, which the system holds.
 
 [prebuilt]
-url = "https://github.com/EleganceUI/elegance/releases/download/c-a3647de3e568/elegance-c-x86_64-unknown-mikros.tar.gz"
-sha256 = "5e7b818ea552f1b3edc405ca528f78b73d69b08eb10f45760b30233e033942e3"
+url = "https://github.com/EleganceUI/elegance/releases/download/c-69222b3ae856/elegance-c-x86_64-unknown-mikros.tar.gz"
+sha256 = "d540900ae24927ea70a73921a930845363fb07c56dffccb10fb73682d10b77cb"
 repository = "https://github.com/EleganceUI/elegance"
-commit = "a3647de3e5681442bf3a582bfd1b554a48cebfd1"
-workflow = "https://github.com/EleganceUI/elegance/actions/runs/46081677611"
+commit = "69222b3ae8560b6933cdf810bedd186f652e4048"
+workflow = "https://github.com/EleganceUI/elegance/actions/runs/46200723044"
 sysroot = "sysroot-32a3874874f4, commit 32a3874874f4dce2f8d7fef68dc1a332cf43e5da of this repository"
 toolchain = "the toolchain archive of the release sysroot-32a3874874f4, commit 32a3874874f4dce2f8d7fef68dc1a332cf43e5da"
 
