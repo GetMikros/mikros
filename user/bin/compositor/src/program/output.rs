@@ -11,10 +11,16 @@ use super::render::{Renderer, Target};
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::gpu::{
-    Colorspace, Commit, CommitFlags, CrtcState, DisplayAsyncClient, DisplayEvent, Mode, ModeFlags,
-    PlaneState, PlaneType, Rect,
+    Colorspace, Commit, CommitFlags, Connector, CrtcState, DisplayAsyncClient, DisplayEvent, Mode,
+    ModeFlags, PlaneState, PlaneType, Rect,
 };
+
 use mikros_rt::sys;
+use std::cell::{Cell, RefCell};
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::rc::Rc;
+use std::task::Poll;
 
 /// The DRM format of the output images, XRGB8888.
 const XRGB8888: u32 = 0x3432_5258;
@@ -69,9 +75,76 @@ pub struct Want<'a> {
     pub corner: (i32, i32),
 }
 
+/// What the display reported and the output has not used yet.
+#[derive(Default)]
+pub struct Events {
+    /// The commits that the display has shown.
+    completed: RefCell<Vec<u64>>,
+    /// Whether the connectors or their modes changed (MIKSPEC-0029.R9).
+    hotplug: Cell<bool>,
+
+    /// Whether the connection to the display is closed.
+    closed: Cell<bool>,
+    /// Wakes whoever waits for a commit.
+    wake: super::Notify,
+    /// Set when the output is dropped, so that the pump lets go of the
+    /// display.
+    stopped: super::Notify,
+}
+
+impl Events {
+    /// Makes the pump let go of the display.
+    pub fn stop(&self) {
+        self.stopped.notify();
+    }
+}
+
+/// Reads the events of `display` into `events` until its connection is
+/// closed or the output is dropped, and calls `wake_frames` when the
+/// display reports a change of its connectors, so that the next frame
+/// follows it (MIKSPEC-0066.R46).
+pub async fn pump(display: Rc<DisplayAsyncClient>, events: Rc<Events>, wake_frames: impl Fn()) {
+    let mut stopped = pin!(events.stopped.changed());
+
+    loop {
+        let mut next = pin!(display.next_event());
+        let event = poll_fn(|cx| {
+            if stopped.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            next.as_mut().poll(cx).map(Some)
+        })
+        .await;
+
+        match event {
+            None => return,
+            Some(Ok(DisplayEvent::OnCommitComplete(c))) => {
+                events.completed.borrow_mut().push(c.commit_id);
+                events.wake.notify();
+            }
+            Some(Ok(DisplayEvent::OnHotplug(_))) => {
+                events.hotplug.set(true);
+                wake_frames();
+            }
+
+            Some(Err(_)) => {
+                events.closed.set(true);
+                events.wake.notify();
+                wake_frames();
+                return;
+            }
+        }
+    }
+}
+
 pub struct Output {
-    display: DisplayAsyncClient,
+    display: Rc<DisplayAsyncClient>,
+    events: Rc<Events>,
     mode: Mode,
+    /// The size of the preferred mode of the connector when the mode was
+    /// chosen.
+    preferred: (u32, u32),
+
     connector: u32,
     crtc: u32,
     plane: u32,
@@ -97,11 +170,74 @@ const DAMAGE_MAX: usize = 16;
 /// less (measured), so a rectangle of 256 by 256 more is worth an area.
 const COALESCE_EXTRA: i64 = 65_536;
 
+/// The mode that an output with `connector` shows, and the size of the
+/// connector's preferred mode: the preferred mode, or the first one
+/// (MIKSPEC-0066.R36).
+fn choose_mode(connector: &Connector) -> Result<(Mode, (u32, u32)), &'static str> {
+    let mode = connector
+        .modes
+        .iter()
+        .find(|m| m.flags.contains(ModeFlags::PREFERRED))
+        .or(connector.modes.first())
+        .ok_or("no mode")?;
+
+    Ok((
+        Mode {
+            width: mode.width,
+            height: mode.height,
+            refresh_millihertz: mode.refresh_millihertz,
+            flags: mode.flags,
+        },
+        (mode.width, mode.height),
+    ))
+}
+
+/// The two output images of the size of `mode`, imported into `display`.
+async fn make_targets(
+    display: &DisplayAsyncClient,
+    renderer: &Renderer,
+    mode: &Mode,
+) -> Result<Vec<(Target, u32)>, String> {
+    let mut targets = Vec::new();
+
+    for _ in 0..2 {
+        let (target, memory) = renderer
+            .target(mode.width, mode.height)
+            .map_err(|e| format!("an output image: {e:?}"))?;
+        // SAFETY: the handle is ours, and the call takes it over.
+        let memory = unsafe { OwnedHandle::from_raw(memory.into_raw_handle()) };
+
+        let imported = display
+            .import_memory(
+                memory,
+                mode.width,
+                mode.height,
+                XRGB8888,
+                target.stride,
+                target.offset,
+            )
+            .await;
+
+        match imported {
+            Ok(Ok(r)) => targets.push((target, r.buffer)),
+            other => return Err(format!("ImportMemory: {other:?}")),
+        }
+    }
+    Ok(targets)
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        self.events.stop();
+    }
+}
+
 impl Output {
     /// Takes `display` over, with output images that `renderer` makes, and
     /// the cursor images that the process `process` maps.
     pub async fn new(
-        display: DisplayAsyncClient,
+        display: Rc<DisplayAsyncClient>,
+        events: Rc<Events>,
         renderer: &Renderer,
         process: sys::Handle,
     ) -> Result<Output, String> {
@@ -117,19 +253,7 @@ impl Output {
             .find(|c| c.connected)
             .ok_or("no connected connector")?;
 
-        let mode = connector
-            .modes
-            .iter()
-            .find(|m| m.flags.contains(ModeFlags::PREFERRED))
-            .or(connector.modes.first())
-            .ok_or("no mode")?;
-
-        let mode = Mode {
-            width: mode.width,
-            height: mode.height,
-            refresh_millihertz: mode.refresh_millihertz,
-            flags: mode.flags,
-        };
+        let (mode, preferred) = choose_mode(connector)?;
         let (index, crtc) = resources
             .crtcs
             .iter()
@@ -144,34 +268,12 @@ impl Output {
             .ok_or("no primary plane")?
             .id;
         let cursor = Self::cursor_plane(&display, &resources, index, process).await;
-        let mut targets = Vec::new();
-
-        for _ in 0..2 {
-            let (target, memory) = renderer
-                .target(mode.width, mode.height)
-                .map_err(|e| format!("an output image: {e:?}"))?;
-            // SAFETY: the handle is ours, and the call takes it over.
-            let memory = unsafe { OwnedHandle::from_raw(memory.into_raw_handle()) };
-
-            let imported = display
-                .import_memory(
-                    memory,
-                    mode.width,
-                    mode.height,
-                    XRGB8888,
-                    target.stride,
-                    target.offset,
-                )
-                .await;
-
-            match imported {
-                Ok(Ok(r)) => targets.push((target, r.buffer)),
-                other => return Err(format!("ImportMemory: {other:?}")),
-            }
-        }
+        let targets = make_targets(&display, renderer, &mode).await?;
 
         Ok(Output {
             display,
+            events,
+            preferred,
             connector: connector.id,
             crtc: *crtc,
             plane,
@@ -388,12 +490,74 @@ impl Output {
         };
 
         loop {
-            match self.display.next_event().await {
-                Ok(DisplayEvent::OnCommitComplete(c)) if c.commit_id == id => return Ok(()),
-                Ok(_) => {}
-                Err(_) => return Err(Status::PeerClosed),
+            let done = {
+                let mut completed = self.events.completed.borrow_mut();
+                completed
+                    .iter()
+                    .position(|c| *c == id)
+                    .map(|at| completed.remove(at))
+            };
+
+            if done.is_some() {
+                return Ok(());
             }
+            if self.events.closed.get() {
+                return Err(Status::PeerClosed);
+            }
+            self.events.wake.changed().await;
         }
+    }
+
+    /// Reads the connector again when the display reported a change, and
+    /// when its mode is no longer one of the connector's, or the preferred
+    /// size changed, chooses the mode again and makes the output images
+    /// again at its size. Returns whether it did (MIKSPEC-0066.R46).
+    pub async fn refresh(&mut self, renderer: &Renderer) -> Result<bool, String> {
+        if !self.events.hotplug.replace(false) {
+            return Ok(false);
+        }
+
+        let resources = self
+            .display
+            .get_resources()
+            .await
+            .map_err(|e| format!("GetResources: {e:?}"))?
+            .resources;
+
+        let Some(connector) = resources
+            .connectors
+            .iter()
+            .find(|c| c.id == self.connector && c.connected)
+        else {
+            return Ok(false);
+        };
+
+        let (mode, preferred) = choose_mode(connector)?;
+        let reported = connector.modes.iter().any(|m| {
+            (m.width, m.height, m.refresh_millihertz)
+                == (
+                    self.mode.width,
+                    self.mode.height,
+                    self.mode.refresh_millihertz,
+                )
+        });
+        if reported && preferred == self.preferred {
+            return Ok(false);
+        }
+
+        let targets = make_targets(&self.display, renderer, &mode).await?;
+        for (_, buffer) in std::mem::replace(&mut self.targets, targets) {
+            // The display may already have lost the buffer; the images go
+            // either way.
+            let _ = self.display.destroy_buffer(buffer);
+        }
+
+        self.mode = mode;
+        self.preferred = preferred;
+        self.damage = vec![None; self.targets.len()];
+        self.back = 0;
+        self.lost = true;
+        Ok(true)
     }
 
     pub fn size(&self) -> (u32, u32) {

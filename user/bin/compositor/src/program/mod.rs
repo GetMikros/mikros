@@ -83,7 +83,11 @@ impl Notify {
             if self.pending.replace(false) {
                 return Poll::Ready(());
             }
-            self.waiters.borrow_mut().push(cx.waker().clone());
+            let mut waiters = self.waiters.borrow_mut();
+            // A task that polls again before a notice keeps one waker.
+            if !waiters.iter().any(|w| w.will_wake(cx.waker())) {
+                waiters.push(cx.waker().clone());
+            }
             Poll::Pending
         })
         .await
@@ -234,10 +238,21 @@ impl Compositor {
                     }
                     *self.display_instance.borrow_mut() = Some(added.instance.clone());
                     *self.output.borrow_mut() = None;
-                    let display = DisplayAsyncClient::new(added.display, self.reactor.clone());
+                    let display =
+                        Rc::new(DisplayAsyncClient::new(added.display, self.reactor.clone()));
+                    let events = Rc::new(output::Events::default());
+                    let me = self.clone();
+
+                    self.spawner
+                        .spawn(output::pump(display.clone(), events.clone(), move || {
+                            me.changed.notify()
+                        }));
+
+                    let pumped = events.clone();
 
                     match Output::new(
                         display,
+                        events,
                         &self.renderer,
                         std::os::mikros::process::current().as_raw_handle(),
                     )
@@ -258,11 +273,15 @@ impl Compositor {
                             self.changed.notify();
                         }
 
-                        Err(e) => mikros_rt::log!(
-                            Error,
-                            "compositor: the display {}: {e}",
-                            added.instance
-                        ),
+                        Err(e) => {
+                            // The pump lets go of the display, which closes.
+                            pumped.stop();
+                            mikros_rt::log!(
+                                Error,
+                                "compositor: the display {}: {e}",
+                                added.instance
+                            );
+                        }
                     }
                 }
 
@@ -551,6 +570,23 @@ impl Compositor {
             let Some(mut output) = self.output.borrow_mut().take() else {
                 continue;
             };
+
+            // The display changed the modes of its connector: the frame is
+            // drawn at the size of the mode that the output has now
+            // (MIKSPEC-0066.R46).
+            match output.refresh(&self.renderer).await {
+                Ok(true) => {
+                    let (width, height) = output.size();
+
+                    mikros_rt::log!(Info, "compositor: showing {width}x{height} now");
+                    self.server
+                        .borrow_mut()
+                        .set_screen((width as i32, height as i32));
+                    self.flush_all();
+                }
+                Ok(false) => {}
+                Err(e) => mikros_rt::log!(Error, "compositor: the new mode: {e}"),
+            }
 
             // The pointer goes to what now lies under it.
             {
