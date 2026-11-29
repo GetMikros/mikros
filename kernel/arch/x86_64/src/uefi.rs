@@ -68,12 +68,13 @@ static FAULT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 // that the caller keeps, and returns to the caller; `recover` resumes
 // there when the call faults. The stack below holds the home of the four
 // register arguments and the fifth argument, and stays 16-byte aligned
-
 // for the call.
+#[rustfmt::skip]
 global_asm!(
     ".global firmware_call",
     ".global firmware_resume",
     "firmware_call:",
+
     "push rbp",
     "mov rbp, rsp",
     "push rbx",
@@ -82,6 +83,7 @@ global_asm!(
     "push r14",
     "push r15",
     "pushfq",
+
     "mov [rip + {resume}], rsp",
     "sub rsp, 48",
     "mov rax, rdi",
@@ -94,6 +96,7 @@ global_asm!(
     "mov [rsp + 32], r11",
     "call rax",
     "add rsp, 48",
+
     "firmware_resume:",
     "popfq",
     "pop r15",
@@ -103,6 +106,7 @@ global_asm!(
     "pop rbx",
     "pop rbp",
     "ret",
+
     resume = sym RESUME,
 );
 
@@ -194,11 +198,11 @@ fn in_firmware_state<R>(call: impl FnOnce() -> R) -> Result<R, Error> {
     Ok(result)
 }
 
-/// Calls the runtime service at `function` with `args`, with `CALLS` held
-/// as `variables`. Gives the status it returns, or `None` when it faulted;
-/// the variable services are then gone from `variables`, and the caller
-/// calls `end` once it no longer holds `CALLS`.
-///
+// Calls the runtime service at `function` with `args`, with `CALLS` held
+// as `variables`. Gives the status the service returns, or `None` when it
+// faulted; the variable services are then gone from `variables`, and the
+// caller calls `end` once it no longer holds `CALLS`.
+
 /// # Safety
 ///
 /// `function` is the address of a runtime service in the window, and

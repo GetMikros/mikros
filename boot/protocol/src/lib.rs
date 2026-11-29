@@ -282,6 +282,7 @@ mod tests {
         assert_eq!(size_of::<BootInfo>(), BOOT_INFO_SIZE as usize);
         assert_eq!(align_of::<BootInfo>(), 8);
 
+        #[rustfmt::skip]
         let offsets = [
             (offset_of!(BootInfo, magic), 0x00),
             (offset_of!(BootInfo, version_major), 0x08),
@@ -289,30 +290,37 @@ mod tests {
             (offset_of!(BootInfo, size), 0x0C),
             (offset_of!(BootInfo, arch), 0x10),
             (offset_of!(BootInfo, flags), 0x14),
+
             (offset_of!(BootInfo, memory_map_phys), 0x18),
             (offset_of!(BootInfo, memory_map_count), 0x20),
             (offset_of!(BootInfo, memory_map_entry_size), 0x28),
+
             (offset_of!(BootInfo, kernel_phys_base), 0x30),
             (offset_of!(BootInfo, kernel_virt_base), 0x38),
             (offset_of!(BootInfo, kernel_size), 0x40),
             (offset_of!(BootInfo, direct_map_base), 0x48),
+
             (offset_of!(BootInfo, boot_image_phys), 0x50),
             (offset_of!(BootInfo, boot_image_size), 0x58),
             (offset_of!(BootInfo, cmdline_phys), 0x60),
             (offset_of!(BootInfo, cmdline_len), 0x68),
+
             (offset_of!(BootInfo, firmware_table_phys), 0x70),
             (offset_of!(BootInfo, uefi_system_table_phys), 0x78),
+
             (offset_of!(BootInfo, framebuffer), 0x80),
             (offset_of!(BootInfo, rng_seed), 0xB0),
             (offset_of!(BootInfo, boot_time), 0xD0),
             (offset_of!(BootInfo, arch_data0), 0xD8),
             (offset_of!(BootInfo, arch_data1), 0xE0),
+
             (offset_of!(BootInfo, boot_time_ns), 0xE8),
             (offset_of!(BootInfo, framebuffer_pci_segment), 0xF0),
             (offset_of!(BootInfo, framebuffer_pci_bus), 0xF2),
             (offset_of!(BootInfo, framebuffer_pci_devfn), 0xF3),
             (offset_of!(BootInfo, framebuffer_pci_valid), 0xF4),
             (offset_of!(BootInfo, reserved), 0xF5),
+
             (offset_of!(BootInfo, modules_phys), 0xF8),
             (offset_of!(BootInfo, modules_count), 0x100),
         ];

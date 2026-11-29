@@ -53,19 +53,21 @@ const T_DESCRIPTORS: [u64; 3] = [0, 0x00AF_9A00_0000_FFFF, 0x00CF_9200_0000_FFFF
 
 // The code copied into the trampoline page. A startup interrupt starts
 // the processor in real mode at the page's first byte, with CS holding
-// the page's physical address divided by 16. The code loads the GDT,
-// enables PAE, the startup page table, long mode and no-execute pages,
-// and then paging and protection together, and jumps to its 64-bit part,
-// which takes the stack and the argument, points the GS base at the
-// argument, the processor's data, and jumps to the entry point. The
-// fuzz build's coverage hook reads that data through GS from the entry
+// the page's physical address divided by 16.
 
-// point's first instruction on.
+// The code loads the GDT, enables PAE, the startup page table, long mode
+// and no-execute pages, and then paging and protection together, and
+// jumps to its 64-bit part, which takes the stack and the argument,
+// points the GS base at the argument, the processor's data, and jumps to
+// the entry point. The fuzz build's coverage hook reads that data through
+// GS from the entry point's first instruction on.
+#[rustfmt::skip]
 core::arch::global_asm!(
     ".pushsection .rodata.ap_trampoline, \"a\"",
     ".global ap_trampoline_start",
     ".global ap_trampoline_long",
     ".global ap_trampoline_end",
+
     ".code16",
     "ap_trampoline_start:",
     "cli",
@@ -73,32 +75,39 @@ core::arch::global_asm!(
     "movw %cs, %ax",
     "movw %ax, %ds",
     "lgdtl {gdtr}",
+
     "movl %cr4, %eax",
     "orl $0x20, %eax",
     "movl %eax, %cr4",
     "movl {cr3}, %eax",
     "movl %eax, %cr3",
+
     "movl $0xC0000080, %ecx",
     "rdmsr",
     "orl $0x900, %eax",
     "wrmsr",
+
     "movl %cr0, %eax",
     "orl $0x80000001, %eax",
     "movl %eax, %cr0",
     "ljmpl *{far}",
+
     ".code64",
     "ap_trampoline_long:",
     "movq (ap_trampoline_start + {stack})(%rip), %rsp",
     "movq (ap_trampoline_start + {arg})(%rip), %rdi",
+
     "movl ${gs_base}, %ecx",
     "movl %edi, %eax",
     "movq %rdi, %rdx",
     "shrq $32, %rdx",
     "wrmsr",
+
     "movq (ap_trampoline_start + {entry})(%rip), %rax",
     "jmpq *%rax",
     "ap_trampoline_end:",
     ".popsection",
+
     gdtr = const T_GDTR,
     cr3 = const T_CR3,
     far = const T_FAR,

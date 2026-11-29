@@ -433,9 +433,11 @@ pub mod c {
     ///
     /// `buf` must have room for `len` bytes and `out_len` be writable.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_object_get_info(
         handle: u32,
         topic: u32,
+
         buf: *mut u8,
         len: u64,
         out_len: *mut u64,
@@ -463,9 +465,11 @@ pub mod c {
     ///
     /// `observed` must be writable.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_object_wait_one(
         handle: u32,
         _signals: u32,
+
         deadline: i64,
         observed: *mut u32,
     ) -> i64 {
@@ -478,10 +482,12 @@ pub mod c {
     ///
     /// `bytes` and `handles` must point at `len` and `count` items.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_channel_write(
         channel: u32,
         bytes: *const u8,
         len: u64,
+
         handles: *const u32,
         count: u64,
     ) -> i64 {
@@ -496,12 +502,15 @@ pub mod c {
     ///
     /// The buffers must have room for their capacities and the out
     /// pointers be writable.
+    #[rustfmt::skip]
     unsafe fn copy_out(
         (data, handles): (Vec<u8>, Vec<u32>),
         bytes: *mut u8,
         bytes_cap: u64,
+
         handle_buf: *mut u32,
         handles_cap: u64,
+
         out_len: *mut u64,
         out_count: *mut u64,
     ) -> i64 {
@@ -524,12 +533,15 @@ pub mod c {
     ///
     /// As for `copy_out`.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_channel_read(
         channel: u32,
         bytes: *mut u8,
         bytes_cap: u64,
+
         handles: *mut u32,
         handles_cap: u64,
+
         out_len: *mut u64,
         out_count: *mut u64,
     ) -> i64 {
@@ -540,8 +552,10 @@ pub mod c {
                     message,
                     bytes,
                     bytes_cap,
+
                     handles,
                     handles_cap,
+
                     out_len,
                     out_count,
                 )
@@ -551,19 +565,21 @@ pub mod c {
         }
     }
 
-    /// The call's arguments are eight words: the request's bytes and
-    /// their length, its handles and their count, and the buffers for the
-    /// reply's bytes and handles with their capacities. `out` gets the
-    /// reply's length and handle count.
-    ///
+    // The call's arguments are eight words: the request's bytes and
+    // their length, its handles and their count, and the buffers for the
+    // reply's bytes and handles with their capacities. `out` gets the
+    // reply's length and handle count.
+
     /// # Safety
     ///
     /// `args` must point at the eight words, which describe valid
     /// buffers, and `out` at room for two.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_channel_call(
         channel: u32,
         _options: u32,
+
         deadline: i64,
         args: *const u8,
         out: *mut u8,
@@ -580,8 +596,10 @@ pub mod c {
                     reply,
                     a[4] as *mut u8,
                     a[5],
+
                     a[6] as *mut u32,
                     a[7],
+
                     out,
                     out.add(1),
                 ),

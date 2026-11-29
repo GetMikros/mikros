@@ -104,47 +104,58 @@ fn refuses_bad_entries() {
         .map(|i| format!("      - {{name: x{i}, type: u64, dir: in}}\n"))
         .collect();
 
+    #[rustfmt::skip]
     let cases = [
         (
             "      - {name: h, type: Handle, dir: in, rights: []}\n",
             "missing key `object`",
         ),
+
         (
             "      - {name: h, type: Handle, dir: in, object: Widget, rights: []}\n",
             "unknown object type `Widget`",
         ),
+
         (
             "      - {name: h, type: Handle, dir: in, object: any, rights: [FLY]}\n",
             "unknown right `FLY`",
         ),
+
         (
             "      - {name: x, type: u64, dir: in, rights: []}\n",
             "`rights` applies only to handles",
         ),
+
         (
             "      - {name: x, type: '*mut u8', dir: in}\n",
             "`x` cannot have this direction",
         ),
+
         (
             "      - {name: x, type: '*const u8', dir: out}\n",
             "`x` cannot have this direction",
         ),
+
         (
             "      - {name: x, type: f64, dir: in}\n",
             "unknown type `f64`",
         ),
+
         (
             "      - {name: x, type: '*const str', dir: in}\n",
             "unknown pointer target `str`",
         ),
+
         (
             "      - {name: X, type: u64, dir: in}\n",
             "bad argument name `X`",
         ),
+
         (
             "      - {name: x, type: u64, dir: in}\n      - {name: x, type: u64, dir: in}\n",
             "`obj_op` has two arguments named `x`",
         ),
+
         (nine.as_str(), "`obj_op` has more than 8 arguments"),
     ];
 

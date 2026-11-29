@@ -62,27 +62,32 @@ pub struct Frame {
 // SYSRET and IRETQ can return, and saves every general-purpose register.
 
 // The handler returns nonzero when the return must use IRETQ.
+#[rustfmt::skip]
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
     ".global syscall_entry",
     "syscall_entry:",
     "swapgs",
     "mov gs:[{user_rsp}], rsp",
+
     // With kernel page-table isolation, the kernel's tables come first.
     "cmp byte ptr [rip + {isolation}], 0",
     "je 7f",
     "mov rsp, gs:[{kernel_cr3}]",
     "mov cr3, rsp",
     "7:",
+
     "mov rsp, gs:[{kernel_stack}]",
     "push {user_data}",
     "push qword ptr gs:[{user_rsp}]",
     "push r11",
     "push {user_code}",
     "push rcx",
+
     "push rax", "push rbx", "push rcx", "push rdx", "push rsi", "push rdi",
     "push rbp", "push r8", "push r9", "push r10", "push r11", "push r12",
     "push r13", "push r14", "push r15",
+
     "cmp byte ptr [rip + {ibrs}], 0",
     "je 5f",
     "mov ecx, {spec_ctrl}",
@@ -90,8 +95,10 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "5:",
+
     "mov rdi, rsp",
     "call {handler}",
+
     // R12 keeps the result while IBRS is cleared, and POP leaves the
     // flags alone, so the test decides the path below.
     "mov r12d, eax",
@@ -102,11 +109,13 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "6:",
+
     "test r12d, r12d",
     "pop r15", "pop r14", "pop r13", "pop r12", "pop r11", "pop r10",
     "pop r9", "pop r8", "pop rbp", "pop rdi", "pop rsi", "pop rdx",
     "pop rcx", "pop rbx", "pop rax",
     "jnz 2f",
+
     "mov rcx, [rsp]",
     "mov r11, [rsp + 16]",
     "mov rsp, [rsp + 24]",
@@ -117,13 +126,16 @@ global_asm!(
     "mov cr3, rdi",
     "mov rdi, gs:[{scratch}]",
     "8:",
+
     "cmp byte ptr [rip + {verw}], 0",
     "je 3f",
     "verw word ptr [rip + {verw_selector}]",
     "3:",
+
     "swapgs",
     "sysretq",
     "2:",
+
     // The return leaves from the entry stack.
     "mov gs:[{scratch}], rdi",
     "mov rdi, rsp",
@@ -134,6 +146,7 @@ global_asm!(
     "push qword ptr [rdi + 8]",
     "push qword ptr [rdi]",
     "mov rdi, gs:[{scratch}]",
+
     "cmp byte ptr [rip + {isolation}], 0",
     "je 9f",
     "mov gs:[{scratch}], rdi",
@@ -141,23 +154,28 @@ global_asm!(
     "mov cr3, rdi",
     "mov rdi, gs:[{scratch}]",
     "9:",
+
     "cmp byte ptr [rip + {verw}], 0",
     "je 4f",
     "verw word ptr [rip + {verw_selector}]",
     "4:",
+
     "swapgs",
     "iretq",
     ".popsection",
+
     user_rsp = const USER_RSP_OFFSET,
     kernel_stack = const KERNEL_STACK_OFFSET,
     user_data = const USER_DATA as u64 | 3,
     user_code = const USER_CODE as u64 | 3,
     handler = sym syscall_handler,
+
     scratch = const crate::percpu::SCRATCH_OFFSET,
     entry_stack_top = const crate::percpu::ENTRY_STACK_TOP_OFFSET,
     isolation = sym crate::mitigations::ISOLATION,
     kernel_cr3 = const crate::percpu::KERNEL_CR3_OFFSET,
     user_cr3 = const crate::percpu::USER_CR3_OFFSET,
+
     verw = sym crate::mitigations::VERW,
     verw_selector = sym crate::mitigations::VERW_SELECTOR,
     ibrs = sym crate::mitigations::IBRS_ON_ENTRY,

@@ -35,6 +35,7 @@ pub fn build_id() -> &'static [u8] {
 
 /// The registers of the panicking code, as seen in the panic handler.
 #[inline(always)]
+#[rustfmt::skip]
 fn registers() -> [(&'static str, u64); 22] {
     let mut gp = [0u64; 16];
     let (rip, rflags): (u64, u64);
@@ -62,12 +63,14 @@ fn registers() -> [(&'static str, u64); 22] {
         ("rsp", gp[7]),
         ("rbp", gp[6]),
         ("rflags", rflags),
+
         ("rax", gp[0]),
         ("rbx", gp[1]),
         ("rcx", gp[2]),
         ("rdx", gp[3]),
         ("rsi", gp[4]),
         ("rdi", gp[5]),
+
         ("r8", gp[8]),
         ("r9", gp[9]),
         ("r10", gp[10]),
@@ -76,6 +79,7 @@ fn registers() -> [(&'static str, u64); 22] {
         ("r13", gp[13]),
         ("r14", gp[14]),
         ("r15", gp[15]),
+
         ("cr0", cr0),
         ("cr2", cr2),
         ("cr3", cr3),
@@ -174,22 +178,24 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
     // running thread's, the kernel's own, or the boot stack.
     let boot = (&raw const __kernel_start) as u64;
     // A panic before the per-CPU data is set up, such as the one for
-
     // missing CPU features, has no thread stack and must not reach it.
     let thread = if crate::percpu::READY.load(Ordering::Acquire) {
         crate::percpu::this().thread_stack.load(Ordering::Relaxed)
     } else {
         0
     };
+    #[rustfmt::skip]
     let stacks = [
         (
             thread.saturating_sub(crate::sched::KERNEL_STACK_SIZE),
             thread,
         ),
+
         (
             STACK_START.load(Ordering::Relaxed),
             STACK_END.load(Ordering::Relaxed),
         ),
+
         (boot - BOOT_STACK_SIZE, boot),
         #[cfg(feature = "diag")]
         others::own_stack(),
@@ -244,17 +250,20 @@ pub fn exception(frame: &Frame) -> ! {
     let [cr0, cr2, cr3, cr4] = control_registers();
     let f = frame;
 
+    #[rustfmt::skip]
     let registers = [
         ("rip", f.rip),
         ("rsp", f.rsp),
         ("rbp", f.rbp),
         ("rflags", f.rflags),
+
         ("rax", f.rax),
         ("rbx", f.rbx),
         ("rcx", f.rcx),
         ("rdx", f.rdx),
         ("rsi", f.rsi),
         ("rdi", f.rdi),
+
         ("r8", f.r8),
         ("r9", f.r9),
         ("r10", f.r10),
@@ -263,10 +272,12 @@ pub fn exception(frame: &Frame) -> ! {
         ("r13", f.r13),
         ("r14", f.r14),
         ("r15", f.r15),
+
         ("cr0", cr0),
         ("cr2", cr2),
         ("cr3", cr3),
         ("cr4", cr4),
+
         ("cs", f.cs),
         ("ss", f.ss),
         ("dr6", crate::cpu::read_dr(6)),

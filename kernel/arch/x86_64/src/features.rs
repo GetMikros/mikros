@@ -49,6 +49,7 @@ enum Register {
 use Register::*;
 
 /// Each required feature with the register and bit that report it.
+#[rustfmt::skip]
 const REQUIRED: [(&str, Register, u32); 25] = [
     ("long mode", Ext1Edx, 29),
     ("NX", Ext1Edx, 20),
@@ -58,19 +59,23 @@ const REQUIRED: [(&str, Register, u32); 25] = [
     ("global pages", Leaf1Edx, 13),
     ("TSC", Leaf1Edx, 4),
     ("FXSAVE", Leaf1Edx, 24),
+
     ("XSAVE", Leaf1Ecx, 26),
     ("CMPXCHG16B", Leaf1Ecx, 13),
     ("LAHF/SAHF", Ext1Ecx, 0),
     ("POPCNT", Leaf1Ecx, 23),
+
     ("SSE2", Leaf1Edx, 26),
     ("SSE3", Leaf1Ecx, 0),
     ("SSSE3", Leaf1Ecx, 9),
     ("SSE4.1", Leaf1Ecx, 19),
     ("SSE4.2", Leaf1Ecx, 20),
+
     ("AVX", Leaf1Ecx, 28),
     ("AVX2", Leaf7Ebx, 5),
     ("BMI1", Leaf7Ebx, 3),
     ("BMI2", Leaf7Ebx, 8),
+
     ("F16C", Leaf1Ecx, 29),
     ("FMA", Leaf1Ecx, 12),
     ("LZCNT", Ext1Ecx, 5),

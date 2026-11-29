@@ -54,16 +54,22 @@ impl Tss {
 }
 
 /// The descriptors before the TSS, indexed by selector / 8.
+#[rustfmt::skip]
 const SEGMENTS: [u64; 6] = [
     0,
+
     // Kernel code: present, DPL 0, execute/read, accessed, 64-bit.
     0x00AF_9B00_0000_FFFF,
+
     // Kernel data: present, DPL 0, read/write, accessed.
     0x00CF_9300_0000_FFFF,
+
     // 32-bit user code: DPL 3, execute/read, accessed, not present.
     0x00CF_7B00_0000_FFFF,
+
     // User data: present, DPL 3, read/write, accessed.
     0x00CF_F300_0000_FFFF,
+
     // User code: present, DPL 3, execute/read, accessed, 64-bit.
     0x00AF_FB00_0000_FFFF,
 ];
@@ -156,9 +162,10 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
         // the fuzz build, runs while the base is cleared.
         let gs = read_msr(IA32_GS_BASE);
         let kernel_gs = read_msr(IA32_KERNEL_GS_BASE);
-        // The far return reloads CS; the other data segment registers
 
+        // The far return reloads CS; the other data segment registers
         // take the kernel data or the null selector.
+        #[rustfmt::skip]
         asm!(
             "lgdt [{pointer}]",
             "push {code}",
@@ -166,31 +173,37 @@ pub fn init(double_fault: u64, nmi: u64, machine_check: u64, debug: u64) {
             "push {tmp}",
             "retfq",
             "2:",
+
             "mov ss, {data:x}",
             "mov ds, {data:x}",
             "mov es, {data:x}",
             "mov fs, {null:x}",
             "mov gs, {null:x}",
             "ltr {tss:x}",
+
             "mov ecx, {gs_msr:e}",
             "mov eax, {gs:e}",
             "mov rdx, {gs}",
             "shr rdx, 32",
             "wrmsr",
+
             "mov ecx, {kernel_gs_msr:e}",
             "mov eax, {kernel_gs:e}",
             "mov rdx, {kernel_gs}",
             "shr rdx, 32",
             "wrmsr",
+
             pointer = in(reg) &pointer,
             code = in(reg) u64::from(KERNEL_CODE),
             data = in(reg) u64::from(KERNEL_DATA),
             null = in(reg) 0u64,
             tss = in(reg) u64::from(TSS_SELECTOR),
+
             gs = in(reg) gs,
             kernel_gs = in(reg) kernel_gs,
             gs_msr = in(reg) IA32_GS_BASE,
             kernel_gs_msr = in(reg) IA32_KERNEL_GS_BASE,
+
             tmp = out(reg) _,
             out("eax") _,
             out("ecx") _,

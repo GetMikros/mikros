@@ -67,6 +67,7 @@ fn memory_attributes() -> (u64, usize) {
 // Switches to the kernel's page tables and stack and jumps to the kernel.
 
 // Arguments: RDI = CR3, RSI = RSP, RDX = BootInfo address, RCX = entry.
+#[rustfmt::skip]
 global_asm!(
     ".global mikros_enter",
     ".global mikros_enter_end",
@@ -76,21 +77,25 @@ global_asm!(
     "cld",
     "mov r8, rdx",
     "mov r9, rcx",
+
     // Set IA32_EFER.NXE before loading tables that use the NX bit.
     "mov ecx, {efer}",
     "rdmsr",
     "or eax, {nxe}",
     "wrmsr",
+
     // Set CR0.WP.
     "mov rax, cr0",
     "or rax, {wp}",
     "mov cr0, rax",
+
     "mov cr3, rdi",
     "mov rsp, rsi",
     "xor ebp, ebp",
     "mov rdi, r8",
     "jmp r9",
     "mikros_enter_end:",
+
     efer = const cpu::IA32_EFER,
     nxe = const cpu::EFER_NXE,
     wp = const cpu::CR0_WP,
