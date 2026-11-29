@@ -1,5 +1,5 @@
 //! The stand-ins that a folder describes with a file `stand-in.toml`
-//! (MIKSPEC-0023.R59): components that an image holds only because another
+//! (MIKSPEC-0023.R66): components that an image holds only because another
 //! component is not implemented yet. This module finds the files, reads them
 //! and checks everything that can be checked without building: the names
 //! that `cargo xtask` resolves later are the ports, headers and protocol

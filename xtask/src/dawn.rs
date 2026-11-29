@@ -238,7 +238,7 @@ fn test(args: &Args, install: &Path) -> Result<()> {
     if args.kind == crate::build::Kind::Production {
         println!(
             "skipped  the Dawn window for the production kind, whose image has no \
-             stand-in for the shell (MIKSPEC-0023.R59)"
+             stand-in for the shell (MIKSPEC-0023.R66)"
         );
         return Ok(());
     }

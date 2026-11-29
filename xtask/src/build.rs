@@ -351,7 +351,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // The desktop edition and the test images have the stand-ins
             // for the greeter and the shell, and the account that the
             // greeter logs in, except in the production kind
-            // (MIKSPEC-0023.R59, MIKSPEC-0023.R52).
+            // (MIKSPEC-0023.R66, MIKSPEC-0023.R52).
             let with_desktop = (tests || boot == BootImage::Desktop) && kind != Kind::Production;
             let headers = crate::vulkan::headers()?.join("include");
             let components = crate::components::all()?;
@@ -462,7 +462,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             }
 
             // The stand-ins that the image holds, built from their files
-            // (MIKSPEC-0023.R59): an image of the edition holds those that
+            // (MIKSPEC-0023.R66): an image of the edition holds those that
             // name it, and a test image holds them all.
             let stand_ins = if with_desktop {
                 let all = crate::standin::find(&crate::workspace_root().join("user"))?;
@@ -568,7 +568,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 BootImage::SystemTests => ("system-tests.img", &whole),
                 // The production kind's desktop edition has the compositor
                 // but not the stand-ins, so its session settings, which keep
-                // the desktop off, stay (MIKSPEC-0023.R59).
+                // the desktop off, stay (MIKSPEC-0023.R66).
                 BootImage::Desktop if with_desktop => ("system-desktop.img", &desktop_members),
                 BootImage::Desktop => ("system-desktop.img", &whole),
                 _ => ("system.img", &whole),

@@ -1,4 +1,4 @@
-//! Builds the stand-ins that `standin` read (MIKSPEC-0023.R59): compiles their
+//! Builds the stand-ins that `standin` read (MIKSPEC-0023.R66): compiles their
 //! programs, writes the manifests of their system apps, and makes the account
 //! and the password of an image. Nothing here knows a particular stand-in.
 

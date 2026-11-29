@@ -25,7 +25,7 @@
 //! - `kinds`: the build kinds that install it, when not all of them.
 //! - `editions`: the editions of the system that install it, when not all
 //!   of them: `desktop` for the compositor and what only the desktop uses.
-//! - `stand_in`: `true` for a stand-in (MIKSPEC-0023.R59), which an image
+//! - `stand_in`: `true` for a stand-in (MIKSPEC-0023.R66), which an image
 //!   of the production kind does not hold.
 //! - `path`: the member name of the program instead, for `init`.
 
