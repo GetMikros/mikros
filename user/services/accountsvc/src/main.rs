@@ -49,6 +49,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let Some(at) = managed
         .handles
         .iter()
@@ -64,6 +65,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(store) = executor.block_on(Store::open(&fs, at, &reactor)) else {
         return PANIC_EXIT_CODE;
     };
+
     drop(fs);
     let homes = managed::take_entry(&mut managed.namespace, HOMES)
         .filter(|(_, at)| *at == ".")

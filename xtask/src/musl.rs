@@ -52,6 +52,7 @@ pub fn build(cfg: &Path, extra: &[&Path]) -> Result<Built> {
     // is newer than it.
     let shared = build.join("lib/libc.so");
     let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+
     if let Some(linked) = modified(&shared) {
         let builtins = crate::llvm::builtins();
         let linked_in = extra.iter().copied().chain([builtins.as_path()]);
@@ -66,6 +67,7 @@ pub fn build(cfg: &Path, extra: &[&Path]) -> Result<Built> {
         "-j{}",
         std::thread::available_parallelism().map_or(1, |n| n.get())
     );
+
     run(Command::new("make").current_dir(&build).args([
         "-s",
         &jobs,
@@ -84,6 +86,7 @@ pub fn build(cfg: &Path, extra: &[&Path]) -> Result<Built> {
         ),
     ]))
     .context("building musl")?;
+
     Ok(Built {
         libc: build.join("lib/libc.a"),
         shared,
@@ -110,6 +113,7 @@ fn configured(cfg: &Path) -> Result<PathBuf> {
         "--libdir=/lib",
         "--enable-shared",
     ];
+
     // A build configured otherwise is configured again.
     let stamp = format!("{cc}\n{ldflags}\n{}", options.join("\n"));
     let configured = build.join(".mikros-configure");

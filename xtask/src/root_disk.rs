@@ -13,6 +13,7 @@
 //! - the root clone run: as the root disk run behind an NVMe controller,
 //!   with `test=root-clone` and a copy of the boot disk as the scratch
 //!   disk behind the AHCI controller, whose root and EFI system
+
 //!   partitions the device manager must log and ignore (MIKSPEC-0045.R21,
 //!   MIKSPEC-0025.R71);
 //! - the bus restart runs, behind a virtio-blk, an NVMe and the AHCI
@@ -193,6 +194,7 @@ fn boot(
         false => scenario::start(machine, dir, false)?,
     };
     let deadline = Instant::now() + timeout;
+
     let status = loop {
         if let Some(status) = qemu.try_wait()? {
             break Some(status);
@@ -204,6 +206,7 @@ fn boot(
     };
     let _ = qemu.kill();
     let _ = qemu.wait();
+
     let Some(status) = status else {
         bail!(
             "the {name} {what} run timed out; serial output in {}",
@@ -251,6 +254,7 @@ pub fn run_fresh_guids(
     let mut machine = machine.clone();
     machine.disk = Disk::Nvme;
     let before = Table::read(&disk)?;
+
     boot(&FRESH_GUIDS, "nvme", &machine, &dir, timeout)?;
     let after = Table::read(&disk)?;
     let all_new = after.disk != before.disk
@@ -338,6 +342,7 @@ pub fn run_boot_disk_missing(
     let mut machine = machine.clone();
     machine.disk = Disk::Nvme;
     let log = dir.join("serial.log");
+
     let mut qemu = scenario::start(&machine, &dir, false)?;
     let deadline = Instant::now() + timeout;
     let stopped = loop {
@@ -376,6 +381,7 @@ fn leave_esp_dirty(path: &Path) -> Result<()> {
     let mut boot = [0u8; 512];
     file.read_exact_at(&mut boot, start)?;
     let sector = u64::from(u16::from_le_bytes([boot[11], boot[12]]));
+
     let reserved = u64::from(u16::from_le_bytes([boot[14], boot[15]]));
     let fats = u64::from(boot[16]);
     let fat_sectors = u64::from(u32::from_le_bytes(
@@ -419,6 +425,7 @@ impl Table {
         let u64_at = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().expect("8"));
         let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().expect("4"));
         let guid = |b: &[u8]| -> [u8; 16] { b[..16].try_into().expect("16 bytes") };
+
         let table = |lba: u64| -> Result<Table> {
             let header = read(lba * sector, sector as usize)?;
             let (count, size) = (u32_at(&header, 80) as usize, u32_at(&header, 84) as usize);

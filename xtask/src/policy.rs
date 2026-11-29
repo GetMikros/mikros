@@ -28,6 +28,7 @@ pub fn problems() -> Result<Vec<String>> {
             }
         }
     }
+
     files.sort();
     let mut problems = Vec::new();
     for file in files {
@@ -103,6 +104,7 @@ fn check(name: &str, text: &str, policy: Option<&str>) -> Vec<String> {
     };
     let mut problems = Vec::new();
     let mut named = BTreeSet::new();
+
     for (i, line) in policy.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -127,6 +129,7 @@ fn check(name: &str, text: &str, policy: Option<&str>) -> Vec<String> {
             problems.push(format!("{at}: {method} has a second entry"));
         }
     }
+
     for method in methods.iter().filter(|m| !named.contains(*m)) {
         problems.push(format!("{policy_name}: no entry for {method}"));
     }

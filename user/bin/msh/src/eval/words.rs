@@ -26,6 +26,7 @@ impl<S: System> Shell<S> {
         let mut pieces = Vec::new();
         let mut text = String::new();
         let mut wild = false;
+
         for part in &word.parts {
             let piece = match part {
                 WordPart::Bare(bare) => {
@@ -47,6 +48,7 @@ impl<S: System> Shell<S> {
             }
             pieces.push(piece);
         }
+
         if !wild {
             return Ok(vec![Value::String(text)]);
         }

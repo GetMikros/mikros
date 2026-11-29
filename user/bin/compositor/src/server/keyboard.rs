@@ -71,6 +71,7 @@ impl Server {
         let memory = imports.memory(keymap);
         let size = keymap.len() as u32;
         let Repeat { rate, delay } = self.keyboard.repeat;
+
         let c = self.client_mut(request);
         c.create(
             id,
@@ -116,6 +117,7 @@ impl Server {
             }
             return;
         }
+
         let capabilities = self.capabilities();
         for c in self.clients.values_mut() {
             let seats = c
@@ -143,6 +145,7 @@ impl Server {
                 wl_keyboard::send_keymap(&mut c.out, keyboard, format, fd, keymap.len() as u32);
             }
         }
+
         let Some(focus) = self.keyboard.focus else {
             return;
         };
@@ -230,6 +233,7 @@ impl Server {
         if new == old {
             return;
         }
+
         self.keyboard.focus = new;
         if let Some(new) = new {
             self.clear_attention(new.surface);
@@ -301,6 +305,7 @@ impl Server {
         let Some(focus) = self.keyboard.focus else {
             return;
         };
+
         let state = match pressed {
             true => wl_keyboard::key_state::PRESSED,
             false => wl_keyboard::key_state::RELEASED,

@@ -38,6 +38,7 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
         .pointer_size
         .or(base.pointer_size)
         .unwrap_or(accessibility::POINTER_SIZE);
+
     let keyboard = match std::fs::read(keyboard::PATH) {
         Ok(text) => match keyboard::parse(&text) {
             Ok((settings, ignored)) => {
@@ -88,6 +89,7 @@ impl Compositor {
     /// Gives the server the theme whenever the files change it.
     pub(super) async fn themes(self: Rc<Self>) {
         let mut reported = Vec::new();
+
         loop {
             let (theme, mut problems) = read();
             let (size, repeat, layout) = settings(&mut problems);
@@ -112,6 +114,7 @@ impl Compositor {
             {
                 self.flush_all();
             }
+
             self.relayout(&layout);
             if *self.server.borrow().theme() != theme {
                 // The haze is tinted with the scheme.

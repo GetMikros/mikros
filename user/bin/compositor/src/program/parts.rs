@@ -110,6 +110,7 @@ pub fn parts_of(package: &str) -> Result<Vec<Part>, Missing> {
         None => &[],
     };
     let mut found = Vec::new();
+
     for part in parts {
         let part = part.map().map_err(|e| yaml_error(&shown, e))?;
         let roles: Vec<String> = match part.get("roles") {
@@ -127,6 +128,7 @@ pub fn parts_of(package: &str) -> Result<Vec<Part>, Missing> {
             .ok_or_else(|| Missing::Manifest(format!("{shown}: a part without an executable")))?
             .string()
             .map_err(|e| yaml_error(&shown, e))?;
+
         let arguments = match part.get("arguments") {
             Some(arguments) => arguments
                 .list()
@@ -201,6 +203,7 @@ pub async fn start(
         id: WAYLAND_ID,
         handle: wayland,
     }];
+
     if let Some(login) = login {
         handles.push(StartupHandle {
             role: HandleRole::User,

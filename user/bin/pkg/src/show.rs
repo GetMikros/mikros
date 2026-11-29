@@ -78,6 +78,7 @@ pub fn describe(m: &Manifest, paint: Paint) -> String {
         .as_ref()
         .map(|v| v.to_string())
         .unwrap_or_default();
+
     text.push_str(&format!("{name} ({}) {version}\n", m.id));
     if let Some(description) = &m.description {
         text.push_str(&format!("  {}\n", paint.paint(Role::String, description)));
@@ -91,6 +92,7 @@ pub fn describe(m: &Manifest, paint: Paint) -> String {
     if let Some(executable) = &m.executable {
         text.push_str(&format!("  program: {executable}\n"));
     }
+
     for bin in &m.bins {
         text.push_str(&format!("  command: {} ({})\n", bin.name, bin.path));
     }
@@ -100,6 +102,7 @@ pub fn describe(m: &Manifest, paint: Paint) -> String {
             m.id
         ));
     }
+
     for component in &m.components {
         let optional = if component.optional {
             " (optional)"
@@ -127,6 +130,7 @@ pub fn describe_driver(driver: &mikros_manifest::Driver) -> String {
         false => driver.matches.join(", "),
     };
     text.push_str(&format!("  matches: {matches}\n"));
+
     let needs: Vec<&str> = driver
         .needs
         .iter()
@@ -218,6 +222,7 @@ mod tests {
         ));
         let mut local = m.clone();
         local.global = false;
+
         assert!(
             describe(&local, Paint::never()).contains("\n  installed: locally, for this user\n")
         );

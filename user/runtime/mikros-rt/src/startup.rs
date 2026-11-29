@@ -110,6 +110,7 @@ fn decode(bytes: &'static [u8], handles: &[Handle]) -> Option<Startup> {
         return None;
     }
     let memory_map = range(bytes, map_offset, map_len)?;
+
     let framebuffer = has_framebuffer.then(|| Framebuffer {
         memory: handles[FIXED_HANDLES],
         phys_base: u64_at(bytes, 0x10),
@@ -123,6 +124,7 @@ fn decode(bytes: &'static [u8], handles: &[Handle]) -> Option<Startup> {
         blue_mask: u32_at(bytes, 0x38),
         reserved_mask: u32_at(bytes, 0x3C),
     });
+
     Some(Startup {
         process: handles[0],
         thread: handles[1],
@@ -173,6 +175,7 @@ pub(crate) fn receive(bootstrap: Handle) -> Option<&'static Startup> {
             &mut *BUFFERS.startup.get(),
         )
     };
+
     let (mut len, mut count) = (0u64, 0u64);
     // SAFETY: the pointers and capacities describe the buffers above.
     let status = unsafe {
@@ -186,6 +189,7 @@ pub(crate) fn receive(bootstrap: Handle) -> Option<&'static Startup> {
             &mut count,
         )
     };
+
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(bootstrap) };
     if status != crate::OK {

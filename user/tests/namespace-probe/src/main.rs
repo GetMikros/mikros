@@ -51,6 +51,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .into_iter()
         .map(|e| (e.path, NodeClient::new(e.directory)))
         .collect();
+
     let checked = match header.app_id == CLI {
         true => check_cli(&entries),
         false => {
@@ -99,6 +100,7 @@ fn spawns(launcher: &LauncherClient, entries: &[(String, NodeClient)]) -> Result
     expect(code == 0, code)?;
     let native = spawn(launcher, NATIVE, NATIVE_APP);
     expect(native == Err(Some(Status::AccessDenied)), 22)?;
+
     expect(
         spawn_own(launcher, NATIVE) == Err(Some(Status::NotFound)),
         23,
@@ -237,6 +239,7 @@ fn check(entries: &[(String, NodeClient)]) -> Result<(), i64> {
     expect(matches!(write, Err(Some(Error::AccessDenied))), 12)?;
     // /system/config is the root file system's, here read only.
     let etc = entry("/system/config").ok_or(13)?;
+
     expect(
         read(etc, "probe.conf").as_deref() == Some(&b"probe"[..]),
         13,
@@ -249,6 +252,7 @@ fn check(entries: &[(String, NodeClient)]) -> Result<(), i64> {
     expect(info.info.r#type == "btrfs", 14)?;
     let write = open(etc, "probe.conf", OpenFlags(0), RW);
     expect(matches!(write, Err(Some(Error::AccessDenied))), 15)?;
+
     // The writable entry was made, and takes files.
     let state = entry("/system/state/namespace-probe").ok_or(16)?;
     let create = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
@@ -269,6 +273,7 @@ fn check(entries: &[(String, NodeClient)]) -> Result<(), i64> {
 /// the union of `/system/drivers` and `/dev`.
 fn check_cli(entries: &[(String, NodeClient)]) -> Result<(), i64> {
     let paths: Vec<&str> = entries.iter().map(|(p, _)| p.as_str()).collect();
+
     expect(
         paths
             == [
@@ -289,6 +294,7 @@ fn check_cli(entries: &[(String, NodeClient)]) -> Result<(), i64> {
         read(system, "share/probe/data.txt").as_deref() == Some(&b"data"[..]),
         31,
     )?;
+
     let etc = entry("/system/config").ok_or(32)?;
     expect(
         read(etc, "probe.conf").as_deref() == Some(&b"probe"[..]),
@@ -301,6 +307,7 @@ fn check_cli(entries: &[(String, NodeClient)]) -> Result<(), i64> {
         open(apps, "test.native", OpenFlags::DIRECTORY, Rights::READ).is_ok(),
         34,
     )?;
+
     let libraries = entry("/libraries").ok_or(35)?;
     expect(
         read(libraries, "probe.txt").as_deref() == Some(&b"data"[..]),

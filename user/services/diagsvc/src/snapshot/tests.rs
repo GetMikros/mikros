@@ -33,6 +33,7 @@ fn renders_a_table_per_section_with_identities() {
         "{}",
         tables[1]
     );
+
     assert!(
         tables[1].contains("kernel and other       300 (1.1 MiB)"),
         "{}",
@@ -48,6 +49,7 @@ fn renders_a_table_per_section_with_identities() {
         "{}",
         tables[1]
     );
+
     assert_eq!(
         tables[2],
         "Processors\ncpu  thread  idle s  shootdown pending\n0    7       1.500   yes"
@@ -62,6 +64,7 @@ fn renders_a_table_per_section_with_identities() {
         "{}",
         tables[4]
     );
+
     assert_eq!(tables[5], "Kernel objects\ntype     live\nProcess  2");
     assert!(
         tables[6].contains("pages       3       12 KiB"),

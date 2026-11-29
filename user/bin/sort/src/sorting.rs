@@ -11,6 +11,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to sort, or - for standard input",
     )],
+
     options: &[
         Opt::both("numeric-sort", 'n', "compare as decimal numbers"),
         Opt::both(
@@ -107,6 +108,7 @@ impl Key {
             Some((start, end)) => (start, Some(end)),
             None => (text, None),
         };
+
         let mut position = |part: &str, start: bool| -> Result<(usize, usize), String> {
             let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
             let n = digits(part);
@@ -128,6 +130,7 @@ impl Key {
             }
             Ok((field, char))
         };
+
         let start = match position(start, true) {
             Ok(p) => p,
             Err(why) => return invalid(&why),
@@ -175,6 +178,7 @@ impl Sort {
         for text in run.values("-k") {
             keys.push(Key::parse(text, global)?);
         }
+
         if keys.is_empty() {
             keys.push(Key {
                 start: (1, 1),
@@ -395,6 +399,7 @@ fn number(text: &[u8]) -> (bool, &[u8], &[u8], &[u8]) {
             .count()
     };
     let whole_length = digits(at);
+
     let mut whole = &text[at..at + whole_length];
     at += whole_length;
     let mut fraction: &[u8] = &[];
@@ -451,6 +456,7 @@ fn human(a: &[u8], b: &[u8]) -> Ordering {
     };
     let (a_negative, a_whole, a_fraction, a_rest) = number(a);
     let (b_negative, b_whole, b_fraction, b_rest) = number(b);
+
     let sign = |negative: bool, whole: &[u8], fraction: &[u8]| match (
         negative,
         whole.is_empty() && fraction.is_empty(),
@@ -491,6 +497,7 @@ pub fn version(a: &[u8], b: &[u8]) -> Ordering {
             _ => {}
         }
     }
+
     match (a[0] == b'.', b[0] == b'.') {
         (true, false) => return Ordering::Less,
         (false, true) => return Ordering::Greater,
@@ -544,6 +551,7 @@ fn rank(text: &[u8], at: usize) -> i32 {
 fn parts(a: &[u8], b: &[u8]) -> Ordering {
     let (mut i, mut j) = (0, 0);
     let digit = |text: &[u8], at: usize| text.get(at).is_some_and(u8::is_ascii_digit);
+
     while i < a.len() || j < b.len() {
         while (i < a.len() && !digit(a, i)) || (j < b.len() && !digit(b, j)) {
             let (x, y) = (rank(a, i), rank(b, j));
@@ -560,6 +568,7 @@ fn parts(a: &[u8], b: &[u8]) -> Ordering {
             j += 1;
         }
         let mut first = Ordering::Equal;
+
         while digit(a, i) && digit(b, j) {
             if first == Ordering::Equal {
                 first = a[i].cmp(&b[j]);
@@ -677,6 +686,7 @@ mod tests {
             sort(&["-t:", "-k1.2,1.2"], &["ab:", "ba:", "ac:"]),
             ["ba:", "ab:", "ac:"]
         );
+
         assert_eq!(
             sort(&["-k", "1.2b,1.2b"], &["  zb", " ya", "xc"]),
             [" ya", "  zb", "xc"]

@@ -42,6 +42,7 @@ fn zip_round_trip() -> Result<(), Failure> {
         .skip(1)
         .filter_map(|l| l.split_whitespace().last())
         .collect();
+
     ensure(
         &listed,
         "listing every entry",
@@ -55,6 +56,7 @@ fn zip_round_trip() -> Result<(), Failure> {
                 "src/sub/b.txt",
             ],
     )?;
+
     let tested = run_in(&dir, UNZIP, &["-tq", "a.zip"], None)?;
     ensure(
         &tested,
@@ -85,6 +87,7 @@ fn zip_replaces_and_removes() -> Result<(), Failure> {
         "updating",
         updated.status == 0 && updated.out.contains("updating: a"),
     )?;
+
     let piped = run_in(&dir, UNZIP, &["-p", "a.zip", "a"], None)?;
     ensure(&piped, "the new contents", piped.out == "second")?;
     let removed = run_in(&dir, ZIP, &["-d", "a.zip", "b"], None)?;
@@ -165,6 +168,7 @@ fn crc32(data: &[u8]) -> u32 {
 fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
+
     for (name, data) in entries {
         let offset = out.len() as u32;
         let mut fixed = Vec::new();
@@ -188,6 +192,7 @@ fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
         central.extend(offset.to_le_bytes());
         central.extend(name.as_bytes());
     }
+
     let start = out.len() as u32;
     let size = central.len() as u32;
     out.extend(central);

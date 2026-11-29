@@ -57,6 +57,7 @@ mod tests {
             },
         ];
         let args = request(&wl_registry::REQUESTS, 0, bind);
+
         match wl_registry::Request::decode(0, args) {
             Ok(wl_registry::Request::Bind {
                 name,
@@ -69,6 +70,7 @@ mod tests {
             ),
             other => panic!("{other:?}"),
         }
+
         let title = vec![Arg::String(Some("Files".into()))];
         let args = request(&xdg_toplevel::REQUESTS, 2, title);
         assert!(matches!(

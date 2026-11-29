@@ -28,6 +28,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     let text = match json {
         true => counting::json(&rows),
         false => {
@@ -47,6 +48,7 @@ pub fn main() -> ExitCode {
             counting::text(&shown, show, paint)
         }
     };
+
     if let Err(e) = io::stdout().write_all(text.as_bytes()) {
         if e.kind() != io::ErrorKind::BrokenPipe {
             complain(&COMMAND, &run, &format!("standard output: {e}"));

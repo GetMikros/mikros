@@ -196,6 +196,7 @@ mod tests {
         }
         let t = table(1, 48, &entries);
         assert_eq!(count(&header(&t)), 2);
+
         assert_eq!(
             super::entries(&t).collect::<Vec<_>>(),
             [
@@ -267,6 +268,7 @@ mod tests {
                 attribute: EFI_MEMORY_XP,
             },
         ];
+
         let regions: Vec<Region> =
             regions(entries.iter().copied(), firmware().into_iter()).collect();
         assert_eq!(

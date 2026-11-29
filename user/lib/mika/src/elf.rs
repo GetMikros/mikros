@@ -79,6 +79,7 @@ pub fn names(file: &[u8]) -> Option<Names> {
     let mut entries = Vec::new();
     let mut at = dynamic.offset as usize;
     let end = (dynamic.offset + dynamic.filesz) as usize;
+
     while at + 16 <= end {
         let tag = u64_at(file, at)?;
         if tag == DT_NULL {
@@ -91,6 +92,7 @@ pub fn names(file: &[u8]) -> Option<Names> {
     let strtab = offset_of(&segments, value(DT_STRTAB)?)? as usize;
     let strsz = value(DT_STRSZ)? as usize;
     let strings = file.get(strtab..strtab.checked_add(strsz)?)?;
+
     let string = |offset: u64| {
         let rest = strings.get(offset as usize..)?;
         let len = rest.iter().position(|&b| b == 0)?;
@@ -134,6 +136,7 @@ mod tests {
         dynamic.push((DT_STRTAB, vaddr + str_at));
         dynamic.push((DT_STRSZ, strings.len() as u64));
         dynamic.push((DT_NULL, 0));
+
         let total = str_at + strings.len() as u64;
         let mut f = alloc::vec![0u8; 64];
         f[..4].copy_from_slice(MAGIC);

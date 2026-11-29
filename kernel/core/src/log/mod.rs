@@ -183,6 +183,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
         message: &[u8],
     ) -> u64 {
         let sequence = self.head.fetch_add(1, Ordering::Relaxed) + 1;
+
         let slot = self.slot(sequence);
         let state = slot.state.load(Ordering::Relaxed);
         let claimed = state % 2 == 0
@@ -196,6 +197,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
                     Ordering::Relaxed,
                 )
                 .is_ok();
+
         if !claimed {
             slot.dropped.fetch_max(sequence, Ordering::Release);
             return sequence;
@@ -291,6 +293,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
             }
             let mut drained = self.drained.load(Ordering::Relaxed);
             let mut stopped = false;
+
             while drained < self.head() {
                 match self.get(drained + 1) {
                     Lookup::Found(record) => out(&record),
@@ -452,6 +455,7 @@ pub fn line(record: &Record, newline: &[u8]) -> Line {
         2 => 'W',
         _ => 'E',
     };
+
     let _ = write!(
         line,
         "[{}.{:06}] {level} ",

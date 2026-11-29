@@ -32,6 +32,7 @@ pub fn parse_all(tokens: Vec<(Token, Span)>, end: Span) -> (Option<File>, Vec<Er
         Err(e) => return (None, vec![e]),
     };
     let mut usings = Vec::new();
+
     while p.peek_ident("using") {
         let start = p.at;
         p.at += 1;
@@ -44,6 +45,7 @@ pub fn parse_all(tokens: Vec<(Token, Span)>, end: Span) -> (Option<File>, Vec<Er
         }
     }
     let mut decls = Vec::new();
+
     while p.at < p.tokens.len() {
         let start = p.at;
         match p.decl() {
@@ -82,6 +84,7 @@ impl Parser {
         let failed = self.at.max(start + 1);
         let mut depth = 0i32;
         self.at = start;
+
         while let Some((token, span)) = self.tokens.get(self.at) {
             let after = self.at >= failed;
             match token {
@@ -199,6 +202,7 @@ impl Parser {
     /// ordinal such as `@1`.
     fn attributes(&mut self) -> Result<Attributes, Error> {
         let mut attrs = Attributes::default();
+
         loop {
             match self.peek() {
                 Some(Token::Doc(line)) => {
@@ -259,6 +263,7 @@ impl Parser {
         let attrs = self.attributes()?;
         let (word, _) = self.ident()?;
         let (name, span) = self.ident()?;
+
         let kind = match word.as_str() {
             "const" => {
                 let ty = self.type_ref()?;
@@ -282,6 +287,7 @@ impl Parser {
                 return self.fail("a declaration");
             }
         };
+
         self.punct(';')?;
         Ok(Decl {
             attrs,
@@ -295,6 +301,7 @@ impl Parser {
         let modifier = self.strictness();
         let (kind, span) = self.ident()?;
         let strictness = modifier.unwrap_or(Strictness::Flexible);
+
         let body = match kind.as_str() {
             "struct" if modifier.is_none() => DeclKind::Struct(self.braced(Self::struct_member)?),
             "enum" | "bits" => {
@@ -314,6 +321,7 @@ impl Parser {
                     },
                 }
             }
+
             "union" => DeclKind::Union {
                 strictness,
                 members: self.braced(Self::ordinal_member)?,
@@ -401,6 +409,7 @@ impl Parser {
         self.at += usize::from(event);
         let (name, span) = self.ident()?;
         let arguments = self.parameters()?;
+
         let kind = if event {
             MethodKind::Event(arguments)
         } else if self.peek() == Some(&Token::Arrow) {
@@ -420,6 +429,7 @@ impl Parser {
         } else {
             MethodKind::OneWay(arguments)
         };
+
         Ok(Method {
             attrs,
             strictness,
@@ -504,6 +514,7 @@ impl Parser {
                     span,
                 })
             }
+
             Some(Token::Str(s)) => {
                 self.at += 1;
                 Ok(Constant::Str(s, span))

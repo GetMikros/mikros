@@ -250,6 +250,7 @@ impl Pending {
         if *queued >= RT_QUEUE_MAX {
             return Err(Error::ShouldWait);
         }
+
         if let Some(budget) = budget {
             budget.charge_kernel(QUEUED_COST)?;
         }
@@ -317,6 +318,7 @@ impl Pending {
         let Some(queue) = self.realtime.get_mut(&signo) else {
             return to.realtime.contains_key(&signo);
         };
+
         let target = match to.realtime.get_mut(&signo) {
             Some(target) => target,
             None => {
@@ -327,6 +329,7 @@ impl Pending {
                 to.realtime.get_mut(&signo).expect("just inserted")
             }
         };
+
         if target.try_reserve(1).is_err() {
             if target.is_empty() {
                 to.realtime.remove(&signo);
@@ -408,6 +411,7 @@ mod tests {
         b[0x1C] = 1;
         assert_eq!(Action::parse(&b, user), Err(Error::InvalidArgs));
         let bad_restorer = Action { restorer: 0, ..a };
+
         assert_eq!(
             Action::parse(&bad_restorer.bytes(), user),
             Err(Error::InvalidArgs)
@@ -457,6 +461,7 @@ mod tests {
         assert!(process.move_one(40, &mut thread));
         assert_eq!(process.mask(), bit(40));
         assert_eq!(thread.mask(), bit(SEGV) | bit(40));
+
         assert_eq!(
             (process.mask(), thread.mask()),
             (process.scanned(), thread.scanned())

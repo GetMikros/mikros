@@ -53,6 +53,7 @@ fn in_directory(
     let failed = |status| Failure { what: name, status };
     let tmp: ManuallyDrop<NodeClient> = s.tmp().ok_or(failed(0))?;
     let path = format!("{name}-{}", mikros_test::koid(s.process)?);
+
     let made = flags(&[
         OpenFlags::CREATE,
         OpenFlags::DIRECTORY,
@@ -211,6 +212,7 @@ fn check(root: &NodeClient) -> Result<(), i64> {
         attributes.size == 10001 && attributes.mode == 0o640 && attributes.links == 1,
         6,
     )?;
+
     // SetOwner changes the owner and leaves the mode.
     expect(ok(file.set_owner(1234, FOREVER)).is_some(), 6)?;
     let attributes = ok(file.get_attributes(FOREVER)).ok_or(6)?.attributes;
@@ -266,6 +268,7 @@ fn check(root: &NodeClient) -> Result<(), i64> {
         kind == NodeType::Symlink && ok(link.read_link(FOREVER)).ok_or(10)?.target == "a/f",
         10,
     )?;
+
     expect(
         ok(root.create_symlink("abs".into(), "/etc".into(), FOREVER)).is_some(),
         11,
@@ -300,6 +303,7 @@ fn check(root: &NodeClient) -> Result<(), i64> {
         .into_iter()
         .map(|e| e.name)
         .collect();
+
     expect(names == ["a", "l", "abs", "g", "h"], 14)?;
     expect(ok(root.unlink("g".into(), false, FOREVER)).is_some(), 15)?;
     expect(ok(root.unlink("h".into(), false, FOREVER)).is_some(), 15)?;
@@ -348,6 +352,7 @@ fn memory(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
         ok(file.read(0, 6, FOREVER)).ok_or(20)?.data == b"MEmory",
         20,
     )?;
+
     let private = MemoryFlags(MemoryFlags::PRIVATE.0 | MemoryFlags::WRITE.0);
     let copy = ok(file.get_memory_object(private, FOREVER))
         .ok_or(21)?
@@ -379,6 +384,7 @@ fn locks(root: &NodeClient) -> Result<(), i64> {
     let shared = other.lock(LockKind::Shared, 0, 4, false, FOREVER);
     expect(err(shared) == Some(Error::WouldBlock), 24)?;
     expect(ok(file.unlock(0, 4, FOREVER)).is_some(), 25)?;
+
     expect(
         ok(other.lock(LockKind::Shared, 0, 4, false, FOREVER)).is_some(),
         25,
@@ -419,6 +425,7 @@ fn watches(root: &NodeClient) -> Result<(), i64> {
     expect(ok(dir.unlink("y".into(), false, FOREVER)).is_some(), 30)?;
     let server = WatcherServer::new(server);
     let mut changes = Vec::new();
+
     for _ in 0..4 {
         let Ok(WatcherRequest::OnEvents(message)) = server.next(FOREVER) else {
             return Err(31);
@@ -432,6 +439,7 @@ fn watches(root: &NodeClient) -> Result<(), i64> {
         changes.push(events);
     }
     let moved = changes[2].first().map_or(0, |e| e.1);
+
     let expected = [
         alloc::vec![(WatchKind::Created, 0, String::from("x"))],
         alloc::vec![(WatchKind::Modified, 0, String::from("x"))],
@@ -459,6 +467,7 @@ fn sockets(root: &NodeClient) -> Result<(), i64> {
     )?;
     let (again, _) = endpoints::<SocketListener>().map_err(|_| 34)?;
     let taken = root.bind_socket("sock".into(), 0o600, again, FOREVER);
+
     expect(err(taken) == Some(Error::Exists), 34)?;
     let (ours, theirs) = mikros_rt::midl::channel_create().map_err(|_| 35)?;
     // SAFETY: the channel was just created for us.
@@ -472,6 +481,7 @@ fn sockets(root: &NodeClient) -> Result<(), i64> {
         ok(root.connect_socket("sock".into(), SocketType::Stream, theirs, FOREVER)).is_some(),
         35,
     )?;
+
     let listener = SocketListenerServer::new(server);
     let Ok(SocketListenerRequest::Accept(accepted)) = listener.next(FOREVER) else {
         return Err(36);
@@ -482,6 +492,7 @@ fn sockets(root: &NodeClient) -> Result<(), i64> {
     let other = unsafe { mikros_rt::interfaces::__midl::OwnedHandle::from_raw(other) };
     let not_socket = root.connect_socket("m".into(), SocketType::Stream, other, FOREVER);
     expect(err(not_socket) == Some(Error::Invalid), 37)?;
+
     expect(
         matches!(
             open(root, "sock", OpenFlags(0), RW),
@@ -533,6 +544,7 @@ fn case_insensitive(root: &NodeClient) -> Result<(), i64> {
     let taken = ci.link("STRAẞE".into(), token, "LINKED".into(), FOREVER);
     expect(err(taken) == Some(Error::Exists), 75)?;
     let token = ok(ci.get_token(FOREVER)).ok_or(76)?.token;
+
     let renamed = ci.rename("linked".into(), token, "LinkeD".into(), FOREVER);
     expect(ok(renamed).is_some(), 76)?;
     open(&dir, "other", file, RW).map_err(|_| 76)?;
@@ -570,6 +582,7 @@ fn resizing(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
     )?;
     let last = map_from(object.raw(), process, PERM_READ | PERM_WRITE, 3 * PAGE).ok_or(45)?;
     expect(bytes(last, 4) == b"tail", 46)?;
+
     // SAFETY: the object is mapped writable at `last` for a page.
     unsafe { core::ptr::write_volatile(last as *mut u8, b'T') };
     expect(

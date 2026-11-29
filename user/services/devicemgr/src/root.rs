@@ -61,6 +61,7 @@ async fn add_drivers(m: &Rc<Manager>, drivers: &NodeAsyncClient) {
         known.sort_by(|a, b| a.name.cmp(&b.name));
         added
     };
+
     mikros_rt::log!(
         Info,
         "device-manager: read {added} more driver manifests from the root file system"
@@ -77,6 +78,7 @@ async fn add_drivers(m: &Rc<Manager>, drivers: &NodeAsyncClient) {
             .filter(|&id| devices.bind_device(id, &drivers))
             .collect::<Vec<u64>>()
     };
+
     for id in bound {
         m.spawner.spawn(supervise::supervise(m.clone(), id));
     }
@@ -113,6 +115,7 @@ async fn take_over(m: Rc<Manager>, id: u64, normal: String) {
     for child in children {
         supervise::remove(m.clone(), child).await;
     }
+
     let (client, pid) = match m.devices.borrow_mut().get_mut(id) {
         Some(device) => {
             mikros_rt::log!(

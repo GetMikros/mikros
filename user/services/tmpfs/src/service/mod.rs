@@ -49,6 +49,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     // the process handle, stays for as long as the process runs.
     let process = managed.header.process.raw();
     let (clock_fs, clock_reactor) = (fs.clone(), reactor.clone());
+
     spawner.spawn(async move {
         crate::service::fs::take_time_page(&clock_fs.directory, clock_reactor, process).await;
     });

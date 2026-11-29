@@ -54,6 +54,7 @@ fn entry(kind: u8, e: &[u8]) -> Option<Entry> {
             flags: u16_at(e, 3)?,
             lint: *e.get(5)?,
         },
+
         5 => Entry::LocalApicAddress(u64_at(e, 4)?),
         9 => Entry::LocalApic {
             apic_id: u32_at(e, 4)?,
@@ -176,6 +177,7 @@ mod tests {
             &[0x0A, 12, 0x0F, 0, 9, 0, 0, 0, 0, 0, 0, 0],
         ]);
         let all: Vec<Entry> = entries(&t).collect();
+
         assert_eq!(
             all,
             [
@@ -191,6 +193,7 @@ mod tests {
                 },
                 Entry::LocalNmi {
                     uid: ALL_PROCESSORS,
+
                     flags: 5,
                     lint: 1
                 },
@@ -206,6 +209,7 @@ mod tests {
                 },
             ]
         );
+
         assert_eq!(local_apic_address(&t), Some(0xFEE0_0000));
         let nmi: Vec<_> = nmi_inputs(&t, 0).collect();
         assert_eq!(nmi, [(1, 5)]);

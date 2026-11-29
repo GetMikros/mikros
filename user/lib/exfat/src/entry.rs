@@ -222,6 +222,7 @@ pub fn parse(set: &[u8]) -> Option<Set> {
         return None;
     }
     let mut name = Vec::with_capacity(units);
+
     for i in 0..units.div_ceil(NAME_UNITS) {
         let entry = &set[(2 + i) * ENTRY..(3 + i) * ENTRY];
         if entry[0] != NAME {
@@ -235,6 +236,7 @@ pub fn parse(set: &[u8]) -> Option<Set> {
         increment,
         utc_offset: offset,
     };
+
     Some(Set {
         attributes: u16_at(set, 4),
         created: stamp(8, set[20], set[22]),

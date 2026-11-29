@@ -39,6 +39,7 @@ fn handed_over(serial: &str) -> Result<(), String> {
         .map_or(rest, |(n, _)| n);
     let added = find(&format!("added device {id}, {name}, as "))
         .ok_or_else(|| format!("device {id}, {name}, was not added"))?;
+
     if !lines[added].contains(", bar0 ") {
         return Err(format!("{name} was added without its BAR sizes"));
     }
@@ -54,6 +55,7 @@ fn handed_over(serial: &str) -> Result<(), String> {
         format!("stopped driver basicgraphics for device {id}, which another driver takes over"),
         format!("started driver test-takeover for device {id} as pid"),
     ];
+
     let mut after = 0;
     for step in &steps {
         let at = lines[after..]
@@ -79,6 +81,7 @@ pub fn run(
         .takeover_image
         .as_deref()
         .context("the test build has no takeover archive")?;
+
     image::create_with_system(kind, built, system, &dir.join("disk.img"), "test=takeover")?;
     let log = dir.join("serial.log");
     let mut qemu = scenario::start(machine, dir, false)?;
@@ -92,6 +95,7 @@ pub fn run(
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let Some(status) = status else {

@@ -144,6 +144,7 @@ fn copy_boot_image(dir: &Path, version: &str, boot_image: &Path) -> Result<()> {
         File::open(boot_image).with_context(|| format!("opening {}", boot_image.display()))?;
     let mut archive = tar::Archive::new(file);
     let system = dir.join("@system").join(version);
+
     for entry in archive.entries().context("reading the boot image")? {
         let mut entry = entry.context("reading the boot image")?;
         let path = entry.path()?.into_owned();
@@ -154,6 +155,7 @@ fn copy_boot_image(dir: &Path, version: &str, boot_image: &Path) -> Result<()> {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
+
         match entry.header().entry_type() {
             tar::EntryType::Directory => fs::create_dir_all(&target)?,
             tar::EntryType::Regular => {
@@ -274,6 +276,7 @@ pub fn create(
     if tree.exists() {
         fs::remove_dir_all(&tree).with_context(|| format!("removing {}", tree.display()))?;
     }
+
     let version = version(kind);
     write_tree(&tree, &version)?;
     // The files that the boot list names are there whatever the system.
@@ -328,6 +331,7 @@ mod tests {
         install_demos(&dir.join("root"), &demos).unwrap();
         assert_eq!(fs::read(dir.join("root/bin/demo")).unwrap(), b"demo");
         assert_eq!(fs::read(dir.join("root/share/a/b")).unwrap(), b"demo");
+
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -373,6 +377,7 @@ mod tests {
             &folders,
         );
         let args: Vec<&str> = args.iter().map(|a| a.to_str().unwrap()).collect();
+
         assert_eq!(
             args,
             [
@@ -435,6 +440,7 @@ mod tests {
         let mut link = tar::Header::new_ustar();
         link.set_entry_type(tar::EntryType::Symlink);
         link.set_size(0);
+
         archive
             .append_link(&mut link, "system/bin/alias", "tool")
             .unwrap();
@@ -447,6 +453,7 @@ mod tests {
             "init\nbin/tool\nservices/system.s/service.yaml\ntests/data\nbin/alias\n"
         );
         assert_eq!(fs::read(tree.join("@system/v1/bin/tool")).unwrap(), b"tool");
+
         assert_eq!(
             fs::read(tree.join("@system/v1/services/system.s/service.yaml")).unwrap(),
             b"name: s"
@@ -481,6 +488,7 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
+
         top.sort();
         assert_eq!(
             top,

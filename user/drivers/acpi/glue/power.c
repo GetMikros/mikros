@@ -99,6 +99,7 @@ UINT32 mikros_acpi_watch_power_button(void (*on_press)(void *context), void *con
  * reset register only when the FADT reports it, or one in another address
  * space. */
 UINT32 mikros_acpi_power_register(UINT32 index, UINT32 *space, UINT64 *address, UINT32 *bytes)
+
 {
     struct {
         ACPI_GENERIC_ADDRESS *at;
@@ -118,6 +119,7 @@ UINT32 mikros_acpi_power_register(UINT32 index, UINT32 *space, UINT64 *address, 
         return AE_BAD_PARAMETER;
     }
     ACPI_GENERIC_ADDRESS *r = registers[index].at;
+
     if (!r || !r->Address) {
         return AE_NOT_EXIST;
     }

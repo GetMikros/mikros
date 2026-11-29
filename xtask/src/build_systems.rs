@@ -46,6 +46,7 @@ pub fn cmake_with_env(
     let cmake = crate::cmake::build()?;
     let toolchain = crate::sysroot::cmake_toolchain_file();
     let (build, staging) = (build_dir(name), dir(name).join("install"));
+
     let mut configure = Command::new(&cmake);
     configure
         .args(["-G", "Ninja", "-S"])
@@ -59,6 +60,7 @@ pub fn cmake_with_env(
         .arg(format!("-DCMAKE_INSTALL_SYSCONFDIR={SYSCONFDIR}"))
         .arg(format!("-DCMAKE_INSTALL_LOCALSTATEDIR={LOCALSTATEDIR}"))
         .args(options);
+
     set_env(&mut configure, env);
     configured(
         name,
@@ -105,6 +107,7 @@ pub fn meson(name: &str, source: &Path, options: &[String]) -> Result<PathBuf> {
     let cross = crate::sysroot::meson_cross_file();
     let (build, staging) = (build_dir(name), dir(name).join("install"));
     let mut setup = crate::meson::command()?;
+
     setup
         .arg("setup")
         .arg(format!("--cross-file={}", cross.display()))
@@ -119,6 +122,7 @@ pub fn meson(name: &str, source: &Path, options: &[String]) -> Result<PathBuf> {
         .args(options)
         .arg(&build)
         .arg(source);
+
     configured(
         name,
         &mut setup,
@@ -166,6 +170,7 @@ fn configured(
     let dir = dir(name);
     let stamp_path = dir.join(".mikros-configured");
     // The C library's soname, which the project's libraries and programs
+
     // name.
     let stamp = format!(
         "{:?}\n{}\n{}\n{tool}\n{}\n",

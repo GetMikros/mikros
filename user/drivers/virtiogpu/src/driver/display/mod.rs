@@ -173,6 +173,7 @@ impl Display {
                 .collect::<Vec<_>>()
         };
         let mut planes = Vec::new();
+
         for (i, _) in outputs.iter().enumerate() {
             planes.push(Plane {
                 id: primary_plane(i),
@@ -191,6 +192,7 @@ impl Display {
                 formats: formats(&[ARGB8888]),
             });
         }
+
         DisplayResources {
             flags: DisplayFlags(0),
             connectors: outputs
@@ -237,6 +239,7 @@ impl Display {
         if width > MAX_SIZE || height > MAX_SIZE {
             return Err(Status::OutOfRange);
         }
+
         let resource = self.gpu.create(width, height, device_format).await?;
         let memory = objects::duplicate(resource.memory.raw(), SAME_RIGHTS);
         let (stride, size) = (resource.stride, resource.size);
@@ -268,6 +271,7 @@ impl Display {
             return Err(Status::InvalidArgs);
         }
         let len = u64::from(q.stride) * u64::from(q.height);
+
         let end = q.offset.checked_add(len).ok_or(Status::InvalidArgs)?;
         let size = objects::mappable_size(q.memory.raw()).ok_or(Status::InvalidArgs)?;
         if end > size {
@@ -317,6 +321,7 @@ impl Display {
                 .filter_map(|id| buffers.remove(&id).map(|b| (id, b)))
                 .collect()
         };
+
         for (id, buffer) in gone {
             // A released resource counts as not presented.
             for lacking in self.lacking.borrow_mut().iter_mut() {
@@ -351,6 +356,7 @@ impl Display {
         for crtc in self.crtcs.borrow_mut().iter_mut() {
             *crtc = Crtc::default();
         }
+
         self.epoch.set(self.epoch.get() + 1);
         // Nothing of what the planes showed is there any more.
         self.lacking
@@ -393,6 +399,7 @@ fn copy_mode(m: &Mode) -> Mode {
 /// Serves the display owner's connection until it closes.
 pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
     *display.owner.borrow_mut() = Rc::downgrade(&server);
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -415,6 +422,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                 display.destroy_buffer(q.buffer);
                 Ok(())
             }
+
             DisplayRequest::ImportSync(q, r) => {
                 let sync = display.id();
                 display.syncs.borrow_mut().insert(sync, Rc::new(q.timeline));
@@ -431,6 +439,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     committed.map(|commit_id| DisplayCommitResponse { commit_id }),
                 )
             }
+
             DisplayRequest::ImportMemory(q, r) => {
                 let imported = display.import_memory(q).await;
                 r.reply(

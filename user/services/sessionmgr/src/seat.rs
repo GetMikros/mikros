@@ -77,6 +77,7 @@ pub struct Seats {
     /// The revocation events of the connections given to the owner, and
     /// the instances they are of.
     leases: RefCell<Vec<OwnedHandle>>,
+
     displays: RefCell<BTreeSet<String>>,
     inputs: RefCell<BTreeSet<String>>,
     /// Counts the changes of owner, so that giving devices to an earlier
@@ -103,6 +104,7 @@ impl Seats {
         console: SeatAsyncClient,
     ) -> Rc<Seats> {
         let _ = console.set_screen(1 + u8::from(desktop));
+
         Rc::new(Seats {
             directory,
             reactor,
@@ -316,6 +318,7 @@ impl Seats {
                 _ => continue,
             }
             let until = now() + REOPEN_FOR;
+
             let display = loop {
                 if self.generation.get() != generation {
                     return;
@@ -335,6 +338,7 @@ impl Seats {
                     }
                 }
             };
+
             let Some(display) = display else { continue };
             if self.generation.get() != generation {
                 return;
@@ -362,6 +366,7 @@ impl Seats {
             };
             let input = InputAsyncClient::new(input, self.reactor.clone());
             let until = now() + REOPEN_FOR;
+
             let device = loop {
                 if self.generation.get() != generation {
                     return;
@@ -381,6 +386,7 @@ impl Seats {
                     }
                 }
             };
+
             let Some(device) = device else { continue };
             if self.generation.get() != generation {
                 return;
@@ -425,6 +431,7 @@ impl Seats {
                     }
                     self.switch(e.screen).await;
                 }
+
                 // The owner changed the screen by its own doing, such as
                 // the console moving among its consoles.
                 SeatEvent::OnScreenShown(e) if self.owns(&seat) => {

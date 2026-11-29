@@ -12,6 +12,7 @@ pub(super) fn messages_fit(
     decls: &HashMap<String, (&ast::Decl, Scope)>,
 ) -> Result<(), Error> {
     let layout = Layout { model };
+
     for library in &model.libraries {
         for decl in &library.decls {
             let DeclKind::Protocol(methods) = &decl.kind else {
@@ -21,6 +22,7 @@ pub(super) fn messages_fit(
             let ast::DeclKind::Protocol(written) = &decls[&full].0.kind else {
                 unreachable!("a protocol stays a protocol");
             };
+
             for method in methods {
                 let messages = match &method.kind {
                     MethodKind::TwoWay {
@@ -38,6 +40,7 @@ pub(super) fn messages_fit(
                         vec![layout.message_max(args)]
                     }
                 };
+
                 if !messages.into_iter().all(Layout::fits) {
                     let span = &written
                         .iter()

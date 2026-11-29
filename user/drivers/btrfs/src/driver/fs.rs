@@ -26,6 +26,7 @@ use crate::linux::node::{
 use alloc::collections::BTreeMap;
 use alloc::rc::{Rc, Weak};
 use alloc::string::String;
+
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -99,6 +100,7 @@ pub struct Fs {
     /// The files that clients have memory objects of.
     pub shares: Shares,
     next_owner: Cell<u64>,
+
     pub read_only: bool,
     /// The partition, and whether its `cache` property is
     /// `quick-disconnect` (MIKSPEC-0025.R33), which has every change
@@ -203,12 +205,14 @@ impl Fs {
             Some(name) => Some(named_version(&root.node, name).ok_or(Error::NotFound)?),
             None => current_version(&root.node),
         };
+
         let booted = version.map(|node| {
             let booted = Rc::new(Open::new(Arc::new(node.0), node.1));
             booted.names.borrow_mut().push((key, String::from(BOOTED)));
             opens.insert(booted.key, Rc::downgrade(&booted));
             booted
         });
+
         Ok(Fs {
             mount,
             root,
@@ -264,6 +268,7 @@ impl Fs {
         name: &str,
     ) -> Rc<Open> {
         let mut opens = self.opens.borrow_mut();
+
         let open = match opens.get(&key).and_then(Weak::upgrade) {
             Some(open) => open,
             None => {
@@ -332,6 +337,7 @@ impl Fs {
         folded: bool,
     ) {
         // Known from now on, before the task runs, so that a request
+
         // that follows the one that made the connection finds it.
         let id = koids(end.handle()).map(|(id, _)| id);
         if let Some(id) = id {

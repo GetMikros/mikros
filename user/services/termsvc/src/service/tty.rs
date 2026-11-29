@@ -48,6 +48,7 @@ pub struct Tty {
     /// process group.
     pub session: Cell<Option<u32>>,
     pub foreground: Cell<Option<u32>>,
+
     /// The kernel object ID of the session's leader, which took it as its
     /// controlling terminal, so that the hang-up reaches only that
     /// process (MIKSPEC-0034.R48).
@@ -165,6 +166,7 @@ impl Tty {
             if flushed {
                 self.output.borrow_mut().clear();
             }
+
             if !echo.is_empty() {
                 let echo = self.discipline.borrow_mut().output(&echo);
                 self.output.borrow_mut().extend(echo);
@@ -190,6 +192,7 @@ impl Tty {
     /// Reads the master stream until it closes.
     pub async fn read_master(self: Rc<Self>, reactor: Reactor) {
         let mut buffer = [0u8; CHUNK];
+
         loop {
             let mut actual = 0;
             // SAFETY: the pointers describe `buffer` and `actual`.
@@ -201,6 +204,7 @@ impl Tty {
                     &mut actual,
                 )
             };
+
             match status {
                 mikros_rt::OK => self.typed(&buffer[..actual as usize]),
                 SHOULD_WAIT => {
@@ -232,6 +236,7 @@ impl Tty {
                     output.iter().take(CHUNK).copied().collect()
                 }
             };
+
             if chunk.is_empty() {
                 self.output_queued.changed().await;
                 continue;
@@ -246,6 +251,7 @@ impl Tty {
                     &mut actual,
                 )
             };
+
             match status {
                 mikros_rt::OK => {
                     self.output.borrow_mut().drain(..actual as usize);

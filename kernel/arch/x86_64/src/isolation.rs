@@ -63,6 +63,7 @@ pub fn add_cpu(cpu: &PerCpu, ist_tops: [u64; 4]) {
         "isolation: processor added after tables for user mode were made"
     );
     let mut root = ROOT.load(Ordering::Acquire);
+
     if root == 0 {
         root = Mapper::new(&mut FrameTables, false)
             .unwrap_or_else(|e| panic!("isolation: {e}"))
@@ -80,6 +81,7 @@ pub fn add_cpu(cpu: &PerCpu, ist_tops: [u64; 4]) {
         share(root, crate::idt::table(), PAGE_SIZE, false, false);
         ROOT.store(root, Ordering::Release);
     }
+
     share(
         root,
         cpu as *const PerCpu as u64,

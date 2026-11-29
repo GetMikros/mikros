@@ -109,6 +109,7 @@ impl<P: Page> Outputs<P> {
         mut page: impl FnMut(u64) -> Result<P, Error>,
     ) -> Result<Outputs<P>, Error> {
         let mut count = 0;
+
         for &(addr, len) in ranges {
             count += span(addr, len).ok_or(Error::InvalidArgs)?.1;
         }
@@ -121,6 +122,7 @@ impl<P: Page> Outputs<P> {
             pages: Vec::new(),
             charged: budget.map(|b| (b.clone(), bytes)),
         };
+
         if outputs.ranges.try_reserve_exact(ranges.len()).is_err()
             || outputs.pages.try_reserve_exact(count).is_err()
         {
@@ -154,6 +156,7 @@ impl<P: Page> Outputs<P> {
         );
         let start = addr & !(PAGE_SIZE - 1);
         let mut done = 0;
+
         while done < bytes.len() {
             let target = addr + at + done as u64;
             let inside = (target % PAGE_SIZE) as usize;
@@ -332,6 +335,7 @@ mod tests {
         outputs.write(0, 0, &payload, &mut work);
         outputs.write(1, 2, &[7, 8], &mut work);
         assert_eq!(checks.get(), 1);
+
         let mut read = Vec::new();
         for (i, page) in outputs.pages[..18].iter().enumerate() {
             let from = if i == 0 { 0xff0 } else { 0 };

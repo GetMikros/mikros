@@ -11,6 +11,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Folder,
         "the folders to create",
     )],
+
     options: &[
         Opt::both(
             "parents",
@@ -80,11 +81,13 @@ impl Mode {
             Mode::Symbolic(clauses) => clauses,
         };
         let mut mode = mode & ALL;
+
         for clause in clauses {
             let (who, mask) = match clause.who {
                 0 => (ALL, !umask),
                 who => (who, ALL),
             };
+
             for &(op, perms) in &clause.actions {
                 let bits = match perms {
                     Perms::Bits(bits, big_x) => {
@@ -108,6 +111,7 @@ impl Mode {
                 };
             }
         }
+
         mode
     }
 }
@@ -128,15 +132,18 @@ fn clause(text: &str) -> Option<Clause> {
         chars.next();
     }
     let mut actions = Vec::new();
+
     while let Some(op) = chars.next() {
         if !matches!(op, '+' | '-' | '=') {
             return None;
         }
+
         let perms = match chars.peek() {
             Some(&c @ ('u' | 'g' | 'o')) => {
                 chars.next();
                 Perms::Copy(c)
             }
+
             _ => {
                 let (mut bits, mut big_x) = (0, false);
                 while let Some(&c) = chars.peek() {
@@ -157,6 +164,7 @@ fn clause(text: &str) -> Option<Clause> {
                 Perms::Bits(bits, big_x)
             }
         };
+
         actions.push((op, perms));
     }
     (!actions.is_empty()).then_some(Clause { who, actions })

@@ -124,6 +124,7 @@ pub fn parse(file: &[u8], machine: u16, user: Range<u64>) -> Result<Image, Error
             filesz: u64_at(p, 32),
             memsz: u64_at(p, 40),
         };
+
         let in_file = s
             .offset
             .checked_add(s.filesz)
@@ -137,6 +138,7 @@ pub fn parse(file: &[u8], machine: u16, user: Range<u64>) -> Result<Image, Error
         }
         segments.push((i, s));
     }
+
     if segments.is_empty() {
         return Err(Error::NoLoad);
     }
@@ -179,6 +181,7 @@ mod tests {
         f[32..40].copy_from_slice(&64u64.to_le_bytes());
         f[54..56].copy_from_slice(&(PHDR_SIZE as u16).to_le_bytes());
         f[56..58].copy_from_slice(&(segments.len() as u16).to_le_bytes());
+
         for &(kind, flags, offset, vaddr, filesz, memsz) in segments {
             let mut p = vec![0u8; PHDR_SIZE];
             p[0..4].copy_from_slice(&kind.to_le_bytes());
@@ -248,6 +251,7 @@ mod tests {
             bad((PT_LOAD, 4, 0, USER.end - 8, 0, 0x10)),
             Err(Error::BadSegment(1))
         );
+
         assert_eq!(
             bad((PT_LOAD, 4, 0, u64::MAX - 8, 0, 0x10)),
             Err(Error::BadSegment(1))

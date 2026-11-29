@@ -23,6 +23,7 @@ fn sample() -> BootInfo {
         cmdline_len: 5,
         firmware_table_phys: 0x7fe_0000,
         uefi_system_table_phys: 0x7f0_0000,
+
         framebuffer: Framebuffer {
             phys_base: 0x8000_0000,
             size: 0x40_0000,
@@ -36,6 +37,7 @@ fn sample() -> BootInfo {
             reserved_mask: 0xff00_0000,
         },
         rng_seed: [7; 32],
+
         boot_time: 1_793_577_600,
         arch_data0: 0x9f000,
         arch_data1: 0,
@@ -261,6 +263,7 @@ fn checks_framebuffer_geometry() {
         ..Framebuffer::default()
     };
     let pages = fb.size.div_ceil(4096);
+
     let map = [
         entry(0x8000_0000 + 4096 * 100, pages - 100, Kind::Framebuffer),
         entry(0, 16, Kind::Usable),
@@ -274,6 +277,7 @@ fn checks_framebuffer_geometry() {
         change(&mut f);
         check(&f, &map)
     };
+
     assert_eq!(with(|f| f.width = 0), Err(FramebufferError::Empty));
     assert_eq!(with(|f| f.height = 0), Err(FramebufferError::Empty));
     assert_eq!(

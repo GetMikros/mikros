@@ -54,6 +54,7 @@ pub enum Description {
     Timer(crate::timerfd::Timerfd),
     /// A slave terminal, by its token.
     Terminal(crate::terminal::Terminal),
+
     /// A folder above namespace entries that no entry covers, which the
     /// C library lists itself.
     Folder(crate::dir::Folder),
@@ -213,9 +214,11 @@ pub fn set_close_on_exec(fd: i64, value: bool) -> i64 {
 /// descriptors 0, 1 and 2 that are not open are reserved.
 pub fn install(handles: &mut Vec<StartupHandle>) {
     let mut i = 0;
+
     while i < handles.len() {
         let id = handles[i].id;
         let (fd, kind) = ((id & ID_FD) as usize, id >> 28);
+
         let standard = match handles[i].role {
             HandleRole::Stdin => Some(0),
             HandleRole::Stdout => Some(1),
@@ -238,6 +241,7 @@ pub fn install(handles: &mut Vec<StartupHandle>) {
                 continue;
             }
         };
+
         let handle = handles.remove(i).handle;
         // Each descriptor has one handle, so `k` is 0.
         let valid = standard.is_none_or(|s| s == fd) && id >> 24 & 0xF == 0;
@@ -246,6 +250,7 @@ pub fn install(handles: &mut Vec<StartupHandle>) {
             duplicate_into(fd as i64, Arc::new(description));
         }
     }
+
     // The standard descriptors that are not open now are reserved.
     let table = TABLE.lock();
     let absent = (0..3).filter(|&fd| table.get(fd).is_none_or(Option::is_none));
@@ -256,6 +261,7 @@ pub fn install(handles: &mut Vec<StartupHandle>) {
 /// closing the handle, when its object type is not that of the kind.
 fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
     let object = mikros_rt::midl::handle_info(handle.raw()).map(|(object, _)| object);
+
     match (kind, object) {
         (KIND_STREAM, Some(TYPE_STREAM)) => Some(Description::Stream(handle)),
         (KIND_MEMORY, Some(TYPE_MEMORY)) => {
@@ -266,6 +272,7 @@ fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
         (KIND_TERMINAL, Some(TYPE_EVENT)) => Some(Description::Terminal(
             crate::terminal::Terminal::new(handle),
         )),
+
         (KIND_FILE, Some(TYPE_CHANNEL)) => {
             let node = NodeClient::new(ClientEnd::new(handle));
             let directory = matches!(
@@ -400,6 +407,7 @@ extern "C" fn mikros_fd_from_handle(handle: mikros_rt::sys::Handle, kind: u32) -
     if !fits {
         return crate::process::failed(EINVAL) as i32;
     }
+
     if !free {
         return crate::process::failed(EMFILE) as i32;
     }
@@ -440,6 +448,7 @@ extern "C" fn mikros_handle_from_fd(fd: i32, out: *mut mikros_rt::sys::Handle) -
         Description::Memory(m) => m.object.raw(),
         _ => return crate::process::failed(EINVAL) as i32,
     };
+
     if out.is_null() {
         return crate::process::failed(crate::errno::EFAULT) as i32;
     }
@@ -492,6 +501,7 @@ pub fn pipe(fds: *mut [i32; 2], flags: u32) -> i64 {
     }
     // SAFETY: the kernel just created the handles for us.
     let (a, b) = unsafe { (OwnedHandle::from_raw(a), OwnedHandle::from_raw(b)) };
+
     let cloexec = flags & crate::fs::O_CLOEXEC != 0;
     let read = insert(Arc::new(Description::Stream(a)), cloexec, 0);
     if read < 0 {

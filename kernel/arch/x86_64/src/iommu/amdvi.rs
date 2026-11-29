@@ -132,6 +132,7 @@ impl Unit {
             // SAFETY: the table was just allocated for the unit.
             unsafe { *(at as *mut [u64; 4]) = blocked };
         }
+
         let mut unit = Unit {
             regs,
             devtab,
@@ -147,6 +148,7 @@ impl Unit {
             remapping: false,
             cover: cover.clone(),
         };
+
         unit.efr = unit.read(EFR);
         // The unit is set up anew, as firmware may have used it.
         unit.write(
@@ -209,6 +211,7 @@ impl Unit {
         self.waits += 1;
         let value = self.waits;
         let wait = [COMPLETION_WAIT | self.status | 1, value];
+
         for c in commands.iter().chain([&wait]) {
             let at = space::direct(self.cmd) + self.cmd_tail * 16;
             let slot = at as *mut u64;
@@ -288,6 +291,7 @@ impl Unit {
             let [sys_mgt, _] = self.setting_bits(device);
             // SAFETY: the entry lies in the unit's device table; the
             // domain ID is written before the entry points at the tables,
+
             // and the unit rereads it after the invalidation below.
             unsafe {
                 dte.add(1).write_volatile(u64::from(id) | sys_mgt);
@@ -432,6 +436,7 @@ impl Unit {
                 table
             }
         };
+
         let at = (space::direct(table) + u64::from(vector) * 4) as *mut u32;
         // SAFETY: the entry lies in the device's table.
         unsafe { at.write_volatile(entry) };
@@ -465,6 +470,7 @@ impl Unit {
             }
             head = (head + 16) % (RING_ENTRIES * 16);
         }
+
         if self.read(STATUS) & EVENT_OVERFLOW != 0 {
             crate::log::log!(Error, "AMD-Vi: the event log overflowed");
         }

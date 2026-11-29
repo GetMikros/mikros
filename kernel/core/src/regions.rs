@@ -46,6 +46,7 @@ impl MapOptions {
         } else {
             addr != 0
         };
+
         if options & !DEFINED != 0
             || unreadable
             || refused
@@ -294,6 +295,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             line,
             ..
         } = self;
+
         let put = |gaps: &mut Gaps, start: u64, end: u64| {
             if start < end {
                 let (at, len) = (start / PAGE_SIZE, (end - start) / PAGE_SIZE);
@@ -347,6 +349,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
                 }
             }
         };
+
         let mut at = self.low;
         for r in self.map.values() {
             gap(at, r.start);
@@ -395,6 +398,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         if region.start < self.low || end > self.high {
             return Err(Error::OutOfRange);
         }
+
         if self
             .removing
             .iter()
@@ -497,6 +501,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         budget: Option<&Arc<Budget>>,
     ) -> Result<Removal, Error> {
         debug_assert!(id != 0);
+
         self.removing.try_reserve(1).map_err(|_| Error::NoMemory)?;
         self.split_range(start, end, budget)?;
         self.removing.push((start, end));
@@ -536,6 +541,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
             return None;
         }
         let mut to = removal.end;
+
         for (seen, r) in self
             .map
             .range_mut(from..removal.end)
@@ -754,6 +760,7 @@ impl<M: Clone, R: Record> Regions<M, R> {
         if len == 0 || !len.is_multiple_of(PAGE_SIZE) {
             return Err(Error::InvalidArgs);
         }
+
         let total = self.places(len / PAGE_SIZE, below_line);
         if total == 0 {
             return Err(Error::NoMemory);
@@ -893,6 +900,7 @@ mod tests {
         };
         let mut r = empty();
         r.insert(charged(0, 8 * P)).unwrap();
+
         // Two splits need two more charges, which the budget refuses.
         assert_eq!(
             r.set_perms(P, 2 * P, 3, |_| true, Some(&budget)),
@@ -991,6 +999,7 @@ mod tests {
             r.set_perms(3 * P, 4 * P, 0, |_| true, None),
             Err(Error::NotFound)
         );
+
         assert_eq!(
             r.set_inheritance(3 * P, 4 * P, 1, None),
             Err(Error::NotFound)
@@ -1029,6 +1038,7 @@ mod tests {
             r.change_some(0, 10 * P, 2, |r| r.inheritance = 1),
             Some(4 * P)
         );
+
         assert_eq!(
             r.change_some(4 * P, 10 * P, 2, |r| r.inheritance = 1),
             Some(8 * P)
@@ -1116,6 +1126,7 @@ mod tests {
             record: Counted(counts.clone(), false),
         })
         .unwrap();
+
         // Splitting at both ends of the middle adds two records, and the
         // middle becomes writable.
         r.set_perms(4 * P, 6 * P, PERM_READ | PERM_WRITE, |_| true, None)
@@ -1181,6 +1192,7 @@ mod tests {
             seed
         };
         let mut r = Regions::new(4 * P, 100 * P, 160 * P).unwrap();
+
         for step in 0..600 {
             let at = (4 + next() % 156) * P;
             let len = (1 + next() % 6) * P;
@@ -1195,6 +1207,7 @@ mod tests {
                     let _ = r.set_inheritance(at, at + len, 1, None);
                 }
             }
+
             if step % 50 == 0 {
                 let parts = r.remove(30 * P, 130 * P, 2, None).unwrap();
                 assert!(
@@ -1214,6 +1227,7 @@ mod tests {
                 }
             }
         }
+
         r.remove(4 * P, 160 * P, 3, None).unwrap();
         r.check_gaps();
         assert_eq!(r.places(156, false), 1);

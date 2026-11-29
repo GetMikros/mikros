@@ -33,6 +33,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let paint = Paint::stdout(&run);
     let mut failed = false;
     for link in &links {
@@ -53,6 +54,7 @@ pub fn main() -> ExitCode {
             );
         }
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),

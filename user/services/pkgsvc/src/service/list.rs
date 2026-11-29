@@ -39,6 +39,7 @@ pub fn list(
         scopes.push((Scope::Local(name), Owner::User(caller.user)));
     }
     let mut found = Vec::new();
+
     for (scope, owner) in &scopes {
         for (folder, kind, below) in place::folders(scope) {
             for id in root.folders(&folder)? {
@@ -54,6 +55,7 @@ pub fn list(
                 let Ok(bytes) = root.read(&path) else {
                     continue;
                 };
+
                 let Ok(manifest) = Manifest::parse(&bytes) else {
                     continue;
                 };
@@ -68,6 +70,7 @@ pub fn list(
             }
         }
     }
+
     found.sort_by(|a, b| a.id.cmp(&b.id));
     found.truncate(LIST_MAX);
     Ok(found)

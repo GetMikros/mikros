@@ -31,6 +31,7 @@ pub struct Cpu {
     pub(crate) held: [core::sync::atomic::AtomicU16; 32],
     #[cfg(lock_check)]
     pub(crate) held_count: AtomicUsize,
+
     /// In the fuzz build, the object ID of the running thread, or 0 while
     /// the processor idles, and its allocation failures, or null.
     #[cfg(feature = "fuzz")]
@@ -70,6 +71,7 @@ impl Cpu {
             held_count: AtomicUsize::new(0),
             #[cfg(feature = "fuzz")]
             fuzz_running: AtomicU64::new(0),
+
             #[cfg(feature = "fuzz")]
             fuzz_alloc_failures: AtomicPtr::new(core::ptr::null_mut()),
             #[cfg(feature = "diag")]

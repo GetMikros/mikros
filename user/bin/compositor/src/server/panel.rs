@@ -105,10 +105,12 @@ impl Server {
             .get_mut(&id)
             .and_then(|s| s.panel.as_mut())
             .filter(|p| p.object == request.object);
+
         let Some(panel) = panel else {
             let code = mikros_panel_v1::error::NO_SURFACE;
             return Err(error(code, "a request of a panel whose surface is gone"));
         };
+
         match decoded {
             mikros_panel_v1::Request::Destroy => unreachable!("destroy is handled first"),
             mikros_panel_v1::Request::SetThickness { thickness } => {
@@ -149,6 +151,7 @@ impl Server {
                 "an edge that is not 1 to 4",
             )
         })?;
+
         let s = self.surface_mut(surface)?;
         let free = match s.role {
             Role::None => s.xdg.is_none(),
@@ -304,6 +307,7 @@ mod tests {
         // Another commit of the same size sends nothing.
         client.send(&mut server, 6, 6, vec![]);
         assert!(configures(&mut server, &client).is_empty());
+
         let Arg::Uint(serial) = sent[0][0] else {
             panic!("a serial");
         };

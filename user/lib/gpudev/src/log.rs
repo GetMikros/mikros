@@ -104,6 +104,7 @@ impl Log {
         };
         let target = if whole { rows } else { lines.len() };
         let to = target.min(from.saturating_add(budget));
+
         for row in from..to {
             let line = lines
                 .get(row)
@@ -114,6 +115,7 @@ impl Log {
             }
         }
         let done = to >= target;
+
         if whole && done {
             // The pixels below the last row.
             for y in (rows * CELL_HEIGHT) as u32..height {
@@ -153,6 +155,7 @@ pub async fn follow<B: Backend + 'static>(
     }
     let reader = ReaderAsyncClient::new(client, device.reactor.clone());
     // Following from the latest record before reading up to it leaves
+
     // none out; the tail takes a record read twice once.
     if !matches!(reader.follow().await, Ok(Ok(_))) {
         mikros_rt::log!(Error, "gpudev: the log cannot be followed");
@@ -169,6 +172,7 @@ pub async fn follow<B: Backend + 'static>(
         }
         log.take(&read.records);
     }
+
     log.started.set(true);
     device.draw_log();
     // Records only mark the screen out of date: drawing is the drawing

@@ -223,6 +223,7 @@ impl Requests {
         if !self.answerable(answerer, request, false) {
             return Err(Status::NotFound);
         }
+
         let admin = match self.accounts.authenticate(name, password).await {
             Ok(Ok(a)) => user(&self.accounts, a.user)
                 .await
@@ -312,6 +313,7 @@ impl Requests {
         reason: String,
     ) -> Option<(bool, u32)> {
         let admin = self.admin_of(client.koid).await;
+
         let still = admin != 0
             && user(&self.accounts, admin)
                 .await
@@ -351,6 +353,7 @@ impl Requests {
             return None;
         }
         let session = info.login_session;
+
         let console = self
             .sessions
             .borrow()
@@ -430,6 +433,7 @@ impl Requests {
         sent: bool,
     ) -> Result<Option<Outcome>, ()> {
         let deadline = now() + TIMEOUT;
+
         let outcome = loop {
             if !sent {
                 break None;
@@ -451,6 +455,7 @@ impl Requests {
                 }
             }
         };
+
         self.close(request);
         if outcome.is_none() {
             front.ended(request);
@@ -473,6 +478,7 @@ impl Requests {
         let Some(front) = self.front_of(client, "Authorize").await else {
             return denied;
         };
+
         let name = match user(&self.accounts, client.user).await {
             Some(u) if u.kind == UserKind::Admin => u.name,
             _ => String::new(),
@@ -504,6 +510,7 @@ impl Requests {
         let Some(front) = self.front_of(client, "Ask").await else {
             return Decision::Undetermined;
         };
+
         let (request, slot) = self.open(front.front(), true).await;
         let lent = self.lend_seat(&front).await;
         let app_id = client.app_id.clone();
@@ -585,6 +592,7 @@ pub async fn register_prompter(
     else {
         return;
     };
+
     let connected = directory
         .connect(BROKER.into(), None, server.into_handle())
         .await;

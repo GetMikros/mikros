@@ -39,6 +39,7 @@ pub fn main() -> ExitCode {
         hasher.finish()
     };
     let mut last = None;
+
     for _ in 0..TRIES {
         let path = plan.path(Some(&mut random));
         match make(&path, run.has("-d"), run.has("-u")) {
@@ -56,6 +57,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     if !run.has("-q") {
         let what = if run.has("-d") { "folder" } else { "file" };
         let why = last.map_or("every name is taken".into(), |e| e.to_string());

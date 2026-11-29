@@ -14,6 +14,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to hash, or the lists to check, or - for standard input",
     )],
+
     options: &[
         Opt::both(
             "binary",

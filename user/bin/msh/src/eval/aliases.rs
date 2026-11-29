@@ -43,6 +43,7 @@ impl<S: System> Shell<S> {
     /// The built-in command `alias`, with its arguments `values`.
     pub(super) fn alias(&mut self, values: &[Value]) -> Result<Value, Flow> {
         let texts: Vec<String> = values.iter().map(scalar_text).collect();
+
         match texts.as_slice() {
             [] => {
                 let lines: String = self.aliases.iter().map(|(n, w)| shown(n, w)).collect();
@@ -55,6 +56,7 @@ impl<S: System> Shell<S> {
                 };
                 self.write(Stream::Output, line.as_bytes());
             }
+
             [name, equals, words @ ..] if equals == "=" => {
                 if name == SUDO {
                     return Err(self.fail("sudo cannot be an alias".into()));
@@ -120,6 +122,7 @@ impl<S: System> Shell<S> {
                 self.expand_condition(condition);
                 self.expand_block(body);
             }
+
             StatementKind::For { items, body, .. } => {
                 self.expand_expr(items);
                 self.expand_block(body);
@@ -133,6 +136,7 @@ impl<S: System> Shell<S> {
                     self.expand_block(&mut arm.body);
                 }
             }
+
             StatementKind::Try { body, handler, .. } => {
                 self.expand_block(body);
                 self.expand_block(handler);
@@ -179,6 +183,7 @@ impl<S: System> Shell<S> {
             });
             simple.words.splice(0..1, words);
         }
+
         for argument in &mut simple.words {
             match argument {
                 Argument::Word(word) => self.expand_word(word),
@@ -229,6 +234,7 @@ impl<S: System> Shell<S> {
             Expr::List(items) => items.iter_mut().for_each(|e| self.expand_expr(e)),
             Expr::Record(fields) => fields.iter_mut().for_each(|(_, e)| self.expand_expr(e)),
             Expr::Unary(_, e) | Expr::Propagate(e) => self.expand_expr(e),
+
             Expr::Binary(_, a, b) => {
                 self.expand_expr(a);
                 self.expand_expr(b);
