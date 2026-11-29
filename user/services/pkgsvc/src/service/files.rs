@@ -8,6 +8,7 @@ use crate::records::Records;
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::fs::btrfs::SubvolumesClient;
+
 use mikros_rt::interfaces::mikros::fs::{
     Error, Filesystem, FilesystemClient, Node, NodeClient, NodeOpenResponse, NodeType, OpenFlags,
     Rights,
@@ -24,6 +25,7 @@ const SUBVOLUMES: &str = "device.subvolumes";
 /// The folder of the records, from the root, and their files in it: the
 /// packages' and the commands' owners.
 const RECORDS_FOLDER: &str = "state/pkgsvc";
+
 const RECORDS_NAME: &str = "records";
 const OWNERS_NAME: &str = "commands";
 /// The most bytes one write moves.
@@ -86,6 +88,7 @@ impl Txn<'_> {
     pub fn update_records<T>(&self, change: impl FnOnce(&mut Records) -> T) -> Result<T, Status> {
         let mut records = self.records()?;
         let before = records.encode();
+
         let result = change(&mut records);
         let after = records.encode();
         if after != before {
@@ -100,6 +103,7 @@ impl Txn<'_> {
         let mut owners = self.owners()?;
         let before = owners.encode();
         let result = change(&mut owners);
+
         let after = owners.encode();
         if after != before {
             self.write_state(OWNERS_NAME, &after)?;
@@ -111,6 +115,7 @@ impl Txn<'_> {
 impl Root {
     pub fn connect(directory: &DirectoryClient) -> Result<Root, Status> {
         let (client, server) = endpoints::<Filesystem>().map_err(|_| Status::NoResources)?;
+
         match directory.connect(
             FILESYSTEM.into(),
             Some(ROOT.into()),
@@ -121,6 +126,7 @@ impl Root {
             Ok(Err(status)) => return Err(status),
             Err(_) => return Err(Status::Io),
         }
+
         let fs = FilesystemClient::new(client);
         let (root, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
         // Execute too, for the files that the folder of commands opens.
@@ -150,6 +156,7 @@ impl Root {
         rights: Rights,
     ) -> Result<NodeClient, Status> {
         let (node, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
+
         let root = self.node.lock().map_err(|_| Status::Internal)?;
         flat(root.open(path.into(), flags, mode, rights, server, FOREVER))?;
         Ok(NodeClient::new(node))
@@ -164,6 +171,7 @@ impl Root {
     pub fn read_at_most(&self, path: &str, max: usize) -> Result<Vec<u8>, Status> {
         let file = self.open(path, OpenFlags(0), 0, Rights::READ)?;
         let mut bytes = Vec::new();
+
         loop {
             let data = flat(file.read(bytes.len() as u64, 32768, FOREVER))?.data;
             if data.is_empty() {
@@ -199,6 +207,7 @@ impl Root {
                 if listed.entries.is_empty() {
                     break;
                 }
+
                 for e in listed.entries {
                     if e.name == "." || e.name == ".." {
                         continue;
@@ -207,12 +216,14 @@ impl Root {
                         true => e.name,
                         false => format!("{below}/{}", e.name),
                     };
+
                     match e.r#type {
                         NodeType::Directory => folders.push(relative),
                         NodeType::File => found.push(relative),
                         _ => {}
                     }
                 }
+
                 cookie = listed.next;
             }
         }
@@ -237,6 +248,7 @@ impl Root {
             if listed.entries.is_empty() {
                 return Ok(names);
             }
+
             names.extend(
                 listed
                     .entries
@@ -253,6 +265,7 @@ impl Root {
     pub fn make_folders(&self, path: &str) -> Result<(), Status> {
         let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0);
         let mut at = String::new();
+
         for name in path.split('/') {
             if !at.is_empty() {
                 at.push('/');
@@ -268,6 +281,7 @@ impl Root {
         let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
         let file = self.open(path, flags, mode, RW)?;
         let mut at = 0;
+
         while at < contents.len() {
             let end = contents.len().min(at + WRITE_MAX);
             let written = flat(file.write(at as u64, contents[at..end].to_vec(), FOREVER))?.written;
@@ -303,6 +317,7 @@ impl Root {
         keep: Option<&str>,
     ) -> Result<(), Status> {
         let dir = self.open(parent, OpenFlags::DIRECTORY, 0, RW)?;
+
         let token = flat(dir.get_token(FOREVER))?.token;
 
         let exists = self
@@ -317,6 +332,7 @@ impl Root {
             return flat(dir.rename(from.into(), token, to.into(), FOREVER)).map(|_| ());
         }
         flat(dir.exchange(from.into(), token, to.into(), FOREVER))?;
+
         let Some(keep) = keep else {
             return subvolumes.delete(&format!("{parent}/{from}"));
         };
@@ -346,6 +362,7 @@ impl Root {
             if listed.entries.is_empty() {
                 break;
             }
+
             names.extend(
                 listed
                     .entries
@@ -355,6 +372,7 @@ impl Root {
             );
             cookie = listed.next;
         }
+
         for name in names {
             self.remove_all(&format!("{path}/{name}"))?;
         }
@@ -418,6 +436,7 @@ pub fn users(directory: &DirectoryClient) -> Result<Vec<(u32, String)>, Status> 
     let accounts = AccountsClient::new(client);
     let mut found = Vec::new();
     let mut after = 0;
+
     loop {
         let listed = accounts
             .list_users(after, FOREVER)
@@ -441,6 +460,7 @@ pub fn user_name(directory: &DirectoryClient, user: u32) -> Result<String, Statu
     let accounts = AccountsClient::new(client);
     // The users are listed by ID from the one after `after`.
     let after = user.checked_sub(1).ok_or(Status::NotFound)?;
+
     let listed = accounts
         .list_users(after, FOREVER)
         .map_err(|_| Status::Io)?;
@@ -460,6 +480,7 @@ impl Subvolumes {
     pub fn connect(directory: &DirectoryClient) -> Result<Subvolumes, Status> {
         let (client, server) = endpoints::<mikros_rt::interfaces::mikros::fs::btrfs::Subvolumes>()
             .map_err(|_| Status::NoResources)?;
+
         match directory.connect(
             SUBVOLUMES.into(),
             Some(ROOT.into()),

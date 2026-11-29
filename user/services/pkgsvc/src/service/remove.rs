@@ -43,6 +43,7 @@ fn all(shared: &Shared, root: &Root) -> Result<Vec<Installed>, Status> {
                     Some(below) => format!("{folder}/{id}/{below}/{MANIFEST}"),
                     None => format!("{folder}/{id}/{MANIFEST}"),
                 };
+
                 if let Ok(manifest) = root
                     .read(&path)
                     .and_then(|b| Manifest::parse(&b).map_err(|_| Status::InvalidArgs))
@@ -51,6 +52,7 @@ fn all(shared: &Shared, root: &Root) -> Result<Vec<Installed>, Status> {
                         scope: scope.clone(),
                         owner,
                         kind,
+
                         manifest,
                     });
                 }
@@ -78,6 +80,7 @@ pub fn remove(
 ) -> Result<(), Status> {
     let root = shared.root()?;
     let (scope, owner) = scope(shared, caller, global)?;
+
     let start = Start {
         id,
         scope: &scope,
@@ -92,6 +95,7 @@ pub fn remove(
     loop {
         let question = {
             let txn = root.begin()?;
+
             match plan(shared, &txn, &start, &answers)? {
                 Planned::Steps(steps) => {
                     for step in steps {
@@ -104,6 +108,7 @@ pub fn remove(
                 Planned::Ask(question) => question,
             }
         };
+
         let allowed = super::allowed(shared, caller, PERMISSION, &question.1, "remove")?;
         answers.insert(question.0, allowed);
     }
@@ -140,6 +145,7 @@ enum Step {
         keep_data: bool,
         had_services: bool,
     },
+
     /// The global component `id` of a local package stays without an
     /// owner, as the permission to remove it was not granted.
     Keep { owner: Owner, id: String },
@@ -157,6 +163,7 @@ fn plan(
 ) -> Result<Planned, Status> {
     let Start {
         id,
+
         scope,
         owner,
         keep_data,
@@ -182,6 +189,7 @@ fn plan(
             .find(|p| p.manifest.id == id && p.scope == Scope::Global)
             .map(|p| p.manifest.clone())
             .ok_or(Status::NotFound)?;
+
         match answers.get(&(Owner::Global, id.into())) {
             None => {
                 return Ok(Planned::Ask((
@@ -197,6 +205,7 @@ fn plan(
     if let Err(question) = state.delete(answers, id, kind, scope, owner, keep_data) {
         return Ok(Planned::Ask(question));
     }
+
     // The packages that were there only for others, which nothing needs
     // now, one after the other.
     loop {
@@ -204,6 +213,7 @@ fn plan(
             state.records.get(p.owner, &p.manifest.id).dependency
                 && !needed(&state.everything, &p.manifest.id)
         });
+
         let Some(p) = unneeded else {
             return Ok(Planned::Steps(state.steps));
         };
@@ -248,9 +258,11 @@ impl State {
             // permission; it stays, without an owner, when that is not
             // granted.
             let local_owner = matches!(owner, Owner::User(_));
+
             if in_scope == Owner::Global && local_owner {
                 match answers.get(&(in_scope, component.clone())) {
                     None => return Err(((in_scope, component), Box::new(c.manifest.clone()))),
+
                     Some(false) => {
                         let mut record = self.records.get(in_scope, &component);
                         record.owner = None;
@@ -262,9 +274,11 @@ impl State {
                         });
                         continue;
                     }
+
                     Some(true) => {}
                 }
             }
+
             let (kind, scope) = (c.kind, c.scope.clone());
             self.delete(answers, &component, kind, &scope, in_scope, keep_data)?;
         }
@@ -276,6 +290,7 @@ impl State {
         self.everything
             .retain(|p| !(p.manifest.id == id && p.owner == owner));
         self.records.set(owner, id, Default::default());
+
         self.steps.push(Step::Delete {
             id: id.into(),
             kind,
@@ -304,6 +319,7 @@ fn take(shared: &Shared, root: &Txn<'_>, step: Step) -> Result<(), Status> {
             scope,
             owner,
             keep_data,
+
             had_services,
         } => delete(
             shared,
@@ -341,6 +357,7 @@ fn delete(
     if kind == Kind::Driver {
         super::drivers::boot_modules_changed(shared, root)?;
     }
+
     // The service manager stops the services of a removed global package
     // (MIKSPEC-0101.R55).
     if *scope == Scope::Global && had_services {
@@ -359,6 +376,7 @@ fn delete(
             }
             Scope::Local(name) => vec![name.clone()],
         };
+
         for name in homes {
             let folder = format!("users/{name}/apps/{id}");
             if subvolumes.delete(&folder).is_err() {

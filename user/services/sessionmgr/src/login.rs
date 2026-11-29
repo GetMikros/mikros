@@ -26,6 +26,7 @@ use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::process::{
     LauncherAsyncClient, SpawnRequest, StatusKind, WaitOptions,
 };
+
 use mikros_rt::interfaces::mikros::service::DirectoryAsyncClient;
 use mikros_rt::interfaces::mikros::session::{
     AccountsAsyncClient, LoginMode, TextLogin, TextLoginAnswerAskResponse, TextLoginAnswerResponse,
@@ -43,6 +44,7 @@ const FOREVER: i64 = i64::MAX;
 /// The signals that end a session: first asked, then forced.
 const TERM: u32 = 15;
 const KILL: u32 = 9;
+
 /// How long a session's processes have after `TERM`.
 const GRACE: i64 = 5 * SECOND;
 /// The commands of the system, then those of packages (MIKSPEC-0101.R44).
@@ -84,6 +86,7 @@ pub fn reserve_console(requests: &Requests, user: u32, name: &str) -> Result<Res
                 && !requests.handovers.borrow().contains_key(c)
         })
         .ok_or(Status::BadState)?;
+
     let mut number = [0u8; 8];
     mikros_rt::objects::random(&mut number).map_err(|_| Status::Internal)?;
     let number = u64::from_le_bytes(number);
@@ -99,6 +102,7 @@ pub fn reserve_console(requests: &Requests, user: u32, name: &str) -> Result<Res
             started: started.clone(),
         },
     );
+
     Ok(Reserved {
         console,
         number,
@@ -116,6 +120,7 @@ pub async fn hand_over(requests: &Requests, reserved: Reserved) -> Result<(), St
         number,
         started,
     } = reserved;
+
     let release = |requests: &Requests| {
         let mut handovers = requests.handovers.borrow_mut();
         if handovers.get(&console).is_some_and(|h| h.number == number) {
@@ -136,6 +141,7 @@ pub async fn hand_over(requests: &Requests, reserved: Reserved) -> Result<(), St
         }
         _ => return Err(Status::BadState),
     };
+
     if server
         .server()
         .send_on_handover(console, number, name)
@@ -144,6 +150,7 @@ pub async fn hand_over(requests: &Requests, reserved: Reserved) -> Result<(), St
         release(requests);
         return Err(Status::PeerClosed);
     }
+
     let late = requests.reactor.sleep_until(at + HANDOVER_FOR);
     match select(started.take(), late).await {
         Either::Left(started) => started,
@@ -178,6 +185,7 @@ impl Sessions {
         token: &OwnedHandle,
     ) -> Result<(), Status> {
         let environment = environment(&name);
+
         let home = Some(format!("/users/{name}"));
         let started = start(
             &self.launcher,
@@ -196,6 +204,7 @@ impl Sessions {
                 return Err(status);
             }
         };
+
         mikros_rt::log!(
             Info,
             "sessionmgr: {name} logged in on console {console}, session {pid}"
@@ -207,6 +216,7 @@ impl Sessions {
         let (launcher, reactor) = (self.launcher.clone(), self.reactor.clone());
         let (server, running) = (self.server.clone(), self.running.clone());
         let requests = self.requests.clone();
+
         self.spawner.spawn(async move {
             end_session(&launcher, &reactor, pid).await;
             crate::desktop::end_linked(&requests, pid).await;
@@ -237,11 +247,13 @@ impl Sessions {
                 accounts.get_login_mode(user).await,
                 Ok(Ok(r)) if r.mode == LoginMode::Desktop
             );
+
             if !installed || !desktop {
                 return;
             }
             let started =
                 crate::desktop::start_for(&requests, &directory, &spawner, console, user).await;
+
             if let Err(status) = started {
                 mikros_rt::log!(
                     Error,
@@ -261,6 +273,7 @@ impl Sessions {
                 _ => None,
             }
         };
+
         let handover = handover.ok_or(Status::NotFound)?;
         if now() - handover.at > HANDOVER_FOR {
             return Err(Status::NotFound);
@@ -270,6 +283,7 @@ impl Sessions {
             true => Err(Status::BadState),
             false => Ok(()),
         };
+
         let started = match started {
             Ok(()) => {
                 self.start(console, handover.user, handover.name, token)
@@ -317,6 +331,7 @@ async fn start(
         working_directory: home,
         umask: u32::MAX,
     };
+
     match launcher.spawn(request).await {
         Ok(Ok(spawned)) => Ok(spawned.pid),
         Ok(Err(status)) => Err(status),
@@ -341,6 +356,7 @@ async fn runs(launcher: &LauncherAsyncClient, session: u32) -> bool {
     let Ok(listed) = launcher.list().await else {
         return false;
     };
+
     for pid in listed.pids {
         if let Ok(Ok(info)) = launcher.get_info(pid).await
             && info.info.login_session == session
@@ -373,6 +389,7 @@ async fn setup(
         &token,
     )
     .await?;
+
     let code = exited(launcher, pid).await;
     mikros_rt::log!(Info, "sessionmgr: setup exited with {code:?}");
     Ok(TextLoginRunSetupResponse {})
@@ -399,6 +416,7 @@ async fn end_session(launcher: &LauncherAsyncClient, reactor: &Reactor, pid: u32
         Info,
         "sessionmgr: the leader of session {pid} exited with {code:?}"
     );
+
     let _ = launcher.kill_login_session(pid, TERM).await;
     let _ = reactor.sleep_until(now() + GRACE).await;
     if runs(launcher, pid).await {
@@ -424,6 +442,7 @@ pub async fn serve(
     let accounts = Rc::new(accounts);
     // The consoles on which a session runs.
     let running: Rc<RefCell<BTreeSet<u8>>> = Rc::new(RefCell::new(BTreeSet::new()));
+
     let sessions = Sessions {
         accounts: accounts.clone(),
         directory,
@@ -444,6 +463,7 @@ pub async fn serve(
                 let needed = !any_user(&accounts).await.unwrap_or(true);
                 let _ = r.reply(s, TextLoginNeedsSetupResponse { needed });
             }
+
             TextLoginRequest::RunSetup(q, r) => {
                 // Setup runs on console 1 only, once at a time.
                 if q.console != SETUP_CONSOLE || in_setup.get() {
@@ -451,6 +471,7 @@ pub async fn serve(
                     continue;
                 }
                 in_setup.set(true);
+
                 let (accounts, launcher, server) =
                     (accounts.clone(), launcher.clone(), server.clone());
                 let in_setup = in_setup.clone();
@@ -482,6 +503,7 @@ pub async fn serve(
                         continue;
                     }
                 };
+
                 let started = sessions.start(q.console, user, q.name, &q.terminal).await;
                 let logged_in = started.is_ok();
                 let _ = r.reply(s, started.map(|()| TextLoginLoginResponse {}));
@@ -494,10 +516,12 @@ pub async fn serve(
                 let started = sessions.hand_over(q.console, q.handover, &q.terminal).await;
                 let _ = r.reply(s, started.map(|()| TextLoginLoginHandoverResponse {}));
             }
+
             // The password is checked in a task of its own, so that the
             // console's other requests, Cancel among them, go on.
             TextLoginRequest::Answer(q, r) => {
                 let (requests, server) = (requests.clone(), server.clone());
+
                 spawner.spawn(async move {
                     let answerer = Answerer::TextConsole;
                     let answered = requests

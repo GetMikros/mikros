@@ -61,6 +61,7 @@ fn table_is_sorted_and_unique() {
     assert_eq!(scope("admin.devices.read"), Some(Scope::Admin));
     assert_eq!(scope("user.camera.use"), Some(Scope::User));
     assert_eq!(scope("user.developer.access"), Some(Scope::User));
+
     assert_eq!(scope("system.diagnostics.read"), Some(Scope::System));
     assert_eq!(scope("default.network.use"), Some(Scope::Default));
     assert_eq!(scope("system.permissions.read"), Some(Scope::System));
@@ -96,10 +97,12 @@ fn names_are_scope_thing_and_verb() {
             && p.chars()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
     };
+
     for (name, scope) in PERMISSIONS {
         let parts: Vec<&str> = name.split('.').collect();
         assert!(name.len() <= 64, "{name}");
         assert!(parts.len() == 3 && parts.iter().all(|p| part(p)), "{name}");
+
         let named = match parts[0] {
             "system" => Scope::System,
             "admin" => Scope::Admin,
@@ -149,6 +152,7 @@ fn bootstrap_trusts_the_service_manager_and_the_broker_manifest() {
         );
     }
     assert_eq!(s.authorize(SERVICE_MANAGER, Call::Check), Ok(()));
+
     assert_eq!(s.authorize(SERVICE_MANAGER, Call::GrantSystem), Ok(()));
     assert_eq!(
         s.authorize(SERVICE_MANAGER, Call::SetGrant),
@@ -186,6 +190,7 @@ fn each_call_needs_its_permission() {
         (Call::RegistrationsDone, "system.permissions.set"),
         (Call::RegisterPrompter, "system.prompts.use"),
     ];
+
     for (call, needs) in calls {
         let mut s = store();
         assert_eq!(s.authorize(APP, call), Err(Failure::AccessDenied));
@@ -203,6 +208,7 @@ fn system_permissions_apply_for_every_user() {
     );
     s.grant_system(APP, &strings(&["system.devices.manage"]))
         .unwrap();
+
     for user in [0, 1, 1000] {
         let who = Identity {
             user,
@@ -211,6 +217,7 @@ fn system_permissions_apply_for_every_user() {
             koid: KOID,
             checksum: "",
         };
+
         assert_eq!(
             s.check(who, "system.devices.manage").map(|d| d.0),
             Ok(Decision::Allowed)
@@ -223,6 +230,7 @@ fn grant_system_adds_and_checks_every_name_first() {
     let mut s = store();
     s.grant_system(APP, &strings(&["admin.logs.read"])).unwrap();
     s.grant_system(APP, &strings(&["admin.time.set"])).unwrap();
+
     assert_eq!(
         s.check(id(APP), "admin.logs.read").map(|d| d.0),
         Ok(Decision::Allowed)
@@ -231,6 +239,7 @@ fn grant_system_adds_and_checks_every_name_first() {
         s.check(id(APP), "admin.time.set").map(|d| d.0),
         Ok(Decision::Allowed)
     );
+
     s.grant_system(APP, &strings(&["system.devices.manage"]))
         .unwrap();
     let bad = strings(&["admin.power.control", DEFAULT_PERMISSION]);
@@ -254,6 +263,7 @@ fn checks_by_scope() {
         s.check(id(APP), "default.network.use").map(|d| d.0),
         Ok(Decision::Allowed)
     );
+
     assert_eq!(
         s.check(id(APP), "nope").map(|d| d.0),
         Err(Failure::NotFound)
@@ -288,6 +298,7 @@ fn checks_by_scope() {
         s.check(other, "default.network.use").map(|d| d.0),
         Ok(Decision::Allowed)
     );
+
     s.set_grant(&grant(1, "user.camera.use", Decision::Denied))
         .unwrap();
     assert_eq!(
@@ -307,6 +318,7 @@ fn requests_ask_only_for_undetermined_user_permissions() {
         s.request(id(APP), "default.network.use").map(|d| d.0),
         Ok(Requested::Decided(Decision::Allowed))
     );
+
     assert_eq!(
         s.request(id(APP), "system.devices.manage").map(|d| d.0),
         Ok(Requested::Decided(Decision::Undetermined))
@@ -324,6 +336,7 @@ fn requests_ask_only_for_undetermined_user_permissions() {
         s.request(id(APP), "user.camera.use").map(|d| d.0),
         Ok(Requested::Decided(Decision::Denied))
     );
+
     assert_eq!(
         s.record(id(APP), "user.microphone.use", true),
         Decision::Allowed
@@ -345,6 +358,7 @@ fn set_grant_refuses_system_admin_and_unknown_permissions() {
             );
         }
     }
+
     assert!(s.list(1).is_empty());
     assert_eq!(
         s.set_grant(&grant(1, "nope", Decision::Allowed)),
@@ -362,6 +376,7 @@ fn revocations() {
             permission: p.to_string(),
         })
     };
+
     // User permissions: only a change away from ALLOWED.
     assert_eq!(
         s.set_grant(&grant(1, "user.camera.use", Decision::Denied)),
@@ -381,6 +396,7 @@ fn revocations() {
         s.set_grant(&grant(1, "default.network.use", Decision::Denied)),
         Ok(revoked("default.network.use"))
     );
+
     assert_eq!(
         s.set_grant(&grant(1, "default.network.use", Decision::Denied)),
         Ok(None)
@@ -389,6 +405,7 @@ fn revocations() {
         s.set_grant(&grant(1, "default.network.use", Decision::Allowed)),
         Ok(None)
     );
+
     assert_eq!(
         s.set_grant(&grant(1, "default.network.use", Decision::Denied)),
         Ok(revoked("default.network.use"))
@@ -400,6 +417,7 @@ fn set_grant_refuses_undetermined() {
     let mut s = store();
     s.set_grant(&grant(1, "user.camera.use", Decision::Denied))
         .unwrap();
+
     assert_eq!(
         s.set_grant(&grant(1, "user.camera.use", Decision::Undetermined)),
         Err(Failure::InvalidArgs)
@@ -419,6 +437,7 @@ fn list_holds_one_users_grants_in_order() {
         .unwrap();
     s.set_grant(&grant(2, "user.camera.use", Decision::Allowed))
         .unwrap();
+
     s.set_grant(&grant(0, "user.camera.use", Decision::Allowed))
         .unwrap();
     assert_eq!(
@@ -452,6 +471,7 @@ fn elevated_clients_hold_user_and_admin_permissions() {
         koid: KOID,
         checksum: "",
     };
+
     // Every user and admin permission, without asking or recording a
     // grant.
     assert_eq!(
@@ -471,6 +491,7 @@ fn elevated_clients_hold_user_and_admin_permissions() {
         s.check(elevated, "admin.logs.read"),
         Ok((Decision::Allowed, true))
     );
+
     for (permission, _) in PERMISSIONS
         .iter()
         .filter(|(_, scope)| matches!(scope, Scope::User | Scope::Admin))
@@ -491,6 +512,7 @@ fn elevated_clients_hold_user_and_admin_permissions() {
         Ok(Decision::Undetermined)
     );
     assert!(s.list(1).is_empty());
+
     // Full disk access too, but never a system permission.
     assert_eq!(
         s.check(elevated, "user.full_disk.access"),
@@ -512,6 +534,7 @@ fn elevated_clients_hold_user_and_admin_permissions() {
         s.check(elevated, "default.network.use"),
         Ok((Decision::Denied, false))
     );
+
     // What is allowed anyway is not counted as elevation.
     s.set_grant(&grant(1, "user.camera.use", Decision::Allowed))
         .unwrap();
@@ -533,6 +556,7 @@ fn admin_requests_ask_an_administrator_and_hold_for_one_process() {
         s.check(id(APP), "admin.time.set"),
         Ok((Decision::Undetermined, false))
     );
+
     s.hold(id(APP), "admin.time.set");
     assert_eq!(
         s.check(id(APP), "admin.time.set"),
@@ -552,6 +576,7 @@ fn admin_requests_ask_an_administrator_and_hold_for_one_process() {
         koid: KOID + 1,
         ..id(APP)
     };
+
     assert_eq!(
         s.check(later, "admin.time.set"),
         Ok((Decision::Undetermined, false))
@@ -572,6 +597,7 @@ fn admin_requests_without_a_process_are_denied() {
         s.request(none, "admin.time.set"),
         Ok((Requested::Decided(Decision::Denied), false))
     );
+
     s.hold(none, "admin.time.set");
     assert_eq!(
         s.check(none, "admin.time.set"),
@@ -600,6 +626,7 @@ fn other_users_and_allowing_need_manage_grants() {
         me,
         &grant(1, "user.camera.use", Decision::Denied)
     ));
+
     assert!(setting_needs_manage(
         me,
         &grant(1, "user.camera.use", Decision::Allowed)
@@ -614,6 +641,7 @@ fn other_users_and_allowing_need_manage_grants() {
         Store::check_grant(&grant(1, "user.camera.use", Decision::Allowed)),
         Ok(())
     );
+
     assert_eq!(
         Store::check_grant(&grant(1, "admin.grants.manage", Decision::Allowed)),
         Err(Failure::InvalidArgs)
@@ -645,6 +673,7 @@ fn numbers_survive_a_restart() {
     let mut restarted = store();
     assert_eq!(restarted.load_numbers(&bytes), 0);
     assert_eq!(restarted.app_id(2), Some("org.example.b"));
+
     assert_eq!(restarted.number("org.example.b"), (2, false));
     assert_eq!(restarted.number("system.c"), (3, true));
     // Numbers and app IDs that are taken, 0 and malformed lines are left
@@ -666,6 +695,7 @@ fn grants_survive_a_restart() {
         Decision::Allowed,
     ))
     .unwrap();
+
     s.set_grant(&app_grant(
         1001,
         "org.example.c",
@@ -673,6 +703,7 @@ fn grants_survive_a_restart() {
         Decision::Denied,
     ))
     .unwrap();
+
     let bytes = s.encode_grants();
     assert_eq!(
         bytes,
@@ -688,6 +719,7 @@ fn grants_survive_a_restart() {
     // system and admin permissions, unknown permissions and malformed
     // lines are left out.
     let mut early = store();
+
     early
         .set_grant(&app_grant(
             1000,
@@ -696,6 +728,7 @@ fn grants_survive_a_restart() {
             Decision::Denied,
         ))
         .unwrap();
+
     let odd = b"1000 org.example.b user.pictures.access allowed\n\
         1000 x system.permissions.read allowed\n\
         1000 x admin.power.control allowed\n\
@@ -724,6 +757,7 @@ fn keeps_portable_apps_grants_apart_and_never_a_builds() {
         checksum: BUILD,
         ..id(APP)
     };
+
     s.record(portable, USER_PERMISSION, true);
     assert_eq!(
         s.check(portable, USER_PERMISSION),
@@ -746,6 +780,7 @@ fn keeps_portable_apps_grants_apart_and_never_a_builds() {
         s.check(build, USER_PERMISSION),
         Ok((Decision::Allowed, false))
     );
+
     let later = Identity {
         koid: KOID + 1,
         ..build
@@ -763,6 +798,7 @@ fn keeps_portable_apps_grants_apart_and_never_a_builds() {
     // Only the portable app's grant is written, with its checksum, and
     // read back as its own.
     let text = String::from_utf8(s.encode_grants()).unwrap();
+
     assert_eq!(
         text,
         std::format!("1 {APP} {USER_PERMISSION} allowed sha256:ab\n")
@@ -784,6 +820,7 @@ fn keeps_portable_apps_grants_apart_and_never_a_builds() {
     );
     // Neither has the system permissions of an app ID.
     s.grant_system(APP, &strings(&["admin.logs.read"])).unwrap();
+
     assert_eq!(
         s.check(id(APP), "admin.logs.read"),
         Ok((Decision::Allowed, false))
@@ -820,6 +857,7 @@ fn full_disk_answers_for_the_folders_whatever_their_grants() {
     }
     // Neither the volumes nor another user's app are covered.
     assert_eq!(check(&s, "user.volumes.access"), Ok(Decision::Undetermined));
+
     let other = Identity { user: 2, ..id(APP) };
     assert_eq!(
         s.check(other, FOLDERS[0]).map(|d| d.0),
@@ -850,6 +888,7 @@ fn a_build_gets_the_folders_through_the_full_disk_it_holds() {
         koid: KOID + 1,
         ..build
     };
+
     assert_eq!(
         s.check(other_process, FOLDERS[1]).map(|d| d.0),
         Ok(Decision::Undetermined)
@@ -867,6 +906,7 @@ fn taking_full_disk_away_revokes_the_folders_without_a_grant_of_their_own() {
         .set_grant_revoking(&grant(1, FULL_DISK, Decision::Denied))
         .unwrap();
     let names: Vec<&str> = revoked.iter().map(|r| r.permission.as_str()).collect();
+
     assert_eq!(names.len(), 7);
     assert_eq!(names[0], FULL_DISK);
     assert!(!names.contains(&"user.music.access"));
@@ -913,6 +953,7 @@ fn a_manifest_grants_a_user_permission_to_every_user() {
         answer(&s, id_of(1, APP, "abc"), USER_PERMISSION),
         Decision::Allowed
     );
+
     assert_ne!(
         answer(&s, id_of(1, APP, BUILD), USER_PERMISSION),
         Decision::Allowed
@@ -928,6 +969,7 @@ fn a_grant_list_grants_every_scope_to_every_user_but_zero() {
     let mut s = store();
     let names = strings(&[LISTED, "admin.power.control", "system.prompts.use"]);
     s.grant_list(LIST_APP, &names).unwrap();
+
     for name in &names {
         for user in [1, 2, 1000] {
             let c = id_of(user, LIST_APP, "");
@@ -937,6 +979,7 @@ fn a_grant_list_grants_every_scope_to_every_user_but_zero() {
                 Ok((Requested::Decided(Decision::Allowed), false))
             );
         }
+
         // Neither user ID 0, nor a portable app, nor a build gets it.
         for client in [
             id_of(0, LIST_APP, ""),
@@ -955,6 +998,7 @@ fn a_grant_list_grants_every_scope_to_every_user_but_zero() {
         s.request(zero, "admin.power.control"),
         Ok((Requested::Authorize, false))
     );
+
     assert_eq!(
         s.request(zero, "system.prompts.use"),
         Ok((Requested::Decided(Decision::Denied), false))
@@ -966,6 +1010,7 @@ fn a_manifest_does_not_undo_the_exclusion_of_a_list() {
     let mut s = store();
     s.grant_list(LIST_APP, &strings(&[LISTED])).unwrap();
     s.grant_system(LIST_APP, &strings(&[LISTED])).unwrap();
+
     assert_eq!(
         answer(&s, id_of(1, LIST_APP, ""), LISTED),
         Decision::Allowed
@@ -986,12 +1031,14 @@ fn a_grant_list_wins_over_a_stored_grant_and_leaves_it_alone() {
     s.set_grant(&denied).unwrap();
     s.grant_list(LIST_APP, &strings(&[USER_PERMISSION]))
         .unwrap();
+
     assert_eq!(
         answer(&s, id_of(1, LIST_APP, ""), USER_PERMISSION),
         Decision::Allowed
     );
     // The stored grant is still there, and applies to the excluded.
     assert_eq!(s.list(1).len(), 1);
+
     assert_eq!(
         answer(&s, id_of(0, LIST_APP, ""), USER_PERMISSION),
         Decision::Undetermined
@@ -1009,6 +1056,7 @@ fn set_grant_fails_for_what_a_manifest_or_a_list_grants() {
         app_id: app.to_string(),
         ..grant(1, permission, decision)
     };
+
     for decision in [Decision::Allowed, Decision::Denied, Decision::Undetermined] {
         assert_eq!(
             s.set_grant(&set(APP, USER_PERMISSION, decision)),
@@ -1049,6 +1097,7 @@ fn a_grant_list_is_checked_whole_and_replaces_the_earlier_one() {
         bad(&[DEFAULT_PERMISSION], LIST_APP),
         Err(Failure::InvalidArgs)
     );
+
     assert_eq!(
         bad(&["user.full_disk.access"], LIST_APP),
         Err(Failure::InvalidArgs)
@@ -1068,6 +1117,7 @@ fn a_grant_list_is_checked_whole_and_replaces_the_earlier_one() {
         all.iter().filter(|(a, _)| a == LIST_APP).count()
     };
     assert_eq!(listed(&s), 0);
+
     s.grant_list(LIST_APP, &strings(&[LISTED, "admin.power.control"]))
         .unwrap();
     s.grant_list(LIST_APP, &strings(&[LISTED])).unwrap();
@@ -1091,6 +1141,7 @@ fn registrations_end_once() {
         s.grant_list(LIST_APP, &strings(&[])),
         Err(Failure::BadState)
     );
+
     // The list stays, and manifests are still registered.
     assert_eq!(
         answer(&s, id_of(1, LIST_APP, ""), LISTED),
@@ -1108,6 +1159,7 @@ fn system_grants_list_every_scope_in_order_and_by_page() {
         .unwrap();
     s.grant_system("org.a", &strings(&["admin.time.set", LISTED]))
         .unwrap();
+
     s.grant_system("system.mikros.a", &strings(&[LISTED]))
         .unwrap();
     let all = s.system_grants(("", ""));
@@ -1133,6 +1185,7 @@ fn system_grants_list_every_scope_in_order_and_by_page() {
     // Paging: each page starts after the last pair of the one before.
     let mut seen = Vec::new();
     let mut after = (String::new(), String::new());
+
     loop {
         let page = s.system_grants((&after.0, &after.1));
         let Some(last) = page.last().cloned() else {
@@ -1156,6 +1209,7 @@ fn registered_permissions_are_the_admin_and_user_ones_of_manifests_and_lists() {
     s.grant_list(LIST_APP, &strings(&[LISTED, "system.prompts.use"]))
         .unwrap();
     let pairs = |s: &Store| s.registered();
+
     assert_eq!(
         pairs(&s),
         [
@@ -1175,6 +1229,7 @@ fn only_a_registration_of_an_admin_or_user_permission_counts_for_the_log() {
         .unwrap();
     s.grant_list(LIST_APP, &strings(&[LISTED, "system.prompts.use"]))
         .unwrap();
+
     assert!(s.registered_grant(id(APP), "admin.time.set"));
     assert!(!s.registered_grant(id(APP), "system.devices.manage"));
     assert!(s.registered_grant(id_of(1, LIST_APP, ""), LISTED));

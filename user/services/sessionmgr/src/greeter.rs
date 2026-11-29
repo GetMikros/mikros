@@ -18,6 +18,7 @@ use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::files::{self, Failure};
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::desktop::{Compositor, CompositorAsyncClient};
 use mikros_rt::interfaces::mikros::fs::{Error, NodeAsyncClient};
 use mikros_rt::interfaces::mikros::process::{
@@ -40,6 +41,7 @@ const SETTINGS: &str = "session.yaml";
 const CONTROL: &str = "mikros.service.Control";
 /// The `USER` startup handle IDs of the compositor's channels.
 const CONNECTIONS_ID: u32 = 1;
+
 const LOGIN_ID: u32 = 3;
 const SEAT_ID: u32 = 7;
 /// How many exits within how long make the console take over.
@@ -59,6 +61,7 @@ pub async fn installed(
 ) -> bool {
     match files::read(system, reactor, MANIFEST, mikros_yaml::SIZE_MAX).await {
         Ok(_) => {}
+
         Err(Failure::Fs(Error::NotFound)) => return false,
         Err(e) => {
             mikros_rt::log!(Error, "sessionmgr: reading /system/{MANIFEST}: {e:?}");
@@ -88,6 +91,7 @@ fn desktop_setting(bytes: &[u8]) -> Option<bool> {
             "sessionmgr: /system/config/{SETTINGS} is invalid at line {line}, column {column}"
         );
     };
+
     let root = match mikros_yaml::parse(bytes) {
         Ok(root) => root,
         Err(e) => {
@@ -103,6 +107,7 @@ fn desktop_setting(bytes: &[u8]) -> Option<bool> {
             return None;
         }
     };
+
     for entry in map.unknown(&["desktop"]) {
         let key = &entry.key;
         mikros_rt::log!(
@@ -110,6 +115,7 @@ fn desktop_setting(bytes: &[u8]) -> Option<bool> {
             "sessionmgr: /system/config/{SETTINGS}: ignored the key {key}"
         );
     }
+
     match map.get("desktop")?.boolean() {
         Ok(desktop) => Some(desktop),
         Err(e) => {
@@ -134,6 +140,7 @@ pub async fn run(
     spawner: Spawner,
 ) {
     let mut exits = VecDeque::new();
+
     let desktops = &requests.desktops;
     desktops.wanted.set(true);
 
@@ -147,6 +154,7 @@ pub async fn run(
         else {
             return;
         };
+
         let Ok((connections, connections_server)) = endpoints::<Compositor>() else {
             return;
         };
@@ -157,6 +165,7 @@ pub async fn run(
         let request = SpawnRequest {
             path: COMPOSITOR.into(),
             arguments,
+
             handles: vec![
                 StartupHandle {
                     role: HandleRole::User,
@@ -165,6 +174,7 @@ pub async fn run(
                 },
                 StartupHandle {
                     role: HandleRole::User,
+
                     id: LOGIN_ID,
                     handle: login_client.into_handle(),
                 },
@@ -193,6 +203,7 @@ pub async fn run(
                 return;
             }
         };
+
         mikros_rt::log!(
             Info,
             "sessionmgr: started the compositor in greeter mode as pid {pid}"
@@ -230,6 +241,7 @@ pub async fn run(
             exits.pop_front();
         }
         mikros_rt::log!(Error, "sessionmgr: the compositor in greeter mode exited");
+
         if exits.len() >= EXITS {
             desktops.fallback.set(true);
             seats.switch(seats.console_screen(1)).await;
@@ -257,6 +269,7 @@ pub async fn returned(requests: &Rc<Requests>, ended: Ended) {
         return;
     };
     let desktops = &requests.desktops;
+
     // The desktop that was started from the session ends with it, and is
     // no compositor of a user's session by now.
     if let Ended::Console(_, pid) = ended {
@@ -276,6 +289,7 @@ pub async fn returned(requests: &Rc<Requests>, ended: Ended) {
     }
     desktops.wanted.set(true);
     desktops.changed.wake_all();
+
     let screen = match ended {
         Ended::Desktop => 1,
         Ended::Console(console, _) => seats.console_screen(console),
@@ -310,6 +324,7 @@ async fn serve(
         let _ = match request {
             LoginRequest::ListUsers(q, r) => match accounts.list_users(q.after).await {
                 Ok(listed) => r.reply(s, listing(listed.users)),
+
                 Err(_) => {
                     // Not answered with an empty list while the accounts
                     // service does not answer, which the compositor takes
@@ -319,6 +334,7 @@ async fn serve(
                         Error,
                         "sessionmgr: the accounts service gave no list of users"
                     );
+
                     let (directory, requests) = (directory.clone(), requests.clone());
                     let login = login.clone();
                     spawner.spawn(async move {
@@ -340,6 +356,7 @@ async fn serve(
                     Ok(Err(_)) => Err(Status::AccessDenied),
                     Err(_) => Err(Status::PeerClosed),
                 };
+
                 let ends_greeter = matches!(result, Ok(true));
                 let replied = r.reply(s, result.map(|_| LoginLoginResponse {}));
                 // The greeter's compositor ends after the reply to `Login`
@@ -366,6 +383,7 @@ async fn list_users_again(
 ) -> Vec<mikros_rt::interfaces::mikros::session::User> {
     loop {
         let _ = requests.reactor.sleep_until(now() + LIST_EVERY).await;
+
         let Some(fresh) = crate::connect_accounts(directory, &requests.reactor).await else {
             continue;
         };
@@ -413,6 +431,7 @@ async fn log_in(
             let console = reserved.console;
             seats.switch(seats.console_screen(console)).await;
             crate::desktop::end_greeter(requests).await;
+
             match crate::login::hand_over(requests, reserved).await {
                 Ok(()) => Ok(false),
                 Err(status) => {
@@ -420,6 +439,7 @@ async fn log_in(
                         Error,
                         "sessionmgr: the session of {name} on console {console}: {status:?}"
                     );
+
                     let desktops = &requests.desktops;
                     desktops.wanted.set(true);
                     desktops.changed.wake_all();
@@ -446,6 +466,7 @@ pub async fn shutdown(
     kind: ShutdownKind,
 ) -> Result<(), Status> {
     let (control, server) = endpoints::<Control>().map_err(|_| Status::NoResources)?;
+
     match directory
         .connect(CONTROL.into(), None, server.into_handle())
         .await
@@ -453,6 +474,7 @@ pub async fn shutdown(
         Ok(Ok(_)) => {}
         _ => return Err(Status::AccessDenied),
     }
+
     let control = ControlAsyncClient::new(control, reactor.clone());
     match control.shutdown(kind).await {
         Ok(result) => result.map(|_| ()),

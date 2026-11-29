@@ -20,6 +20,7 @@ use core::cell::{Cell, RefCell};
 use mikros_rt::exec::Spawner;
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::desktop::{
     Compositor, CompositorAsyncClient, FilePicker, Opener,
 };
@@ -41,6 +42,7 @@ const PATH: &str = "PATH=/system/bin";
 const CONNECTIONS_ID: u32 = 1;
 const SESSION_ID: u32 = 2;
 const SEAT_ID: u32 = 7;
+
 const FOREVER: i64 = i64::MAX;
 /// The signals that end a login session, and how long the greeter's
 /// compositor and the desktop's processes have after `TERM`.
@@ -60,6 +62,7 @@ pub struct Linked {
     /// The login session of the text session, when the desktop was
     /// started from one; none for the desktop of a login at the greeter.
     pub text_session: Option<u32>,
+
     /// The user of the desktop's session.
     pub user: u32,
     /// Whether the compositor has exited, while its login session is
@@ -77,6 +80,7 @@ pub struct Desktops {
     pub linked: RefCell<Option<Linked>>,
     /// The process ID of the greeter's compositor while it runs.
     pub greeter: Cell<Option<u32>>,
+
     /// The `Session` server of the desktop's compositor, which its login
     /// session's questions are asked on.
     pub session: RefCell<Option<Rc<SessionAsyncServer>>>,
@@ -93,6 +97,7 @@ pub struct Desktops {
     /// Whether the session manager is ending the compositor in greeter
     /// mode itself, which is no exit of it (MIKSPEC-0075.R37).
     pub ended: Cell<bool>,
+
     /// Whether the compositor in greeter mode exited so often that the
     /// text console's login takes over until the next boot
     /// (MIKSPEC-0075.R32).
@@ -111,6 +116,7 @@ pub async fn serve(
     spawner: Spawner,
 ) {
     let server = DesktopAsyncServer::new(end, requests.reactor.clone());
+
     while let Ok(DesktopRequest::StartDesktop(_, r)) = server.next().await {
         let started = start(&requests, &directory, &client, &spawner).await;
         let _ = r.reply(
@@ -123,6 +129,7 @@ pub async fn serve(
 /// The name of user `user`, from the accounts service.
 async fn name_of(requests: &Requests, user: u32) -> Result<String, Status> {
     let mut after = 0;
+
     loop {
         let users = match requests.accounts.list_users(after).await {
             Ok(listed) => listed.users,
@@ -146,6 +153,7 @@ pub async fn start(
     else {
         return Err(Status::AccessDenied);
     };
+
     let seats = requests.seats.borrow().clone().ok_or(Status::BadState)?;
     if !seats.desktop_installed() {
         return Err(Status::NotSupported);
@@ -162,6 +170,7 @@ pub async fn start_for(
     user: u32,
 ) -> Result<(), Status> {
     let seats = requests.seats.borrow().clone().ok_or(Status::BadState)?;
+
     let desktops = &requests.desktops;
     let text_session = *requests
         .sessions
@@ -182,6 +191,7 @@ pub async fn start_for(
         exited: false,
         text_ended: false,
     });
+
     end_greeter(requests).await;
     launch(
         requests,
@@ -234,6 +244,7 @@ pub async fn start_from_greeter(
     )
     .await
     .map_err(|_| Status::Io)?;
+
     // A compositor that exits as soon as it has the seat fails the login:
     // its end marks the link as exited, while its login session ends.
     let died = desktops
@@ -268,17 +279,20 @@ async fn launch(
     origin: Origin,
 ) -> Result<(), Status> {
     let desktops = &requests.desktops;
+
     let name = String::from(name);
 
     let started = spawn(requests, user, &name).await;
     let (pid, seat, session, connections) = match started {
         Ok(started) => started,
+
         Err(status) => {
             mikros_rt::log!(
                 Error,
                 "sessionmgr: starting the desktop of {name}: {status:?}"
             );
             *desktops.linked.borrow_mut() = None;
+
             // The greeter that was ended for this desktop is wanted again,
             // since no session's compositor runs.
             desktops.wanted.set(true);
@@ -290,11 +304,13 @@ async fn launch(
     if let Some(linked) = desktops.linked.borrow_mut().as_mut() {
         linked.leader = Some(pid);
     }
+
     match origin {
         Origin::Console => mikros_rt::log!(
             Info,
             "sessionmgr: started the desktop of {name} for console {console} as pid {pid}"
         ),
+
         Origin::Greeter => mikros_rt::log!(
             Info,
             "sessionmgr: started the desktop of {name} for the greeter's login as pid {pid}"
@@ -321,6 +337,7 @@ async fn launch(
         if let Some(linked) = q.desktops.linked.borrow_mut().as_mut() {
             linked.exited = true;
         }
+
         q.desktops.changed.wake_all();
         // When the desktop was started from a text session that was not
         // ended, the console of that session shows again (MIKSPEC-0057.R44).
@@ -354,6 +371,7 @@ pub async fn end_greeter(requests: &Requests) {
     desktops.wanted.set(false);
     let _ = requests.launcher.kill(pid, TERM).await;
     let late = now() + GRACE;
+
     let ended = desktops.changed.until(|| desktops.greeter.get().is_none());
     let timeout = requests.reactor.sleep_until(late);
     if let crate::wait::Either::Right(_) = crate::wait::select(ended, timeout).await {
@@ -399,6 +417,7 @@ async fn spawn(
     let request = SpawnRequest {
         path: COMPOSITOR.into(),
         arguments,
+
         handles: vec![
             StartupHandle {
                 role: HandleRole::User,
@@ -407,6 +426,7 @@ async fn spawn(
             },
             StartupHandle {
                 role: HandleRole::User,
+
                 id: SESSION_ID,
                 handle: session_client.into_handle(),
             },
@@ -441,6 +461,7 @@ async fn wait_exit(requests: &Requests, pid: u32) {
             .await
         {
             Ok(Ok(w)) if w.status.kind != StatusKind::Exited => continue,
+
             _ => break,
         }
     }
@@ -459,6 +480,7 @@ async fn end_session(requests: &Requests, pid: u32) {
 /// runs.
 pub async fn end_linked(requests: &Requests, text_session: u32) {
     let linked = *requests.desktops.linked.borrow();
+
     if let Some(Linked {
         leader: Some(leader),
         text_session: linked,
@@ -469,6 +491,7 @@ pub async fn end_linked(requests: &Requests, text_session: u32) {
         if let Some(l) = requests.desktops.linked.borrow_mut().as_mut() {
             l.text_ended = true;
         }
+
         let _ = requests.launcher.kill_login_session(leader, TERM).await;
     }
 }
@@ -498,6 +521,7 @@ async fn serve_session(
                 };
                 r.reply(s, ended)
             }
+
             SessionRequest::Shutdown(q, r) => {
                 let _ = requests.launcher.kill_login_session(pid, TERM).await;
                 let done = crate::greeter::shutdown(directory, &requests.reactor, q.kind).await;
@@ -514,6 +538,7 @@ async fn serve_session(
                 let cancelled = requests.cancel(Answerer::Desktop, q.request);
                 r.reply(s, cancelled.map(|()| SessionCancelResponse {}))
             }
+
             SessionRequest::AnswerAsk(q, r) => {
                 let answered = requests.answer_ask(Answerer::Desktop, q.request, q.allowed);
                 r.reply(s, answered.map(|()| SessionAnswerAskResponse {}))
@@ -541,6 +566,7 @@ pub async fn forward(
     identity: ClientIdentity,
 ) {
     let linked = *requests.desktops.linked.borrow();
+
     let desktop = requests.desktops.connections.borrow().clone();
     let greeter = requests.desktops.greeter_connections.borrow().clone();
     let connections = match (linked, desktop, greeter) {
@@ -563,6 +589,7 @@ pub async fn forward(
             .is_ok(),
         _ => false,
     };
+
     if !sent {
         mikros_rt::log!(
             Error,

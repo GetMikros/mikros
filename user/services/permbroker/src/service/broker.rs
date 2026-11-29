@@ -11,6 +11,7 @@ use crate::permissions::{
 use crate::service::files::{self, Files};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
+
 use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -22,6 +23,7 @@ use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::log as midl_log;
+
 use mikros_rt::interfaces::mikros::permissions::{
     self as midl, BrokerAsyncServer, BrokerCheckResponse, BrokerGrantListResponse,
     BrokerGrantSystemResponse, BrokerListGrantsRequest, BrokerListGrantsResponse,
@@ -43,6 +45,7 @@ const REASON_MAX: usize = 256;
 /// How long the services that watch a permission with confirmation have
 /// to confirm a revocation, and how often the broker looks.
 const CONFIRM_WAIT: i64 = 5_000_000_000;
+
 const CONFIRM_POLL: i64 = 20_000_000;
 /// The services that are only logged when they confirm late, being
 /// critical; every other is killed.
@@ -114,6 +117,7 @@ struct Inner {
     /// The broker's own directory, through which it reaches the session
     /// manager and the file system of its files.
     directory: Rc<DirectoryAsyncClient>,
+
     prompter: RefCell<Option<Rc<PrompterAsyncClient>>>,
     /// The questions that are open, and the requests that wait for each
     /// (MIKSPEC-0037.R55), and when `Ask` was called.
@@ -130,6 +134,7 @@ struct Inner {
     /// were told `ALLOWED` for a permission registered by a manifest or a
     /// grant list, with that permission (MIKSPEC-0037.R65).
     logged: RefCell<BTreeMap<(u64, String), u32>>,
+
     /// Whether the records of ended processes are being dropped.
     sweeping: Cell<bool>,
     /// Through which a service that confirmed too late is killed.
@@ -150,6 +155,7 @@ impl Broker {
         spawner: Spawner,
     ) -> Broker {
         let store = Rc::new(RefCell::new(store));
+
         let files = Rc::new(Files::default());
         let directory = Rc::new(directory);
         spawner.spawn(log_writer(directory.clone(), reactor.clone()));
@@ -168,6 +174,7 @@ impl Broker {
             asks: RefCell::default(),
             open: RefCell::default(),
             watchers: RefCell::new(Vec::new()),
+
             confirming: RefCell::new(Vec::new()),
             sequence: Cell::new(0),
             logged: RefCell::default(),
@@ -197,12 +204,14 @@ impl Broker {
                         let result = match inner.authorize(&caller, Call::Check) {
                             Ok(()) => {
                                 inner.files.loaded().await;
+
                                 let (number, new) = inner.store.borrow_mut().number(&q.app_id);
                                 if new {
                                     inner.files.changed();
                                 }
                                 Ok(midl::AppNumbersNumberResponse { number })
                             }
+
                             Err(e) => Err(e),
                         };
                         r.reply(s, result)
@@ -225,9 +234,11 @@ impl Broker {
     pub fn serve_system_grants(&self, end: ServerEnd<midl::SystemGrants>, caller: ClientIdentity) {
         let inner = self.0.clone();
         let spawner = inner.spawner.clone();
+
         spawner.spawn(async move {
             use midl::SystemGrantsRequest as R;
             let server = midl::SystemGrantsAsyncServer::new(end, inner.reactor.clone());
+
             while let Ok(request) = server.next().await {
                 let R::List(q, r) = request;
                 let result = inner.authorize(&caller, Call::ListSystemGrants).map(|()| {
@@ -240,6 +251,7 @@ impl Broker {
                             .collect(),
                     }
                 });
+
                 let _ = r.reply(server.server(), result);
             }
         });
@@ -251,6 +263,7 @@ impl Broker {
     pub fn serve_permissions(&self, end: ServerEnd<midl::Permissions>, caller: ClientIdentity) {
         let inner = self.0.clone();
         let spawner = inner.spawner.clone();
+
         spawner.spawn(async move {
             use midl::PermissionsRequest as R;
             let server = Rc::new(midl::PermissionsAsyncServer::new(
@@ -258,6 +271,7 @@ impl Broker {
                 inner.reactor.clone(),
             ));
             let caller = Rc::new(caller);
+
             while let Ok(request) = server.next().await {
                 let R::Ask(q, r) = request;
                 // The question may wait long, so each call runs on its own.
@@ -320,6 +334,7 @@ async fn log_writer(directory: Rc<DirectoryAsyncClient>, reactor: Reactor) {
         let Ok((client, server)) = endpoints::<midl_log::Writer>() else {
             return;
         };
+
         if let Ok(Ok(_)) = directory
             .connect(WRITER.into(), None, server.into_handle())
             .await
@@ -359,6 +374,7 @@ fn note_allowed(inner: &Inner, client: &ClientIdentity, permission: &str) -> boo
     }
     let key = (client.koid, String::from(permission));
     let new = inner.logged.borrow_mut().insert(key, client.pid).is_none();
+
     if new {
         let (pid, app_id, user) = (client.pid, &client.app_id, client.user);
         mikros_rt::log!(
@@ -388,6 +404,7 @@ async fn forget_ended(inner: Rc<Inner>) {
         .iter()
         .map(|((koid, _), pid)| (*koid, *pid))
         .collect();
+
     for (koid, pid) in processes {
         let alive = match inner.launcher.get_info(pid).await {
             Ok(Ok(found)) => found.info.koid == koid,
@@ -440,6 +457,7 @@ impl Inner {
         let Ok((authorization, server)) = endpoints::<Authorization>() else {
             return false;
         };
+
         let connected = self
             .directory
             .connect(AUTHORIZATION.into(), None, server.into_handle())
@@ -452,6 +470,7 @@ impl Inner {
             reason.pop();
         }
         let authorization = AuthorizationAsyncClient::new(authorization, self.reactor.clone());
+
         let answer = authorization
             .authorize(client.clone(), via, permission.into(), reason)
             .await;
@@ -466,6 +485,7 @@ impl Inner {
     /// which is asked for as a `Request` of it with `reason` would.
     async fn manage_grants(&self, caller: &ClientIdentity, reason: String) -> Result<(), Status> {
         let requested = self.store.borrow().request(identity(caller), MANAGE_GRANTS);
+
         match requested.map_err(status)? {
             (Requested::Decided(Decision::Allowed), elevated) => {
                 if elevated {
@@ -473,6 +493,7 @@ impl Inner {
                 }
                 Ok(())
             }
+
             (Requested::Authorize, _)
                 if self
                     .ask_administrator(caller, String::new(), MANAGE_GRANTS, reason)
@@ -493,6 +514,7 @@ impl Inner {
             let Some(watcher) = watcher.upgrade() else {
                 return false;
             };
+
             if *permission == revoked.permission {
                 let _ = watcher.server().send_on_revoked(
                     revoked.user,
@@ -508,6 +530,7 @@ impl Inner {
             let Some(server) = c.server.upgrade() else {
                 return false;
             };
+
             if c.permission == revoked.permission {
                 let sequence = self.sequence.get() + 1;
                 self.sequence.set(sequence);
@@ -517,6 +540,7 @@ impl Inner {
                     revoked.app_id.clone(),
                     revoked.permission.clone(),
                 );
+
                 pending.push(Pending {
                     sequence,
                     server: c.server.clone(),
@@ -524,6 +548,7 @@ impl Inner {
                     done: c.done.clone(),
                 });
             }
+
             true
         });
         pending
@@ -535,11 +560,13 @@ impl Inner {
     /// (MIKSPEC-0037.R34).
     async fn confirmed(&self, mut pending: Vec<Pending>) {
         let deadline = now() + CONFIRM_WAIT;
+
         loop {
             pending.retain(|p| {
                 let done = p.done.borrow_mut().remove(&p.sequence);
                 !done && p.server.upgrade().is_some()
             });
+
             if pending.is_empty() || now() >= deadline {
                 break;
             }
@@ -556,6 +583,7 @@ impl Inner {
                 "permbroker: process {pid} ({app_id}) did not confirm revocation {} within 5 s",
                 p.sequence
             );
+
             // Only the process that was too late, not one that got its
             // ID since (MIKSPEC-0034.R48).
             if !CRITICAL.contains(&app_id.as_str()) {
@@ -573,6 +601,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
     // The permissions it watches, with and without confirmation
     // (MIKSPEC-0037.R47).
     let watches = Cell::new(0usize);
+
     let watch = || match watches.get() < WATCHES_MAX {
         true => {
             watches.set(watches.get() + 1);
@@ -590,6 +619,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
                     let (decision, elevated) = store
                         .check(identity(&q.client), &q.permission)
                         .map_err(status)?;
+
                     if elevated {
                         log_elevated(&q.client, &q.permission);
                     }
@@ -611,6 +641,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
             R::Request(q, r) => {
                 // A prompt may take long, so the request runs on its own.
                 let (inner, server, caller) = (inner.clone(), server.clone(), caller.clone());
+
                 inner.spawner.clone().spawn(async move {
                     let (client, permission) = (q.client.clone(), q.permission.clone());
                     let result = decide_request(&inner, &caller, q).await;
@@ -639,6 +670,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
                 let result = inner.authorize(&caller, Call::Watch).and_then(|()| {
                     crate::permissions::scope(&q.permission).ok_or(Status::NotFound)?;
                     watch()?;
+
                     inner.confirming.borrow_mut().push(Confirming {
                         permission: q.permission,
                         server: Rc::downgrade(&server),
@@ -649,6 +681,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
                 });
                 r.reply(s, result)
             }
+
             R::RevocationDone(q, r) => {
                 done.borrow_mut().insert(q.sequence);
                 r.reply(s, BrokerRevocationDoneResponse {})
@@ -670,6 +703,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
                 });
                 Ok(())
             }
+
             R::ListGrants(q, r) => {
                 let (inner, server, caller) = (inner.clone(), server.clone(), caller.clone());
                 inner.spawner.clone().spawn(async move {
@@ -686,12 +720,14 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
                     if granted.is_ok() && store.done() {
                         log_registered(&q.app_id, &q.permissions);
                     }
+
                     granted
                         .map(|()| BrokerGrantSystemResponse {})
                         .map_err(status)
                 });
                 r.reply(s, result)
             }
+
             R::GrantList(q, r) => {
                 let result = inner.authorize(&caller, Call::GrantList).and_then(|()| {
                     let mut store = inner.store.borrow_mut();
@@ -707,6 +743,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
                     .and_then(|()| {
                         let mut store = inner.store.borrow_mut();
                         let done = store.registrations_done();
+
                         if done.is_ok() {
                             for (app_id, permission) in store.registered() {
                                 log_registered(&app_id, &[permission]);
@@ -724,6 +761,7 @@ async fn serve(inner: Rc<Inner>, end: ServerEnd<midl::Broker>, caller: Rc<Client
                     true => Ok(()),
                     false => Err(Status::AccessDenied),
                 };
+
                 let result = only
                     .and_then(|()| inner.authorize(&caller, Call::RegisterPrompter))
                     .map(|()| {
@@ -747,6 +785,7 @@ async fn ask(
 ) -> Result<midl::PermissionsAskResponse, Status> {
     match crate::permissions::scope(&permission) {
         None => return Err(Status::NotFound),
+
         Some(crate::permissions::Scope::User) => {}
         Some(_) => return Err(Status::InvalidArgs),
     }
@@ -761,6 +800,7 @@ async fn ask(
     let decision = inner
         .request(caller, String::new(), &permission, String::new())
         .await?;
+
     if decision == Decision::Allowed {
         note_allowed(inner, caller, &permission);
     }
@@ -781,6 +821,7 @@ async fn set_grant(
     q: BrokerSetGrantRequest,
 ) -> Result<BrokerSetGrantResponse, Status> {
     inner.authorize(caller, Call::SetGrant)?;
+
     let grant = Grant {
         user: q.grant.user,
         app_id: q.grant.app_id,
@@ -788,6 +829,7 @@ async fn set_grant(
         decision: from_midl(q.grant.decision)?,
     };
     Store::check_grant(&grant).map_err(status)?;
+
     // Refused before anyone is asked (MIKSPEC-0037.R68).
     if inner
         .store
@@ -809,6 +851,7 @@ async fn set_grant(
         };
         inner.manage_grants(caller, reason).await?;
     }
+
     let revoked = inner.store.borrow_mut().set_grant_revoking(&grant);
     inner.files.changed();
     // Only once those that watch with confirmation have stopped access
@@ -834,6 +877,7 @@ async fn list_grants(
         let reason = format!("list the grants of user {}", q.user);
         inner.manage_grants(caller, reason).await?;
     }
+
     let grants = inner.store.borrow().list(q.user);
     let grants = grants
         .into_iter()
@@ -859,6 +903,7 @@ async fn decide_request(
     q: BrokerRequestRequest,
 ) -> Result<BrokerRequestResponse, Status> {
     inner.authorize(caller, Call::Request)?;
+
     // The service that asks for a permission of one of its clients, which
     // a question names besides the client (MIKSPEC-0037.R54).
     let via = crate::permissions::via(&caller.app_id, caller.koid, q.client.koid);
@@ -881,6 +926,7 @@ impl Inner {
         reason: String,
     ) -> Result<Decision, Status> {
         let who = identity(client);
+
         let requested = self.store.borrow().request(who, permission);
         let (requested, elevated) = requested.map_err(status)?;
         if elevated {
@@ -898,6 +944,7 @@ impl Inner {
                     false => Decision::Denied,
                 }
             }
+
             Requested::Ask => self.ask_user(client, via, permission, reason).await,
         })
     }
@@ -915,6 +962,7 @@ impl Inner {
         reason: String,
     ) -> Decision {
         let who = identity(client);
+
         let grant = AskGrant::of(who, permission);
         let begun = self.asks.borrow_mut().begin(&grant, client.koid, now());
 
@@ -927,6 +975,7 @@ impl Inner {
                     None => Decision::Denied,
                 };
             }
+
             Begin::Ask => {
                 let question = Rc::new(OpenQuestion::default());
                 self.open
@@ -958,6 +1007,7 @@ impl Inner {
         mut reason: String,
     ) -> Option<Decision> {
         let prompter = self.prompter.borrow().clone()?;
+
         if reason.is_empty() {
             let looked = self
                 .launcher
@@ -981,6 +1031,7 @@ impl Inner {
                 self.files.changed();
                 Some(decision)
             }
+
             Err(_) => {
                 let mut current = self.prompter.borrow_mut();
                 if current.as_ref().is_some_and(|p| Rc::ptr_eq(p, &prompter)) {
