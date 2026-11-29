@@ -119,6 +119,7 @@ pub enum Expr {
     Age(Compare, i64),
     /// `-newer`, with the index of its file in `Expression::newer`.
     Newer(usize),
+
     Empty,
     /// What `-maxdepth` and `-mindepth` are, where they stand.
     True,
@@ -185,6 +186,7 @@ impl Expr {
                 compare.holds(age.div_euclid(*unit))
             }
             Expr::Newer(index) => entry.modified > world.reference(*index),
+
             Expr::Empty => match entry.kind {
                 Type::File => entry.size == 0,
                 Type::Folder => world.empty_folder(entry),
@@ -233,6 +235,7 @@ pub fn parse(words: &[String]) -> Result<Expression, String> {
             batches: Vec::new(),
         },
     };
+
     let root = match words.is_empty() {
         true => Expr::True,
         false => reader.or()?,
@@ -299,6 +302,7 @@ impl Reader<'_> {
         let Some(word) = self.next().map(str::to_string) else {
             return Err("an expression is missing".into());
         };
+
         match word.as_str() {
             "!" | "-not" => match self.peek() {
                 None | Some("-o" | "-a" | ")") => {
@@ -345,6 +349,7 @@ impl Reader<'_> {
             Some((compare, "")) => Ok(compare),
             _ => Err(format!("invalid value {value} for {word}")),
         };
+
         Ok(match primary.name {
             "name" | "iname" => {
                 let fold = primary.name == "iname";
@@ -358,6 +363,7 @@ impl Reader<'_> {
                 "s" => Expr::Type(Type::Socket),
                 other => return Err(format!("invalid value {other} for -type: f, d, l or s")),
             },
+
             "size" => {
                 let value = self.value(word)?;
                 let read = Compare::read(&value)
@@ -374,6 +380,7 @@ impl Reader<'_> {
                 self.expression.newer.push(file);
                 Expr::Newer(self.expression.newer.len() - 1)
             }
+
             "empty" => Expr::Empty,
             "maxdepth" => {
                 self.expression.maxdepth = Some(levels(&self.value(word)?)?);
@@ -387,6 +394,7 @@ impl Reader<'_> {
                 self.acts = true;
                 Expr::Print(primary.name == "print0")
             }
+
             "delete" => {
                 self.acts = true;
                 self.expression.deletes = true;
@@ -404,6 +412,7 @@ impl Reader<'_> {
     /// The command of `-exec`, up to `;`, or up to `{} +` for a batch.
     fn exec(&mut self) -> Result<Expr, String> {
         let mut command: Vec<String> = Vec::new();
+
         loop {
             let Some(word) = self.next().map(str::to_string) else {
                 return Err("-exec needs a ; or {} + at its end".into());
@@ -465,6 +474,7 @@ mod tests {
             let end = if nul { "\\0" } else { "" };
             self.done.push(format!("print {}{end}", entry.path));
         }
+
         fn delete(&mut self, entry: &Entry) -> bool {
             self.done.push(format!("delete {}", entry.path));
             true
@@ -514,6 +524,7 @@ mod tests {
         );
         assert!(!holds("-size -1M", &entry) && holds("-size 1M", &entry));
         assert!(holds("-mtime 3", &entry) && holds("-mtime +2", &entry));
+
         assert!(holds("-mtime -4", &entry) && !holds("-mtime -3", &entry));
         assert!(holds("-mmin +4319", &entry) && holds("-mmin 4320", &entry));
         assert!(holds("-newer x", &entry) && !holds("-newer x", &file("a", 0, 500)));
@@ -553,6 +564,7 @@ mod tests {
             decide("-exec rm {} ; -print", &entry),
             (false, vec!["exec rm {} ./a".into()])
         );
+
         assert_eq!(
             decide("-exec ls -l {} + -exec x {} y ; -o -print", &entry),
             (
@@ -584,6 +596,7 @@ mod tests {
         assert_eq!(invalid("-maxdepth -1"), "invalid value -1 for -maxdepth");
         assert_eq!(invalid("-exec ls"), "-exec needs a ; or {} + at its end");
         assert_eq!(invalid("-exec ;"), "-exec needs a command");
+
         assert_eq!(invalid("-exec {} +"), "-exec needs a command");
         assert_eq!(invalid("( -print"), "( has no )");
         assert_eq!(invalid("( )"), "( ) holds no expression");

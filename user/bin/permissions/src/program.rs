@@ -44,6 +44,7 @@ pub fn main() -> ExitCode {
         Ok(client) => BrokerClient::new(client),
         Err(why) => return fail(&why),
     };
+
     match request {
         Request::List { json, .. } => match broker.list_grants(user, FOREVER) {
             Ok(Ok(listed)) => {
@@ -64,14 +65,17 @@ pub fn main() -> ExitCode {
                         })
                     })
                     .collect();
+
                 match json {
                     true => write(&listing::json(&grants)),
                     false => write(&listing::text(&grants, Paint::stdout(&run))),
                 }
             }
+
             Ok(Err(status)) => fail(&failure(None, &format!("{status:?}"))),
             Err(error) => fail(&format!("ListGrants failed: {error:?}")),
         },
+
         Request::Set {
             decision,
             app_id,

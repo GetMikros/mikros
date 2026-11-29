@@ -86,6 +86,7 @@ static int has_extensions(VkPhysicalDevice physical)
  * 0, or `check` or a number after it for the check that failed. */
 static int imported(VkDevice device, uint32_t type, VkDeviceSize size, const void *import,
                     int check)
+
 {
     VkMemoryAllocateInfo info = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -113,6 +114,7 @@ static int imported(VkDevice device, uint32_t type, VkDeviceSize size, const voi
  * import sets to 7. Returns 0 or the number of the check that failed. */
 static int share_memory(VkDevice device, VkDeviceMemory memory, uint32_t type,
                         VkDeviceSize size, uint32_t *values)
+
 {
     /* A memory object, and a descriptor that holds one. */
     VkMemoryGetHandleInfoMIKROS get = {
@@ -137,6 +139,7 @@ static int share_memory(VkDevice device, VkDeviceMemory memory, uint32_t type,
     values[0] = 0;
     int failed = imported(device, type, size, &import, 72);
     if (failed != 0)
+
         return failed;
     if (values[0] != 7)
         return 75;
@@ -254,6 +257,7 @@ static int share_timeline(VkDevice device, VkQueue queue, VkSemaphore semaphore)
         .signalSemaphoreValueCount = 1,
         .pSignalSemaphoreValues = &signal_value,
     };
+
     VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .pNext = &values,
@@ -302,6 +306,7 @@ static int share_timeline(VkDevice device, VkQueue queue, VkSemaphore semaphore)
         .semaphore = third,
         .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT,
     };
+
     if (get_semaphore_fd(device, &get_fd, &import_fd.fd) != VK_SUCCESS)
         return 110;
     if (import_semaphore_fd(device, &import_fd) != VK_SUCCESS)
@@ -354,6 +359,7 @@ static uint32_t visible_type(VkPhysicalDevice physical, uint32_t bits)
 /* Creates a linear image of the pattern's size that `handles` export and
  * import, and returns it, or VK_NULL_HANDLE. */
 static VkImage linear_image(VkDevice device, VkExternalMemoryHandleTypeFlags handles)
+
 {
     VkExternalMemoryImageCreateInfo external = {
         .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
@@ -383,6 +389,7 @@ static VkImage linear_image(VkDevice device, VkExternalMemoryHandleTypeFlags han
  * `queue` and waits for it. */
 static int run_commands(VkDevice device, VkQueue queue, VkCommandPool pool,
                         void (*record)(VkCommandBuffer, const void *), const void *what)
+
 {
     VkCommandBufferAllocateInfo info = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -398,6 +405,7 @@ static int run_commands(VkDevice device, VkQueue queue, VkCommandPool pool,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     if (vkBeginCommandBuffer(commands, &begin) != VK_SUCCESS)
+
         return -1;
     record(commands, what);
     if (vkEndCommandBuffer(commands) != VK_SUCCESS)
@@ -438,6 +446,7 @@ static void record_copy(VkCommandBuffer commands, const void *what)
         .image = copy->image,
         .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
     };
+
     vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
                          NULL, 0, NULL, 1, &barrier);
     VkBufferImageCopy region = {
@@ -458,6 +467,7 @@ static void record_copy(VkCommandBuffer commands, const void *what)
  * Returns 0 or `check` or the number after it. */
 static int mapped_buffer(VkPhysicalDevice physical, VkDevice device, VkDeviceSize size,
                          VkBuffer *buffer, VkDeviceMemory *memory, uint8_t **mapped, int check)
+
 {
     VkBufferCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -509,6 +519,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
         .tiling = VK_IMAGE_TILING_LINEAR,
         .usage = IMAGE_USAGE,
     };
+
     VkExternalImageFormatProperties external = {
         .sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES,
     };
@@ -540,6 +551,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
         .allocationSize = offset + needs.size,
         .memoryTypeIndex = visible_type(physical, needs.memoryTypeBits),
     };
+
     VkDeviceMemory memory;
     if (allocate.memoryTypeIndex == UINT32_MAX ||
         vkAllocateMemory(device, &allocate, NULL, &memory) != VK_SUCCESS)
@@ -584,6 +596,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
     VkImage second = linear_image(device, handle);
     if (second == VK_NULL_HANDLE || vkBindImageMemory(device, second, imported_memory, offset) != VK_SUCCESS)
         return 129;
+
     VkCommandPoolCreateInfo pool_info = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .queueFamilyIndex = family,
@@ -626,6 +639,7 @@ static int linear_images(VkPhysicalDevice physical, VkDevice device, VkQueue que
         return 137;
     vkGetImageMemoryRequirements(device, target, &needs);
     allocate.pNext = NULL;
+
     allocate.allocationSize = needs.size;
     allocate.memoryTypeIndex = visible_type(physical, needs.memoryTypeBits);
     VkDeviceMemory target_memory;
@@ -705,6 +719,7 @@ int main(void)
     };
     if (!has_extensions(physical))
         return 22;
+
     VkDeviceCreateInfo device_info = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .queueCreateInfoCount = 1,
@@ -719,6 +734,7 @@ int main(void)
         (PFN_vkGetMemoryHandleMIKROS)vkGetDeviceProcAddr(device, "vkGetMemoryHandleMIKROS");
     memory_handle_properties = (PFN_vkGetMemoryHandlePropertiesMIKROS)vkGetDeviceProcAddr(
         device, "vkGetMemoryHandlePropertiesMIKROS");
+
     get_memory_fd = (PFN_vkGetMemoryFdKHR)vkGetDeviceProcAddr(device, "vkGetMemoryFdKHR");
     get_semaphore_handle = (PFN_vkGetSemaphoreHandleMIKROS)vkGetDeviceProcAddr(
         device, "vkGetSemaphoreHandleMIKROS");
@@ -755,6 +771,7 @@ int main(void)
                 MEMORY_HANDLES)
             return 34;
     }
+
     VkExternalMemoryBufferCreateInfo external_buffer = {
         .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
         .handleTypes = MEMORY_HANDLES,
@@ -766,6 +783,7 @@ int main(void)
         .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
     };
     VkBuffer buffer;
+
     if (vkCreateBuffer(device, &buffer_info, NULL, &buffer) != VK_SUCCESS)
         return 30;
     VkMemoryRequirements needs;
@@ -782,6 +800,7 @@ int main(void)
             break;
         }
     if (type == memory_properties.memoryTypeCount)
+
         return 31;
     VkExportMemoryAllocateInfo export_info = {
         .sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
@@ -820,6 +839,7 @@ int main(void)
         .pBindings = &binding,
     };
     VkDescriptorSetLayout set_layout;
+
     if (vkCreateDescriptorSetLayout(device, &set_layout_info, NULL, &set_layout) != VK_SUCCESS)
         return 41;
     VkPipelineLayoutCreateInfo layout_info = {
@@ -841,6 +861,7 @@ int main(void)
             },
         .layout = layout,
     };
+
     VkPipeline pipeline;
     if (vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline) !=
         VK_SUCCESS)
@@ -855,6 +876,7 @@ int main(void)
     VkDescriptorPool pool;
     if (vkCreateDescriptorPool(device, &pool_info, NULL, &pool) != VK_SUCCESS)
         return 44;
+
     VkDescriptorSetAllocateInfo set_info = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .descriptorPool = pool,
@@ -880,6 +902,7 @@ int main(void)
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
         .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
     };
+
     for (uint32_t bit = 1; bit != 0; bit <<= 1) {
         if (!(SEMAPHORE_HANDLES & bit))
             continue;
@@ -924,6 +947,7 @@ int main(void)
     if (vkBeginCommandBuffer(commands, &begin) != VK_SUCCESS)
         return 52;
     vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, NULL);
     vkCmdDispatch(commands, COUNT / GROUP, 1, 1);
     if (vkEndCommandBuffer(commands) != VK_SUCCESS)

@@ -16,6 +16,7 @@
 //! runtimes, libunwind, libc++abi and libc++, as `.dlib` and `.slib` in
 //! `libraries/`, with their headers in `include/c++/v1`, with
 //! `libraries/pkgconfig/`, and the Clang driver configuration file
+
 //! `x86_64-unknown-mikros.cfg`, which selects the target, its CPU level,
 //! this sysroot and the C++ headers. The Clang that `crate::llvm` builds, which knows the
 //! target, is used with it as
@@ -101,6 +102,7 @@ fn make() -> Result<PathBuf> {
         fs::create_dir_all(&path).with_context(|| format!("creating {}", path.display()))?;
     }
     let cfg = config(&sysroot);
+
     write(&cfg, driver_config().as_bytes())?;
     let llvm = llvm_from_sysroot()?;
     let packages = library_packages(&sysroot);
@@ -120,6 +122,7 @@ fn make() -> Result<PathBuf> {
     let header = sysroot.join("include/mikros/syscalls.h");
     write(&header, syscalls_header()?.as_bytes())?;
     midl_headers(&sysroot.join("include/mikros/midl"))?;
+
     for header in ["abi.h", "process.h", "services.h", "startup.h"] {
         let from = crate::workspace_root()
             .join("user/runtime/libc/include/mikros")
@@ -140,6 +143,7 @@ fn make() -> Result<PathBuf> {
     combine(&lib.join("libc.slib"), &[&musl.libc, &layer])?;
     // The shared library is also the dynamic linker.
     copy(&musl.shared, &lib.join("libc.dlib"))?;
+
     copy(&musl.shared, &lib.join("ld-mikros.dlib"))?;
     // Every executable and shared library links crti.o, and so gets the
     // ABI note.
@@ -205,6 +209,7 @@ fn mikros_layer(shared: bool) -> Result<PathBuf> {
         root.join("user/target")
     };
     let mut command = Command::new(cargo);
+
     crate::build::without_std(&mut command)
         .current_dir(root.join("user"))
         .args(["build", "--release", "--package", "mikros-libc", "--lib"])
@@ -235,6 +240,7 @@ fn exported_object(archive: &Path) -> Result<PathBuf> {
             .arg(&linked),
     )
     .context("linking the Mikros layer into one object")?;
+
     crate::port::run(
         Command::new(llvm::tool("llvm-objcopy"))
             .args([
@@ -325,6 +331,7 @@ fn midl_headers(dir: &Path) -> Result<()> {
         }
     }
     sources.sort();
+
     let sources: Vec<(&str, &str)> = sources
         .iter()
         .map(|(p, t)| (p.as_str(), t.as_str()))
@@ -565,6 +572,7 @@ fn check_driver() -> Result<()> {
         ])
         .output()
         .context("running clang -###")?;
+
     let text = String::from_utf8_lossy(&output.stderr);
     for wanted in [
         "\"-mrelocation-model\" \"pic\"",
@@ -629,6 +637,7 @@ mod tests {
             assert!(cross.lines().any(|l| l == line), "{line}");
         }
         let toolchain = cmake_toolchain("../llvm/bin", &packages);
+
         for line in [
             "set(CMAKE_SYSTEM_NAME Mikros)",
             "set(CMAKE_SYSROOT \"${CMAKE_CURRENT_LIST_DIR}\")",

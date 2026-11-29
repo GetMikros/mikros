@@ -47,6 +47,7 @@ fn main(bootstrap: Handle, arg2: u64) -> i64 {
             )
         };
     }
+
     if arg2 == 3 {
         // SAFETY: reading the port has no effect on the machine; without
         // access to it, the read only raises an exception, as the
@@ -64,6 +65,7 @@ fn main(bootstrap: Handle, arg2: u64) -> i64 {
             core::arch::asm!("div ecx", inout("eax") 1u32 => _, inout("edx") 0u32 => _, in("ecx") 0u32)
         };
     }
+
     if arg2 == 6 {
         // SAFETY: the call takes no pointers.
         unsafe { sys::thread_exit() };
@@ -81,6 +83,7 @@ fn main(bootstrap: Handle, arg2: u64) -> i64 {
         unsafe { core::arch::asm!("ud2") };
         return 7;
     }
+
     if arg2 == 8 {
         // SAFETY: the starter maps the page at `SHARED` readable.
         return unsafe { sys::futex_wait(SHARED as *const u32, 0, i64::MAX) };
@@ -113,6 +116,7 @@ fn touch_own_pages(bootstrap: Handle) -> i64 {
     let (mut observed, mut process, mut len, mut count) = (0, 0, 0, 0);
     let (mut mem, mut at) = (0, 0);
     // SAFETY: the pointers are valid for the calls, and the capacities
+
     // describe them.
     unsafe {
         sys::object_wait_one(bootstrap, READABLE, i64::MAX, &mut observed);

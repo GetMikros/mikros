@@ -23,6 +23,7 @@ pub fn candidates(spec: &'static Spec, words: &[String], list: Lister) -> Vec<Ca
     let mut operands = 0usize;
     let mut ended = false;
     let mut wanting: Option<Kind> = None;
+
     for word in done {
         let here = spec.below(&path);
         if let Some(_kind) = wanting.take() {
@@ -45,10 +46,12 @@ pub fn candidates(spec: &'static Spec, words: &[String], list: Lister) -> Vec<Ca
         let options = spec.options_for(&path);
         wanting = takes_next(&options, word);
     }
+
     let here = spec.below(&path);
     if let Some(kind) = wanting {
         return values(kind, last, list);
     }
+
     if !ended && last.starts_with('-') {
         let options = spec.options_for(&path);
         if let Some((name, value)) = last.split_once('=') {
@@ -67,6 +70,7 @@ pub fn candidates(spec: &'static Spec, words: &[String], list: Lister) -> Vec<Ca
             .filter(|(n, _)| n.starts_with(last))
             .collect();
     }
+
     let mut found: Vec<Candidate> = Vec::new();
     if operands == 0 && !ended {
         found.extend(
@@ -158,6 +162,7 @@ fn entries(prefix: &str, folders: bool) -> Vec<Candidate> {
     let Ok(listing) = std::fs::read_dir(read) else {
         return Vec::new();
     };
+
     let mut found: Vec<Candidate> = listing
         .filter_map(Result::ok)
         .filter_map(|e| {

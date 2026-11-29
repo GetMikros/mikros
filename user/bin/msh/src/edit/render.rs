@@ -161,6 +161,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
         at.advance(c, columns);
     }
     let mut style = Style::Plain;
+
     for (i, c) in view.line.char_indices() {
         if i == view.cursor {
             cursor = Some(at);
@@ -181,6 +182,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
     if view.palette.sgr(style) != view.palette.sgr(Style::Plain) {
         text.push_str(NORMAL);
     }
+
     let cursor = cursor.unwrap_or(at).settled(columns);
     if !view.suggestion.is_empty() {
         text.push_str(view.palette.suggestion());
@@ -199,6 +201,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
         text.push_str("\r\n");
     }
     let mut row = at.settled(columns).row;
+
     for line in view.below {
         text.push_str("\r\n");
         text.push_str(&cut(line, columns - 1));

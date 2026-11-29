@@ -26,6 +26,7 @@ pub fn integer(argument: &str) -> (i128, Option<String>) {
         .iter()
         .take_while(|c| (**c as char).is_digit(base))
         .count();
+
     if length == 0 {
         return (0, Some(format!("'{argument}': expected a numeric value")));
     }
@@ -85,6 +86,7 @@ fn number_length(text: &[u8]) -> usize {
     let whole = count(text, i);
     i += whole;
     let mut fraction = 0;
+
     if text.get(i) == Some(&b'.') {
         fraction = count(text, i + 1);
         if whole + fraction > 0 {
@@ -114,6 +116,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
         out.push(b'\\');
         return Ok((1, false));
     };
+
     let simple = match c {
         b'\\' => Some(b'\\'),
         b'a' => Some(0x07),
@@ -132,6 +135,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
         out.push(byte);
         return Ok((2, false));
     }
+
     match c {
         b'c' => Ok((2, true)),
         b'x' => {
@@ -146,6 +150,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
             out.push(value(&text[2..2 + length], 16) as u8);
             Ok((2 + length, false))
         }
+
         b'u' | b'U' => {
             let wanted = if c == b'u' { 4 } else { 8 };
             let hex = text
@@ -161,6 +166,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
             out.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
             Ok((2 + wanted, false))
         }
+
         b'0'..=b'7' => {
             let skip = usize::from(in_argument && c == b'0');
             let start = 1 + skip;
@@ -228,6 +234,7 @@ pub fn quote(text: &str) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let mut controls = String::new();
+
     let flush_run = |run: &mut String, out: &mut String| {
         if run.is_empty() {
             return;
@@ -249,6 +256,7 @@ pub fn quote(text: &str) -> String {
         }
         run.clear();
     };
+
     let flush_controls = |controls: &mut String, out: &mut String| {
         if !controls.is_empty() {
             out.push_str("$'");
@@ -257,6 +265,7 @@ pub fn quote(text: &str) -> String {
             controls.clear();
         }
     };
+
     for c in text.chars() {
         if c.is_control() {
             flush_run(&mut run, &mut out);
@@ -278,6 +287,7 @@ pub fn quote(text: &str) -> String {
             run.push(c);
         }
     }
+
     flush_run(&mut run, &mut out);
     flush_controls(&mut controls, &mut out);
     out

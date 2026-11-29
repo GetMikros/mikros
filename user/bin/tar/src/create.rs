@@ -114,6 +114,7 @@ impl<'a, W: Write> Creator<'a, W> {
             return Ok(());
         }
         let file_type = metadata.file_type();
+
         if file_type.is_dir() {
             let mut folder = name.trim_end_matches('/').to_string();
             folder.push('/');
@@ -136,6 +137,7 @@ impl<'a, W: Write> Creator<'a, W> {
                 }
             };
             children.sort();
+
             for child in children {
                 let child_name = format!("{folder}{}", child.to_string_lossy());
                 self.store(&path.join(&child), child_name)?;
@@ -152,6 +154,7 @@ impl<'a, W: Write> Creator<'a, W> {
             }
         } else if file_type.is_file() {
             let key = (metadata.dev(), metadata.ino());
+
             if metadata.nlink() > 1 {
                 if let Some(first) = self.names.get(&key).cloned() {
                     return self.write_entry(&metadata, name, Kind::Hard, first);
@@ -221,6 +224,7 @@ impl<'a, W: Write> Creator<'a, W> {
             self.put(&buffer[..got])?;
             copied += got as u64;
         }
+
         if copied < entry.size {
             let missing = entry.size - copied;
             self.report.error(&format!(
@@ -302,6 +306,7 @@ pub mod tests {
         let read = entries(&bytes);
         let names: Vec<&str> = read.iter().map(|(e, _)| e.path.as_str()).collect();
         assert_eq!(names, ["d/", "d/b.txt", "d/link", "d/sub/", "d/sub/hard"]);
+
         assert_eq!(told.names, names);
         let (b, data) = &read[1];
         assert_eq!(

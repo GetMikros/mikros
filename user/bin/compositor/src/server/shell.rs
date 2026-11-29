@@ -23,6 +23,7 @@ impl Server {
         let Some(c) = self.clients.get_mut(&client) else {
             return;
         };
+
         wl_output::send_geometry(
             &mut c.out,
             output,
@@ -69,6 +70,7 @@ impl Server {
         let forbidden = |message: &str| {
             ProtocolError::new(request.object, mikros_shell_v1::error::FORBIDDEN, message)
         };
+
         match decoded {
             mikros_shell_v1::Request::SetWallpaper { output, buffer } => {
                 if !self.client_mut(request).has_role("desktop") {
@@ -92,6 +94,7 @@ impl Server {
                 wl_buffer::send_release(&mut self.client_mut(request).out, buffer);
                 Ok(())
             }
+
             mikros_shell_v1::Request::GetPanel {
                 id,
                 surface,
@@ -112,6 +115,7 @@ impl Server {
                 c.create(id, interface, request.version, Resource::Panel(surface))?;
                 self.make_panel(request, id.0, surface, edge)
             }
+
             mikros_shell_v1::Request::GetToplevelList { id } => self.get_toplevel_list(request, id),
             mikros_shell_v1::Request::SwitcherChoose { index } => {
                 if !self.client_mut(request).has_role("switcher") {

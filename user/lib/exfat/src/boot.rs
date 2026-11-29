@@ -80,6 +80,7 @@ impl Layout {
         if !(9..=12).contains(&sector_shift) || cluster_shift > 25 - sector_shift {
             return Err(Error::Invalid);
         }
+
         let sector = 1usize << sector_shift;
         if region.len() < REGION_SECTORS as usize * sector {
             return Err(Error::Invalid);
@@ -99,6 +100,7 @@ impl Layout {
         let fat_offset = u64::from(u32_at(region, 80));
         let fat_sectors = u64::from(u32_at(region, 84));
         let heap_offset = u64::from(u32_at(region, 88));
+
         let clusters = u32_at(region, 92);
         let root_cluster = u32_at(region, 96);
         let flags = u16_at(region, FLAGS_AT);
@@ -116,6 +118,7 @@ impl Layout {
             && heap_offset + u64::from(clusters) * per_cluster <= volume_sectors
             && (2..=clusters + 1).contains(&root_cluster)
             && total_bytes <= partition_bytes;
+
         if !valid {
             return Err(Error::Invalid);
         }

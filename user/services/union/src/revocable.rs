@@ -155,6 +155,7 @@ pub async fn serve(
     if domain.is_revoked() {
         return;
     }
+
     let server = NodeAsyncServer::new(end, reactor.clone());
     let connection = Connection {
         domain,
@@ -168,6 +169,7 @@ pub async fn serve(
     let mut current: Option<Handling<'_>> = None;
     let mut queued: VecDeque<NodeRequest> = VecDeque::new();
     let mut meanwhile: Vec<Handling<'_>> = Vec::new();
+
     loop {
         if current.is_none()
             && let Some(request) = queued.pop_front()
@@ -190,6 +192,7 @@ pub async fn serve(
             }
         })
         .await;
+
         match event {
             Event::Revoked => break,
             Event::Finished => current = None,
@@ -247,6 +250,7 @@ impl Connection {
         use NodeRequest as R;
         let b = &self.backing;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(s, flat(b.get_attributes().await)),
@@ -263,6 +267,7 @@ impl Connection {
             R::Read(q, r) => r.reply(s, flat(b.read(q.offset, q.count).await)),
             R::Write(q, r) => r.reply(s, flat(b.write(q.offset, q.data).await)),
             R::Append(q, r) => r.reply(s, flat(b.append(q.data).await)),
+
             R::Truncate(q, r) => r.reply(s, flat(b.truncate(q.size).await)),
             R::GetMemoryObject(q, r) => r.reply(s, self.memory(q.flags).await),
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::NotSupported)),
@@ -279,6 +284,7 @@ impl Connection {
                         .await,
                 ),
             ),
+
             R::Lock(q, r) => r.reply(s, flat(b.lock(q.kind, q.start, q.length, q.wait).await)),
             R::Unlock(q, r) => r.reply(s, flat(b.unlock(q.start, q.length).await)),
             R::ReadLink(_, r) => r.reply(s, flat(b.read_link().await)),
@@ -292,6 +298,7 @@ impl Connection {
             R::Unlink(q, r) => r.reply(s, flat(b.unlink(q.name, q.directory).await)),
             R::GetToken(_, r) => r.reply(s, flat(b.get_token().await)),
             R::Rename(q, r) => r.reply(s, flat(b.rename(q.name, q.target, q.new_name).await)),
+
             R::Link(q, r) => r.reply(s, flat(b.link(q.name, q.target, q.new_name).await)),
             R::CreateSymlink(q, r) => r.reply(s, flat(b.create_symlink(q.name, q.target).await)),
             R::Watch(q, r) => r.reply(s, flat(b.watch(q.mask, q.cookie, q.watcher).await)),
@@ -323,6 +330,7 @@ impl Connection {
                 )
                 .await,
         )?;
+
         self.open_domain()?;
         self.spawn(
             NodeAsyncClient::new(backing, self.reactor.clone()),

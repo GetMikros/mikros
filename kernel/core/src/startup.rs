@@ -33,6 +33,7 @@ pub fn message(
     if dma_isolated {
         header_flags |= DMA_ISOLATED;
     }
+
     if info.flags & flags::FRAMEBUFFER_PRESENT != 0 {
         header_flags |= FRAMEBUFFER_PRESENT;
     }
@@ -47,6 +48,7 @@ pub fn message(
             | (u32::from(info.framebuffer_pci_bus) << 8)
             | u32::from(info.framebuffer_pci_devfn);
     }
+
     let fb = &info.framebuffer;
     let put =
         |m: &mut Vec<u8>, at: usize, bytes: &[u8]| m[at..at + bytes.len()].copy_from_slice(bytes);
@@ -55,6 +57,7 @@ pub fn message(
     put(&mut m, 0x08, &info.firmware_table_phys.to_le_bytes());
     put(&mut m, 0x10, &fb.phys_base.to_le_bytes());
     put(&mut m, 0x18, &fb.size.to_le_bytes());
+
     let words = [
         fb.width,
         fb.height,
@@ -113,6 +116,7 @@ mod tests {
             firmware_table_phys: 0xE_0000,
             boot_image_size: 0x1234,
             boot_time: -7,
+
             framebuffer: Framebuffer {
                 phys_base: 0x8000_0000,
                 size: 0x30_0000,
@@ -131,6 +135,7 @@ mod tests {
             framebuffer_pci_valid: 1,
             ..BootInfo::default()
         };
+
         let map = [
             MemoryMapEntry {
                 phys_start: 0,
@@ -145,6 +150,7 @@ mod tests {
                 reserved: 9,
             },
         ];
+
         let m = message(
             &info,
             info.boot_image_size,
@@ -160,6 +166,7 @@ mod tests {
         assert_eq!(u64_at(&m, 0x08), 0xE_0000);
         assert_eq!(u64_at(&m, 0x10), 0x8000_0000);
         assert_eq!(u64_at(&m, 0x18), 0x30_0000);
+
         assert_eq!(u32_at(&m, 0x20), 1024);
         assert_eq!(u32_at(&m, 0x2C), 2);
         assert_eq!(u32_at(&m, 0x3C), 0xFF00_0000);

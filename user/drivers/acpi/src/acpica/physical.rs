@@ -113,6 +113,7 @@ fn get(physical: u64, len: u64) -> Result<u64, (Refused, bool)> {
         return Ok(m.at + (physical - m.start));
     }
     let size = end - start;
+
     let (resource, raw) = match firmware_resource(start, end) {
         Some(raw) => (None, raw),
         None => {
@@ -135,6 +136,7 @@ fn get(physical: u64, len: u64) -> Result<u64, (Refused, bool)> {
             }
         }
     };
+
     let mut mem = 0;
     // SAFETY: the out pointer is valid for the call.
     let created = unsafe { sys::mem_create_physical(raw, start, size, UNCACHED_DEVICE, &mut mem) };
@@ -156,6 +158,7 @@ fn get(physical: u64, len: u64) -> Result<u64, (Refused, bool)> {
             &mut at,
         )
     };
+
     if mapped != mikros_rt::OK {
         return Err((Refused::from_raw(mapped as i32), false));
     }

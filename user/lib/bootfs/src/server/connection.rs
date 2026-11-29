@@ -53,6 +53,7 @@ impl Connection {
     fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(
@@ -69,6 +70,7 @@ impl Connection {
                     info: self.filesystem(),
                 }),
             ),
+
             R::Read(q, r) => r.reply(
                 s,
                 self.read(q.offset, q.count)
@@ -89,6 +91,7 @@ impl Connection {
             R::SetOwner(_, r) => {
                 r.reply(s, self.require(Rights::WRITE).and(Err(Error::NotSupported)))
             }
+
             // Without lists, the connection's rights alone decide.
             R::Access(_, r) => r.reply(
                 s,
@@ -106,6 +109,7 @@ impl Connection {
                 r.reply(s, self.require(Rights::WRITE).and(Err(Error::NotSupported)))
             }
             R::Restrict(q, r) => r.reply(s, self.restrict(q)),
+
             R::Exchange(_, r) => r.reply(s, Err(self.write_denied())),
             // Everything that would change the file system.
             R::SetAttributes(_, r) => r.reply(s, Err(self.write_denied())),
@@ -257,6 +261,7 @@ impl Connection {
             }
             Err(e) => return Err(resolve_error(e)),
         };
+
         if q.flags.contains(OpenFlags::CREATE | OpenFlags::EXCLUSIVE) {
             return Err(Error::Exists);
         }
@@ -319,6 +324,7 @@ impl Connection {
             return Err(Error::AccessDenied);
         }
         let write = flags.contains(MemoryFlags::WRITE);
+
         if write {
             self.require(Rights::WRITE)?;
         }

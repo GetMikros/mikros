@@ -134,6 +134,7 @@ pub fn wait_one(
     deadline: i64,
 ) -> Result<u32, Error> {
     let thread = sched::current().ok_or(Error::BadState)?;
+
     let header = object.header();
     #[cfg(feature = "diag")]
     let _waiting = crate::diag::Waiting::on(header.koid());
@@ -146,12 +147,14 @@ pub fn wait_one(
         handle,
         canceled: AtomicBool::new(false),
     })?;
+
     {
         let mut waiters = WAITERS.lock();
         waiters.try_reserve(1).map_err(|_| Error::NoMemory)?;
         waiters.push(waiter.clone());
     }
     header.watch();
+
     let result = loop {
         let signals = header.signals();
         if signals & mask != 0 {
@@ -217,6 +220,7 @@ pub fn wait_call(
     let _charge = process
         .budget()
         .hold_kernel(record_cost::<Waiter>() + 2 * size_of::<Caller>() as u64)?;
+
     let waiter = crate::fallible::try_arc(Waiter {
         koid: header.koid(),
         mask: signals::PEER_CLOSED,
@@ -237,6 +241,7 @@ pub fn wait_call(
             thread: thread.clone(),
         });
     }
+
     header.watch();
     let result = loop {
         match endpoint.take_reply(id) {
@@ -250,6 +255,7 @@ pub fn wait_call(
         if waiter.canceled.load(Ordering::Acquire) {
             break Err(Error::Canceled);
         }
+
         if crate::signal::call_interrupted(&thread, process) {
             break Err(Error::Interrupted);
         }
@@ -264,6 +270,7 @@ pub fn wait_call(
             break Err(e);
         }
     };
+
     header.unwatch();
     WAITERS.lock().retain(|w| !Arc::ptr_eq(w, &waiter));
     CALLERS
@@ -324,6 +331,7 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
         futexes.push(waiter.clone());
     }
     let value = crate::user::UserIn::<u32>::new(addr).read();
+
     if value != Ok(expected) {
         FUTEXES.lock().retain(|w| !Arc::ptr_eq(w, &waiter));
         // A wake that took this thread already counts as one.
@@ -335,6 +343,7 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
             Err(_) => Error::InvalidArgs,
         });
     }
+
     let result = loop {
         if waiter.woken.load(Ordering::Acquire) {
             break Ok(());

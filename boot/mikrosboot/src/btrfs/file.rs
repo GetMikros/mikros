@@ -70,6 +70,7 @@ impl<D: Disk> Volume<D> {
             dest[..len].copy_from_slice(&data[..len]);
             return Ok(());
         }
+
         if item.len() < 53 {
             return Err(Error::Corrupt("a file extent item is too short"));
         }
@@ -85,6 +86,7 @@ impl<D: Disk> Volume<D> {
             return Err(Error::Corrupt("a file extent has an unknown type"));
         }
         let len = bytes.min(dest.len() as u64) as usize;
+
         let checked = !inode.nodatasum;
         if compression != COMPRESS_NONE {
             if disk_bytes > COMPRESSED_MAX {
@@ -104,6 +106,7 @@ impl<D: Disk> Volume<D> {
         }
         // Whole sectors are read so that their checksums can be checked.
         let sector = u64::from(self.sectorsize);
+
         let start = offset / sector * sector;
         let end = (offset + len as u64)
             .next_multiple_of(sector)
@@ -140,6 +143,7 @@ impl<D: Disk> Volume<D> {
             offset,
         };
         let mut sums = Vec::new();
+
         self.search(
             tree,
             key(logical.saturating_sub(span)),

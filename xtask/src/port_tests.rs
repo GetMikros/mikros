@@ -45,6 +45,7 @@ fn requirement_id(word: &str) -> bool {
 /// begin with `#` are skipped.
 fn expectations(text: &str) -> Result<BTreeMap<String, Expected>> {
     let mut expected = BTreeMap::new();
+
     for (i, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -54,6 +55,7 @@ fn expectations(text: &str) -> Result<BTreeMap<String, Expected>> {
         let (name, what) = (words.next(), words.next());
         let why: Vec<&str> = words.map(|w| w.trim_end_matches(',')).collect();
         let ids = !why.is_empty() && why.iter().all(|w| requirement_id(w));
+
         let what = match (what, why.is_empty()) {
             (Some("pass"), true) => Expected::Pass,
             (Some("host"), true) => Expected::Host,
@@ -138,6 +140,7 @@ fn tests(
     let listed = listed.as_array().context("the test list is not an array")?;
     let mut tests = Vec::new();
     let mut seen = Vec::new();
+
     for test in listed {
         let field = |key: &str| {
             test.get(key)
@@ -151,6 +154,7 @@ fn tests(
             Some(Expected::Host | Expected::Excluded) => continue,
             None => bail!("user/ports/{}/tests.txt does not list {name}", port.name),
         };
+
         if field("protocol")?.as_str() != Some("exitcode") {
             bail!("{name} does not report its result by its exit code");
         }
@@ -165,6 +169,7 @@ fn tests(
                 .collect::<Option<_>>()
                 .with_context(|| format!("{name}'s {key}"))
         };
+
         let args = strings("cmd")?;
         let path = args
             .first()
@@ -181,6 +186,7 @@ fn tests(
             .map(|(var, value)| Some(format!("{var}={}", paths.on_mikros(value.as_str()?))))
             .collect::<Option<_>>()
             .with_context(|| format!("{name}'s environment"))?;
+
         let timeout = field("timeout")?.as_u64().context("a test's timeout")?;
         tests.push(Test {
             name: format!("{}/{name}", port.name),
@@ -191,6 +197,7 @@ fn tests(
             expect_fail,
         });
     }
+
     if let Some(name) = expected.keys().find(|n| !seen.contains(&n.as_str())) {
         bail!(
             "user/ports/{}/tests.txt lists {name}, which the suite lacks",
@@ -222,6 +229,7 @@ fn suite(port: &Port, built: &Built) -> Result<(Value, BTreeMap<String, Expected
 pub fn run_on_host(port: &Port, built: &Built) -> Result<()> {
     let (listed, expected) = suite(port, built)?;
     let listed = listed.as_array().context("the test list is not an array")?;
+
     for test in listed {
         let name = test["name"].as_str().context("a test's name")?;
         if expected.get(name) != Some(&Expected::Host) {
@@ -265,6 +273,7 @@ pub fn members(port: &Port, built: &Built, plan_file: &Path) -> Result<Vec<(Stri
     let tests = tests(port, &paths, &listed, &expected)?;
     fs::write(plan_file, plan(&tests))?;
     let mut members = vec![(PLAN.to_owned(), plan_file.to_owned())];
+
     for test in &tests {
         let relative = &test.path[paths.programs.len() + 1..];
         members.push((test.path[1..].to_owned(), built.build.join(relative)));
@@ -359,6 +368,7 @@ mod tests {
             ]"#,
         )
         .unwrap();
+
         let text = "a pass\nb excluded MIKSPEC-0033.R8\nc expected-fail MIKSPEC-0050.R9\nd host\n";
         let expected = expectations(text).unwrap();
         let tests = tests(
@@ -368,6 +378,7 @@ mod tests {
             &expected,
         )
         .unwrap();
+
         assert_eq!(
             tests,
             [
@@ -389,6 +400,7 @@ mod tests {
                 },
             ]
         );
+
         assert_eq!(
             plan(&tests[..1]),
             "test xkbcommon/a\npath /system/libexec/p-tests/test-a\n\
@@ -406,6 +418,7 @@ mod tests {
             )
             .is_err()
         );
+
         let extra = expectations(&format!("{text}e pass\n")).unwrap();
         assert!(
             super::tests(

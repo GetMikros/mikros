@@ -26,9 +26,11 @@ use mikros_rt::interfaces::mikros::service::{
 /// `admin.services.control`, it is not asked again on this connection.
 pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentity) {
     let spawner = dir.spawner().clone();
+
     spawner.spawn(async move {
         let server = ServiceControlAsyncServer::new(end, dir.reactor().clone());
         let admin = core::cell::Cell::new(false);
+
         let manage = |call, name: String| {
             let manage = dir.manage();
             let (dir, caller, admin) = (&dir, &caller, &admin);
@@ -51,6 +53,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
                 }
             }
         };
+
         while let Ok(request) = server.next().await {
             let _ = match request {
                 ServiceControlRequest::Start(q, r) => {
@@ -74,6 +77,7 @@ pub fn serve(dir: Rc<Dir>, end: ServerEnd<ServiceControl>, caller: ClientIdentit
                         done.map(|()| ServiceControlRestartResponse {}),
                     )
                 }
+
                 ServiceControlRequest::Enable(q, r) => {
                     let done = manage(Call::Enable, q.name).await;
                     r.reply(
@@ -136,6 +140,7 @@ impl Supervisor {
             return Err(Status::BadState);
         }
         let pid = self.pid(i);
+
         match (call, pid) {
             (Call::Start, Some(_)) | (Call::Stop, None) => return Err(Status::BadState),
             (Call::Stop | Call::Restart, Some(pid)) => {
@@ -150,6 +155,7 @@ impl Supervisor {
             // Answered above.
             (Call::ServicesChanged | Call::Enable | Call::Disable, _) => return Ok(()),
         }
+
         // Nothing else starts it from here on: neither a connection to an
         // idle service nor another call.
         self.starting.borrow_mut().insert(i);
@@ -174,6 +180,7 @@ impl Supervisor {
         if self.removed.borrow().contains(&i) {
             return Err(Status::NotFound);
         }
+
         if i < self.boot_services {
             return Err(Status::NotSupported);
         }

@@ -13,6 +13,7 @@ pub static COMMAND: Spec = Spec {
         "json",
         "write the users as a JSON array of objects",
     )],
+
     subcommands: &[
         Spec {
             operands: &[Operand::one("name", Kind::Text, "the new user's name")],
@@ -25,6 +26,7 @@ pub static COMMAND: Spec = Spec {
         },
         Spec {
             operands: &[USER],
+
             options: &[Opt::long("delete-home", "delete the home folder too")],
             ..Spec::new("delete", "Deletes a user.")
         },
@@ -95,6 +97,7 @@ pub enum Request {
         name: String,
         delete_home: bool,
     },
+
     /// The caller's own password without a name.
     Password {
         name: Option<String>,
@@ -130,6 +133,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
     }
     let mut operands = run.operands.clone().into_iter();
     let mut next = || operands.next().unwrap_or_default();
+
     Ok(match subcommand {
         "add" => {
             let name = next();
@@ -142,6 +146,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
                 full_name,
             }
         }
+
         "delete" => Request::Delete {
             name: next(),
             delete_home: run.has("--delete-home"),
@@ -157,6 +162,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
                 other => return Err(format!("unknown kind {other}")),
             }
         }
+
         "login" => {
             let (name, mode) = match run.operands.as_slice() {
                 [name, mode] => (Some(name.clone()), mode.as_str()),
@@ -175,6 +181,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
                 other => return Err(format!("unknown login mode {other}")),
             }
         }
+
         _ => {
             let name = next();
             match next() {
@@ -298,6 +305,7 @@ mod tests {
                 full_name: Some("Bob B".into()),
             })
         );
+
         assert_eq!(
             read_args(&["add", "bob"]),
             Ok(Request::Add {
@@ -317,6 +325,7 @@ mod tests {
             read_args(&["password"]),
             Ok(Request::Password { name: None })
         );
+
         assert_eq!(
             read_args(&["password", "bob"]),
             Ok(Request::Password {
@@ -337,6 +346,7 @@ mod tests {
                 text: "Bob B".into(),
             })
         );
+
         assert_eq!(
             read_args(&["login", "console"]),
             Ok(Request::Login {
@@ -366,6 +376,7 @@ mod tests {
             read_args(&["delete", "a", "b"]),
             invalid("unexpected argument b")
         );
+
         assert_eq!(
             read_args(&["password", "a", "b"]),
             invalid("unexpected argument b")
@@ -382,6 +393,7 @@ mod tests {
             read_args(&["kind", "a", "admin", "--full-name", "x"]),
             invalid("unknown option --full-name")
         );
+
         assert_eq!(
             read_args(&["add", "a", "--json"]),
             invalid("--json cannot go with add")
@@ -398,6 +410,7 @@ mod tests {
             read_args(&["add", &long]),
             invalid(&format!("invalid user name {long}"))
         );
+
         assert_eq!(
             read_args(&["add", "bob", "--full-name", ""]),
             invalid("the full name is empty")
@@ -434,6 +447,7 @@ mod tests {
                 login: "console",
             },
         ];
+
         assert_eq!(
             text(&users, Paint::never()),
             "  ID  NAME  KIND      LOGIN    FULL NAME\n\

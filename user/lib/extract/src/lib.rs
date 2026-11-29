@@ -152,6 +152,7 @@ impl Target {
         let out = |link: &str| {
             format!("its path passes through {link}, a link that leads out of the folder")
         };
+
         while let Some(part) = pending.pop_front() {
             let linked = from_links > 0;
             from_links -= usize::from(linked);
@@ -167,6 +168,7 @@ impl Target {
                 }
                 _ => at.push(part),
             }
+
             if missing || (last && !follow) {
                 continue;
             }
@@ -182,6 +184,7 @@ impl Target {
             if !metadata.file_type().is_symlink() {
                 continue;
             }
+
             hops += 1;
             if hops > LINKS_MAX {
                 return Err(format!(
@@ -194,6 +197,7 @@ impl Target {
             let target = target.as_os_str().to_string_lossy().into_owned();
             at.pop();
             let mut next: Vec<String> = target.split('/').map(str::to_string).collect();
+
             if target.starts_with('/') {
                 let Some(real) = &self.real else {
                     return Err(out(&through));
@@ -360,6 +364,7 @@ pub fn copy(data: &mut dyn Read, out: &mut dyn Write, size: u64) -> Result<(), S
             .map_err(|e| format!("cannot write it: {e}"))?;
         left -= got as u64;
     }
+
     loop {
         match data.read(&mut buffer[..1]) {
             Ok(0) => return Ok(()),
@@ -460,6 +465,7 @@ mod tests {
             t.resolve(&p(&["chain", "up", "f"]), false).unwrap(),
             p(&["sub", "deep", "f"])
         );
+
         assert_eq!(
             t.resolve(&p(&["abs", "f"]), false).unwrap(),
             p(&["sub", "f"])
@@ -488,6 +494,7 @@ mod tests {
         symlink("sub/../..", root.join("sneaky")).unwrap();
         symlink("up", root.join("via")).unwrap();
         symlink("loop", root.join("loop")).unwrap();
+
         let t = Target::new(&root).unwrap();
         for name in ["up", "rel", "abs", "slash", "sneaky", "via"] {
             let why = t.resolve(&p(&[name, "f"]), false).unwrap_err();
@@ -535,6 +542,7 @@ mod tests {
         let t = Target::new(&root).unwrap();
         t.mode(&p(&["f"]), 0o751).unwrap();
         t.modified(&p(&["f"]), 1_000_000).unwrap();
+
         t.mode(&p(&["l"]), 0o777).unwrap();
         t.modified(&p(&["l"]), 2_000_000).unwrap();
         use std::os::unix::fs::MetadataExt;

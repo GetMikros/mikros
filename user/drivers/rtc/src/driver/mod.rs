@@ -48,6 +48,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -63,9 +64,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     // use but holds, and which `Reconnect` replaces.
     let mut clock: Option<Rc<Clock>> = None;
     let mut bus: Option<OwnedHandle> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(mut request, responder) => {
                     if clock.is_some() {
@@ -86,6 +89,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 // A restarted ACPI server gives a new bus channel.
                 DriverRequest::Reconnect(request, responder) => match clock {
                     Some(_) => {
@@ -105,6 +109,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         PANIC_EXIT_CODE
     })
 }
@@ -146,6 +151,7 @@ async fn start(
             _ => {}
         }
     };
+
     let ports = IoPorts::enable(process, resource, base as u16, 2)
         .map_err(|s| Status::from_raw(s as i32))?;
     let clock = Rc::new(Clock::new(ports, century));

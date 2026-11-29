@@ -55,6 +55,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .iter()
         .find(|h| h.role == HandleRole::User && h.id == ROOT_BUDGET_ID)
         .map(|h| h.handle.raw());
+
     let directory = DirectoryClient::new(managed.header.directory);
     // The probe works in a directory of its own, as other probes share
     // the file system.
@@ -284,6 +285,7 @@ fn budgets(
     expect(matches!(connected, Ok(Ok(_))), 50)?;
     let temporary = TemporaryFilesystemClient::new(client);
     let mut raw = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let made = unsafe { sys::budget_create(parent.ok_or(51)?, 1 << 20, 4, &mut raw) };
     expect(made == mikros_rt::OK, 51)?;
@@ -302,6 +304,7 @@ fn budgets(
         }
     };
     let no_write = DUPLICATE | TRANSFER | INSPECT;
+
     expect(
         set("tmpfs-probe/charged", no_write) == Err(Some(Error::AccessDenied)),
         53,
@@ -320,6 +323,7 @@ fn budgets(
     expect(ok(file.write(0, two, FOREVER)).is_some(), 57)?;
     expect(pages(budget.raw()) == Some(2), 58)?;
     expect(ok(plain.write(0, b"x".to_vec(), FOREVER)).is_some(), 59)?;
+
     expect(pages(budget.raw()) == Some(2), 59)?;
     let three = alloc::vec![7u8; 3 * PAGE as usize];
     expect(ok(file.write(2 * PAGE, three, FOREVER)).is_none(), 60)?;
@@ -351,6 +355,7 @@ fn exchanges(root: &NodeClient) -> Result<(), i64> {
     expect(ok(one.write(0, b"1".to_vec(), FOREVER)).is_some(), 90)?;
     expect(ok(two.write(0, b"2".to_vec(), FOREVER)).is_some(), 90)?;
     let token = ok(b.get_token(FOREVER)).ok_or(91)?.token;
+
     expect(
         ok(a.exchange("one".into(), token, "two".into(), FOREVER)).is_some(),
         91,
@@ -387,6 +392,7 @@ fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
     let object = ok(runner.get_memory_object(MemoryFlags::EXECUTE, FOREVER))
         .ok_or(101)?
         .memory;
+
     let busy = |code: i64| -> Result<(), i64> {
         let write = file.write(0, b"x".to_vec(), FOREVER);
         expect(matches!(write, Ok(Err(Error::Busy))), code)?;
@@ -405,6 +411,7 @@ fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
     drop(copy);
     // A mapping keeps the object in use after its handle is closed.
     let mut view = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let mapped = unsafe { sys::vm_map(process, 1, 0, object.raw(), 0, PAGE, &mut view) };
     expect(mapped == mikros_rt::OK, 104)?;
@@ -422,6 +429,7 @@ fn running(root: &NodeClient, process: sys::Handle) -> Result<(), i64> {
     }
     expect(changed, 105)?;
     // A writable object keeps an object to run from from being given
+
     // until it is let go of.
     let writable = ok(file.get_memory_object(MemoryFlags::WRITE, FOREVER))
         .ok_or(106)?

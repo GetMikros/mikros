@@ -320,6 +320,7 @@ pub struct Core {
     /// The index of this in `TRANSIT`, or `usize::MAX`. Changed only with
     /// `TRANSIT` locked.
     slot: AtomicUsize,
+
     /// The endpoint that the one queued message carrying this is queued
     /// toward, when exactly one is and it is known.
     holder: SpinLock<Weak<Core>>,
@@ -374,6 +375,7 @@ impl Core {
                 charged: budget.cloned(),
             },
         ))?;
+
         let end = |side| {
             let header = Header::new(ObjectType::Channel);
             header.update_signals(0, signals::WRITABLE);
@@ -436,6 +438,7 @@ impl Core {
     pub fn write(&self, message: Message) -> Result<Option<(u64, u32)>, (Error, Message)> {
         let mut shared = self.shared.lock();
         let peer = shared.ends[self.peer_side()].clone();
+
         if peer.strong_count() == 0 {
             return Err((Error::PeerClosed, message));
         }
@@ -451,6 +454,7 @@ impl Core {
         if let Err(e) = reserve(&message.handles) {
             return Err((e, message));
         }
+
         if let Some(id) = id {
             if let Some(call) = queue
                 .calls
@@ -473,6 +477,7 @@ impl Core {
                 return Ok(None);
             }
         }
+
         if queue.full() {
             return Err((Error::ShouldWait, message));
         }
@@ -510,6 +515,7 @@ impl Core {
         if !queue.full() {
             self.header.update_signals(0, signals::WRITABLE);
         }
+
         let peer = if queue.messages.is_empty() {
             peer.upgrade()
         } else {
@@ -543,6 +549,7 @@ impl Core {
         }
         queue.calls.try_reserve(1).map_err(|_| Error::NoMemory)?;
         // Room to record every outstanding call as abandoned, so that
+
         // `abandon_call` never allocates.
         queue
             .abandoned
@@ -641,6 +648,7 @@ impl Core {
             .into());
         };
         to_handles(&mut message.handles, &holder)?;
+
         let accepted = match accept(&message.bytes, &message.handles) {
             Ok(accepted) => accepted,
             Err(e) => {
@@ -655,6 +663,7 @@ impl Core {
         if queue.messages.is_empty() {
             self.header.update_signals(signals::READABLE, 0);
         }
+
         let room = !queue.full();
         let peer = peer.upgrade();
         if let Some(peer) = &peer
@@ -924,6 +933,7 @@ fn collect() -> bool {
     // messages carry are carried by a message written since, so the
     // endpoints it is queued toward are touched as well.
     DISTURBED.store(false, Ordering::Release);
+
     // The references to each that come from messages queued toward the
     // examined endpoints.
     members(collection, |core| {
@@ -938,6 +948,7 @@ fn collect() -> bool {
     // endpoints that messages queued toward it carry. The reference that
     // `members` holds is left out.
     let mut reachable: Option<Arc<Core>> = None;
+
     members(collection, |core| {
         let others = Arc::strong_count(core) - 1;
         if others > core.internal.load(Ordering::Relaxed) {
@@ -960,6 +971,7 @@ fn collect() -> bool {
         drop(core);
         crate::sync::destroyed(1 + count);
     }
+
     if DISTURBED.load(Ordering::Acquire) {
         return false;
     }
@@ -1115,6 +1127,7 @@ mod tests {
     fn collects_a_cycle_holding_a_chain_without_recursing() {
         let _one = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
         let worker = std::thread::Builder::new().stack_size(32 * 1024);
+
         let handle = worker
             .spawn(|| {
                 let budget = Budget::child(&Budget::root(), u64::MAX, u64::MAX, None).unwrap();

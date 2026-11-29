@@ -38,6 +38,7 @@ impl Connection {
             .node
             .remove(name.as_bytes(), directory)
             .map_err(error)?;
+
         self.fs.renamed(self.open.key, name, None);
         self.fs
             .watches
@@ -77,6 +78,7 @@ impl Connection {
         // An entry equal to the new name under case folding is replaced as
         // one of exactly that name: the moved entry first takes that
         // entry's own name, which replaces it atomically, and then the new
+
         // name as given. The moved entry itself only changes its case.
         let replacing = match self.find(&to, &q.new_name).await? {
             Some((found, own))
@@ -97,6 +99,7 @@ impl Connection {
             .node
             .rename(q.name.as_bytes(), &to.node, target.as_bytes(), 0)
             .map_err(error)?;
+
         let renamed = match &replacing {
             Some(own) => to
                 .node
@@ -117,6 +120,7 @@ impl Connection {
                 .watches
                 .notify(replaced.key, &[event(WatchKind::SelfRemoved, 0, "")]);
         }
+
         self.fs
             .renamed(self.open.key, &q.name, Some((to.key, new_name)));
         let cookie = self.fs.watches.move_cookie();
@@ -146,6 +150,7 @@ impl Connection {
         let to = self.fs.token_dir(&q.target).ok_or(Error::CrossDevice)?;
         self.allowed(&self.open, Rights::WRITE)?;
         self.allowed(&to, Rights::WRITE)?;
+
         let (a, name) = self
             .find(&self.open, &q.name)
             .await?
@@ -161,6 +166,7 @@ impl Connection {
             .node
             .rename(name.as_bytes(), &to.node, other.as_bytes(), RENAME_EXCHANGE)
             .map_err(error)?;
+
         // The open nodes' names swap, through a name no entry can have.
         const SWAPPING: &str = "\0";
         self.fs
@@ -197,6 +203,7 @@ impl Connection {
         if self.fs.is_booted(&to, &q.new_name) {
             return Err(Error::AccessDenied);
         }
+
         let (node, _) = self
             .find(&self.open, &q.name)
             .await?
@@ -224,6 +231,7 @@ impl Connection {
             return Err(Error::Invalid);
         }
         self.free_folded(&self.open, name).await?;
+
         let target = alloc::ffi::CString::new(target).map_err(|_| Error::Invalid)?;
         let node = self
             .open

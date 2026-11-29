@@ -101,6 +101,7 @@ pub fn start(s: &Startup) -> Result<Managers> {
         init_bootstrap,
         command_line: command_line(s.cmdline),
     };
+
     // The channel closes when the client is dropped after `Start`.
     ManagerBootstrapClient::new(bootstrap)
         .start(startup)
@@ -163,6 +164,7 @@ fn boot_handles(s: &Startup) -> Result<Vec<StartupHandle>> {
             &mut platform_info,
         )
     })?;
+
     // SAFETY: the handle was just created for us.
     let platform_info = unsafe { OwnedHandle::from_raw(platform_info) };
     // SAFETY: the pointer and length describe `message`.
@@ -174,6 +176,7 @@ fn boot_handles(s: &Startup) -> Result<Vec<StartupHandle>> {
             message.len() as u64,
         )
     })?;
+
     let mut handles = alloc::vec![
         (1, duplicate(s.root_resource)?),
         (2, duplicate(s.log)?),
@@ -231,6 +234,7 @@ fn load(
             &mut shared,
         )
     })?;
+
     // SAFETY: the handle was just created for us.
     let shared = unsafe { OwnedHandle::from_raw(shared) };
     // SAFETY: the pointer and length describe `file`.
@@ -250,6 +254,7 @@ fn load(
         shared: shared.raw(),
         private: &private,
     };
+
     let name = b"processmgr";
     let (mut process, mut thread) = (0, 0);
     // SAFETY: the pointers describe `name` and `process`.
@@ -270,6 +275,7 @@ fn load(
         what: "creating a channel",
         why: Why::Channel(e),
     };
+
     let (ours, theirs) = endpoints::<ManagerBootstrap>().map_err(channel)?;
     let theirs = theirs.into_handle();
     // SAFETY: the call takes no pointers.

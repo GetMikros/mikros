@@ -56,6 +56,7 @@ fn registers() -> [(&'static str, u64); 22] {
         asm!("pushfq", "pop {}", out(reg) rflags, options(preserves_flags));
     }
     let [cr0, cr2, cr3, cr4] = control_registers();
+
     [
         ("rip", rip),
         ("rsp", gp[7]),
@@ -173,6 +174,7 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
     // running thread's, the kernel's own, or the boot stack.
     let boot = (&raw const __kernel_start) as u64;
     // A panic before the per-CPU data is set up, such as the one for
+
     // missing CPU features, has no thread stack and must not reach it.
     let thread = if crate::percpu::READY.load(Ordering::Acquire) {
         crate::percpu::this().thread_stack.load(Ordering::Relaxed)
@@ -192,6 +194,7 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
         #[cfg(feature = "diag")]
         others::own_stack(),
     ];
+
     let stack = backtrace::stack_of(rbp, &stacks).unwrap_or((0, 0));
     // SAFETY: `frames` only reads 8-byte aligned words inside the current
     // stack, which is mapped.
@@ -209,6 +212,7 @@ fn stop(title: &dyn core::fmt::Display, registers: &[(&str, u64)], rbp: u64) -> 
             frames: backtrace::frames(rbp, stack, read).map(linked),
         },
     );
+
     #[cfg(feature = "diag")]
     let _ = others::write(&mut Serial, "\r\n");
     crate::console::panic_screen(|mut screen| {
@@ -239,6 +243,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 pub fn exception(frame: &Frame) -> ! {
     let [cr0, cr2, cr3, cr4] = control_registers();
     let f = frame;
+
     let registers = [
         ("rip", f.rip),
         ("rsp", f.rsp),
@@ -267,6 +272,7 @@ pub fn exception(frame: &Frame) -> ! {
         ("dr6", crate::cpu::read_dr(6)),
         ("dr7", crate::cpu::read_dr(7)),
     ];
+
     stop(&Exception(frame), &registers, f.rbp)
 }
 
@@ -334,6 +340,7 @@ pub mod others {
     /// it was interrupted and a backtrace from there.
     pub fn write(out: &mut dyn Write, newline: &str) -> fmt::Result {
         let me = crate::percpu::index() as usize;
+
         for cpu in crate::tlb::RUNNING.iter().filter(|&c| c != me) {
             let thread = kernel_core::cpu::of(cpu).map_or(0, |c| c.running.load(Ordering::Relaxed));
             write!(out, "cpu {cpu} thread {thread}")?;
@@ -349,6 +356,7 @@ pub mod others {
             }
             write!(out, " rip {:#x}", linked(rip))?;
             let top = crate::percpu::of(cpu).map_or(0, |d| d.thread_stack.load(Ordering::Relaxed));
+
             let stacks = [
                 (top.saturating_sub(crate::sched::KERNEL_STACK_SIZE), top),
                 (
@@ -369,6 +377,7 @@ pub mod others {
             }
             out.write_str(newline)?;
         }
+
         // The account of the kernel's state that needs no lock that a
         // stopped processor may hold, as one paragraph, so that the
         // report fits on the screen.

@@ -61,6 +61,7 @@ pub struct Controller {
     command_room: Waiters,
     waiting: RefCell<BTreeMap<u64, Sender<Result<Completed, Status>>>>,
     events: EventRing,
+
     /// The transfer events' takers, by slot ID and endpoint ID.
     endpoints: RefCell<BTreeMap<(u8, u8), Rc<Endpoint>>>,
     /// Root hub ports with a status change that was not looked at yet.
@@ -99,6 +100,7 @@ impl Controller {
         let regs = Regs::new(mmio);
         bus(device.set_bus_master(true).await)?;
         let bti = bus(device.get_bti().await)?.bti;
+
         if !regs.take_over(reactor).await {
             mikros_rt::log!(
                 Warning,
@@ -122,10 +124,12 @@ impl Controller {
             dcbaa.write64(0, array.physical(0));
             scratchpads.push(array);
         }
+
         let commands = Ring::new(&dma, &bti, process, 1, below_4g)?;
         let events = EventRing::new(&dma, &bti, process, below_4g)?;
         regs.configure(regs.max_slots, dcbaa.physical(0), commands.position().at);
         regs.set_event_ring(events.table.physical(0), events.start());
+
         let controller = Rc::new(Controller {
             regs,
             pci,
@@ -150,6 +154,7 @@ impl Controller {
             unconfirmed: Unconfirmed::default(),
             manager: RefCell::new(None),
         });
+
         controller.take_interrupts().await?;
         let regs = &controller.regs;
         regs.set_command(regs.command() | USBCMD_INTE | USBCMD_RS);
@@ -224,6 +229,7 @@ impl Controller {
             });
             return Ok(());
         }
+
         let event = bus(device.get_interrupt().await)?.event;
         let raw = event.raw();
         self._interrupts.borrow_mut().push(event);
@@ -263,6 +269,7 @@ impl Controller {
                     self.commands.release(1);
                     self.command_room.wake();
                 }
+
                 TRB_TRANSFER_EVENT => {
                     let key = ((trb[3] >> 24) as u8, ((trb[3] >> 16) & 0x1F) as u8);
                     let taker = self.endpoints.borrow().get(&key).cloned();

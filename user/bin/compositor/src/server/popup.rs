@@ -92,6 +92,7 @@ impl Positioner {
         let beyond_x = |r: &Rect| r.x < bounds.x || r.x + r.width > bounds.x + bounds.width;
         let beyond_y = |r: &Rect| r.y < bounds.y || r.y + r.height > bounds.y + bounds.height;
         let (mut anchor_now, mut gravity_now) = (anchor, gravity);
+
         if self.adjustment & FLIP_X != 0 && beyond_x(&rect) {
             let flipped = self.unconstrained(
                 (-anchor_now.0, anchor_now.1),
@@ -112,6 +113,7 @@ impl Positioner {
                 rect.y = flipped.y;
             }
         }
+
         if self.adjustment & SLIDE_X != 0 && beyond_x(&rect) {
             let right = bounds.x + bounds.width;
             if rect.x + rect.width > right {
@@ -130,6 +132,7 @@ impl Positioner {
                 rect.y = bounds.y;
             }
         }
+
         if self.adjustment & RESIZE_X != 0 && beyond_x(&rect) {
             let left = rect.x.max(bounds.x);
             let right = (rect.x + rect.width).min(bounds.x + bounds.width);
@@ -207,6 +210,7 @@ impl Server {
         let Some(p) = self.popups.positioners.get_mut(&key) else {
             return Ok(());
         };
+
         match decoded {
             xdg_positioner::Request::Destroy => unreachable!("handled above"),
             xdg_positioner::Request::SetSize { width, height } => {
@@ -231,6 +235,7 @@ impl Server {
                     height,
                 });
             }
+
             xdg_positioner::Request::SetAnchor { anchor } => {
                 if anchor > EDGES_MAX {
                     return Err(invalid("an anchor that does not exist"));
@@ -243,6 +248,7 @@ impl Server {
                 }
                 p.gravity = gravity;
             }
+
             xdg_positioner::Request::SetConstraintAdjustment {
                 constraint_adjustment,
             } => p.adjustment = constraint_adjustment & CONSTRAINTS_ALL,
@@ -275,6 +281,7 @@ impl Server {
         else {
             unreachable!("positioners are xdg_positioner objects");
         };
+
         let parent = match parent {
             None => None,
             Some(object) => {
@@ -296,6 +303,7 @@ impl Server {
                 Some(parent)
             }
         };
+
         let Some(positioner) = self.positioner(request.client, positioner) else {
             unreachable!("a positioner object has its state");
         };
@@ -313,6 +321,7 @@ impl Server {
             Resource::Popup(surface),
         )?;
         self.surface_mut(surface)?.role = Role::Popup;
+
         self.popups.popups.insert(
             surface,
             Popup {
@@ -346,6 +355,7 @@ impl Server {
             .popups
             .get(&surface)
             .is_some_and(|p| p.object == request.object);
+
         match decoded {
             xdg_popup::Request::Destroy => {
                 self.client_mut(request).destroy(request.object);
@@ -354,6 +364,7 @@ impl Server {
                     self.popups.popups.remove(&surface);
                 }
             }
+
             xdg_popup::Request::Grab { seat, .. } => {
                 let c = self.client_mut(request);
                 c.resource(request.object, seat, &wl_seat::INTERFACE)?;
@@ -372,6 +383,7 @@ impl Server {
                     popup.grabbed = true;
                 }
             }
+
             xdg_popup::Request::Reposition { positioner, token } => {
                 let c = self.client_mut(request);
                 c.resource(request.object, positioner, &xdg_positioner::INTERFACE)?;
@@ -403,6 +415,7 @@ impl Server {
         let mut at = id;
         let mut origin = (0, 0);
         // A popup lies against its parent's window geometry; the chain
+
         // of parents is no longer than the popups there are.
         for _ in 0..=self.popups.popups.len() {
             if let Some(popup) = self.popups.popups.get(&at) {
@@ -417,6 +430,7 @@ impl Server {
                 at = parent;
                 continue;
             }
+
             let base = if let Some(window) = self.windows().iter().find(|w| w.surface == at) {
                 (window.frame.x, window.frame.y)
             } else {
@@ -459,6 +473,7 @@ impl Server {
             width: screen.0,
             height: screen.1,
         };
+
         let rect = positioner.place(bounds);
         if let Some(popup) = self.popups.popups.get_mut(&id) {
             popup.rect = rect;
@@ -627,6 +642,7 @@ mod tests {
             ..positioner(6, 8, FLIP_Y)
         };
         assert_eq!(both.place(small), rect(200, 40, 100, 50));
+
         // Slid along the right edge.
         let right = Positioner {
             anchor_rect: Some(rect(950, 100, 20, 10)),
@@ -676,6 +692,7 @@ mod tests {
             4,
         );
         client.send(server, 3, 0, vec![Arg::NewId(NewId(5))]);
+
         client.send(
             server,
             4,
@@ -756,6 +773,7 @@ mod tests {
         let id = *server.popups.popups.keys().next().unwrap();
         server.buffer_sizes.insert(98, (100, 50));
         let s = server.surfaces.get_mut(&id).unwrap();
+
         s.pending.buffer = Some(98);
         s.attached = true;
         client.send(&mut server, 8, 6, vec![]);
@@ -793,6 +811,7 @@ mod tests {
         // A parent that is an xdg_surface without a role.
         let mut server = Server::new();
         let (client, _) = parent(&mut server);
+
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(13))]);
         client.send(
             &mut server,
@@ -828,6 +847,7 @@ mod tests {
         client.send(&mut server, 4, 1, vec![Arg::NewId(NewId(12))]);
         client.send(&mut server, 12, 1, vec![Arg::Int(10), Arg::Int(10)]);
         client.send(&mut server, 12, 2, Vec::from([0, 0, 5, 5].map(Arg::Int)));
+
         client.send(
             &mut server,
             11,
@@ -861,6 +881,7 @@ mod tests {
         // A press on a surface of its own client leaves it.
         let window = *server.surfaces.keys().next().unwrap();
         server.move_window(window, 0, 0);
+
         server.pointer_motion(5.0, 5.0, 1);
         server.pointer_button(272, true, 2);
         server.pointer_button(272, false, 3);
@@ -911,6 +932,7 @@ mod tests {
         );
         popup(&mut server, &client, 6);
         let id = *server.popups.popups.keys().next().unwrap();
+
         server.surfaces.get_mut(&id).unwrap().current.buffer = Some(98);
         client.send(
             &mut server,

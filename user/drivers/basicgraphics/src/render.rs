@@ -227,6 +227,7 @@ impl RenderDevice {
     /// and sync objects go.
     async fn serve(self: Rc<Self>, server: RenderAsyncServer, client: Client) {
         let mut connection = Connection::default();
+
         while let Ok(request) = server.next().await {
             let s = server.server();
             let _ = match request {
@@ -244,6 +245,7 @@ impl RenderDevice {
                     connection.destroy(q.buffer);
                     Ok(())
                 }
+
                 RenderRequest::ExportBuffer(q, r) => {
                     let token = self.export(&connection, q.buffer);
                     r.reply(s, token.map(|token| RenderExportBufferResponse { token }))
@@ -259,6 +261,7 @@ impl RenderDevice {
                         }),
                     )
                 }
+
                 RenderRequest::ImportSync(q, r) => {
                     let sync = connection.id();
                     connection.syncs.insert(sync, q.timeline);
@@ -278,6 +281,7 @@ impl RenderDevice {
                     };
                     r.reply(s, result)
                 }
+
                 RenderRequest::GetMemoryInfo(_, r) => r.reply(
                     s,
                     RenderGetMemoryInfoResponse {
