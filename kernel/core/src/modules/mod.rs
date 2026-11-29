@@ -53,11 +53,13 @@ pub enum Error {
     EmptyWithAddress(usize),
     /// The entry of this index has an address that is not page-aligned.
     Unaligned(usize),
+
     /// The contents of the entry of this index do not lie in `BootImage`
     /// memory.
     NotBootImage(usize),
     /// The contents of the entries of these indices overlap.
     Overlap(usize, usize),
+
     /// The path of the entry of this index does not lie in
     /// `BootloaderReclaimable` memory.
     PathMemory(usize),
@@ -75,6 +77,7 @@ impl fmt::Display for Error {
             Error::EmptyWithAddress(i) => write!(f, "boot module {i} is empty but has an address"),
             Error::Unaligned(i) => write!(f, "boot module {i} is not page-aligned"),
             Error::NotBootImage(i) => write!(f, "boot module {i} is not in boot image memory"),
+
             Error::Overlap(i, j) => write!(f, "boot modules {i} and {j} overlap"),
             Error::PathMemory(i) => {
                 write!(f, "the path of boot module {i} is not in bootloader memory")
@@ -88,6 +91,7 @@ impl fmt::Display for Error {
 /// The entries of the module array `bytes`.
 pub fn decode(bytes: &[u8]) -> Vec<Module> {
     let word = |e: &[u8], at: usize| u64::from_le_bytes(e[at..at + 8].try_into().expect("8 bytes"));
+
     bytes
         .as_chunks::<ENTRY_SIZE>()
         .0
@@ -125,6 +129,7 @@ pub fn covered(
                 (e.phys_start <= at && at < range_end).then_some(range_end)
             })
             .max();
+
         match next {
             Some(next) => at = next,
             None => return false,
@@ -155,6 +160,7 @@ pub fn check_array(
     if count == 0 || count > MODULES_MAX {
         return Err(Error::Count(count));
     }
+
     let kind = Kind::BootloaderReclaimable;
     if !covered(map, kind, array_phys, count * ENTRY_SIZE as u64) {
         return Err(Error::Array);
@@ -181,6 +187,7 @@ pub fn check<'a>(
             return Err(Error::Unaligned(i));
         } else {
             let (start, end) = m.pages().ok_or(Error::NotBootImage(i))?;
+
             if !covered(map.clone(), Kind::BootImage, start, end - start) {
                 return Err(Error::NotBootImage(i));
             }
@@ -193,6 +200,7 @@ pub fn check<'a>(
             m.path_phys,
             u64::from(m.path_len),
         );
+
         if !reclaimable || m.path_len == 0 {
             return Err(if reclaimable {
                 Error::Path(i)
@@ -214,6 +222,7 @@ pub fn check<'a>(
             ));
         }
     }
+
     let mut order: Vec<usize> = (0..modules.len()).collect();
     order.sort_unstable_by(|&a, &b| path(&modules[a]).cmp(path(&modules[b])).then(a.cmp(&b)));
     for pair in order.windows(2) {
@@ -242,6 +251,7 @@ pub fn layout(sizes: &[u64], paths: &[&[u8]]) -> Layout {
     let paths_len: usize = paths.iter().map(|p| p.len()).sum();
     let len = INDEX_HEADER + INDEX_ENTRY * count + paths_len;
     let index_size = (len as u64).next_multiple_of(PAGE_SIZE);
+
     let mut index = vec![0u8; index_size as usize];
     index[..8].copy_from_slice(&INDEX_MAGIC);
     index[8..12].copy_from_slice(&INDEX_VERSION.to_le_bytes());
@@ -262,6 +272,7 @@ pub fn layout(sizes: &[u64], paths: &[&[u8]]) -> Layout {
         path_at += path.len();
         offsets.push(offset);
     }
+
     Layout {
         index,
         offsets,

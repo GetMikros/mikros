@@ -93,6 +93,7 @@ impl Budget {
         if let Some(charge) = charge {
             charge.charge_kernel(BUDGET_COST)?;
         }
+
         let mut child = Budget::with(Some(parent.clone()), kernel_limit, page_limit);
         child.charged = charge.cloned();
         crate::fallible::try_arc(child)
@@ -252,6 +253,7 @@ impl Budget {
         put(0x08, kernel.1);
         put(0x10, pages.0);
         put(0x18, pages.1);
+
         put(0x28, kernel.2);
         put(0x30, pages.2);
         let count = self.process_count.load(Ordering::Relaxed);
@@ -282,6 +284,7 @@ impl Budget {
             charged.release_kernel(BUDGET_COST);
             push(list, charged);
         }
+
         if let Some(parent) = self.parent.take() {
             push(list, parent);
         }
@@ -303,6 +306,7 @@ impl Drop for Budget {
     fn drop(&mut self) {
         let mut list = self.pending.take();
         self.unlink(&mut list);
+
         while let Some(mut budget) = list {
             // Only `push` adds to the list, and only the last reference.
             let b = Arc::get_mut(&mut budget).expect("a pending budget is shared");
@@ -395,6 +399,7 @@ mod tests {
     /// chain charges nothing, as each charge walks every ancestor.
     fn drop_deep_chain(by_charge: bool) {
         let worker = std::thread::Builder::new().stack_size(32 * 1024);
+
         let handle = worker
             .spawn(move || {
                 let root = Budget::root();
@@ -406,6 +411,7 @@ mod tests {
                         Budget::child(&leaf, UNLIMITED, UNLIMITED, None).unwrap()
                     };
                 }
+
                 drop(leaf);
                 let used = u64::from_le_bytes(root.info()[0x08..0x10].try_into().unwrap());
                 assert_eq!(used, 0);
@@ -434,6 +440,7 @@ mod tests {
         assert_eq!(sibling.charge_kernel(401), Err(Error::NoResources));
         assert_eq!(mid.kernel.used(), 600);
         assert_eq!(root.kernel.used(), 600);
+
         sibling.charge_kernel(400).unwrap();
         assert_eq!(leaf.charge_pages(6), Err(Error::NoResources));
         leaf.charge_pages(5).unwrap();
@@ -480,6 +487,7 @@ mod tests {
         let over = |b: &Budget| b.header.signals() & signals::OVER_THRESHOLD != 0;
         b.charge_kernel(99).unwrap();
         assert!(!over(&b));
+
         b.charge_kernel(1).unwrap();
         assert!(over(&b));
         b.charge_pages(2).unwrap();
@@ -500,6 +508,7 @@ mod tests {
         b.add_process();
         b.add_process();
         b.remove_process();
+
         b.set_thresholds(1 << 19, UNLIMITED);
         let r = b.info();
         assert_eq!(word(&r, 0x00), 1 << 20);
@@ -541,6 +550,7 @@ mod tests {
         let mut v: Vec<u64> = Vec::new();
         scratch.reserve_exact(&mut v, 3).unwrap();
         assert_eq!((v.capacity(), word(&b.info(), 0x08)), (3, 24));
+
         v.extend([1, 2, 3]);
         assert_eq!(scratch.reserve(&mut v, 4), Err(Error::NoResources));
         assert_eq!(v.capacity(), 3);
@@ -557,6 +567,7 @@ mod tests {
         let b = Budget::child(&root, UNLIMITED, UNLIMITED, Some(&creator)).unwrap();
         assert_eq!(word(&creator.info(), 0x08), BUDGET_COST);
         assert_eq!(word(&b.info(), 0x08), 0);
+
         assert_eq!(
             Budget::child(&b, 1, 1, Some(&creator)).err(),
             Some(Error::NoResources)

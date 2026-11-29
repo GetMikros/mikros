@@ -14,6 +14,7 @@ use crate::object::memory::{
     KIND_PINNED, PAGE_ENTRY_COST, PAGE_SIZE, Pages, RESIZABLE, Ranges, SEAL_GROW, SEAL_SEAL,
     SEAL_SHRINK, SEAL_WRITE, SEALS, STABLE, TRACK_DIRTY,
 };
+
 use crate::object::{Header, Object, ObjectType};
 use crate::paging::{Absent, Paging};
 use crate::regions::{PERM_EXECUTE, PERM_WRITE, RECORD_ROOM, Record};
@@ -43,6 +44,7 @@ pub struct MemoryObject {
     /// Kernel memory charged to the budget for the object itself.
     charged: u64,
     pages: SpinLock<Pages>,
+
     /// For a physical object, the start of its range and the cache policy
     /// of its mappings. Its pages then never hold frames.
     physical: Option<(u64, Policy)>,
@@ -64,6 +66,7 @@ pub struct MemoryObject {
     /// serialized because system calls run one at a time on the one
     /// processor.
     seals: AtomicU32,
+
     /// The `pager_supply` calls under way that move frames out of the
     /// object or into it, counted by `Supplying`. A `WRITE` seal and a
     /// revocation wait until none is left. Raised with the pages locked,
@@ -90,6 +93,7 @@ pub enum Fixed {
 /// A pending page has no frame.
 pub(crate) struct Pending {
     origin: Arc<MemoryObject>,
+
     base: u64,
     ranges: Ranges,
     /// The budget that the ranges' storage is charged to, and how many
@@ -108,6 +112,7 @@ impl Pending {
         budget: Option<Arc<Budget>>,
     ) -> Pending {
         origin.use_begin();
+
         let charged = ranges.len() as u64;
         Pending {
             origin,
@@ -129,6 +134,7 @@ impl Pending {
             }
             self.charged += 1;
         }
+
         self.ranges.cut(first, end)
     }
 }
@@ -161,6 +167,7 @@ pub struct Paged {
     /// Set with the state's revocation, for checks that hold locks that
     /// come before the state's, such as an address space's regions.
     revoked: AtomicBool,
+
     /// The frames that the object has from elsewhere, by frame address:
     /// supplied or lent ones.
     charges: SpinLock<Map<u64, Charge>>,
@@ -201,6 +208,7 @@ enum Give {
     /// The slot's entry only, charged to the budget given (`None` for
     /// none), as the frame stays with pages that use it.
     Entry(Option<Arc<Budget>>),
+
     /// The frame, with its page and entry, which the budget it was
     /// supplied with was charged; `None` for none.
     Supplied(Option<Arc<Budget>>),
@@ -277,6 +285,7 @@ impl MemoryObject {
         options: u32,
     ) -> Result<Arc<MemoryObject>, Error> {
         let pages = Pages::new(size, options, max_size())?;
+
         let charged = match budget {
             Some(budget) => {
                 let size = size_of::<MemoryObject>() as u64;
@@ -294,6 +303,7 @@ impl MemoryObject {
             pages: SpinLock::new(crate::lock_order::MEMORY_PAGES, pages),
             physical: None,
             mappings: SpinLock::new(crate::lock_order::MEMORY_MAPPINGS, nodes::map()),
+
             writable: AtomicU64::new(0),
             changing: SpinLock::new(crate::lock_order::MEMORY_CHANGING, Vec::new()),
             seals: AtomicU32::new(0),
@@ -326,6 +336,7 @@ impl MemoryObject {
         if self.is_physical() || self.is_fixed() {
             return Err(Error::NotSupported);
         }
+
         self.check_range(offset, len)?;
 
         let clone = MemoryObject::new(Some(budget), len, options)?;
@@ -334,6 +345,7 @@ impl MemoryObject {
         // those that an anonymous source takes from its own origin.
         let origin = match &self.paged {
             Some(_) => Some((self.clone(), offset / PAGE_SIZE)),
+
             None => self
                 .pages
                 .lock()
@@ -375,6 +387,7 @@ impl MemoryObject {
         // came first.
         let guard = match &self.paged {
             Some(_) => Some(Supplying::begin(self, || self.check_revoked())?),
+
             None => None,
         };
 
@@ -400,6 +413,7 @@ impl MemoryObject {
             if pages.pinned() {
                 continue;
             }
+
             if let Some(index) = (first + from..first + to).find(|&i| self.is_changing(i)) {
                 drop(pages);
                 self.wait_settled(index)?;
@@ -421,6 +435,7 @@ impl MemoryObject {
                     if self.paged.is_some() || Self::is_pending(&pages, index) {
                         gone.push(i);
                     }
+
                     continue;
                 };
                 // The budget that the frame's page is charged to: the
@@ -438,6 +453,7 @@ impl MemoryObject {
                         }
                     },
                 };
+
                 if let Err(e) = crate::share::copy(phys, owner.as_ref(), Some(budget)) {
                     failed = Some(e);
                     break;
@@ -455,6 +471,7 @@ impl MemoryObject {
                     Self::end_copies(&shared);
                     let _ = crate::sched::sleep_until(crate::arch::monotonic_now() + 1_000_000);
                 }
+
                 Some(e) => {
                     Self::end_copies(&shared);
                     return Err(e);
@@ -466,6 +483,7 @@ impl MemoryObject {
         // pays for.
         let mut claims = Vec::new();
         let charged = shared.len() as u64 * PAGE_ENTRY_COST;
+
         let reserved = claims
             .try_reserve_exact(shared.len())
             .map_err(|_| Error::NoMemory)
@@ -476,6 +494,7 @@ impl MemoryObject {
                 })
             })
             .and_then(|()| budget.charge_kernel(charged));
+
         if let Err(e) = reserved {
             Self::end_copies(&shared);
             return Err(e);
@@ -486,6 +505,7 @@ impl MemoryObject {
         self.unmap_in_steps(first + from, first + to);
         // So are those of every page that uses a lent frame among them.
         let mut lent_frames: Vec<u64> = Vec::new();
+
         let unmapped = lent_frames
             .try_reserve_exact(shared.len())
             .map_err(|_| Error::NoMemory)
@@ -503,6 +523,7 @@ impl MemoryObject {
             Self::end_copies(&shared);
             return Err(e);
         }
+
         {
             let mut cpages = clone.pages.lock();
             for (&(i, phys), claim) in shared.iter().zip(claims) {
@@ -525,6 +546,7 @@ impl MemoryObject {
                 work,
             )?;
         }
+
         Ok(())
     }
 
@@ -551,6 +573,7 @@ impl MemoryObject {
         work: &mut Work<F>,
     ) -> Result<(), Error> {
         let held = self.hold_for_read(offset, len, true, Some(budget), work)?;
+
         let mut piece = [0u8; PAGE_SIZE as usize];
         let mut done = 0;
         let mut copied = Ok(());
@@ -562,6 +585,7 @@ impl MemoryObject {
                 .min(len - done) as usize;
             let bytes = &mut piece[..n];
             held.read(from, bytes);
+
             if bytes.iter().any(|&b| b != 0) {
                 let mut rest: &[u8] = bytes;
                 copied = clone.write(at + done, n as u64, work, |to| {
@@ -574,6 +598,7 @@ impl MemoryObject {
             done += n as u64;
             work.item();
         }
+
         held.release(work);
         copied
     }
@@ -626,11 +651,13 @@ impl MemoryObject {
                     crate::lock_order::MEMORY_PAGING,
                     state.charged_to(budget.clone()),
                 ),
+
                 revoked: AtomicBool::new(false),
                 charges: SpinLock::new(crate::lock_order::MEMORY_CHARGES, nodes::map()),
                 writebacks: SpinLock::new(crate::lock_order::MEMORY_WRITEBACK, Vec::new()),
                 uses: SpinLock::new(crate::lock_order::MEMORY_USES, 0),
             }),
+
             fixed: None,
         })
         .inspect(|object| {
@@ -648,6 +675,7 @@ impl MemoryObject {
         let Some(paged) = &self.paged else {
             return;
         };
+
         let mut uses = paged.uses.lock();
         *uses += 1;
         if *uses == 1 {
@@ -662,6 +690,7 @@ impl MemoryObject {
             return;
         };
         let mut uses = paged.uses.lock();
+
         debug_assert!(*uses > 0, "a use ended that did not begin");
         *uses -= 1;
         if *uses == 0 {
@@ -743,6 +772,7 @@ impl MemoryObject {
             if pages.frame(index).is_some() {
                 return Ok(());
             }
+
             if charge.is_none() {
                 charge = Some(crate::pager::charge_wait()?);
             }
@@ -764,6 +794,7 @@ impl MemoryObject {
             let thread = match absent {
                 Absent::Request => match crate::pager::wait_for(koid, index) {
                     Ok(thread) => thread,
+
                     Err(e) => {
                         // Not requested after all; the next access does.
                         paged.state.lock().withdraw(index);
@@ -771,6 +802,7 @@ impl MemoryObject {
                         return Err(e);
                     }
                 },
+
                 Absent::Wait => registered.expect("registered under the locks"),
                 Absent::Failed => return Err(Error::Io),
                 Absent::Revoked => return Err(Error::AccessDenied),
@@ -785,6 +817,7 @@ impl MemoryObject {
                         paged.state.lock().withdraw(index);
                         Some(Error::NoResources)
                     }
+
                     Err(_) => {
                         // Without room to record the failure, the next
                         // access requests the page again.
@@ -792,6 +825,7 @@ impl MemoryObject {
                         Some(Error::Io)
                     }
                 };
+
                 if let Some(e) = failed {
                     crate::pager::stop_waiting(koid, &thread);
                     crate::pager::wake(koid, index, index + 1);
@@ -840,6 +874,7 @@ impl MemoryObject {
             drop(state);
             drop(pages);
             let slept = crate::sched::wait_for_signals(&thread, i64::MAX);
+
             crate::pager::stop_waiting(koid, &thread);
             slept?;
             if thread.state() == crate::sched::DEAD {
@@ -893,6 +928,7 @@ impl MemoryObject {
                 crate::pager::wake(self.header.koid(), from, to);
                 result
             }),
+
             OP_EVICT => in_pieces(first, end, |from, to| {
                 self.evict(paged, from, to);
                 Ok(())
@@ -905,6 +941,7 @@ impl MemoryObject {
                     let _pages = self.pages.lock();
                     paged.state.lock().discard_begin(first, end)?;
                 }
+
                 let result = in_pieces(first, end, |from, to| {
                     self.discard(paged, from, to);
                     Ok(())
@@ -921,6 +958,7 @@ impl MemoryObject {
                     let pages = self.pages.lock();
                     pages.check_range(offset, len)?;
                     let mut state = paged.state.lock();
+
                     match state.writeback_open(first, end) {
                         Ok(()) => {}
                         Err(Error::ShouldWait) => {
@@ -952,6 +990,7 @@ impl MemoryObject {
                         self.wait_unpinned();
                         continue;
                     }
+
                     let mut state = paged.state.lock();
                     let (recorded, done) = match state.writeback_record(first, end, ITEM_STEP) {
                         Ok(step) => step,
@@ -969,6 +1008,7 @@ impl MemoryObject {
                     if let (Some(&low), Some(&high)) = (recorded.first(), recorded.last()) {
                         self.unmap_in_steps(low, high + 1);
                     }
+
                     if done {
                         return Ok(());
                     }
@@ -997,6 +1037,7 @@ impl MemoryObject {
                         crate::pager::wake(self.header.koid(), first, end);
                         return Ok(());
                     }
+
                     drop(state);
                     crate::sched::preempt_point();
                 }
@@ -1032,6 +1073,7 @@ impl MemoryObject {
                 break pages;
             }
         };
+
         let end = end.min(pages.count());
         let mut state = paged.state.lock();
         // The frames listed keep their charges until they are freed, after
@@ -1047,6 +1089,7 @@ impl MemoryObject {
                 state.removed(index);
             }
         }
+
         drop(state);
         drop(pages);
         // The translations go before the frames.
@@ -1065,6 +1108,7 @@ impl MemoryObject {
         scratch: &mut Scratch,
     ) -> Result<Vec<(u64, u64)>, Error> {
         let paged = self.paged.as_ref().ok_or(Error::NotSupported)?;
+
         {
             let pages = self.pages.lock();
             pages.check_range(offset, len)?;
@@ -1078,6 +1122,7 @@ impl MemoryObject {
         while at < end && ranges.len() as u64 <= cap {
             let state = paged.state.lock();
             let mut seen = 0;
+
             for index in state.dirty(at, end).take(ITEM_STEP) {
                 seen += 1;
                 at = index + 1;
@@ -1089,6 +1134,7 @@ impl MemoryObject {
                     }
                 }
             }
+
             drop(state);
             if seen < ITEM_STEP {
                 break;
@@ -1109,6 +1155,7 @@ impl MemoryObject {
     /// for its pages.
     pub fn revoke(&self) -> Result<(), Error> {
         let paged = self.paged.as_ref().ok_or(Error::NotSupported)?;
+
         let count = loop {
             self.wait_unpinned();
             self.wait_supplies();
@@ -1156,6 +1203,7 @@ impl MemoryObject {
         let aligned = [offset, len, source_offset]
             .iter()
             .all(|v| v.is_multiple_of(PAGE_SIZE));
+
         if !aligned {
             return Err(Error::InvalidArgs);
         }
@@ -1173,6 +1221,7 @@ impl MemoryObject {
             leftover
                 .try_reserve_exact((to - from) as usize)
                 .map_err(|_| Error::NoMemory)?;
+
             // Frames move only once no kernel copy holds the source;
             // nothing waits between the commit and the move.
             let moved = loop {
@@ -1183,6 +1232,7 @@ impl MemoryObject {
                     taken => break taken?,
                 }
             };
+
             let (from, to) = (first + from, first + to);
             // Once the object's budget refuses a page, the rest of the
             // piece stays with the source and the call fails.
@@ -1205,6 +1255,7 @@ impl MemoryObject {
                     let claims = fits
                         .then(|| Some((nodes::claim_insert().ok()?, nodes::claim_insert().ok()?)))
                         .flatten();
+
                     let supplied = match claims {
                         Some(claims) if refused.is_ok() => match state.supply(index) {
                             Ok(true) => Some(claims),
@@ -1223,9 +1274,11 @@ impl MemoryObject {
                     } else {
                         Frame::private(phys)
                     };
+
                     if let Some((charge, page)) = supplied {
                         charges.insert(phys, Charge::Supplied(source.budget.clone()));
                         drop(charge);
+
                         if moved.is_copy() {
                             pages.insert_copy(index, phys, page);
                         } else if moved.is_shared() {
@@ -1272,6 +1325,7 @@ impl MemoryObject {
         let aligned = [offset, len, source_offset]
             .iter()
             .all(|v| v.is_multiple_of(PAGE_SIZE));
+
         if !aligned {
             return Err(Error::InvalidArgs);
         }
@@ -1298,6 +1352,7 @@ impl MemoryObject {
                 // none of its pages is changing.
                 source.wait_unpinned();
                 let mut pages = source.pages.lock();
+
                 if pages.pinned() {
                     continue;
                 }
@@ -1318,6 +1373,7 @@ impl MemoryObject {
                         source.class(&pages, index, phys) == Write::Break || pages.is_copy(index)
                     })
                 });
+
                 if let Some(index) = copied {
                     if source.is_changing(index) {
                         drop(pages);
@@ -1346,6 +1402,7 @@ impl MemoryObject {
                         frames
                             .drain(..)
                             .for_each(|phys| crate::share::end(phys, crate::share::Kind::Lent));
+
                         // A group that moves leaves its frame: lend again
                         // once it did.
                         if e == Error::BadState {
@@ -1355,6 +1412,7 @@ impl MemoryObject {
                         }
                         return Err(e);
                     }
+
                     // The source's slot now has an entry in the table.
                     pages.mark_shared(index);
                     frames.push(phys);
@@ -1377,6 +1435,7 @@ impl MemoryObject {
                     let claims = fits
                         .then(|| Some((nodes::claim_insert().ok()?, nodes::claim_insert().ok()?)))
                         .flatten();
+
                     // The page joins the frame's lend group first, so that a
                     // page that cannot is left absent.
                     let lent = match claims {
@@ -1386,6 +1445,7 @@ impl MemoryObject {
                         {
                             match state.supply(index) {
                                 Ok(true) => Some(claims),
+
                                 Err(Error::NoResources) => {
                                     refused = Err(Error::NoResources);
                                     None
@@ -1400,6 +1460,7 @@ impl MemoryObject {
                         unused.push(phys);
                         continue;
                     };
+
                     match charges.get_mut(&phys) {
                         Some(Charge::Lent(n)) => *n += 1,
                         _ => {
@@ -1426,12 +1487,14 @@ impl MemoryObject {
     /// instead. `None` without a frame or a charge for the copy.
     fn movable(&self, taken: Frame) -> Option<u64> {
         let phys = taken.phys();
+
         let shared = crate::share::is_lent(phys)
             || if taken.is_copy() {
                 crate::share::uses(phys) > 1
             } else {
                 crate::share::has_copies(phys)
             };
+
         if !shared {
             return Some(phys);
         }
@@ -1451,6 +1514,7 @@ impl MemoryObject {
         if pages.pinned() {
             return Err(Error::BadState);
         }
+
         let (first, end) = (offset / PAGE_SIZE, (offset + len) / PAGE_SIZE);
         let taken = pages.decommit(first, end)?;
         drop(pages);
@@ -1469,6 +1533,7 @@ impl MemoryObject {
         policy: Policy,
     ) -> Result<Arc<MemoryObject>, Error> {
         debug_assert!(base.is_multiple_of(PAGE_SIZE) && size.is_multiple_of(PAGE_SIZE));
+
         let pages = Pages::new(size, 0, max_size())?;
         let charged = match budget {
             Some(budget) => {
@@ -1487,6 +1552,7 @@ impl MemoryObject {
             pages: SpinLock::new(crate::lock_order::MEMORY_PAGES, pages),
             physical: Some((base, policy)),
             mappings: SpinLock::new(crate::lock_order::MEMORY_MAPPINGS, nodes::map()),
+
             writable: AtomicU64::new(0),
             changing: SpinLock::new(crate::lock_order::MEMORY_CHANGING, Vec::new()),
             seals: AtomicU32::new(0),
@@ -1516,6 +1582,7 @@ impl MemoryObject {
                 object.release(count);
                 return Err(Error::NoMemory);
             };
+
             let frames = (0..count).map(|i| first + i * PAGE_SIZE);
             let mut work = Work::new(crate::sched::preempt_point);
             for phys in frames.clone() {
@@ -1528,6 +1595,7 @@ impl MemoryObject {
             // Once inserted, the object frees the frames it holds and
             // releases their charges; the others are freed here.
             let mut pages = object.pages.lock();
+
             for (index, phys) in frames.enumerate() {
                 match nodes::claim_insert() {
                     Ok(claim) => pages.insert(index as u64, phys, claim),
@@ -1540,6 +1608,7 @@ impl MemoryObject {
                     }
                 }
             }
+
             Ok(Fixed::Contiguous(first))
         })
     }
@@ -1554,6 +1623,7 @@ impl MemoryObject {
     ) -> Result<Arc<MemoryObject>, Error> {
         Self::new_fixed(budget, size, |object| {
             let mut work = Work::new(crate::sched::preempt_point);
+
             for index in 0..size / PAGE_SIZE {
                 work.item();
                 let phys = object.alloc(&mut object.pages.lock(), index)?;
@@ -1576,6 +1646,7 @@ impl MemoryObject {
         fill: impl FnOnce(&MemoryObject) -> Result<Fixed, Error>,
     ) -> Result<Arc<MemoryObject>, Error> {
         let mut object = Self::new(Some(budget), size, 0)?;
+
         let fixed = fill(&object)?;
         // Nothing else holds the object yet.
         Arc::get_mut(&mut object).expect("a new object").fixed = Some(fixed);
@@ -1616,6 +1687,7 @@ impl MemoryObject {
         if count == 0 {
             return Ok(Vec::new());
         }
+
         let pages = self.pages.lock();
         let end = first.checked_add(count).ok_or(Error::OutOfRange)?;
         if end > pages.count() {
@@ -1661,6 +1733,7 @@ impl MemoryObject {
                 self.wait_unpinned();
                 self.wait_supplies();
             }
+
             let pages = self.pages.lock();
             if !write || (!pages.pinned() && self.supplies.load(Ordering::Relaxed) == 0) {
                 break pages;
@@ -1714,6 +1787,7 @@ impl MemoryObject {
                 (0..count).map(move |i| (index + i, phys + i * PAGE_SIZE))
             })
             .collect();
+
         // The frames come back to the allocator with the object.
         if let Some(allocator) = FRAMES.lock().as_mut() {
             allocator.adopt(frames.len() as u64);
@@ -1724,6 +1798,7 @@ impl MemoryObject {
         for (at, &(index, phys)) in frames.iter().enumerate() {
             match nodes::claim_insert() {
                 Ok(claim) => pages.insert(index, phys, claim),
+
                 Err(e) => {
                     // The object frees the frames it took, and the rest
                     // go back here.
@@ -1733,6 +1808,7 @@ impl MemoryObject {
                 }
             }
         }
+
         drop(pages);
         Ok(object)
     }
@@ -1767,6 +1843,7 @@ impl MemoryObject {
     /// split off a region not visited yet is still visited.
     fn unmap_in_steps(&self, first: u64, end: u64) {
         let last = NEXT_RECORD.load(Ordering::Relaxed);
+
         let mut next = (0, 0);
         let mut visited = 0;
 
@@ -1781,6 +1858,7 @@ impl MemoryObject {
             let Some(((id, start), space)) = entry else {
                 return;
             };
+
             next = (id, start + 1);
             if let Some(space) = space.upgrade() {
                 space.unmap_mapping_in_steps(self, start, first, end);
@@ -1821,6 +1899,7 @@ impl MemoryObject {
     /// and that the caller ends the slot's use of.
     fn unmark(&self, first: u64, end: u64) -> Option<Frame> {
         let mut changing = self.changing.lock();
+
         let at = changing
             .iter()
             .position(|m| (m.first, m.end) == (first, end));
@@ -1894,6 +1973,7 @@ impl MemoryObject {
                 _ => return Err(Error::Internal),
             },
         };
+
         let owner = supplied.as_ref().unwrap_or(&self.budget);
         self.mark(index, index + 1)?;
         let pinned = pages.pinned();
@@ -1921,6 +2001,7 @@ impl MemoryObject {
         drop(claim);
         // The slot keeps its place in the pages, which need no room.
         let left = pages.replace(index, copy, false);
+
         if pinned {
             pages.orphan(left).expect("room was reserved");
         } else {
@@ -1947,6 +2028,7 @@ impl MemoryObject {
                 return Err(e);
             }
         }
+
         let Some(copy) = crate::frames::alloc_frame() else {
             if let Some(budget) = budget {
                 budget.release_pages(1);
@@ -1966,6 +2048,7 @@ impl MemoryObject {
                 PAGE_SIZE as usize,
             );
         }
+
         Ok(copy)
     }
 
@@ -1996,6 +2079,7 @@ impl MemoryObject {
             // look then sees.
             let thread = crate::pager::wait_for(koid, index)?;
             let pages = self.pages.lock();
+
             if !self.is_changing(index) {
                 drop(pages);
                 crate::pager::stop_waiting(koid, &thread);
@@ -2003,6 +2087,7 @@ impl MemoryObject {
             }
             drop(pages);
             let slept = crate::sched::wait_for_signals(&thread, i64::MAX);
+
             crate::pager::stop_waiting(koid, &thread);
             slept?;
             if thread.state() == crate::sched::DEAD {
@@ -2034,11 +2119,13 @@ impl MemoryObject {
         loop {
             let (origin, at) = {
                 let pages = self.pages.lock();
+
                 match &pages.pending {
                     Some(p) if p.ranges.contains(index) => (p.origin.clone(), p.base + index),
                     _ => return Ok(()),
                 }
             };
+
             origin.obtain(at)?;
             // As `mem_clone` of the origin does, frames are shared once no
             // kernel copy holds the origin and its page is not changing.
@@ -2051,6 +2138,7 @@ impl MemoryObject {
                 // fails it.
                 let _supply = Supplying::begin(&origin, || origin.check_revoked())?;
                 let mut pages = origin.pages.lock();
+
                 if pages.pinned() {
                     drop(pages);
                     continue;
@@ -2066,6 +2154,7 @@ impl MemoryObject {
                     drop(pages);
                     continue;
                 };
+
                 let owner = origin.paged.as_ref().and_then(|paged| {
                     match paged.charges.lock().get(&phys) {
                         Some(Charge::Supplied(owner)) => Some(owner.clone()),
@@ -2079,6 +2168,7 @@ impl MemoryObject {
                     Some(owner) => {
                         match crate::share::copy(phys, owner.as_ref(), self.budget.as_ref()) {
                             Ok(()) => {}
+
                             // A kernel write into the frame is under way.
                             Err(Error::BadState) => {
                                 drop(pages);
@@ -2101,6 +2191,7 @@ impl MemoryObject {
                         // No store through a mapping of the origin
                         // may reach the frame that the clone now uses.
                         origin.unmap_in_steps(at, at + 1);
+
                         // And so may the group's others.
                         if crate::share::is_lent(phys)
                             && let Err(e) = unmap_group_members(&[phys])
@@ -2126,6 +2217,7 @@ impl MemoryObject {
                         return Err(e);
                     }
                 },
+
                 // Another thread, or a decommit, was first.
                 _ => None,
             };
@@ -2138,6 +2230,7 @@ impl MemoryObject {
                     drop(origin);
                     return Ok(());
                 }
+
                 (Some(done), Taken::Copied(phys)) => {
                     pages.insert(index, phys, claim);
                     let origin = if done { pages.pending.take() } else { None };
@@ -2145,6 +2238,7 @@ impl MemoryObject {
                     drop(origin);
                     return Ok(());
                 }
+
                 (_, other) => {
                     drop(pages);
                     self.give_back(other);
@@ -2159,6 +2253,7 @@ impl MemoryObject {
     fn give_back(&self, taken: Taken) {
         match taken {
             Taken::Nothing => {}
+
             Taken::Shared(phys) => {
                 crate::share::end(phys, crate::share::Kind::Copy);
                 if let Some(budget) = &self.budget {
@@ -2185,6 +2280,7 @@ impl MemoryObject {
         checked: u64,
     ) -> Fault {
         let mut pages = self.pages.lock();
+
         let mine = |r: Option<&aspace::RegionOf>| {
             r.filter(|r| core::ptr::eq(&*r.mem, self))
                 .map(|r| (r.page(virt), r.perms))
@@ -2207,6 +2303,7 @@ impl MemoryObject {
             if self.is_changing(index) {
                 return Fault::Busy(index);
             }
+
             if write && state.write_waits(index) {
                 return Fault::Stable(index);
             }
@@ -2228,6 +2325,7 @@ impl MemoryObject {
                     Err(_) => Fault::OutOfMemory,
                 };
             }
+
             // With dirty tracking, a page becomes writable through a
             // mapping only on a write, which marks it dirty.
             let writable = !shared
@@ -2243,6 +2341,7 @@ impl MemoryObject {
                 executable: perms & PERM_EXECUTE != 0,
                 policy: Policy::Cached,
             };
+
             return match space.replace(virt, phys, access) {
                 Ok(()) => Fault::Resolved,
                 Err(_) => Fault::OutOfMemory,
@@ -2260,6 +2359,7 @@ impl MemoryObject {
             {
                 return Fault::Recorded(phys);
             }
+
             (None, Some(phys)) if self.needs_copy(&pages, index, phys) => {
                 // A store gets a frame of its own, and a load maps the
                 // shared one so that the next store faults.
@@ -2267,6 +2367,7 @@ impl MemoryObject {
                     if self.class(&pages, index, phys) == Write::Group {
                         return Fault::Group(phys);
                     }
+
                     return match self.break_slot(&mut pages, index) {
                         Ok(()) => Fault::Changed(index),
                         Err(_) => Fault::OutOfMemory,
@@ -2293,6 +2394,7 @@ impl MemoryObject {
             executable: perms & PERM_EXECUTE != 0,
             policy: self.physical.map_or(Policy::Cached, |(_, policy)| policy),
         };
+
         // The region may have gone while the zero page was being removed.
         if !space.with_region(virt, |r| mine(r) == Some((index, perms))) {
             return Fault::Denied;
@@ -2346,6 +2448,7 @@ impl MemoryObject {
             let Some((index, perms)) = space.with_region(virt, mine) else {
                 return Err(Error::InvalidArgs);
             };
+
             if !aspace::allows(perms, write, false) || index >= pages.count() {
                 return Err(Error::InvalidArgs);
             }
@@ -2365,6 +2468,7 @@ impl MemoryObject {
             return Err(Error::NotSupported);
         }
         let mut checked = 0;
+
         loop {
             let pages = self.pages.lock();
             self.check_writable()?;
@@ -2390,6 +2494,7 @@ impl MemoryObject {
     ) -> Result<Option<Held>, Error> {
         if let Some((base, policy)) = self.physical {
             drop(pages);
+
             let virt = crate::arch::physical_page_map(base + index * PAGE_SIZE, policy)
                 .ok_or(Error::NoMemory)?;
             return Ok(Some(Held {
@@ -2410,6 +2515,7 @@ impl MemoryObject {
                 self.obtain(index)?;
                 return Ok(None);
             };
+
             if self.is_changing(index) {
                 drop(state);
                 drop(pages);
@@ -2423,6 +2529,7 @@ impl MemoryObject {
                 self.wait_stable(index)?;
                 return Ok(None);
             }
+
             if write && *checked != phys && self.may_be_recorded(&pages, index, phys) {
                 drop(state);
                 drop(pages);
@@ -2448,6 +2555,7 @@ impl MemoryObject {
                 true => match crate::share::hold(phys) {
                     crate::share::Hold::Plain => false,
                     crate::share::Hold::Counted => true,
+
                     crate::share::Hold::Moved => {
                         drop(state);
                         drop(pages);
@@ -2465,6 +2573,7 @@ impl MemoryObject {
                 return Err(e);
             }
             drop(state);
+
             pages.pin();
             return Ok(Some(Held {
                 mem: self.clone(),
@@ -2478,6 +2587,7 @@ impl MemoryObject {
             self.wait_settled(index)?;
             return Ok(None);
         }
+
         let Some(phys) = pages.frame(index) else {
             if Self::is_pending(&pages, index) {
                 drop(pages);
@@ -2489,6 +2599,7 @@ impl MemoryObject {
             self.settle(index, index + 1);
             return Ok(None);
         };
+
         if write && *checked != phys && self.may_be_recorded(&pages, index, phys) {
             drop(pages);
             wait_recorded(phys, self.header.koid())?;
@@ -2520,6 +2631,7 @@ impl MemoryObject {
             },
             false => false,
         };
+
         pages.pin();
         Ok(Some(Held {
             mem: self.clone(),
@@ -2538,6 +2650,7 @@ impl MemoryObject {
             return Err(Error::WrongType);
         }
         let mut pages = self.pages.lock();
+
         if pages.pending.is_some() {
             return Err(Error::WrongType);
         }
@@ -2552,6 +2665,7 @@ impl MemoryObject {
         for index in 0..count {
             let phys = match pages.frame(index) {
                 Some(phys) => phys,
+
                 None => match self.alloc(&mut pages, index) {
                     Ok(phys) => phys,
                     Err(e) => {
@@ -2562,6 +2676,7 @@ impl MemoryObject {
             };
             frames.push(phys);
         }
+
         if result.is_ok() {
             pages.pin();
         }
@@ -2593,6 +2708,7 @@ impl MemoryObject {
         work: &mut Work<F>,
     ) -> Result<Source, Error> {
         debug_assert!(!self.is_physical());
+
         let first = offset / PAGE_SIZE;
 
         let count = match len {
@@ -2603,6 +2719,7 @@ impl MemoryObject {
         if let Some(budget) = budget {
             budget.charge_kernel(bytes)?;
         }
+
         let mut source = Source {
             mem: self.clone(),
             offset,
@@ -2624,6 +2741,7 @@ impl MemoryObject {
                     work.item();
                     self.obtain(index)?;
                 }
+
                 if exclusive {
                     self.wait_unpinned();
                 }
@@ -2636,6 +2754,7 @@ impl MemoryObject {
                     return Err(Error::AccessDenied);
                 }
                 pages.check_range(offset, len)?;
+
                 if (first..first + count).all(|i| pages.frame(i).is_some()) {
                     source
                         .frames
@@ -2671,6 +2790,7 @@ impl MemoryObject {
                 }
                 pages = self.pages.lock();
             }
+
             let found = pages.check_range(offset, len).map(|()| pages.frame(index));
             drop(pages);
             match found {
@@ -2707,6 +2827,7 @@ impl MemoryObject {
                 return Err(e);
             }
         }
+
         let Some(phys) = crate::frames::alloc_frame() else {
             self.release(1);
             return Err(Error::NoMemory);
@@ -2737,6 +2858,7 @@ impl MemoryObject {
     /// frames.
     fn free(&self, frames: impl IntoIterator<Item = Frame>) {
         const BATCH: usize = 64;
+
         let mut frames = frames.into_iter();
         let mut count = 0;
         let mut since_check = 0;
@@ -2762,6 +2884,7 @@ impl MemoryObject {
                 *mark = frame.is_shared();
                 len += 1;
             }
+
             if len == 0 {
                 break;
             }
@@ -2784,6 +2907,7 @@ impl MemoryObject {
                             charges.remove(&phys);
                         }
                         drop(charges);
+
                         // None of this object's pages uses the frame as
                         // lent any more.
                         if last {
@@ -2795,6 +2919,7 @@ impl MemoryObject {
                         };
                         continue;
                     }
+
                     if let Some(Charge::Supplied(budget)) = charges.remove(&phys) {
                         supplied = Some(budget);
                     }
@@ -2816,6 +2941,7 @@ impl MemoryObject {
                 if self.paged.is_none() && !copies[i] && marked[i] {
                     crate::share::forget_members(phys, self.header.koid());
                 }
+
                 give[i] = match (crate::share::release(phys, kind), supplied) {
                     (Released::Alone, Some(budget)) => Give::Supplied(budget),
                     (Released::Alone, None) => Give::Own,
@@ -2845,6 +2971,7 @@ impl MemoryObject {
                             budget.release_kernel(PAGE_ENTRY_COST);
                         }
                     }
+
                     // A supplied frame's charge goes back to its own
                     // budget.
                     Give::Supplied(Some(budget)) => {
@@ -2881,6 +3008,7 @@ impl MemoryObject {
         if self.is_physical() {
             return Err(Error::NotSupported);
         }
+
         self.check_range(offset, len)?;
         let mut done = 0;
 
@@ -2909,6 +3037,7 @@ impl MemoryObject {
                         if state.revoked() {
                             return Err(Error::AccessDenied);
                         }
+
                         let Some(phys) = frame else {
                             continue;
                         };
@@ -2926,6 +3055,7 @@ impl MemoryObject {
                             checked = phys;
                             continue;
                         }
+
                         if self.needs_copy(&pages, index, phys) {
                             drop(state);
                             if self.class(&pages, index, phys) == Write::Group {
@@ -2938,6 +3068,7 @@ impl MemoryObject {
                             self.settle(index, index + 1);
                             continue;
                         }
+
                         state.written(index)?;
                         phys
                     }
@@ -2950,6 +3081,7 @@ impl MemoryObject {
                         checked = phys;
                         continue;
                     }
+
                     (None, Some(phys)) if self.needs_copy(&pages, index, phys) => {
                         if self.class(&pages, index, phys) == Write::Group {
                             drop(pages);
@@ -2968,6 +3100,7 @@ impl MemoryObject {
                         self.resolve_pending(index)?;
                         continue;
                     }
+
                     (None, None) => {
                         self.alloc_changing(&mut pages, index)?;
                         drop(pages);
@@ -3004,6 +3137,7 @@ impl MemoryObject {
                     self.resolve_pending(index)?;
                 }
             }
+
             let mut pages = self.pages.lock();
             // The object may have shrunk since the last piece.
             pages.check_range(from * PAGE_SIZE, (to - from) * PAGE_SIZE)?;
@@ -3018,6 +3152,7 @@ impl MemoryObject {
                     break;
                 }
             }
+
             drop(pages);
             self.settle(from, to);
             result
@@ -3045,11 +3180,13 @@ impl MemoryObject {
             if from >= end {
                 return Ok(());
             }
+
             // The pending pages read as zero from now on; they have no
             // frames, so this stands also if freeing the others fails.
             let ended = match pages.pending.as_mut() {
                 Some(pending) => {
                     pending.cut(from, end)?;
+
                     if pending.ranges.is_empty() {
                         pages.pending.take()
                     } else {
@@ -3084,6 +3221,7 @@ impl MemoryObject {
                 crate::sched::yield_now();
                 continue;
             }
+
             // The bytes of the last page past a smaller size are zeroed
             // in place, which a frame that slots of other objects see too
             // must not be: it gets a frame of its own first, once the
@@ -3102,6 +3240,7 @@ impl MemoryObject {
                 {
                     if self.is_changing(tail) {
                         drop(pages);
+
                         self.wait_settled(tail)?;
                     } else if self.class(&pages, tail, phys) == Write::Group {
                         drop(pages);
@@ -3112,6 +3251,7 @@ impl MemoryObject {
                         self.settle(tail, tail + 1);
                     }
                 }
+
                 _ => break pages,
             }
         };
@@ -3127,6 +3267,7 @@ impl MemoryObject {
         if refused != 0 {
             return Err(Error::AccessDenied);
         }
+
         let old = pages.count();
         let resized = pages.set_size(size, max_size())?;
         if let Some((phys, from)) = resized.zero {
@@ -3145,6 +3286,7 @@ impl MemoryObject {
                 // A tail never splits a range, so this needs no room.
                 let cut = pending.cut(new, old);
                 debug_assert!(cut.is_ok(), "cutting a tail needs no new range");
+
                 if pending.ranges.is_empty() {
                     pages.pending.take()
                 } else {
@@ -3153,6 +3295,7 @@ impl MemoryObject {
             }
             None => None,
         };
+
         pages.set_trimming(true);
         drop(pages);
         drop(ended);
@@ -3165,6 +3308,7 @@ impl MemoryObject {
 
             loop {
                 let mut pages = self.pages.lock();
+
                 if pages.pinned() {
                     // Kernel copies may still use the frames, which stay
                     // until the last of them ends.
@@ -3176,9 +3320,11 @@ impl MemoryObject {
                                 }
                                 removed.pop_first();
                             }
+
                             _ => break true,
                         }
                     };
+
                     if !kept {
                         drop(pages);
                         self.wait_unpinned();
@@ -3194,6 +3340,7 @@ impl MemoryObject {
                         state.removed(index);
                     }
                 }
+
                 drop(pages);
                 self.free(core::iter::from_fn(|| match removed.first_key_value() {
                     Some((&index, _)) if index < to => removed.pop_first().map(|(_, phys)| phys),
@@ -3216,6 +3363,7 @@ impl MemoryObject {
             (_, _, Some(Fixed::Pinned)) => KIND_PINNED,
             _ => KIND_ANONYMOUS,
         };
+
         // The pages keep only `RESIZABLE`; a paged object's paging state
         // keeps whether it was created with `TRACK_DIRTY` and `STABLE`.
         let paging = self.paged.as_ref().map_or(0, |p| {
@@ -3256,6 +3404,7 @@ impl Held {
                 }
                 self.mem.unpin(work)
             }
+
             // SAFETY: the mapping came from `physical_page_map`, and the hold
             // that used it is gone.
             Some(Backing::Mapped(virt)) => unsafe { crate::arch::physical_page_unmap(virt) },
@@ -3298,6 +3447,7 @@ pub struct Source {
     mem: Arc<MemoryObject>,
     offset: u64,
     frames: Vec<Option<u64>>,
+
     pinned: bool,
     charged: Option<(Arc<Budget>, u64)>,
     /// Frames the kernel copied recorded pages into, which `frames` then
@@ -3313,6 +3463,7 @@ impl Source {
         let index = (at / PAGE_SIZE - self.offset / PAGE_SIZE) as usize;
         let inside = (at % PAGE_SIZE) as usize;
         assert!(inside + buf.len() <= PAGE_SIZE as usize);
+
         match self.frames[index] {
             // SAFETY: the frame is pinned, so it stays allocated, and the
             // direct map covers it. Writers may change it meanwhile, which
@@ -3338,12 +3489,14 @@ impl Source {
     ) -> Result<(), Error> {
         let mut targets: Vec<u64> = {
             let mut v = Vec::new();
+
             for t in targets {
                 v.try_reserve(1).map_err(|_| Error::NoMemory)?;
                 v.push(t);
             }
             v
         };
+
         if targets.is_empty() {
             return Ok(());
         }
@@ -3359,6 +3512,7 @@ impl Source {
                 continue;
             }
             self.copies.try_reserve(1).map_err(|_| Error::NoMemory)?;
+
             if let Some(budget) = budget {
                 budget.charge_kernel(PAGE_SIZE)?;
             }
@@ -3379,6 +3533,7 @@ impl Source {
                     PAGE_SIZE as usize,
                 );
             }
+
             self.copies.push(copy);
             self.frames[index] = Some(copy);
         }
@@ -3446,9 +3601,11 @@ impl Mapping {
     ) -> Result<Mapping, Error> {
         let entry = crate::fallible::try_box(Entry {
             mem: mem.clone(),
+
             key,
             writable,
         })?;
+
         let _claim = nodes::claim_insert()?;
         mem.mappings.lock().insert(key, space);
         if writable {
@@ -3507,6 +3664,7 @@ impl<'a> Supplying<'a> {
         allowed: impl FnOnce() -> Result<(), Error>,
     ) -> Result<Supplying<'a>, Error> {
         let _pages = mem.pages.lock();
+
         allowed()?;
         mem.supplies.fetch_add(1, Ordering::Relaxed);
         Ok(Supplying(mem))
@@ -3527,6 +3685,7 @@ impl Drop for Supplying<'_> {
 fn unmap_group_members(frames: &[u64]) -> Result<(), Error> {
     // The objects, each with the span of pages to unmap.
     let mut objects: Vec<(Arc<MemoryObject>, u64, u64)> = Vec::new();
+
     for &phys in frames {
         for (mem, index) in crate::share::members(phys)? {
             match objects.iter_mut().find(|(o, _, _)| Arc::ptr_eq(o, &mem)) {
@@ -3534,6 +3693,7 @@ fn unmap_group_members(frames: &[u64]) -> Result<(), Error> {
                     *first = (*first).min(index);
                     *end = (*end).max(index + 1);
                 }
+
                 None => {
                     objects.try_reserve(1).map_err(|_| Error::NoMemory)?;
                     objects.push((mem, index, index + 1));
@@ -3550,6 +3710,7 @@ fn unmap_group_members(frames: &[u64]) -> Result<(), Error> {
             let _pages = mem.pages.lock();
             mem.mapped_writable()
         };
+
         if writable {
             mem.unmap_in_steps(first, end);
         }
@@ -3589,6 +3750,7 @@ pub(crate) fn wait_recorded(phys: u64, me: u64) -> Result<bool, Error> {
                 // Revoked, or its pager is gone: the write goes on.
                 Err(_) => {}
             }
+
             waited = true;
         }
     }
@@ -3612,12 +3774,14 @@ struct Joined {
 pub(crate) fn move_group(phys: u64) -> Result<(), Error> {
     let charge = match crate::share::begin_move(phys) {
         crate::share::Begin::Gone => return Ok(()),
+
         crate::share::Begin::Busy => {
             let _ = crate::sched::sleep_until(crate::arch::monotonic_now() + 1_000_000);
             return Ok(());
         }
         crate::share::Begin::Ready(charge) => charge,
     };
+
     let moved = move_members(phys, &charge);
     crate::share::end_move(phys, matches!(moved, Ok(true)));
     if matches!(moved, Ok(false)) {
@@ -3665,6 +3829,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
     // can no longer fail once pages are replaced.
     for (mem, index) in members {
         let pages = mem.pages.lock();
+
         let Some(lender) = mem.member_kind(&pages, index, phys) else {
             continue;
         };
@@ -3673,6 +3838,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
             unwind(joined);
             return Ok(false);
         }
+
         // The anchor's new slot is charged as its old one was, and that
         // one's entry goes back when it ends.
         if !lender
@@ -3691,6 +3857,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
             false => Ok(None),
         });
         drop(pages);
+
         match prepared {
             Ok(claim) => joined.push(Joined {
                 mem,
@@ -3698,6 +3865,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
                 lender,
                 claim,
             }),
+
             Err(e) => {
                 if !lender && let Some(budget) = &mem.budget {
                     budget.release_kernel(PAGE_ENTRY_COST);
@@ -3718,6 +3886,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
         j.mem.unmap_in_steps(j.index, j.index + 1);
     }
     let mut moved: Vec<(Arc<MemoryObject>, u64)> = Vec::new();
+
     if moved.try_reserve_exact(joined.len()).is_err() {
         unwind(joined);
         return Err(Error::NoMemory);
@@ -3737,6 +3906,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
         unwind(joined);
         return Err(Error::NoMemory);
     };
+
     // SAFETY: the new frame was just allocated, and the old one stays
     // allocated while the group uses it: no store reaches it meanwhile, as
     // the writers wait for the move and no writable translation is left.
@@ -3756,6 +3926,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
         return Err(Error::NoMemory);
     }
     named.extend(joined.iter().map(|j| (j.mem.clone(), j.index)));
+
     if let Err(e) =
         crate::share::create_moved(new, charge.clone(), joined.len() as u64, lent, &named)
     {
@@ -3772,6 +3943,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
             true => crate::share::Kind::Lent,
             false => crate::share::Kind::Owner,
         };
+
         if pages.frame(j.index) != Some(phys) {
             // It left the frame since: evicted, discarded or shrunk.
             drop(pages);
@@ -3781,6 +3953,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
             {
                 budget.release_kernel(PAGE_ENTRY_COST);
             }
+
             if crate::share::skip_moved(new, kind) {
                 free_new_frame(new, charge);
             }
@@ -3798,6 +3971,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
             }
             drop(claim);
         }
+
         j.mem.leave(j.index, j.index + 1, old);
         drop(pages);
         moved.push((j.mem, j.index));
@@ -3809,6 +3983,7 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
         mem.unmap_in_steps(*index, *index + 1);
     }
     let did = !moved.is_empty();
+
     for (mem, index) in moved {
         if let Some(old) = mem.unmark(index, index + 1) {
             mem.end_old(old);
@@ -3832,6 +4007,7 @@ impl MemoryObject {
         if pages.frame(index) != Some(phys) || !pages.is_shared(index) || pages.is_copy(index) {
             return None;
         }
+
         match &self.paged {
             None => Some(false),
             Some(paged) => {
@@ -3851,6 +4027,7 @@ impl MemoryObject {
                 self.free([old]);
                 return;
             }
+
             if pages.orphan(old).is_ok() {
                 return;
             }
@@ -3870,6 +4047,7 @@ fn in_pieces(
     mut piece: impl FnMut(u64, u64) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut from = first;
+
     while from < end {
         let to = end.min(from.saturating_add(ITEM_STEP as u64));
         piece(from, to)?;
@@ -3925,6 +4103,7 @@ mod tests {
         let mut out = alloc::vec![0u8; len as usize];
         // Reads stay within one page.
         let mut done = 0;
+
         while done < len {
             let n = (PAGE_SIZE - (offset + done) % PAGE_SIZE).min(len - done);
             held.read(offset + done, &mut out[done as usize..(done + n) as usize]);
@@ -3942,6 +4121,7 @@ mod tests {
         let start = arena.free();
         let source = MemoryObject::new(None, 4 * PAGE_SIZE, 0).unwrap();
         fill(&source, 0, PAGE_SIZE, 0x11);
+
         // The second page stays zero and the third is written in part.
         fill(&source, 2 * PAGE_SIZE + 100, 50, 0x33);
         fill(&source, 3 * PAGE_SIZE, PAGE_SIZE, 0x44);
@@ -3960,6 +4140,7 @@ mod tests {
                 .iter()
                 .eq([0u8, 0x33].iter().chain([0x33u8; 49].iter()))
         );
+
         // Writes to either object stay in it.
         fill(&clone, 0, 10, 0x99);
         fill(&source, PAGE_SIZE + PAGE_SIZE, 10, 0x77);
@@ -3976,6 +4157,7 @@ mod tests {
         let arena = mock::Arena::new(64);
         let (owner_budget, caller) = (Budget::root(), Budget::root());
         let start = arena.free();
+
         let source = MemoryObject::new(Some(&owner_budget), 3 * PAGE_SIZE, 0).unwrap();
         fill(&source, 0, PAGE_SIZE, 0x11);
         fill(&source, 2 * PAGE_SIZE, PAGE_SIZE, 0x22);
@@ -3983,6 +4165,7 @@ mod tests {
             let pages = source.pages.lock();
             (pages.frame(0).unwrap(), pages.frame(2).unwrap())
         };
+
         let base = caller.usage();
         let mut work = Work::new(no_preempt);
         let clone = source
@@ -4001,6 +4184,7 @@ mod tests {
             assert_eq!(pages.frame(1), None);
             assert!(pages.is_copy(0) && pages.is_copy(2));
         }
+
         // Each side's write gives it a frame of its own, once.
         fill(&source, 0, 4, 0xaa);
         assert_ne!(source.pages.lock().frame(0), Some(first));
@@ -4014,6 +4198,7 @@ mod tests {
         // place; the frame of the clone's page is the source's.
         fill(&clone, 0, 4, 0xcc);
         assert_eq!(clone.pages.lock().frame(0), Some(first));
+
         fill(&source, 2 * PAGE_SIZE, 4, 0xdd);
         assert_eq!(source.pages.lock().frame(2), Some(third));
         assert_eq!(arena.free(), start - 4);
@@ -4031,6 +4216,7 @@ mod tests {
         let source = MemoryObject::new(Some(&owner_budget), 3 * PAGE_SIZE, 0).unwrap();
         fill(&source, 0, 3 * PAGE_SIZE, 0x5a);
         let mut work = Work::new(no_preempt);
+
         let clone = source
             .clone_range(0, 3 * PAGE_SIZE, 0, &caller, &mut work)
             .unwrap();
@@ -4052,6 +4238,7 @@ mod tests {
         let source = MemoryObject::new(Some(&owner_budget), 2 * PAGE_SIZE, 0).unwrap();
         fill(&source, 0, 2 * PAGE_SIZE, 0x5a);
         let mut work = Work::new(no_preempt);
+
         // Room for the clone object and the table's entries, but not for the
         // slots' entries.
         let room = size_of::<MemoryObject>() as u64 + 2 * crate::share::SHARE_COST + 1;
@@ -4070,6 +4257,7 @@ mod tests {
         let arena = mock::Arena::new(64);
         let budget = Budget::root();
         let start = arena.free();
+
         let source = MemoryObject::new(Some(&budget), PAGE_SIZE, RESIZABLE).unwrap();
         fill(&source, 0, PAGE_SIZE, 0x5a);
         let mut work = Work::new(no_preempt);
@@ -4086,6 +4274,7 @@ mod tests {
                 .iter()
                 .all(|&b| b == 0)
         );
+
         assert_eq!(
             bytes(&clone, 0, PAGE_SIZE),
             alloc::vec![0x5a; PAGE_SIZE as usize]
@@ -4102,6 +4291,7 @@ mod tests {
         let _arena = mock::Arena::new(8);
         let budget = Budget::root();
         let (object, port) = paged(&budget, 1);
+
         let unreferenced = || object.header().signals() & signals::UNREFERENCED != 0;
         assert!(unreferenced() && object.uses() == 0);
         let mut table = HandleTable::new();
@@ -4119,6 +4309,7 @@ mod tests {
         assert!(!unreferenced() && object.uses() == 1);
         let second = table.duplicate(copy, rights::SAME_RIGHTS, None);
         assert!(second.is_err(), "the copy cannot duplicate");
+
         // Narrowing a handle with MANAGE to one without makes a use before
         // the old one goes.
         let narrowed = table.replace(manage, rights::READ | rights::MAP).unwrap();
@@ -4142,6 +4333,7 @@ mod tests {
         let cloned = entry.clone();
         assert_eq!(object.uses(), 2);
         assert_eq!(object.header().signals() & signals::UNREFERENCED, 0);
+
         drop(entry);
         assert_eq!(object.header().signals() & signals::UNREFERENCED, 0);
         drop(cloned);
@@ -4162,6 +4354,7 @@ mod tests {
         let budget = Budget::root();
         let start = arena.free();
         let mut work = Work::new(no_preempt);
+
         let source = MemoryObject::new(Some(&budget), 2 * PAGE_SIZE, 0).unwrap();
         fill(&source, 0, 2 * PAGE_SIZE, 0x5a);
         let middle = source
@@ -4179,6 +4372,7 @@ mod tests {
             bytes(&last, 0, PAGE_SIZE),
             alloc::vec![0x5a; PAGE_SIZE as usize]
         );
+
         fill(&last, PAGE_SIZE, 8, 2);
         assert_eq!(bytes(&last, PAGE_SIZE, 8)[..], [2u8; 8]);
         drop(last);
@@ -4192,6 +4386,7 @@ mod tests {
         let (owner_budget, caller) = (Budget::root(), Budget::root());
         let start = arena.free();
         let (object, lent) = shared_page(&owner_budget);
+
         let mut work = Work::new(no_preempt);
         let clone = object
             .clone_range(0, PAGE_SIZE, 0, &caller, &mut work)
@@ -4206,6 +4401,7 @@ mod tests {
         assert!(crate::share::has_copies(lent));
         drop(clone);
         assert!(!crate::share::has_copies(lent));
+
         crate::share::end(lent, crate::share::Kind::Lent);
         drop(object);
         assert_eq!(
@@ -4233,6 +4429,7 @@ mod tests {
         let refused = source.clone_range(0, 2 * PAGE_SIZE, 0, &caller, &mut work);
         assert_eq!(refused.err(), Some(Error::NoResources));
         assert!(frames.iter().all(|&phys| !crate::share::has_copies(phys)));
+
         assert_eq!(caller.usage(), (0, 0));
         // Nothing is left of the clone: the source writes in place.
         fill(&source, 0, 4, 1);
@@ -4247,6 +4444,7 @@ mod tests {
         let arena = mock::Arena::new(16);
         let budget = Budget::root();
         let start = arena.free();
+
         let object = MemoryObject::new(Some(&budget), 2 * PAGE_SIZE, 0).unwrap();
         let after_new = budget.usage();
         fill(&object, 0, 2 * PAGE_SIZE, 0x5a);
@@ -4261,6 +4459,7 @@ mod tests {
         // The object goes: the unshared page is freed with its entry, the
         // lent one keeps its page and gives its entry back.
         drop(object);
+
         assert_eq!(arena.free(), start - 1);
         assert_eq!(budget.usage(), (0, 1));
         // The lend ends: the frame is freed and the page given back.
@@ -4276,6 +4475,7 @@ mod tests {
         let budget = Budget::root();
         let start = arena.free();
         let object = MemoryObject::new(Some(&budget), PAGE_SIZE, 0).unwrap();
+
         fill(&object, 0, PAGE_SIZE, 1);
         let phys = object.pages.lock().frame(0).unwrap();
         crate::share::lend(phys, Some(&budget), None).unwrap();
@@ -4304,6 +4504,7 @@ mod tests {
         let object = MemoryObject::new(Some(&owner), 2 * PAGE_SIZE, 0).unwrap();
         fill(&object, 0, 2 * PAGE_SIZE, 7);
         lender.lend(0, 2 * PAGE_SIZE, &object, 0).unwrap();
+
         // The lent frames stay charged to the owner and are used twice.
         assert_eq!(arena.free(), start - 2);
         drop(lender);
@@ -4326,6 +4527,7 @@ mod tests {
         let object = MemoryObject::new(Some(&owner), PAGE_SIZE, 0).unwrap();
         fill(&object, 0, PAGE_SIZE, 7);
         lender.lend(0, PAGE_SIZE, &object, 0).unwrap();
+
         drop(object);
         // The page stays with the lender, charged to the owner's budget,
         // and the owner's entry went with its slot.
@@ -4349,6 +4551,7 @@ mod tests {
         fill(&object, 0, PAGE_SIZE, 7);
         lender.lend(0, PAGE_SIZE, &object, 0).unwrap();
         drop(lender);
+
         // The lend is over, and the table still has an entry for the
         // frame, which the owner holds.
         receiver.supply(0, PAGE_SIZE, &object, 0).unwrap();
@@ -4383,6 +4586,7 @@ mod tests {
         let start = arena.free();
         let (object, shared) = shared_page(&budget);
         let before = bytes(&object, 0, PAGE_SIZE);
+
         {
             let mut pages = object.pages.lock();
             object.break_slot(&mut pages, 0).unwrap();
@@ -4401,6 +4605,7 @@ mod tests {
         assert_eq!(budget.usage().1, 2);
         // Writes to the page no longer reach the shared frame.
         fill(&object, 0, 8, 0xff);
+
         assert!(crate::share::is_lent(shared));
         assert_eq!(frame_head(shared, 8), alloc::vec![0x3c; 8]);
         crate::share::end(shared, crate::share::Kind::Lent);
@@ -4419,6 +4624,7 @@ mod tests {
         let start = arena.free();
         let used = budget.usage();
         budget.set_limits(u64::MAX, 1);
+
         let mut pages = object.pages.lock();
         assert_eq!(object.break_slot(&mut pages, 0), Err(Error::NoResources));
         assert_eq!((pages.frame(0), pages.is_shared(0)), (Some(shared), true));
@@ -4437,6 +4643,7 @@ mod tests {
         let budget = Budget::root();
         let (object, shared) = shared_page(&budget);
         assert_eq!(arena.free(), 0);
+
         let used = budget.usage();
         let mut pages = object.pages.lock();
         assert_eq!(object.break_slot(&mut pages, 0), Err(Error::NoMemory));
@@ -4459,6 +4666,7 @@ mod tests {
             let mut pages = object.pages.lock();
             object.break_slot(&mut pages, 0).unwrap();
         }
+
         object.settle(0, 1);
         // The old frame is still this slot's use, which the unpin ends.
         assert_eq!(arena.free(), start - 2);
@@ -4476,6 +4684,7 @@ mod tests {
     fn copied_page(budget: &Arc<Budget>) -> (Arc<MemoryObject>, u64) {
         let object = MemoryObject::new(Some(budget), PAGE_SIZE, 0).unwrap();
         fill(&object, 0, PAGE_SIZE, 0x3c);
+
         let mut pages = object.pages.lock();
         let phys = pages.frame(0).unwrap();
         crate::share::copy(phys, Some(budget), None).unwrap();
@@ -4503,6 +4712,7 @@ mod tests {
         assert_ne!(mine, shared);
         // The clone's frame keeps the bytes it had.
         assert_eq!(frame_head(shared, 40), alloc::vec![0x3c; 40]);
+
         let own = frame_head(mine, 40);
         assert!(own[..10].iter().all(|&b| b == 0x3c));
         assert!(own[10..30].iter().all(|&b| b == 0x99));
@@ -4522,6 +4732,7 @@ mod tests {
         let budget = Budget::root();
         let (object, shared) = shared_page(&budget);
         let start = arena.free();
+
         fill(&object, 0, 8, 0x11);
         // The lenders and the owner are one object, which sees the write.
         assert_eq!(object.pages.lock().frame(0), Some(shared));
@@ -4537,6 +4748,7 @@ mod tests {
         let budget = Budget::root();
         let start = arena.free();
         let object = MemoryObject::new(Some(&budget), PAGE_SIZE, RESIZABLE).unwrap();
+
         fill(&object, 0, PAGE_SIZE, 0x3c);
         let shared = {
             let mut pages = object.pages.lock();
@@ -4555,6 +4767,7 @@ mod tests {
                 .iter()
                 .all(|&b| b == 0x3c)
         );
+
         let own = frame_head(mine, PAGE_SIZE as usize);
         assert!(own[..100].iter().all(|&b| b == 0x3c));
         assert!(own[100..].iter().all(|&b| b == 0));
@@ -4570,6 +4783,7 @@ mod tests {
         let budget = Budget::root();
         let object = MemoryObject::new(Some(&budget), PAGE_SIZE, RESIZABLE).unwrap();
         fill(&object, 0, PAGE_SIZE, 0x3c);
+
         let shared = {
             let mut pages = object.pages.lock();
             let phys = pages.frame(0).unwrap();
@@ -4577,6 +4791,7 @@ mod tests {
             pages.mark_shared(0);
             phys
         };
+
         object.seal(SEAL_SHRINK).unwrap();
         let (free, used) = (arena.free(), budget.usage());
         assert_eq!(object.set_size(100), Err(Error::AccessDenied));
@@ -4593,6 +4808,7 @@ mod tests {
         let object = MemoryObject::new(Some(&budget), PAGE_SIZE, RESIZABLE).unwrap();
         fill(&object, 0, PAGE_SIZE, 0x3c);
         let frame = object.pages.lock().frame(0).unwrap();
+
         object.set_size(100).unwrap();
         assert_eq!(object.pages.lock().frame(0), Some(frame));
         assert!(
@@ -4610,6 +4826,7 @@ mod tests {
         let mut pages = owner.pages.lock();
         let phys = pages.frame(0).unwrap();
         crate::share::copy(phys, owner.budget.as_ref(), Some(budget)).unwrap();
+
         pages.mark_shared(0);
         drop(pages);
         budget.charge_kernel(PAGE_ENTRY_COST).unwrap();
@@ -4627,6 +4844,7 @@ mod tests {
         let (owner_budget, clone_budget) = (Budget::root(), Budget::root());
         let start = arena.free();
         let owner = MemoryObject::new(Some(&owner_budget), PAGE_SIZE, 0).unwrap();
+
         fill(&owner, 0, PAGE_SIZE, 0x3c);
         let shared = owner.pages.lock().frame(0).unwrap();
         let base = clone_budget.usage();
@@ -4642,6 +4860,7 @@ mod tests {
         // The slot's entry went back, and so did the table's, as the owner
         // is the frame's only use.
         assert_eq!(clone_budget.usage(), base);
+
         fill(&owner, 0, 4, 1);
         assert_eq!(owner.pages.lock().frame(0), Some(shared));
         drop(owner);
@@ -4668,6 +4887,7 @@ mod tests {
         // The owner is the only use left of the shared frame now.
         fill(&owner, 0, 4, 2);
         assert_eq!(owner.pages.lock().frame(0), Some(shared));
+
         drop((clone, owner));
         assert_eq!(arena.free(), start);
         assert_eq!(
@@ -4695,6 +4915,7 @@ mod tests {
         fill(&clone, 0, 4, 5);
         assert_eq!(clone.pages.lock().frame(0), Some(shared));
         assert_eq!(frame_head(shared, 4), alloc::vec![5; 4]);
+
         drop(clone);
         assert_eq!(arena.free(), start);
         assert_eq!(
@@ -4713,6 +4934,7 @@ mod tests {
         fill(&owner, 0, PAGE_SIZE, 0x3c);
         let shared = owner.pages.lock().frame(0).unwrap();
         let clone = clone_of(&owner, &user);
+
         drop(owner);
         let (receiver, port) = paged(&user, 1);
         receiver.supply(0, PAGE_SIZE, &clone, 0).unwrap();
@@ -4737,6 +4959,7 @@ mod tests {
         let clone = clone_of(&owner, &user);
         let (receiver, port) = paged(&user, 1);
         receiver.supply(0, PAGE_SIZE, &clone, 0).unwrap();
+
         // The paged object got a copy and the owner's frame is untouched.
         let got = receiver.pages.lock().frame(0).unwrap();
         assert_ne!(got, shared);
@@ -4761,6 +4984,7 @@ mod tests {
         let shared = owner.pages.lock().frame(0).unwrap();
         let clone = clone_of(&owner, &user);
         let (lender, port) = paged(&user, 1);
+
         lender.lend(0, PAGE_SIZE, &owner, 0).unwrap();
         // What is lent is the owner's own frame, and the clone keeps the
         // old one, which no write to the lent page can reach.
@@ -4793,6 +5017,7 @@ mod tests {
         let source = MemoryObject::new(Some(&supplier), PAGE_SIZE, 0).unwrap();
         fill(&source, 0, PAGE_SIZE, 0x3c);
         let (origin, port) = paged(&user, 1);
+
         origin.supply(0, PAGE_SIZE, &source, 0).unwrap();
         drop(source);
         let frame = origin.pages.lock().frame(0).unwrap();
@@ -4812,6 +5037,7 @@ mod tests {
         let own = origin.pages.lock().frame(0).unwrap();
         assert_ne!(own, frame);
         assert_eq!(clone.pages.lock().frame(0), Some(frame));
+
         assert_eq!(frame_head(frame, 4), alloc::vec![0x3c; 4]);
         assert_eq!(frame_head(own, 4), alloc::vec![0x77; 4]);
         assert_eq!(supplier.usage().1, 2);
@@ -4829,6 +5055,7 @@ mod tests {
         let arena = mock::Arena::new(16);
         let (supplier, user) = (Budget::root(), Budget::root());
         let start = arena.free();
+
         let source = MemoryObject::new(Some(&supplier), PAGE_SIZE, 0).unwrap();
         fill(&source, 0, PAGE_SIZE, 0x3c);
         let (origin, port) = paged(&user, 1);
@@ -4844,6 +5071,7 @@ mod tests {
         // The object keeps its frame, which no clone uses any more.
         assert_eq!(origin.pages.lock().frame(0), Some(frame));
         assert!(!crate::share::has_copies(frame));
+
         assert_eq!(frame_head(frame, 4), alloc::vec![0x3c; 4]);
         let copy = clone.pages.lock().frame(0).unwrap();
         assert_eq!(frame_head(copy, 4), alloc::vec![0x55; 4]);
@@ -4861,6 +5089,7 @@ mod tests {
         byte: u8,
     ) -> (Arc<MemoryObject>, Arc<Port>) {
         let source = MemoryObject::new(Some(supplier), PAGE_SIZE, 0).unwrap();
+
         fill(&source, 0, PAGE_SIZE, byte);
         let (origin, port) = paged(user, 1);
         origin.supply(0, PAGE_SIZE, &source, 0).unwrap();
@@ -4876,6 +5105,7 @@ mod tests {
         let (origin, port) = supplied(&supplier, &user, 0x3c);
         let frame = origin.pages.lock().frame(0).unwrap();
         let mut work = Work::new(no_preempt);
+
         let clone = origin
             .clone_range(0, PAGE_SIZE, 0, &user, &mut work)
             .unwrap();
@@ -4901,6 +5131,7 @@ mod tests {
         let clone = origin
             .clone_range(0, PAGE_SIZE, 0, &user, &mut work)
             .unwrap();
+
         origin.pager_op(OP_EVICT, 0, PAGE_SIZE).unwrap();
         assert_eq!(origin.pages.lock().frame(0), None);
         // The frame stays charged to the supplier while the clone uses it.
@@ -4922,6 +5153,7 @@ mod tests {
         let user = Budget::root();
         // Room for the page that is supplied, and for no copy of it.
         let supplier = Budget::child(&root, u64::MAX, 1, None).unwrap();
+
         let start = arena.free();
         let (origin, port) = supplied(&supplier, &user, 0x3c);
         let frame = origin.pages.lock().frame(0).unwrap();
@@ -4936,6 +5168,7 @@ mod tests {
             Ok(())
         });
         assert_eq!(written, Err(Error::NoResources));
+
         // Nothing changed: the object and the clone still use the frame.
         assert_eq!(origin.pages.lock().frame(0), Some(frame));
         assert_eq!(frame_head(frame, 4), alloc::vec![0x3c; 4]);
@@ -4953,6 +5186,7 @@ mod tests {
         byte: u8,
     ) -> (Arc<MemoryObject>, Arc<Port>) {
         let source = MemoryObject::new(Some(supplier), PAGE_SIZE, 0).unwrap();
+
         fill(&source, 0, PAGE_SIZE, byte);
         let (origin, port) = paged(user, 2);
         origin.supply(0, PAGE_SIZE, &source, 0).unwrap();
@@ -4975,6 +5209,7 @@ mod tests {
         let start = arena.free();
         let (origin, port) = half_supplied(&supplier, &user, 0x3c);
         let mut work = Work::new(no_preempt);
+
         let clone = origin
             .clone_range(0, 2 * PAGE_SIZE, 0, &user, &mut work)
             .unwrap();
@@ -4995,6 +5230,7 @@ mod tests {
         assert!(clone.pages.lock().is_copy(1));
         assert!(clone.pages.lock().pending.is_none());
         assert_eq!(origin.uses(), 0);
+
         assert_eq!(frame_head(frame, 4), alloc::vec![0x55; 4]);
         // A write through the origin then gives it a frame of its own.
         fill(&origin, PAGE_SIZE, 4, 0x77);
@@ -5014,6 +5250,7 @@ mod tests {
         let start = arena.free();
         let (origin, port) = half_supplied(&supplier, &user, 0x3c);
         let mut work = Work::new(no_preempt);
+
         let clone = origin
             .clone_range(0, 2 * PAGE_SIZE, 0, &user, &mut work)
             .unwrap();
@@ -5029,6 +5266,7 @@ mod tests {
         clone.decommit(PAGE_SIZE, PAGE_SIZE).unwrap();
         assert!(clone.pages.lock().pending.is_none());
         assert_eq!(origin.uses(), 1);
+
         drop(again);
         assert_eq!(origin.uses(), 0);
         drop(clone);
@@ -5048,6 +5286,7 @@ mod tests {
         let clone = origin
             .clone_range(0, 2 * PAGE_SIZE, RESIZABLE, &user, &mut work)
             .unwrap();
+
         assert_eq!(origin.uses(), 1);
         clone.set_size(PAGE_SIZE).unwrap();
         assert!(clone.pages.lock().pending.is_none());
@@ -5065,6 +5304,7 @@ mod tests {
         let user = Budget::root();
         let start = arena.free();
         let (origin, port) = paged(&user, 4);
+
         let mut work = Work::new(no_preempt);
         let clone = origin
             .clone_range(0, 4 * PAGE_SIZE, 0, &user, &mut work)
@@ -5080,6 +5320,7 @@ mod tests {
         drop(pages);
         // The origin stays in use until the last pending page is gone.
         assert_eq!(origin.uses(), 1);
+
         clone.decommit(0, PAGE_SIZE).unwrap();
         assert_eq!(origin.uses(), 1);
         clone.decommit(3 * PAGE_SIZE, PAGE_SIZE).unwrap();
@@ -5108,6 +5349,7 @@ mod tests {
         let lent = clone.pages.lock().frame(0).unwrap();
         assert_ne!(lent, shared);
         assert!(!clone.pages.lock().is_copy(0));
+
         assert!(crate::share::is_lent(lent) && !crate::share::has_copies(lent));
         assert_eq!(lender.pages.lock().frame(0), Some(lent));
         assert_eq!(frame_head(lent, 4), alloc::vec![0x3c; 4]);
@@ -5136,6 +5378,7 @@ mod tests {
         fill(&owner, 0, 2 * PAGE_SIZE, 0x3c);
         let phys = owner.pages.lock().frame(1).unwrap();
         let (first, port) = paged(&user, 2);
+
         let (second, port2) = paged(&user, 2);
         first.lend(PAGE_SIZE, PAGE_SIZE, &owner, PAGE_SIZE).unwrap();
         second.lend(0, PAGE_SIZE, &owner, PAGE_SIZE).unwrap();
@@ -5157,6 +5400,7 @@ mod tests {
         let (third, port3) = paged(&user, 2);
         third.lend(0, PAGE_SIZE, &owner, PAGE_SIZE).unwrap();
         owner.decommit(PAGE_SIZE, PAGE_SIZE).unwrap();
+
         let mut lenders = alloc::vec![(third.koid(), 0), (second.koid(), 0)];
         lenders.sort_unstable();
         assert_eq!(member_pages(phys), lenders);
@@ -5182,6 +5426,7 @@ mod tests {
         u64,
     ) {
         let owner = MemoryObject::new(Some(owner_budget), PAGE_SIZE, 0).unwrap();
+
         fill(&owner, 0, PAGE_SIZE, 0x3c);
         let (lender, port) = paged(user, 1);
         lender.lend(0, PAGE_SIZE, &owner, 0).unwrap();
@@ -5197,6 +5442,7 @@ mod tests {
         let (owner_budget, user) = (Budget::root(), Budget::root());
         let start = arena.free();
         let (owner, lender, port, clone, old) = lent_and_cloned(&owner_budget, &user);
+
         let used = owner_budget.usage().1;
         fill(&owner, 0, 4, 0x77);
         // The source and the lender use one new frame, charged to the
@@ -5213,6 +5459,7 @@ mod tests {
         assert!(crate::share::is_lent(new) && !crate::share::is_lent(old));
         // A write through the lender is now seen by the source.
         fill(&lender, 0, 4, 0x55);
+
         assert_eq!(frame_head(new, 4), alloc::vec![0x55; 4]);
         assert_eq!(owner.pages.lock().frame(0), Some(new));
         drop(clone);
@@ -5232,6 +5479,7 @@ mod tests {
         let used = owner_budget.usage().1;
         fill(&lender, 0, 4, 0x66);
         let new = lender.pages.lock().frame(0).unwrap();
+
         assert_ne!(new, old);
         assert_eq!(owner.pages.lock().frame(0), Some(new));
         assert_eq!(clone.pages.lock().frame(0), Some(old));
@@ -5251,6 +5499,7 @@ mod tests {
         let (root, user) = (Budget::root(), Budget::root());
         let owner_budget = Budget::child(&root, u64::MAX, 1, None).unwrap();
         let start = arena.free();
+
         let (owner, lender, port, clone, old) = lent_and_cloned(&owner_budget, &user);
         let mut work = Work::new(no_preempt);
         let written = lender.write(0, 4, &mut work, |to| {
@@ -5266,6 +5515,7 @@ mod tests {
         assert!(!owner.is_changing(0) && !lender.is_changing(0));
         assert_eq!(frame_head(old, 4), alloc::vec![0x3c; 4]);
         assert_eq!(owner_budget.usage().1, 1);
+
         // The group can move once there is room.
         owner_budget.set_limits(u64::MAX, 2);
         fill(&lender, 0, 4, 0x66);
@@ -5281,6 +5531,7 @@ mod tests {
         let arena = mock::Arena::new(16);
         let (owner_budget, user) = (Budget::root(), Budget::root());
         let start = arena.free();
+
         let owner = MemoryObject::new(Some(&owner_budget), PAGE_SIZE, 0).unwrap();
         fill(&owner, 0, PAGE_SIZE, 0x3c);
         let (lender, port) = paged(&user, 1);
@@ -5297,6 +5548,7 @@ mod tests {
         // Once it ended a clone takes it, and a write that begins then
         // moves the group first.
         crate::share::copy(phys, owner.budget.as_ref(), Some(&user)).unwrap();
+
         assert_eq!(crate::share::hold(phys), crate::share::Hold::Moved);
         crate::share::end(phys, crate::share::Kind::Copy);
         drop((lender, port, owner));
@@ -5314,6 +5566,7 @@ mod tests {
         fill(&owner, 0, PAGE_SIZE, 0x3c);
         let (lender, port) = paged(&user, 1);
         lender.lend(0, PAGE_SIZE, &owner, 0).unwrap();
+
         let old = owner.pages.lock().frame(0).unwrap();
         let mut work = Work::new(no_preempt);
         // Cloning either of them shares the frame, with no page charged
@@ -5336,6 +5589,7 @@ mod tests {
         assert_eq!(lender.pages.lock().frame(0), Some(new));
         fill(&lender, 1, 3, 0x55);
         assert_eq!(owner.pages.lock().frame(0), Some(new));
+
         assert_eq!(frame_head(new, 4), alloc::vec![0x77, 0x55, 0x55, 0x55]);
         for clone in [&first, &second] {
             assert_eq!(clone.pages.lock().frame(0), Some(old));
