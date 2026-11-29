@@ -31,6 +31,7 @@ pub async fn serve(
                 let _ = r.reply(server.server(), list(&service, q.after));
                 continue;
             }
+
             AccountsRequest::GetLoginMode(q, r) => {
                 let mode = service.login_mode(q.user);
                 let mode = mode.map(|mode| AccountsGetLoginModeResponse { mode });
@@ -50,6 +51,7 @@ pub async fn serve(
                     let user = v.authenticate(c, &q.name, password).await;
                     r.reply(s, user.map(|user| AccountsAuthenticateResponse { user }))
                 }
+
                 AccountsRequest::CreateUser(q, r) => {
                     let password = Secret(q.password);
                     let created = v
@@ -71,6 +73,7 @@ pub async fn serve(
                     let set = v.set_kind(c, q.user, q.kind).await;
                     r.reply(s, set.map(|()| AccountsSetKindResponse {}))
                 }
+
                 AccountsRequest::SetFullName(q, r) => {
                     let set = v.set_full_name(c, q.user, &q.full_name).await;
                     r.reply(s, set.map(|()| AccountsSetFullNameResponse {}))

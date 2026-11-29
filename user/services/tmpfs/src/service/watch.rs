@@ -41,6 +41,7 @@ fn selects(mask: WatchMask, kind: WatchKind) -> bool {
         WatchKind::Created => WatchMask::CREATED,
         WatchKind::Removed => WatchMask::REMOVED,
         WatchKind::Modified => WatchMask::MODIFIED,
+
         WatchKind::Attributes => WatchMask::ATTRIBUTES,
         WatchKind::MovedFrom | WatchKind::MovedTo => WatchMask::MOVED,
         WatchKind::SelfRemoved | WatchKind::SelfMoved => WatchMask::SELF,
@@ -61,6 +62,7 @@ impl Watches {
         watcher: ClientEnd<Watcher>,
     ) {
         let watcher = WatcherClient::new(watcher);
+
         self.list.borrow_mut().push(Watch {
             owner,
             node,
@@ -123,6 +125,7 @@ impl Watches {
                     Err(_) => return true,
                 }
             }
+
             match w.watcher.on_events(w.cookie, selected) {
                 Ok(()) => true,
                 Err(MidlError::Closed) => false,

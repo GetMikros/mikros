@@ -28,6 +28,7 @@ pub fn build_volume(
     files: &[(&str, &[u8])],
 ) -> Result<Vec<u8>> {
     let mut disk = Cursor::new(vec![0u8; usize::try_from(size)?]);
+
     let options = fatfs::FormatVolumeOptions::new()
         .fat_type(fat_type)
         .volume_label(label);
@@ -38,6 +39,7 @@ pub fn build_volume(
         for (path, data) in files {
             let mut dir = fs.root_dir();
             let (parents, name) = path.rsplit_once('/').unwrap_or(("", path));
+
             for part in parents.split('/').filter(|p| !p.is_empty()) {
                 dir = dir.create_dir(part)?;
             }
@@ -46,6 +48,7 @@ pub fn build_volume(
             file.write_all(data)
                 .with_context(|| format!("writing {path} to the ESP failed"))?;
         }
+
         fs.unmount()?;
     }
     Ok(disk.into_inner())
@@ -72,6 +75,7 @@ mod tests {
         let bytes = build(size_for(0), &files).unwrap();
         let fs = fatfs::FileSystem::new(Cursor::new(bytes), fatfs::FsOptions::new()).unwrap();
         assert_eq!(fs.fat_type(), fatfs::FatType::Fat32);
+
         for (path, data) in files {
             let mut read = Vec::new();
             fs.root_dir()

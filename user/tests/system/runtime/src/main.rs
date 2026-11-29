@@ -49,6 +49,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
     #[repr(align(256))]
     struct Aligned([u8; 300]);
     let mut blocks: Vec<Vec<u8>> = Vec::new();
+
     for (i, size) in [1, 15, 16, 17, 100, 2048, 2049, 5000, 1 << 20]
         .into_iter()
         .enumerate()
@@ -91,6 +92,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
     let mut big = core::hint::black_box(Vec::<u8>::with_capacity(5000));
     big.resize(5000, 0xff);
     let at = big.as_ptr() as usize;
+
     drop(big);
     let zeros = core::hint::black_box(alloc::vec![0u8; 6000]);
     ensure("reusing a freed large block", zeros.as_ptr() as usize == at)?;
@@ -115,6 +117,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
             let layout =
                 Layout::from_size_align(size, align).map_err(|_| mikros_test::Failure {
                     what: "making a layout",
+
                     status: 0,
                 })?;
 
@@ -126,6 +129,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
                     "aligning around a size class",
                     (block as usize).is_multiple_of(align),
                 )?;
+
                 // SAFETY: the block has `size` bytes.
                 unsafe { block.write_bytes(0xa5, size) };
                 // SAFETY: the block came from `alloc` with this layout.
@@ -141,6 +145,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
         // null for one that succeeds, unless the pointer is hidden.
         // SAFETY: the layout has a size above zero.
         let refused = core::hint::black_box(unsafe { alloc(layout) });
+
         ensure("refusing an alignment above a page", refused.is_null())?;
         // More freed blocks of one class than are kept: the rest is
         // unmapped, and every block is still served.
@@ -178,6 +183,7 @@ extern "sysv64" fn echo_server(raw: u64, _: u64) -> ! {
     let server = EchoServer::new(ServerEnd::new(unsafe {
         OwnedHandle::from_raw(raw as Handle)
     }));
+
     while let Ok(request) = server.next(i64::MAX) {
         if let EchoRequest::Twice(r, responder) = request {
             let _ = responder.reply(&server, EchoTwiceResponse { value: r.value * 2 });
@@ -198,6 +204,7 @@ fn midl_bindings_on_channels(s: &Own) -> Result {
         what: "creating endpoints",
         status: 0,
     })?;
+
     let client = EchoClient::new(client_end);
     let server = EchoServer::new(server_end);
     let mem = create_memory(PAGE_SIZE)?;
@@ -216,6 +223,7 @@ fn midl_bindings_on_channels(s: &Own) -> Result {
     ensure("keeping the text", r.note.text == "over a channel")?;
     // Only READ is left: reading works, and writing or inspecting fails.
     let mut byte = [0u8; 1];
+
     let raw = r.note.memory.raw();
     // SAFETY: the pointers describe `byte`.
     check("reading the memory", unsafe {
@@ -233,6 +241,7 @@ fn midl_bindings_on_channels(s: &Own) -> Result {
         "sending an event",
         server.send_sent(r.note.text.clone(), PAGE_SIZE).is_ok(),
     )?;
+
     let event = client.next_event(in_time());
     let ok = matches!(event, Ok(EchoEvent::Sent(ref e)) if e.text == "over a channel" && e.size == PAGE_SIZE);
     ensure("receiving the event", ok)?;
@@ -250,6 +259,7 @@ fn midl_bindings_on_channels(s: &Own) -> Result {
         "calling another thread",
         matches!(reply, Ok(EchoTwiceResponse { value: 42 })),
     )?;
+
     drop(client);
     ensure(
         "ending the server",
@@ -291,6 +301,7 @@ fn channel_read_takes_every_size(_: &Own) -> Result {
         let Ok((got, got_handles)) = mikros_rt::midl::channel_read(b) else {
             return ensure("reading a message", false);
         };
+
         ensure("reading the bytes", got == bytes)?;
         ensure("reading the handles", got_handles.len() == handles)?;
         for handle in got_handles {
@@ -310,6 +321,7 @@ fn channel_read_takes_every_size(_: &Own) -> Result {
             mikros_rt::midl::channel_read(b) == Err(SHOULD_WAIT),
         )?;
     }
+
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(a) };
     ensure(

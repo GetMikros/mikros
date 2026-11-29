@@ -93,6 +93,7 @@ int window(void)
 	}
 	struct wl_registry *registry = wl_display_get_registry(display);
 	wl_registry_add_listener(registry, &registry_listener, &w);
+
 	if (wl_display_roundtrip(display) < 0 || !w.compositor || !w.wm_base || !w.buffers)
 		return 11;
 	xdg_wm_base_add_listener(w.wm_base, &wm_base_listener, &w);
@@ -124,6 +125,7 @@ int window(void)
 	wl_surface_attach(surface, buffer, 0, 0);
 	wl_surface_damage_buffer(surface, 0, 0, WIDTH, HEIGHT);
 	wl_surface_commit(surface);
+
 	if (wl_display_roundtrip(display) < 0)
 		return 15;
 	close(memory);

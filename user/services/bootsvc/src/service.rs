@@ -15,6 +15,7 @@ use mikros_rt::interfaces::mikros::boot::{
     AttemptsRequest, AttemptsStartTryingResponse, BootState, Version, VersionAsyncServer,
     VersionGetResponse, VersionRequest,
 };
+
 use mikros_rt::interfaces::mikros::service::{Provider, ProviderAsyncServer, ProviderRequest};
 use mikros_rt::sys;
 use std::os::mikros::startup;
@@ -63,6 +64,7 @@ fn command_line(info: &OwnedHandle) -> String {
     let mut place = [0u8; 8];
     // SAFETY: the pointer describes `place`.
     let status = unsafe { sys::mem_read(info.raw(), CMDLINE_OFFSET, place.as_mut_ptr(), 8) };
+
     if status != mikros_rt::OK {
         return String::new();
     }
@@ -80,6 +82,7 @@ fn command_line(info: &OwnedHandle) -> String {
             len as u64,
         )
     };
+
     match status {
         mikros_rt::OK => String::from_utf8(bytes).unwrap_or_default(),
         _ => String::new(),
@@ -111,6 +114,7 @@ impl Boot {
         // Room for any variable that firmware_variable_set writes.
         let mut data = vec![0u8; 1024];
         let (mut actual, mut attributes) = (0, 0);
+
         // SAFETY: the pointers describe the name, `data` and the locals.
         let status = unsafe {
             sys::firmware_variable_get(
@@ -137,6 +141,7 @@ impl Boot {
 
     fn write(&self, record: &Record) -> Result<(), Status> {
         let data = record.encode();
+
         // SAFETY: the pointers describe the name and `data`.
         let status = unsafe {
             sys::firmware_variable_set(
@@ -148,6 +153,7 @@ impl Boot {
                 data.len() as u64,
             )
         };
+
         match status {
             mikros_rt::OK => Ok(()),
             status => Err(failure(status)),
@@ -186,6 +192,7 @@ impl Boot {
 /// Serves `Attempts` on `end`.
 async fn serve(boot: Rc<Boot>, end: ServerEnd<Attempts>, reactor: Reactor) {
     let server = AttemptsAsyncServer::new(end, reactor);
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -193,6 +200,7 @@ async fn serve(boot: Rc<Boot>, end: ServerEnd<Attempts>, reactor: Reactor) {
                 s,
                 boot.state().map(|state| AttemptsGetStateResponse { state }),
             ),
+
             AttemptsRequest::MarkGood(_, r) => {
                 r.reply(s, boot.mark_good().map(|()| AttemptsMarkGoodResponse {}))
             }
@@ -222,6 +230,7 @@ pub fn main() -> ExitCode {
         eprintln!("bootsvc: the provider or a boot handle is missing");
         return ExitCode::FAILURE;
     };
+
     let Some(firmware) = firmware(&root) else {
         eprintln!("bootsvc: creating a FIRMWARE resource failed");
         return ExitCode::FAILURE;
@@ -237,6 +246,7 @@ pub fn main() -> ExitCode {
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let provider = ProviderAsyncServer::new(ServerEnd::<Provider>::new(provider), reactor.clone());
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
@@ -244,6 +254,7 @@ pub fn main() -> ExitCode {
             if c.instance.is_some() {
                 continue;
             }
+
             if c.protocol == ATTEMPTS {
                 let end = ServerEnd::new(c.server);
                 spawner.spawn(serve(boot.clone(), end, reactor.clone()));

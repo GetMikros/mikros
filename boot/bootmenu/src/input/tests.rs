@@ -18,6 +18,7 @@ fn menu(cards: usize) -> Menu {
                 icon: None,
             })
             .collect(),
+
         buttons: vec![Power::Restart, Power::ShutDown],
         notice: None,
         focus: (cards > 0).then_some((Item::Card(0), FocusSource::Keyboard)),
@@ -36,6 +37,7 @@ fn translates_the_keys_of_the_focus_order() {
     }
     assert_eq!(translate(Key::Left), Event::Previous);
     assert_eq!(translate(Key::Down), Event::Down);
+
     assert_eq!(translate(Key::Up), Event::Up);
     for key in [Key::Char('\r'), Key::Char('\n'), Key::Char(' ')] {
         assert_eq!(translate(key), Event::Activate, "{key:?}");
@@ -54,6 +56,7 @@ fn moves_focus_forward_and_wraps() {
         assert_eq!(input.handle(&mut m, Event::Next), Action::Redraw);
         seen.push(focus(&m).unwrap());
     }
+
     assert_eq!(
         seen,
         [
@@ -113,6 +116,7 @@ fn counts_down_and_starts_the_entry() {
     let mut input = Input::new(W, H, 2);
     assert_eq!(input.handle(&mut m, Event::Second), Action::Redraw);
     assert_eq!(m.countdown.as_ref().unwrap().1, 1);
+
     assert_eq!(
         input.handle(&mut m, Event::Second),
         Action::Activate(Item::Card(2))
@@ -129,6 +133,7 @@ fn any_input_stops_the_countdown() {
         Event::PointerMoved(0, 0),
         Event::PointerPressed,
     ];
+
     for event in events {
         let mut m = menu(1);
         m.countdown = Some(("Entry 0".to_string(), 5));
@@ -177,6 +182,7 @@ fn moves_between_rows_to_the_nearest_card() {
     let mut m = menu(7);
     let mut input = Input::new(w, h, 0);
     assert_eq!(m.grid(w, h).per_row, 3);
+
     input.handle(&mut m, Event::Up);
     assert_eq!(focus(&m), Some(Item::Card(0)), "up from the first row");
     m.focus = Some((Item::Card(2), FocusSource::Keyboard));
@@ -192,6 +198,7 @@ fn moves_between_rows_to_the_nearest_card() {
     m.focus = Some((Item::Button(Power::ShutDown), FocusSource::Keyboard));
     input.handle(&mut m, Event::Up);
     assert_eq!(focus(&m), Some(Item::Card(6)));
+
     input.handle(&mut m, Event::Up);
     assert_eq!(focus(&m), Some(Item::Card(4)), "the middle card above");
     // Right and Left still walk the focus order across rows.

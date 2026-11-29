@@ -54,6 +54,7 @@ pub fn run_in(
     input: Option<&[u8]>,
 ) -> Result<Run, Failure> {
     let failed = |what| Failure { what, status: -1 };
+
     let mut child = Command::new(program)
         .args(arguments)
         .current_dir(&dir.0)
@@ -75,6 +76,7 @@ pub fn run_in(
     let output = child
         .wait_with_output()
         .map_err(|_| failed("waiting for the command"))?;
+
     Ok(Run {
         status: output.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -87,6 +89,7 @@ pub fn run_in(
 pub fn ensure(run: &Run, what: &'static str, ok: bool) -> Result<(), Failure> {
     match ok {
         true => Ok(()),
+
         false => {
             // What the command wrote, to tell why in the serial log.
             eprintln!("out: {:?}\nerr: {:?}", run.out, run.err);
@@ -136,6 +139,7 @@ impl Scratch {
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| std::fs::write(&path, contents));
+
         made.map_err(|_| Failure {
             what: "writing a file",
             status: -1,
@@ -169,6 +173,7 @@ impl Scratch {
             "a.txt",
             self.read(&at("a.txt")).as_deref() == Some(b"alpha\n"),
         )?;
+
         holds(
             "sub/b.txt",
             self.read(&at("sub/b.txt")) == Some(vec![b'b'; 5000]),

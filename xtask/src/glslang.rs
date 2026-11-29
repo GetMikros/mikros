@@ -15,6 +15,7 @@ const URL: &str = "https://github.com/KhronosGroup/glslang/archive/refs/tags/16.
 /// SHA-256 of the source archive at `URL`.
 const SHA256: &str = "9c09b901149c729df745057dafa815278aaa101b84d2b6e14f16a42de52f97f2";
 const SOURCE: &str = "glslang-16.6.0";
+
 /// The options of the build: the validator alone, without the SPIR-V
 /// optimizer, which needs SPIRV-Tools, or tests.
 const OPTIONS: [&str; 8] = [
@@ -39,6 +40,7 @@ pub fn build() -> Result<PathBuf> {
     let archive = dir().join(format!("{SOURCE}.tar.gz"));
     crate::fetch::cached(&format!("glslang {GLSLANG} source"), URL, SHA256, &archive)?;
     let build = dir().join("build");
+
     let source = crate::port::patched_source(
         &archive,
         &dir(),
@@ -64,6 +66,7 @@ pub fn build() -> Result<PathBuf> {
         .context("configuring glslang")?;
         fs::write(&configured, args.join("\n"))?;
     }
+
     crate::port::run(
         Command::new("ninja")
             .current_dir(&build)
@@ -80,6 +83,7 @@ pub fn build() -> Result<PathBuf> {
 pub fn native_file() -> Result<PathBuf> {
     let bin = build()?;
     let file = dir().join("glslang.meson");
+
     let text = format!(
         "# glslang for the build host, written by cargo xtask.\n\n[binaries]\nglslangValidator = '{}'\n",
         bin.join("glslangValidator").display()

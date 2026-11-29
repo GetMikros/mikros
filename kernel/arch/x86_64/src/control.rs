@@ -18,6 +18,7 @@ pub const CR4_MCE: u64 = 1 << 6;
 pub const CR4_PGE: u64 = 1 << 7;
 pub const CR4_OSFXSR: u64 = 1 << 9;
 pub const CR4_OSXMMEXCPT: u64 = 1 << 10;
+
 pub const CR4_UMIP: u64 = 1 << 11;
 pub const CR4_LA57: u64 = 1 << 12;
 pub const CR4_FSGSBASE: u64 = 1 << 16;
@@ -59,6 +60,7 @@ impl Optional {
         let [_, _, ecx1, edx1] = cpuid(1, 0);
         let [_, ebx7, ecx7, _] = if basic_max >= 7 { cpuid(7, 0) } else { [0; 4] };
         let bit = |r: u32, n: u32| r & (1 << n) != 0;
+
         Optional {
             smep: bit(ebx7, 7),
             smap: bit(ebx7, 20),
@@ -80,6 +82,7 @@ pub fn cr0(current: u64) -> u64 {
 /// CR4 from its current value and the optional features.
 pub fn cr4(current: u64, f: Optional) -> u64 {
     let mut cr4 = current | CR4_PAE | CR4_PGE | CR4_OSFXSR | CR4_OSXMMEXCPT | CR4_OSXSAVE;
+
     for (reported, bit) in [
         (f.smep, CR4_SMEP),
         (f.smap, CR4_SMAP),
@@ -92,6 +95,7 @@ pub fn cr4(current: u64, f: Optional) -> u64 {
             cr4 |= bit;
         }
     }
+
     cr4 & !(CR4_TSD | CR4_VME | CR4_PVI | CR4_PKE)
 }
 
@@ -125,6 +129,7 @@ mod tests {
         let required = CR4_PAE | CR4_PGE | CR4_OSFXSR | CR4_OSXMMEXCPT | CR4_OSXSAVE;
         let none = Optional::default();
         assert_eq!(cr4(CR4_TSD | CR4_VME | CR4_PVI | CR4_PKE, none), required);
+
         let all = Optional {
             smep: true,
             smap: true,
@@ -135,6 +140,7 @@ mod tests {
             invpcid: true,
             mce: true,
         };
+
         let optional = CR4_SMEP | CR4_SMAP | CR4_UMIP | CR4_PCIDE | CR4_FSGSBASE | CR4_MCE;
         assert_eq!(cr4(0, all), required | optional);
     }
@@ -168,6 +174,7 @@ mod tests {
                 [u32::MAX; 4]
             }
         });
+
         assert_eq!(
             f,
             Optional {

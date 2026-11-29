@@ -29,6 +29,7 @@ fn chmod_sets_modes() -> Result<(), Failure> {
     let octal = run(&utility("chmod"), &["640", &file])?;
     ensure(&octal, "succeeding", octal.status == 0)?;
     holds("the octal mode", mode(&file) == Some(0o640))?;
+
     let symbolic = run(&utility("chmod"), &["u+x,g=u", &file])?;
     ensure(
         &symbolic,
@@ -44,6 +45,7 @@ fn chmod_notes_other_bits() -> Result<(), Failure> {
     let dir = scratch("chmod-note")?;
     let a = dir.write("a", b"")?;
     let b = dir.write("b", b"")?;
+
     for path in [&a, &b] {
         holds(
             "setting a mode",
@@ -65,6 +67,7 @@ fn chmod_notes_other_bits() -> Result<(), Failure> {
                 "mode of {a} changed from 0600 to 0400\nmode of {b} changed from 0600 to 0400\n"
             ),
     )?;
+
     ensure(
         &run,
         "noting once that only execute bits count",
@@ -84,6 +87,7 @@ fn chmod_recursive_and_reference() -> Result<(), Failure> {
         "the folder and its file changed",
         mode(&folder) == Some(0o700) && mode(&inner) == Some(0o700),
     )?;
+
     let other = dir.write("other", b"")?;
     let reference = run(&utility("chmod"), &["--reference", &inner, &other])?;
     ensure(
@@ -102,12 +106,14 @@ fn chmod_names_what_is_missing() -> Result<(), Failure> {
     let missing = dir.at("nothing");
     let run_ = run(&utility("chmod"), &["755", &missing, &file])?;
     ensure(&run_, "failing", run_.status == 1)?;
+
     ensure(
         &run_,
         "naming the missing path",
         run_.err.starts_with("chmod: cannot access ") && run_.err.contains("nothing"),
     )?;
     holds("still changing the file", mode(&file) == Some(0o755))?;
+
     let bad = run(&utility("chmod"), &["u+q", &file])?;
     ensure(
         &bad,

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 /// and otherwise `gdb`.
 pub fn gdb() -> &'static str {
     static GDB: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
     GDB.get_or_init(|| {
         let multiarch = Command::new("gdb-multiarch")
             .arg("--version")
@@ -69,6 +70,7 @@ fn halted_args(mut args: Vec<String>, log: &Path, port: u16) -> Vec<String> {
 /// the scripts and attach to the stub on `port`.
 fn gdb_args(kernel: &Path, port: u16) -> Vec<String> {
     let dir = kernel.parent().unwrap_or(Path::new("."));
+
     [
         format!("set debug-file-directory {}", dir.display()),
         format!("file {}", kernel.display()),
@@ -90,6 +92,7 @@ pub fn start_halted(
     extra: &[&str],
 ) -> Result<Child> {
     let firmware = firmware::paths();
+
     if !firmware.code.exists() {
         bail!("the firmware is missing; fetch it with `cargo xtask setup`");
     }
@@ -103,6 +106,7 @@ pub fn start_halted(
         log,
         port,
     );
+
     args.extend(extra.iter().map(|a| a.to_string()));
     // In a process group of its own, QEMU does not get the SIGINT that
     // Ctrl-C sends to the terminal's foreground group, which GDB uses to
@@ -121,6 +125,7 @@ pub fn start_halted(
             Ok(())
         })
     };
+
     let mut child = command
         .spawn()
         .with_context(|| format!("failed to start {}", qemu::QEMU))?;
@@ -130,6 +135,7 @@ pub fn start_halted(
         if let Some(status) = child.try_wait()? {
             bail!("QEMU exited with {status} before its GDB stub started");
         }
+
         if Instant::now() > deadline {
             let _ = child.kill();
             bail!("QEMU's GDB stub did not start");
@@ -149,6 +155,7 @@ pub fn run(args: &Args) -> Result<()> {
     let port = free_port()?;
     // The default edition is the desktop's, which gets more memory.
     let mut machine = args.machine.clone();
+
     machine
         .memory
         .get_or_insert_with(|| qemu::DESKTOP_MEMORY.to_owned());
@@ -167,12 +174,14 @@ pub fn run(args: &Args) -> Result<()> {
             // Ctrl-C is meant for GDB, which shares the terminal's
             // foreground group with this process. GDB was started before
             // the signal is ignored here, so it keeps the default action.
+
             // SAFETY: SIG_IGN installs no handler; nothing else here uses
             // SIGINT.
             unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
             gdb.wait()
         })
         .with_context(|| format!("failed to start {}", gdb()));
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let status = status?;
@@ -208,6 +217,7 @@ const CHECKS: [(&str, &[&str]); 5] = [
 /// passed.
 pub fn wait_for(child: &mut Child, timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
+
     loop {
         if child.try_wait()?.is_some() {
             return Ok(());
@@ -240,6 +250,7 @@ pub fn check_scripts(
     args.extend(gdb_args(kernel, port));
     args.extend(["-ex".into(), format!("hbreak {CHECK_BREAKPOINT}")]);
     args.extend(["-ex".into(), "continue".into()]);
+
     for (command, _) in CHECKS {
         args.extend(["-ex".into(), format!("echo @@ {command}\\n")]);
         args.extend(["-ex".into(), command.into()]);
@@ -270,6 +281,7 @@ pub fn check_scripts(
     })?;
     let output = fs::read_to_string(&output_path)
         .with_context(|| format!("reading {}", output_path.display()))?;
+
     let failed = missing(&output);
     if !failed.is_empty() {
         bail!(
@@ -287,6 +299,7 @@ fn missing(stdout: &str) -> Vec<&'static str> {
         .iter()
         .filter(|(command, expected)| {
             let marker = format!("@@ {command}\n");
+
             let output = stdout.split_once(&marker).map(|(_, rest)| rest);
             let output = output.map(|rest| rest.split("@@ ").next().unwrap_or(""));
             !output.is_some_and(|o| expected.iter().all(|e| o.contains(e)))
@@ -303,6 +316,7 @@ mod tests {
     fn halts_with_the_stub_on_the_port() {
         let args = vec!["-serial".into(), "stdio".into()];
         let args = halted_args(args, Path::new("/t/serial.log"), 4321);
+
         assert_eq!(
             args,
             [
@@ -321,6 +335,7 @@ mod tests {
             .iter()
             .map(|(c, e)| format!("@@ {c}\n{}\n", e.join("\n")))
             .collect();
+
         assert!(missing(&good).is_empty());
         let bad = good.replace("Process", "Thread");
         assert_eq!(missing(&bad), ["mikros handles init"]);

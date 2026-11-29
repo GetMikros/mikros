@@ -7,6 +7,7 @@
 //! program's questions to make the account ada, and then logs in as
 //! ada. Before the login, at the prompt or in setup, the screen must
 //! show the log above them; once the user is logged in, it must show the
+
 //! session's text and no log, and while the runner holds Ctrl, Alt and
 //! F12, the log on the whole screen. In the console run it then types a line that the session shell
 //! reads; in the setup run, whose shell is msh, it first runs
@@ -34,6 +35,7 @@ const SETUP_DONE: &str = "sessionmgr: setup exited";
 /// follows setup, not to setup, and on a loaded host the terminal
 /// service can start several seconds after the console got the display.
 const SETUP_TERMINAL: &str = "started service termsvc";
+
 /// What ada's msh runs first: global-check, which installs packages for
 /// every user and exits with the number of the check that failed.
 const GLOBAL_CHECK: &str = "g l o b a l minus c h e c k ret";
@@ -52,6 +54,7 @@ const GLOBAL_ASKS: Duration = Duration::from_secs(10);
 /// asks for the pictures folder, just before global-check sets the grant
 /// that ada's second password allows.
 const GLOBAL_GRANT: &str = "process-manager: asking user.pictures.access";
+
 const GLOBAL_DONE: &str = "the service org.example.daemon.idle of a package was removed";
 /// How many times the run's timeout the setup run may take. Its msh
 /// session also pages with less, asks for authorization twelve times,
@@ -88,6 +91,7 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// How long the setup program has to ask its next question, and msh
 /// to run a command.
 const QUESTION: Duration = Duration::from_secs(1);
+
 /// How long msh has to start a job, `yes` or `spawn-std sleep`, and give
 /// it the terminal before the runner types Ctrl-C or Ctrl-Z. Until then
 /// the shell's own process group is in the terminal's foreground, and the
@@ -326,6 +330,7 @@ enum Step {
     /// Sends the monitor command `sendkey` for each key, each line ended
     /// by Enter.
     Keys(&'static str),
+
     /// Sends the monitor command `sendkey` for the keys with a hold time
     /// of as many milliseconds, and returns at once. QEMU waits that
     /// long after pressing each key, and after releasing each, the last
@@ -392,6 +397,7 @@ fn shown_problem(ppm: &[u8], shown: Shown) -> Option<&'static str> {
     if shown == Shown::Session {
         return scenario::console_problem(ppm).or_else(|| session_problem(ppm));
     }
+
     scenario::console_problem(ppm)
         .or_else(|| log_problem(ppm))
         .or_else(|| match shown {
@@ -421,6 +427,7 @@ fn verdict(
     if let Some(problem) = scenario::console_problem(screen).or_else(|| session_problem(screen)) {
         return Err(problem.into());
     }
+
     for (file, shown, ppm) in logs {
         if let Some(problem) = shown_problem(ppm, *shown) {
             return Err(format!("{file}: {problem}"));
@@ -538,6 +545,7 @@ pub fn run_setup(
         Step::Wait(GLOBAL_DONE),
         Step::Sleep(JOB_START),
     ];
+
     after.extend(
         MSH_KEYS
             .iter()
@@ -604,6 +612,7 @@ fn session(
                 }
                 Step::Sleep(time) => std::thread::sleep(*time * pace(kind)),
                 Step::Keys(keys) => type_keys(&socket, keys)?,
+
                 Step::Hold(keys, ms) => {
                     scenario::monitor(&socket, &format!("sendkey {keys} {ms}"))?;
                 }
@@ -626,6 +635,7 @@ fn session(
         for step in after {
             take(step, &mut qemu)?;
         }
+
         loop {
             if let Some(status) = qemu.try_wait()? {
                 return Ok((status, screen));
@@ -645,6 +655,7 @@ fn session(
             log.display()
         )
     })?;
+
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
     if let Err(why) = verdict(scenario, status.code(), &serial, &screen, &logs) {
         bail!(
@@ -688,6 +699,7 @@ mod tests {
         ];
         assert_eq!(verdict("console", code, serial, &session, &logs), Ok(()));
         assert!(verdict("console", code, serial, &log_and_prompt, &logs).is_err());
+
         let blank = [("login.ppm", Shown::AbovePrompt, ppm([DARK; 8]))];
         assert!(verdict("console", code, serial, &session, &blank).is_err());
         // The log above the prompt does not fill the screen.

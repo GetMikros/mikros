@@ -50,6 +50,7 @@ pub enum ErrorKind {
     NullByte,
     /// The file is not UTF-8.
     NotUtf8,
+
     /// Collections nest deeper than `DEPTH_MAX`.
     TooDeep,
     /// An anchor, alias, tag, directive or explicit key.
@@ -67,6 +68,7 @@ pub enum ErrorKind {
     Indentation,
     /// An escape sequence that a double-quoted scalar may not hold.
     BadEscape,
+
     /// A quoted scalar or flow collection that the file ends inside.
     Unterminated,
     /// Any other text that is not valid where it stands.
@@ -122,6 +124,7 @@ pub fn parse(bytes: &[u8]) -> Result<Node, Error> {
     if bytes.len() > SIZE_MAX {
         return Err(at_start(ErrorKind::TooLarge));
     }
+
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     if let Some(at) = bytes.iter().position(|&b| b == 0) {
         return Err(error_at(bytes, at, ErrorKind::NullByte));
@@ -141,6 +144,7 @@ fn error_at(bytes: &[u8], at: usize, kind: ErrorKind) -> Error {
         .iter()
         .rposition(|&b| b == b'\n')
         .map_or(0, |i| i + 1);
+
     Error {
         line: before.iter().filter(|&&b| b == b'\n').count() + 1,
         column: at - line_start + 1,

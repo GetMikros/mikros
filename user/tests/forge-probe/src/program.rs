@@ -31,6 +31,7 @@ pub fn main() -> ExitCode {
         Ok(client) => BrokerClient::new(client),
         Err(why) => return failed(1, &why),
     };
+
     // Its own process, user, kernel object ID and checksum, but another
     // app's ID.
     let forged = ClientIdentity {
@@ -51,6 +52,7 @@ pub fn main() -> ExitCode {
             &format!("Request for a forged client gave {requested:?}"),
         );
     }
+
     if start.elapsed() >= AT_ONCE {
         return failed(2, "the forged client was asked about");
     }

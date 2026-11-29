@@ -33,6 +33,7 @@ const AT_BASE: usize = 7;
 const AT_ENTRY: usize = 9;
 const AT_UID: usize = 11;
 const AT_EUID: usize = 12;
+
 const AT_GID: usize = 13;
 const AT_EGID: usize = 14;
 const AT_RANDOM: usize = 25;
@@ -136,6 +137,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
         exit(REFUSED)
     };
     let header = &managed.header;
+
     let tid = object_id(header.thread.raw()).unwrap_or(1);
     syscall::set_process(header.process.raw(), tid);
     crate::thread::install(header.thread.raw());
@@ -155,6 +157,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
     crate::users::install(header.user);
     crate::services::install(&header.app_id);
     crate::library::install(header.bundle.as_deref(), &header.program);
+
     SYSTEM_PROCESS.store(
         header.app_id.as_bytes().starts_with(SYSTEM),
         core::sync::atomic::Ordering::Relaxed,
@@ -170,6 +173,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
     // SAFETY: the program's ELF header is mapped at its base, since the
     // program headers that the loader found lie in its first segment.
     let entry = base + unsafe { core::ptr::read_volatile((base + E_ENTRY) as *const u64) } as usize;
+
     let auxv = [
         (AT_PHDR, header.program_phdr as usize),
         (AT_PHENT, PHDR_SIZE),
@@ -185,6 +189,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
         (AT_RANDOM, Box::leak(random).as_ptr() as usize),
         (AT_NULL, 0),
     ];
+
     let mut vector: Vec<usize> = vec![strings.args.len()];
 
     vector.extend(strings.args.iter().map(|s| s.as_ptr() as usize));
@@ -196,6 +201,7 @@ fn receive(bootstrap: sys::Handle) -> *mut usize {
     }
     let vector = Vec::leak(vector).as_mut_ptr();
     VECTOR.store(vector, core::sync::atomic::Ordering::Relaxed);
+
     // The startup handles left go to the program, which takes them; the
     // C library keeps the rest of the transfer, such as the launcher and
     // directory connections, for as long as it runs.
@@ -242,6 +248,7 @@ struct Strings {
 fn arguments(mem: &OwnedHandle) -> Option<Strings> {
     let record = info::<0x18>(mem.raw(), INFO_MEMORY)?;
     let size = u64::from_le_bytes(record[..8].try_into().ok()?).min(ARGUMENTS_MAX);
+
     let mut bytes = vec![0u8; size as usize];
     // SAFETY: the pointer describes `bytes`.
     let status = unsafe { sys::mem_read(mem.raw(), 0, bytes.as_mut_ptr(), size) };
@@ -262,6 +269,7 @@ fn arguments(mem: &OwnedHandle) -> Option<Strings> {
         }
         Some(strings)
     };
+
     let args = take(argc)?;
     let env = take(envc)?;
     Some(Strings { args, env })

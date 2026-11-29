@@ -18,6 +18,7 @@ const NANOS_PER_SECOND: i64 = 1_000_000_000;
 /// 2024-01-01 to 2100-01-01: the clock's time lies within them.
 const PLAUSIBLE: Range<i64> = 1_704_067_200 * NANOS_PER_SECOND..4_102_444_800 * NANOS_PER_SECOND;
 const DAY: i64 = 86_400 * NANOS_PER_SECOND;
+
 /// 1999-06-01, which the clock holds only with its century register.
 const YEAR_1999: i64 = 928_195_200 * NANOS_PER_SECOND;
 /// How long the ACPI server may take to start ACPICA and publish its
@@ -42,6 +43,7 @@ pub async fn works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> bool 
     let Some(instance) = instance(directory, reactor, SERVICE).await else {
         return failed("finding the acpi service");
     };
+
     let Ok((client, server)) = endpoints::<Acpi>() else {
         return false;
     };
@@ -72,6 +74,7 @@ pub async fn works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> bool 
     ) {
         return failed("finding no route on bus 0x80");
     }
+
     if !matches!(acpi.power_off().await, Ok(Err(Status::AccessDenied))) {
         return failed("refusing PowerOff");
     }
@@ -89,6 +92,7 @@ async fn instance(
     service: &str,
 ) -> Option<String> {
     let deadline = crate::now() + LIMIT;
+
     loop {
         if let Ok(Ok(listed)) = directory.list(service.into()).await
             && let Some(instance) = listed.instances.into_iter().next()
@@ -110,6 +114,7 @@ pub async fn rtc_works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> b
     let Some(instance) = instance(directory, reactor, RTC).await else {
         return failed("finding the rtc service");
     };
+
     let Ok((client, server)) = endpoints::<Rtc>() else {
         return false;
     };
@@ -126,6 +131,7 @@ pub async fn rtc_works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> b
         _ => return failed("reading the clock"),
     };
     let mut works = true;
+
     for set in [read + DAY, YEAR_1999] {
         let back = match rtc.set(set).await {
             Ok(Ok(_)) => rtc.get().await,
@@ -134,11 +140,13 @@ pub async fn rtc_works(directory: &DirectoryAsyncClient, reactor: &Reactor) -> b
                 break;
             }
         };
+
         if !matches!(back, Ok(Ok(ref b)) if (set..set + 5 * NANOS_PER_SECOND).contains(&b.utc)) {
             works = failed("reading back the time set");
             break;
         }
     }
+
     let _ = rtc.set(read + (crate::now() - at)).await;
     works
 }

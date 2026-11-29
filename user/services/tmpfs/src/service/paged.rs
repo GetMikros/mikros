@@ -29,6 +29,7 @@ pub struct Paged {
     pager: Rc<OwnedHandle>,
     port: sys::Handle,
     key: u64,
+
     /// The file's own memory object, which the pages are lent from. It
     /// stays for as long as the paged object does.
     backing: Rc<OwnedHandle>,
@@ -50,6 +51,7 @@ impl Paged {
         len: u64,
     ) -> Result<Rc<Paged>, Failed> {
         let packets = reactor.packets();
+
         let key = packets.key();
         let mut raw = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -60,6 +62,7 @@ impl Paged {
         if status != mikros_rt::OK {
             return Err(Failed::NoSpace);
         }
+
         let paged = Rc::new(Paged {
             // SAFETY: the kernel just created the handle for us.
             mem: unsafe { OwnedHandle::from_raw(raw) },
@@ -71,6 +74,7 @@ impl Paged {
             tracker: RefCell::new(Tracker::new()),
             gone: Cell::new(false),
         });
+
         spawner.spawn(answer(paged.clone(), packets));
         Ok(paged)
     }
@@ -84,6 +88,7 @@ impl Paged {
         if status != mikros_rt::OK {
             return Err(Failed::Io);
         }
+
         let mut tracker = self.tracker.borrow_mut();
         if tracker.gave(execute, write) {
             self.wait(&mut tracker);
@@ -137,6 +142,7 @@ impl Paged {
     /// it keeps the one it had, and a later call tries again.
     pub fn resize(&self, len: u64) -> bool {
         let old = self.len.get();
+
         if len < old {
             // SAFETY: the call takes no pointers.
             let status = unsafe {
@@ -174,6 +180,7 @@ impl Paged {
     /// unreferenced, so that the task ends.
     fn signal(&self) -> bool {
         let mut tracker = self.tracker.borrow_mut();
+
         match tracker.packet(self.key, self.key) {
             Packet::Again(_) => {
                 self.wait(&mut tracker);
@@ -201,11 +208,13 @@ impl Paged {
                     at,
                 )
             };
+
             if status == mikros_rt::OK {
                 return;
             }
             mikros_rt::log!(Error, "tmpfs: lending pages failed: {status}");
         }
+
         // SAFETY: the call takes no pointers.
         unsafe { sys::pager_op(self.pager.raw(), self.mem.raw(), OP_FAIL, at, len) };
     }
@@ -222,6 +231,7 @@ async fn answer(paged: Rc<Paged>, packets: Packets) {
             }
             continue;
         }
+
         let word =
             |at: usize| u64::from_le_bytes(packet.payload[at..at + 8].try_into().expect("8 bytes"));
         let command = u32::from_le_bytes(packet.payload[..4].try_into().expect("4 bytes"));

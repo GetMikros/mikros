@@ -23,6 +23,7 @@ fn tar_round_trip() -> Result<(), Failure> {
     let dir = scratch("tar-round-trip")?;
     dir.tree()?;
     let created = run_in(&dir, TAR, &["-cf", "a.tar", "src"], None)?;
+
     ensure(
         &created,
         "creating",
@@ -41,6 +42,7 @@ fn tar_round_trip() -> Result<(), Failure> {
     )?;
     let extracted = run_in(&dir, TAR, &["-xvf", "a.tar", "-C", "out"], None)?;
     ensure(&extracted, "extracting", extracted.status == 0)?;
+
     ensure(
         &extracted,
         "naming each entry",
@@ -54,6 +56,7 @@ fn tar_round_trip() -> Result<(), Failure> {
 fn tar_gzip_round_trip() -> Result<(), Failure> {
     let dir = scratch("tar-gzip")?;
     dir.tree()?;
+
     let gzip = std::process::Command::new(TAR)
         .args(["-cz", "-C", "src", "a.txt", "sub"])
         .current_dir(dir.path(""))
@@ -75,6 +78,7 @@ fn tar_gzip_round_trip() -> Result<(), Failure> {
         "extracting from standard input",
         extracted.status == 0,
     )?;
+
     holds(
         "a.txt",
         dir.read("out/a.txt").as_deref() == Some(b"alpha\n"),
@@ -94,6 +98,7 @@ fn tar_lists_long_lines_and_json() -> Result<(), Failure> {
         &["-cf", "a.tar", "-C", "src", "a.txt", "link"],
         None,
     )?;
+
     ensure(&created, "creating", created.status == 0)?;
     let long = run_in(&dir, TAR, &["-tvf", "a.tar"], None)?;
     let lines: Vec<&str> = long.out.lines().collect();
@@ -113,6 +118,7 @@ fn tar_lists_long_lines_and_json() -> Result<(), Failure> {
         "the link's target",
         lines[1].ends_with(" link -> a.txt"),
     )?;
+
     let json = run_in(&dir, TAR, &["-tf", "a.tar", "--json", "link"], None)?;
     ensure(
         &json,
@@ -144,6 +150,7 @@ fn header(name: &str, size: usize) -> Vec<u8> {
     block[108..116].copy_from_slice(b"0000000\0");
     block[116..124].copy_from_slice(b"0000000\0");
     block[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+
     block[136..148].copy_from_slice(b"14707060000\0");
     block[156] = b'0';
     block[257..265].copy_from_slice(b"ustar\x0000");
@@ -158,6 +165,7 @@ fn header(name: &str, size: usize) -> Vec<u8> {
 fn tar_refuses_entries_that_lead_out() -> Result<(), Failure> {
     let dir = scratch("tar-traversal")?;
     let mut archive = Vec::new();
+
     for (name, data) in [("../escape", b"bad"), ("ok", b"yes")] {
         archive.extend(header(name, data.len()));
         let mut block = data.to_vec();
@@ -177,6 +185,7 @@ fn tar_refuses_entries_that_lead_out() -> Result<(), Failure> {
         "naming the entry",
         run.err.contains("../escape: refused"),
     )?;
+
     ensure(&run, "not writing outside", dir.read("escape").is_none())?;
     ensure(
         &run,

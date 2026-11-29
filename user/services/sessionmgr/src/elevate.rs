@@ -28,6 +28,7 @@ pub async fn serve(
 ) {
     let server = Rc::new(ElevationAsyncServer::new(end, requests.reactor.clone()));
     let client = Rc::new(client);
+
     while let Ok(ElevationRequest::Elevate(q, r)) = server.next().await {
         let (requests, server, client) = (requests.clone(), server.clone(), client.clone());
         spawner.spawn(async move {
@@ -48,6 +49,7 @@ async fn elevate(
     reason: String,
 ) -> Option<Result<u32, Status>> {
     let pid = client.pid;
+
     let info = match requests.launcher.get_info(pid).await {
         Ok(Ok(info)) => info.info,
         _ => return Some(Err(Status::AccessDenied)),
@@ -69,6 +71,7 @@ async fn elevate(
         Some((false, _)) => Err(Status::AccessDenied),
         Some((true, admin)) => mark(requests, client.koid, admin).await,
     };
+
     match &elevated {
         Ok(admin) => mikros_rt::log!(
             Info,
@@ -89,6 +92,7 @@ async fn elevate(
 async fn mark(requests: &Requests, koid: u64, admin: u32) -> Result<u32, Status> {
     let elevations = requests.elevations.borrow().clone();
     let elevations = elevations.ok_or(Status::BadState)?;
+
     match elevations.set_admin(koid, admin).await {
         Ok(Ok(_)) => Ok(admin),
         Ok(Err(Status::BadState)) => match requests.admin_of(koid).await {

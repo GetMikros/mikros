@@ -67,6 +67,7 @@ impl Records {
             for word in words {
                 match word {
                     "dependency" => record.dependency = true,
+
                     _ => {
                         if let Some(owner) = word.strip_prefix("owner=")
                             && mikros_mika::id::is_valid(owner)
@@ -79,6 +80,7 @@ impl Records {
                     }
                 }
             }
+
             records.insert((scope, id.into()), record);
         }
         Records(records)
@@ -96,6 +98,7 @@ impl Records {
                     text.push_str(&format!(" owner-in={}", scope_text(owner_in)));
                 }
             }
+
             if record.dependency {
                 text.push_str(" dependency");
             }
@@ -142,6 +145,7 @@ mod tests {
             ..Record::default()
         };
         records.set(Owner::Global, "org.example.editor.spell", plugin.clone());
+
         let lib = Record {
             dependency: true,
             ..Record::default()
@@ -165,6 +169,7 @@ mod tests {
             records.components(Owner::Global, "org.example.editor"),
             [(Owner::Global, "org.example.editor.spell".into())]
         );
+
         let odd = "nobody org.example.x\nuser:x org.example.x\nglobal Bad\n\nglobal org.example.y owner=Bad\n";
         let parsed = Records::parse(odd);
         assert_eq!(parsed.0.len(), 1);
@@ -182,6 +187,7 @@ mod tests {
             owner_in: Some(Owner::User(1000)),
             ..Record::default()
         };
+
         records.set(Owner::Global, "org.example.app.driver", driver.clone());
         let same = Record {
             owner: Some("org.example.app".into()),
@@ -198,6 +204,7 @@ mod tests {
         );
         let parsed = Records::parse(&text);
         assert_eq!(parsed.get(Owner::Global, "org.example.app.driver"), driver);
+
         assert_eq!(
             parsed.components(Owner::User(1000), "org.example.app"),
             [
@@ -205,6 +212,7 @@ mod tests {
                 (Owner::User(1000), "org.example.app.plugin".into()),
             ]
         );
+
         assert!(
             parsed
                 .components(Owner::Global, "org.example.app")

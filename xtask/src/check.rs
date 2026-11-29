@@ -42,6 +42,7 @@ fn user_manifests() -> Result<Vec<(String, std::path::PathBuf)>> {
         bail!("cargo metadata failed in the user workspace");
     }
     let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+
     let mut found = Vec::new();
     for package in metadata["packages"].as_array().context("no packages")? {
         let name = package["name"].as_str().unwrap_or("?").to_owned();
@@ -61,6 +62,7 @@ fn untested_members() -> Result<Vec<String>> {
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .output()
         .context("failed to run cargo metadata")?;
+
     if !output.status.success() {
         bail!("cargo metadata failed in the user workspace");
     }
@@ -80,6 +82,7 @@ fn untested_members() -> Result<Vec<String>> {
         let dir = std::path::Path::new(manifest)
             .parent()
             .context("no directory")?;
+
         if has_tests(&dir.join("src"))? {
             let name = package["name"].as_str().unwrap_or("?");
             problems.push(format!(
@@ -95,6 +98,7 @@ fn has_tests(dir: &std::path::Path) -> Result<bool> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(false);
     };
+
     for entry in entries {
         let path = entry?.path();
         if path.is_dir() {
@@ -107,6 +111,7 @@ fn has_tests(dir: &std::path::Path) -> Result<bool> {
             return Ok(true);
         }
     }
+
     Ok(false)
 }
 
@@ -122,6 +127,7 @@ fn git(args: &[&str]) -> Result<String> {
         .args(args)
         .output()
         .context("failed to run git")?;
+
     if !output.status.success() {
         bail!(
             "`git {}` failed: {}",
@@ -138,6 +144,7 @@ fn is_spec_id(id: &str) -> bool {
     let Some(rest) = id.strip_prefix("MIKSPEC-") else {
         return false;
     };
+
     let (document, requirement) = match rest.split_once(".R") {
         Some((document, requirement)) => (document, Some(requirement)),
         None => (rest, None),
@@ -153,6 +160,7 @@ fn check_trailers(values: &[&str]) -> Result<(), String> {
     if values.is_empty() {
         return Err("has no Spec: trailer".to_owned());
     }
+
     for value in values {
         for id in value.split(',').map(str::trim) {
             if !is_spec_id(id) {
@@ -204,6 +212,7 @@ fn changed_lines(numstat: &str, generated: &dyn Fn(&str) -> bool) -> u64 {
         .lines()
         .filter_map(|line| {
             let mut fields = line.splitn(3, '\t');
+
             let added = fields.next()?.parse::<u64>().ok()?;
             let deleted = fields.next()?.parse::<u64>().ok()?;
             let path = fields.next()?;
@@ -222,6 +231,7 @@ fn generated_paths(commit: &str) -> Result<Vec<String>> {
     let mut args = vec!["check-attr", "linguist-generated", "--"];
     args.extend(paths.lines());
     let attrs = git(&args)?;
+
     Ok(attrs
         .lines()
         .filter_map(|line| line.strip_suffix(": linguist-generated: set"))
@@ -241,6 +251,7 @@ fn generated_paths(commit: &str) -> Result<Vec<String>> {
 fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
     let range = format!("{base}..HEAD");
     let commits = git(&["rev-list", "--no-merges", "--reverse", &range])?;
+
     let mut problems = Vec::new();
     let mut range_needs_tested = false;
     for commit in commits.lines() {
@@ -288,6 +299,7 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
             "--format=%(trailers:key=Tested,valueonly,unfold)",
             last,
         ])?;
+
         let values: Vec<&str> = tested.lines().filter(|l| !l.trim().is_empty()).collect();
         if let Err(problem) = check_tested(&values) {
             problems.push(format!("{}: {problem}", subject.trim()));
@@ -363,6 +375,7 @@ pub fn run(args: &Args) -> Result<()> {
     clippy
         .args(["clippy", "--all-targets", "--", "-D", "warnings"])
         .args(MODULE_LAYOUT);
+
     if !passes(clippy)? {
         problems.push(
             "`cargo clippy --all-targets` in the user workspace reported warnings".to_owned(),
@@ -378,6 +391,7 @@ pub fn run(args: &Args) -> Result<()> {
         .filter(|(_, runtime)| *runtime == crate::components::Runtime::Std)
         .map(|(name, _)| name)
         .collect();
+
     with_std.extend(crate::components::std_libraries()?);
     let target = crate::workspace_root().join(crate::build::USER_TARGET);
     let target = target.to_str().context("the workspace path is not UTF-8")?;
@@ -406,6 +420,7 @@ pub fn run(args: &Args) -> Result<()> {
             .args(clippy_args)
             .args(["--", "-D", "warnings"])
             .args(MODULE_LAYOUT);
+
         if !passes(clippy)? {
             problems.push(format!(
                 "`cargo {}` in the user workspace reported warnings",
@@ -448,6 +463,7 @@ mod tests {
         assert!(is_spec_id("MIKSPEC-0012"));
         assert!(is_spec_id("MIKSPEC-0012.R4"));
         assert!(is_spec_id("MIKSPEC-0073.R21"));
+
         for bad in [
             "MIKSPEC-12",
             "MIKSPEC-0012.R",

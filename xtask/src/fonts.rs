@@ -29,6 +29,7 @@ pub fn fetch() -> Result<Fonts> {
     crate::fetch::cached("DejaVu fonts", &port.url, &port.sha256, &archive)?;
     let source = dir.join(&port.source);
     let ttf = source.join("ttf");
+
     if !FILES.iter().all(|f| ttf.join(f).exists()) {
         // The archive is bzip2-compressed, which the host's tar unpacks.
         let status = Command::new("tar")
@@ -38,6 +39,7 @@ pub fn fetch() -> Result<Fonts> {
             .arg(&dir)
             .status()
             .context("failed to run tar")?;
+
         if !status.success() {
             bail!("unpacking {} failed", archive.display());
         }

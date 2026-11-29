@@ -22,6 +22,7 @@ use mikros_mika::manifest::Manifest;
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::fs::{Node, NodeClient};
+
 use mikros_rt::interfaces::mikros::packages::{
     Installer, InstallerAddComponentResponse, InstallerCommandOwnerResponse,
     InstallerCommandsResponse, InstallerCreatePublicResponse, InstallerInspectResponse,
@@ -29,6 +30,7 @@ use mikros_rt::interfaces::mikros::packages::{
     InstallerOpenPublicResponse, InstallerOpenResponse, InstallerRemoveResponse, InstallerRequest,
     InstallerServer, InstallerServiceManifestResponse, InstallerServicesResponse,
 };
+
 use mikros_rt::interfaces::mikros::permissions::{Broker, BrokerClient, Decision};
 use mikros_rt::interfaces::mikros::service::{
     ClientIdentity, DirectoryClient, Provider, ProviderRequest, ProviderServer,
@@ -78,6 +80,7 @@ impl Shared {
         if let Some(subvolumes) = subvolumes.as_ref() {
             return Ok(subvolumes.clone());
         }
+
         let directory = self.directory.lock().map_err(|_| Status::Internal)?;
         let connected = Arc::new(Subvolumes::connect(&directory)?);
         *subvolumes = Some(connected.clone());
@@ -95,6 +98,7 @@ pub fn allowed(
     action: &str,
 ) -> Result<bool, Status> {
     let name = manifest.name.as_deref().unwrap_or(&manifest.id);
+
     let reason = format!("{action} {name} ({}) for every user", manifest.id);
     request(shared, caller, permission, &reason)
 }
@@ -108,6 +112,7 @@ pub fn request(
     reason: &str,
 ) -> Result<bool, Status> {
     let (client, server) = endpoints::<Broker>().map_err(|_| Status::NoResources)?;
+
     {
         let directory = shared.directory.lock().map_err(|_| Status::Internal)?;
         match directory.connect(BROKER.into(), None, server.into_handle(), FOREVER) {
@@ -140,12 +145,14 @@ impl format::Source for Given {
                 Ok(Ok(r)) => r.data,
                 _ => return Err(format::Error::Io),
             };
+
             if data.is_empty() {
                 return Err(format::Error::Io);
             }
             buf[at..at + data.len()].copy_from_slice(&data);
             at += data.len();
         }
+
         Ok(())
     }
 }
@@ -166,6 +173,7 @@ pub fn check<S: format::Source + ?Sized>(
         format::Error::Invalid(_) => Status::InvalidArgs,
     })?;
     let entry = checked.find(format::MANIFEST).ok_or(Status::InvalidArgs)?;
+
     let bytes = checked
         .read(package, entry)
         .map_err(|_| Status::InvalidArgs)?;
@@ -187,6 +195,7 @@ fn open_package(
     if caller.app_id != PROCESS_MANAGER {
         return Err(Status::AccessDenied);
     }
+
     let given = Given(NodeClient::new(package));
     let (checked, _, manifest) = open(&given)?;
     if manifest.len() > MANIFEST_MAX {
@@ -221,6 +230,7 @@ fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity)
                 list::list(&shared, &caller, &q.after)
                     .map(|packages| InstallerListResponse { packages }),
             ),
+
             R::Install(q, r) => r.reply(
                 s,
                 install::install(&shared, &caller, q).map(|()| InstallerInstallResponse {}),
@@ -240,6 +250,7 @@ fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity)
                 public::open(&shared, &caller, &q.id, q.server)
                     .map(|()| InstallerOpenPublicResponse {}),
             ),
+
             R::CommandOwner(q, r) => r.reply(
                 s,
                 commands::command_owner(&shared, &caller, &q.name, q.user)
@@ -252,6 +263,7 @@ fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity)
                 services::list(&shared, &caller, &q.after)
                     .map(|services| InstallerServicesResponse { services }),
             ),
+
             R::ServiceManifest(q, r) => r.reply(
                 s,
                 services::manifest(&shared, &caller, &q.name)
@@ -268,6 +280,7 @@ fn serve(shared: Arc<Shared>, end: ServerEnd<Installer>, caller: ClientIdentity)
                 components::add(&shared, &caller, &q.id, &q.component)
                     .map(|()| InstallerAddComponentResponse {}),
             ),
+
             R::InstallComponent(q, r) => r.reply(
                 s,
                 components::install_given(&shared, &caller, &q.id, q.package)
@@ -292,6 +305,7 @@ pub fn main() -> ExitCode {
     };
     // SAFETY: the handle is ours, and is handed over once.
     let provider = unsafe { OwnedHandle::from_raw(provider.into_raw_handle()) };
+
     let Some(directory) = duplicate(std::os::mikros::directory().as_raw_handle()) else {
         eprintln!("pkgsvc: the service directory is missing");
         return ExitCode::FAILURE;

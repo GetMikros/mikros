@@ -8,6 +8,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use bootmenu::detect::{self, Disks};
 use bootmenu::entries::Config;
+
 use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams, ScopedProtocol};
 use uefi::fs::FileSystem;
 use uefi::proto::ProtocolPointer;
@@ -64,6 +65,7 @@ fn expand(path: &DevicePath) -> Option<Box<DevicePath>> {
         };
         let mut buf = Vec::new();
         let mut builder = DevicePathBuilder::with_vec(&mut buf);
+
         for node in volume
             .node_iter()
             .take(position + 1)
@@ -104,6 +106,7 @@ fn folders(handle: Handle, path: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut fs = FileSystem::new(volume);
+
     let Ok(entries) = fs.read_dir(name.as_ref()) else {
         return Vec::new();
     };
@@ -128,6 +131,7 @@ impl Disks for Firmware<'_> {
     fn boot_order(&mut self) -> Vec<u16> {
         let order =
             runtime::get_variable_boxed(cstr16!("BootOrder"), &VariableVendor::GLOBAL_VARIABLE);
+
         order
             .map(|(data, _)| {
                 data.as_chunks::<2>()

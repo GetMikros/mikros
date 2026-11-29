@@ -25,6 +25,7 @@ pub async fn connected(
     let Ok((client, server)) = endpoints::<Rtc>() else {
         return;
     };
+
     let connected = directory
         .connect(RTC.into(), Some(instance), server.into_handle())
         .await;

@@ -34,6 +34,7 @@ impl Bti {
         if iommu::unknown(rid) {
             return Err(Error::OutOfRange);
         }
+
         budget.charge_kernel(Self::COST)?;
         kernel_core::fallible::try_arc(Bti {
             header: Header::new(ObjectType::Bti),
@@ -82,6 +83,7 @@ impl Bti {
                 .map_err(|_| Error::NoMemory)?;
             frames.extend(part);
         }
+
         budget.charge_kernel(Pmt::cost(frames.len()))?;
         let pin = Pin {
             rid: self.rid,
@@ -97,6 +99,7 @@ impl Bti {
             charged: Pmt::cost(pin.frames.len()),
             pin: SpinLock::new(kernel_core::lock_order::BTI_PIN, None),
         });
+
         let pmt = match pmt {
             Ok(pmt) => pmt,
             Err(e) => {
@@ -113,6 +116,7 @@ impl Bti {
     /// without `pmt_unpin`.
     pub fn release_quarantine(&self) -> Result<(), Error> {
         let mut released = Vec::new();
+
         {
             let mut quarantine = QUARANTINE.lock();
             let mut i = 0;
@@ -167,6 +171,7 @@ impl Pin {
     fn apply(self) -> Result<Pin, Error> {
         let mut work = Work::new(crate::sched::preempt_point);
         let mut failed = None;
+
         for (i, &phys) in self.frames.iter().enumerate() {
             work.item();
             if let Err(e) = iommu::map(self.rid, phys, self.read, self.write) {
@@ -186,9 +191,11 @@ impl Pin {
                     );
                     return Ok(self);
                 }
+
                 Err(e) => (self.frames.len(), e),
             },
         };
+
         self.unmap(&self.frames[..mapped]);
         if let Err(sync) = iommu::sync(self.rid) {
             keep_forever(self, sync);
@@ -213,6 +220,7 @@ impl Pin {
             self.frames.len() as u64,
             core::sync::atomic::Ordering::Relaxed,
         );
+
         self.unmap(&self.frames);
         iommu::sync(self.rid).inspect_err(|&e| keep_forever(self, e))
     }
@@ -280,6 +288,7 @@ impl Drop for Pmt {
         // The pages stay reachable, and charged, until the quarantine is
         // released. Room was charged with the `Pmt`.
         let mut quarantine = QUARANTINE.lock();
+
         if quarantine.try_reserve(1).is_ok() {
             quarantine.push((pin, charge));
         } else {
