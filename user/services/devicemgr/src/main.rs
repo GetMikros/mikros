@@ -73,6 +73,7 @@ const INFO_HEADER_SIZE: usize = 0x68;
 const FIRMWARE_TABLE: usize = 0x08;
 const FLAGS: usize = 0x04;
 const HAS_FRAMEBUFFER: u32 = 1 << 0;
+
 /// The flag set when the header names the framebuffer's PCI function,
 /// and where it does, as segment, bus and devfn in one word.
 const HAS_FRAMEBUFFER_PCI: u32 = 1 << 2;
@@ -86,6 +87,7 @@ const FRAMEBUFFER: usize = 0x10;
 const CMDLINE_OFFSET: usize = 0x48;
 const CMDLINE_LEN: usize = 0x4C;
 const CMDLINE_MAX: usize = 4096;
+
 /// Where the header gives the memory map's offset and entry count, the
 /// size of an entry, the offsets of an entry's start, page count and
 /// kind, and the kinds `AcpiReclaimable`, `AcpiNvs`, `Reserved` and
@@ -98,6 +100,7 @@ const ENTRY_KIND: usize = 0x10;
 const KIND_ACPI_RECLAIMABLE: u32 = 7;
 const KIND_ACPI_NVS: u32 = 8;
 const KIND_RESERVED: u32 = 13;
+
 const KIND_FIRMWARE_RUNTIME_MMIO: u32 = 16;
 const PAGE_SIZE: u64 = 4096;
 const KIND_MMIO: u32 = 1;
@@ -125,6 +128,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let log = take(&mut managed.handles, LOG_ID);
     if let Some(log) = &log {
         mikros_rt::log::set_handle(log.raw());
@@ -139,6 +143,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .iter()
         .position(|h| h.role == HandleRole::Provider)
         .map(|at| managed.handles.remove(at).handle);
+
     let info_memory = take(&mut managed.handles, PLATFORM_INFO_ID);
     let info = info_memory.as_ref().and_then(platform_info);
     let command_line = match (&info_memory, &info) {
@@ -153,6 +158,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         ),
         _ => (Vec::new(), Vec::new(), Vec::new()),
     };
+
     let mut devices = Devices::new();
     let has_framebuffer = info
         .as_ref()
@@ -166,6 +172,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         process: managed.header.process.raw(),
     };
     let rsdp = info.map(|i| u64_at(&i, FIRMWARE_TABLE)).filter(|&r| r != 0);
+
     let mcfg = rsdp.and_then(|rsdp| memory.find(rsdp, b"MCFG"));
     // The device memory that ACPI tables name, which firmware reports as
     // reserved or as I/O memory of its runtime services (MIKSPEC-0011.R34):
@@ -189,6 +196,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         device_memory.push(page(address));
     }
     // The framebuffer's PCI function, when the header names one and an
+
     // MCFG entry covers it.
     let pci = info
         .as_ref()
@@ -203,6 +211,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let framebuffer_header = info
         .as_ref()
         .filter(|_| framebuffer.is_some() && has_framebuffer);
+
     let framebuffer_range = framebuffer_header.map(|header| {
         let base = u64_at(&header[..], FRAMEBUFFER);
         (base, u64_at(&header[..], FRAMEBUFFER + 0x08))
@@ -220,6 +229,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         }
     };
     let mut boot_display = None;
+
     if let (Some(pci), Some(header)) = (pci, framebuffer_header) {
         let host = hosts
             .iter()
@@ -233,6 +243,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             });
         }
     }
+
     // After the host bridges, so that they keep their IDs.
     if let Some(rsdp) = rsdp {
         devices.add(
@@ -252,6 +263,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         None,
         Vec::new(),
     );
+
     let drivers = match managed::take_entry(&mut managed.namespace, drivers::DRIVERS) {
         Some((directory, at)) => {
             let directory = NodeAsyncClient::new(directory, reactor.clone());
@@ -266,6 +278,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             Vec::new()
         }
     };
+
     devices.bind(&drivers);
     // Without a bus driver for its host bridge, the framebuffer's PCI
     // function is never added, so the framebuffer gets a device of its own.
@@ -279,6 +292,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         let id = add_boot_framebuffer(&mut devices, header);
         devices.bind_device(id, &drivers);
     }
+
     let header = managed.header;
     let directory = DirectoryAsyncClient::new(header.directory, reactor.clone());
     let broker = executor.block_on(connect::<Broker>(&directory, BROKER));
@@ -297,6 +311,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         dma_isolated,
         reactor.clone(),
     );
+
     let manager = Rc::new(Manager {
         devices: RefCell::new(devices),
         drivers: RefCell::new(drivers),
@@ -318,6 +333,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         framebuffer_range,
         volumes: volumes::State::default(),
     });
+
     spawner.spawn(shutdown::watch(manager.clone()));
     spawner.spawn(cache::boot_disk_deadline(manager.clone()));
     match provider {
@@ -373,6 +389,7 @@ fn add_host_bridges(
     dma_isolated: bool,
 ) -> Vec<(u16, u8, u8, u64)> {
     let mut added = Vec::new();
+
     for ecam in acpi::ecams(mcfg) {
         let buses = u64::from(ecam.bus_end - ecam.bus_start) + 1;
         let base = ecam.base + u64::from(ecam.bus_start) * BUS_SIZE;
@@ -395,6 +412,7 @@ fn add_host_bridges(
             );
             continue;
         }
+
         // SAFETY: the kernel just created the handle for us.
         let resource = unsafe { OwnedHandle::from_raw(resource) };
         let properties = vec![
@@ -477,6 +495,7 @@ fn memory_ranges(
             entries.len() as u64,
         )
     };
+
     if status != mikros_rt::OK {
         return Vec::new();
     }
@@ -525,6 +544,7 @@ fn framebuffer_properties(header: &[u8]) -> Vec<(String, String)> {
         ("blue_mask", 0x28),
         ("reserved_mask", 0x2C),
     ];
+
     let mut properties: Vec<(String, String)> = decimal
         .iter()
         .map(|(k, v)| ((*k).into(), format!("{v}")))

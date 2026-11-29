@@ -11,6 +11,7 @@
 //! answers by starting the greeter again, until the greeter shows, and
 //! presses Ctrl, Alt and F2 until the greeter has left the screen again.
 //! In dee's session it then runs `desktop`, which starts dee's
+
 //! desktop, whose shell is the shell probe: the run waits until the
 //! wallpaper that its desktop part hands the compositor covers the
 //! screen, until the haze of that wallpaper shows under its taskbar
@@ -50,6 +51,7 @@ const DESKTOP_ENDED: &str = "sessionmgr: the desktop of dee ended";
 /// (MIKSPEC-0057.R42, MIKSPEC-0057.R46).
 const EVE_STARTED: &str = "sessionmgr: started the desktop of eve for the greeter's login";
 const GREETER_ENDED: &str = "sessionmgr: ended the compositor in greeter mode";
+
 /// What the compositor logs once it cancelled the shell probe's
 /// question, and once the shell probe exited, which it does with 0 when
 /// it was refused.
@@ -69,6 +71,7 @@ const CLIENT_COMMAND: &str = "slash s y s t e m slash a p p s slash s y s t e m 
 /// focus, and the click on the taskbar activated it.
 const LIST_FOCUSED: &str = "greeter-probe: the window of system.mikros.shell_probe has the focus";
 const LIST_ACTIVATED: &str = "greeter-probe: activated the window of system.mikros.shell_probe";
+
 /// The pointer goes from the taskbar into the middle of the window, and
 /// then, while Super is held, drags the window to the right by this much.
 const MOVE_INTO_WINDOW: &str = "mouse_move -100 -377";
@@ -90,6 +93,7 @@ const WINDOW_COMMAND: &str = "slash s y s t e m slash a p p s slash s y s t e m 
 const PROTOCOLS_COMMAND: &str = "slash s y s t e m slash a p p s slash s y s t e m dot m i k r o s dot \
     s h e l l shift-minus p r o b e slash g r e e t e r minus p r o b e spc minus minus p r o t o c \
     o l s spc shift-7 ret";
+
 const PROTOCOLS_WAITING: &str = "greeter-probe: protocols waiting for the keyboard";
 const PROTOCOLS_READY: &str = "greeter-probe: protocols ready";
 const PROTOCOLS_FAILED: &str = "greeter-probe: protocols failed";
@@ -105,6 +109,7 @@ const APP_SIZE: (usize, usize) = (200, 150);
 /// From where the pointer is after the drag to the band outside the app
 /// window's bottom right corner.
 const TO_APP_CORNER: &str = "mouse_move 2 79";
+
 const GROW: (usize, usize) = (100, 60);
 const SHELL_RESTARTED: &str =
     "compositor: starting the part start-menu of system.mikros.shell_probe again";
@@ -122,6 +127,7 @@ const WALLPAPER: [u8; 3] = [40, 90, 160];
 /// listed them.
 const GREETER_COVERED: f64 = 0.8;
 const GREETER_LISTED: f64 = 0.003;
+
 /// The haze of that wallpaper in the light scheme, which the shell
 /// probe's transparent taskbar shows along the bottom edge, 48 rows of
 /// the 800 of the screen, and the bottom part of the screen that it must
@@ -139,6 +145,7 @@ const ARROW_PIXEL: (usize, usize) = (642, 407);
 /// below its hotspot, and the palm of the hand that the panel asks for,
 /// 14 below its hotspot, where the arrow has its white outline.
 const MOVE_TO_WALLPAPER: &str = "mouse_move 100 100";
+
 const MOVED_ARROW_PIXEL: (usize, usize) = (742, 507);
 const MOVE_TO_PANEL: &str = "mouse_move 0 270";
 const HAND_PIXEL: (usize, usize) = (740, 784);
@@ -154,6 +161,7 @@ const TOLERANCE: u8 = 2;
 /// that it may still cover on a text console's screen.
 const COVERED: f64 = 0.9;
 const GONE: f64 = 0.1;
+
 /// The area of the pointer's arrow, which starts with its hotspot in the
 /// middle of the screen, over the window: from this many pixels left of and
 /// above the hotspot to this many right of and below it, the last two
@@ -236,6 +244,7 @@ fn window_share(
     if width > screen_width || height > screen_height {
         return None;
     }
+
     let (left, top) = ((screen_width - width) / 2, (screen_height - height) / 2);
     let (hotspot_x, hotspot_y) = ((screen_width / 2) as isize, (screen_height / 2) as isize);
     let (from_x, from_y, to_x, to_y) = ARROW_AREA;
@@ -296,6 +305,7 @@ fn protocols_shown(ppm: &[u8]) -> std::result::Result<(), String> {
     if size(parent) != PROTOCOLS_SIZE {
         return Err(format!("the toplevel is {:?}", size(parent)));
     }
+
     let at = |name: &str, colour, offset: (usize, usize), want: (usize, usize)| {
         let Some(found) = bounds(colour) else {
             return Err(format!("{name} is not on the screen"));
@@ -314,6 +324,7 @@ fn protocols_shown(ppm: &[u8]) -> std::result::Result<(), String> {
         }
         Ok(())
     };
+
     at(
         "the synchronized subsurface",
         PROTOCOLS_CHILD,
@@ -415,6 +426,7 @@ impl Screen<'_> {
             let ppm = scenario::screen_dump(self.socket, self.dump)?;
             let share =
                 colour_share(&ppm, colour, part).context("the screen dump is not a PPM image")?;
+
             if wanted(share) {
                 return Ok(());
             }
@@ -470,6 +482,7 @@ impl Screen<'_> {
     ) -> Result<(usize, usize)> {
         loop {
             let ppm = scenario::screen_dump(self.socket, self.dump)?;
+
             if let Some((l, t, r, b)) = colour_bounds(&ppm, colour)
                 && (r - l + 1, b - t + 1) == size
                 && l.abs_diff(left) <= 2
@@ -505,6 +518,7 @@ impl Screen<'_> {
                 .context("the screen dump is not a PPM image with that window")?;
             // The client draws all of its window in one colour, so a pixel
             // of another colour is a fault, except in the pointer's arrow,
+
             // which starts in the middle of the screen, over the window.
             if share >= 1.0 {
                 return Ok(());
@@ -559,6 +573,7 @@ pub fn run_with(
     let socket = scenario::monitor_socket(dir);
     let mut qemu = scenario::start(machine, dir, false)?;
     let deadline = Instant::now() + timeout;
+
     let ended = (|| -> Result<()> {
         scenario::wait_for_line(&log, STARTED, &mut qemu, deadline)?;
         scenario::wait_for_line(&log, GREETER, &mut qemu, deadline)?;
@@ -574,6 +589,7 @@ pub fn run_with(
             deadline,
         };
         let gone = |share: f64| share <= GONE;
+
         let covered = |share: f64| share >= COVERED;
         let greeter_shown = |share: f64| share >= GREETER_COVERED;
         let users_listed = |share: f64| share >= GREETER_LISTED;
@@ -590,6 +606,7 @@ pub fn run_with(
             &users_listed,
             "the greeter listed the users",
         )?;
+
         crate::console::type_keys(&socket, &keys_of(password)?)?;
         crate::console::type_keys(&socket, "ret")?;
         scenario::wait_for_line(&log, LOGGED_IN, &mut qemu, deadline)?;
@@ -602,6 +619,7 @@ pub fn run_with(
         // The greeter's compositor ended with the login, and screen 1
         // starts one again.
         scenario::monitor(&socket, "sendkey ctrl-alt-f1")?;
+
         screen.until(
             &mut qemu,
             GREETER_BACKGROUND,
@@ -620,6 +638,7 @@ pub fn run_with(
         let what = "dee's desktop showed";
         screen.until(&mut qemu, WALLPAPER, &covered, what)?;
         let what = "the taskbar's haze showed";
+
         screen.until_below(&mut qemu, HAZE, HAZE_PART, &covered, what)?;
         let Window { colour, size, what } = *window;
         screen.until_window(&mut qemu, &log, SDL_EXITED, colour, size, what)?;
@@ -635,6 +654,7 @@ pub fn run_with(
         if left == Some([0, 0, 0]) {
             bail!("the arrow stayed where it was before it moved");
         }
+
         scenario::monitor(&socket, MOVE_TO_PANEL)?;
         let what = "the panel's hand showed";
         screen.until_black(&mut qemu, HAND_PIXEL, what)?;
@@ -650,6 +670,7 @@ pub fn run_with(
         let left = (screen_width_of(&fs::read(&dump)?).unwrap_or(1280) - size.0) / 2;
         scenario::monitor(&socket, "sendkey meta_l 3000")?;
         std::thread::sleep(Duration::from_secs(1));
+
         scenario::monitor(&socket, "mouse_button 1")?;
         scenario::monitor(&socket, &format!("mouse_move {DRAG} 0"))?;
         scenario::monitor(&socket, "mouse_button 0")?;
@@ -665,6 +686,7 @@ pub fn run_with(
         scenario::monitor(&socket, "sendkey meta_l-down")?;
         let what = "the window was restored with Super and Down";
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
+
         // Alt and Tab take the keyboard from the window, which is a keyboard
         // leave for its client, and give it back. A part that ends with it
         // is started again, so its end is in the log, not on the screen.
@@ -681,6 +703,7 @@ pub fn run_with(
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
         // An ordinary client's window, from the text session.
         scenario::monitor(&socket, "sendkey ctrl-alt-f2")?;
+
         screen.until(
             &mut qemu,
             WALLPAPER,
@@ -694,6 +717,7 @@ pub fn run_with(
         // was put.
         let what = "the desktop showed the dragged window again";
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
+
         let (app_left, _) = screen.until_colour_at(
             &mut qemu,
             APP_COLOUR,
@@ -714,6 +738,7 @@ pub fn run_with(
             app_left,
             what,
         )?;
+
         scenario::wait_for_line(&log, CANCELLED, &mut qemu, deadline)?;
         let serial = scenario::wait_for_line(&log, SHELL_EXITED, &mut qemu, deadline)?;
         let exited = serial
@@ -728,6 +753,7 @@ pub fn run_with(
         scenario::monitor(&socket, "sendkey ctrl-alt-f2")?;
         let what = "the console showed from dee's desktop";
         screen.until(&mut qemu, WALLPAPER, &gone, what)?;
+
         // The protocols client, which has the keyboard once the other two
         // windows are minimized, and the screen it draws.
         crate::console::type_keys(&socket, PROTOCOLS_COMMAND)?;
@@ -743,6 +769,7 @@ pub fn run_with(
             scenario::monitor(&socket, "sendkey meta_l-down")?;
             std::thread::sleep(Duration::from_secs(1));
         }
+
         loop {
             let serial = fs::read_to_string(&log).unwrap_or_default();
             if let Some(line) = serial.lines().find(|l| l.contains(PROTOCOLS_FAILED)) {
@@ -759,6 +786,7 @@ pub fn run_with(
             }
             std::thread::sleep(Duration::from_millis(200));
         }
+
         let ppm = scenario::screen_dump(&socket, &dump)?;
         if let Err(why) = protocols_shown(&ppm) {
             fs::write(dir.join("protocols.ppm"), &ppm)?;
@@ -774,6 +802,7 @@ pub fn run_with(
             dir.join("client.ppm"),
             scenario::screen_dump(&socket, &dump)?,
         )?;
+
         // The windows of the app and of the protocols client connected as
         // well, so the client of this step is the third connection.
         wait_for_lines(&log, CLIENT_CONNECTED, 3, &mut qemu, deadline)?;
@@ -793,6 +822,7 @@ pub fn run_with(
             &greeter_shown,
             "the greeter showed after the session",
         )?;
+
         screen.until(
             &mut qemu,
             GREETER_USER,
@@ -806,6 +836,7 @@ pub fn run_with(
         wait_for_lines(&log, GREETER_ENDED, 3, &mut qemu, deadline)?;
         screen.until(&mut qemu, WALLPAPER, &covered, "eve's desktop showed")
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     ended.with_context(|| {
@@ -954,6 +985,7 @@ mod tests {
             screen.truncate(b"P6\n40 30\n255\n".len());
             screen.extend(pixels.iter().flatten());
         };
+
         write(&pixels, &mut screen);
         assert_eq!(window_share(&screen, c, (10, 6), true), Some(1.0));
         // A wrong pixel in the arrow's area does not count, and a wrong

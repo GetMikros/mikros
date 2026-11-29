@@ -131,6 +131,7 @@ pub fn run<S: System>(
     input: Option<Value>,
 ) -> Result<Value, Flow> {
     let a = Args { name, args };
+
     match name {
         "lines" => Ok(Value::List(lines(&input_text(shell, name, input)?))),
         "words" => {
@@ -150,6 +151,7 @@ pub fn run<S: System>(
                     .collect(),
             ))
         }
+
         "table" => table(shell, &input_text(shell, name, input)?),
         "parse" => {
             let pattern = shell.need(a.text(0), "`parse` takes a pattern such as \"{a} {b}\"")?;
@@ -168,6 +170,7 @@ pub fn run<S: System>(
             }
             Ok(Value::List(rows))
         }
+
         "match" => {
             let pattern = shell.need(a.text(0), "`match` takes a regular expression")?;
             let re = regex(&pattern).map_err(|e| shell.fail(e))?;
@@ -189,6 +192,7 @@ pub fn run<S: System>(
             }
             Ok(Value::List(rows))
         }
+
         "replace" => {
             let (pattern, with) = match (a.text(0), a.text(1)) {
                 (Some(p), Some(w)) => (p, w),
@@ -202,6 +206,7 @@ pub fn run<S: System>(
                 Value::String(re.replace_all(s, with.as_str()).into_owned())
             })
         }
+
         "trim" => map_strings(shell, name, input, |s| Value::String(s.trim().into())),
         "upper" => map_strings(shell, name, input, |s| Value::String(s.to_uppercase())),
         "lower" => map_strings(shell, name, input, |s| Value::String(s.to_lowercase())),
@@ -215,6 +220,7 @@ pub fn run<S: System>(
             ))),
             None => Err(shell.fail("`len` takes its value from a pipe".into())),
         },
+
         "contains" => {
             let needle = shell.need(a.value(0).cloned(), "`contains` takes what to look for")?;
             match input {
@@ -238,6 +244,7 @@ pub fn run<S: System>(
             }
             Ok(Value::List(kept))
         }
+
         "each" => {
             let block = shell.need(a.block(0).cloned(), "`each` takes a block")?;
             let mut mapped = Vec::new();
@@ -246,6 +253,7 @@ pub fn run<S: System>(
             }
             Ok(Value::List(mapped))
         }
+
         "sort-by" | "group-by" => {
             let items = list_or_record(shell, name, input)?;
             let mut keyed = Vec::new();
@@ -262,6 +270,7 @@ pub fn run<S: System>(
                 };
                 keyed.push((key, item));
             }
+
             if name == "sort-by" {
                 let mut failed = false;
                 keyed.sort_by(|(x, _), (y, _)| {
@@ -277,6 +286,7 @@ pub fn run<S: System>(
                 }
                 return Ok(Value::List(keyed.into_iter().map(|(_, v)| v).collect()));
             }
+
             let mut groups: Vec<(String, Value)> = Vec::new();
             for (key, item) in keyed {
                 let key = scalar_text(&key);
@@ -287,6 +297,7 @@ pub fn run<S: System>(
             }
             Ok(Value::Record(groups))
         }
+
         "first" | "skip" => {
             let items = list_or_record(shell, name, input)?;
             let count = match a.text(0) {
@@ -311,6 +322,7 @@ pub fn run<S: System>(
             }
             Ok(Value::List(kept))
         }
+
         "get" => {
             let path = shell.need(a.text(0), "`get` takes a field")?;
             let get = |v: &Value| -> Result<Value, String> {
@@ -335,6 +347,7 @@ pub fn run<S: System>(
                 None => Err(shell.fail("`get` takes its value from a pipe".into())),
             }
         }
+
         "from" | "to" => match a.text(0).as_deref() {
             Some("json") if name == "from" => {
                 read::json(&input_text(shell, "from json", input)?).map_err(|e| shell.fail(e))
@@ -386,6 +399,7 @@ fn table<S: System>(shell: &Shell<S>, text: &str) -> Result<Value, Flow> {
             (true, _) => in_word = false,
         }
     }
+
     let rows = lines
         .map(|line| {
             let fields = columns

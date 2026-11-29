@@ -274,6 +274,7 @@ impl Renderer {
         let wanted = [MEMORY_EXTENSION, vk::KHR_PUSH_DESCRIPTOR_NAME];
         // SAFETY: the instance is valid.
         let physicals = unsafe { instance.enumerate_physical_devices()? };
+
         let physical = physicals
             .into_iter()
             .find(|&p| {
@@ -295,6 +296,7 @@ impl Renderer {
                     })
             })
             .ok_or(Error::NoDevice)?;
+
         // SAFETY: as above.
         let families = unsafe { instance.get_physical_device_queue_family_properties(physical) };
         let family = families
@@ -319,6 +321,7 @@ impl Renderer {
         let pool_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(family)
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
+
         // SAFETY: the device is valid.
         let pool = unsafe { device.create_command_pool(&pool_info, None)? };
         let info = vk::CommandBufferAllocateInfo::default()
@@ -332,6 +335,7 @@ impl Renderer {
         // SAFETY: as above.
         let memory_types = unsafe { instance.get_physical_device_memory_properties(physical) };
         // SAFETY: the name is a valid C string, and the device enabled the
+
         // extension whose command it is.
         let function = unsafe {
             instance.get_device_proc_addr(device.handle(), c"vkGetMemoryHandleMIKROS".as_ptr())
@@ -349,6 +353,7 @@ impl Renderer {
             .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
             .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE);
+
         // SAFETY: the create info lives for the call.
         let sampler = unsafe { device.create_sampler(&info, None)? };
         // SAFETY: the physical device belongs to the instance.
@@ -356,6 +361,7 @@ impl Renderer {
         let filter_linear = features
             .linear_tiling_features
             .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR);
+
         Ok(Renderer {
             _entry: entry,
             instance,
@@ -410,6 +416,7 @@ impl Renderer {
             .tiling(vk::ImageTiling::LINEAR)
             .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             .initial_layout(vk::ImageLayout::UNDEFINED);
+
         // SAFETY: the create info and what it points to live for the call.
         let image = unsafe { self.device.create_image(&info, None)? };
         // SAFETY: the image belongs to the device.
@@ -427,6 +434,7 @@ impl Renderer {
         let memory = unsafe { self.device.allocate_memory(&info, None)? };
         // SAFETY: the memory was made for the image.
         unsafe { self.device.bind_image_memory(image, memory, 0)? };
+
         let range = vk::ImageSubresourceRange::default()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .level_count(1)
@@ -445,6 +453,7 @@ impl Renderer {
             handle_type: MEMORY_OBJECT,
         };
         let mut handle = 0;
+
         // SAFETY: the info and the out pointer are valid for the call.
         let result = unsafe { (self.get_memory_handle)(self.device.handle(), &get, &mut handle) };
         result.result()?;
@@ -487,6 +496,7 @@ impl Renderer {
         {
             return Err(Error::NoMemory);
         }
+
         let shape = Shape {
             width,
             height,
@@ -523,6 +533,7 @@ impl Renderer {
             return None;
         }
         let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(handle_type);
+
         let info = vk::ImageCreateInfo::default()
             .push_next(&mut external)
             .image_type(vk::ImageType::TYPE_2D)
@@ -538,6 +549,7 @@ impl Renderer {
             .tiling(vk::ImageTiling::LINEAR)
             .usage(vk::ImageUsageFlags::SAMPLED)
             .initial_layout(vk::ImageLayout::PREINITIALIZED);
+
         // SAFETY: the create info and what it points to live for the call.
         let image = unsafe { self.device.create_image(&info, None) }.ok()?;
         let subresource = vk::ImageSubresource::default().aspect_mask(vk::ImageAspectFlags::COLOR);
@@ -574,6 +586,7 @@ impl Renderer {
             handle_type,
             handle: raw,
         };
+
         let memory_type = self
             .memory_type(type_bits, vk::MemoryPropertyFlags::HOST_VISIBLE)
             .or_else(|_| self.memory_type(type_bits, vk::MemoryPropertyFlags::empty()));
@@ -603,6 +616,7 @@ impl Renderer {
         shape: Shape,
     ) -> Result<ClientBuffer, Error> {
         let size = u64::from(shape.offset) + needs.size;
+
         let memory = match self.allocate(raw, handle_type, size, needs.memory_type_bits) {
             Ok(memory) => memory,
             Err(e) => {
@@ -621,6 +635,7 @@ impl Renderer {
             .format(FORMAT)
             .subresource_range(range);
         // SAFETY: the memory has room for the image from the offset, which
+
         // `linear` checked to suit its alignment.
         let view = unsafe {
             self.device
@@ -638,6 +653,7 @@ impl Renderer {
             },
             Err(e) => return Err(self.forget_unused(image, memory, e.into())),
         };
+
         Ok(ClientBuffer {
             buffer: vk::Buffer::null(),
             memory,
@@ -682,6 +698,7 @@ impl Renderer {
             .subresource_range(range);
         let d = &self.device;
         // SAFETY: the command buffer is not recording, no frame is being
+
         // drawn, and the image belongs to the device.
         unsafe {
             d.reset_command_buffer(self.commands, vk::CommandBufferResetFlags::empty())?;
@@ -728,6 +745,7 @@ impl Renderer {
                 return Err(e.into());
             }
         };
+
         // SAFETY: the buffer belongs to the device.
         let needs = unsafe { self.device.get_buffer_memory_requirements(buffer) };
         let memory = match self.allocate(
@@ -743,6 +761,7 @@ impl Renderer {
                 return Err(e);
             }
         };
+
         // SAFETY: the memory holds the buffer's size.
         let bound = unsafe { self.device.bind_buffer_memory(buffer, memory, 0) };
         let picture = bound
@@ -759,6 +778,7 @@ impl Renderer {
                 return Err(e);
             }
         };
+
         Ok(ClientBuffer {
             buffer,
             memory,
@@ -801,6 +821,7 @@ impl Renderer {
             .initial_layout(vk::ImageLayout::UNDEFINED);
         // SAFETY: the create info lives for the call.
         let image = unsafe { self.device.create_image(&info, None)? };
+
         // SAFETY: the image belongs to the device.
         let needs = unsafe { self.device.get_image_memory_requirements(image) };
         let made = self
@@ -820,6 +841,7 @@ impl Renderer {
                 return Err(e);
             }
         };
+
         let range = vk::ImageSubresourceRange::default()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .level_count(1)
@@ -835,6 +857,7 @@ impl Renderer {
                 .bind_image_memory(image, memory, 0)
                 .and_then(|()| self.device.create_image_view(&info, None))
         };
+
         match view {
             Ok(view) => Ok(Picture {
                 image,
@@ -868,6 +891,7 @@ impl Renderer {
     /// before is of no use.
     fn copy_pixels(&self, layers: &[Layer], areas: &[vk::Rect2D]) {
         let mut copies: Vec<(Pixels, Vec<vk::BufferImageCopy>)> = Vec::new();
+
         for layer in layers {
             let p = layer.pixels;
             let Some(source) = p.source else {
@@ -875,6 +899,7 @@ impl Renderer {
             };
             let (x0, y0) = (layer.x, layer.y);
             // Filtering reads texels beside the ones drawn, so a stretched
+
             // layer's image is copied whole.
             if layer.stretched() {
                 if !areas.iter().any(|a| overlaps(layer, a)) {
@@ -899,6 +924,7 @@ impl Renderer {
                 }
                 continue;
             }
+
             let regions: Vec<vk::BufferImageCopy> = areas
                 .iter()
                 .filter_map(|area| {
@@ -914,11 +940,13 @@ impl Renderer {
                         .y
                         .saturating_add(area.extent.height as i32)
                         .min(y0.saturating_add(p.height as i32));
+
                     (right > left && bottom > top).then(|| {
                         let (x, y) = ((left - x0) as u32, (top - y0) as u32);
                         let at = u64::from(source.first)
                             + (u64::from(y) * u64::from(source.row) + u64::from(x))
                                 * u64::from(BYTES_PER_PIXEL);
+
                         vk::BufferImageCopy::default()
                             .buffer_offset(at)
                             .buffer_row_length(source.row)
@@ -940,6 +968,7 @@ impl Renderer {
                     })
                 })
                 .collect();
+
             if regions.is_empty() {
                 continue;
             }
@@ -948,6 +977,7 @@ impl Renderer {
                 None => copies.push((p, regions)),
             }
         }
+
         let range = vk::ImageSubresourceRange::default()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .level_count(1)
@@ -961,6 +991,7 @@ impl Renderer {
                 .dst_access_mask(dst)
                 .subresource_range(range)
         };
+
         let to_copy: Vec<_> = copies
             .iter()
             .map(|(p, _)| {
@@ -985,6 +1016,7 @@ impl Renderer {
                 )
             })
             .collect();
+
         // SAFETY: the command buffer is recording, and the images and
         // buffers belong to the device and outlive the frame; the host's
         // writes to the buffers are visible to the device.
@@ -998,6 +1030,7 @@ impl Renderer {
                 &[],
                 &to_copy,
             );
+
             for (p, regions) in &copies {
                 let Some(source) = p.source else {
                     continue;
@@ -1061,6 +1094,7 @@ impl Renderer {
     ) -> Result<(), Error> {
         let mut values = Vec::with_capacity(layers.len());
         let mut rects: Vec<[i32; 4]> = Vec::new();
+
         for layer in layers {
             // The areas are in the surface's coordinates, which a stretched
             // layer scales with its surface.
@@ -1068,6 +1102,7 @@ impl Renderer {
                 f64::from(layer.size.0) / f64::from(layer.extent.0.max(1)),
                 f64::from(layer.size.1) / f64::from(layer.extent.1.max(1)),
             );
+
             let mut area = |area: &[Rect]| {
                 let first = rects.len() as u32;
                 rects.extend(area.iter().map(|r| {
@@ -1087,9 +1122,11 @@ impl Renderer {
                 }));
                 (first, area.len() as u32)
             };
+
             let (haze_first, haze_count) = area(layer.haze);
             let (blur_first, blur_count) = area(layer.blur);
             let p = layer.pixels;
+
             values.push(LayerValues {
                 rect: [layer.x, layer.y, layer.size.0, layer.size.1],
                 output: [target.width, target.height],
@@ -1112,6 +1149,7 @@ impl Renderer {
                     .map_or([0.0; 4], |r| r.map(|v| v as f32 / 256.0)),
             });
         }
+
         self.frame_buffers(
             std::mem::size_of_val(values.as_slice()) as u64,
             std::mem::size_of_val(rects.as_slice()) as u64,
@@ -1134,6 +1172,7 @@ impl Renderer {
                 .dst_access_mask(dst)
                 .subresource_range(range)
         };
+
         let whole = |buffer| {
             [vk::DescriptorBufferInfo::default()
                 .buffer(buffer)
@@ -1149,6 +1188,7 @@ impl Renderer {
             whole(rect_buffer.buffer),
             whole(layer_buffer.buffer),
         ];
+
         let extent = vk::Extent2D {
             width: target.width,
             height: target.height,
@@ -1160,6 +1200,7 @@ impl Renderer {
         // SAFETY: the command buffer, the target, the pipeline and every
         // buffer that the descriptors name belong to the device, the host
         // wrote the frame's values before the submission, and the previous
+
         // frame is complete.
         unsafe {
             d.reset_command_buffer(self.commands, vk::CommandBufferResetFlags::empty())?;
@@ -1171,6 +1212,7 @@ impl Renderer {
                 Some(_) => vk::ImageLayout::GENERAL,
             };
             self.copy_pixels(layers, &areas);
+
             let to_draw = barrier(
                 old,
                 vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
@@ -1186,6 +1228,7 @@ impl Renderer {
                 &[],
                 &[to_draw],
             );
+
             let attachments = [vk::RenderingAttachmentInfo::default()
                 .image_view(target.view)
                 .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
@@ -1197,6 +1240,7 @@ impl Renderer {
                 .clear_value(vk::ClearValue {
                     color: vk::ClearColorValue { float32: colour },
                 })];
+
             let rendering = vk::RenderingInfo::default()
                 .render_area(extent.into())
                 .layer_count(1)
@@ -1212,6 +1256,7 @@ impl Renderer {
                 .height(target.height as f32)
                 .max_depth(1.0);
             d.cmd_set_viewport(self.commands, 0, &[viewport]);
+
             for area in &areas {
                 d.cmd_set_scissor(self.commands, 0, std::slice::from_ref(area));
                 if damage.is_some() {
@@ -1224,6 +1269,7 @@ impl Renderer {
                     let rect = vk::ClearRect::default().rect(*area).layer_count(1);
                     d.cmd_clear_attachments(self.commands, &[clear], &[rect]);
                 }
+
                 for (index, layer) in layers.iter().enumerate() {
                     if !overlaps(layer, area) {
                         continue;
@@ -1244,6 +1290,7 @@ impl Renderer {
                             .descriptor_type(vk::DescriptorType::SAMPLER)
                             .image_info(&sampler),
                     );
+
                     for (i, info) in shared.iter().enumerate() {
                         writes.push(
                             vk::WriteDescriptorSet::default()
@@ -1262,6 +1309,7 @@ impl Renderer {
                     d.cmd_draw(self.commands, 4, 1, 0, index as u32);
                 }
             }
+
             d.cmd_end_rendering(self.commands);
             let to_show = barrier(
                 vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
@@ -1285,6 +1333,7 @@ impl Renderer {
             d.wait_for_fences(&[self.fence], true, u64::MAX)?;
             d.reset_fences(&[self.fence])?;
         }
+
         Ok(())
     }
 }
@@ -1302,6 +1351,7 @@ fn clip(rects: &[Rect], target: &Target) -> Vec<vk::Rect2D> {
             (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
         })
         .collect();
+
     if areas.len() > 8 {
         let cover = areas.iter().fold(areas[0], |a, b| {
             (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))

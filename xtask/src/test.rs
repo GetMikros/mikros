@@ -26,6 +26,7 @@ pub struct Args {
     /// without building the test image or starting QEMU.
     #[arg(long, conflicts_with = "no_host")]
     pub host: bool,
+
     /// Run the pass with kernel page-table isolation on QEMU's emulated
     /// Intel processor even when the host's could be used under KVM. The
     /// emulated processor is about ten times slower, which shows races
@@ -77,6 +78,7 @@ fn system_tests(args: &Args, dir: &Path) -> Result<()> {
         &dir.join("system"),
         timeout,
     )?;
+
     println!("system tests passed: {passed}");
     if !args.machine.no_iommu {
         let mut amd = args.machine.clone();
@@ -89,6 +91,7 @@ fn system_tests(args: &Args, dir: &Path) -> Result<()> {
         let passed = crate::system_tests::run(&amd, processor, args.kind, &dir, timeout)?;
         println!("system tests passed on AMD-Vi: {passed}");
     }
+
     if args.kind != Kind::Fuzz {
         let isolating = if args.emulated_isolation {
             qemu::Processor::EmulatedIntel
@@ -116,6 +119,7 @@ const IDLE_FUNCTIONS: [&str; 1] = ["kernel_core::sched::halt_until_interrupt"];
 /// first function it lacks.
 fn code_ranges(symbols: &str, names: &[&'static str]) -> Result<Vec<(u64, u64)>, &'static str> {
     let mut ranges = Vec::new();
+
     for &name in names {
         let closure = format!("{name}::{{closure");
         let found = ranges.len();
@@ -173,6 +177,7 @@ fn test_cmdline(kind: Kind, kernel: &Path) -> Result<String> {
         .output()
         .context("failed to run llvm-nm")?;
     let symbols = String::from_utf8_lossy(&symbols.stdout);
+
     let mut args = Vec::new();
     for (key, names) in [
         ("interrupt_code", &INTERRUPT_FUNCTIONS[..]),
@@ -235,6 +240,7 @@ const SCRATCH_DISKS: [(&str, &str, &str); 4] = [
         "56495254-0000-4000-8000-000000000004",
     ),
 ];
+
 /// The size of a scratch disk, in sectors.
 const SCRATCH_SECTORS: u64 = 2048;
 /// The type of a scratch disk's partition: Linux file system data.
@@ -255,6 +261,7 @@ pub(crate) fn writes_log(name: &str) -> String {
 pub fn scratch_disks(log: &Path) -> Result<()> {
     use crate::image::gpt;
     let dir = log.parent().unwrap_or(Path::new("."));
+
     for (name, disk_guid, partition_guid) in SCRATCH_DISKS {
         let mut image = std::io::Cursor::new(vec![0u8; (SCRATCH_SECTORS * gpt::SECTOR) as usize]);
         let partition = gpt::Partition {
@@ -294,6 +301,7 @@ pub fn test_args(mut args: Vec<String>, log: &Path, logged: bool) -> Vec<String>
         args[i + 1] = format!("file:{}", log.display());
     }
     let dir = log.parent().unwrap_or(Path::new("."));
+
     let drive = |id: &str, name: &str| -> Vec<String> {
         let path = dir.join(name);
         if !logged {
@@ -318,6 +326,7 @@ pub fn test_args(mut args: Vec<String>, log: &Path, logged: bool) -> Vec<String>
             ),
         ]
     };
+
     let device = |device: &str| ["-device".to_owned(), device.to_owned()];
     args.extend(["-display", "none"].map(String::from));
     args.extend(device("isa-debug-exit,iobase=0xf4,iosize=0x04"));
@@ -331,6 +340,7 @@ pub fn test_args(mut args: Vec<String>, log: &Path, logged: bool) -> Vec<String>
     args.extend(device(
         "usb-storage,id=stick,bus=usb.0,port=1,drive=scratch-usb,serial=mikros",
     ));
+
     args.extend(device("usb-hub,bus=usb.0,port=2"));
     args.extend(device("usb-kbd,id=usbkbd,bus=usb.0,port=2.1"));
     // A watchdog whose memory BAR is smaller than a page.
@@ -389,6 +399,7 @@ fn boot(
         log,
         false,
     );
+
     let mut child = Command::new(qemu::QEMU)
         .args(qemu_args)
         .spawn()
@@ -430,6 +441,7 @@ fn integration(
     for line in serial.lines().filter(|l| l.contains("TEST")) {
         println!("{line}");
     }
+
     if let Err(why) = verdict(code, &serial) {
         // What the tests logged as errors besides their results tells why
         // one failed.
@@ -444,6 +456,7 @@ fn integration(
             log.display()
         );
     }
+
     if !serial.contains(expected) {
         bail!(
             "integration tests{what} ran without the kernel logging \"{expected}\"; serial output in {}",
@@ -464,6 +477,7 @@ pub fn run(args: &Args) -> Result<()> {
         .memory
         .get_or_insert_with(|| TEST_MEMORY.to_owned());
     let args = &args;
+
     if !args.no_host {
         // The btrfs crate's tests link the host's library of the shim,
         // and the compositor's build script reads the protocol files.
@@ -505,6 +519,7 @@ pub fn run(args: &Args) -> Result<()> {
     // The boots run in lanes, each one after another, and the lanes side
     // by side, as many at once as `--jobs` says. The runs of the first
     // lane share the scratch disks of `dir`; those of the others each have
+
     // a directory of their own.
     let lanes: Vec<Lane<'_>> = vec![
         (
@@ -521,6 +536,7 @@ pub fn run(args: &Args) -> Result<()> {
                 )?;
                 // The kernel's tests once more on QEMU's AMD IOMMU, without the suites
                 // of ported projects, which do not depend on the IOMMU. Emulated, its
+
                 // DMA translation is about three times slower than the Intel one's.
                 if !args.machine.no_iommu {
                     let mut amd = args.clone();
@@ -543,9 +559,11 @@ pub fn run(args: &Args) -> Result<()> {
                         "AMD-Vi units",
                     )?;
                 }
+
                 // Kernel page-table isolation applies only to Intel processors that do
                 // not report RDCL_NO: the host's under KVM with the bit hidden, or
                 // QEMU's emulated processor when it names that vendor. Emulation takes
+
                 // about five times as long as KVM.
                 if args.kind != Kind::Fuzz {
                     let isolation_disk = dir.join("isolation-disk.img");
@@ -557,6 +575,7 @@ pub fn run(args: &Args) -> Result<()> {
                     } else {
                         qemu::Processor::isolating()
                     };
+
                     let timeout = match (processor, isolating) {
                         (qemu::Processor::Host, qemu::Processor::EmulatedIntel) => args.timeout * 5,
                         _ => args.timeout,
@@ -572,12 +591,14 @@ pub fn run(args: &Args) -> Result<()> {
                         "page-table isolation on",
                     )?;
                 }
+
                 // The debugger checks boot as cargo xtask debug does, at the kernel's
                 // linked addresses.
                 let gdb_disk = dir.join("gdb-disk.img");
                 let gdb_cmdline = [cmdline.as_str(), image::KASLR_OFF].join(" ");
                 image::create_for_tests(args.kind, &built, &gdb_disk, gdb_cmdline.trim())?;
                 let gdb_log = dir.join("gdb-serial.log");
+
                 let timeout = Duration::from_secs(args.timeout);
                 crate::debug::check_scripts(
                     &args.machine,
@@ -596,6 +617,7 @@ pub fn run(args: &Args) -> Result<()> {
                     timeout,
                 )?;
                 println!("kernel entry state checked");
+
                 crate::machine_state::run(
                     &args.machine,
                     args.kind,
@@ -617,6 +639,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("secure-boot"),
                     timeout,
                 )?;
+
                 println!("Secure Boot runs passed");
                 Ok(())
             }),
@@ -634,6 +657,7 @@ pub fn run(args: &Args) -> Result<()> {
                 )?;
                 println!("power-off run passed");
                 system_tests(args, &dir)?;
+
                 if args.kind == Kind::Production {
                     println!(
                         "desktop run skipped for the production kind, whose image has no \
@@ -651,6 +675,7 @@ pub fn run(args: &Args) -> Result<()> {
                     timeout,
                 )?;
                 println!("USB volumes run passed");
+
                 crate::own_root::run(
                     &args.machine,
                     args.kind,
@@ -672,6 +697,7 @@ pub fn run(args: &Args) -> Result<()> {
                     "accounts",
                     "",
                 )?;
+
                 println!("accounts run passed");
                 crate::own_root::run_live(
                     &args.machine,
@@ -689,6 +715,7 @@ pub fn run(args: &Args) -> Result<()> {
                     timeout,
                 )?;
                 println!("boot attempts run passed");
+
                 Ok(())
             }),
         ),
@@ -711,6 +738,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("fresh-guids"),
                     timeout,
                 )?;
+
                 println!("fresh GUIDs run passed");
                 crate::root_disk::run_dirty_esp(
                     &args.machine,
@@ -727,6 +755,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("boot-disk-missing"),
                     timeout,
                 )?;
+
                 println!("missing boot disk run passed");
                 crate::root_disk::run_bus_restart(
                     &args.machine,
@@ -743,6 +772,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("acpi-restart"),
                     timeout,
                 )?;
+
                 println!("ACPI restart run passed");
                 crate::input::run(
                     &args.machine,
@@ -760,6 +790,7 @@ pub fn run(args: &Args) -> Result<()> {
                     timeout,
                 )?;
                 println!("console run passed");
+
                 Ok(())
             }),
         ),
@@ -775,6 +806,7 @@ pub fn run(args: &Args) -> Result<()> {
                     timeout,
                 )?;
                 println!("setup run passed");
+
                 crate::takeover::run(
                     &args.machine,
                     args.kind,
@@ -826,6 +858,7 @@ fn run_lanes(lanes: Vec<Lane<'_>>, jobs: usize) -> Result<()> {
             });
         }
     });
+
     let failed = failed.into_inner().unwrap_or_default();
     if failed.is_empty() {
         return Ok(());
@@ -910,6 +943,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
 ";
         let ranges = code_ranges(symbols, &INTERRUPT_FUNCTIONS).unwrap();
         assert_eq!(ranges.len(), 7);
+
         assert_eq!(ranges[0], (0xffffffff8006b040, 0xffffffff8006b259));
         assert_eq!(ranges[4], (0xffffffff800cc860, 0xffffffff800cc8b4));
         assert_eq!(
@@ -932,6 +966,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
         let dir = std::env::temp_dir().join(format!("scratch-disks-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         scratch_disks(&dir.join("serial.log")).unwrap();
+
         for (name, _, partition_guid) in SCRATCH_DISKS {
             let d = fs::read(dir.join(name)).unwrap();
             assert_eq!(d.len(), 1 << 20);
@@ -981,6 +1016,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
         let args = vec!["-serial".into(), "stdio".into()];
         let args = test_args(args, Path::new("/t/serial.log"), true);
         assert!(!args.contains(&"-drive".to_string()));
+
         for (id, name) in [
             ("scratch-nvme", "nvme"),
             ("scratch-ahci", "ahci"),

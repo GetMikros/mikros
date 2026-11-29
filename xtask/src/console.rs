@@ -42,6 +42,7 @@ const GLOBAL_CHECK: &str = "g l o b a l minus c h e c k ret";
 const GLOBAL_STATUS: &str = "i f spc shift-4 s t a t u s spc shift-1 equal spc 0 spc \
      shift-bracket_left spc e x i t spc shift-9 1 0 0 spc shift-equal spc shift-4 s t a t u s \
      shift-0 spc shift-bracket_right ret";
+
 /// How long global-check has to ask for authorization for an install,
 /// once it made its first package.
 const GLOBAL_ASKS: Duration = Duration::from_secs(10);
@@ -73,6 +74,7 @@ fn pace(kind: Kind) -> u32 {
 }
 /// How long the console has to open the devices it was given.
 const SETTLE: Duration = Duration::from_secs(3);
+
 /// How long the setup program has to ask its next question, and msh
 /// to run a command.
 const QUESTION: Duration = Duration::from_secs(1);
@@ -87,6 +89,7 @@ const JOB_START: Duration = Duration::from_secs(5);
 /// How long the accounts service has to check a password on the
 /// authorization screen, which then says for 2 seconds that it failed.
 const ANSWER: Duration = Duration::from_secs(12);
+
 /// What the runner types in ada's msh, each with the time it then waits:
 /// first, while msh keeps up with what is typed, `yes`, which writes
 /// without end, Ctrl-C, which must reach it while the console draws its
@@ -377,6 +380,7 @@ fn verdict(
 ) -> Result<(), String> {
     crate::test::verdict(code, serial)?;
     let passed = format!("SCENARIO {scenario} PASSED");
+
     if !serial.contains(&passed) {
         return Err(format!("{passed:?} is missing"));
     }
@@ -410,6 +414,7 @@ pub fn run(
     // Ctrl, Alt and F12 are all held from 4 to 6 seconds on, and all
     // released by 10. Then console 2 shows its own login prompt below the
     // log, cy logs in there while bob's session goes on, and console 1
+
     // shows bob's session again, whose shell then gets its line.
     let after = [
         Step::Hold("ctrl-alt-f12", 2000),
@@ -427,6 +432,7 @@ pub fn run(
         Step::Log("console1.ppm", Shown::Session),
         Step::Keys("l s ret"),
     ];
+
     // The root partition holds the files of the image the test init
     // serves, the test users among them.
     let system = build::test_image_path(kind, "console.img");
@@ -459,6 +465,7 @@ pub fn run_setup(
             Kind::Fuzz => SETUP_TIMES_FUZZ,
             _ => SETUP_TIMES,
         };
+
     let mut steps = vec![
         Step::Wait(SEAT),
         Step::Wait(SETUP_TERMINAL),
@@ -476,6 +483,7 @@ pub fn run_setup(
     ]);
     // global-check first, while msh waits for a line: ada's password once,
     // on the authorization screen of its first install for every user,
+
     // whose check takes up to ANSWER.
     let mut after = vec![
         Step::Keys(GLOBAL_CHECK),
@@ -499,6 +507,7 @@ pub fn run_setup(
             .iter()
             .flat_map(|&(keys, wait)| [Step::Keys(keys), Step::Sleep(wait)]),
     );
+
     // The root partition holds the services that need it, which start
     // once it is available.
     let system = built
@@ -536,6 +545,7 @@ fn session(
     system: Option<&Path>,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     let command_line = format!("test={scenario}");
     let disk = dir.join("disk.img");
     match system {
@@ -548,6 +558,7 @@ fn session(
     let deadline = Instant::now() + timeout;
     let logged_in = format!("sessionmgr: {user} logged in");
     let mut logs = Vec::new();
+
     let ended = (|| -> Result<(ExitStatus, Vec<u8>)> {
         let mut take = |step: &Step, qemu: &mut std::process::Child| -> Result<()> {
             match step {
@@ -566,6 +577,7 @@ fn session(
             }
             Ok(())
         };
+
         for step in steps {
             take(step, &mut qemu)?;
         }
@@ -587,6 +599,7 @@ fn session(
             std::thread::sleep(Duration::from_millis(100));
         }
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let (status, screen) = ended.with_context(|| {
@@ -631,6 +644,7 @@ mod tests {
         let serial = "SCENARIO console PASSED";
         let code = Some(crate::test::PASSED);
         let whole = ppm([LIGHT, DARK, LIGHT, DARK, LIGHT, DARK, LIGHT, DARK]);
+
         let logs = [
             ("login.ppm", Shown::AbovePrompt, log_and_prompt.clone()),
             ("logview.ppm", Shown::Whole, whole),

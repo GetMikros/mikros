@@ -76,6 +76,7 @@ pub struct Frame {
     pub r8: u64,
     pub rbp: u64,
     pub rdi: u64,
+
     pub rsi: u64,
     pub rdx: u64,
     pub rcx: u64,
@@ -104,6 +105,7 @@ pub struct Frame {
 // Vectors with an IST entry go through `ist_common` instead. Such an
 // entry can interrupt kernel code that has not yet swapped GS, such as
 // the first instruction of the system call entry, so neither the saved
+
 // CS nor the current GS base shows which base is loaded. `ist_common`
 // keeps the GS base it finds in RBX, loads the boot processor's data by
 // its address, and writes the kept base back before IRETQ. A debug
@@ -118,6 +120,7 @@ pub struct Frame {
 // `interrupt_resume` in kernel mode, on the same stack with the frame
 // left above it and interrupts still disabled. That calls
 // `after_interrupt` with the frame and returns through it as the
+
 // handler would have.
 #[cfg(target_os = "none")]
 global_asm!(
@@ -492,6 +495,7 @@ pub fn exception_name(vector: u8) -> &'static str {
         9 => "coprocessor segment overrun",
         10 => "invalid TSS",
         11 => "segment not present",
+
         12 => "stack fault",
         13 => "general protection fault",
         14 => "page fault",
@@ -536,6 +540,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
     let vector = frame.vector as u8;
     let user = frame.cs & 3 == 3;
     let ended = matches!(vector, PAGE_FAULT | GENERAL_PROTECTION) && crate::uefi::recover(frame);
+
     match vector {
         _ if ended => {}
         PAGE_FAULT if user || crate::usercopy::in_copy(frame) => {
@@ -552,6 +557,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
         0..32 => crate::panic::exception(frame),
         // The PICs are masked; what arrives from them is ignored, and the
         // local APIC expects no end of interrupt for them or for its
+
         // spurious interrupt.
         v if (PIC_BASE..PIC_BASE + 16).contains(&v) || v == SPURIOUS_VECTOR => {}
         TIMER_VECTOR => crate::timer::interrupt(),
@@ -568,6 +574,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
         // Nothing handles the vectors reserved for the kernel yet.
         _ => crate::apic::eoi(),
     }
+
     handling.fetch_sub(1, Ordering::Relaxed);
     !ended && (user || vector == PAGE_FAULT)
 }
@@ -603,6 +610,7 @@ extern "sysv64" fn after_interrupt(frame: &mut Frame) {
     use core::sync::atomic::Ordering;
     let vector = frame.vector as u8;
     let user = frame.cs & 3 == 3;
+
     match vector {
         PAGE_FAULT => {
             let address = crate::percpu::this().fault_address.load(Ordering::Relaxed);
@@ -625,9 +633,11 @@ extern "sysv64" fn after_interrupt(frame: &mut Frame) {
                 }
             }
         }
+
         v @ 0..32 if user => crate::exception::raise(frame, exception_type(v), frame.rip),
         _ => {}
     }
+
     if user {
         crate::sched::preempt_user();
         crate::exception::before_user_return(frame);
