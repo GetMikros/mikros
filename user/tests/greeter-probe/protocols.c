@@ -28,6 +28,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <mikros/midl/mikros.log.h>
+
 #include <mikros/services.h>
 #include <mikros/syscalls.h>
 #include <wayland-client.h>
@@ -78,6 +79,7 @@ void report(const char *format, ...)
 			fputs(text, stderr);
 			return;
 		}
+
 		if (mikros_service_connect("mikros.log.Writer", NULL, theirs) != 0) {
 			mikros_handle_close(writer);
 			writer = 0;
@@ -85,6 +87,7 @@ void report(const char *format, ...)
 			return;
 		}
 	}
+
 	mikros_midl_arena_t arena;
 	mikros_midl_arena_init(&arena, room, sizeof room);
 	mikros_midl_string_t message = {text, strlen(text)};
@@ -111,6 +114,7 @@ void stage(const char *what)
 /* Reads and answers the events that came, for up to `ms` milliseconds when
  * none has. Fails when the connection broke. */
 int pump(struct wl_display *display, int ms)
+
 {
 	while (wl_display_prepare_read(display) != 0)
 		if (wl_display_dispatch_pending(display) < 0)
@@ -119,6 +123,7 @@ int pump(struct wl_display *display, int ms)
 		wl_display_cancel_read(display);
 		return -1;
 	}
+
 	struct pollfd fd = {.fd = wl_display_get_fd(display), .events = POLLIN};
 	if (poll(&fd, 1, ms) > 0) {
 		if (wl_display_read_events(display) < 0)
@@ -142,6 +147,7 @@ int until(struct probe *p, const volatile int *flag)
  * of them for 0, are `left` and the others `right`. */
 static struct wl_buffer *make_buffer(struct probe *p, int width, int height, int split,
 				     uint32_t left, uint32_t right)
+
 {
 	uint32_t stride = (uint32_t)width * 4;
 	size_t size = (size_t)stride * (size_t)height;
@@ -152,6 +158,7 @@ static struct wl_buffer *make_buffer(struct probe *p, int width, int height, int
 	uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, memory, 0);
 	if (pixels == MAP_FAILED)
 		return NULL;
+
 	for (int y = 0; y < height; y++)
 		for (int x = 0; x < width; x++)
 			pixels[(size_t)y * (size_t)width + (size_t)x] =
@@ -172,6 +179,7 @@ static void attach(struct wl_surface *surface, struct wl_buffer *buffer, int wid
 /* The globals. */
 static void global(void *data, struct wl_registry *registry, uint32_t name,
 		   const char *interface, uint32_t version)
+
 {
 	struct probe *p = data;
 #define BIND(field, iface, v)                                                              \
@@ -182,6 +190,7 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
 	}
 	BIND(compositor, wl_compositor_interface, 4)
 	BIND(subcompositor, wl_subcompositor_interface, 1)
+
 	BIND(wm_base, xdg_wm_base_interface, 3)
 	BIND(buffers, mikros_buffer_v1_interface, 1)
 	BIND(viewporter, wp_viewporter_interface, 1)
@@ -372,6 +381,7 @@ int protocols(void)
 	wl_registry_add_listener(registry, &registry_listener, &p);
 	if (wl_display_roundtrip(p.display) < 0)
 		return fail(11, "no registry");
+
 	if (!p.compositor || !p.subcompositor || !p.wm_base || !p.buffers || !p.viewporter ||
 	    !p.fractional || !p.presentation || !p.layer_shell || !p.inhibit_manager ||
 	    !p.seat || !p.data_manager)
@@ -391,6 +401,7 @@ int protocols(void)
 	struct xdg_toplevel *toplevel = xdg_surface_get_toplevel(parent_xdg);
 	xdg_toplevel_add_listener(toplevel, &toplevel_listener, &p);
 	xdg_toplevel_set_title(toplevel, "protocols");
+
 	struct wp_fractional_scale_v1 *scale =
 		wp_fractional_scale_manager_v1_get_fractional_scale(p.fractional, parent);
 	wp_fractional_scale_v1_add_listener(scale, &scale_listener, &p);
@@ -410,6 +421,7 @@ int protocols(void)
 	zwlr_layer_surface_v1_set_anchor(layer, ANCHOR_LEFT_TOP_BOTTOM);
 	zwlr_layer_surface_v1_set_exclusive_zone(layer, 24);
 	wl_surface_commit(layer_surface);
+
 	if (!until(&p, &p.layer_configured))
 		return fail(15, "the layer surface was not configured");
 	if (p.layer_width != 24 || p.layer_height == 0)
@@ -437,6 +449,7 @@ int protocols(void)
 	wl_subsurface_set_position(sub, 10, 20);
 	struct wl_buffer *child_buffer = make_buffer(&p, 50, 50, 0, CHILD, CHILD);
 	struct wl_surface *view = wl_compositor_create_surface(p.compositor);
+
 	struct wl_subsurface *view_sub = wl_subcompositor_get_subsurface(p.subcompositor, view, parent);
 	wl_subsurface_set_position(view_sub, 100, 30);
 	wl_subsurface_set_desync(view_sub);
@@ -452,6 +465,7 @@ int protocols(void)
 			       wl_fixed_from_int(10), wl_fixed_from_int(20));
 	wp_viewport_set_destination(viewport, 60, 40);
 	attach(view, view_buffer, 20, 20);
+
 	wl_surface_commit(view);
 	struct wp_presentation_feedback *feedback = wp_presentation_feedback(p.presentation, parent);
 	wp_presentation_feedback_add_listener(feedback, &feedback_listener, &p);
@@ -481,6 +495,7 @@ int protocols(void)
 	    p.popup_rect[3] != 30)
 		return fail(21, "the popup got (%d, %d) %dx%d", p.popup_rect[0], p.popup_rect[1],
 			    p.popup_rect[2], p.popup_rect[3]);
+
 	stage("the popup is configured");
 	struct wl_buffer *popup_buffer = make_buffer(&p, 40, 30, 0, POPUP, POPUP);
 	if (!popup_buffer)
@@ -513,6 +528,7 @@ int protocols(void)
 	/* The question about the layer top is answered with a no when nobody
 	 * answers it, which takes the session manager's time to give up. */
 	for (int waited = 0; !p.top_closed && waited < 3 * WAIT_MS; waited += 100)
+
 		if (pump(p.display, 100) < 0)
 			return fail(27, "the connection broke");
 	if (!p.top_closed)

@@ -26,6 +26,7 @@ const PACKAGE_C: &str = "/system/share/package-c";
 /// This program, which the package's service and driver copy.
 const ITSELF: &str = "/system/bin/global-check";
 const FORGE_PROBE: &str = "/system/bin/forge-probe";
+
 const DAEMON: &str = "org.example.daemon";
 const SERVICE: &str = "org.example.daemon.idle";
 const DRIVER: &str = "org.example.thing";
@@ -66,6 +67,7 @@ pub fn main() -> ExitCode {
         Some("pending") => app::pending(),
         _ => all(),
     };
+
     match checked {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failed(code, what)) => {
@@ -91,6 +93,7 @@ fn pack(name: &str, manifest: &str, files: &[(&str, Vec<u8>, bool)]) -> Result<(
     let mut builder = Builder::default();
     // Each folder once, before the files in it.
     let mut folders = Vec::new();
+
     for (path, bytes, executable) in files {
         if let Some((folder, _)) = path.rsplit_once('/')
             && !folders.contains(&folder)
@@ -100,6 +103,7 @@ fn pack(name: &str, manifest: &str, files: &[(&str, Vec<u8>, bool)]) -> Result<(
         }
         builder.file(path, bytes.clone(), *executable);
     }
+
     let checksum = checksum_text(&builder.checksum(None));
     let manifest = format!("{manifest}checksum: {checksum}\n");
     builder.file(MANIFEST, manifest.into_bytes(), false);
@@ -127,6 +131,7 @@ fn install(
     code: u8,
 ) -> Result<(), Failed> {
     pack(name, manifest, files)?;
+
     let package = connection(name).ok_or(Failed(code, format!("opening {name}")))?;
     let installed = installer.install(package, vec![], false, false, vec![], FOREVER);
     let _ = std::fs::remove_file(name);
@@ -183,6 +188,7 @@ fn service_state(name: &str) -> Option<String> {
 /// Waits until `ok` holds for the state of the service `name`.
 fn wait_service(name: &str, ok: impl Fn(Option<String>) -> bool, code: u8) -> Result<(), Failed> {
     let start = Instant::now();
+
     loop {
         let state = service_state(name);
         if ok(state.clone()) {
@@ -207,6 +213,7 @@ fn all() -> Result<(), Failed> {
     pending.allowed()?;
     driver(&installer)?;
     refused_drivers(&installer)?;
+
     kept(&installer)?;
     protocol_names(&installer)?;
     components(&installer)?;
@@ -229,6 +236,7 @@ fn service(installer: &InstallerClient) -> Result<(), Failed> {
         "id: {DAEMON}\nkind: app\nversion: 1.0.0\nname: Daemon\ndescription: Idles.\n\
          executable: bin/idle\nservices:\n  idle: services/idle.yaml\n"
     );
+
     let service = format!(
         "name: idle\nbinary: /apps/{DAEMON}/bin/idle\nstart: boot\nrestart: always\n\
          stop_timeout: 1\n"
@@ -248,6 +256,7 @@ fn driver(installer: &InstallerClient) -> Result<(), Failed> {
         "id: {DRIVER}\nkind: driver\nversion: 1.0.0\nname: Thing\n\
          description: Drives nothing.\ndriver: driver.yaml\n"
     );
+
     let driver = format!("name: {DRIVER}\nbinary: /system/drivers/{DRIVER}/thing\n");
     let files = [
         ("thing", read(ITSELF, 15)?, true),
@@ -261,6 +270,7 @@ fn driver(installer: &InstallerClient) -> Result<(), Failed> {
         16,
         "the installed driver's manifest",
     )?;
+
     remove(installer, DRIVER, 17)?;
     ensure(
         std::fs::read(&path).is_err(),
@@ -280,6 +290,7 @@ fn kept(installer: &InstallerClient) -> Result<(), Failed> {
              description: Greets.\n"
         )
     };
+
     let greet = read(&file("greet.dlib"), 20)?;
     install(
         installer,
@@ -306,6 +317,7 @@ fn kept(installer: &InstallerClient) -> Result<(), Failed> {
             true,
         ),
     ];
+
     install(installer, "libs.mika", &app, &files, 21)?;
 
     let program = format!("/apps/{APP}/bin/package-user");
@@ -318,6 +330,7 @@ fn kept(installer: &InstallerClient) -> Result<(), Failed> {
         &[("notes.txt", notes, false)],
         23,
     )?;
+
     run(&program, &[], 24)?;
     remove(installer, APP, 25)?;
     remove(installer, LIBRARY, 25)
@@ -326,6 +339,7 @@ fn kept(installer: &InstallerClient) -> Result<(), Failed> {
 /// Every package that `List` gives.
 fn listed(installer: &InstallerClient, code: u8) -> Result<Vec<PackageInfo>, Failed> {
     let mut all: Vec<PackageInfo> = Vec::new();
+
     loop {
         let after = all.last().map(|p| p.id.clone()).unwrap_or_default();
         let page = match installer.list(after, FOREVER) {
@@ -356,6 +370,7 @@ fn refused_drivers(installer: &InstallerClient) -> Result<(), Failed> {
         pack("refused.mika", &manifest, &files)?;
         let package =
             connection("refused.mika").ok_or(Failed(19, "opening refused.mika".into()))?;
+
         let installed = installer.install(package, vec![], false, false, vec![], FOREVER);
         let _ = std::fs::remove_file("refused.mika");
         ensure(
@@ -378,6 +393,7 @@ fn protocol_names(installer: &InstallerClient) -> Result<(), Failed> {
         ("bin/idle", read(ITSELF, 18)?, true),
         ("idle.yaml", service.as_bytes().to_vec(), false),
     ];
+
     pack("bad.mika", manifest, &files)?;
     let package = connection("bad.mika").ok_or(Failed(18, "opening bad.mika".into()))?;
     let installed = installer.install(package, vec![], false, false, vec![], FOREVER);
@@ -410,6 +426,7 @@ fn install_component(
     code: u8,
 ) -> Result<Result<(), Status>, Failed> {
     std::fs::write(name, bytes).or(failed(code, format!("writing {name}")))?;
+
     let package = connection(name).ok_or(Failed(code, format!("opening {name}")))?;
     let installed = installer.install_component(SUITE.into(), package, FOREVER);
     let _ = std::fs::remove_file(name);
@@ -428,6 +445,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
         "id: {SUITE}\nkind: app\nversion: 1.0.0\nname: Suite\ndescription: Parts.\n\
          executable: bin/app\ncomponents:\n  - path: parts/extra.mika\n    optional: true\n"
     );
+
     let files = [
         ("bin/app", b"app".to_vec(), true),
         ("parts/extra.mika", library_package(EXTRA, "1.0.0"), false),
@@ -442,6 +460,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
         "the suite without its optional part",
     )?;
     let added = installer.add_component(SUITE.into(), EXTRA.into(), FOREVER);
+
     ensure(
         matches!(added, Ok(Ok(_))),
         27,
@@ -458,6 +477,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
         28,
         &format!("a second AddComponent gave {again:?}"),
     )?;
+
     let newer = library_package(EXTRA, "1.1.0");
     let updated = install_component(installer, "extra.mika", &newer, 29)?;
     ensure(
@@ -474,6 +494,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
     )?;
     let foreign = library_package("org.example.other", "1.0.0");
     let refused = install_component(installer, "other.mika", &foreign, 29)?;
+
     ensure(
         refused == Err(Status::InvalidArgs),
         29,
@@ -491,6 +512,7 @@ fn components(installer: &InstallerClient) -> Result<(), Failed> {
 fn at_once() -> Result<(), Failed> {
     const CODE: u8 = 60;
     const IDS: [&str; 2] = ["org.example.first", "org.example.second"];
+
     for id in IDS {
         let manifest = format!(
             "id: {id}\nkind: app\ninstall: local\nversion: 1.0.0\nname: Part\n\
@@ -508,6 +530,7 @@ fn at_once() -> Result<(), Failed> {
         .iter()
         .map(|id| {
             let name = format!("{id}.mika");
+
             std::thread::spawn(move || {
                 let installer = installer()?;
                 let package = connection(&name).ok_or(Failed(CODE, format!("opening {name}")))?;
@@ -526,6 +549,7 @@ fn at_once() -> Result<(), Failed> {
     }
     let installer = installer()?;
     let all = listed(&installer, CODE)?;
+
     for id in IDS {
         let _ = std::fs::remove_file(format!("{id}.mika"));
         let part = format!("{id}.part");
@@ -556,6 +580,7 @@ fn forged() -> Result<(), Failed> {
     let status = Command::new(FORGE_PROBE)
         .status()
         .or(failed(CODE, "starting forge-probe"))?;
+
     ensure(
         status.success(),
         CODE,

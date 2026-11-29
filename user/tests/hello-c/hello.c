@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <mikros/abi.h>
 #include <mikros/syscalls.h>
+
 #include <poll.h>
 #include <sys/select.h>
 #include <pthread.h>
@@ -26,6 +27,7 @@
 #include <sys/epoll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+
 #include <sys/syscall.h>
 #include <sched.h>
 #include <sys/sysinfo.h>
@@ -47,6 +49,7 @@ static int64_t ns(struct timespec ts)
 /* The C library's monotonic clock lies between two readings of the
  * system call's. */
 static int monotonic_agrees(void)
+
 {
 	int64_t before = 0, after = 0;
 	struct timespec ts;
@@ -83,6 +86,7 @@ static int realtime_from_the_time_page(void)
 	struct timespec ts;
 	if (mikros_clock_get_monotonic(&before) != 0)
 		return 0;
+
 	if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
 		return 0;
 	if (mikros_clock_get_monotonic(&after) != 0)
@@ -106,6 +110,7 @@ static int stdio_reads_a_file(void)
 /* The offset of a descriptor is shared with its duplicates, and pread
  * reads at an offset of its own. */
 static int descriptors_share_offsets(void)
+
 {
 	char part[6] = {0};
 	int fd = open("/system/share/../share/./hello/greeting.txt", O_RDONLY);
@@ -114,6 +119,7 @@ static int descriptors_share_offsets(void)
 	int copy = dup(fd);
 	int ok = copy > fd
 		&& lseek(fd, 0, SEEK_END) == (off_t)strlen(GREETING_TEXT)
+
 		&& lseek(fd, 2, SEEK_SET) == 2
 		&& lseek(copy, 0, SEEK_CUR) == 2
 		&& pread(fd, part, 5, 2) == 5 && strcmp(part, "greet") == 0
@@ -134,6 +140,7 @@ static int open_fails_as_it_should(void)
 	/* The boot file system is read-only. */
 	errno = 0;
 	if (open(GREETING, O_WRONLY) != -1 || errno != EACCES)
+
 		return 0;
 	int dir = open("/system/share", O_RDONLY | O_DIRECTORY);
 	if (dir < 0)
@@ -172,6 +179,7 @@ static int stat_reports_attributes(void)
 		return 0;
 	int fd = open(GREETING, O_RDONLY);
 	int dirfd = open("/system/share/hello", O_RDONLY | O_DIRECTORY);
+
 	int ok = fd >= 0 && dirfd >= 0 && fstat(fd, &opened) == 0
 		&& opened.st_ino == st.st_ino && opened.st_dev == st.st_dev
 		&& opened.st_size == st.st_size
@@ -204,6 +212,7 @@ static int directory_lists_its_entries(void)
 		if (strcmp(e->d_name, "greeting.txt") == 0 && e->d_type == DT_REG)
 			seen |= 1;
 		else if (strcmp(e->d_name, "near") == 0 && e->d_type == DT_LNK)
+
 			seen |= 2;
 		else if (strcmp(e->d_name, "far") == 0 && e->d_type == DT_LNK)
 			seen |= 4;
@@ -212,6 +221,7 @@ static int directory_lists_its_entries(void)
 		if (count == 2)
 			strcpy(again, e->d_name);
 	}
+
 	seekdir(d, second);
 	e = readdir(d);
 	int ok = seen == 7 && count == 3 && e && strcmp(e->d_name, again) == 0;
@@ -222,6 +232,7 @@ static int directory_lists_its_entries(void)
 /* The current directory resolves relative paths, and changes only to a
    directory. */
 static int current_directory_moves(void)
+
 {
 	char cwd[64];
 	if (!getcwd(cwd, sizeof cwd) || strcmp(cwd, "/") != 0)
@@ -231,6 +242,7 @@ static int current_directory_moves(void)
 	    || !getcwd(cwd, sizeof cwd) || strcmp(cwd, "/system/share/hello") != 0)
 		return 0;
 	struct stat st;
+
 	int ok = stat("greeting.txt", &st) == 0 && S_ISREG(st.st_mode)
 		&& chdir("greeting.txt") == -1 && errno == ENOTDIR
 		&& getcwd(cwd, 4) == 0 && errno == ERANGE && chdir("..") == 0
@@ -244,6 +256,7 @@ static int current_directory_moves(void)
 /* readlink returns a link's target, and stat follows links that the
    server follows and links it redirects. */
 static int links_resolve(void)
+
 {
 	char target[32];
 	struct stat file, near, far, link;
@@ -252,6 +265,7 @@ static int links_resolve(void)
 		return 0;
 	if (readlink("/system/share/hello/far", target, 4) != 4
 	    || memcmp(target, "/sys", 4) != 0)
+
 		return 0;
 	if (readlink(GREETING, target, sizeof target) != -1 || errno != EINVAL)
 		return 0;
@@ -274,6 +288,7 @@ static int files_map(void)
 	if (fd < 0 || dirfd < 0)
 		return 0;
 	char *view = mmap(0, n, PROT_READ, MAP_PRIVATE, fd, 0);
+
 	char *copy = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
 	char *span = mmap(0, 3 * 4096, PROT_READ, MAP_PRIVATE, fd, 0);
 	if (view == MAP_FAILED || copy == MAP_FAILED || span == MAP_FAILED)
@@ -287,6 +302,7 @@ static int files_map(void)
 		&& memcmp(span, GREETING_TEXT, n) == 0 && copy[0] == 'A'
 		&& view[0] == 'a' && pread(fd, &first, 1, 0) == 1 && first == 'a'
 		&& over == span + 4096 && (over[0] = 1, over[0] == 1);
+
 	ok = ok && mmap(0, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) == MAP_FAILED
 		&& errno == EACCES
 		&& mmap(0, n, PROT_READ, MAP_PRIVATE, fd, 1) == MAP_FAILED
@@ -308,6 +324,7 @@ static int files_map(void)
 			&& memcmp(late + 1, GREETING_TEXT + 1, n - 1) == 0
 			&& pread(fd, &first, 1, 0) == 1 && first == 'a';
 	}
+
 	/* A mapping that can run maps the object that is run from, and one
 	   that cannot is not made to run afterwards. */
 	char *run = mmap(0, n, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0);
@@ -318,6 +335,7 @@ static int files_map(void)
 	if (run != MAP_FAILED)
 		munmap(run, n);
 	munmap(late, 3 * 4096);
+
 	munmap(view, n);
 	munmap(copy, n);
 	munmap(span, 3 * 4096);
@@ -329,6 +347,7 @@ static int files_map(void)
 /* access asks for the rights of its mode, which the boot file system
    grants for reading and executing only. */
 static int access_checks_rights(void)
+
 {
 	int dirfd = open("/system/share/hello", O_RDONLY | O_DIRECTORY);
 	int ok = dirfd >= 0 && access(GREETING, F_OK) == 0
@@ -340,6 +359,7 @@ static int access_checks_rights(void)
 		&& faccessat(AT_FDCWD, "/system/share/hello/far", F_OK,
 			     AT_SYMLINK_NOFOLLOW) == 0
 		&& faccessat(dirfd, "near", R_OK, AT_EACCESS) == 0;
+
 	close(dirfd);
 	return ok;
 }
@@ -347,6 +367,7 @@ static int access_checks_rights(void)
 /* A futex wait fails at once on another value and when its timeout
    passes, and a wake with no waiters wakes none. */
 static int futexes_wait_and_wake(void)
+
 {
 	enum { WAIT = 0, WAKE = 1, PRIVATE = 128 };
 	static int word = 1;
@@ -354,6 +375,7 @@ static int futexes_wait_and_wake(void)
 	if (syscall(SYS_futex, &word, WAIT | PRIVATE, 0, 0) != -1)
 		return 0;
 	clock_gettime(CLOCK_MONOTONIC, &start);
+
 	if (syscall(SYS_futex, &word, WAIT, 1, &timeout) != -1 || errno != ETIMEDOUT)
 		return 0;
 	clock_gettime(CLOCK_MONOTONIC, &end);
@@ -403,6 +425,7 @@ static void *post(void *arg)
 /* Whether the page below the calling thread's stack is unmapped, which
    mprotect cannot change. */
 static void *guard_unmapped(void *arg)
+
 {
 	(void)arg;
 	pthread_attr_t attr;
@@ -447,6 +470,7 @@ static int stack_sizes(void)
 		return 0;
 	pthread_t t;
 	void *ret;
+
 	if (pthread_create(&t, 0, touch_stack, (void *)(size_t)(4 << 20))
 	    || pthread_join(t, &ret) || ret != (void *)2)
 		return 0;
@@ -464,6 +488,7 @@ static int stack_sizes(void)
 		return 0;
 	/* A failed call leaves the size as it was. */
 	if (pthread_attr_getstacksize(&attr, &size) || size != 16384)
+
 		return 0;
 	/* A stack that was set is used. */
 	pthread_attr_setstacksize(&attr, 1 << 20);
@@ -485,6 +510,7 @@ static int stack_sizes(void)
    processor and a buffer that is too small are EINVAL. */
 /* Says on standard error which check of the affinity test failed. */
 static int affinity_failed(int line, int err)
+
 {
 	fprintf(stderr, "hello: the affinity check at line %d failed, errno %d\n", line, err);
 	return 0;
@@ -509,6 +535,7 @@ static void *affinity_worker(void *arg)
 		affinity_failed(__LINE__, errno);
 		return 0;
 	}
+
 	if (pthread_getaffinity_np(main_thread, sizeof got, &got) || !one_cpu_only(&got)) {
 		affinity_failed(__LINE__, errno);
 		return 0;
@@ -530,6 +557,7 @@ static int affinity_run(void)
 	if (sysconf(_SC_NPROCESSORS_CONF) != (long)cpus
 	    || sysconf(_SC_NPROCESSORS_ONLN) != (long)cpus
 	    || get_nprocs() != (int)cpus || get_nprocs_conf() != (int)cpus)
+
 		return affinity_failed(__LINE__, errno);
 	main_thread = pthread_self();
 	cpu_set_t all, got, want;
@@ -545,6 +573,7 @@ static int affinity_run(void)
 		return affinity_failed(__LINE__, errno);
 	/* The count does not follow the affinity. */
 	if (sysconf(_SC_NPROCESSORS_ONLN) != (long)cpus)
+
 		return affinity_failed(__LINE__, errno);
 	if (pthread_getaffinity_np(pthread_self(), sizeof got, &got) || !one_cpu_only(&got))
 		return affinity_failed(__LINE__, errno);
@@ -560,6 +589,7 @@ static int affinity_run(void)
 		return affinity_failed(__LINE__, errno);
 	if (sched_getaffinity(getpid() + 1000, sizeof got, &got) != -1 || errno != ESRCH)
 		return affinity_failed(__LINE__, errno);
+
 	/* Another thread restricts the main thread and its own. */
 	pthread_t w;
 	if (pthread_create(&w, 0, affinity_worker, 0))
@@ -577,6 +607,7 @@ static int affinity_run(void)
 		return affinity_failed(__LINE__, errno);
 	if (pthread_setaffinity_np(w, sizeof everywhere, &everywhere) != 0)
 		return affinity_failed(__LINE__, errno);
+
 	if (pthread_join(w, 0) || !affinity_ok)
 		return affinity_failed(__LINE__, errno);
 	/* The main thread, restricted by the worker, is restored. */
@@ -598,6 +629,7 @@ static int threads_run(void)
 			return 0;
 	}
 	if (counter != 40000 || tls_word != 5)
+
 		return 0;
 	pthread_t waiter;
 	if (pthread_create(&waiter, 0, take_turn, 0))
@@ -615,6 +647,7 @@ static int threads_run(void)
 	pthread_attr_init(&detached);
 	pthread_attr_setdetachstate(&detached, PTHREAD_CREATE_DETACHED);
 	sem_init(&detached_done, 0, 0);
+
 	for (int i = 0; i < 20; i++) {
 		pthread_t d;
 		if (pthread_create(&d, &detached, post, 0) || sem_wait(&detached_done))
@@ -681,6 +714,7 @@ static sem_t waiter_ready;
    thread starts with no signals blocked until musl restores the mask it
    inherits. */
 static void *wait_for_usr1(void *arg)
+
 {
 	(void)arg;
 	sem_post(&waiter_ready);
@@ -705,6 +739,7 @@ static int signals_are_handled(void)
 	if (sigaction(SIGUSR1, &sa, 0) || raise(SIGUSR1) || caught != SIGUSR1
 	    || caught_code != SI_TKILL)
 		return 0;
+
 	if (sigaction(SIGUSR1, 0, &old) || old.sa_sigaction != on_signal
 	    || !(old.sa_flags & SA_SIGINFO))
 		return 0;
@@ -722,6 +757,7 @@ static int signals_are_handled(void)
 	if (sigaction(SIGUSR1, &sa, 0) || raise(SIGUSR1)
 	    || sigprocmask(SIG_BLOCK, 0, &mask) || !sigismember(&mask, SIGUSR2)
 	    || sigprocmask(SIG_UNBLOCK, &usr2, 0))
+
 		return 0;
 	stack_t ss = { .ss_sp = malloc(65536), .ss_size = 65536 }, small = ss, got;
 	small.ss_size = 8192;
@@ -737,6 +773,7 @@ static int signals_are_handled(void)
 		return 0;
 	struct sigaction fault = { 0 };
 	fault.sa_sigaction = on_fault;
+
 	fault.sa_flags = SA_SIGINFO;
 	caught = 0;
 	if (sigaction(SIGSEGV, &fault, 0))
@@ -754,6 +791,7 @@ static int signals_are_handled(void)
 	sigemptyset(&usr1);
 	sigaddset(&usr1, SIGUSR1);
 	sem_init(&waiter_ready, 0, 0);
+
 	if (sigprocmask(SIG_BLOCK, &usr1, 0)
 	    || pthread_create(&waiter, 0, wait_for_usr1, 0)
 	    || sigprocmask(SIG_UNBLOCK, &usr1, 0) || sem_wait(&waiter_ready)
@@ -775,6 +813,7 @@ static int signals_wait(void)
 	sigaddset(&usr2, SIGUSR2);
 	siginfo_t info;
 	struct timespec none = { 0, 1000000 };
+
 	if (sigprocmask(SIG_BLOCK, &usr2, 0) || raise(SIGUSR2) || sigpending(&pending)
 	    || !sigismember(&pending, SIGUSR2) || sigprocmask(SIG_BLOCK, 0, &mask)
 	    || !sigismember(&mask, SIGUSR2)
@@ -794,6 +833,7 @@ static int signals_wait(void)
 	pthread_t waiter;
 	void *woke;
 	sigset_t usr1;
+
 	sigemptyset(&usr1);
 	sigaddset(&usr1, SIGUSR1);
 	sem_init(&waiter_ready, 0, 0);
@@ -807,6 +847,7 @@ static int signals_wait(void)
 /* A pipe carries what is written to its other end, ends once the
    writing end is closed, and keeps FD_CLOEXEC. */
 static int pipes_carry_data(void)
+
 {
 	int p[2], q[2];
 	char buf[8];
@@ -814,6 +855,7 @@ static int pipes_carry_data(void)
 	if (pipe(p) || write(p[1], "abc", 3) != 3 || read(p[0], buf, sizeof buf) != 3
 	    || memcmp(buf, "abc", 3) != 0 || fstat(p[0], &st) || !S_ISFIFO(st.st_mode)
 	    || close(p[1]) || read(p[0], buf, sizeof buf) != 0 || close(p[0]))
+
 		return 0;
 	int ok = pipe2(q, O_CLOEXEC) == 0 && fcntl(q[0], F_GETFD) == FD_CLOEXEC
 		&& fcntl(q[1], F_GETFD) == FD_CLOEXEC;
@@ -832,6 +874,7 @@ static int pipes_are_polled(void)
 	struct timespec before, after;
 	if (pipe(p))
 		return 0;
+
 	struct pollfd fds[2] = {{.fd = p[0], .events = POLLIN}, {.fd = p[1], .events = POLLOUT}};
 	int ok = poll(fds, 1, 0) == 0 && fds[0].revents == 0;
 	clock_gettime(CLOCK_MONOTONIC, &before);
@@ -846,6 +889,7 @@ static int pipes_are_polled(void)
 	ok = ok && poll(fds, 2, -1) == 2 && (fds[0].revents & POLLHUP) && fds[1].revents == POLLNVAL;
 	close(p[0]);
 	int file = open(GREETING, O_RDONLY);
+
 	struct pollfd f = {.fd = file, .events = POLLIN | POLLOUT};
 	ok = ok && file >= 0 && poll(&f, 1, -1) == 1 && f.revents == (POLLIN | POLLOUT);
 	struct pollfd none = {.fd = -1, .events = POLLIN};
@@ -869,6 +913,7 @@ static int dev_files_work(void)
 	ok = ok && fd >= 0 && write(fd, "x", 1) == 1;
 	close(fd);
 	ok = ok && open("/dev/other", O_WRONLY | O_CREAT, 0644) == -1 && errno == EROFS;
+
 	ok = ok && open("/dev/other", O_RDONLY) == -1 && errno == ENOENT;
 	/* zero reads as zero bytes, and random and urandom give as many
 	   bytes as asked for; writes to them are discarded. */
@@ -904,6 +949,7 @@ static int dev_files_work(void)
 		if (!known && strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))
 			others++;
 	}
+
 	if (dev)
 		closedir(dev);
 	for (int i = 0; i < 4; i++)
@@ -924,6 +970,7 @@ static atomic_int waited;
    handled without ending it. The caller clears `waited` before it
    starts the thread and sets it once the wait ended. */
 static void *wake_main(void *arg)
+
 {
 	struct timespec t = {0, 5000000};
 	while (!atomic_load(&waited)) {
@@ -944,6 +991,7 @@ static int sleeps_end_in_time(void)
 	int ok = nanosleep(&t, 0) == 0;
 	clock_gettime(CLOCK_MONOTONIC, &after);
 	ok = ok && ns(after) - ns(before) >= 10000000;
+
 	struct timespec until = {after.tv_sec + (after.tv_nsec >= 990000000),
 		(after.tv_nsec + 10000000) % 1000000000};
 	ok = ok && clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, 0) == 0;
@@ -960,6 +1008,7 @@ static int sleeps_end_in_time(void)
 	atomic_store(&waited, 0);
 	if (pthread_create(&waker, 0, wake_main, &self))
 		return 0;
+
 	int r = nanosleep(&second, &left);
 	int e = errno;
 	atomic_store(&waited, 1);
@@ -974,6 +1023,7 @@ static int sleeps_end_in_time(void)
    session, kill(0) signals the caller's group, and kill(-1) the
    processes it may signal. */
 static int groups_and_sessions(void)
+
 {
 	pid_t me = getpid();
 	int ok = getpgrp() == getpgid(0) && getpgid(me) == getpgid(0) && getsid(0) == getsid(me);
@@ -990,6 +1040,7 @@ static int groups_and_sessions(void)
 /* waitpid reports a child's stop with WUNTRACED and its continuation
    with WCONTINUED, each once, before its end. */
 static int stops_are_reported(void)
+
 {
 	char *args[] = {"/system/bin/probe", "sleep", 0};
 	pid_t pid;
@@ -998,6 +1049,7 @@ static int stops_are_reported(void)
 		return 0;
 	int ok = kill(pid, SIGSTOP) == 0 && waitpid(pid, &status, WUNTRACED) == pid
 		&& WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP;
+
 	ok = ok && waitpid(pid, &status, WUNTRACED | WNOHANG) == 0;
 	ok = ok && kill(pid, SIGCONT) == 0 && waitpid(pid, &status, WCONTINUED) == pid
 		&& WIFCONTINUED(status);
@@ -1018,6 +1070,7 @@ static int pipes_are_selected(void)
 	fd_set r, w;
 	struct timeval none = {0, 0}, short_wait = {0, 20000};
 	struct timespec before, after;
+
 	FD_ZERO(&r);
 	FD_ZERO(&w);
 	FD_SET(p[0], &r);
@@ -1035,6 +1088,7 @@ static int pipes_are_selected(void)
 	FD_SET(p[0], &r);
 	struct timespec ts = {1, 0};
 	ok = ok && pselect(p[0] + 1, &r, 0, 0, &ts, 0) == 1 && FD_ISSET(p[0], &r);
+
 	struct pollfd f = {.fd = p[0], .events = POLLIN};
 	ok = ok && ppoll(&f, 1, &ts, 0) == 1 && f.revents == POLLIN;
 	close(p[0]);
@@ -1068,6 +1122,7 @@ static int masks_apply_to_waits(void)
 	sigaction(SIGUSR2, &sa, &old);
 	sigprocmask(SIG_BLOCK, &usr2, &before);
 	woken = 0;
+
 	raise(SIGUSR2);
 	int ok = woken == 0 && sigsuspend(&empty) == -1 && errno == EINTR && woken == 1;
 	sigprocmask(SIG_BLOCK, 0, &now);
@@ -1087,6 +1142,7 @@ static int masks_apply_to_waits(void)
 	if (pthread_create(&waker, 0, wake_main, &self))
 		return 0;
 	int r = pause();
+
 	int e = errno;
 	atomic_store(&waited, 1);
 	pthread_join(waker, 0);
@@ -1119,6 +1175,7 @@ static int processes_are_signalled(void)
 	    || caught_code != SI_USER || kill(999999, 0) != -1 || errno != ESRCH
 	    || kill(getpid(), 65) != -1 || errno != EINVAL)
 		return 0;
+
 	signal(SIGUSR1, SIG_DFL);
 	int p[2];
 	if (pipe(p) || close(p[0]) || signal(SIGPIPE, on_pipe) == SIG_ERR)
@@ -1159,6 +1216,7 @@ static int spawn_and_wait(int search, int exec)
 	   ends are moved before the greeting is opened there. */
 	posix_spawn_file_actions_adddup2(&fa, p[1], 1);
 	posix_spawn_file_actions_adddup2(&fa, hold[0], 8);
+
 	posix_spawn_file_actions_addclose(&fa, p[0]);
 	posix_spawn_file_actions_addopen(&fa, 5, GREETING, O_RDONLY, 0);
 	char *args[] = { "spawn-child", "one", "two", 0 };
@@ -1184,6 +1242,7 @@ static int spawn_and_wait(int search, int exec)
 	while (r == 0 && (n = read(p[0], buf + got, sizeof buf - got)) > 0)
 		got += n;
 	close(p[0]);
+
 	status = -1;
 	pid_t waited = r == 0 ? waitpid(pid, &status, 0) : -1;
 	int ok = r == 0 && running && pid > 0 && got == 13
@@ -1209,6 +1268,7 @@ static int programs_are_spawned(void)
 	posix_spawnattr_t attr;
 	posix_spawnattr_init(&attr);
 	sigset_t usr1;
+
 	sigemptyset(&usr1);
 	sigaddset(&usr1, SIGUSR1);
 	posix_spawnattr_setsigmask(&attr, &usr1);
@@ -1229,6 +1289,7 @@ static int programs_are_spawned(void)
 		: waitpid(-1, &status, WNOHANG) != -1 || errno != ECHILD
 			? "having no child left"
 		: 0;
+
 	if (failed)
 		fprintf(stderr, "programs_are_spawned: %s failed\n", failed);
 	return !failed;
@@ -1249,6 +1310,7 @@ static int scripts_are_run(void)
 		posix_spawn(&pid, "/system/bin/spawn-script", 0, 0, args, 0) != 0
 			? "spawning a script"
 		: waitpid(pid, &status, 0) != pid || !WIFEXITED(status)
+
 				|| WEXITSTATUS(status) != 9
 			? "running its interpreter"
 		: posix_spawn(&pid, "/system/bin/not-a-program", 0, 0, other, 0) != ENOEXEC
@@ -1256,6 +1318,7 @@ static int scripts_are_run(void)
 		: posix_spawn(&pid, "/system/bin/script-of-script", 0, 0, other, 0) != ENOEXEC
 			? "refusing a script as an interpreter"
 		: posix_spawn(&pid, "/system/bin/script-without-interpreter", 0, 0, other, 0)
+
 				!= ENOENT
 			? "refusing a missing interpreter"
 		: 0;
@@ -1278,6 +1341,7 @@ static int epolls_report_streams(void)
 	int ep = epoll_create1(EPOLL_CLOEXEC);
 	if (ep < 0 || pipe(p))
 		return 0;
+
 	int ok = (fcntl(ep, F_GETFD) & FD_CLOEXEC) && epoll_ctl(ep, EPOLL_CTL_ADD, p[0], &ev) == 0
 		&& epoll_ctl(ep, EPOLL_CTL_ADD, p[0], &ev) == -1 && errno == EEXIST
 		&& epoll_wait(ep, got, 4, 0) == 0 && write(p[1], "ab", 2) == 2
@@ -1298,6 +1362,7 @@ static int epolls_report_streams(void)
 	ev = (struct epoll_event){.events = EPOLLIN | EPOLLRDHUP, .data.u64 = 4};
 	ok = ok && epoll_ctl(ep, EPOLL_CTL_MOD, p[0], &ev) == 0 && close(p[1]) == 0
 		&& epoll_wait(ep, got, 4, -1) == 1 && got[0].events == (EPOLLHUP | EPOLLRDHUP)
+
 		&& got[0].data.u64 == 4 && close(p[0]) == 0 && epoll_wait(ep, got, 4, 0) == 0;
 	int file = open(GREETING, O_RDONLY);
 	ev.events = EPOLLIN;
@@ -1317,6 +1382,7 @@ static int epolls_report_streams(void)
 	sigemptyset(&empty);
 	sigaction(SIGUSR2, &sa, &old);
 	pthread_t self = pthread_self(), waker;
+
 	for (int masked = 0; masked < 2; masked++) {
 		if (masked)
 			sigprocmask(SIG_BLOCK, &usr2, &before);
@@ -1324,6 +1390,7 @@ static int epolls_report_streams(void)
 		if (pthread_create(&waker, 0, wake_main, &self))
 			return 0;
 		int r = masked ? epoll_pwait(ep, got, 4, -1, &empty) : epoll_wait(ep, got, 4, -1);
+
 		int e = errno;
 		atomic_store(&waited, 1);
 		pthread_join(waker, 0);
@@ -1361,6 +1428,7 @@ static int timerfds_count_expirations(void)
 	struct itimerspec every = {.it_interval = {.tv_nsec = 5 * ms}, .it_value = {.tv_nsec = 5 * ms}};
 	struct itimerspec got, old, off = {0}, bad = {.it_value = {.tv_nsec = 1000 * ms}};
 	struct pollfd pfd;
+
 	int t = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
 	if (t < 0)
 		return 0;
@@ -1379,6 +1447,7 @@ static int timerfds_count_expirations(void)
 		&& poll(&pfd, 1, -1) == 1 && pfd.revents == POLLIN
 		&& read(t, &n, 8) == 8 && n == 1 && read(t, &n, 8) == -1 && errno == EAGAIN
 		&& poll(&pfd, 1, 0) == 0;
+
 	/* Periodic, with reads that wait: expirations add up while unread. */
 	struct timespec pause = {.tv_nsec = 30 * ms};
 	ok = ok && fcntl(t, F_SETFL, 0) == 0 && !(fcntl(t, F_GETFL) & O_NONBLOCK)
@@ -1415,6 +1484,7 @@ static int timerfds_count_expirations(void)
 		&& write(t, &n, 8) == -1 && errno == EINVAL
 		&& lseek(t, 0, SEEK_SET) == -1 && errno == ESPIPE;
 	if (file >= 0)
+
 		close(file);
 	char *args[] = { "spawn-child", "closed", "9", 0 };
 	pid_t pid;
@@ -1444,6 +1514,7 @@ static int epolls_nest(void)
 		return 0;
 	struct pollfd pf = {.fd = inner, .events = POLLIN};
 	int ok = epoll_ctl(inner, EPOLL_CTL_ADD, p[0], &ev) == 0 && poll(&pf, 1, 0) == 0;
+
 	ev = (struct epoll_event){.events = EPOLLIN, .data.u64 = 2};
 	ok = ok && epoll_ctl(outer, EPOLL_CTL_ADD, inner, &ev) == 0
 		&& epoll_ctl(inner, EPOLL_CTL_ADD, outer, &ev) == -1 && errno == ELOOP
@@ -1475,6 +1546,7 @@ static int host_name_defaults(void)
 	char name[65];
 	struct utsname uts;
 	if (gethostname(name, sizeof name) != 0 || strcmp(name, "mikros") != 0)
+
 		return 0;
 	if (uname(&uts) != 0 || strcmp(uts.sysname, "Mikros") != 0
 	    || strcmp(uts.nodename, "mikros") != 0)
@@ -1486,6 +1558,7 @@ static int host_name_defaults(void)
 /* sysinfo, sysconf and get_phys_pages report the frames of the kernel's
  * frame allocator in pages of 4096 bytes, with nothing else. */
 static int memory_is_reported(void)
+
 {
 	struct sysinfo info;
 	memset(&info, 0xff, sizeof info);
@@ -1515,6 +1588,7 @@ static int standard_descriptors_are_reserved(void)
 	if (errno != EBADF || read(0, &c, 1) != -1 || errno != EBADF)
 		return 0;
 	if (poll(&p, 1, 0) != 1 || p.revents != POLLNVAL)
+
 		return 0;
 	if (dup2(0, 9) != -1 || errno != EBADF)
 		return 0;
@@ -1532,6 +1606,7 @@ static int standard_descriptors_are_reserved(void)
 		return 0;
 	if (fcntl(2, F_GETFD) == -1 && (dup2(1, 2) != 2 || close(2) != 0))
 		return 0;
+
 	if (close(0) != -1 || errno != EBADF)
 		return 0;
 	fd = open(GREETING, O_RDONLY);
@@ -1552,6 +1627,7 @@ int main(int argc, char **argv)
 	if (!cpu_time_counts(CLOCK_THREAD_CPUTIME_ID))
 		return 4;
 	if (!realtime_waits_for_the_time_page())
+
 		return 5;
 	if (!realtime_from_the_time_page())
 		return 6;
@@ -1576,6 +1652,7 @@ int main(int argc, char **argv)
 	if (!current_directory_moves())
 		return 15;
 	if (!links_resolve())
+
 		return 16;
 	if (!files_map())
 		return 17;
@@ -1600,6 +1677,7 @@ int main(int argc, char **argv)
 		return 26;
 	if (!pipes_are_polled())
 		return 27;
+
 	if (!dev_files_work())
 		return 28;
 	if (!sleeps_end_in_time())
@@ -1625,6 +1703,7 @@ int main(int argc, char **argv)
 		return 39;
 	if (!memory_is_reported())
 		return 40;
+
 	if (!standard_descriptors_are_reserved())
 		return 41;
 	if (!affinity_run())
