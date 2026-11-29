@@ -10,6 +10,7 @@ extern crate alloc;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use mikros_rt::sys::{self, Handle};
 use mikros_rt::{Startup, log};
+
 use mikros_test::{
     ACCESS_DENIED, BAD_HANDLE, BAD_STATE, FAILED, INVALID_ARGS, NOT_FOUND, OUT_OF_RANGE,
     PAGE_FAULT, PAGE_SIZE, PASSED, PERM_READ, PERM_WRITE, READABLE, REPORT_SIZE, Result, SIGNALED,
@@ -48,6 +49,7 @@ fn write_execute_policy(s: &Startup) -> Result {
             "refusing a policy bit 2",
             sys::process_set_policy(process, s.root_resource, 4) == -10,
         )?;
+
         ensure(
             "refusing 32-bit code",
             sys::process_set_policy(process, s.root_resource, 2) == -2,
@@ -70,6 +72,7 @@ fn write_execute_policy(s: &Startup) -> Result {
             "refusing W+X in this process",
             map(s.process, &mut at) == -10,
         )?;
+
         ensure(
             "refusing a policy once started",
             sys::process_set_policy(s.process, s.root_resource, 1) == -20,
@@ -122,6 +125,7 @@ fn start_program_in(
             &mut at,
         )
     };
+
     check("mapping the boot image", status)?;
     // SAFETY: the boot image is mapped readable at `at`.
     let image = unsafe { core::slice::from_raw_parts(at as *const u8, s.boot_image_size as usize) };
@@ -137,6 +141,7 @@ fn start_program_in(
     let status =
         unsafe { sys::process_create(budget, name.as_ptr(), name.len() as u64, &mut process) };
     check("creating a process", status)?;
+
     // SAFETY: the pointers describe `name` and `thread`.
     let status =
         unsafe { sys::thread_create(process, name.as_ptr(), name.len() as u64, &mut thread) };
@@ -183,12 +188,14 @@ unsafe extern "sysv64" {
 /// write, or, for a call to a page that may not run, back in the caller.
 extern "sysv64" fn skip_fault(_: u64, _: u64, context: u64) {
     let registers = context as *mut u64;
+
     // SAFETY: the context lies on this thread's stack, with RSP and RIP
     // at 0x38 and 0x80, and the interrupted stack holds the return
     // address of a call when RIP is not in `write_probe`.
     unsafe {
         let (rsp, rip) = (registers.add(7), registers.add(16));
         let at = rip.read_volatile();
+
         if at == write_probe as *const () as u64 {
             rip.write_volatile(at + 3);
         } else {
@@ -228,6 +235,7 @@ fn init_segments_as_loaded(s: &Startup) -> Result {
     const PT_LOAD: u32 = 1;
     let image_size = s.boot_image_size.next_multiple_of(PAGE_SIZE);
     let mut at = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("mapping the boot image", unsafe {
         sys::vm_map(
@@ -240,6 +248,7 @@ fn init_segments_as_loaded(s: &Startup) -> Result {
             &mut at,
         )
     })?;
+
     // SAFETY: the boot image is mapped readable at `at`.
     let image = unsafe { core::slice::from_raw_parts(at as *const u8, s.boot_image_size as usize) };
 
@@ -253,6 +262,7 @@ fn init_segments_as_loaded(s: &Startup) -> Result {
     check("catching SEGV", unsafe {
         sys::signal_set_action(SEGV, action.as_ptr(), old.as_mut_ptr())
     })?;
+
     let probes = [
         just_return as *const () as u64,
         RET_RODATA.as_ptr() as u64,
@@ -278,6 +288,7 @@ fn init_segments_as_loaded(s: &Startup) -> Result {
         // SAFETY: the segment's pages are mapped readable.
         let pages =
             unsafe { core::slice::from_raw_parts(start as *const u8, (end - start) as usize) };
+
         let (before, after) = ((vaddr - start) as usize, (vaddr + memsz - start) as usize);
         result = result.and_then(|()| {
             ensure(
@@ -298,6 +309,7 @@ fn init_segments_as_loaded(s: &Startup) -> Result {
                 )
             });
         }
+
         for &probe in probes.iter().filter(|&&a| (start..end).contains(&a)) {
             found += 1;
             let writable = flags & 2 != 0;
@@ -329,6 +341,7 @@ fn processes_and_channels(s: &Startup) -> Result {
     let request = b"hello";
     // SAFETY: the pointers and lengths describe `request` and `mem`.
     let status = unsafe { sys::channel_write(ours, request.as_ptr(), 5, &mem, 1) };
+
     check("sending the request", status)?;
     let reply = read_message(ours, 5000)?;
     ensure(
@@ -342,6 +355,7 @@ fn processes_and_channels(s: &Startup) -> Result {
     let status = unsafe { sys::mem_read(reply.handles[0], 0, back.as_mut_ptr(), 16) };
     check("reading the returned object", status)?;
     ensure("checking the returned object", back == *text)?;
+
     // The process ends once it has answered.
     for _ in 0..1000 {
         let info = info::<0x28>(process, 2)?;
@@ -352,6 +366,7 @@ fn processes_and_channels(s: &Startup) -> Result {
             )?;
             return ensure("checking that no thread is left", u32_at(&info, 0x0C) == 0);
         }
+
         sleep_ms(1);
     }
     ensure("waiting for the process to end", false)
@@ -368,6 +383,7 @@ fn thread_by_koid(s: &Startup) -> Result {
         sys::event_create(0, &mut event)
     })?;
     let helper = spawn(s, wait_forever, u64::from(event))?;
+
     wait_until_blocked(helper)?;
     let mut got = 0;
     // SAFETY: the out pointer is valid for the call.
@@ -397,6 +413,7 @@ fn priorities(s: &Startup) -> Result {
     check("lowering", set_priority(s.thread, INVALID, 10))?;
     let thread = info::<0x18>(s.thread, 3)?;
     ensure("reading the priority", u32_at(&thread, 0x04) == 10)?;
+
     ensure(
         "needing a resource",
         set_priority(s.thread, INVALID, 20) == -13,
@@ -415,6 +432,7 @@ fn priorities(s: &Startup) -> Result {
     let status =
         unsafe { sys::resource_create(s.root_resource, KIND_PRIORITY, 0, 19, 0, &mut range) };
     check("creating a priority resource", status)?;
+
     check(
         "raising within the range",
         set_priority(s.thread, range, 18),
@@ -442,6 +460,7 @@ fn queued_thread_preempts(s: &Startup) -> Result {
     let stack = create_memory(stack_size)?;
     let at = map(s.process, stack, stack_size)?;
     let mut thread = 0;
+
     let name = b"urgent";
     // SAFETY: the pointers describe `name` and `thread`.
     let status =
@@ -460,6 +479,7 @@ fn queued_thread_preempts(s: &Startup) -> Result {
     let entry = mark_started as *const () as u64;
     // SAFETY: the call takes no pointers; the stack is mapped and unused.
     let status = unsafe { sys::thread_start(thread, entry, at + stack_size - 8, 0, 0) };
+
     check("starting it", status)?;
     let deadline = in_time();
     while STARTED.load(Ordering::Acquire) == 0 && now() < deadline {
@@ -510,6 +530,7 @@ fn log_readers(s: &Startup) -> Result {
         ensure("reading in order", sequence > last)?;
         last = sequence;
     }
+
     ensure("reading some records", last > 0)?;
     ensure(
         "clearing READABLE",
@@ -526,6 +547,7 @@ fn log_readers(s: &Startup) -> Result {
     check("reading the new record", status)?;
     ensure("reading the next sequence", u64_at(&record, 0) == last + 1)?;
     ensure("reading the fields", record[0x18] == 2 && record[0x19] == 1)?;
+
     let basic = info::<24>(s.process, 1)?;
     ensure(
         "naming the writer",
@@ -546,6 +568,7 @@ fn boot_memory_reclaimed(s: &Startup) -> Result {
     const USABLE: u32 = 1;
     const BOOTLOADER_RECLAIMABLE: u32 = 2;
     const KERNEL_STACK: u32 = 4;
+
     const BOOT_IMAGE: u32 = 5;
     const PAGE_TABLES: u32 = 6;
     let pages = |kinds: &[u32]| -> u64 {
@@ -562,6 +585,7 @@ fn boot_memory_reclaimed(s: &Startup) -> Result {
     check("reading memory information", unsafe {
         sys::system_get_memory_info(record.as_mut_ptr())
     })?;
+
     let total = u64_at(&record, 0);
     ensure(
         "managing exactly the reclaimed ranges",
@@ -577,6 +601,7 @@ fn boot_image_object(s: &Startup) -> Result {
     const ANONYMOUS: u32 = 1;
     let size = s.boot_image_size.next_multiple_of(PAGE_SIZE);
     let record = info::<0x18>(s.boot_image, 4)?;
+
     ensure(
         "sizing it in whole pages",
         u64_at(&record, 0) == size && u32_at(&record, 8) == ANONYMOUS,
@@ -599,6 +624,7 @@ fn boot_image_object(s: &Startup) -> Result {
     check("unmapping it", unsafe {
         sys::vm_unmap(s.process, at, size)
     })?;
+
     ensure("zeroing what follows the image", zeroed)?;
     let before = free_pages()?;
     // SAFETY: the call takes no pointers.
@@ -661,6 +687,7 @@ fn region_charges_reach_the_limit(s: &Startup) -> Result {
     let len = 3 * PAGE_SIZE;
     let mem = create_memory(len)?;
     let mut mapped = [0u64; 1000];
+
     // The first mapping's middle page, and the stack below this frame,
     // are touched before the limit is set: a fault that needs kernel
     // memory above it, such as for a page table where the stack crosses
@@ -672,6 +699,7 @@ fn region_charges_reach_the_limit(s: &Startup) -> Result {
     touch_stack();
     let mut count = 1;
     set_kernel_limit(s, budget_kernel(s)? + 4096)?;
+
     let refused = loop {
         let mut at = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -691,6 +719,7 @@ fn region_charges_reach_the_limit(s: &Startup) -> Result {
         )?;
         let used = budget_kernel(s)?;
         let mut at = 0;
+
         // SAFETY: the out pointer is valid for the call.
         let status =
             unsafe { sys::vm_map(s.process, PERM_READ | PERM_WRITE, 0, mem, 0, len, &mut at) };
@@ -706,6 +735,7 @@ fn region_charges_reach_the_limit(s: &Startup) -> Result {
         ensure("charging nothing for the split", budget_kernel(s)? == used)?;
         // SAFETY: the page is still mapped writable, and present.
         unsafe { ((first + PAGE_SIZE) as *mut u64).write_volatile(2) };
+
         for &at in &mapped[count - 2..count] {
             // SAFETY: the call takes no pointers.
             check("unmapping", unsafe { sys::vm_unmap(s.process, at, len) })?;
@@ -732,6 +762,7 @@ fn large_memory_operations(s: &Startup) -> Result {
     let mem = create_memory(pages * PAGE_SIZE)?;
     let before = budget_pages(s)?;
     let at = map(s.process, mem, pages * PAGE_SIZE)?;
+
     let last = at + (pages - 1) * PAGE_SIZE;
     // SAFETY: the mapping is readable and writable.
     unsafe { (last as *mut u64).write_volatile(0x77) };
@@ -750,6 +781,7 @@ fn large_memory_operations(s: &Startup) -> Result {
         sys::mem_op(mem, 2, 0, pages * PAGE_SIZE)
     })?;
     ensure("freeing every frame", budget_pages(s)? == before)?;
+
     // SAFETY: the mapping is readable.
     ensure("reading zero", unsafe {
         (last as *const u64).read_volatile() == 0
@@ -768,6 +800,7 @@ fn large_memory_operations(s: &Startup) -> Result {
     check("creating a resizable object", unsafe {
         sys::mem_create(pages * PAGE_SIZE, 1, &mut mem)
     })?;
+
     let at = map(s.process, mem, pages * PAGE_SIZE)?;
     let last = at + (pages - 1) * PAGE_SIZE;
     // SAFETY: the call takes no pointers.
@@ -784,6 +817,7 @@ fn large_memory_operations(s: &Startup) -> Result {
     ensure("reading zero after growing", unsafe {
         (last as *const u64).read_volatile() == 0
     })?;
+
     // SAFETY: the calls take no pointers.
     check("unmapping", unsafe {
         sys::vm_unmap(s.process, at, pages * PAGE_SIZE)
@@ -803,6 +837,7 @@ fn memory_operations(s: &Startup) -> Result {
     // free count also moves with page tables and kernel memory.
     let before = budget_pages(s)?;
     free_pages()?;
+
     // SAFETY: the call takes no pointers.
     check("committing", unsafe {
         sys::mem_op(mem, 1, 0, pages * PAGE_SIZE)
@@ -827,6 +862,7 @@ fn memory_operations(s: &Startup) -> Result {
         "refusing other ops",
         unsafe { sys::mem_op(mem, 3, 0, PAGE_SIZE) } == -10,
     )?;
+
     // The sizes of operations and objects are whole numbers of pages.
     // SAFETY: the calls take no pointers.
     unsafe {
@@ -852,6 +888,7 @@ fn memory_operations(s: &Startup) -> Result {
         "mapping the whole page",
         read_memory(s.process, end, &mut [0u8; 8]),
     )?;
+
     check("protecting part of a page", protect(s, 0, small, 100))?;
     ensure(
         "protecting the whole page",
@@ -871,6 +908,7 @@ fn memory_operations(s: &Startup) -> Result {
         read_memory(s.process, small, &mut [0u8; 1]) == NOT_FOUND
             && read_memory(s.process, end, &mut [0u8; 8]) == NOT_FOUND,
     )?;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe {
         sys::vm_map(
@@ -883,6 +921,7 @@ fn memory_operations(s: &Startup) -> Result {
             &mut small,
         )
     };
+
     ensure("checking the length as given", status == OUT_OF_RANGE)?;
 
     check("making it read-only", protect(s, PERM_READ, at, PAGE_SIZE))?;
@@ -895,6 +934,7 @@ fn memory_operations(s: &Startup) -> Result {
         "making it writable again",
         protect(s, PERM_READ | PERM_WRITE, at, PAGE_SIZE),
     )?;
+
     // SAFETY: the page is writable again.
     unsafe { (at as *mut u64).write_volatile(9) };
     ensure(
@@ -913,6 +953,7 @@ fn memory_operations(s: &Startup) -> Result {
     let mut ro = 0;
     // SAFETY: the pointer is valid for the call.
     let status = unsafe { sys::vm_map(s.process, PERM_READ, 0, read_only, 0, PAGE_SIZE, &mut ro) };
+
     check("mapping it", status)?;
     ensure(
         "staying within the rights",
@@ -931,6 +972,7 @@ fn channel_calls(s: &Startup) -> Result {
     check("filling", unsafe {
         sys::mem_write(mem, 0, text.as_ptr(), text.len() as u64)
     })?;
+
     let (status, out, reply, handle) = call(server, b"hello", Some(mem), 64, now() + 2_000_000_000);
     check("calling", status)?;
     ensure("storing the sizes", out == [9, 1])?;
@@ -948,6 +990,7 @@ fn channel_calls(s: &Startup) -> Result {
     let mut short = [0u8; 3];
     let fields: [u64; 8] = [short.as_mut_ptr() as u64, 3, 0, 0, 0, 0, 0, 0];
     let mut out = [0u64; 2];
+
     // SAFETY: the structure and buffers are valid.
     let status = unsafe {
         sys::channel_call(
@@ -965,6 +1008,7 @@ fn channel_calls(s: &Startup) -> Result {
     sleep_ms(80);
     let mut probe = [0u8; 64];
     let (mut len, mut count) = (0u64, 0u64);
+
     // SAFETY: the pointers describe `probe`, `len` and `count`.
     let status = unsafe {
         sys::channel_read(
@@ -977,6 +1021,7 @@ fn channel_calls(s: &Startup) -> Result {
             &mut count,
         )
     };
+
     ensure("discarding the late reply", status == SHOULD_WAIT)?;
     let (status, _, reply, _) = call(server, b"again", None, 64, now() + 2_000_000_000);
     ensure("calling again", status == 0 && &reply[4..9] == b"again")?;
@@ -989,6 +1034,7 @@ fn channel_calls(s: &Startup) -> Result {
     check("dropping TRANSFER", unsafe {
         sys::handle_replace(kept, right::READ | right::WRITE, &mut untransferable)
     })?;
+
     let (status, _, _, _) = call(
         server,
         b"kept",
@@ -996,6 +1042,7 @@ fn channel_calls(s: &Startup) -> Result {
         64,
         now() + 2_000_000_000,
     );
+
     ensure(
         "refusing a handle without TRANSFER",
         status == ACCESS_DENIED,
@@ -1026,6 +1073,7 @@ fn channel_calls(s: &Startup) -> Result {
 /// code -3 and `KILL` as its signal.
 fn stop_continue_and_kill(s: &Startup) -> Result {
     const SHARED: u64 = 0x10_0000_0000;
+
     const SPECIFIC: u32 = 1 << 8;
     const STOPPED: u32 = 3;
     const RUNNING: u32 = 1;
@@ -1053,6 +1101,7 @@ fn stop_continue_and_kill(s: &Startup) -> Result {
         }
         Ok(())
     };
+
     let send = |signo: u32| {
         // SAFETY: the call takes no pointers.
         check("signalling the debuggee", unsafe {
@@ -1071,6 +1120,7 @@ fn stop_continue_and_kill(s: &Startup) -> Result {
         ))
     };
     ensure("having never stopped", record()? == (0, 0, 0))?;
+
     counting("starting to count")?;
     send(stop)?;
     ensure(
@@ -1093,6 +1143,7 @@ fn stop_continue_and_kill(s: &Startup) -> Result {
     counting("counting again")?;
     send(tstp)?;
     ensure("stopping again", wait(process, SUSPENDED, in_time()).0 == 0)?;
+
     ensure(
         "clearing CONTINUED",
         wait(process, CONTINUED, now()).1 & CONTINUED == 0,
@@ -1113,6 +1164,7 @@ fn stopped_wait_goes_on(s: &Startup) -> Result {
     const SHARED: u64 = 0x10_0000_0000;
     const SPECIFIC: u32 = 1 << 8;
     let mem = create_memory(PAGE_SIZE)?;
+
     let here = map(s.process, mem, PAGE_SIZE)?;
     let (process, _) = start_program_with(s, "debuggee", 8, |process| {
         let mut at = 0;
@@ -1134,6 +1186,7 @@ fn stopped_wait_goes_on(s: &Startup) -> Result {
         "stopping the debuggee",
         wait(process, SUSPENDED, in_time()).0 == 0,
     )?;
+
     send(18)?;
     sleep_ms(20);
     let deadline = in_time();
@@ -1161,6 +1214,7 @@ fn futexes_across_processes(s: &Startup) -> Result {
         let status = unsafe { sys::vm_map(process, perms, SHARED, mem, 0, PAGE_SIZE, &mut at) };
         check("mapping into the debuggee", status)
     })?;
+
     let deadline = in_time();
     while futex_wake(here, 1)? == 0 {
         ensure("waking the debuggee", now() < deadline)?;
@@ -1214,6 +1268,7 @@ fn outputs_outside_user_range(s: &Startup) -> Result {
 fn inputs_outside_user_memory(s: &Startup) -> Result {
     let mem = create_memory(PAGE_SIZE)?;
     let (mut reserved, mut a, mut b, mut port, mut thread) = (0, 0, 0, 0, 0);
+
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
         check(
@@ -1223,6 +1278,7 @@ fn inputs_outside_user_memory(s: &Startup) -> Result {
         check("creating a channel", sys::channel_create(0, &mut a, &mut b))?;
         check("creating a port", sys::port_create(0, &mut port))?;
     }
+
     let gone = map(s.process, create_memory(PAGE_SIZE)?, PAGE_SIZE)?;
     // SAFETY: the call takes no pointers.
     check("unmapping a page", unsafe {
@@ -1258,6 +1314,7 @@ fn inputs_outside_user_memory(s: &Startup) -> Result {
         take_packet(port, soon()).0 == TIMED_OUT,
     )?;
     ensure("writing nothing", mem_read_at::<8>(mem, 0)? == [0; 8])?;
+
     // SAFETY: the calls take no pointers.
     unsafe {
         check("unmapping", sys::vm_unmap(s.process, reserved, PAGE_SIZE))?;
@@ -1307,6 +1364,7 @@ fn reserved_hardware_refused(s: &Startup) -> Result {
             status == ACCESS_DENIED,
         )?;
     }
+
     for (port, what) in [(0x80, "granting a free port"), (0xCF9, "granting 0xCF9")] {
         // SAFETY: the out pointer is valid for the call.
         check(what, unsafe {
@@ -1324,6 +1382,7 @@ fn resources_report_their_ranges(s: &Startup) -> Result {
     const INFO_RESOURCE: u32 = 5;
     const KIND_MMIO: u32 = 1;
     const SHARED: u32 = 1 << 0;
+
     let record = |handle| {
         info::<0x18>(handle, INFO_RESOURCE).map(|r| {
             (
@@ -1334,6 +1393,7 @@ fn resources_report_their_ranges(s: &Startup) -> Result {
             )
         })
     };
+
     ensure(
         "describing the root",
         record(s.root_resource)? == (0, 0, 0, 0),
@@ -1351,6 +1411,7 @@ fn resources_report_their_ranges(s: &Startup) -> Result {
             &mut mmio,
         )
     })?;
+
     let ports = grant(s, mikros_test::KIND_IOPORT, 0x80, 1)?;
     let dma = grant(s, KIND_DMA, 0, 0)?;
 
@@ -1362,6 +1423,7 @@ fn resources_report_their_ranges(s: &Startup) -> Result {
     ensure("describing each kind", described == [true; 3])?;
     let mut out = [0u8; 0x18];
     let mut len = 0;
+
     // SAFETY: the pointers describe `out` and `len`.
     let refused =
         unsafe { sys::object_get_info(s.process, INFO_RESOURCE, out.as_mut_ptr(), 0x18, &mut len) };
@@ -1434,6 +1496,7 @@ fn syscall_gate(s: &Startup) -> Result {
                 "setting the gate",
                 sys::process_set_syscall_gate(process, 0, 0x1000),
             )?;
+
             ensure(
                 "refusing a second gate",
                 sys::process_set_syscall_gate(process, 0, 0x2000) == BAD_STATE,
@@ -1448,6 +1511,7 @@ fn syscall_gate(s: &Startup) -> Result {
         "reporting a protection fault",
         u32_at(&m.bytes, 0) == PROTECTION,
     )?;
+
     let address = u64_at(&m.bytes, 0x18);
     ensure(
         "naming the instruction",
@@ -1463,6 +1527,7 @@ fn syscall_gate(s: &Startup) -> Result {
         )?;
         check("killing", sys::task_kill(process))?;
     }
+
     ensure(
         "terminating the process",
         wait(process, TERMINATED, in_time()).0 == 0,
@@ -1473,6 +1538,7 @@ fn syscall_gate(s: &Startup) -> Result {
 /// when `granted`, and returns the type of the exception it reports.
 fn read_port_0x80(s: &Startup, granted: bool) -> Result<u32> {
     let mut channel = 0;
+
     let (process, _) = start_program_with(s, "debuggee", 3, |process| {
         // SAFETY: the out pointers are valid; the other call takes none.
         unsafe {
@@ -1483,6 +1549,7 @@ fn read_port_0x80(s: &Startup, granted: bool) -> Result<u32> {
             if !granted {
                 return Ok(());
             }
+
             let mut port = 0;
             let kind = mikros_test::KIND_IOPORT;
             let status = sys::resource_create(s.root_resource, kind, 0x80, 1, 0, &mut port);
@@ -1509,6 +1576,7 @@ fn read_port_0x80(s: &Startup, granted: bool) -> Result<u32> {
 /// to the next instruction.
 fn ioports_as_granted(s: &Startup) -> Result {
     const PROTECTION: u32 = 8;
+
     ensure(
         "refusing an ungranted port",
         read_port_0x80(s, false)? == PROTECTION,
@@ -1570,6 +1638,7 @@ fn interrupt_create_checks(s: &Startup) -> Result {
     let irq = grant(s, KIND_IRQ, u64::from(RTC_GSI), 1)?;
     let ports = grant(s, mikros_test::KIND_IOPORT, RTC_PORTS, 2)?;
     let far = grant(s, KIND_IRQ, 0x10_0000, 1)?;
+
     let cases = [
         (ports, RTC_GSI, 0, ACCESS_DENIED),
         (irq, RTC_GSI + 1, 0, ACCESS_DENIED),
@@ -1590,6 +1659,7 @@ fn interrupt_create_checks(s: &Startup) -> Result {
         interrupt_create(irq, RTC_GSI, 0).0 == ALREADY_EXISTS,
     )?;
     close(first)?;
+
     let (status, again) = interrupt_create(s.root_resource, RTC_GSI, 0);
     check("creating it again once closed, from the root", status)?;
     for handle in [again, irq, ports, far] {
@@ -1618,6 +1688,7 @@ fn ioports_resource_checks(s: &Startup) -> Result {
                 == ACCESS_DENIED,
         )?;
     }
+
     // SAFETY: the call takes no pointers.
     check("granting from the root", unsafe {
         sys::process_ioports_enable(s.process, s.root_resource, FREE_PORT, 1)
@@ -1632,6 +1703,7 @@ fn ioports_resource_checks(s: &Startup) -> Result {
 fn interrupt_delivered_and_acked(s: &Startup) -> Result {
     let irq = grant(s, KIND_IRQ, u64::from(RTC_GSI), 1)?;
     let ports = grant(s, mikros_test::KIND_IOPORT, RTC_PORTS, 2)?;
+
     // SAFETY: the call takes no pointers.
     check("granting the clock's ports", unsafe {
         sys::process_ioports_enable(s.process, ports, RTC_PORTS, 2)
@@ -1648,6 +1720,7 @@ fn interrupt_delivered_and_acked(s: &Startup) -> Result {
     rtc_write(0x0B, rtc_read(0x0B) | 0x40);
     rtc_read(0x0C);
     let mut result = Ok(());
+
     for _ in 0..2 {
         result = (|| {
             ensure(
@@ -1655,6 +1728,7 @@ fn interrupt_delivered_and_acked(s: &Startup) -> Result {
                 wait(interrupt, SIGNALED, in_time()).0 == 0,
             )?;
             rtc_read(0x0C);
+
             // SAFETY: the call takes no pointers.
             check("acknowledging", unsafe { sys::interrupt_ack(interrupt) })?;
             ensure(
@@ -1662,6 +1736,7 @@ fn interrupt_delivered_and_acked(s: &Startup) -> Result {
                 wait(interrupt, SIGNALED, 0).0 == TIMED_OUT,
             )
         })();
+
         if result.is_err() {
             break;
         }
@@ -1707,6 +1782,7 @@ fn fixed_memory_like_ram(s: &Startup, mem: Handle, pages: u64) -> Result {
         "zeroing the frames",
         mem_read_at::<8>(mem, pages * PAGE_SIZE - 8)? == [0; 8],
     )?;
+
     mem_write_at(mem, 8, &[5; 8])?;
     ensure("keeping writes", mem_read_at::<8>(mem, 8)? == [5; 8])?;
     let at = map(s.process, mem, PAGE_SIZE)?;
@@ -1721,6 +1797,7 @@ fn fixed_memory_like_ram(s: &Startup, mem: Handle, pages: u64) -> Result {
         sys::vm_unmap(s.process, at, PAGE_SIZE)
     })?;
     let mut clone = 0;
+
     // SAFETY: the out pointer is valid for the call; the others take none.
     let refused = unsafe {
         [
@@ -1730,6 +1807,7 @@ fn fixed_memory_like_ram(s: &Startup, mem: Handle, pages: u64) -> Result {
             sys::mem_clone(mem, 0, 0, PAGE_SIZE, &mut clone),
         ]
     };
+
     ensure(
         "refusing the calls for anonymous objects",
         refused == [NOT_SUPPORTED; 4],
@@ -1742,6 +1820,7 @@ fn fixed_memory_like_ram(s: &Startup, mem: Handle, pages: u64) -> Result {
 fn contiguous_and_pinned_memory(s: &Startup) -> Result {
     let dma = grant(s, KIND_DMA, 0, 0)?;
     let irq = grant(s, KIND_IRQ, u64::from(RTC_GSI), 1)?;
+
     let (mut contiguous, mut pinned) = (0, 0);
     let before = budget_pages(s)?;
     // SAFETY: the out pointer is valid for the call.
@@ -1757,6 +1836,7 @@ fn contiguous_and_pinned_memory(s: &Startup) -> Result {
         "aligning and placing the run",
         start.is_multiple_of(1 << 16) && start + 4 * PAGE_SIZE <= 1 << 32,
     )?;
+
     let (status, pages) = physical_pages::<4>(contiguous, 0);
     check("reading the pages", status)?;
     ensure(
@@ -1777,6 +1857,7 @@ fn contiguous_and_pinned_memory(s: &Startup) -> Result {
     )?;
     let (status, pages) = physical_pages::<3>(pinned, 0);
     check("reading the pages", status)?;
+
     ensure(
         "listing distinct frames",
         pages.iter().all(|p| p.is_multiple_of(PAGE_SIZE))
@@ -1800,6 +1881,7 @@ fn contiguous_and_pinned_memory(s: &Startup) -> Result {
         // SAFETY: the pointer describes `many`.
         unsafe { sys::mem_get_physical_pages(pinned, 0, 513, many.as_mut_ptr()) } == INVALID_ARGS,
     )?;
+
     // Anonymous objects come without MANAGE, which both calls require.
     let anonymous = create_memory(PAGE_SIZE)?;
     ensure(
@@ -1850,6 +1932,7 @@ fn physical_memory_objects(s: &Startup) -> Result {
     const KIND_MMIO: u32 = 1;
     // Addresses no memory map range describes, in no other resource.
     const BASE: u64 = 0xFE00_0000;
+
     let mmio = grant(s, KIND_MMIO, BASE, 4 * PAGE_SIZE)?;
     let mut mem = 0;
     // SAFETY: the out pointer is valid for the call.
@@ -1866,6 +1949,7 @@ fn physical_memory_objects(s: &Startup) -> Result {
         "listing no pages",
         physical_pages::<1>(mem, 0).0 == NOT_SUPPORTED,
     )?;
+
     let mut byte = [0u8; 1];
     ensure(
         "refusing copies",
@@ -1899,6 +1983,7 @@ fn physical_memory_objects(s: &Startup) -> Result {
                 OUT_OF_RANGE,
             ],
     )?;
+
     // SAFETY: the out pointer is valid for the call.
     check("creating one from the root", unsafe {
         sys::mem_create_physical(s.root_resource, BASE, PAGE_SIZE, 3, &mut out)
@@ -1910,6 +1995,7 @@ fn physical_memory_objects(s: &Startup) -> Result {
 /// Whether a kernel log record holds `needle`.
 fn kernel_logged(s: &Startup, needle: &[u8]) -> Result<bool> {
     let mut after = 0;
+
     loop {
         let mut record = [0u8; 288];
         // SAFETY: the pointer describes `record`.
@@ -1917,6 +2003,7 @@ fn kernel_logged(s: &Startup, needle: &[u8]) -> Result<bool> {
         if status == SHOULD_WAIT {
             return Ok(false);
         }
+
         check("reading the log", status)?;
         let len = usize::from(u16::from_le_bytes([record[0x1A], record[0x1B]]));
         if record[0x19] == 0 && contains(&record[0x20..0x20 + len.min(256)], needle) {
@@ -1943,6 +2030,7 @@ static BOOT_LOGGED: AtomicU32 = AtomicU32::new(0);
 /// without allocating, as the first test needs.
 fn keep_boot_log(s: &Startup) -> Result {
     let mut after = 0;
+
     loop {
         let mut record = [0u8; 288];
         // SAFETY: the pointer describes `record`.
@@ -1952,6 +2040,7 @@ fn keep_boot_log(s: &Startup) -> Result {
         }
         check("reading the log", status)?;
         let len = usize::from(u16::from_le_bytes([record[0x1A], record[0x1B]]));
+
         let message = &record[0x20..0x20 + len.min(256)];
         for (i, line) in BOOT_LINES.iter().enumerate() {
             if record[0x19] == 0 && contains(message, line) {
@@ -1973,6 +2062,7 @@ fn boot_logged(line: &[u8]) -> bool {
 /// it, the register page of QEMU's unit cannot be granted.
 fn dma_isolation_reported(s: &Startup) -> Result {
     const VTD_REGISTERS: u64 = 0xFED9_0000;
+
     if !boot_logged(b"DMA isolated") {
         return ensure(
             "reporting that DMA is not isolated",
@@ -1997,6 +2087,7 @@ const IO: i64 = -28;
 
 fn variable_get(resource: Handle, name: &[u8], buffer: &mut [u8]) -> (i64, u64, u32) {
     let (mut actual, mut attributes) = (0, 0);
+
     // SAFETY: the pointers describe `name`, `buffer` and the locals.
     let status = unsafe {
         sys::firmware_variable_get(
@@ -2009,6 +2100,7 @@ fn variable_get(resource: Handle, name: &[u8], buffer: &mut [u8]) -> (i64, u64, 
             &mut attributes,
         )
     };
+
     (status, actual, attributes)
 }
 
@@ -2029,6 +2121,7 @@ fn firmware_variables(s: &Startup) -> Result {
     let ranged = unsafe { sys::resource_create(s.root_resource, KIND_FIRMWARE, 0, 1, 0, &mut bad) };
     ensure("refusing a FIRMWARE range", ranged == INVALID_ARGS)?;
     let firmware = grant(s, KIND_FIRMWARE, 0, 0)?;
+
     let irq = match grant(s, KIND_IRQ, u64::from(RTC_GSI), 1) {
         Ok(irq) => irq,
         Err(f) => {
@@ -2050,6 +2143,7 @@ fn variable_checks(s: &Startup, firmware: Handle, irq: Handle) -> Result {
         variable_set(s.root_resource, b"MikrosTest", 7, b"x"),
     ];
     ensure("refusing other resources", wrong == [WRONG_TYPE; 3])?;
+
     let long = [b'a'; 65];
     let invalid = [
         variable_get(firmware, b"", &mut buffer).0,
@@ -2071,6 +2165,7 @@ fn variable_checks(s: &Startup, firmware: Handle, irq: Handle) -> Result {
             status == NOT_SUPPORTED,
         );
     }
+
     check("setting a variable", status)?;
     let small = variable_get(firmware, b"MikrosTest", &mut buffer[..2]);
     ensure(
@@ -2090,6 +2185,7 @@ fn variable_checks(s: &Startup, firmware: Handle, irq: Handle) -> Result {
         variable_set(firmware, b"MikrosTest2", 7, &data),
     )?;
     let (status, len, attributes) = variable_get(firmware, b"MikrosTest2", &mut buffer);
+
     check("reading them", status)?;
     ensure(
         "reading all of them",
@@ -2108,6 +2204,7 @@ fn variable_checks(s: &Startup, firmware: Handle, irq: Handle) -> Result {
         "setting a volatile variable, or failing with IO",
         volatile == 0 || volatile == IO,
     )?;
+
     if volatile == 0 {
         let (status, _, attributes) = variable_get(firmware, b"MikrosVolatile", &mut buffer);
         ensure("reading it", status == 0 && attributes == 6)?;
@@ -2146,6 +2243,7 @@ fn boot_attempts_scenario(s: &Startup) -> i64 {
             }
             1
         }
+
         Err(f) => {
             log!(
                 Error,
@@ -2163,6 +2261,7 @@ fn boot_attempts_scenario(s: &Startup) -> i64 {
 fn boot_attempt(s: &Startup) -> Result<bool> {
     open_exit_port(s.root_resource, s.process)?;
     let cmdline = core::str::from_utf8(s.cmdline).unwrap_or("");
+
     let booted = cmdline
         .split_whitespace()
         .filter_map(|word| word.strip_prefix("system="))
@@ -2185,6 +2284,7 @@ fn boot_attempt(s: &Startup) -> Result<bool> {
         "finding 80 bytes with 7 as attributes",
         len == 80 && attributes == 7,
     )?;
+
     let name_len = (u32_at(&data, 12) as usize).min(64);
     let named = core::str::from_utf8(&data[16..16 + name_len]).unwrap_or("?");
     let (state, tries) = (u32_at(&data, 4), u32_at(&data, 8));
@@ -2203,6 +2303,7 @@ fn reset(s: &Startup) -> Result {
     check("enabling the reset port", unsafe {
         sys::process_ioports_enable(s.process, ports, port, 1)
     })?;
+
     // SAFETY: the process may access the port, and writing it resets the
     // machine.
     unsafe {
@@ -2241,6 +2342,7 @@ fn bti_create_checks(s: &Startup) -> Result {
     const NOWHERE: u64 = 0x5_0000;
     let range = grant(s, KIND_BTI, RID, 2)?;
     let irq = grant(s, KIND_IRQ, u64::from(RTC_GSI), 1)?;
+
     let refused = [
         bti_create(irq, RID, 0).0,
         bti_create(range, RID + 2, 0).0,
@@ -2257,6 +2359,7 @@ fn bti_create_checks(s: &Startup) -> Result {
     check("creating a second for the same device", status)?;
     let isolated = boot_logged(b"DMA isolated");
     let (status, nowhere) = bti_create(s.root_resource, NOWHERE, 0);
+
     if isolated {
         ensure("refusing a device no IOMMU covers", status == OUT_OF_RANGE)?;
     } else {
@@ -2278,6 +2381,7 @@ fn pins_and_quarantine(s: &Startup) -> Result {
     let (status, bti) = bti_create(s.root_resource, 0x18, 0);
     check("creating a Bti", status)?;
     let mut pinned = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("creating a pinned object", unsafe {
         sys::mem_create_pinned(dma, 4 * PAGE_SIZE, 0, &mut pinned)
@@ -2323,6 +2427,7 @@ fn pins_and_quarantine(s: &Startup) -> Result {
     close(pmt)?;
     close(pinned)?;
     ensure("keeping the pages charged", budget_pages(s)? == pages)?;
+
     // SAFETY: the call takes no pointers.
     check("releasing the quarantine", unsafe {
         sys::bti_release_quarantine(bti)
@@ -2341,6 +2446,7 @@ fn exception_report_ids(s: &Startup) -> Result {
     // The debuggee runs into an undefined instruction, again after each
     // resume.
     let (process, channel) = start_debuggee(s, 0, 0)?;
+
     let (first, thread) = report_bytes(channel)?;
     let a = u64_at(&first, 0x28);
     ensure("starting at 1 or above", a >= 1)?;
@@ -2359,6 +2465,7 @@ fn exception_report_ids(s: &Startup) -> Result {
     check("terminating through the current report", unsafe {
         sys::thread_resume_from_exception(again, b, TERMINATE)
     })?;
+
     ensure("terminating", exit_code(process)? == -2)?;
     for handle in [thread, again, channel, process] {
         close(handle)?;
@@ -2374,6 +2481,7 @@ fn boot_partition_named(s: &Startup) -> Result {
         .split_ascii_whitespace()
         .filter_map(|o| o.strip_prefix("esp=PARTUUID="));
     let (first, second) = (esp.next(), esp.next());
+
     ensure(
         "naming the partition once",
         first.is_some() && second.is_none(),
@@ -2395,6 +2503,7 @@ fn kill_blocked_thread(s: &Startup) -> Result {
     ensure("reporting the start", kind == THREAD_STARTING)?;
     resume(thread)?;
     wait_until_blocked(thread)?;
+
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
     let (kind, exiting) = next_report(channel)?;
@@ -2434,6 +2543,7 @@ fn exit_code(process: Handle) -> Result<i64> {
 /// killed process ends with exit code -1.
 fn exception_reports_and_actions(s: &Startup) -> Result {
     let (process, channel) = start_debuggee(s, 4, 0)?;
+
     let (r, thread) = report_bytes(channel)?;
     ensure("reporting a page fault", u32_at(&r, 0) == PAGE_FAULT)?;
     ensure(
@@ -2447,6 +2557,7 @@ fn exception_reports_and_actions(s: &Startup) -> Result {
         "giving the vector and error code",
         u64_at(&r, 0x20) == 14 | 4 << 32,
     )?;
+
     ensure(
         "refusing an undefined action",
         act(thread, 3) == INVALID_ARGS,
@@ -2466,6 +2577,7 @@ fn exception_reports_and_actions(s: &Startup) -> Result {
         (0x1_0000..0x7FFF_FFFF_F000).contains(&u64_at(&r, 0x18)),
     )?;
     ensure("giving the vector", u64_at(&r, 0x20) == 0)?;
+
     let mut second = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::exception_channel_create(process, 0, &mut second) };
@@ -2486,6 +2598,7 @@ fn out_of_memory_report(s: &Startup) -> Result {
     check("creating a budget", unsafe {
         sys::budget_create(s.budget, 1 << 20, 16, &mut budget)
     })?;
+
     let mut channel = 0;
     let (process, bootstrap) = start_program_in(s, budget, "debuggee", 9, |process| {
         // SAFETY: the out pointer is valid for the call.
@@ -2506,6 +2619,7 @@ fn out_of_memory_report(s: &Startup) -> Result {
             sys::channel_write(bootstrap, core::ptr::null(), 0, &copy, 1),
         )?;
     }
+
     let (r, thread) = report_bytes(channel)?;
     ensure("reporting OUT_OF_MEMORY", u32_at(&r, 0) == OUT_OF_MEMORY)?;
     ensure(
@@ -2522,6 +2636,7 @@ fn out_of_memory_report(s: &Startup) -> Result {
 fn kill_budget(s: &Startup) -> Result {
     let budget = |parent: Handle| -> Result<Handle> {
         let mut budget = 0;
+
         // SAFETY: the out pointer is valid for the call.
         check("creating a budget", unsafe {
             sys::budget_create(parent, u64::MAX, u64::MAX, &mut budget)
@@ -2536,6 +2651,7 @@ fn kill_budget(s: &Startup) -> Result {
     let (below, b) = start_program_in(s, inner, "debuggee", 1, |_| Ok(()))?;
     let (spared, c) = start_program_in(s, other, "debuggee", 1, |_| Ok(()))?;
     let mut unstarted = 0;
+
     let name = b"unstarted";
     // SAFETY: the pointers describe `name` and `unstarted`.
     check("creating a process", unsafe {
@@ -2554,6 +2670,7 @@ fn kill_budget(s: &Startup) -> Result {
             u64_at(&info::<0x28>(process, 2)?, 0) as i64 == -1,
         )?;
     }
+
     ensure(
         "leaving another budget's process running",
         wait(spared, TERMINATED, 0).0 == TIMED_OUT,
@@ -2579,6 +2696,7 @@ fn kill_budget(s: &Startup) -> Result {
 fn thread_events(s: &Startup) -> Result {
     let (process, channel) = start_debuggee(s, 6, DEBUG_EVENTS)?;
     let (r, thread) = report_bytes(channel)?;
+
     ensure("reporting the start", u32_at(&r, 0) == THREAD_STARTING)?;
     let (status, regs) = general_registers(thread);
     check("reading the registers", status)?;
@@ -2593,6 +2711,7 @@ fn thread_events(s: &Startup) -> Result {
     )?;
     resume(thread)?;
     let (r, exiting) = report_bytes(channel)?;
+
     ensure(
         "reporting the exit at address 0",
         u32_at(&r, 0) == THREAD_EXITING && u64_at(&r, 0x18) == 0,
@@ -2623,6 +2742,7 @@ fn start_refusals(s: &Startup) -> Result {
     let name = b"refused";
     let len = name.len() as u64;
     let (mut process, mut thread, mut event) = (0, 0, 0);
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         check(
@@ -2643,6 +2763,7 @@ fn start_refusals(s: &Startup) -> Result {
             "refusing a thread of a new process",
             sys::thread_start(thread, user, user, 0, 0) == BAD_STATE,
         )?;
+
         ensure(
             "refusing an entry in the kernel half",
             sys::process_start(process, thread, kernel, user, event, 0) == INVALID_ARGS,
@@ -2659,6 +2780,7 @@ fn start_refusals(s: &Startup) -> Result {
         u32_at(&info::<0x28>(process, 2)?, 0x08) == 0,
     )?;
     ensure("keeping the thread new", thread_state(thread)? == 0)?;
+
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(process) })?;
     ensure(
@@ -2678,6 +2800,7 @@ fn start_refusals(s: &Startup) -> Result {
             sys::process_start(process, thread, user, user, 0, 0) == BAD_STATE,
         )?;
     }
+
     for h in [process, thread, event] {
         // SAFETY: the call takes no pointers.
         check("closing", unsafe { sys::handle_close(h) })?;
@@ -2691,6 +2814,7 @@ fn kill_stopped_thread(s: &Startup) -> Result {
     let (process, channel) = start_debuggee(s, 0, 0)?;
     let (kind, thread) = next_report(channel)?;
     ensure("reporting the fault", kind == UNDEFINED_INSTRUCTION)?;
+
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
     ensure(
@@ -2707,6 +2831,7 @@ fn endpoint_cycles_reclaimed(s: &Startup) -> Result {
     // tests left running, which may make or close objects between two
     // readings; a cycle that is not reclaimed shows in every attempt.
     const ATTEMPTS: usize = 5;
+
     for _ in 0..ATTEMPTS {
         if endpoint_cycle_reclaimed(s)? {
             return Ok(());
@@ -2722,6 +2847,7 @@ fn endpoint_cycle_reclaimed(s: &Startup) -> Result<bool> {
     let (mut a, mut b, mut c, mut d) = (0, 0, 0, 0);
     // Handle table slots stay charged once made, so the four that the
     // test uses are made first.
+
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
         check("creating a channel", sys::channel_create(0, &mut a, &mut b))?;
@@ -2744,6 +2870,7 @@ fn endpoint_cycle_reclaimed(s: &Startup) -> Result<bool> {
         check("sending d", sys::channel_write(a, byte.as_ptr(), 1, &d, 1))?;
         check("sending b", sys::channel_write(c, byte.as_ptr(), 1, &b, 1))?;
     }
+
     ensure("charging the channels", budget_kernel(s)? > before)?;
     for h in [a, c] {
         // SAFETY: the call takes no pointers.
@@ -2766,6 +2893,7 @@ fn kill_new_thread(s: &Startup) -> Result {
     let (process, channel) = start_debuggee(s, 1, DEBUG_EVENTS)?;
     let (kind, first) = next_report(channel)?;
     ensure("reporting the start", kind == THREAD_STARTING)?;
+
     resume(first)?;
     let mut thread = 0;
     let name = b"unstarted";
@@ -2773,6 +2901,7 @@ fn kill_new_thread(s: &Startup) -> Result {
     check("creating a thread", unsafe {
         sys::thread_create(process, name.as_ptr(), name.len() as u64, &mut thread)
     })?;
+
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
     ensure("ending the thread", wait(thread, TERMINATED, soon()).0 == 0)?;
@@ -2794,6 +2923,7 @@ fn kill_thread_with_queued_report(s: &Startup) -> Result {
     ensure("reporting the start", kind == THREAD_STARTING)?;
     resume(thread)?;
     wait_for_state(thread, STATE_EXCEPTION)?;
+
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
     let (kind, exiting) = next_report(channel)?;
@@ -2816,6 +2946,7 @@ fn kill_thread_with_queued_report(s: &Startup) -> Result {
     let (koids, count) = thread_list(process)?;
     ensure("listing the thread", count == 1)?;
     let mut thread = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("getting the thread", unsafe {
         sys::process_get_thread(process, koids[0], &mut thread)
@@ -2823,6 +2954,7 @@ fn kill_thread_with_queued_report(s: &Startup) -> Result {
     wait_for_state(thread, STATE_EXCEPTION)?;
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
+
     ensure(
         "terminating the process",
         wait(process, TERMINATED, in_time()).0 == 0,
@@ -2839,6 +2971,7 @@ fn kill_thread_after_report(s: &Startup) -> Result {
     resume(thread)?;
     let (kind, faulting) = next_report(channel)?;
     ensure("reporting the fault", kind == UNDEFINED_INSTRUCTION)?;
+
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(faulting) })?;
     let (kind, exiting) = next_report(channel)?;
@@ -2857,6 +2990,7 @@ fn debug_at_syscall_entry(s: &Startup) -> Result {
     const BREAKPOINT: u32 = 6;
     const DEBUG: u32 = 7;
     let (process, channel) = start_debuggee(s, 2, 0)?;
+
     let (kind, thread) = next_report(channel)?;
     ensure("stopping at the breakpoint", kind == BREAKPOINT)?;
     let (status, regs) = general_registers(thread);
@@ -2874,6 +3008,7 @@ fn debug_at_syscall_entry(s: &Startup) -> Result {
     })?;
     resume(thread)?;
     let (kind, thread) = next_report(channel)?;
+
     ensure("reporting the debug exception", kind == DEBUG)?;
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
@@ -2901,6 +3036,7 @@ fn code_ranges(s: &Startup, key: &str) -> ([(u64, u64); 16], usize) {
         let Some((start, end)) = range.split_once('-') else {
             continue;
         };
+
         if let (Some(start), Some(end)) = (hex(start), hex(end))
             && count < ranges.len()
         {
@@ -2921,6 +3057,7 @@ fn code_ranges(s: &Startup, key: &str) -> ([(u64, u64); 16], usize) {
 #[cfg(feature = "fuzz")]
 fn coverage(s: &Startup) -> Result {
     const KERNEL_START: u64 = 0xFFFF_FFFF_8000_0000;
+
     let (_pager, paged) = paged_object(s, 1, 0)?;
     // SAFETY: the call takes no pointers.
     let status = unsafe { sys::fuzz_cov_enable(paged) };
@@ -2934,6 +3071,7 @@ fn coverage(s: &Startup) -> Result {
         check("disabling coverage", sys::fuzz_cov_disable())?;
     }
     let at = map(s.process, mem, 4 * PAGE_SIZE)?;
+
     // SAFETY: the object is mapped readable, and nothing writes it now.
     let words = unsafe { core::slice::from_raw_parts(at as *const u64, 4 * 512) };
     let count = words[0] as usize;
@@ -2963,6 +3101,7 @@ fn coverage(s: &Startup) -> Result {
     check("creating a timer", unsafe {
         sys::timer_create(0, &mut timer)
     })?;
+
     let pages = 256;
     let large = create_memory(pages * PAGE_SIZE)?;
     // No page may fault in while coverage is on, as the kernel's handling
@@ -2979,12 +3118,14 @@ fn coverage(s: &Startup) -> Result {
         )?;
         check("enabling coverage", sys::fuzz_cov_enable(large))?;
     }
+
     // Polls about once per million TSC ticks, so that the object holds
     // what the polls record until the timer fires.
     for _ in 0..10_000 {
         if fired() {
             break;
         }
+
         // SAFETY: RDTSC only reads the time stamp counter.
         let start = unsafe { core::arch::x86_64::_rdtsc() };
         // SAFETY: as above.
@@ -3014,6 +3155,7 @@ fn coverage(s: &Startup) -> Result {
         "leaving out the interrupt code",
         !words[1..=count].iter().any(|&pc| inside(pc)),
     )?;
+
     // SAFETY: the call takes no pointers.
     unsafe {
         check("unmapping", sys::vm_unmap(s.process, at, pages * PAGE_SIZE))?;
@@ -3028,6 +3170,7 @@ fn coverage(s: &Startup) -> Result {
     let pages = 16;
     let asleep = create_memory(pages * PAGE_SIZE)?;
     touch_stack();
+
     // SAFETY: the call takes a valid handle.
     check("enabling coverage", unsafe { sys::fuzz_cov_enable(asleep) })?;
     sleep_ms(20);
@@ -3043,6 +3186,7 @@ fn coverage(s: &Startup) -> Result {
             .iter()
             .any(|&(start, end)| (start..end).contains(&pc))
     };
+
     ensure(
         "recording the sleep",
         count > 0 && !words[1..=count].iter().any(|&pc| idling(pc)),
@@ -3066,6 +3210,7 @@ fn coverage(_: &Startup) -> Result {
 
     for number in [45u64, 46, 91, 92, 93, 94] {
         let status: i64;
+
         // SAFETY: SYSCALL changes only RAX, RCX and R11, and an
         // unassigned number reads no argument.
         unsafe {
@@ -3078,6 +3223,7 @@ fn coverage(_: &Startup) -> Result {
                 options(nostack),
             )
         };
+
         ensure("refusing a fuzz-only call", status == BAD_SYSCALL)?;
     }
     check("closing the object", unsafe { sys::handle_close(mem) })
@@ -3096,6 +3242,7 @@ fn read_process_memory(s: &Startup) -> Result {
         "splitting the mapping",
         protect(s, PERM_READ, at + PAGE_SIZE, PAGE_SIZE),
     )?;
+
     let mut got = [0u8; 6];
     check(
         "reading across regions",
@@ -3131,6 +3278,7 @@ fn read_process_memory(s: &Startup) -> Result {
         "refusing a range without permissions",
         read_memory(s.process, reserved, &mut got) == NOT_FOUND,
     )?;
+
     // SAFETY: the call takes no pointers.
     check("unmapping", unsafe {
         sys::vm_unmap(s.process, at + PAGE_SIZE, PAGE_SIZE)
@@ -3151,6 +3299,7 @@ fn read_process_memory(s: &Startup) -> Result {
     check("unmapping", unsafe {
         sys::vm_unmap(s.process, pat + PAGE_SIZE, PAGE_SIZE)
     })?;
+
     // SAFETY: the call takes no pointers.
     check("revoking", unsafe { sys::pager_revoke(pager, paged) })?;
     ensure(
@@ -3170,6 +3319,7 @@ fn read_process_memory(s: &Startup) -> Result {
 /// refused, and access to it cannot be granted.
 fn stack_guard_page_kept(s: &Startup) -> Result {
     const STACK_SIZE: u64 = 256 << 10;
+
     /// The bytes of the instructions of `_start` up to the end of the
     /// call of its Rust entry, after the call that relocates the image.
     const FIRST_CALL_END: u64 = 24;
@@ -3184,6 +3334,7 @@ fn stack_guard_page_kept(s: &Startup) -> Result {
     while read_memory(s.process, guard, &mut [0u8; 1]) >= 0 {
         guard -= PAGE_SIZE;
     }
+
     ensure(
         "finding nothing below the stack",
         read_memory(s.process, guard, &mut [0u8; 1]) == NOT_FOUND,
@@ -3201,6 +3352,7 @@ fn stack_guard_page_kept(s: &Startup) -> Result {
     )?;
     let mem = create_memory(PAGE_SIZE)?;
     let mut at = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe {
         sys::vm_map(
@@ -3249,6 +3401,7 @@ fn startup_handle_rights(s: &Startup) -> Result {
     use right::*;
     let base = DUPLICATE | TRANSFER;
     let read_only = base | READ | MAP | INSPECT;
+
     let mut expected = [
         (s.process, 1, base | MAP | WAIT | SIGNAL | MANAGE | INSPECT),
         (s.thread, 2, base | WAIT | SIGNAL | MANAGE | INSPECT),
@@ -3267,6 +3420,7 @@ fn startup_handle_rights(s: &Startup) -> Result {
         }
         None => 7,
     };
+
     for (handle, kind, rights) in &expected[..count] {
         let record = info::<0x18>(*handle, 1)?;
         ensure(
@@ -3282,6 +3436,7 @@ fn startup_handle_rights(s: &Startup) -> Result {
 fn closed_exception_channel(s: &Startup) -> Result {
     let (process, channel) = start_debuggee(s, 0, 0)?;
     let (r, _) = report_bytes(channel)?;
+
     ensure(
         "reporting the exception",
         u32_at(&r, 0) == UNDEFINED_INSTRUCTION,
@@ -3302,6 +3457,7 @@ fn physical_memory_not_debugged(s: &Startup) -> Result {
         "refusing to read it",
         read_memory(s.process, at, &mut [0u8; 8]) == NOT_SUPPORTED,
     )?;
+
     ensure(
         "refusing to write it",
         write_memory(s.process, at, &[0u8; 8]) == NOT_SUPPORTED,
@@ -3319,12 +3475,14 @@ fn physical_memory_not_debugged(s: &Startup) -> Result {
 /// early, while the first record is still in the log.
 fn log_writes_and_reads(s: &Startup) -> Result {
     let long = [b'x'; 257];
+
     // SAFETY: the pointers and lengths describe the messages.
     unsafe {
         ensure(
             "refusing severity 4",
             sys::log_write(s.log, 4, b"x".as_ptr(), 1) == INVALID_ARGS,
         )?;
+
         ensure(
             "refusing 257 bytes",
             sys::log_write(s.log, 1, long.as_ptr(), 257) == INVALID_ARGS,
@@ -3342,6 +3500,7 @@ fn log_writes_and_reads(s: &Startup) -> Result {
         (status, record)
     };
     let (status, first) = read(0);
+
     check("reading the first record", status)?;
     let len = usize::from(u16::from_le_bytes([first[0x1A], first[0x1B]]));
     let message = &first[0x20..0x20 + len.min(256)];
@@ -3357,6 +3516,7 @@ fn log_writes_and_reads(s: &Startup) -> Result {
             .any(|kind| contains(message, kind)),
     )?;
     let (status, second) = read(1);
+
     check("reading the next record", status)?;
     ensure("returning the next sequence", u64_at(&second, 0) == 2)?;
     ensure(
@@ -3371,6 +3531,7 @@ fn log_writes_and_reads(s: &Startup) -> Result {
 fn budget_creation_and_thresholds(s: &Startup) -> Result {
     const OVER_THRESHOLD: u32 = 1 << 6;
     let mut child = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("creating a budget", unsafe {
         sys::budget_create(s.budget, 1 << 20, 64, &mut child)
@@ -3389,6 +3550,7 @@ fn budget_creation_and_thresholds(s: &Startup) -> Result {
         "disabling the thresholds",
         u64_at(&r, 0x28) == u64::MAX && u64_at(&r, 0x30) == u64::MAX,
     )?;
+
     // SAFETY: the call takes no pointers.
     check("setting the thresholds", unsafe {
         sys::budget_set_thresholds(child, 1, 32)
@@ -3404,6 +3566,7 @@ fn budget_creation_and_thresholds(s: &Startup) -> Result {
         wait(child, OVER_THRESHOLD, now()).0 == TIMED_OUT,
     )?;
     let (name, mut process) = (b"charged", 0);
+
     // SAFETY: the pointers describe `name` and `process`.
     check("creating a process in the budget", unsafe {
         sys::process_create(child, name.as_ptr(), name.len() as u64, &mut process)
@@ -3424,6 +3587,7 @@ fn budget_creation_and_thresholds(s: &Startup) -> Result {
         "releasing the charge",
         u64_at(&info::<0x38>(child, 6)?, 0x08) == 0,
     )?;
+
     ensure(
         "falling below the threshold",
         wait(child, OVER_THRESHOLD, now()).0 == TIMED_OUT,
@@ -3438,6 +3602,7 @@ fn budget_creation_and_thresholds(s: &Startup) -> Result {
 /// Closing it releases the charges.
 fn memory_charged_to_a_budget(s: &Startup) -> Result {
     const PAGE: u64 = 4096;
+
     const NO_RESOURCES: i64 = -3;
     let mut child = 0;
     // SAFETY: the out pointer is valid for the call.
@@ -3454,6 +3619,7 @@ fn memory_charged_to_a_budget(s: &Startup) -> Result {
     // SAFETY: the out pointer is valid for the call.
     let refused = unsafe { sys::mem_create_charged(no_write, 4 * PAGE, 0, &mut mem) };
     ensure("needing WRITE", refused == ACCESS_DENIED)?;
+
     let pages = budget_pages(s)?;
     // SAFETY: the out pointer is valid for the call.
     check("creating a charged object", unsafe {
@@ -3469,6 +3635,7 @@ fn memory_charged_to_a_budget(s: &Startup) -> Result {
             sys::mem_write(mem, page * PAGE, byte.as_ptr(), 1)
         })?;
     }
+
     ensure(
         "charging its frames to the budget",
         u64_at(&info::<0x38>(child, 6)?, 0x18) == 2,
@@ -3485,6 +3652,7 @@ fn memory_charged_to_a_budget(s: &Startup) -> Result {
     // SAFETY: the call takes no pointers.
     check("closing the object", unsafe { sys::handle_close(mem) })?;
     let r = info::<0x38>(child, 6)?;
+
     ensure(
         "releasing the charges",
         u64_at(&r, 0x08) == 0 && u64_at(&r, 0x18) == 0,
@@ -3499,6 +3667,7 @@ fn memory_charged_to_a_budget(s: &Startup) -> Result {
 fn boot_file(s: &Startup, name: &[u8]) -> Result<alloc::vec::Vec<u8>> {
     let image_size = s.boot_image_size.next_multiple_of(PAGE_SIZE);
     let mut at = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("mapping the boot image", unsafe {
         sys::vm_map(
@@ -3530,6 +3699,7 @@ fn load_and_start(
     file: &[u8],
 ) -> core::result::Result<(Handle, u64, u64), mikros_loader::Error> {
     let (process, base, top, bootstrap, thread) = load_and_start_keeping(s.budget, file)?;
+
     for h in [bootstrap, thread] {
         // SAFETY: closing takes no pointers.
         unsafe { sys::handle_close(h) };
@@ -3545,6 +3715,7 @@ fn load_and_start_keeping(
     file: &[u8],
 ) -> core::result::Result<(Handle, u64, u64, Handle, Handle), mikros_loader::Error> {
     use mikros_loader::Error;
+
     let status = |st: i64| {
         if st == 0 {
             Ok(())
@@ -3559,6 +3730,7 @@ fn load_and_start_keeping(
     status(unsafe { sys::mem_create(size, 0, &mut shared) })?;
     // SAFETY: the pointer and length describe `file`.
     status(unsafe { sys::mem_write(shared, 0, file.as_ptr(), file.len() as u64) })?;
+
     let private = |offset: u64, len: u64| {
         let mut copy = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -3582,6 +3754,7 @@ fn load_and_start_keeping(
     let loaded = mikros_loader::load(process, &image);
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(shared) };
+
     let loaded = loaded?;
     let top = mikros_loader::stack(process)?;
     // SAFETY: the pointers describe `name` and `thread`.
@@ -3599,6 +3772,7 @@ fn load_and_start_keeping(
 /// below it, and the program relocates itself and runs.
 fn loader_runs_pie(s: &Startup) -> Result {
     let file = boot_file(s, b"tests/pie")?;
+
     let fail = |e| mikros_test::Failure {
         what: "loading the program",
         status: match e {
@@ -3616,6 +3790,7 @@ fn loader_runs_pie(s: &Startup) -> Result {
     ensure("exiting as relocated data says", exit_code(a)? == 10)?;
     let (b, base_b, _) = load_and_start(s, &file).map_err(fail)?;
     ensure("exiting again", exit_code(b)? == 10)?;
+
     ensure(
         "choosing new addresses",
         base_a != base_b && base_a % PAGE_SIZE == 0,
@@ -3636,6 +3811,7 @@ fn loader_refuses_bad_images(s: &Startup) -> Result {
     let file = boot_file(s, b"tests/pie")?;
     let phoff = u64::from_le_bytes(file[32..40].try_into().unwrap_or_default()) as usize;
     let phnum = usize::from(u16::from_le_bytes([file[56], file[57]]));
+
     let header = |kind: u32| {
         (0..phnum)
             .map(|i| phoff + i * 56)
@@ -3658,6 +3834,7 @@ fn loader_refuses_bad_images(s: &Startup) -> Result {
         "refusing ET_EXEC",
         refused(&|f| f[16] = 2, Error::NotPositionIndependent),
     )?;
+
     let first = loads[0];
     ensure(
         "refusing W+X",
@@ -3681,6 +3858,7 @@ fn loader_refuses_bad_images(s: &Startup) -> Result {
     )?;
     // Turn GNU_STACK into a PT_INTERP that names the ELF magic.
     let stack = header(0x6474_e551);
+
     ensure("finding GNU_STACK", stack.is_some())?;
     let stack = stack.unwrap_or_default();
     let interp = |f: &mut [u8]| {
@@ -3703,6 +3881,7 @@ fn loader_refuses_bad_images(s: &Startup) -> Result {
             Error::NoAbiNote,
         ),
     )?;
+
     // The minimum level is the first word of the note's descriptor, after
     // its 12-byte header and the 8 bytes of "Mikros\0" padded.
     let at = u64::from_le_bytes(file[note + 8..note + 16].try_into().unwrap_or_default()) as usize;
@@ -3750,6 +3929,7 @@ mod managed {
                 _ => 0,
             },
         };
+
         let (process, _, _, ours, thread) =
             load_and_start_keeping(s.budget, &file).map_err(fail)?;
         // SAFETY: the handle is ours alone.
@@ -3801,6 +3981,7 @@ mod managed {
             clock_page: copy(s.clock_page)?,
             program_base: 0,
             program_phdr: 0,
+
             program_phnum: 3,
             interpreter_base: 0,
             working_directory: "/".into(),
@@ -3847,6 +4028,7 @@ mod managed {
     /// refused the transfer and ended.
     fn run(s: &Startup, steps: &[Step]) -> Result<i64> {
         let c = start(s)?;
+
         for step in steps {
             let _ = match *step {
                 Step::Begin { version, counts } => c.client.begin(header(s, &c, version, counts)?),
@@ -3862,6 +4044,7 @@ mod managed {
             client,
         } = c;
         drop(client);
+
         let code = exit_code(process);
         for h in [process, thread] {
             // SAFETY: closing takes no pointers.
@@ -3874,6 +4057,7 @@ mod managed {
     /// the handles and namespace entries of every batch in order.
     pub fn startup_transfer_accepted(s: &Startup) -> Result {
         use Step::*;
+
         let full = [
             Begin {
                 version: 4,
@@ -3882,6 +4066,7 @@ mod managed {
             Handles {
                 offset: 0,
                 first: 0,
+
                 n: 2,
             },
             Handles {
@@ -3921,6 +4106,7 @@ mod managed {
                 alloc::vec![
                     Handles {
                         offset: 0,
+
                         first: 0,
                         n: 1
                     },
@@ -4003,6 +4189,7 @@ mod managed {
                     Namespace { offset: 0, n: 1 },
                     Handles {
                         offset: 0,
+
                         first: 0,
                         n: 1
                     },
@@ -4057,6 +4244,7 @@ mod manager {
                 what: "sending on a closed channel",
                 status: 0,
             })?;
+
             ensure("sending Start", client.start(startup).is_ok())?;
             if !keep_open {
                 self.client = None;
@@ -4073,6 +4261,7 @@ mod manager {
             // SAFETY: the calls take no pointers.
             unsafe {
                 sys::task_kill(self.budget);
+
                 sys::handle_close(self.process);
                 sys::handle_close(self.thread);
                 sys::handle_close(self.budget);
@@ -4089,6 +4278,7 @@ mod manager {
                 _ => 0,
             },
         };
+
         let mut budget = 0;
         // SAFETY: the out pointer is valid for the call.
         check("creating a budget", unsafe {
@@ -4106,6 +4296,7 @@ mod manager {
                 return Err(fail(e));
             }
         };
+
         // SAFETY: the handle is ours alone.
         let end = ClientEnd::<ManagerBootstrap>::new(unsafe { OwnedHandle::from_raw(ours) });
         Ok(Manager {
@@ -4136,6 +4327,7 @@ mod manager {
             what: "creating a channel",
             status: 0,
         })?;
+
         let startup = ManagerStartup {
             version,
             process: copy(m.process, SAME_RIGHTS)?,
@@ -4143,6 +4335,7 @@ mod manager {
             init_process: copy(s.process, SAME_RIGHTS)?,
             budget: copy(m.budget, SAME_RIGHTS)?,
             boot_image: copy(s.boot_image, SAME_RIGHTS)?,
+
             clock_page: copy(s.clock_page, SAME_RIGHTS)?,
             log: copy(s.log, SAME_RIGHTS)?,
             init_bootstrap: server,
@@ -4170,6 +4363,7 @@ mod manager {
                 Ok(Err(Status::BadState))
             ),
         )?;
+
         ensure(
             "registering init",
             matches!(init.register(super::in_time()), Ok(Ok(_))),
@@ -4189,6 +4383,7 @@ mod manager {
         };
         ensure("giving the service manager pid 2", started.pid == 2)?;
         let mut observed = 0;
+
         // SAFETY: the out pointer is valid for the call.
         let running = unsafe {
             sys::object_wait_one(
@@ -4210,6 +4405,7 @@ mod manager {
                 Ok(Err(Status::BadState))
             ),
         )?;
+
         // SAFETY: the call takes no pointers.
         unsafe { sys::task_kill(started.process.raw()) };
         drop(m);
@@ -4223,6 +4419,7 @@ mod manager {
     /// failed.
     pub fn process_manager_serves_launcher(s: &Startup) -> Result {
         let image = boot_file(s, b"tests/launcher.img")?;
+
         let mut mem = 0;
         let size = (image.len() as u64).next_multiple_of(super::PAGE_SIZE);
         // SAFETY: the out pointer is valid for the call.
@@ -4239,6 +4436,7 @@ mod manager {
         let mut m = start(s)?;
         let (mut startup, init) = start_message(s, &m, 2)?;
         startup.boot_image = mem;
+
         m.send(startup, false)?;
         // Starting it while the last test's processes are torn down can
         // take seconds when emulated.
@@ -4254,6 +4452,7 @@ mod manager {
             id: 2,
             handle: copy(s.log, SAME_RIGHTS)?,
         };
+
         let Ok(Ok(started)) = init.start_service_manager(alloc::vec![log], deadline) else {
             return Err(Failure {
                 what: "starting the probe",
@@ -4271,6 +4470,7 @@ mod manager {
                 &mut observed,
             )
         };
+
         ensure("ending the probe", ended == 0)?;
         let code = super::u64_at(&super::info::<0x28>(started.process.raw(), 2)?, 0) as i64;
         if code != 0 {
@@ -4288,6 +4488,7 @@ mod manager {
     pub fn ported_software_passes_its_tests(s: &Startup) -> Result {
         let image = boot_file(s, b"tests/ports.img")?;
         let mut mem = 0;
+
         let size = (image.len() as u64).next_multiple_of(super::PAGE_SIZE);
         // SAFETY: the out pointer is valid for the call.
         check("creating the image", unsafe {
@@ -4303,6 +4504,7 @@ mod manager {
         let mut m = start(s)?;
         let (mut startup, init) = start_message(s, &m, 2)?;
         startup.boot_image = mem;
+
         m.send(startup, false)?;
         // Starting it while the last test's processes are torn down can
         // take seconds when emulated.
@@ -4334,6 +4536,7 @@ mod manager {
                 &mut observed,
             )
         };
+
         ensure("ending the runner", ended == 0)?;
         let code = super::u64_at(&super::info::<0x28>(started.process.raw(), 2)?, 0) as i64;
         if code != 0 {
@@ -4363,6 +4566,7 @@ mod manager {
         check("writing the image", unsafe {
             sys::mem_write(mem.raw(), 0, image.as_ptr(), image.len() as u64)
         })?;
+
         let mut m = start(s)?;
         let (mut startup, init) = start_message(s, &m, 2)?;
         startup.boot_image = mem;
@@ -4392,6 +4596,7 @@ mod manager {
                 &mut observed,
             )
         };
+
         ensure("ending the probe", ended == 0)?;
         let code = super::u64_at(&super::info::<0x28>(started.process.raw(), 2)?, 0) as i64;
         if code != 0 {
@@ -4413,12 +4618,14 @@ mod manager {
     /// given up on. The service manager says all of it in the log.
     pub fn service_manager_starts_boot_services(s: &Startup) -> Result {
         const PASSED: &[u8] = b"service directory-probe exited with code 0";
+
         const FAILED: &[&[u8]] = &[
             b"did not start",
             b"will not start",
             b"service directory-probe exited",
             b"service directory-probe ended",
         ];
+
         let (m, init, reader) = serving(s, b"tests/services.img")?;
         let deadline = super::within(super::PROBE_SECONDS);
         let log = StartupHandle {
@@ -4434,6 +4641,7 @@ mod manager {
         check("creating the platform information", unsafe {
             sys::mem_create(super::PAGE_SIZE, 0, &mut info)
         })?;
+
         // SAFETY: the kernel just created the handle for us.
         let info = unsafe { OwnedHandle::from_raw(info) };
         // SAFETY: the pointer describes the bytes.
@@ -4462,6 +4670,7 @@ mod manager {
             });
         };
         let deadline = super::within(super::PROBE_SECONDS);
+
         // The restart probe fails every time it runs: it is started once
         // and restarted five times.
         const RESTARTED: &[u8] = b"started service restart-probe";
@@ -4477,6 +4686,7 @@ mod manager {
                 break Some(starts == 6 && demands == 2 && deps == 1 && dep_first);
             }
             let (status, record) = super::read_record(reader.raw());
+
             if status == super::SHOULD_WAIT {
                 if super::wait(reader.raw(), super::READABLE, deadline).0 != 0 {
                     break None;
@@ -4496,6 +4706,7 @@ mod manager {
                 deps += 1;
                 dep_first = demands == 0;
             }
+
             demands += usize::from(super::contains(message, DEMAND));
             gave_up |= super::contains(message, GAVE_UP);
             if FAILED.iter().any(|f| super::contains(message, f)) {
@@ -4551,6 +4762,7 @@ mod manager {
             id: 2,
             handle: copy(s.log, SAME_RIGHTS)?,
         };
+
         let root = StartupHandle {
             role: HandleRole::User,
             id: 1,
@@ -4584,6 +4796,7 @@ mod manager {
                 }
                 continue;
             }
+
             check("reading the log", status)?;
             let len = usize::from(u16::from_le_bytes([record[0x1A], record[0x1B]]));
             let message = &record[0x20..0x20 + len.min(256)];
@@ -4614,6 +4827,7 @@ mod manager {
         check("creating the platform information", unsafe {
             sys::mem_create(super::PAGE_SIZE, 0, &mut info)
         })?;
+
         // SAFETY: the kernel just created the handle for us.
         let info = unsafe { OwnedHandle::from_raw(info) };
         // SAFETY: the pointer describes `header`.
@@ -4653,6 +4867,7 @@ mod manager {
         ];
         let (m, init, reader) = serving(s, b"tests/log.img")?;
         let deadline = super::within(super::PROBE_SECONDS);
+
         let log = StartupHandle {
             role: HandleRole::User,
             id: 2,
@@ -4687,6 +4902,7 @@ mod manager {
                 }
                 continue;
             }
+
             check("reading the log", status)?;
             let len = usize::from(u16::from_le_bytes([record[0x1A], record[0x1B]]));
             let message = &record[0x20..0x20 + len.min(256)];
@@ -4717,6 +4933,7 @@ mod manager {
     /// passed, as the service manager logs.
     pub fn terminal_service_serves_terminals(s: &Startup) -> Result {
         const PASSED: &[u8] = b"service term-probe exited with code 0";
+
         const FAILED: &[&[u8]] = &[
             b"did not start",
             b"will not start",
@@ -4736,6 +4953,7 @@ mod manager {
             },
             StartupHandle {
                 role: HandleRole::User,
+
                 id: 2,
                 handle: copy(s.log, SAME_RIGHTS)?,
             },
@@ -4766,6 +4984,7 @@ mod manager {
                 continue;
             }
             check("reading the log", status)?;
+
             let len = usize::from(u16::from_le_bytes([record[0x1A], record[0x1B]]));
             let message = &record[0x20..0x20 + len.min(256)];
             if super::contains(message, PASSED) {
@@ -4795,6 +5014,7 @@ mod manager {
     /// once every check passed, as the service manager logs.
     pub fn time_service_keeps_utc(s: &Startup) -> Result {
         const PASSED: [&[u8]; 1] = [b"service time-probe exited with code 0"];
+
         const FAILED: &[&[u8]] = &[
             b"did not start",
             b"will not start",
@@ -4803,6 +5023,7 @@ mod manager {
             b"service timesvc exited",
             b"service timesvc ended",
         ];
+
         let (m, init, reader) = serving(s, b"tests/time.img")?;
         let deadline = super::within(super::PROBE_SECONDS);
         let mut info = 0;
@@ -4828,6 +5049,7 @@ mod manager {
             },
             StartupHandle {
                 role: HandleRole::User,
+
                 id: 2,
                 handle: copy(s.log, SAME_RIGHTS)?,
             },
@@ -4860,6 +5082,7 @@ mod manager {
                 }
                 continue;
             }
+
             check("reading the log", status)?;
             let len = usize::from(u16::from_le_bytes([record[0x1A], record[0x1B]]));
             let message = &record[0x20..0x20 + len.min(256)];
@@ -4907,6 +5130,7 @@ mod manager {
             b"/system/programs/system.misnamed.yaml:",
             b"registered 1 program manifests",
         ];
+
         const FAILED: &[&[u8]] = &[
             b"did not start",
             b"will not start",
@@ -4925,6 +5149,7 @@ mod manager {
                 break Some(true);
             }
             let (status, record) = super::read_record(reader.raw());
+
             if status == super::SHOULD_WAIT {
                 if super::wait(reader.raw(), super::READABLE, deadline).0 != 0 {
                     break None;
@@ -4938,6 +5163,7 @@ mod manager {
             if let Some(at) = ALSO.iter().position(|a| super::contains(message, a)) {
                 seen[at] = true;
             }
+
             if super::contains(message, PASSED) {
                 passed = true;
                 continue;
@@ -4976,6 +5202,7 @@ mod manager {
             b"service accounts-thief did not start: Spawn failed: AccessDenied",
             b"service accounts-sneak did not start: Spawn failed: AccessDenied",
         ];
+
         const FAILED: &[&[u8]] = &[
             b"started service accounts-thief",
             b"started service accounts-sneak",
@@ -5004,6 +5231,7 @@ mod manager {
             check("reading the log", status)?;
             let len = usize::from(u16::from_le_bytes([record[0x1A], record[0x1B]]));
             let message = &record[0x20..0x20 + len.min(256)];
+
             if let Some(i) = PASSED.iter().position(|p| super::contains(message, p)) {
                 passed[i] = true;
                 if passed == [true; 4] {
@@ -5042,6 +5270,7 @@ mod manager {
         let image = boot_file(s, image)?;
         let mut mem = 0;
         let size = (image.len() as u64).next_multiple_of(super::PAGE_SIZE);
+
         // SAFETY: the out pointer is valid for the call.
         check("creating the image", unsafe {
             sys::mem_create(size, 0, &mut mem)
@@ -5063,6 +5292,7 @@ mod manager {
         let mut m = start(s)?;
         let (mut startup, init) = start_message(s, &m, 2)?;
         startup.boot_image = mem;
+
         startup.command_line = command_line.into();
         m.send(startup, false)?;
         // Starting it while the last test's processes are torn down can
@@ -5161,6 +5391,7 @@ mod manager {
             EXPECTED,
             FAILED,
         )?;
+
         ensure(
             "adding the host bridge and starting the normal driver",
             logged,
@@ -5247,6 +5478,7 @@ mod manager {
             b"ResetChild",
             b"restarting driver test-decline",
         ];
+
         let logged = device_manager_logs(
             s,
             b"tests/failing.img",
@@ -5255,6 +5487,7 @@ mod manager {
             &expected,
             FAILED,
         )?;
+
         ensure(
             "failing the declined device, and the other after five restarts",
             logged,
@@ -5297,6 +5530,7 @@ mod manager {
             b"declined",
             b"did not start",
         ];
+
         let logged = device_manager_logs(
             s,
             b"tests/restart.img",
@@ -5631,6 +5865,7 @@ mod manager {
         command_line: &str,
     ) -> Result<(Manager, InitBootstrapClient, OwnedHandle, OwnedHandle)> {
         let (m, init, reader) = serving_with(s, image, command_line)?;
+
         // The lines of earlier tests are skipped.
         while super::read_record(reader.raw()).0 == 0 {}
         let deadline = super::within(super::PROBE_SECONDS);
@@ -5646,6 +5881,7 @@ mod manager {
                 .next_multiple_of(super::PAGE_SIZE);
             // SAFETY: the out pointer is valid for the call.
             check(what, unsafe { sys::mem_create(size, 0, &mut mem) })?;
+
             // SAFETY: the kernel just created the handle for us.
             let mem = unsafe { OwnedHandle::from_raw(mem) };
             // SAFETY: the pointer and length describe `bytes`.
@@ -5675,6 +5911,7 @@ mod manager {
             };
             handles.push(user(4, shared));
         }
+
         let reply = init.start_service_manager(handles, deadline);
         let Ok(Ok(started)) = reply else {
             mikros_rt::log!(Error, "StartServiceManager: {:?}", reply.map(|r| r.err()));
@@ -5693,11 +5930,13 @@ mod manager {
             mikros_rt::log!(Error, "SCENARIO {name}: {} failed ({})", f.what, f.status);
             return 1;
         }
+
         match test(s) {
             Ok(()) => {
                 mikros_rt::log!(Info, "SCENARIO {name} PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
+
             Err(f) => {
                 mikros_rt::log!(
                     Error,
@@ -5733,6 +5972,7 @@ mod manager {
     /// exited with 0, or with `FAILED`.
     pub fn live_scenario(s: &Startup) -> i64 {
         const SECONDS: i64 = 240;
+
         const EXPECTED: &[(&[u8], usize)] = &[
             (
                 b"process-manager: namespaces come from the root file system",
@@ -5762,12 +6002,14 @@ mod manager {
             EXPECTED,
             FAILED,
         );
+
         match logged {
             Ok(true) => {
                 mikros_rt::log!(Info, "SCENARIO live PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO live FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO live FAILED: {} failed ({})",
@@ -5789,6 +6031,7 @@ mod manager {
             Ok(_running) => loop {
                 super::sleep_ms(1000);
             },
+
             Err(failure) => {
                 mikros_rt::log!(Error, "SCENARIO usb-volumes: {} failed", failure.what);
                 1
@@ -5839,6 +6082,7 @@ mod manager {
             b"driver btrfs declined",
             b"terminated with code",
         ];
+
         if let Err(f) = mikros_test::open_exit_port(s.root_resource, s.process) {
             mikros_rt::log!(Error, "SCENARIO {name}: {} failed ({})", f.what, f.status);
             return 1;
@@ -5852,6 +6096,7 @@ mod manager {
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO {name} FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO {name} FAILED: {} failed ({})",
@@ -5869,6 +6114,7 @@ mod manager {
     pub fn durability_scenario(s: &Startup) -> i64 {
         const SECONDS: i64 = 120;
         const EXPECTED: &[(&[u8], usize)] = &[(b"test-durable: wrote the blocks on ", 4)];
+
         const FAILED: &[&[u8]] = &[
             b"test-durable: FAILED",
             b"driver pcibus declined",
@@ -5890,12 +6136,14 @@ mod manager {
             );
             return 1;
         }
+
         match device_manager_logs(s, b"tests/durable.img", false, SECONDS, EXPECTED, FAILED) {
             Ok(true) => {
                 mikros_rt::log!(Info, "SCENARIO durability PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO durability FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO durability FAILED: {} failed ({})",
@@ -5915,6 +6163,7 @@ mod manager {
     pub fn bus_restart_scenario(s: &Startup) -> i64 {
         // As the root disk's scenario, with the probe's restart.
         const SECONDS: i64 = 300;
+
         const EXPECTED: &[(&[u8], usize)] = &[
             (
                 b"device-manager: published device.filesystem root for device",
@@ -5924,6 +6173,7 @@ mod manager {
             (b"device-manager: restarting driver pcibus for device", 1),
             (b"restart-probe: PASSED", 1),
         ];
+
         const FAILED: &[&[u8]] = &[
             b"restart-probe: FAILED",
             b"left without a driver",
@@ -5940,12 +6190,14 @@ mod manager {
             );
             return 1;
         }
+
         match device_manager_logs(s, b"tests/bus.img", false, SECONDS, EXPECTED, FAILED) {
             Ok(true) => {
                 mikros_rt::log!(Info, "SCENARIO bus-restart PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO bus-restart FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO bus-restart FAILED: {} failed ({})",
@@ -5976,6 +6228,7 @@ mod manager {
             b"declined",
             b"acpi: starting ACPICA failed",
         ];
+
         if let Err(f) = mikros_test::open_exit_port(s.root_resource, s.process) {
             mikros_rt::log!(
                 Error,
@@ -5994,12 +6247,14 @@ mod manager {
             EXPECTED,
             FAILED,
         );
+
         match logged {
             Ok(true) => {
                 mikros_rt::log!(Info, "SCENARIO acpi-restart PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO acpi-restart FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO acpi-restart FAILED: {} failed ({})",
@@ -6017,6 +6272,7 @@ mod manager {
     /// `PASSED` once the probe passed, or with `FAILED`.
     pub fn input_scenario(s: &Startup) -> i64 {
         const SECONDS: i64 = 300;
+
         const EXPECTED: &[(&[u8], usize)] = &[
             (b"device-manager: released the kernel console", 1),
             // The display instance's framebuffer and the render device.
@@ -6028,6 +6284,7 @@ mod manager {
             (b"input-probe: painted", 1),
             (b"input-probe: PASSED", 1),
         ];
+
         const FAILED: &[&[u8]] = &[
             b"input-probe: FAILED",
             b"left without a driver",
@@ -6039,12 +6296,14 @@ mod manager {
             mikros_rt::log!(Error, "SCENARIO input: {} failed ({})", f.what, f.status);
             return 1;
         }
+
         match device_manager_logs(s, b"tests/input.img", true, SECONDS, EXPECTED, FAILED) {
             Ok(true) => {
                 mikros_rt::log!(Info, "SCENARIO input PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO input FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO input FAILED: {} failed ({})",
@@ -6063,6 +6322,7 @@ mod manager {
     /// QEMU with `PASSED` once that session ended so, or with `FAILED`.
     pub fn console_scenario(s: &Startup) -> i64 {
         const SECONDS: i64 = 300;
+
         const EXPECTED: &[(&[u8], usize)] = &[
             (b"device-manager: released the kernel console", 1),
             (b"sessionmgr: started the console", 1),
@@ -6072,6 +6332,7 @@ mod manager {
             (b"exited with Some(0)", 1),
             (b"sessionmgr: ended session", 1),
         ];
+
         const FAILED: &[&[u8]] = &[
             b"sessionmgr: starting",
             b"sessionmgr: the console closed",
@@ -6087,12 +6348,14 @@ mod manager {
         // The accounts service keeps its users under the root's state,
         // on the root partition that holds the image's files.
         let logged = device_manager_logs(s, b"tests/setup.img", true, SECONDS, EXPECTED, FAILED);
+
         match logged {
             Ok(true) => {
                 mikros_rt::log!(Info, "SCENARIO console PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO console FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO console FAILED: {} failed ({})",
@@ -6129,12 +6392,14 @@ mod manager {
             return 1;
         }
         let logged = device_manager_logs(s, b"tests/setup.img", true, SECONDS, EXPECTED, FAILED);
+
         match logged {
             Ok(true) => {
                 mikros_rt::log!(Info, "SCENARIO takeover PASSED");
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO takeover FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO takeover FAILED: {} failed ({})",
@@ -6157,6 +6422,7 @@ mod manager {
     pub fn setup_scenario(s: &Startup) -> i64 {
         // About 600 s of steps, with room for a loaded host.
         const SECONDS: i64 = 780;
+
         const EXPECTED: &[(&[u8], usize)] = &[
             (b"device-manager: released the kernel console", 1),
             (
@@ -6177,6 +6443,7 @@ mod manager {
             b"did not start",
             b"declined",
         ];
+
         if let Err(f) = mikros_test::open_exit_port(s.root_resource, s.process) {
             mikros_rt::log!(Error, "SCENARIO setup: {} failed ({})", f.what, f.status);
             return 1;
@@ -6191,6 +6458,7 @@ mod manager {
                 mikros_test::exit_qemu(mikros_test::PASSED)
             }
             Ok(false) => mikros_rt::log!(Error, "SCENARIO setup FAILED"),
+
             Err(f) => mikros_rt::log!(
                 Error,
                 "SCENARIO setup FAILED: {} failed ({})",
@@ -6211,6 +6479,7 @@ mod manager {
             Ok(_running) => loop {
                 super::sleep_ms(1000);
             },
+
             Err(failure) => {
                 mikros_rt::log!(Error, "SCENARIO power-off: {} failed", failure.what);
                 1
@@ -6280,6 +6549,7 @@ mod manager {
             {
                 break Some(true);
             }
+
             let (status, record) = super::read_record(reader.raw());
             if status == super::SHOULD_WAIT {
                 if super::wait(reader.raw(), super::READABLE, deadline).0 != 0 {
@@ -6294,6 +6564,7 @@ mod manager {
             for (seen, (line, _)) in seen.iter_mut().zip(expected) {
                 *seen += usize::from(super::contains(message, line));
             }
+
             if failed
                 .iter()
                 .chain(ENDED)
@@ -6328,6 +6599,7 @@ mod manager {
             exit_code(m.process)? == PANIC_EXIT_CODE,
         )?;
         let mut m = start(s)?;
+
         let (first, _init) = start_message(s, &m, 2)?;
         let (second, _other) = start_message(s, &m, 2)?;
         m.send(first, true)?;
