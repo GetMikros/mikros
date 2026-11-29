@@ -111,6 +111,7 @@ fn append(koid: u64, severity: Severity, source: Source, message: &[u8]) {
             DRAWN.store(record.sequence, Ordering::Release);
         }
     });
+
     match writer {
         // Waking the writer takes a scheduler's lock, so with a lock held
         // it is woken later, as readers are notified.

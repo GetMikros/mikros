@@ -51,6 +51,7 @@ pub async fn root_survives(
         Ok(opened) => opened,
         Err(e) => return failed(&format!("creating the file ({e:?})")),
     };
+
     let write = async |i: u32| -> Option<()> {
         let at = u64::from(i) * PIECE as u64;
         let written = ok(file.write(at, piece(i)).await);
@@ -83,6 +84,7 @@ pub async fn root_survives(
             disk_driver = Some(pid);
         }
     }
+
     let Some(disk_driver) = disk_driver else {
         return failed("finding the disk driver");
     };

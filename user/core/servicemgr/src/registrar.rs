@@ -14,9 +14,11 @@ use mikros_rt::interfaces::mikros::service::{
 /// Serves `Registrar` on `end` for `caller` until it closes.
 pub fn serve(dir: Rc<Dir>, end: ServerEnd<Registrar>, caller: ClientIdentity) {
     let spawner = dir.spawner().clone();
+
     spawner.spawn(async move {
         let privileged = dir.may_register(&caller).await;
         let server = RegistrarAsyncServer::new(end, dir.reactor().clone());
+
         while let Ok(request) = server.next().await {
             let s = server.server();
             let _ = match request {

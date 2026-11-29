@@ -67,6 +67,7 @@ pub async fn of(shared: &Shared) -> Rc<Commands> {
 async fn read(shared: &Shared) -> Commands {
     let namespaces = shared.namespaces.clone();
     let mut commands = Commands::default();
+
     for name in namespaces.system_names(shared, PROGRAMS, SUFFIX).await {
         let path = format!("{PROGRAMS}/{name}");
         let Some(bytes) = namespaces.system_file(shared, &path).await else {
@@ -79,6 +80,7 @@ async fn read(shared: &Shared) -> Commands {
         if !program.command {
             continue;
         }
+
         if let Some(service) = program.app_id.strip_prefix(SYSTEM_PREFIX) {
             let service = format!("services/system.{service}/service.yaml");
             if namespaces.system_file(shared, &service).await.is_some() {

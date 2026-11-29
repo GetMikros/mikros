@@ -39,6 +39,7 @@ pub fn start(mut info: BootInfo) -> ! {
     crate::random::init(&info);
     crate::sched::start_maintenance();
     crate::init::start(&info);
+
     // The log writer starts after the initial process, which so keeps
     // the boot processor. Without the writer, records go on being written
     // out by whoever appends them.

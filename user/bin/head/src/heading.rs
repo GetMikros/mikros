@@ -11,6 +11,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to read, or - for standard input",
     )],
+
     options: &[
         Opt::both(
             "lines",

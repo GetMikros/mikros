@@ -54,6 +54,7 @@ fn expand(path: &DevicePath) -> Option<Box<DevicePath>> {
     {
         return None;
     }
+
     for handle in boot::find_handles::<SimpleFileSystem>().ok()? {
         let Some(volume) = open_shared::<DevicePath>(handle) else {
             continue;

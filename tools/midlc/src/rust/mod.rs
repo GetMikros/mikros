@@ -68,6 +68,7 @@ impl Tree<'_> {
                 g.decl(decl, out);
             }
         }
+
         for (name, child) in &self.children {
             writeln!(
                 out,

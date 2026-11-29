@@ -203,6 +203,7 @@ mod tests {
             on.paint(Role::Path(EntryType::Link), "a"),
             "\x1b[36ma\x1b[0m"
         );
+
         assert_eq!(
             on.paint(Role::Path(EntryType::Dangling), "a"),
             "\x1b[31ma\x1b[0m"
@@ -245,6 +246,7 @@ mod tests {
         assert_eq!(EntryType::of(&file), EntryType::Other);
         assert_eq!(EntryType::of(&run), EntryType::Executable);
         assert_eq!(EntryType::of(root.join("link")), EntryType::Link);
+
         assert_eq!(EntryType::of(root.join("dangling")), EntryType::Dangling);
         assert_eq!(EntryType::of(root.join("none")), EntryType::Other);
         assert_eq!(

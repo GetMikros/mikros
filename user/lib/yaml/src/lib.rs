@@ -58,6 +58,7 @@ pub enum ErrorKind {
     MultipleDocuments,
     /// The root is not a map.
     RootNotMap,
+
     /// A key is a collection.
     NonScalarKey,
     /// A key appears twice in one map.

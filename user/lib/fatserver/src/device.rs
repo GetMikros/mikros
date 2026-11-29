@@ -64,6 +64,7 @@ impl Link {
                 &mut at,
             )
         };
+
         (mapped == mikros_rt::OK).then_some(Link {
             block,
             buffer: created.buffer,
@@ -178,6 +179,7 @@ impl BlockDevice {
         if block_size == 0 || !BUFFER.is_multiple_of(block_size) {
             return None;
         }
+
         let link = Link::new(block, process)?;
         let max = (u64::from(info.max_transfer_blocks.max(1)) * block_size).min(BUFFER);
         Some(BlockDevice {
@@ -223,6 +225,7 @@ impl BlockDevice {
             self.failed = true;
             return;
         }
+
         // SAFETY: both buffers are mapped for `BUFFER` bytes, and only
         // this device uses them.
         unsafe {
@@ -255,6 +258,7 @@ impl BlockDevice {
                 }
                 continue;
             };
+
             let seen = self.gate.changed.load(Ordering::Acquire);
             if !self.gate.next.load(Ordering::Acquire).is_null() {
                 continue;

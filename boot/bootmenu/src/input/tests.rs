@@ -184,6 +184,7 @@ fn moves_between_rows_to_the_nearest_card() {
     assert_eq!(focus(&m), Some(Item::Card(5)));
     input.handle(&mut m, Event::Down);
     assert_eq!(focus(&m), Some(Item::Card(6)), "the last row's one card");
+
     input.handle(&mut m, Event::Down);
     assert_eq!(focus(&m), Some(Item::Button(Power::Restart)));
     assert_eq!(input.handle(&mut m, Event::Down), Action::None);

@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         "json",
         "write the volumes as a JSON array of objects",
     )],
+
     subcommands: &[
         Spec {
             operands: &[Operand::one(
@@ -107,6 +108,7 @@ pub fn text(volumes: &[Volume], paint: Paint) -> String {
         Some(text) => (text.clone(), role),
         None => ("-".into(), Some(Role::Secondary)),
     };
+
     let rows: Vec<Vec<Cell>> = volumes
         .iter()
         .map(|v| {
@@ -259,6 +261,7 @@ mod tests {
              STICK  4e564d65-0000-4000-8000-000000000001  fat   mounted  yes\n\
              -      1234-abcd                             -     ejected  yes\n"
         );
+
         assert_eq!(
             text(&[], Paint::never()),
             "NAME  ID  TYPE  STATE  REMOVABLE\n"

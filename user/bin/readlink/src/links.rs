@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some("path", Kind::Path, "the links to read")],
+
     options: &[
         Opt::both(
             "canonicalize",
@@ -86,6 +87,7 @@ pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
         return Err(first);
     }
     let parts: Vec<Component> = absolute.components().collect();
+
     for k in (1..parts.len()).rev() {
         let lead: PathBuf = parts[..k].iter().collect();
         let Ok(base) = std::fs::canonicalize(&lead) else {

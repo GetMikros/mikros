@@ -31,6 +31,7 @@ const SERIAL: &str = "serial";
 /// dropped, which closes them.
 pub async fn serve(m: Rc<Manager>, end: ServerEnd<Provider>) {
     let provider = ProviderAsyncServer::new(end, m.reactor.clone());
+
     while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
         if c.instance.is_some() {
             continue;

@@ -87,6 +87,7 @@ mod tests {
         assert_eq!(sent[1].2, [Arg::Uint(1)]);
         let font = [Arg::String(Some("sans-serif".into())), Arg::Uint(1000)];
         assert_eq!(sent[2].2, font);
+
         let theme = Theme {
             scheme: Scheme::Dark,
             ..Theme::default()

@@ -267,6 +267,7 @@ mod tests {
         };
         assert_eq!(moment.date_line(), "Thursday, June 29");
         assert_eq!(moment.time_line(), "9:19");
+
         let later = Moment {
             weekday: 0,
             month: 12,

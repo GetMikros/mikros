@@ -137,6 +137,7 @@ fn names_registered(s: &Own) -> Result {
             }),
         }
     };
+
     ensure(
         "refusing the first disk's name",
         connect("device.storage", "storage0")? == Status::AccessDenied,

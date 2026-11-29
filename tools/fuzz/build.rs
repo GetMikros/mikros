@@ -23,6 +23,7 @@ fn main() {
         }
     }
     paths.sort();
+
     let texts: Vec<String> = paths
         .iter()
         .map(|p| std::fs::read_to_string(p).expect("readable"))
@@ -58,6 +59,7 @@ fn main() {
             }
         }
     }
+
     let serve = format!(
         "/// The protocols that `serve` serves, by index.\npub const PROTOCOLS: &[&str] = &[\n{names}];\n\n\
          /// Serves `end` as the server of protocol `index` of `PROTOCOLS`,\n\

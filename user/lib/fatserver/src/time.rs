@@ -94,6 +94,7 @@ impl Clock {
         {
             return local.clone();
         }
+
         let local = match self.rules(&name) {
             Some(rules) => {
                 mikros_rt::log!(
@@ -137,6 +138,7 @@ impl Clock {
         }
         let file = NodeClient::new(node);
         let mut bytes = Vec::new();
+
         loop {
             let data = file
                 .read(bytes.len() as u64, READ_MAX, deadline)

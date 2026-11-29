@@ -42,6 +42,7 @@ async fn serve(fs: Rc<Fs>, end: ServerEnd<Subvolumes>) {
     let server = SubvolumesAsyncServer::new(end, fs.reactor.clone());
     while let Ok(request) = server.next().await {
         let s = server.server();
+
         let _ = match request {
             SubvolumesRequest::Create(q, r) => r.reply(
                 s,
@@ -55,6 +56,7 @@ async fn serve(fs: Rc<Fs>, end: ServerEnd<Subvolumes>) {
                     .await
                     .map(|()| SubvolumesSnapshotResponse {}),
             ),
+
             SubvolumesRequest::Delete(q, r) => r.reply(
                 s,
                 fs.durable(fs.delete_subvolume(&q.path))

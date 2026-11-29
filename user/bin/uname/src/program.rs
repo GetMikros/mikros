@@ -33,6 +33,7 @@ pub fn main() -> ExitCode {
         false => String::new(),
     };
     let wants_version = fields.contains(&Field::Release) || fields.contains(&Field::Version);
+
     let version = match json || wants_version {
         true => match booted_version() {
             Ok(version) => version,

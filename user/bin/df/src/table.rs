@@ -91,6 +91,7 @@ pub fn text(volumes: &[Volume], human: bool, paint: Paint) -> String {
         "FREE",
         "READ-ONLY",
     ];
+
     let rows: Vec<Vec<Cell>> = volumes
         .iter()
         .map(|v| {

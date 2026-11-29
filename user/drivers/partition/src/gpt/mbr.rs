@@ -239,6 +239,7 @@ mod tests {
         assert_eq!(signature(&sector), 0x1234_abcd);
         let (partitions, extended) = primaries(&sector);
         assert_eq!(extended, Some(10_000));
+
         assert_eq!(
             partitions,
             [
@@ -290,6 +291,7 @@ mod tests {
             let sector = records.iter().find(|(at, _)| *at == lba).map(|(_, s)| s);
             chain.take(sector.map(|s| s.as_slice()));
         }
+
         assert_eq!(
             chain.partitions(),
             [
@@ -322,6 +324,7 @@ mod tests {
         assert_eq!((reads, chain.partitions().len()), (1, 1));
         // A record that cannot be read ends the chain.
         let mut chain = Chain::new(10_000, 128);
+
         chain.take(None);
         assert_eq!(chain.next(), None);
         // The limit holds even for a chain that never repeats.

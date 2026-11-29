@@ -24,6 +24,7 @@ fn reads_block_and_flow_collections_and_all_scalar_styles() {
     );
     assert_eq!(m.require("folded").unwrap().as_str().unwrap(), "one two\n");
     let list = m.require("list").unwrap().as_list().unwrap();
+
     assert_eq!(list[0].as_int(0, 9).unwrap(), 1);
     assert!(list[1].as_int(0, 9).is_err());
     assert_eq!(

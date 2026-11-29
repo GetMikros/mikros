@@ -78,6 +78,7 @@ fn install_client(built: &Built) -> Result<()> {
         &sysroot.join("libraries").join(LIBRARY),
         &fs::read(&built.library)?,
     )?;
+
     for name in ["wayland-client", "wayland-cursor", "wayland-egl"] {
         let flag = format!("-l{name}");
         let pc = built.install.join(format!("libraries/pkgconfig/{name}.pc"));
@@ -104,6 +105,7 @@ pub fn install_protocols() -> Result<()> {
         .iter()
         .map(|d| source.join(d))
         .collect();
+
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(&dir)? {
             let path = entry?.path();
@@ -174,6 +176,7 @@ pub fn protocols() -> Result<PathBuf> {
     let dir = crate::workspace_root().join("target/wayland-protocols");
     fs::create_dir_all(&dir)?;
     let names: Vec<_> = files.iter().filter_map(|f| f.file_name()).collect();
+
     for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         if !names.contains(&entry.file_name().as_os_str()) {
@@ -195,6 +198,7 @@ pub fn protocols() -> Result<PathBuf> {
 fn host_scanner(source: &Path) -> Result<PathBuf> {
     let dir = crate::workspace_root().join("target/ported/wayland-scanner");
     let (build, install) = (dir.join("build"), dir.join("install"));
+
     if !build.join("build.ninja").exists() {
         fs::create_dir_all(&dir)?;
         crate::port::run(
@@ -215,6 +219,7 @@ fn host_scanner(source: &Path) -> Result<PathBuf> {
         )
         .context("configuring wayland-scanner for the build host")?;
     }
+
     crate::port::run(
         crate::meson::command()?
             .args(["install", "--quiet", "--only-changed", "-C"])

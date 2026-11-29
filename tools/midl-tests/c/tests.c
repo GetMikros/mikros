@@ -37,6 +37,7 @@ static void everything(test_wire_Everything *v)
     v->nested.count = 1;
     v->words.data = words;
     v->words.count = 3;
+
     v->fixed[0] = 1;
     v->fixed[1] = 2;
     v->fixed[2] = 3;
@@ -82,6 +83,7 @@ uint32_t c_encode_everything(uint32_t size, uint8_t *out)
  * a strict bit not declared, 4 a union member not declared. Returns the
  * encoder's status. */
 int32_t c_encode_wrong(uint32_t size, int change)
+
 {
     test_wire_Everything v;
     everything(&v);
@@ -137,6 +139,7 @@ int32_t c_reencode_everything(const uint8_t *in, uint32_t len, uint32_t size, ui
  * the decoder's status. */
 int32_t c_decode_holder(const uint8_t *in, uint32_t len, uint32_t size, mikros_handle_t *handles,
                         uint32_t count, mikros_handle_t out[5])
+
 {
     mikros_midl_arena_t a = arena();
     mikros_midl_decoder_t d;

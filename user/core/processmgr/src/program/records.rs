@@ -29,6 +29,7 @@ pub struct Record {
     pub rebound: Option<OwnedHandle>,
     #[expect(dead_code, reason = "kept so that the budget lives")]
     pub budget: OwnedHandle,
+
     /// The executable path the process was started with.
     pub path: String,
     /// Where the programs that the process names come from: its

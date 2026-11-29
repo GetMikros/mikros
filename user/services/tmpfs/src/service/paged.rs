@@ -56,6 +56,7 @@ impl Paged {
         let status = unsafe {
             sys::pager_create_memory(pager.raw(), reactor.port(), key, len, RESIZABLE, &mut raw)
         };
+
         if status != mikros_rt::OK {
             return Err(Failed::NoSpace);
         }
@@ -145,6 +146,7 @@ impl Paged {
                 mikros_rt::log!(Error, "tmpfs: dropping pages failed: {status}");
             }
         }
+
         if len != old {
             // SAFETY: the call takes no pointers.
             let status = unsafe { sys::mem_set_size(self.mem.raw(), len) };
@@ -186,6 +188,7 @@ impl Paged {
     /// fails it when they cannot be.
     fn lend(&self, at: u64, len: u64) {
         let end = at.saturating_add(len).min(self.len.get());
+
         if at < end {
             // SAFETY: the call takes no pointers.
             let status = unsafe {

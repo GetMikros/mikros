@@ -33,6 +33,7 @@ fn system_libraries(root: &Path) {
             }
         }
     }
+
     sources.sort();
     let sources: Vec<_> = sources
         .iter()

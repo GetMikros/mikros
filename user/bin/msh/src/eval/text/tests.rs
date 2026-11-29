@@ -24,6 +24,7 @@ fn reads_tables_and_patterns() {
         )),
         "2\n"
     );
+
     assert_eq!(
         ok(
             "echo \"ann=1\\nbob=22\\nnot this\" | parse '{name}={n}' | each { ($it.name + $it.n) } | print"
@@ -55,6 +56,7 @@ fn works_on_lists_and_records() {
         ok("([1 2 3]) | each { ($it * 10) } | print"),
         "10\n20\n30\n"
     );
+
     assert_eq!(ok("([1 1 2 1]) | uniq | print"), "1\n2\n");
     assert_eq!(ok("([1 2 3]) | first | print"), "1\n");
     assert_eq!(ok("([1 2 3]) | first 2 | print"), "1\n2\n");

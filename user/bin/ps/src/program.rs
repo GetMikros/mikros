@@ -68,6 +68,7 @@ fn list() -> Result<Vec<Process>, String> {
     pids.sort_unstable();
     let mut names = BTreeMap::new();
     let mut processes = Vec::new();
+
     for pid in pids {
         let info = match process::info(pid) {
             Ok(info) => info,

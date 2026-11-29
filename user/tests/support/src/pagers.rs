@@ -18,6 +18,7 @@ pub static REQUESTS: AtomicU64 = AtomicU64::new(0);
 /// second, supplying pages that start with "page N".
 pub extern "sysv64" fn pager_thread(port: u64, mem: u64) -> ! {
     let pager = PAGER.load(Ordering::Acquire) as Handle;
+
     loop {
         let (status, p) = take_packet(port as Handle, now() + 1_000_000_000);
         if status != 0 || u32_at(&p, 8) != 3 || u32_at(&p, 16) != 1 {
@@ -41,6 +42,7 @@ pub extern "sysv64" fn pager_thread(port: u64, mem: u64) -> ! {
         // SAFETY: the call takes no pointers.
         unsafe { sys::pager_supply(pager, mem as Handle, offset, PAGE_SIZE, source, 0) };
     }
+
     // SAFETY: the call takes no pointers.
     unsafe { sys::thread_exit() };
     unreachable!("thread_exit returned");

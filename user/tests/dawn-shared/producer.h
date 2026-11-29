@@ -36,6 +36,7 @@ struct Producer {
     // texture as sRGB, so the image is created mutable, with both formats.
     VkImageFormatListCreateInfo formatList = {};
     VkFormat viewFormats[2] = {};
+
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkDeviceSize allocationSize = 0;

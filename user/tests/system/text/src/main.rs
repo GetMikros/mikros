@@ -57,6 +57,7 @@ fn main() {
         eprintln!("making {} FAILED", folder.display());
         failed = Some(checks.len() as i32 + 1);
     }
+
     for (number, (name, check)) in checks.iter().enumerate() {
         if failed.is_some() {
             break;
@@ -121,6 +122,7 @@ pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Resu
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed("starting the command"))?;
+
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         stdin
             .write_all(input)

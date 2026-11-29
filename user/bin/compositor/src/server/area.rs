@@ -69,6 +69,7 @@ fn outside(rect: Rect, cut: Rect) -> Vec<Rect> {
         return vec![rect];
     }
     let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+
     let parts = [
         (rect.x, rect.y, right, y0),
         (rect.x, y1, right, bottom),

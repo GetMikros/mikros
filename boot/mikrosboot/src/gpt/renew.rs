@@ -68,6 +68,7 @@ pub fn renewed(
     let disk_guid = guid(random)?;
     let size = tables.primary.entry_size;
     let mut renamed = Vec::new();
+
     for (i, entry) in tables.primary.entries.chunks_exact(size).enumerate() {
         if entry[..16] == [0; 16] {
             continue;
@@ -139,6 +140,7 @@ mod tests {
         let after = partitions(&mut d, BLOCK as u32, BLOCKS - 1).unwrap();
         assert_eq!(after.len(), 3);
         assert_eq!(renamed.len(), 3);
+
         for ((old, new), (b, a)) in renamed.iter().zip(before.iter().zip(&after)) {
             assert_eq!((b.guid, a.guid), (*old, *new));
             assert_ne!(old, new);

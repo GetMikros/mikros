@@ -42,6 +42,7 @@ pub fn fetch() -> Result<Fonts> {
             bail!("unpacking {} failed", archive.display());
         }
     }
+
     for file in FILES {
         if !ttf.join(file).exists() {
             bail!("{} has no ttf/{file}", archive.display());

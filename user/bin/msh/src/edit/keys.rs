@@ -18,6 +18,7 @@ pub enum Key {
     Backspace,
     /// Alt-Backspace.
     AltBackspace,
+
     Delete,
     Escape,
     Up,
@@ -216,6 +217,7 @@ mod tests {
                 Key::End,
             ]
         );
+
         assert_eq!(
             keys(b"\x1b[3~\x1b[1~\x1b[4~\x1b[Z\x1b[1;5D\x1b[1;3C\x1b[1;2D\x1b[5~"),
             [

@@ -129,6 +129,7 @@ int mikros_btrfs_lookup_cached(struct mikros_node *dir, const char *name, unsign
 	if (!dentry)
 		goto out;
 	ret = -ENOENT;
+
 	if (d_is_negative(dentry)) {
 		dput(dentry);
 		goto out;

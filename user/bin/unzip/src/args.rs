@@ -15,6 +15,7 @@ pub static COMMAND: Spec = Spec {
             "the entries to take, as wildcard patterns; every one when none is named",
         ),
     ],
+
     options: &[
         Opt::short('d', "extract into this folder instead of the current one")
             .takes("folder", Kind::Folder),
@@ -107,6 +108,7 @@ pub fn chosen(records: &[Record], names: &[String], exclude: &[&str]) -> (Vec<us
             taken.push(i);
         }
     }
+
     let unmatched = names
         .iter()
         .zip(found)

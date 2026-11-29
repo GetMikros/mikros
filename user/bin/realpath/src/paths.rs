@@ -84,6 +84,7 @@ pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
         return Err(first);
     }
     let parts: Vec<Component> = absolute.components().collect();
+
     for k in (1..parts.len()).rev() {
         let lead: PathBuf = parts[..k].iter().collect();
         let Ok(base) = std::fs::canonicalize(&lead) else {
@@ -199,6 +200,7 @@ mod tests {
             at("sub/file")
         );
         assert_eq!(resolve("link/../link", Mode::Last).unwrap(), at("sub"));
+
         assert_eq!(resolve("link/new", Mode::Last).unwrap(), at("sub/new"));
         assert!(resolve("link/new", Mode::Existing).is_err());
         assert!(resolve("no/new", Mode::Last).is_err());

@@ -104,6 +104,7 @@ impl Scope<'_> {
         }
         let last = *last;
         let [device, function] = last;
+
         let rid = requester_id(segment, bus, device, function);
         Some(match self.kind {
             1 => Target::Function(rid),
@@ -185,11 +186,13 @@ pub enum Structure<'a> {
 pub fn structures(dmar: &[u8]) -> Vec<Structure<'_>> {
     let mut out = Vec::new();
     let mut at = STRUCTURES;
+
     while let (Some(kind), Some(len)) = (u16_at(dmar, at), u16_at(dmar, at + 2)) {
         let len = usize::from(len);
         let Some(s) = dmar.get(at..at + len).filter(|_| len >= 4) else {
             break;
         };
+
         let parsed = match kind {
             0 => (|| {
                 Some(Structure::Unit {

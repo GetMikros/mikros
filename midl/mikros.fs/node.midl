@@ -133,6 +133,7 @@ protocol Node {
     @29 Watch(mask WatchMask, cookie u64,
               watcher client_end<Watcher>) -> () error Error;
     @30 Unwatch(cookie u64) -> () error Error;
+
     @31 BindSocket(name string<255>, mode u32,
                    listener client_end<SocketListener>) -> () error Error;
     @32 ConnectSocket(name string<255>, type SocketType,

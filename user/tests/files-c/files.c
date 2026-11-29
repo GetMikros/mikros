@@ -168,6 +168,7 @@ int main(int argc, char **argv)
 	/* The process manager lists the caller and describes it, and has
 	 * no process 999999. */
 	pid_t pids[256];
+
 	ssize_t listed = mikros_process_list(pids, 256);
 	int listed_self = 0;
 	for (ssize_t i = 0; i < listed && i < 256; i++)

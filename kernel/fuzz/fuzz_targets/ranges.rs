@@ -95,6 +95,7 @@ impl Model {
             return None;
         }
         let runs = self.runs();
+
         for &(start, end) in &runs {
             let Some(at) = start.checked_next_multiple_of(align) else {
                 continue;
@@ -127,6 +128,7 @@ impl Model {
         if self.free[at..at + size as usize].iter().any(|&f| f) {
             return bad;
         }
+
         let before = self.runs().len();
         self.set(start, size, true);
         if self.runs().len() > self.room {
@@ -151,6 +153,7 @@ fuzz_target!(|input: Input| {
         free: vec![true; len as usize],
         room: INLINE,
     };
+
     for op in input.ops.iter().take(256) {
         match *op {
             Op::Alloc { size, align_log } => {

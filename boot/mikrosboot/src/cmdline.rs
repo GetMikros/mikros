@@ -272,6 +272,7 @@ pub fn with_boot_disk(cmdline: String, location: &str) -> String {
 pub fn with_system(cmdline: &str, version: &str) -> String {
     let mut kept = String::new();
     let mut rest = cmdline;
+
     loop {
         let start = rest
             .find(|c: char| !c.is_ascii_whitespace())
@@ -404,6 +405,7 @@ mod tests {
             None,
             "a file path"
         );
+
         assert_eq!(gpt_partition_guid(4, 1, &hard_drive(2)[..30]), None);
         let esp = "esp=PARTUUID=01234567-89ab-cdef-0123-456789abcdef";
         assert_eq!(

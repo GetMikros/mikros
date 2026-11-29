@@ -74,6 +74,7 @@ impl Overview {
 pub async fn follow(console: Rc<Console>) {
     let overview = &console.overview;
     let mut client: Option<OverviewAsyncClient> = None;
+
     loop {
         while !overview.shown() {
             overview.wake.changed().await;
@@ -94,6 +95,7 @@ pub async fn follow(console: Rc<Console>) {
                 }
             },
         };
+
         overview.set_text(text);
         console.changed.notify();
         let sleep = console

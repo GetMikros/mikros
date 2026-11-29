@@ -27,6 +27,7 @@ impl Connection {
         } else {
             Rights::READ
         })?;
+
         let range = range(q.start, q.length)?;
         poll_fn(|cx| {
             if self.closed.get() {
@@ -88,6 +89,7 @@ impl Fs {
         let conflicts = locks.iter().any(|l| {
             l.owner != owner && l.start < end && start < l.end && (exclusive || l.exclusive)
         });
+
         if conflicts {
             if let Some(waker) = waker {
                 open.waiting.borrow_mut().push(waker.clone());

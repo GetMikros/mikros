@@ -74,6 +74,7 @@ fn forget_in(runs: &mut BTreeMap<u64, Run>, start: u64, len: u64) {
         .filter(|run| run.start < end && run.start + run.len > start)
         .cloned()
         .collect();
+
     for run in hit {
         runs.remove(&run.start);
         // What lies before and after the forgotten range stays.
@@ -86,6 +87,7 @@ fn forget_in(runs: &mut BTreeMap<u64, Run>, start: u64, len: u64) {
                 },
             );
         }
+
         if run.start + run.len > end {
             runs.insert(
                 end,

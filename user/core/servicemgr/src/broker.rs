@@ -33,6 +33,7 @@ const PROCESS_MANAGER_PERMISSIONS: &[&str] = &[
     // For users' folders of installed apps (MIKSPEC-0101.R38).
     "system.subvolumes.manage",
 ];
+
 /// The `id` of the manifest among the broker's `USER` startup handles.
 const MANIFEST_ID: u32 = 0;
 const SEAL_WRITE: u32 = 1 << 3;
@@ -58,6 +59,7 @@ pub async fn start(
     manifest: &[u8],
 ) -> Result<(Started, Rc<BrokerAsyncClient>), String> {
     let sealed = sealed_copy(manifest).map_err(|s| format!("sealing its manifest: {s}"))?;
+
     let handles = vec![StartupHandle {
         role: HandleRole::User,
         id: MANIFEST_ID,

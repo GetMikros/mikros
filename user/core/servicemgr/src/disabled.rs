@@ -50,6 +50,7 @@ pub async fn write(
     let (file, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
+
     match state.open(FILE.into(), flags, 0o644, rw, server).await {
         Ok(Ok(_)) => {}
         _ => return Err(Status::Io),

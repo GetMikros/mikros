@@ -61,6 +61,7 @@ enum {
  * run reads it: a client that the console starts has no log on its
  * standard error. */
 void report(const char *format, ...)
+
 {
 	static mikros_handle_t writer;
 	static uint8_t room[MIKROS_MIDL_CALL_ROOM + 2048];
@@ -69,6 +70,7 @@ void report(const char *format, ...)
 	va_start(args, format);
 	vsnprintf(text, sizeof text, format, args);
 	va_end(args);
+
 	if (!writer) {
 		mikros_handle_t theirs;
 		if (mikros_channel_create(0, &writer, &theirs) != 0) {
@@ -442,6 +444,7 @@ int protocols(void)
 	struct wl_buffer *view_buffer = make_buffer(&p, 20, 20, 10, VIEW_LEFT, VIEW_RIGHT);
 	struct wl_buffer *parent_buffer = make_buffer(&p, PARENT_W, PARENT_H, 0, PARENT, PARENT);
 	if (!child_buffer || !view_buffer || !parent_buffer)
+
 		return fail(18, "no buffers for the surfaces");
 	attach(child, child_buffer, 50, 50);
 	wl_surface_commit(child);
@@ -470,6 +473,7 @@ int protocols(void)
 	xdg_surface_add_listener(popup_xdg, &popup_surface_listener, &p);
 	struct xdg_popup *popup = xdg_surface_get_popup(popup_xdg, parent_xdg, positioner);
 	xdg_popup_add_listener(popup, &popup_listener, &p);
+
 	wl_surface_commit(popup_surface);
 	if (!until(&p, &p.popup_configured))
 		return fail(20, "the popup was not configured");

@@ -17,6 +17,7 @@ fn system_libraries_compile() {
         }
     }
     sources.sort();
+
     let sources: Vec<_> = sources
         .iter()
         .map(|(p, t)| (p.as_str(), t.as_str()))

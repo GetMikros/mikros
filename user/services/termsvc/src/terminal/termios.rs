@@ -97,6 +97,7 @@ impl Default for Attributes {
         cc[VSTART] = ctrl(b'q');
         cc[VSTOP] = ctrl(b's');
         cc[VSUSP] = ctrl(b'z');
+
         cc[VREPRINT] = ctrl(b'r');
         cc[VDISCARD] = ctrl(b'o');
         cc[VWERASE] = ctrl(b'w');

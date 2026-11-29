@@ -67,6 +67,7 @@ impl<S: System> Shell<S> {
         };
         program.environment =
             self.program_environment(&[(COMPLETE.into(), Value::String("1".into()))]);
+
         let run = Run {
             text: program.args.join(" "),
             programs: vec![program],

@@ -104,6 +104,7 @@ pub fn modes(blob: &[u8]) -> Vec<Timing> {
             modes.push(t);
         }
     };
+
     for d in block[DESCRIPTORS..DESCRIPTORS + 4 * DESCRIPTOR].chunks(DESCRIPTOR) {
         detailed(d).into_iter().for_each(&mut add);
     }
@@ -139,6 +140,7 @@ mod tests {
         for s in (STANDARD + 2..DESCRIPTORS).step_by(2) {
             b[s..s + 2].copy_from_slice(&[0x01, 0x01]);
         }
+
         // 148.5 MHz, 1920 + 280 by 1080 + 45: 60 Hz.
         let dtd = [
             0x02, 0x3a, 0x80, 0x18, 0x71, 0x38, 0x2d, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x1e,

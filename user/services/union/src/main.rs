@@ -57,6 +57,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let provider = managed.handles.remove(at).handle;
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
     let domains = Rc::new(revocable::Domains::default());
@@ -82,6 +83,7 @@ async fn serve(
     spawner: Spawner,
 ) {
     let server = UnionAsyncServer::new(end, reactor.clone());
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -102,6 +104,7 @@ async fn serve(
                 });
                 r.reply(s, created)
             }
+
             UnionRequest::Revoke(q, r) => {
                 let revoked = domains.revoke(q.key).await;
                 r.reply(s, revoked.map(|()| UnionRevokeResponse {}))
@@ -122,6 +125,7 @@ fn create(
         return Err(Error::Invalid);
     }
     let writable = q.layers[0].writable;
+
     let roots: Vec<Rc<NodeAsyncClient>> = q
         .layers
         .into_iter()

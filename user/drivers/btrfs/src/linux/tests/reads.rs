@@ -87,6 +87,7 @@ fn reads(name: &str, options: &[&OsStr], more: impl FnOnce(&Node<'_>)) {
     for (path, data) in files() {
         check_file(&walk(&root, &path), &path, &data);
     }
+
     for (path, target) in LINKS {
         let link = walk(&root, path);
         assert_eq!(link.attributes().unwrap().mode & MODE_TYPE, MODE_SYMLINK);
@@ -183,6 +184,7 @@ fn check_listing(root: &Node<'_>) {
     .map(|n| n.as_bytes().to_vec())
     .collect();
     assert_eq!(names(&top), expected);
+
     for (name, inode, kind) in &top {
         let node = root.lookup(name).unwrap();
         let attributes = node.attributes().unwrap();

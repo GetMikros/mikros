@@ -23,6 +23,7 @@ fn model(fb: &Framebuffer, map: &[MemoryMapEntry]) -> Result<(), FramebufferErro
     if end > u128::from(u64::MAX) {
         return Err(FramebufferError::RangeOverflow);
     }
+
     // Ranges whose end overflows are left out, as the kernel cannot
     // address them.
     let mut ranges: Vec<(u128, u128)> = map
@@ -54,6 +55,7 @@ fuzz_target!(|data: &[u8]| {
     let Ok(info) = bootinfo::decode(whole) else {
         return;
     };
+
     // The memory map follows the structure in the input.
     let map = &data[size..];
     if let Ok(Some(len)) = bootinfo::memory_map_size(info.memory_map_count, info.memory_map_entry_size)

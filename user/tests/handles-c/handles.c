@@ -37,6 +37,7 @@ int main(void)
 	if (mikros_channel_write(theirs, (const uint8_t *)"x", 1, NULL, 0) != 0)
 		return 13;
 	if (!(ready(channel, POLLIN) & POLLIN))
+
 		return 14;
 	char c;
 	if (read(channel, &c, 1) != -1 || errno != EINVAL)

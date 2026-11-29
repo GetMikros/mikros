@@ -30,6 +30,7 @@ pub const EFI_MEMORY_RUNTIME: u64 = 1 << 63;
 pub fn firmware_kind(uefi_type: u32, attribute: u64) -> Kind {
     use uefi_type::*;
     let runtime = attribute & EFI_MEMORY_RUNTIME != 0;
+
     let kind = match uefi_type {
         CONVENTIONAL | BOOT_SERVICES_CODE | BOOT_SERVICES_DATA => Kind::Usable,
         LOADER_CODE | LOADER_DATA => Kind::BootloaderReclaimable,
@@ -185,6 +186,7 @@ impl<'a> Map<'a> {
     /// adding it where no range covered it.
     pub fn overlay(&mut self, r: Region) -> Result<(), Error> {
         let mut i = 0;
+
         while i < self.len {
             let e = region(&self.buf[i]);
             if e.end() <= r.start || e.start >= r.end() {
@@ -197,6 +199,7 @@ impl<'a> Map<'a> {
                 self.insert(i, Region { pages, ..e })?;
                 i += 1;
             }
+
             if e.end() > r.end() {
                 let pages = (e.end() - r.end()) / PAGE_SIZE;
                 self.insert(
@@ -210,6 +213,7 @@ impl<'a> Map<'a> {
                 i += 1;
             }
         }
+
         let at = self.entries().partition_point(|e| e.phys_start < r.start);
         self.insert(at, r)
     }

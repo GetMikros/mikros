@@ -205,6 +205,7 @@ int main(void)
 	begin(6, 0);
 	put(1);
 	put(6);
+
 	end(start);
 	int keymap_source = memfd_create("keymap", 0);
 	mikros_handle_t keymap_handle;

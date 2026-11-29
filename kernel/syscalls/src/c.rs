@@ -98,6 +98,7 @@ pub fn definitions(table: &Table, arch: &str) -> String {
         "// @generated from kernel/syscalls.yaml by the syscall-table crate.\n\
          // Do not edit.\n\n",
     );
+
     for call in production_calls(table, arch) {
         let params = call
             .args
@@ -111,6 +112,7 @@ pub fn definitions(table: &Table, arch: &str) -> String {
             .map(|a| a.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
+
         let _ = writeln!(
             out,
             "/// `{name}`: {spec}.\n///\n/// # Safety\n///\n\

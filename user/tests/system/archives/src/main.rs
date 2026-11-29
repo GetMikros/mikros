@@ -66,6 +66,7 @@ pub fn run_in(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed("starting the command"))?;
+
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         stdin
             .write_all(input)

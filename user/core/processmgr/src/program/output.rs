@@ -81,6 +81,7 @@ pub fn give(handles: &mut Vec<StartupHandle>, app_id: &str) -> Kept {
         (HandleRole::Stdout, STDOUT_ID, &mut kept.output),
         (HandleRole::Stderr, STDERR_ID, &mut kept.error),
     ];
+
     for (role, id, end) in roles {
         if handles.len() >= HANDLES_MAX || handles.iter().any(|h| h.role == role) {
             continue;
@@ -246,6 +247,7 @@ pub async fn connect(shared: Rc<Shared>, control: Rc<ProcessDirectoryAsyncClient
                 *shared.output.sources.borrow_mut() = Some(Rc::new(sources));
             }
         }
+
         let next = mikros_rt::objects::now() + SECOND;
         if shared.reactor.sleep_until(next).await.is_err() {
             return;

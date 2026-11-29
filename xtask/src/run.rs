@@ -20,6 +20,7 @@ pub struct Args {
     /// Boot the live image instead.
     #[arg(long)]
     pub live: bool,
+
     /// Expose the display over VNC, for example 0.0.0.0:0 (port 5900).
     #[arg(long, value_name = "ADDRESS:DISPLAY")]
     pub vnc: Option<String>,
@@ -51,6 +52,7 @@ pub fn run(args: &Args) -> Result<()> {
         );
     }
     let mut machine = args.machine.clone();
+
     if args.edition == Edition::Desktop {
         machine
             .memory
@@ -82,6 +84,7 @@ pub fn run(args: &Args) -> Result<()> {
     if let Some(address) = &args.vnc {
         qemu_args.extend(["-display".to_owned(), format!("vnc={address}")]);
     }
+
     if args.dry_run {
         let words: Vec<String> = qemu_args.iter().map(|a| qemu::shell_quote(a)).collect();
         println!("{} {}", qemu::QEMU, words.join(" "));

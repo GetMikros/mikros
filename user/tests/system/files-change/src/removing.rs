@@ -74,6 +74,7 @@ fn rm_removes_folders() -> Result<(), Failure> {
         "saying it is a folder",
         plain.err == format!("rm: cannot remove {d}: is a folder\n"),
     )?;
+
     holds("keeping the folder", dir.exists("d/e/f"))?;
     let full = run(&utility("rm"), &["-d", &d])?;
     ensure(&full, "failing on a full folder with -d", full.status == 1)?;
@@ -201,6 +202,7 @@ fn mkdir_creates_folders() -> Result<(), Failure> {
         dir.at("a/b")
     );
     ensure(&mkdir, "naming each folder", mkdir.out == named)?;
+
     holds("creating the folders", Path::new(&c).is_dir())?;
     let again = run(&utility("mkdir"), &["-p", &c])?;
     ensure(&again, "accepting a folder with -p", again.status == 0)?;
@@ -247,6 +249,7 @@ fn ln_creates_links() -> Result<(), Failure> {
         "sharing the contents",
         dir.read("h").as_deref() == Some("contents"),
     )?;
+
     let soft = run(&utility("ln"), &["-s", "a", &dir.at("s")])?;
     ensure(&soft, "creating a symbolic link", soft.status == 0)?;
     let target = std::fs::read_link(dir.at("s")).ok();

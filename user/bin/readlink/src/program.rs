@@ -18,6 +18,7 @@ pub fn main() -> ExitCode {
     let paint = Paint::stdout(&run);
     let mut failed = false;
     let mut out = io::stdout().lock();
+
     for operand in &run.operands {
         match written(Path::new(operand), mode) {
             Ok(path) => {

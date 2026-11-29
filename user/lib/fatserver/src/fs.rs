@@ -108,6 +108,7 @@ impl<F: Format> Fs<F> {
     ) -> Fs<F> {
         Fs {
             id,
+
             volume: RefCell::new(volume),
             nodes: RefCell::new(BTreeMap::new()),
             next: Cell::new(1),
@@ -270,6 +271,7 @@ impl<F: Format> Fs<F> {
         if open.removed {
             return Err(Error::NotFound);
         }
+
         let conflicts = open.locks.iter().any(|l| {
             l.owner != owner && l.start < end && start < l.end && (exclusive || l.exclusive)
         });
@@ -387,6 +389,7 @@ impl<F: Format> Fs<F> {
                     changed: epoch,
                 })
             }
+
             Target::Node(id) => {
                 let local = self.clock.local();
                 self.with_node(id, |volume, node| node_attributes(volume, node, &local))
@@ -431,6 +434,7 @@ pub fn node_attributes<F: Format>(
     let allocated = volume.allocated(node)?;
     let directory = F::is_directory(node);
     let [created, modified, accessed] = F::times(node, local);
+
     Ok(Attributes {
         r#type: if directory {
             NodeType::Directory

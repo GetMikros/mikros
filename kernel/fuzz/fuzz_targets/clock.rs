@@ -34,6 +34,7 @@ fuzz_target!(|input: Input| {
     let raw = |at: u64| if bits == 64 { at } else { at | input.noise & !mask };
     let mut counter = 0u64;
     let mut last = 0;
+
     for (i, &step) in input.steps.iter().take(512).enumerate() {
         let step = step % half.max(1);
         let Some(next) = counter.checked_add(step) else { break };

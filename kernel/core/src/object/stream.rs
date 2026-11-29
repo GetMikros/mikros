@@ -61,6 +61,7 @@ impl StreamEnd {
                 charged: budget.cloned(),
             },
         ))?;
+
         let end = |side| {
             let header = Header::new(ObjectType::Stream);
             header.update_signals(0, signals::WRITABLE);
@@ -95,6 +96,7 @@ impl StreamEnd {
             return Err(Error::ShouldWait);
         }
         let n = bytes.len().min(room);
+
         queue.extend(&bytes[..n]);
         if queue.len() == QUEUE_BYTES {
             self.header.update_signals(signals::WRITABLE, 0);

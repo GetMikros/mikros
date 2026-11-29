@@ -77,6 +77,7 @@ impl Store {
                 return;
             }
         };
+
         let made = mikros_rt::objects::now();
         let old = match self.haze.take() {
             Some(haze) => {

@@ -33,6 +33,7 @@ pub fn long(entries: &[Entry], paint: Paint) -> String {
         .max()
         .unwrap_or(0);
     let mut text = String::new();
+
     for entry in entries {
         text.push(entry.kind.letter());
         text.push(' ');

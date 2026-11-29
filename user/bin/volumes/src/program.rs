@@ -32,6 +32,7 @@ pub fn main() -> ExitCode {
         Ok(client) => VolumesClient::new(client),
         Err(why) => return fail(FAILURE, &why),
     };
+
     match request {
         Request::List { json } => {
             let listed = match list(&volumes) {
@@ -83,6 +84,7 @@ fn mounted() -> BTreeMap<String, (String, String)> {
 fn list(volumes: &VolumesClient) -> Result<Vec<Volume>, String> {
     let names = mounted();
     let mut all = Vec::new();
+
     loop {
         let after = all.last().map_or(String::new(), |v: &Volume| v.id.clone());
         let page = match volumes.list(after, FOREVER) {
@@ -117,6 +119,7 @@ fn call_on(volumes: &VolumesClient, call: Call, volume: &str) -> Result<(), Stri
             None => volume.to_string(),
         },
     };
+
     let done = match call {
         Call::Eject => volumes.eject(id, FOREVER).map(|r| r.map(drop)),
         Call::Mount => volumes.mount(id, FOREVER).map(|r| r.map(drop)),

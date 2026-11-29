@@ -87,6 +87,7 @@ fn reports_files_that_cannot_be_used() {
             "line 2: `detect` must be `true` or `false`",
         ),
     ];
+
     for (file, problem) in cases {
         let loaded = load_config(file);
         assert_eq!(
@@ -151,6 +152,7 @@ fn shows_the_tile_and_a_notice_when_an_icon_fails() {
         Some(String::from("first")),
         false,
     );
+
     assert_eq!(loaded, ["\\a.bmp", "\\b.bmp"]);
     assert!(menu.cards[0].icon.is_none());
     assert_eq!(menu.cards[0].color, Color::rgb(1, 2, 3));

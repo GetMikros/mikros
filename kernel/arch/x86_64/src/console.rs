@@ -65,6 +65,7 @@ pub fn init(info: &BootInfo) {
     };
     let base = space::map_physical(fb.phys_base, fb.size, Policy::WriteCombining);
     let cells = (layout.width / CELL_WIDTH) * (layout.height / CELL_HEIGHT);
+
     let mut state = State {
         framebuffer: Framebuffer(base as *mut u32),
         console: Console::new(layout, alloc::vec![b' '; cells].leak()),

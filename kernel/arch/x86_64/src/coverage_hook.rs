@@ -10,6 +10,7 @@ use core::sync::atomic::Ordering;
 // hardware interrupt handling, it does nothing. Otherwise it appends its
 // return address to the running thread's buffer while the count is
 // below the capacity. It changes only RAX, RCX, RDX and the flags, which
+
 // a call may change.
 core::arch::global_asm!(
     ".pushsection .text.sanitizer_cov_trace_pc, \"ax\"",

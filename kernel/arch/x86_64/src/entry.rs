@@ -66,6 +66,7 @@ extern "sysv64" fn _start(info: *const u8) -> ! {
         let r = core::arch::x86_64::__cpuid_count(leaf, subleaf);
         [r.eax, r.ebx, r.ecx, r.edx]
     });
+
     if leaves.missing().next().is_some() {
         panic!("missing CPU features: {}", Missing(&leaves));
     }

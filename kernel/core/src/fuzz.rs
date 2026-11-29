@@ -193,6 +193,7 @@ pub fn preempt_at(
     if !(REGION_CHECK..=MESSAGE_HANDLES).contains(&point) {
         return Err(Error::InvalidArgs);
     }
+
     let stop = match (count, event) {
         (0, _) => None,
         (_, Some((event, handle))) => Some(Stop {
@@ -228,6 +229,7 @@ pub fn pass(point: u32) {
             _ => None,
         }
     };
+
     let Some(stop) = stop else {
         return;
     };

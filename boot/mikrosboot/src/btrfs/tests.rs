@@ -17,6 +17,7 @@ pub(crate) fn mkfs(name: &str, args: &[&str], fill: impl FnOnce(&Path)) -> Vec<u
     std::fs::create_dir_all(&tree).unwrap();
     fill(&tree);
     let image: PathBuf = dir.join("image");
+
     std::fs::File::create(&image)
         .unwrap()
         .set_len(256 << 20)
@@ -84,6 +85,7 @@ fn finds_entries_and_inodes() {
     let dir = walk(&mut v, "dir");
     assert_eq!(v.inode(dir).unwrap().kind, Kind::Directory);
     let link = walk(&mut v, "link");
+
     assert_eq!(v.inode(link).unwrap().kind, Kind::Symlink);
     assert_eq!(v.lookup(dir, b"missing").unwrap(), None);
     let top = v.top().unwrap();
@@ -204,6 +206,7 @@ fn maps_only_single_and_dup_chunks() {
             physical: 0x70000,
         },
     ];
+
     assert_eq!(v.map(0x10010, 16), Ok(0x50010));
     assert_eq!(v.map(0x20ff0, 16), Ok(0x60ff0));
     assert_eq!(v.map(0x30000, 16), Err(Error::Profile(0x30000)));

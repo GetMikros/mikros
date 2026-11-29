@@ -366,6 +366,7 @@ impl<X: Target> Registrations<X> {
     ) -> Option<Registration<X>> {
         let now = signals & registration.wait.mask;
         registration.last = now;
+
         if now != 0 {
             registration.fire(signals);
         }
@@ -400,6 +401,7 @@ impl<X: Target> Registrations<X> {
     /// when they are removed.
     fn fire(&mut self, koid: u64, signals: u32, later: bool) -> usize {
         let mut ended = 0;
+
         for r in &mut self.list {
             if r.wait.koid != koid || r.done || r.wait.threshold.is_some() {
                 continue;
@@ -475,6 +477,7 @@ impl<X: Target> Registrations<X> {
         mut overflow: impl FnMut(Registration<X>),
     ) {
         let mut i = 0;
+
         while i < self.list.len() {
             if !remove(&self.list[i]) {
                 i += 1;
@@ -584,6 +587,7 @@ mod tests {
             ..wait(id, 1, edge)
         };
         assert!(register(&mut list, &a, wait(1, 1, true), 0));
+
         assert!(register(&mut list, &b, on_ports(2, true), 0));
         assert!(register(&mut list, &b, on_ports(3, false), 0));
         assert!(register(&mut list, &a, on_ports(4, true), 0));

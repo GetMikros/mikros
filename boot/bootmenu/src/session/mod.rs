@@ -88,6 +88,7 @@ pub fn run<F: Firmware>(firmware: &mut F, config: &Config, mut menu: Menu) -> Ex
         };
         started_at_once = None;
         firmware.disable_watchdog();
+
         match firmware.show(&mut menu, screen, default) {
             Item::Button(power) => return Exit::Power(power),
             Item::Card(index) => {
@@ -119,6 +120,7 @@ fn start<F: Firmware>(
         Some(entry) => firmware.start_file(&entry.path, entry.args.as_deref()),
         None => firmware.start_detected(index - config.entries.len()),
     };
+
     menu.notice = match &result {
         Ok(()) => startup_notice.map(String::from),
         Err(reason) => Some(format!(

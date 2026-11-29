@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the files and folders to measure, or the current folder",
     )],
+
     options: &[
         Opt::both("all", 'a', "show files too, not only folders"),
         Opt::both("summarize", 's', "show only a total for each path"),
@@ -72,6 +73,7 @@ impl Show {
         if summarize && depth.is_some_and(|d| d != 0) {
             return Err("-s and -d cannot be given together".into());
         }
+
         let unit = if run.has("-h") {
             Unit::Human
         } else if run.has("-m") {

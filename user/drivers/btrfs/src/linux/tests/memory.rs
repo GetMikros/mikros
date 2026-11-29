@@ -34,6 +34,7 @@ fn reclaims_the_page_cache() {
     let image = Image::new("reclaims", 4 << 30, &[]);
     Disk::add(c"reclaims", image.open(), false).unwrap();
     let mount = Mount::new(c"/dev/reclaims", false, None).unwrap();
+
     {
         let root = mount.root().unwrap();
         let file = root.create(b"big", Kind::File, 0o644).unwrap();

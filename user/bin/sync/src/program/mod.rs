@@ -33,6 +33,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     for path in &run.operands {
         if let Err(e) = sync(Path::new(path)) {
             complain(&COMMAND, &run, &format!("{path}: {e}"));

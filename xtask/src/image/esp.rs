@@ -32,6 +32,7 @@ pub fn build_volume(
         .fat_type(fat_type)
         .volume_label(label);
     fatfs::format_volume(&mut disk, options).context("formatting the volume failed")?;
+
     {
         let fs = fatfs::FileSystem::new(&mut disk, fatfs::FsOptions::new())?;
         for (path, data) in files {

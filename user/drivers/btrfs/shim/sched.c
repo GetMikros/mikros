@@ -12,6 +12,7 @@
 #include <linux/sched/signal.h>
 #include <linux/kthread.h>
 #include <linux/rcuwait.h>
+
 #include <linux/slab.h>
 #include <linux/cred.h>
 #include <linux/completion.h>
@@ -88,6 +89,7 @@ struct task_struct *mikros_task_create(const char *fmt, va_list args)
 	task->cred = get_cred(init_task.cred);
 	task->fs = init_task.fs;
 	task->files = init_task.files;
+
 	task->nsproxy = init_task.nsproxy;
 	task->signal = init_task.signal;
 	task->sighand = init_task.sighand;

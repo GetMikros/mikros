@@ -291,6 +291,7 @@ pub fn find<D: Disks>(
     let mut found = Vec::new();
     // The device paths of the options added whose volume is not present.
     let mut absent: Vec<Vec<u8>> = Vec::new();
+
     for number in disks.boot_order() {
         let Some(option) = disks.load_option(number) else {
             continue;
@@ -305,6 +306,7 @@ pub fn find<D: Disks>(
             continue;
         }
         // An option whose volume is not present is compared with the
+
         // earlier such options by its device path, as its volume cannot be
         // compared.
         let duplicate = match volume {

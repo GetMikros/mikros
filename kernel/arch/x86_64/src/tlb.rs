@@ -85,6 +85,7 @@ pub fn shootdown(space: u64, start: u64, len: u64, free: bool, targets: &CpuMask
     REQUEST.start.store(start, Ordering::Relaxed);
     REQUEST.len.store(len, Ordering::Relaxed);
     REQUEST.free.store(free, Ordering::Relaxed);
+
     for cpu in targets.iter().filter(|&cpu| cpu != me) {
         let Some(data) = percpu::of(cpu) else {
             continue;
@@ -114,6 +115,7 @@ pub fn service() {
         return;
     }
     let space = REQUEST.space.load(Ordering::Relaxed);
+
     if space == KERNEL {
         let start = REQUEST.start.load(Ordering::Relaxed);
         let len = REQUEST.len.load(Ordering::Relaxed);

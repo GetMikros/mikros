@@ -92,6 +92,7 @@ fn reads_and_writes_without_queuing() {
         read_write(false, true, false, true, 7, 8),
         (plain(true), false)
     );
+
     // fua has no effect on a read.
     assert_eq!(
         read_write(false, false, true, true, 7, 8),
@@ -126,6 +127,7 @@ fn reads_and_writes_queued() {
         read_write(true, false, true, true, 7, 8),
         (queued(false), false)
     );
+
     assert_eq!(
         read_write(true, true, false, true, 7, 8),
         (queued(true), false)

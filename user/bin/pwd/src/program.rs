@@ -29,6 +29,7 @@ pub fn main() -> ExitCode {
             }
         },
     };
+
     let shown = Paint::stdout(&run).paint(Role::Path(EntryType::Folder), &path);
     match writeln!(std::io::stdout(), "{shown}") {
         Ok(()) => ExitCode::from(SUCCESS),

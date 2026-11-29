@@ -176,6 +176,7 @@ fn corrupt_files_are_refused() {
     assert_eq!(decode(&magic), Err(Corrupt));
     // The next ID at or below an existing ID.
     let mut next = bytes.clone();
+
     next[8..12].copy_from_slice(&1001u32.to_le_bytes());
     assert_eq!(decode(&next), Err(Corrupt));
     // An unknown kind, and an unknown login mode.

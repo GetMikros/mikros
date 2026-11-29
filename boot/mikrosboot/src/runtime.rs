@@ -47,6 +47,7 @@ pub fn virtual_map(map: &mut [u8], descriptor_size: usize) -> Option<usize> {
     if !map.chunks_exact(descriptor_size).all(fits) {
         return None;
     }
+
     let count = map.len() / descriptor_size;
     let mut kept = 0;
     for i in 0..count {
@@ -135,6 +136,7 @@ mod tests {
             descriptor(11, 0xFEC0_0000, 1, 1),
             nvs,
         ]);
+
         assert_eq!(virtual_map(&mut m, 48), Some(4));
         for (i, (d, phys)) in [
             (code, 0x7E00_0000),
@@ -164,6 +166,7 @@ mod tests {
         let last = descriptor(6, end - 2 * PAGE_SIZE, 2, RT);
         let mut m = map(&[last]);
         assert_eq!(virtual_map(&mut m, 48), Some(1));
+
         for past in [
             descriptor(6, end - PAGE_SIZE, 2, RT),
             descriptor(5, end, 1, RT),

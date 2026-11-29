@@ -129,6 +129,7 @@ pub fn claim(count: usize) -> Result<Claim, Error> {
     if tests::CLAIMS_FAIL.with(|fail| fail.get()) {
         return Err(Error::NoMemory);
     }
+
     loop {
         let missing = {
             let mut reserve = RESERVE.lock();
@@ -280,6 +281,7 @@ pub(crate) mod tests {
         let node = 16 + 11 * entry + 12 * size_of::<usize>();
         assert!(node + HEADER <= BLOCK);
         let mut map: Map<u64, Region<std::sync::Arc<()>, usize>> = map();
+
         for i in 0..200 {
             let _claim = claim_insert().unwrap();
             heap_full(true);

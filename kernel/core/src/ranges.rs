@@ -163,6 +163,7 @@ impl<R: Room> Ranges<R> {
         if size == 0 || !align.is_power_of_two() {
             return None;
         }
+
         for i in 0..self.len {
             let (start, end) = self.slots()[i];
             let Some(at) = start.checked_next_multiple_of(align) else {
@@ -172,6 +173,7 @@ impl<R: Room> Ranges<R> {
                 continue;
             }
             let after = (at + size, end);
+
             match (at > start, after.0 < end) {
                 (false, false) => self.remove(i),
                 (false, true) => self.slots_mut()[i] = after,
@@ -205,6 +207,7 @@ impl<R: Room> Ranges<R> {
         }
         let joins_left = i > 0 && free[i - 1].1 == start;
         let joins_right = i < self.len && free[i].0 == end;
+
         match (joins_left, joins_right) {
             (true, true) => {
                 let right = self.slots()[i].1;
@@ -411,6 +414,7 @@ mod tests {
         NO_MEMORY.set(true);
         let next = INLINE as u64 * 0x4000;
         assert_eq!(r.free(next + 0x2000, 0x1000), Err(Error::NoMemory));
+
         // Freeing next to a free range needs no more room.
         r.free(next, 0x1000).unwrap();
         assert_eq!(r.count(), INLINE);

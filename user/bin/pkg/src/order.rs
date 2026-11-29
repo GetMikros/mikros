@@ -7,6 +7,7 @@
 pub fn order(packages: &[(String, Vec<String>)]) -> Result<Vec<usize>, String> {
     let mut placed: Vec<usize> = Vec::with_capacity(packages.len());
     let mut done = vec![false; packages.len()];
+
     while placed.len() < packages.len() {
         let next = (0..packages.len()).find(|&i| {
             !done[i]

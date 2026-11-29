@@ -96,6 +96,7 @@ fn overlays_split_ranges_and_fill_gaps() {
         kind: Kind::BootImage,
     })
     .unwrap();
+
     map.overlay(Region::covering(40 * P + 16, P, Kind::Framebuffer))
         .unwrap();
     assert_eq!(

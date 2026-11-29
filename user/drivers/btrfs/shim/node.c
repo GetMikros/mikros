@@ -148,6 +148,7 @@ void *alloc_large_system_hash(const char *tablename, unsigned long bucketsize,
 		max = div64_ul((unsigned long long)totalram_pages() << PAGE_SHIFT >> 4, bucketsize);
 	max = min(max, 0x80000000ULL);
 	if (numentries < low_limit)
+
 		numentries = low_limit;
 	if (numentries > max)
 		numentries = max;

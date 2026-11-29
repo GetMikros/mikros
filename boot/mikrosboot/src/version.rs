@@ -130,6 +130,7 @@ pub fn choose<D: Disk>(
         return Err(Error::NoSystem);
     }
     let mut system = System { volume, dir };
+
     match request(cmdline) {
         Request::Named(name) => system
             .version(name)?
@@ -250,6 +251,7 @@ mod tests {
             symlink("3.0", s.join("current")).unwrap();
             symlink("../other", s.join("previous")).unwrap();
         });
+
         assert_eq!(
             choose(&mut v, "", uncounted),
             Err(Error::BadTarget("current", "3.0".into()))

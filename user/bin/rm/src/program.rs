@@ -31,6 +31,7 @@ pub fn main() -> ExitCode {
         paint: Paint::stdout(&run),
         failed: false,
     };
+
     if let Some(question) = settings.once(run.operands.len())
         && !remover.ask(&question)
     {
@@ -85,6 +86,7 @@ impl Remover<'_> {
         {
             return;
         }
+
         match fs::read_dir(path) {
             Err(e) => {
                 let verb = if top { "remove" } else { "read" };

@@ -35,6 +35,7 @@ pub fn nanos(text: &str) -> Option<u128> {
     if whole.len() + fraction.len() == 0 || !digits(whole) || !digits(fraction) {
         return None;
     }
+
     let whole: u128 = match whole {
         "" => 0,
         w => w.parse().unwrap_or(u128::MAX),

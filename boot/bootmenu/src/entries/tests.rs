@@ -28,6 +28,7 @@ entries:
     path: \\EFI\\second\\boot.efi
     args: one two
 ";
+
     let config = parse(text).unwrap();
     assert_eq!(config.default.as_deref(), Some("second"));
     assert_eq!(config.timeout, Some(3));
@@ -160,6 +161,7 @@ fn reports_entry_problems() {
         kind_at(&entry("    name: \"\"\n    path: a\n")),
         (Some(3), ErrorKind::EmptyValue("name".into()))
     );
+
     assert_eq!(
         kind_at(&entry("    name: A\n    path: a\n    color: \"#12345\"\n")),
         (Some(5), ErrorKind::InvalidColor)
@@ -211,6 +213,7 @@ fn reports_structure_errors_with_lines() {
         kind_at("timeout: 1\ndetect: [1]\n"),
         (Some(2), ErrorKind::Syntax(_))
     ));
+
     let nested = "entries:\n  - id: a\n    name:\n      deeper: x\n    path: a\n";
     assert_eq!(
         kind_at(nested),

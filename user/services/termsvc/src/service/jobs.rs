@@ -159,10 +159,12 @@ pub async fn events(service: Rc<Service>, tty: Rc<Tty>) {
                     None
                 }
             };
+
             if let (Some(signo), Some(group)) = (to_group, tty.foreground.get()) {
                 let _ = service.launcher.kill_group(group, signo).await;
             }
         }
+
         tty.event_queued.changed().await;
     }
 }

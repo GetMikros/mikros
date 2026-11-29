@@ -154,6 +154,7 @@ unsafe extern "C" fn mikros_process_info(pid: i32, out: *mut CProcessInfo) -> i3
         Ok(Err(status)) => return failed(errno::from_status(i64::from(status.into_raw()))) as i32,
         Err(_) => return failed(EIO) as i32,
     };
+
     // SAFETY: the caller gives a `struct mikros_process_info`.
     let out = unsafe { &mut *out };
     out.pid = info.pid as i32;
@@ -256,6 +257,7 @@ fn kill_all(signo: i64) -> i64 {
         return -EIO;
     };
     let (mut signalled, mut refused) = (false, false);
+
     for pid in listed.pids.into_iter().filter(|&p| p != 1 && p != me) {
         match unsignalled(|| client.kill(pid, signo as u32, FOREVER)) {
             Ok(Ok(_)) => signalled = true,
@@ -291,6 +293,7 @@ pub fn kill(pid: i64, signo: i64) -> i64 {
         },
         -1 => return kill_all(signo),
     };
+
     let client = launcher();
     let signo = signo as u32;
     let result = unsignalled(|| match group {

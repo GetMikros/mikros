@@ -56,6 +56,7 @@ pub async fn list(
     let dir = open(root, reactor, path, OpenFlags::DIRECTORY).await?;
     let mut names = Vec::new();
     let mut cookie = 0;
+
     loop {
         let listed = match dir.read_directory(cookie, false).await {
             Ok(Ok(listed)) => listed,

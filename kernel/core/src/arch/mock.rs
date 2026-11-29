@@ -356,6 +356,7 @@ impl Arena {
         assert!(!memory.is_null());
         let bits: *mut [u64] =
             std::boxed::Box::leak(std::vec![0u64; pages.div_ceil(64)].into_boxed_slice());
+
         // SAFETY: the bitmap lives until the arena is dropped.
         let mut frames = Frames::new(unsafe { &mut *bits });
         frames.add(1, pages as u64 - 1);

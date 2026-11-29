@@ -939,6 +939,7 @@ void __percpu *pcpu_alloc_noprof(size_t size, size_t align, bool reserved, gfp_t
 			break;
 		}
 	}
+
 	if (!found) {
 		spin_unlock(&percpu_lock);
 		found = kmalloc(sizeof(*found), gfp);

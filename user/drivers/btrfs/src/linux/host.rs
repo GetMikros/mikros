@@ -317,6 +317,7 @@ extern "C" fn mikros_host_share_dirty(
         return 0;
     };
     let mut found: std::vec::Vec<(u64, u64)> = std::vec::Vec::new();
+
     for &page in object.dirty.range(first..first + count) {
         match found.last_mut() {
             Some((start, n)) if *start + *n == page => *n += 1,

@@ -110,6 +110,7 @@ fn draws_keyboard_focus_in_the_accent_color() {
         Color(0x3b82f6),
         "tile of the first card"
     );
+
     assert!(
         lit(&canvas, (700, 590, 140, 16)),
         "press to boot under the focused card"
@@ -187,6 +188,7 @@ fn draws_icons_in_place_of_the_tile() {
         Color(0xff0000),
         "icon center"
     );
+
     assert_eq!(
         canvas.get(left + 36, top + 30),
         Color(0xff0000),
@@ -248,6 +250,7 @@ fn scrolls_rows_to_the_focus() {
     assert_eq!(grid.first + grid.shown, 7, "the last row shown");
     let (_, y, _, ch) = m.bounds(Item::Card(6), w, h);
     let (_, by, _, _) = m.bounds(Item::Button(Power::Restart), w, h);
+
     assert!(
         y > grid.heading_y && y + ch < by,
         "between the heading and the buttons"

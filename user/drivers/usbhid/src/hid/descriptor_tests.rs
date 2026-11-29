@@ -36,6 +36,7 @@ fn a_boot_keyboard() {
         modifiers.variable_usage(0),
         Some(usage(KEYBOARD_PAGE, 0xE0))
     );
+
     assert_eq!(
         modifiers.variable_usage(7),
         Some(usage(KEYBOARD_PAGE, 0xE7))
@@ -99,6 +100,7 @@ fn report_ids_offsets_and_push_pop() {
         0xC0, 0x05, 0x0C, 0x0A, 0x38, 0x02, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, // Outside.
     ])
     .unwrap();
+
     assert!(d.report_ids);
     let f = &d.fields;
     assert_eq!((f[0].report_id, f[0].offset, f[0].count), (1, 0, 5));

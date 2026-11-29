@@ -102,6 +102,7 @@ fn cp_copies_folders_with_r() -> Result<(), Failure> {
         "refusing a folder without -r",
         refused.status == 1,
     )?;
+
     ensure(
         &refused,
         "saying why",
@@ -162,6 +163,7 @@ fn cp_keeps_times_and_links() -> Result<(), Failure> {
         "the same modified time",
         modified(&a).is_some() && modified(&a) == modified(&b),
     )?;
+
     let hard = run(&cp(), &["-l", &a, &dir.at("h")])?;
     ensure(&hard, "succeeding with -l", hard.status == 0)?;
     let inode = |p: &str| std::fs::metadata(p).ok().map(|m| m.ino());
@@ -250,6 +252,7 @@ fn mv_renames() -> Result<(), Failure> {
         moved.out == format!("renamed {a} -> {b}\n"),
     )?;
     holds("the source gone", !dir.exists("a"))?;
+
     holds(
         "the contents moved",
         dir.read("b").as_deref() == Some("hello\n"),

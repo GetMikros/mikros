@@ -156,6 +156,7 @@ void submit_bio_noacct(struct bio *bio)
 		if (!sectors)
 			return end_bio(bio, BLK_STS_OK);
 	}
+
 	switch (bio_op(bio)) {
 	case REQ_OP_READ:
 	case REQ_OP_WRITE:
@@ -336,6 +337,7 @@ static struct gendisk *alloc_disk(const char *name, void *handle, unsigned int b
 	xa_init(&disk->part_tbl);
 	disk->bdi = bdi_alloc(NUMA_NO_NODE);
 	if (!disk->bdi)
+
 		goto free;
 	disk->bdi->ra_pages = VM_READAHEAD_PAGES;
 	disk->bdi->io_pages = DISK_MAX_SECTORS >> (PAGE_SHIFT - SECTOR_SHIFT);
@@ -389,6 +391,7 @@ int mikros_btrfs_add_disk(const char *name, void *handle, u64 size, unsigned int
 	disk->minors = 1;
 	disk_to_dev(disk)->devt = dev;
 	if (read_only)
+
 		set_bit(GD_READ_ONLY, &disk->state);
 	bdev_set_nr_sectors(disk->part0, size >> SECTOR_SHIFT);
 	/* From here on the disk stays, even if it gets no node. */

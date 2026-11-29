@@ -82,6 +82,7 @@ fn follows_links_that_stay_inside() {
     let l = link(&mut t, ROOT, "to-b", "b");
     assert_eq!(t.resolve(ROOT, "a/to-f", false), Ok(Resolved::Node(f)));
     assert_eq!(t.resolve(ROOT, "to-b/f", false), Ok(Resolved::Node(f)));
+
     // From inside `a`, `../b` leaves it.
     assert_eq!(
         t.resolve(a, "to-f", false),
@@ -113,6 +114,7 @@ fn unlinks_and_forgets() {
         t.unlink(a, "f", false, 3),
         Ok(Removed { id: f, last: false })
     );
+
     assert_eq!(
         t.unlink(ROOT, "g", false, 3),
         Ok(Removed { id: f, last: true })
@@ -145,6 +147,7 @@ fn renames_as_posix_does() {
         t.rename(a, "g2", ROOT, "g", 2),
         Ok(Some(Removed { id: g, last: true }))
     );
+
     assert_eq!(t.lookup(ROOT, "g"), Ok(f));
     assert_eq!(t.get(f).unwrap().names, vec![(ROOT, "g".to_string())]);
     // A directory replaces an empty one, but not one with entries.
@@ -210,6 +213,7 @@ fn finds_names_case_insensitively() {
         Ok(Resolved::Node(f))
     );
     assert_eq!(t.resolve(ROOT, "DIR/STRAẞE", false), Err(Error::NotFound));
+
     // A sharp s has no simple folding to two letters.
     assert_eq!(
         t.resolve_with(ROOT, "dir/STRASSE", false, true, false),
@@ -245,6 +249,7 @@ fn new_nodes_take_their_directorys_default_list() {
     ];
     t.get_mut(a).unwrap().default_acl = Some(list.clone());
     let f = file(&mut t, a, "f");
+
     let b = mkdir(&mut t, a, "b");
     let f_node = t.get(f).unwrap();
     assert_eq!(f_node.acl.as_ref(), Some(&list));

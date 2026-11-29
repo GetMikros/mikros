@@ -29,6 +29,7 @@ pub fn build_id(elf: &[u8]) -> Option<Vec<u8>> {
     let ph_offset = u64_at(elf, 32)?;
     let ph_size = usize::from(u16_at(elf, 54)?);
     let ph_count = usize::from(u16_at(elf, 56)?);
+
     for i in 0..ph_count {
         let ph = ph_offset + i * ph_size;
         if u32_at(elf, ph)? != PT_NOTE {
@@ -67,6 +68,7 @@ pub fn llvm_tool(name: &str) -> Result<PathBuf> {
         .lines()
         .find_map(|l| l.strip_prefix("host: "))
         .context("rustc did not report its host")?;
+
     let mut path = Path::new(sysroot.trim())
         .join("lib/rustlib")
         .join(host)

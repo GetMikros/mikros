@@ -74,6 +74,7 @@ impl Pointers {
                 bool::from(state.left_button),
             ));
         }
+
         if let Some(pointer) = &mut self.absolute
             && let Ok(Some(state)) = pointer.read_state()
         {

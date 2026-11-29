@@ -234,6 +234,7 @@ int input_clipboard(struct probe *p)
 	wl_data_offer_receive(selection_offer, "text/plain", fds[1]);
 	close(fds[1]);
 	char text[64] = {0};
+
 	size_t have = 0;
 	for (int waited = 0; waited < WAIT_MS; waited += 100) {
 		if (pump(p->display, 100) < 0)

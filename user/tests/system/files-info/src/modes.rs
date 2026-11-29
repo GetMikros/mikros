@@ -52,6 +52,7 @@ fn chmod_notes_other_bits() -> Result<(), Failure> {
     }
     let run = run(&utility("chmod"), &["-v", "a-w", &a, &b])?;
     ensure(&run, "succeeding", run.status == 0)?;
+
     holds(
         "the new modes",
         mode(&a) == Some(0o400) && mode(&b) == Some(0o400),

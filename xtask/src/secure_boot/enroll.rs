@@ -135,6 +135,7 @@ mod tests {
                 "EFI/Mikros/keys/db.auth",
             ]
         );
+
         assert_eq!(files[0].1, key.cert);
         let list = signature_list(&key.cert);
         for (_, auth) in &files[1..] {

@@ -133,6 +133,7 @@ impl Users {
         if self.by_name(name).is_some() {
             return Err(Refusal::Exists);
         }
+
         if self.next > LAST_ID {
             return Err(Refusal::Exhausted);
         }

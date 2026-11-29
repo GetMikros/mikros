@@ -91,6 +91,7 @@ impl Ports for Fake {
             Port::First
         };
         self.written.push((port, data));
+
         if self.resends > 0 {
             self.resends -= 1;
             self.answer(port, &[RESEND]);
@@ -129,6 +130,7 @@ fn init_follows_the_order_and_finds_both_devices() {
     );
     c.enable_interrupts(present).unwrap();
     let fake = c.ports();
+
     assert_eq!(
         fake.commands,
         vec![
@@ -165,6 +167,7 @@ fn a_controller_without_a_second_port_skips_it() {
 #[test]
 fn a_failed_self_test_is_an_error() {
     struct Broken(Fake);
+
     impl Ports for Broken {
         fn status(&mut self) -> u8 {
             self.0.status()

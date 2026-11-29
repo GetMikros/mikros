@@ -98,6 +98,7 @@ impl Gaps {
             count: 1,
             sum: len,
         };
+
         let i = match self.free.pop() {
             Some(i) => {
                 self.nodes[i as usize] = node;
@@ -150,6 +151,7 @@ impl Gaps {
     pub fn place(&self, n: u64, mut r: u64) -> u64 {
         debug_assert!(n > 0);
         let mut at = self.root;
+
         while at != NIL {
             let node = self.nodes[at as usize];
             if node.len < n {
@@ -289,6 +291,7 @@ impl Gaps {
         }
         let node = self.nodes[at as usize];
         let here = self.key(at);
+
         if key < here {
             let left = self.remove_at(node.left, key, removed);
             self.nodes[at as usize].left = left;
@@ -343,6 +346,7 @@ impl Gaps {
             assert_eq!(node.sum, node.len + ls + rs);
             (node.height, node.count, node.sum)
         }
+
         let mut out = Vec::new();
         walk(self, self.root, &mut out);
         assert!(out.windows(2).all(|w| (w[0].1, w[0].0) < (w[1].1, w[1].0)));
@@ -423,6 +427,7 @@ mod tests {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let mut g = Gaps::new();
         let mut model: BTreeSet<(u64, u64)> = BTreeSet::new();
+
         for step in 0..3000 {
             if model.is_empty() || rng.next() % 3 != 0 {
                 // Gaps of a few repeated lengths, as fragmentation makes.
@@ -444,6 +449,7 @@ mod tests {
                 agrees(&g, &model);
             }
         }
+
         agrees(&g, &model);
         // The height stays logarithmic.
         let n = model.len() as f64;
@@ -464,6 +470,7 @@ mod tests {
         }
         let places = g.places(50);
         assert_eq!(places, 11 + 2 + 1 + 50);
+
         let mut rng = Rng(12345);
         let mut hits = std::collections::BTreeMap::new();
         let draws = places * 2000;

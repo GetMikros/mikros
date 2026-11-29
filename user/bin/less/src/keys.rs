@@ -68,6 +68,7 @@ fn escape(bytes: &[u8]) -> (Option<Key>, usize) {
             };
             (key, 3 + end)
         }
+
         Some(b'O') => {
             let key = match bytes.get(2) {
                 Some(b'A') => Some(Key::Up),

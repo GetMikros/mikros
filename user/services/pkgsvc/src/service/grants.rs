@@ -36,6 +36,7 @@ pub fn check<S: Source + ?Sized>(
         ),
         None => None,
     };
+
     let base = match component {
         true => None,
         false => base_copy(root, &manifest.id)?,

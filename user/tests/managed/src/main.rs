@@ -22,6 +22,7 @@ fn main(m: &Managed) -> i64 {
     if !expected {
         return 1;
     }
+
     let ids_in_order = m
         .handles
         .iter()
