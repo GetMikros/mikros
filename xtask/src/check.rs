@@ -1,4 +1,5 @@
-//! `cargo xtask check`: formatting, lints and the commit rules.
+//! `cargo xtask check`: formatting, lints, the length of blocks of code and
+//! the commit rules.
 
 use anyhow::{Context, Result, bail};
 use std::process::Command;
@@ -441,6 +442,9 @@ pub fn run(args: &Args) -> Result<()> {
     // Every method of every protocol has an access policy
     // (MIKSPEC-0023.R47).
     problems.extend(crate::policy::problems()?);
+
+    // No block of code is longer than 24 lines (MIKSPEC-0023.R65).
+    problems.extend(crate::blocks::problems()?);
 
     problems.extend(check_commits(&args.base, args.ci)?);
 

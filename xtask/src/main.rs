@@ -2,6 +2,7 @@
 
 mod acpica;
 mod apps;
+mod blocks;
 mod boot_attempts;
 mod boot_menu;
 mod btrfs;
