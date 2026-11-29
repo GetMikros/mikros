@@ -31,6 +31,12 @@ pub(super) fn valid_edges(edges: u32) -> bool {
     EDGES.contains(&edges)
 }
 
+/// Whether the layer `layer` of a layer surface is drawn below the windows:
+/// `background` and `bottom` (MIKSPEC-0076.R24).
+pub(super) fn is_below_the_windows(layer: u32) -> bool {
+    layer <= 1
+}
+
 impl Server {
     /// Starts resizing the window of `surface` by `edges` with the pointer,
     /// which resizes it until `button` is released. Its client gets `leave`.
@@ -157,9 +163,10 @@ impl Server {
     }
 
     /// The window whose band around its frame holds `(x, y)`, and the edges
-    /// there, when no surface has the pointer and no window is over it.
+    /// there, when no surface that lies over the windows has the pointer
+    /// and no window is over it.
     pub(super) fn band_at(&self, x: i32, y: i32) -> Option<(SurfaceId, u32)> {
-        if self.pointer_has_surface() {
+        if self.pointer_is_over_the_windows() {
             return None;
         }
 
@@ -276,5 +283,18 @@ impl Server {
         if let Some(size) = xdg.latest.take() {
             self.ask_size(surface, size);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_layers_below_the_windows_leave_the_band_free() {
+        assert!(is_below_the_windows(0));
+        assert!(is_below_the_windows(1));
+        assert!(!is_below_the_windows(2));
+        assert!(!is_below_the_windows(3));
     }
 }

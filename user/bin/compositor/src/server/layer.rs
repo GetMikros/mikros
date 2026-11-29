@@ -1295,6 +1295,57 @@ mod tests {
         let _ = background;
     }
 
+    #[test]
+    fn the_band_around_a_window_resizes_it_over_a_background_but_not_under_a_top_layer() {
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        let client = connect(&mut server);
+        let window = *server.surfaces.keys().next().unwrap();
+
+        {
+            let s = server.surfaces.get_mut(&window).unwrap();
+            s.role = Role::Toplevel;
+            s.current.buffer = Some(99);
+            server.buffer_sizes.insert(99, (100, 50));
+        }
+        server.move_window(window, 100, 100);
+
+        map(
+            &mut server,
+            &client,
+            20,
+            30,
+            0,
+            (ANCHOR_ALL, (1280, 800), 0),
+        );
+        let frame = |server: &Server| {
+            let f = server.windows().into_iter().next().unwrap().frame;
+            (f.x, f.width)
+        };
+
+        // The pointer is over the background, 5 pixels left of the window.
+        server.pointer_motion(95.0, 125.0, 1);
+        server.pointer_button(272, true, 2);
+        server.pointer_motion(75.0, 125.0, 3);
+        assert_eq!(frame(&server), (80, 120));
+        server.pointer_button(272, false, 4);
+
+        // Over a surface of the layer `top` nothing starts a resize.
+        map(
+            &mut server,
+            &client,
+            21,
+            31,
+            2,
+            (ANCHOR_ALL, (1280, 800), 0),
+        );
+
+        server.pointer_motion(75.0, 125.0, 5);
+        server.pointer_button(272, true, 6);
+        server.pointer_motion(55.0, 125.0, 7);
+        assert_eq!(frame(&server), (80, 120));
+    }
+
     /// The events that layer surfaces got, as (object, opcode).
     fn layer_events(server: &mut Server, client: &TestClient) -> Vec<(u32, u16)> {
         let sent = client.events(server, &|id| match id {

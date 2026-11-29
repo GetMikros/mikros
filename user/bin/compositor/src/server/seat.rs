@@ -380,6 +380,23 @@ impl Server {
         self.pointer.focus.is_some()
     }
 
+    /// Whether a surface that lies over the windows has the pointer: a
+    /// layer surface below the windows, such as the desktop's background,
+    /// does not count, so that the band around a window starts a resize
+    /// over it (MIKSPEC-0074.R9).
+    pub(super) fn pointer_is_over_the_windows(&self) -> bool {
+        let Some(focus) = self.pointer.focus else {
+            return false;
+        };
+        let root = self.subsurfaces.root_of(focus.surface);
+
+        !self
+            .layers
+            .surfaces
+            .get(&root)
+            .is_some_and(|layer| super::resize::is_below_the_windows(layer.current.layer))
+    }
+
     /// The toplevel that has the pointer, if one has it.
     pub(super) fn toplevel_under_pointer(&self) -> Option<SurfaceId> {
         let root = self.subsurfaces.root_of(self.pointer.focus?.surface);
