@@ -18,23 +18,24 @@ use mikros_test::*;
 mikros_rt::managed_main!(main);
 
 fn main(m: &Managed) -> i64 {
-    mikros_test::run(
-        m,
-        &[
-            ("threads", threads),
-            ("user_bases_set_and_kept", user_bases_set_and_kept),
-            ("thread_lists", thread_lists),
-            ("futexes", futexes),
-            ("new_thread_starts_clean", new_thread_starts_clean),
-            ("registers_survive_preemption", registers_survive_preemption),
-            ("extended_state_round_trip", extended_state_round_trip),
-            ("suspend_threads", suspend_threads),
-            ("suspend_blocked_waits", suspend_blocked_waits),
-            ("suspend_in_call", suspend_in_call),
-            ("suspended_sleep_goes_on", suspended_sleep_goes_on),
-            ("debugging_needs_manage", debugging_needs_manage),
-        ],
-    )
+    #[rustfmt::skip]
+    let checks: &[Check] = &[
+        ("threads", threads),
+        ("user_bases_set_and_kept", user_bases_set_and_kept),
+        ("thread_lists", thread_lists),
+        ("futexes", futexes),
+        ("new_thread_starts_clean", new_thread_starts_clean),
+        ("registers_survive_preemption", registers_survive_preemption),
+        ("extended_state_round_trip", extended_state_round_trip),
+
+        ("suspend_threads", suspend_threads),
+        ("suspend_blocked_waits", suspend_blocked_waits),
+        ("suspend_in_call", suspend_in_call),
+        ("suspended_sleep_goes_on", suspended_sleep_goes_on),
+        ("debugging_needs_manage", debugging_needs_manage),
+    ];
+
+    mikros_test::run(m, checks)
 }
 
 const STATE_SUSPENDED: u32 = 5;
@@ -408,13 +409,13 @@ static mut KEPT_YMM: [[u64; 4]; 16] = [[0; 4]; 16];
 // instruction changes it. `register_keeper` fills every general and
 // vector register with patterns, spins until `register_clobberer` has
 // run with other values in them, and records what it finds. All three
-
 // then end their thread.
 core::arch::global_asm!(
     ".global start_probe",
     "start_probe:",
     "mov [rip + {state}], rax",
     "mov [rip + {state} + 8], rbx",
+
     "mov [rip + {state} + 16], rcx",
     "mov [rip + {state} + 24], rdx",
     "mov [rip + {state} + 32], rsi",
@@ -425,6 +426,7 @@ core::arch::global_asm!(
     "mov [rip + {state} + 72], r9",
     "mov [rip + {state} + 80], r10",
     "mov [rip + {state} + 88], r11",
+
     "mov [rip + {state} + 96], r12",
     "mov [rip + {state} + 104], r13",
     "mov [rip + {state} + 112], r14",
@@ -435,6 +437,7 @@ core::arch::global_asm!(
     "mov [rip + {state} + 136], rax",
     "rdgsbase rax",
     "mov [rip + {state} + 144], rax",
+
     "fnstcw word ptr [rip + {state} + 152]",
     "stmxcsr dword ptr [rip + {state} + 160]",
     "vmovdqu [rip + {start_ymm}], ymm0",
@@ -445,6 +448,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {start_ymm} + 160], ymm5",
     "vmovdqu [rip + {start_ymm} + 192], ymm6",
     "vmovdqu [rip + {start_ymm} + 224], ymm7",
+
     "vmovdqu [rip + {start_ymm} + 256], ymm8",
     "vmovdqu [rip + {start_ymm} + 288], ymm9",
     "vmovdqu [rip + {start_ymm} + 320], ymm10",
@@ -454,6 +458,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {start_ymm} + 448], ymm14",
     "vmovdqu [rip + {start_ymm} + 480], ymm15",
     "jmp {done}",
+
     ".global register_keeper",
     "register_keeper:",
     "mov rax, {g0}",
@@ -464,6 +469,7 @@ core::arch::global_asm!(
     "mov rdi, {g5}",
     "mov rbp, {g6}",
     "mov r8, {g7}",
+
     "mov r9, {g8}",
     "mov r10, {g9}",
     "mov r11, {g10}",
@@ -474,6 +480,7 @@ core::arch::global_asm!(
     "vmovdqu ymm0, [rip + {pattern}]",
     "vmovdqu ymm1, [rip + {pattern} + 32]",
     "vmovdqu ymm2, [rip + {pattern} + 64]",
+
     "vmovdqu ymm3, [rip + {pattern} + 96]",
     "vmovdqu ymm4, [rip + {pattern} + 128]",
     "vmovdqu ymm5, [rip + {pattern} + 160]",
@@ -484,6 +491,7 @@ core::arch::global_asm!(
     "vmovdqu ymm10, [rip + {pattern} + 320]",
     "vmovdqu ymm11, [rip + {pattern} + 352]",
     "vmovdqu ymm12, [rip + {pattern} + 384]",
+
     "vmovdqu ymm13, [rip + {pattern} + 416]",
     "vmovdqu ymm14, [rip + {pattern} + 448]",
     "vmovdqu ymm15, [rip + {pattern} + 480]",
@@ -494,6 +502,7 @@ core::arch::global_asm!(
     "je 2b",
     "mov [rip + {kept}], rax",
     "mov [rip + {kept} + 8], rbx",
+
     "mov [rip + {kept} + 16], rcx",
     "mov [rip + {kept} + 24], rdx",
     "mov [rip + {kept} + 32], rsi",
@@ -504,6 +513,7 @@ core::arch::global_asm!(
     "mov [rip + {kept} + 72], r10",
     "mov [rip + {kept} + 80], r11",
     "mov [rip + {kept} + 88], r12",
+
     "mov [rip + {kept} + 96], r13",
     "mov [rip + {kept} + 104], r14",
     "mov [rip + {kept} + 112], r15",
@@ -514,6 +524,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {kept_ymm} + 128], ymm4",
     "vmovdqu [rip + {kept_ymm} + 160], ymm5",
     "vmovdqu [rip + {kept_ymm} + 192], ymm6",
+
     "vmovdqu [rip + {kept_ymm} + 224], ymm7",
     "vmovdqu [rip + {kept_ymm} + 256], ymm8",
     "vmovdqu [rip + {kept_ymm} + 288], ymm9",
@@ -524,6 +535,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {kept_ymm} + 448], ymm14",
     "vmovdqu [rip + {kept_ymm} + 480], ymm15",
     "jmp {done}",
+
     ".global register_clobberer",
     "register_clobberer:",
     "mov rax, -1",
@@ -534,6 +546,7 @@ core::arch::global_asm!(
     "mov rdi, rax",
     "mov rbp, rax",
     "mov r8, rax",
+
     "mov r9, rax",
     "mov r10, rax",
     "mov r11, rax",
@@ -544,6 +557,7 @@ core::arch::global_asm!(
     "vpcmpeqd ymm0, ymm0, ymm0",
     "vmovdqa ymm1, ymm0",
     "vmovdqa ymm2, ymm0",
+
     "vmovdqa ymm3, ymm0",
     "vmovdqa ymm4, ymm0",
     "vmovdqa ymm5, ymm0",
@@ -554,11 +568,13 @@ core::arch::global_asm!(
     "vmovdqa ymm10, ymm0",
     "vmovdqa ymm11, ymm0",
     "vmovdqa ymm12, ymm0",
+
     "vmovdqa ymm13, ymm0",
     "vmovdqa ymm14, ymm0",
     "vmovdqa ymm15, ymm0",
     "mov qword ptr [rip + {ran}], 1",
     "jmp {done}",
+
     state = sym START_STATE,
     start_ymm = sym START_YMM,
     pattern = sym YMM_PATTERN,
@@ -569,6 +585,7 @@ core::arch::global_asm!(
     done = sym end_asm_thread,
     g0 = const GENERAL_PATTERN[0],
     g1 = const GENERAL_PATTERN[1],
+
     g2 = const GENERAL_PATTERN[2],
     g3 = const GENERAL_PATTERN[3],
     g4 = const GENERAL_PATTERN[4],
@@ -579,6 +596,7 @@ core::arch::global_asm!(
     g9 = const GENERAL_PATTERN[9],
     g10 = const GENERAL_PATTERN[10],
     g11 = const GENERAL_PATTERN[11],
+
     g12 = const GENERAL_PATTERN[12],
     g13 = const GENERAL_PATTERN[13],
     g14 = const GENERAL_PATTERN[14],
@@ -733,9 +751,11 @@ core::arch::global_asm!(
     "pause",
     "cmp qword ptr [rip + {go}], 0",
     "je 2b",
+
     "movdqu [rip + {found}], xmm0",
     "movdqu [rip + {found} + 16], xmm1",
     "jmp {done}",
+
     pattern = sym EXTENDED_PATTERN,
     ready = sym EXTENDED_READY,
     go = sym EXTENDED_GO,

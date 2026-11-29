@@ -40,7 +40,6 @@ fn write_execute_policy(s: &Startup) -> Result {
     let mem = create_memory(PAGE_SIZE)?;
     let mut at = 0;
     // SAFETY: the out pointer is valid for each call; the others take no
-
     // pointers.
     unsafe {
         let map = |p: Handle, at: &mut u64| sys::vm_map(p, RWX, 0, mem, 0, PAGE_SIZE, at);
@@ -1036,18 +1035,10 @@ fn stop_continue_and_kill(s: &Startup) -> Result {
 
     let (process, _) = start_program_with(s, "debuggee", 10, |process| {
         let mut at = 0;
+        let perms = PERM_READ | PERM_WRITE | SPECIFIC;
         // SAFETY: the out pointer is valid for the call.
-        check("mapping into the debuggee", unsafe {
-            sys::vm_map(
-                process,
-                PERM_READ | PERM_WRITE | SPECIFIC,
-                SHARED,
-                mem,
-                0,
-                PAGE_SIZE,
-                &mut at,
-            )
-        })
+        let status = unsafe { sys::vm_map(process, perms, SHARED, mem, 0, PAGE_SIZE, &mut at) };
+        check("mapping into the debuggee", status)
     })?;
 
     // SAFETY: the page is mapped at `here` and the debuggee writes the
@@ -1124,18 +1115,10 @@ fn stopped_wait_goes_on(s: &Startup) -> Result {
     let here = map(s.process, mem, PAGE_SIZE)?;
     let (process, _) = start_program_with(s, "debuggee", 8, |process| {
         let mut at = 0;
+        let perms = PERM_READ | SPECIFIC;
         // SAFETY: the out pointer is valid for the call.
-        check("mapping into the debuggee", unsafe {
-            sys::vm_map(
-                process,
-                PERM_READ | SPECIFIC,
-                SHARED,
-                mem,
-                0,
-                PAGE_SIZE,
-                &mut at,
-            )
-        })
+        let status = unsafe { sys::vm_map(process, perms, SHARED, mem, 0, PAGE_SIZE, &mut at) };
+        check("mapping into the debuggee", status)
     })?;
 
     let send = |signo: u32| {
@@ -1172,18 +1155,10 @@ fn futexes_across_processes(s: &Startup) -> Result {
 
     let (process, _) = start_program_with(s, "debuggee", 8, |process| {
         let mut at = 0;
+        let perms = PERM_READ | SPECIFIC;
         // SAFETY: the out pointer is valid for the call.
-        check("mapping into the debuggee", unsafe {
-            sys::vm_map(
-                process,
-                PERM_READ | SPECIFIC,
-                SHARED,
-                mem,
-                0,
-                PAGE_SIZE,
-                &mut at,
-            )
-        })
+        let status = unsafe { sys::vm_map(process, perms, SHARED, mem, 0, PAGE_SIZE, &mut at) };
+        check("mapping into the debuggee", status)
     })?;
     let deadline = in_time();
     while futex_wake(here, 1)? == 0 {
@@ -1204,33 +1179,20 @@ fn outputs_outside_user_range(s: &Startup) -> Result {
     for out in [u64::MAX - 3, 0xFFFF_8000_0000_0000, 0x7FFF_FFFF_EFFE] {
         let out = out as *mut Handle;
         let len = name.len() as u64;
-        // SAFETY: `name` is valid; every call refuses `out` before
 
+        // SAFETY: `name` is valid; every call refuses `out` before
         // writing to it.
+        #[rustfmt::skip]
         let statuses = unsafe {
             [
                 ("duplicating", sys::handle_duplicate(mem, 0x8000_0000, out)),
                 ("replacing", sys::handle_replace(mem, 0x8000_0000, out)),
-                (
-                    "creating a memory object",
-                    sys::mem_create(PAGE_SIZE, 0, out),
-                ),
-                (
-                    "creating a budget",
-                    sys::budget_create(s.budget, u64::MAX, u64::MAX, out),
-                ),
-                (
-                    "creating a process",
-                    sys::process_create(s.budget, name.as_ptr(), len, out),
-                ),
-                (
-                    "creating a thread",
-                    sys::thread_create(s.process, name.as_ptr(), len, out),
-                ),
-                (
-                    "getting a thread",
-                    sys::process_get_thread(s.process, thread, out),
-                ),
+                ("creating a memory object", sys::mem_create(PAGE_SIZE, 0, out)),
+                ("creating a budget", sys::budget_create(s.budget, u64::MAX, u64::MAX, out)),
+
+                ("creating a process", sys::process_create(s.budget, name.as_ptr(), len, out)),
+                ("creating a thread", sys::thread_create(s.process, name.as_ptr(), len, out)),
+                ("getting a thread", sys::process_get_thread(s.process, thread, out)),
             ]
         };
 
@@ -1268,24 +1230,18 @@ fn inputs_outside_user_memory(s: &Startup) -> Result {
 
     for addr in [u64::MAX - 3, 0xFFFF_8000_0000_0000, gone, reserved] {
         let p = addr as *const u8;
+
         // SAFETY: every call refuses `p` before it reads from it; the
         // other pointers are valid.
+        #[rustfmt::skip]
         let statuses = unsafe {
             [
                 ("writing an object", sys::mem_write(mem, 0, p, 8)),
-                (
-                    "writing a message",
-                    sys::channel_write(a, p, 8, core::ptr::null(), 0),
-                ),
-                (
-                    "sending handles",
-                    sys::channel_write(a, b"x".as_ptr(), 1, p.cast(), 1),
-                ),
+                ("writing a message", sys::channel_write(a, p, 8, core::ptr::null(), 0)),
+                ("sending handles", sys::channel_write(a, b"x".as_ptr(), 1, p.cast(), 1)),
+
                 ("logging", sys::log_write(s.log, 1, p, 8)),
-                (
-                    "naming a thread",
-                    sys::thread_create(s.process, p, 8, &mut thread),
-                ),
+                ("naming a thread", sys::thread_create(s.process, p, 8, &mut thread)),
                 ("queueing a packet", sys::port_queue(port, p)),
             ]
         };
@@ -1321,6 +1277,7 @@ fn reserved_hardware_refused(s: &Startup) -> Result {
     const KIND_MMIO: u32 = 1;
     let io = mikros_test::KIND_IOPORT;
 
+    #[rustfmt::skip]
     let reserved = [
         (io, 0x20, 2),
         (io, 0x1F, 2),
@@ -1330,6 +1287,7 @@ fn reserved_hardware_refused(s: &Startup) -> Result {
         (io, 0x61, 1),
         (io, 0x3F8, 8),
         (io, 0x3FF, 4),
+
         (io, 0xCF8, 4),
         (io, 0xCF8, 1),
         (io, 0xCFC, 4),
@@ -1855,6 +1813,7 @@ fn contiguous_and_pinned_memory(s: &Startup) -> Result {
 
     let mut out = 0;
     // SAFETY: the out pointer is valid for each call.
+    #[rustfmt::skip]
     let statuses = unsafe {
         [
             sys::mem_create_contiguous(irq, PAGE_SIZE, 12, 0, &mut out),
@@ -1863,6 +1822,7 @@ fn contiguous_and_pinned_memory(s: &Startup) -> Result {
             sys::mem_create_contiguous(dma, PAGE_SIZE + 1, 12, 0, &mut out),
             sys::mem_create_contiguous(dma, 0, 12, 0, &mut out),
             sys::mem_create_contiguous(dma, PAGE_SIZE, 12, 2, &mut out),
+
             sys::mem_create_contiguous(dma, 1 << 40, 12, 0, &mut out),
             sys::mem_create_pinned(irq, PAGE_SIZE, 0, &mut out),
             sys::mem_create_pinned(dma, 100, 0, &mut out),
@@ -1871,23 +1831,13 @@ fn contiguous_and_pinned_memory(s: &Startup) -> Result {
         ]
     };
 
-    ensure(
-        "checking the arguments",
-        statuses
-            == [
-                ACCESS_DENIED,
-                INVALID_ARGS,
-                INVALID_ARGS,
-                INVALID_ARGS,
-                OUT_OF_RANGE,
-                INVALID_ARGS,
-                NO_MEMORY,
-                ACCESS_DENIED,
-                INVALID_ARGS,
-                OUT_OF_RANGE,
-                INVALID_ARGS,
-            ],
-    )?;
+    #[rustfmt::skip]
+    let expected = [
+        ACCESS_DENIED, INVALID_ARGS, INVALID_ARGS, INVALID_ARGS,
+        OUT_OF_RANGE, INVALID_ARGS, NO_MEMORY, ACCESS_DENIED,
+        INVALID_ARGS, OUT_OF_RANGE, INVALID_ARGS,
+    ];
+    ensure("checking the arguments", statuses == expected)?;
     close(dma)?;
     close(irq)
 }
@@ -2033,20 +1983,11 @@ fn dma_isolation_reported(s: &Startup) -> Result {
     }
     let mut resource = 0;
 
-    ensure(
-        "refusing the IOMMU's registers",
-        // SAFETY: the out pointer is valid for the call.
-        unsafe {
-            sys::resource_create(
-                s.root_resource,
-                1,
-                VTD_REGISTERS,
-                PAGE_SIZE,
-                0,
-                &mut resource,
-            )
-        } == ACCESS_DENIED,
-    )
+    let root = s.root_resource;
+    // SAFETY: the out pointer is valid for the call.
+    let status =
+        unsafe { sys::resource_create(root, 1, VTD_REGISTERS, PAGE_SIZE, 0, &mut resource) };
+    ensure("refusing the IOMMU's registers", status == ACCESS_DENIED)
 }
 
 const KIND_FIRMWARE: u32 = 10;
@@ -2071,16 +2012,11 @@ fn variable_get(resource: Handle, name: &[u8], buffer: &mut [u8]) -> (i64, u64, 
 }
 
 fn variable_set(resource: Handle, name: &[u8], attributes: u32, data: &[u8]) -> i64 {
+    let (name_ptr, name_len) = (name.as_ptr(), name.len() as u64);
+    let (data_ptr, data_len) = (data.as_ptr(), data.len() as u64);
     // SAFETY: the pointers describe `name` and `data`.
     unsafe {
-        sys::firmware_variable_set(
-            resource,
-            name.as_ptr(),
-            name.len() as u64,
-            attributes,
-            data.as_ptr(),
-            data.len() as u64,
-        )
+        sys::firmware_variable_set(resource, name_ptr, name_len, attributes, data_ptr, data_len)
     }
 }
 
@@ -2361,19 +2297,13 @@ fn pins_and_quarantine(s: &Startup) -> Result {
         bti_pin(bti, pinned, 0, PAGE_SIZE, 0).0,
         bti_pin(bti, pinned, 0, PAGE_SIZE, 4).0,
     ];
-    ensure(
-        "checking the arguments",
-        refused
-            == [
-                WRONG_TYPE,
-                INVALID_ARGS,
-                INVALID_ARGS,
-                INVALID_ARGS,
-                INVALID_ARGS,
-                INVALID_ARGS,
-                INVALID_ARGS,
-            ],
-    )?;
+
+    #[rustfmt::skip]
+    let expected = [
+        WRONG_TYPE, INVALID_ARGS, INVALID_ARGS,
+        INVALID_ARGS, INVALID_ARGS, INVALID_ARGS, INVALID_ARGS,
+    ];
+    ensure("checking the arguments", refused == expected)?;
 
     let (status, pmt) = bti_pin(bti, pinned, PAGE_SIZE, 2 * PAGE_SIZE, DEVICE_READ);
     check("pinning", status)?;
@@ -3983,6 +3913,7 @@ mod managed {
             counts: (handles, names),
         };
 
+        #[rustfmt::skip]
         let cases: [(&'static str, Vec<Step>); 10] = [
             (
                 "refusing a batch before Begin",
@@ -3995,6 +3926,7 @@ mod managed {
                     Complete,
                 ],
             ),
+
             (
                 "refusing another version",
                 alloc::vec![
@@ -4006,18 +3938,22 @@ mod managed {
                     Complete,
                 ],
             ),
+
             (
                 "refusing more than 32 handles",
                 alloc::vec![begin(33, 0), Complete],
             ),
+
             (
                 "refusing a second Begin",
                 alloc::vec![begin(0, 0), begin(0, 0), Complete],
             ),
+
             (
                 "refusing an early Complete",
                 alloc::vec![begin(1, 0), Complete],
             ),
+
             (
                 "refusing a batch at the wrong offset",
                 alloc::vec![
@@ -4031,6 +3967,7 @@ mod managed {
                     Complete,
                 ],
             ),
+
             (
                 "refusing an empty batch",
                 alloc::vec![
@@ -4043,6 +3980,7 @@ mod managed {
                     Complete,
                 ],
             ),
+
             (
                 "refusing a batch over its count",
                 alloc::vec![
@@ -4056,6 +3994,7 @@ mod managed {
                     Complete,
                 ],
             ),
+
             (
                 "refusing handles after the namespace",
                 alloc::vec![
@@ -4069,6 +4008,7 @@ mod managed {
                     Complete,
                 ],
             ),
+
             ("refusing a closed channel", alloc::vec![begin(1, 0)]),
         ];
 
@@ -4220,7 +4160,6 @@ mod manager {
         let (startup, init) = start_message(s, &m, 2)?;
         m.send(startup, false)?;
         // Each call gets its own deadline: under emulation, starting the
-
         // service manager alone can take seconds.
         ensure(
             "refusing the service manager before Register",
@@ -4573,15 +4512,17 @@ mod manager {
         )
     }
 
+    // The tmpfs probe drives the budgets of directories, with a budget
+    // under the one that init gives, and the union probe views of two
+    // layers on the temporary file system; the system test services-tmpfs
+    // checks the rest of tmpfs. Each exits with 0 once every check passed,
+    // as the service manager logs.
+
     /// From a boot image with the service manager, the permission broker,
     /// the temporary file system, the union server and their probes, with
     /// their manifests, the service manager starts the temporary file
     /// system and the union server, and then the probes, which hold the
-    /// permissions to connect to them. The tmpfs probe drives the budgets
-    /// of directories, with a budget under the one that init gives, and
-    /// the union probe views of two layers on the temporary file system;
-    /// the system test services-tmpfs checks the rest of tmpfs. Each
-    /// exits with 0 once every check passed, as the service manager logs.
+    /// permissions to connect to them.
     pub fn tmpfs_serves_its_clients(s: &Startup) -> Result {
         const PASSED: [&[u8]; 2] = [
             b"service tmpfs-probe exited with code 0",
@@ -4684,15 +4625,16 @@ mod manager {
         })
     }
 
+    // The probe writes records and reads them back with the pid and app ID
+    // of its identity, numbered from 1, among the kernel log's records, and
+    // gets a later one as an event after `Follow`. It exits with 0 once
+    // every check passed, as the service manager logs, and the log service
+    // copies the probe's first record into the kernel log.
+
     /// From a boot image with the service manager, the permission broker,
     /// the log service and a probe, with their manifests, the service
     /// manager starts the log service with the log, and the probe, which
-    /// holds `admin.logs.read`. The probe writes records and reads them back
-    /// with the pid and app ID of its identity, numbered from 1, among the
-    /// kernel log's records, and gets a later one as an event after
-    /// `Follow`. It exits with 0 once every check passed, as the service
-    /// manager logs, and the log service copies the probe's first record
-    /// into the kernel log.
+    /// holds `admin.logs.read`.
     pub fn log_service_collects_records(s: &Startup) -> Result {
         const PASSED: [&[u8]; 2] = [
             b"service log-probe exited with code 0",
@@ -4936,21 +4878,23 @@ mod manager {
         ensure("passing every check of the probe", outcome == Some(true))
     }
 
+    // `/dev`, with the rights given; a command-line tool of user 0 that it
+    // starts gets its profile without a folder in `/users`; a native app of
+    // user 0 does not start. The probe exits with 0 once every check
+    // passed, as the service manager logs.
+
+    // The process manager tells the service manager that the root file
+    // system is available, which registers the one valid program manifest
+    // of the root's `/system/programs/`, and ignores the ones with the app
+    // IDs of the on-demand service `idle` and of tmpfs, and the one whose
+    // app ID is not its file name.
+
     /// From the setup run's boot image, with the root partition holding a
     /// probe of namespaces with its manifest, files in `/system/config`, `/system` and
     /// `/libraries`, and a native app's bundle, the process manager builds
     /// namespaces from the root file system once it is published, and the
     /// service manager starts the probe from there with the namespace of
     /// its profile. The probe gets exactly the entries of its manifest and
-    /// `/dev`, with the rights given; a command-line tool of user 0 that
-    /// it starts gets its profile without a folder in `/users`; a native
-    /// app of user 0 does not start. The probe exits with 0 once every
-    /// check passed, as the service manager logs. The process manager
-    /// tells the service manager that the root file system is available,
-    /// which registers the one valid program manifest of the root's
-    /// `/system/programs/`, and ignores the ones with the app IDs of the
-    /// on-demand service `idle` and of tmpfs, and the one whose app ID is
-    /// not its file name.
     pub fn process_manager_builds_namespaces_from_the_root(s: &Startup) -> Result {
         const PASSED: &[u8] = b"service namespace-probe exited with code 0";
 
@@ -5009,15 +4953,16 @@ mod manager {
         ensure("passing every check of the probe", outcome == Some(true))
     }
 
-    /// From the setup run's boot image, with the root partition holding
-    /// the accounts service and a users file in `/system/state/accounts`, the
+    // A probe that may authenticate, and for which an authorization stub
+    // allows the broker `admin.accounts.manage`, and a guest without
+    // permissions that the stub turns down, each exit with 0 once every
+    // check of theirs passed, as the service manager logs. Two services
+    // whose manifests ask for the accounts service's data never start.
+
+    /// From the setup run's boot image, with the root partition holding the
+    /// accounts service and a users file in `/system/state/accounts`, the
     /// accounts service lists, authenticates and changes those users, and
-    /// makes and deletes a home folder. A probe that may authenticate,
-    /// and for which an authorization stub allows the broker
-    /// `admin.accounts.manage`, and a guest without permissions that the
-    /// stub turns down, each exit with 0 once every check of theirs
-    /// passed, as the service manager logs. Two services whose manifests
-    /// ask for the accounts service's data never start.
+    /// makes and deletes a home folder.
     pub fn accounts_service_serves_users(s: &Startup) -> Result {
         // Under emulation, each Argon2id hash of 64 MiB takes seconds, and
         // the probe makes about a dozen.
@@ -5128,37 +5073,41 @@ mod manager {
         Ok((m, init, reader))
     }
 
+    // The device manager adds a PCI host bridge from the MCFG table of the
+    // q35 machine, with its ECAM range as its one resource, then the ACPI
+    // device with the RSDP's address and the basic render device without
+    // resources, leaves out the invalid driver manifest, and binds the test
+    // driver whose manifest has no kind, which makes it normal, rather than
+    // the fallback one. It starts that driver as `system.driver.test-host`,
+    // whose `Start` succeeds only for the host bridge with its ECAM range
+    // and a `DMA` resource.
+
+    // That driver publishes two services, which get the IDs 1 and 2, and
+    // adds a child device, once the device manager refused its invalid
+    // requests and granted the resources it asked for, and the device
+    // manager starts the child's driver, after `ConnectChild` gave the
+    // host's driver a bus channel for it. Once the child's driver wrote on
+    // that channel, the host's driver removes the child: the device manager
+    // stops its driver and removes the device. It says all of it in the
+    // log.
+
     /// From a boot image with the service manager, the permission
     /// broker, the device manager, their manifests and the manifests of
     /// test drivers, the service manager starts the device manager with
     /// the root resource, the log and init's own platform information.
-    /// The device manager adds a PCI host bridge from the MCFG table of
-    /// the q35 machine, with its ECAM range as its one resource, then the
-    /// ACPI device with the RSDP's address and the basic render device
-    /// without resources, leaves out the invalid driver
-    /// manifest, and binds the test driver whose
-    /// manifest has no kind, which makes it normal, rather than the
-    /// fallback one. It starts that driver as `system.driver.test-host`,
-    /// whose `Start` succeeds only for the host bridge with its ECAM
-    /// range and a `DMA` resource. That driver publishes two services,
-    /// which get the IDs 1 and 2, and adds a child device, once the
-    /// device manager refused its invalid requests and granted the
-    /// resources it asked for, and the device
-    /// manager starts the child's driver, after `ConnectChild` gave the
-    /// host's driver a bus channel for it. Once the child's driver wrote
-    /// on that channel, the host's driver removes the child: the device
-    /// manager stops its driver and removes the device. It says all of
-    /// it in the log.
     pub fn device_manager_adds_platform_devices(s: &Startup) -> Result {
+        #[rustfmt::skip]
         const EXPECTED: &[(&[u8], usize)] = &[
             (
                 b"device-manager: added device 1, pci-host-0, as platform:pci-host-ecam, with 1 resource, segment 0, bus_start 0, bus_end 255",
                 1,
             ),
+
             (
                 b"device-manager: added device 2, acpi, as platform:acpi, with 0 resources, rsdp 0x",
                 1,
             ),
+
             (
                 b"device-manager: added device 3, basic-render, as platform:basic-render, with 0 resources",
                 1,
@@ -5169,39 +5118,25 @@ mod manager {
                 b"device-manager: bound driver test-host to device 1, pci-host-0, as platform:pci-host-ecam",
                 1,
             ),
-            (
-                b"device-manager: started driver test-host for device 1 as pid",
-                1,
-            ),
+
+            (b"device-manager: started driver test-host for device 1 as pid", 1),
             (
                 b"device-manager: added device 4, test-child, as test:child, under 1, with 0 resources, slot 0",
                 1,
             ),
-            (
-                b"device-manager: bound driver test-child to device 4, test-child, as test:child",
-                1,
-            ),
-            (
-                b"device-manager: started driver test-child for device 4 as pid",
-                1,
-            ),
-            (
-                b"device-manager: stopped driver test-child for device 4",
-                1,
-            ),
+            (b"device-manager: bound driver test-child to device 4, test-child, as test:child", 1),
+            (b"device-manager: started driver test-child for device 4 as pid", 1),
+            (b"device-manager: stopped driver test-child for device 4", 1),
             (b"device-manager: removed device 4, test-child", 1),
-            (
-                b"device-manager: published device.storage 1 for device 1",
-                1,
-            ),
-            (
-                b"device-manager: published device.storage 2 for device 1",
-                1,
-            ),
+            (b"device-manager: published device.storage 1 for device 1", 1),
+
+            (b"device-manager: published device.storage 2 for device 1", 1),
         ];
 
+        #[rustfmt::skip]
         const FAILED: &[&[u8]] = &[
             b"no MCFG table",
+
             // The ACPI device, 2, and the basic render device, 3, have no
             // driver in this image.
             b"no driver for device 1,",
@@ -5212,6 +5147,7 @@ mod manager {
             b"driver test-host for device 1 terminated",
             b"checks-failed",
             b"driver test-child for device 4 did not start",
+
             b"driver test-child for device 4 terminated",
         ];
 
@@ -5229,23 +5165,25 @@ mod manager {
         )
     }
 
+    // the host bridge's driver failed without adding that function. The
+    // host bridge's driver fails `Start`: the device manager terminates it,
+    // and the device fails without a restart. The framebuffer's driver
+    // publishes a service and ends without replying: the device manager
+    // unregisters the service, and terminates and restarts the driver, five
+    // times, and then the device fails. The service gets the same ID each
+    // time. It says all of it in the log.
+
     /// From a boot image like that of
     /// `device_manager_adds_platform_devices` with other test drivers,
     /// and the boot framebuffer, the device manager adds the framebuffer
     /// as device 1 and the host bridge as device 2. When the startup
     /// message names the framebuffer's PCI function, it adds the host
     /// bridge as device 1 instead, and the framebuffer gets device 4 once
-    /// the host bridge's driver failed without adding that function. The
-    /// host bridge's driver fails `Start`: the device manager terminates
-    /// it, and the device fails without a restart. The framebuffer's
-    /// driver publishes a service and ends without replying: the device
-    /// manager unregisters the service, and terminates and restarts the
-    /// driver, five times, and then the device fails. The service gets
-    /// the same ID each time. It says all of it in the log.
     pub fn device_manager_handles_failing_drivers(s: &Startup) -> Result {
         let on_pci = super::u32_at(s.message(), 0x04) & (1 << 2) != 0;
         let (host, framebuffer) = if on_pci { (1, 3) } else { (2, 1) };
 
+        #[rustfmt::skip]
         let expected: alloc::vec::Vec<(alloc::string::String, usize)> = [
             (
                 alloc::format!("device-manager: driver test-decline declined device {host}: NotSupported"),
@@ -5257,6 +5195,7 @@ mod manager {
                 ),
                 1,
             ),
+
             (
                 alloc::format!(
                     "device-manager: driver test-close for device {framebuffer} closed its channel before Start replied"
@@ -5267,6 +5206,7 @@ mod manager {
                 alloc::format!("device-manager: driver test-close for device {framebuffer} terminated"),
                 6,
             ),
+
             (
                 alloc::format!("device-manager: restarting driver test-close for device {framebuffer}"),
                 5,
@@ -5275,6 +5215,7 @@ mod manager {
                 alloc::format!("device-manager: published device.storage 1 for device {framebuffer}"),
                 6,
             ),
+
             ("device-manager: unregistered device.storage 1".into(), 6),
             (
                 alloc::format!(
@@ -5282,6 +5223,7 @@ mod manager {
                 ),
                 1,
             ),
+
             (
                 alloc::format!(
                     "device-manager: device {framebuffer}, boot-framebuffer, failed; it is left without a driver"
@@ -5295,6 +5237,8 @@ mod manager {
             .iter()
             .map(|(line, n)| (line.as_bytes(), *n))
             .collect();
+
+        #[rustfmt::skip]
         const FAILED: &[&[u8]] = &[
             b"started driver test-decline",
             b"started driver test-close",
@@ -5315,44 +5259,34 @@ mod manager {
         )
     }
 
+    // on its bus channel. The host bridge's driver then ends with code 3.
+    // The device manager keeps the child and its driver running, starts the
+    // host bridge's driver again, which adds the child again, and gives the
+    // child its old ID. It connects it to the restarted driver with
+    // `ConnectChild` and gives the child's driver the new channel with
+    // `Reconnect`, which it accepts. It says all of it in the log.
+
     /// From a boot image with test drivers for the host bridge and its
     /// child, the device manager starts the host bridge's driver, which
     /// adds the device `kept-child`, and the child's driver, which writes
-    /// on its bus channel. The host bridge's driver then ends with code 3.
-    /// The device manager keeps the child and its driver running, starts
-    /// the host bridge's driver again, which adds the child again, and
-    /// gives the child its old ID. It connects it to the restarted driver
-    /// with `ConnectChild` and gives the child's driver the new channel
-    /// with `Reconnect`, which it accepts. It says all of it in the log.
     pub fn device_manager_keeps_children_across_a_restart(s: &Startup) -> Result {
+        #[rustfmt::skip]
         const EXPECTED: &[(&[u8], usize)] = &[
-            (
-                b"device-manager: started driver test-crash-host for device 1 as pid",
-                2,
-            ),
-            (
-                b"device-manager: added device 4, kept-child, as test:kept, under 1",
-                1,
-            ),
-            (
-                b"device-manager: started driver test-kept-child for device 4 as pid",
-                1,
-            ),
+            (b"device-manager: started driver test-crash-host for device 1 as pid", 2),
+            (b"device-manager: added device 4, kept-child, as test:kept, under 1", 1),
+            (b"device-manager: started driver test-kept-child for device 4 as pid", 1),
+
             (
                 b"device-manager: driver test-crash-host for device 1 terminated with code 3, signal 0",
                 1,
             ),
-            (
-                b"device-manager: restarting driver test-crash-host for device 1",
-                1,
-            ),
-            (
-                b"device-manager: added device 4 again, kept-child, under 1",
-                1,
-            ),
+            (b"device-manager: restarting driver test-crash-host for device 1", 1),
+
+            (b"device-manager: added device 4 again, kept-child, under 1", 1),
             (b"device-manager: reconnected device 4", 1),
         ];
 
+        #[rustfmt::skip]
         const FAILED: &[&[u8]] = &[
             b"device 4 was not added again in time",
             b"removed device 4",
@@ -5372,37 +5306,31 @@ mod manager {
         ensure("keeping the child across its parent's restart", logged)
     }
 
+    // namespace, among them the real-time clock, whose driver publishes the
+    // `rtc` service, from which the time service takes UTC, and the PS/2
+    // controller, whose driver publishes QEMU's keyboard and its
+    // five-button wheel mouse as `input` services; and `test-acpi` starts
+    // once it found the ACPI service routing PCI interrupt pins and
+    // refusing power control, and the clock reading and setting its time.
+
     /// Serves `tests/acpi.img`, with the ACPI server and a test driver for
     /// the q35 host bridge: the device manager binds the server to the
     /// `platform:acpi` device, the server starts ACPICA on the machine's
     /// tables, publishes the `acpi` service and adds the devices of the
-    /// namespace, among them the real-time clock, whose driver publishes
-    /// the `rtc` service, from which the time service takes UTC, and the
-    /// PS/2 controller, whose driver publishes QEMU's keyboard and its
-    /// five-button wheel mouse as `input` services; and
-    /// `test-acpi` starts once it found the ACPI service routing PCI
-    /// interrupt pins and refusing power control, and the clock reading
-    /// and setting its time.
     pub fn device_manager_starts_the_acpi_server(s: &Startup) -> Result {
+        #[rustfmt::skip]
         const EXPECTED: &[(&[u8], usize)] = &[
-            (
-                b"device-manager: bound driver acpi to device 2, acpi, as platform:acpi",
-                1,
-            ),
+            (b"device-manager: bound driver acpi to device 2, acpi, as platform:acpi", 1),
             (b"device-manager: started driver acpi for device 2 as pid", 1),
             (b"device-manager: published device.acpi ", 1),
+
             // Among the devices of the namespace, those of the LPC bridge
             // below the host bridge: the RTC with its ports and IRQ 8, and
             // the PS/2 keyboard and mouse as one device with the ports and
             // IRQs of both.
-            (
-                b", rtc, as acpi:pnp0b00, under 2, with 2 resources, path \\_SB.PCI0.",
-                1,
-            ),
-            (
-                b", i8042, as acpi:i8042, under 2, with 4 resources, path \\_SB.PCI0.",
-                1,
-            ),
+            (b", rtc, as acpi:pnp0b00, under 2, with 2 resources, path \\_SB.PCI0.", 1),
+            (b", i8042, as acpi:i8042, under 2, with 4 resources, path \\_SB.PCI0.", 1),
+
             // The clock has the century register that QEMU's FADT names,
             // and the RTC driver for it publishes its service, which the
             // time service takes UTC from.
@@ -5413,6 +5341,7 @@ mod manager {
             (b"time: UTC set from the real-time clock", 1),
             (b"device-manager: bound driver ps2 to device ", 1),
             (b"device-manager: started driver ps2 for device ", 1),
+
             (b"ps2: published the keyboard", 1),
             (b"ps2: published the mouse, protocol 4", 1),
             (b"device-manager: published device.input ", 2),
@@ -5423,6 +5352,7 @@ mod manager {
             (b"device-manager: started driver test-acpi for device 1 as pid", 1),
         ];
 
+        #[rustfmt::skip]
         const FAILED: &[&[u8]] = &[
             b"driver acpi declined",
             b"driver acpi for device 2 terminated",
@@ -5432,6 +5362,7 @@ mod manager {
             b"driver rtc declined",
             b"time: reading the real-time clock failed",
             b"driver ps2 declined",
+
             b"ps2: setting up",
         ];
         let logged = device_manager_logs(
