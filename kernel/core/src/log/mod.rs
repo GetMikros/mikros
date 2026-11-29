@@ -50,6 +50,7 @@ pub enum Source {
 pub struct Record {
     pub sequence: u64,
     pub timestamp: i64,
+
     pub process_koid: u64,
     pub severity: u8,
     pub source: u8,
@@ -79,6 +80,7 @@ impl Record {
         words[0] = self.sequence;
         words[1] = self.timestamp as u64;
         words[2] = self.process_koid;
+
         words[3] = u64::from(self.severity)
             | u64::from(self.source) << 8
             | u64::from(self.message_len) << 16
@@ -94,6 +96,7 @@ impl Record {
         for (bytes, word) in message.as_chunks_mut::<8>().0.iter_mut().zip(&words[4..]) {
             bytes.copy_from_slice(&word.to_le_bytes());
         }
+
         Record {
             sequence: words[0],
             timestamp: words[1] as i64,
@@ -135,6 +138,7 @@ impl Slot {
 )]
 pub enum Lookup {
     Found(Record),
+
     /// The record is still being written, or not yet.
     Pending,
     /// A newer record replaced it, or a writer had to drop it.
@@ -186,6 +190,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
 
         let slot = self.slot(sequence);
         let state = slot.state.load(Ordering::Relaxed);
+
         let claimed = state % 2 == 0
             && state < sequence * 2
             && slot
@@ -203,6 +208,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
             return sequence;
         }
         let len = message.len().min(MESSAGE_MAX);
+
         let mut record = Record {
             sequence,
             timestamp,
@@ -213,6 +219,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
             reserved: 0,
             message: [0; MESSAGE_MAX],
         };
+
         record.message[..len].copy_from_slice(&message[..len]);
         for (word, value) in slot.words.iter().zip(record.to_words()) {
             word.store(value, Ordering::Relaxed);
@@ -236,6 +243,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
         if before > sequence * 2 + 1 || slot.dropped.load(Ordering::Acquire) >= sequence {
             return Lookup::Gone;
         }
+
         if before != sequence * 2 {
             return Lookup::Pending;
         }
@@ -243,6 +251,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
         for (value, word) in words.iter_mut().zip(&slot.words) {
             *value = word.load(Ordering::Relaxed);
         }
+
         fence(Ordering::Acquire);
         if slot.state.load(Ordering::Relaxed) != before {
             return Lookup::Gone;
@@ -257,6 +266,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
         let oldest = head.saturating_sub(SLOTS as u64) + 1;
         // No record follows the largest sequence number.
         let first = after.checked_add(1)?;
+
         for sequence in first.max(oldest)..=head {
             match self.get(sequence) {
                 Lookup::Found(record) => return Some(record),
@@ -273,6 +283,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
     /// again.
     pub fn flush(&self, mut out: impl FnMut(&Record)) {
         let mut drained = self.drained.load(Ordering::Relaxed);
+
         while drained < self.head() {
             if let Lookup::Found(record) = self.get(drained + 1) {
                 out(&record);
@@ -305,6 +316,7 @@ impl<const SLOTS: usize> Log<SLOTS> {
                 }
                 drained += 1;
             }
+
             self.drained.store(drained, Ordering::Relaxed);
             self.draining.store(false, Ordering::Release);
             // Records written while the flag was held, by callers that
@@ -360,6 +372,7 @@ impl<T> Readers<T> {
             let Some(list) = self.list.try_lock() else {
                 return;
             };
+
             self.pending.store(false, Ordering::Release);
             for reader in list.iter() {
                 each(reader);
@@ -409,6 +422,7 @@ impl Write for Message {
             c.encode_utf8(&mut self.bytes[self.len..]);
             self.len += len;
         }
+
         Ok(())
     }
 }
@@ -448,6 +462,7 @@ pub fn line(record: &Record, newline: &[u8]) -> Line {
         bytes: [0; LINE_MAX + 2],
         len: 0,
     };
+
     let ns = record.timestamp.max(0) as u64;
     let level = match record.severity {
         0 => 'D',
@@ -467,6 +482,7 @@ pub fn line(record: &Record, newline: &[u8]) -> Line {
     } else {
         write!(line, "p{}: ", record.process_koid)
     };
+
     for &b in record.message() {
         line.push(&[if b < 0x20 || b == 0x7f { b'?' } else { b }]);
     }

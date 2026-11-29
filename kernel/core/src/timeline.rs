@@ -55,6 +55,7 @@ impl Timeline {
         }
         self.value.store(value, Ordering::Release);
         let koid = self.header.koid();
+
         for w in WAITERS.lock().iter() {
             if w.koid == koid && w.value <= value {
                 sched::wake_sleeper(&w.thread);
@@ -74,6 +75,7 @@ impl Timeline {
         closed: impl Fn() -> bool,
     ) -> Result<(), Error> {
         let thread = sched::current().ok_or(Error::BadState)?;
+
         let koid = self.header.koid();
         let _charge = process.budget().hold_kernel(WAITER_COST)?;
         {
@@ -93,6 +95,7 @@ impl Timeline {
             if self.value() >= value {
                 break Ok(());
             }
+
             if crate::signal::interrupted(&thread, process) || thread.leave_wait_to_suspend() {
                 break Err(Error::Interrupted);
             }
@@ -103,6 +106,7 @@ impl Timeline {
                 break Err(e);
             }
         };
+
         WAITERS
             .lock()
             .retain(|w| !(w.koid == koid && Arc::ptr_eq(&w.thread, &thread)));

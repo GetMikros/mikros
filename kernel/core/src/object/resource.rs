@@ -14,6 +14,7 @@ pub const KIND_IOPORT: u32 = 2;
 pub const KIND_IRQ: u32 = 3;
 pub const KIND_DMA: u32 = 4;
 pub const KIND_PRIORITY: u32 = 5;
+
 pub const KIND_MSI: u32 = 6;
 pub const KIND_POLICY: u32 = 7;
 pub const KIND_BTI: u32 = 8;
@@ -74,6 +75,7 @@ impl Resource {
         Arc::new(Resource {
             header: Header::new(ObjectType::Resource),
             kind: KIND_ROOT,
+
             base: 0,
             size: 0,
             options: 0,
@@ -96,6 +98,7 @@ impl Resource {
     ) -> Result<Arc<Resource>, Error> {
         let Request {
             kind,
+
             base,
             size,
             options,
@@ -112,6 +115,7 @@ impl Resource {
             return Err(Error::InvalidArgs);
         }
         let end = base.checked_add(size).ok_or(Error::OutOfRange)?;
+
         if kind == KIND_PRIORITY && end > PRIORITY_END {
             return Err(Error::OutOfRange);
         }
@@ -136,6 +140,7 @@ impl Resource {
         // The resource and its entry in `LIVE`, with that entry's share
         // of storage.
         let cost = (size_of::<Resource>() + 2 * size_of::<Weak<Resource>>()) as u64;
+
         let mut live = LIVE.lock();
         live.retain(|r| r.strong_count() > 0);
         let shared = options & SHARED != 0;
@@ -153,6 +158,7 @@ impl Resource {
         }
         live.try_reserve(1).map_err(|_| Error::NoMemory)?;
         budget.charge_kernel(cost)?;
+
         let resource = crate::fallible::try_arc(Resource {
             header: Header::new(ObjectType::Resource),
             kind,
@@ -241,6 +247,7 @@ mod tests {
         options: u32,
     ) -> Result<Arc<Resource>, Error> {
         let budget = Budget::root();
+
         let request = Request {
             kind,
             base,
@@ -267,6 +274,7 @@ mod tests {
             e(make(&root, KIND_FIRMWARE, 0, 1, 0)),
             Some(Error::InvalidArgs)
         );
+
         assert_eq!(
             e(make(&root, KIND_FIRMWARE, 1, 0, 0)),
             Some(Error::InvalidArgs)
@@ -289,6 +297,7 @@ mod tests {
         } else {
             assert_eq!(diag.err(), Some(Error::NotSupported));
         }
+
         assert_eq!(
             e(make(&root, KIND_IRQ, 0x1000, 0, 0)),
             Some(Error::InvalidArgs)
@@ -311,6 +320,7 @@ mod tests {
         assert!(make(&root, KIND_DMA, 0, 0, 0).is_ok());
         assert!(make(&root, KIND_PRIORITY, 0, 32, 0).is_ok());
         let budget = Budget::root();
+
         let no_ports = Resource::create(
             &root,
             Request {
@@ -331,6 +341,7 @@ mod tests {
                 kind: KIND_MMIO,
                 base: 0xF000,
                 size: 0x10,
+
                 options: 0,
             },
             &budget,
@@ -348,6 +359,7 @@ mod tests {
             make(&parent, KIND_MMIO, 100, 1, 0).err(),
             Some(Error::InvalidArgs)
         );
+
         assert_eq!(
             make(&parent, KIND_IRQ, 105, 6, 0).err(),
             Some(Error::OutOfRange)
@@ -379,6 +391,7 @@ mod tests {
             make(&root, KIND_IOPORT, 0x208, 1, 0).err(),
             Some(Error::AlreadyExists)
         );
+
         // Priorities may always overlap.
         let _p = make(&root, KIND_PRIORITY, 0, 8, 0).unwrap();
         assert!(make(&root, KIND_PRIORITY, 4, 8, 0).is_ok());

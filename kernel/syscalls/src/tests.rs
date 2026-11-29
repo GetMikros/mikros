@@ -30,6 +30,7 @@ fn reads_the_kernel_table() {
     assert!(read.ignored.is_empty(), "{:?}", read.ignored);
     let close = &read.table.calls[0];
     assert_eq!((close.name.as_str(), close.number), ("handle_close", 1));
+
     assert_eq!(
         close.args[0].handle,
         Some(HandleCheck {
@@ -50,6 +51,7 @@ fn reads_the_kernel_table() {
             '}' | ')' | ']' => d - 1,
             _ => d,
         });
+
         assert_eq!(depth, 0);
     }
 }
@@ -62,6 +64,7 @@ fn generates_a_fuzz_harness() {
          \x20     - {name: n, type: i32, dir: in}\n",
     );
     let code = fuzz_harness(&read(text.as_bytes()).unwrap().table, "x86_64");
+
     assert!(code.contains(
         "pub fn obj_op(h: Option<Checked>, p: UserInOut<u64>, n: i32) -> \
          Result<(), kernel_core::status::Error> {\n        \
@@ -84,11 +87,13 @@ fn reads_arguments() {
     );
     let read = read(text.as_bytes()).unwrap();
     let args = &read.table.calls[0].args;
+
     assert_eq!(
         args[0].handle.as_ref().unwrap().types,
         Some(vec!["Process".to_owned(), "Thread".to_owned()])
     );
     assert_eq!(args[1].ty, Type::Const("u8".to_owned()));
+
     assert_eq!(
         (&args[2].ty, args[2].dir),
         (&Type::Mut("u64".to_owned()), Dir::InOut)
@@ -167,6 +172,7 @@ fn refuses_bad_entries() {
         ENTRY.replace("number: 7", "number: 8")
     );
     assert_eq!(error(&twice), "`obj_op` is defined twice");
+
     let clash = format!("syscalls:\n{ENTRY}{}", ENTRY.replace("obj_op", "other"));
     assert_eq!(error(&clash), "`other` has the number 7 of `obj_op`");
     let spec = format!(
@@ -183,6 +189,7 @@ fn refuses_bad_entries() {
         "syscalls:\n{}",
         ENTRY.replace("fuzz_only: false", "fuzz_only: true\n    diag_only: true")
     );
+
     assert_eq!(
         error(&both),
         "`obj_op` cannot be both fuzz_only and diag_only"
@@ -202,6 +209,7 @@ fn generates_handle_checks_and_bindings() {
          \x20     - {name: c, type: i32, dir: in}\n\
          \x20     - {name: d, type: '*mut Handle', dir: out}\n",
     );
+
     let mut table = read(text.as_bytes()).unwrap().table;
     let kernel = kernel_dispatch(&table, "x86_64");
     assert!(kernel.contains("pub const OBJ_OP: u64 = 7;"));
@@ -221,6 +229,7 @@ fn generates_handle_checks_and_bindings() {
         )
     );
     assert!(user.contains("inlateout(\"rax\") 7u64 => status"));
+
     assert!(user.contains("in(\"rdi\") a as u64"));
     assert!(user.contains("in(\"rdx\") c as u32 as u64"));
     assert!(user.contains("in(\"r10\") d as u64"));
@@ -261,6 +270,7 @@ fn generates_c_functions() {
     let mut table = read(text.as_bytes()).unwrap().table;
     let header = c::header(&table, "x86_64");
     assert!(header.contains("typedef uint32_t mikros_handle_t;"));
+
     assert!(header.contains("typedef int64_t mikros_status_t;"));
     assert!(header.contains(
         "mikros_status_t mikros_obj_op(mikros_handle_t a, const uint8_t *b, int32_t c, \
@@ -287,6 +297,7 @@ fn generates_a_c_function_per_production_call() {
     let table = read(&text).unwrap().table;
     let header = c::header(&table, "x86_64");
     let rust = c::definitions(&table, "x86_64");
+
     for call in &table.calls {
         let declared = format!("mikros_{}(", call.name);
         let production = !call.fuzz_only && !call.diag_only;

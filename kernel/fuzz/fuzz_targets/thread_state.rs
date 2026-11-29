@@ -42,6 +42,7 @@ fn check_general(bytes: &[u8; GENERAL_SIZE]) {
     assert_eq!(parsed.is_some(), user(rip) && base_ok(fs) && base_ok(gs));
     let Some(g) = parsed else { return };
     assert_eq!(g.frame[..17], w[..17]);
+
     assert_eq!((g.fs_base, g.gs_base), (fs, gs));
     let kept = KEPT.iter().fold(0, |m, b| m | 1 << b);
     assert_eq!(g.frame[17], rflags & kept | 1 << 1 | 1 << 9);
@@ -60,6 +61,7 @@ fn check_debug(bytes: &[u8; DEBUG_SIZE]) {
     let no_io = (0..4).all(|i| dr7 >> (16 + 4 * i) & 0b11 != 0b10);
     let addrs_ok = (0..4).all(|i| dr7 >> (2 * i) & 1 == 0 || user(regs[i]));
     let parsed = layout::parse_debug(bytes, user);
+
     assert_eq!(parsed.is_some(), fields_ok && no_io && addrs_ok);
     let enabled: Vec<usize> = layout::enabled(dr7).collect();
     assert!(enabled.iter().all(|&i| i < 4 && dr7 >> (2 * i) & 1 != 0));
@@ -77,6 +79,7 @@ fn check_xsave(area: &[u8], xcr0: u64, mask: u32) {
     } else {
         let u64_at = |o: usize| u64::from_le_bytes(area[o..o + 8].try_into().unwrap());
         let mxcsr = u32::from_le_bytes(area[24..28].try_into().unwrap());
+
         let model = u64_at(512) & !xcr0 == 0
             && u64_at(520) == 0
             && area[528..576].iter().all(|&b| b == 0)
@@ -87,6 +90,7 @@ fn check_xsave(area: &[u8], xcr0: u64, mask: u32) {
             assert!(layout::xsave_loadable(area, u64::MAX, u32::MAX));
         }
     }
+
     if area.len() >= 32 {
         let recorded = u32::from_le_bytes(area[28..32].try_into().unwrap());
         let expected = if recorded == 0 { 0xFFBF } else { recorded };

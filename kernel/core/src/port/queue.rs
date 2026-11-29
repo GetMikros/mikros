@@ -89,6 +89,7 @@ impl<C> Queue<C> {
         if self.registrations >= REGISTRATIONS_MAX {
             return Err(Error::NoResources);
         }
+
         self.room()?;
         charge()?;
         self.registrations += 1;
@@ -118,6 +119,7 @@ impl<C> Queue<C> {
         if self.users >= USER_MAX {
             return Err(Error::ShouldWait);
         }
+
         let mut copy = *bytes;
         copy[0x08..0x0C].copy_from_slice(&USER.to_le_bytes());
         copy[0x0C..0x10].fill(0);
@@ -133,6 +135,7 @@ impl<C> Queue<C> {
         charge: impl FnOnce() -> Result<C, Error>,
     ) -> Result<(), Error> {
         self.room()?;
+
         let charge = charge()?;
         // A kernel packet counts as a user packet until read.
         self.users += 1;
@@ -197,6 +200,7 @@ pub struct Wait {
     pub koid: u64,
     /// The signals waited for, for a wait on signals.
     pub mask: u32,
+
     pub edge: bool,
     pub key: u64,
     /// The process and handle the wait was made through.
@@ -226,6 +230,7 @@ pub struct Registration<X> {
     last: u32,
     /// Whether a packet of the registration is queued and unread.
     queued: bool,
+
     /// Set once the wait has ended, and its watch with it, until the
     /// registration is removed.
     done: bool,
@@ -244,6 +249,7 @@ impl<X> Registration<X> {
             wait,
             last: 0,
             queued: false,
+
             done: false,
             watch_ends_later: false,
             cascade: None,
@@ -285,6 +291,7 @@ impl<X: Target> Registration<X> {
         if !self.extra.exists() {
             return false;
         }
+
         if !core::mem::replace(&mut self.queued, true) {
             let w = &self.wait;
             let origin = Origin {
@@ -292,6 +299,7 @@ impl<X: Target> Registration<X> {
                 process: w.process,
                 handle: w.handle,
             };
+
             if let Some(cascade) = self.extra.deliver(packet(w.key, kind, 0, payload), origin) {
                 self.cascade = Some(cascade);
             }
@@ -372,6 +380,7 @@ impl<X: Target> Registrations<X> {
         }
         let cascade = registration.cascade.take();
         let ended = now != 0 && !registration.wait.edge;
+
         let back = if ended {
             registration.done = true;
             Some(registration)
@@ -407,6 +416,7 @@ impl<X: Target> Registrations<X> {
                 continue;
             }
             let now = signals & r.wait.mask;
+
             let end = if r.wait.edge {
                 let before = core::mem::replace(&mut r.last, now);
                 now & !before != 0 && !r.fire(signals)
@@ -416,12 +426,14 @@ impl<X: Target> Registrations<X> {
                     true
                 }
             };
+
             if end {
                 r.done = true;
                 r.watch_ends_later = later;
                 ended += 1;
             }
         }
+
         self.ended += ended;
         ended
     }
@@ -436,6 +448,7 @@ impl<X: Target> Registrations<X> {
             let found = next
                 .take()
                 .or_else(|| self.list.iter_mut().find_map(|r| r.cascade.take()));
+
             let Some((koid, signals)) = found else {
                 return;
             };
@@ -448,6 +461,7 @@ impl<X: Target> Registrations<X> {
     pub fn timeline_raised(&mut self, koid: u64, value: u64) {
         for r in &mut self.list {
             let reached = r.wait.threshold.is_some_and(|t| t <= value);
+
             if r.wait.koid == koid && reached && !r.done {
                 r.queue(TIMELINE, &value.to_le_bytes());
                 r.done = true;
@@ -487,6 +501,7 @@ impl<X: Target> Registrations<X> {
             if r.done {
                 self.ended -= 1;
             }
+
             if out.len() < out.capacity() {
                 out.push(r);
             } else {
@@ -566,6 +581,7 @@ mod tests {
         assert!(register(&mut list, &port, wait(2, 0b10, false), 0));
         assert!(register(&mut list, &port, wait(3, 0b10, true), 0));
         assert_eq!(keys(&port), [10]);
+
         assert_eq!(list.signals_changed(7, 0b10), 1);
         assert_eq!(list.signals_changed(7, 0b10), 0);
         assert_eq!(keys(&port), [20, 30]);
@@ -594,6 +610,7 @@ mod tests {
         assert_eq!(list.signals_changed(7, 1), 0);
         assert_eq!(keys(&a), [10, 40]);
         assert_eq!(keys(&b), [20, 30]);
+
         // The one-shot wait ended while the waits on 7 fired, so its
         // watch of 9 ends later.
         let ended: std::vec::Vec<_> = list.iter().filter(|r| r.is_done()).collect();
@@ -620,6 +637,7 @@ mod tests {
         assert!(register(&mut list, &port, wait(1, 1, false), 0));
         assert!(register(&mut list, &port, wait(2, 2, false), 0));
         assert!(!list.any_ended());
+
         list.signals_changed(7, 1);
         assert!(list.any_ended());
         let mut out = vec::Vec::with_capacity(1);
@@ -638,6 +656,7 @@ mod tests {
         assert_eq!(q.queue_user(&bytes, || Ok(1)), Err(Error::ShouldWait));
         let p = q.take().unwrap();
         assert_eq!(&p.bytes[8..16], &[2, 0, 0, 0, 0, 0, 0, 0]);
+
         q.add_registration(|| Ok(())).unwrap();
         let origin = Origin {
             id: 1,

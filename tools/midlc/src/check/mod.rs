@@ -45,6 +45,7 @@ pub struct Checked {
 pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
     let mut errors = Errors::default();
     let mut libraries: BTreeMap<String, Vec<&ast::File>> = BTreeMap::new();
+
     for file in files {
         let name = file.library.text();
         if !file.library.parts.iter().all(|p| {
@@ -57,6 +58,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
                     .error("library names are lowercase identifiers joined by dots"),
             );
         }
+
         libraries.entry(name).or_default().push(file);
     }
     let mut decls: HashMap<String, (&ast::Decl, Scope)> = HashMap::new();
@@ -66,6 +68,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
             let Some(library) = errors.take(window(&file.attrs, None, &file.library.span)) else {
                 continue;
             };
+
             for using in &file.usings {
                 if !libraries.contains_key(&using.text()) {
                     errors.push(
@@ -75,6 +78,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
                     );
                 }
             }
+
             let scope = Scope {
                 library: name.clone(),
                 usings: file.usings.iter().map(ast::Path::text).collect(),
@@ -86,6 +90,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
                     continue;
                 }
                 let full = format!("{name}.{}", decl.name);
+
                 match decls.entry(full) {
                     Entry::Occupied(_) => errors.push(
                         decl.span
@@ -125,6 +130,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
         for file in &libraries[&name] {
             for decl in &file.decls {
                 let full = format!("{name}.{}", decl.name);
+
                 // A declaration declared twice is checked once.
                 if let Some((found, scope)) = decls.get(&full)
                     && std::ptr::eq(*found, decl)
@@ -132,6 +138,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
                 {
                     library.decls.push(Decl {
                         name: decl.name.clone(),
+
                         doc: decl.attrs.doc.clone(),
                         kind,
                     });
@@ -148,6 +155,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
         errors.take(limits::messages_fit(&model, &decls));
     }
     let mut seen = HashSet::new();
+
     let mut references = checker.references.into_inner();
     references.retain(|r| seen.insert((r.span.file.clone(), r.span.line, r.span.col)));
     Checked {
@@ -194,6 +202,7 @@ impl Scope {
             .chain(&self.usings)
             .filter(ends)
             .collect::<Vec<_>>();
+
         found.sort();
         found.dedup();
         match found.as_slice() {
@@ -216,6 +225,7 @@ fn order(libraries: &BTreeMap<String, Vec<&ast::File>>) -> Result<Vec<String>, E
     ) -> Result<(), Error> {
         match state.get(name) {
             Some(true) => return Ok(()),
+
             Some(false) => {
                 let span = &libraries[name][0].library.span;
                 return Err(span.error(format!(
@@ -236,6 +246,7 @@ fn order(libraries: &BTreeMap<String, Vec<&ast::File>>) -> Result<Vec<String>, E
                 visit(&using.text(), libraries, state, out)?;
             }
         }
+
         state.insert(name.to_string(), true);
         out.push(name.to_string());
         Ok(())
@@ -265,6 +276,7 @@ impl Checker<'_> {
     ) -> Result<(String, &ast::Decl, &Scope), Error> {
         let full = match path.parts.as_slice() {
             [name] => format!("{}.{name}", scope.library),
+
             [library @ .., name] => {
                 let library = library.join(".");
                 if library == scope.library || scope.usings.contains(&library) {
@@ -285,6 +297,7 @@ impl Checker<'_> {
                 });
                 Ok((full, decl, scope))
             }
+
             None => Err(path.span.error(format!(
                 "`{}` is not declared or not available",
                 path.text()
@@ -298,6 +311,7 @@ impl Checker<'_> {
             A::Const { .. } | A::Enum { .. } | A::Bits { .. } => self.value_decl(decl, scope)?,
             A::Alias(ty) => DeclKind::Alias(self.ty(scope, ty)?),
             A::Struct(members) => DeclKind::Struct(self.fields(scope, members)?),
+
             A::Union {
                 strictness,
                 members,
@@ -317,6 +331,7 @@ impl Checker<'_> {
                 continue;
             }
             unique(&m.name, &m.span, out.iter().map(|o| &o.name))?;
+
             out.push(Field {
                 name: m.name.clone(),
                 doc: m.attrs.doc.clone(),
@@ -345,6 +360,7 @@ impl Checker<'_> {
                     m.ordinal
                 )));
             }
+
             let ty = self.ty(scope, &m.ty)?;
             if optional(&ty) {
                 let what = if union { "union" } else { "table" };
@@ -368,6 +384,7 @@ impl Checker<'_> {
             if !scope.includes(&m.attrs, &m.span, self.version)? {
                 continue;
             }
+
             unique(&m.name, &m.span, out.iter().map(|o| &o.name))?;
             if !(1..1 << 31).contains(&m.ordinal) || out.iter().any(|o| o.ordinal == m.ordinal) {
                 return Err(m.span.error(format!(
@@ -398,6 +415,7 @@ impl Checker<'_> {
                                 }
                                 _ => false,
                             };
+
                             if !fits {
                                 return Err(e
                                     .name

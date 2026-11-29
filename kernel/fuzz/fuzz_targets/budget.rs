@@ -67,6 +67,7 @@ enum Op {
         pages: bool,
         amount: Amount,
     },
+
     /// Releases part of a budget's direct charges.
     Release {
         budget: u8,
@@ -96,6 +97,7 @@ enum Op {
         kernel: Limit,
         pages: Limit,
     },
+
     SetThresholds {
         budget: u8,
         kernel: Limit,
@@ -111,6 +113,7 @@ struct Node {
     /// The budget charged `BUDGET_COST` for this one.
     charged: Option<usize>,
     limits: [u64; 2],
+
     thresholds: [u64; 2],
     /// Charges made through the handle and not yet released.
     direct: [u64; 2],
@@ -167,6 +170,7 @@ impl Model {
         for i in (0..self.nodes.len()).rev() {
             let n = &self.nodes[i];
             alive[i] |= n.handle.is_some();
+
             if alive[i] {
                 for j in n.parent.into_iter().chain(n.charged) {
                     alive[j] = true;
@@ -184,6 +188,7 @@ impl Model {
         for h in &self.held {
             own[h.budget][0] += u128::from(h.bytes);
         }
+
         for s in &self.scratch {
             if let Some(b) = s.budget {
                 own[b][0] += u128::from(s.bytes);
@@ -202,6 +207,7 @@ impl Model {
         let alive = self.alive();
         let own = self.own(&alive);
         let mut used = vec![[0u128; 2]; self.nodes.len()];
+
         for (i, o) in own.iter().enumerate() {
             for b in self.path(i) {
                 used[b][0] += o[0];
@@ -241,6 +247,7 @@ impl Model {
             let mut put = |at: usize, v: u64| info[at..at + 8].copy_from_slice(&v.to_le_bytes());
             put(0x00, n.limits[0]);
             put(0x08, u[0]);
+
             put(0x10, n.limits[1]);
             put(0x18, u[1]);
             put(0x28, n.thresholds[0]);
@@ -275,6 +282,7 @@ impl Model {
         } else {
             (len + additional).max(2 * capacity).max(4)
         };
+
         let added = target.saturating_sub(capacity) as u64 * 8;
         if room.bytes.checked_add(added).is_none() {
             return;
@@ -288,6 +296,7 @@ impl Model {
             room.scratch.reserve(&mut room.vec, additional)
         };
         assert_eq!(result, if fits { Ok(()) } else { Err(Error::NoResources) });
+
         if fits {
             assert!(room.vec.capacity() >= len + additional);
             room.bytes += added;
@@ -308,6 +317,7 @@ fuzz_target!(|ops: Vec<Op>| {
         nodes: vec![Node {
             parent: None,
             charged: None,
+
             limits: [UNLIMITED; 2],
             thresholds: [UNLIMITED; 2],
             direct: [0; 2],
@@ -315,6 +325,7 @@ fuzz_target!(|ops: Vec<Op>| {
             weak: Arc::downgrade(&root),
             handle: Some(root),
         }],
+
         held: Vec::new(),
         scratch: Vec::new(),
     };
@@ -328,6 +339,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 charge,
             } => {
                 let Some((p, parent)) = m.live(parent) else { continue };
+
                 if m.nodes.len() == MAX_BUDGETS {
                     continue;
                 }
@@ -344,6 +356,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     continue;
                 };
                 assert!(fits);
+
                 m.nodes.push(Node {
                     parent: Some(p),
                     charged: charge.map(|c| c.0),
@@ -373,6 +386,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     m.charge(i, &b, usize::from(pages), amount.get());
                 }
             }
+
             Op::Release { budget, pages, part } => {
                 let Some((i, b)) = m.live(budget) else { continue };
                 let kind = usize::from(pages);
@@ -390,6 +404,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 let Some((i, b)) = m.live(budget) else { continue };
                 let amount = amount.get();
                 let fits = m.fits(i, 0, amount);
+
                 match b.hold_kernel(amount) {
                     Ok(held) => {
                         assert!(fits);
@@ -409,6 +424,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     m.held.swap_remove(i);
                 }
             }
+
             Op::NewScratch(budget) => {
                 let budget = budget.and_then(|b| m.live(b));
                 m.scratch.push(ScratchRoom {
@@ -427,6 +443,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 if room.bytes.checked_add(amount).is_none() {
                     continue;
                 }
+
                 let fits = room.budget.is_none_or(|b| m.fits(b, 0, amount));
                 let room = &mut m.scratch[s];
                 let result = room.scratch.charge(amount);
@@ -453,6 +470,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     m.scratch.swap_remove(i);
                 }
             }
+
             Op::SetLimits {
                 budget,
                 kernel,
@@ -480,6 +498,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 b.add_process();
                 m.nodes[i].processes += 1;
             }
+
             Op::RemoveProcess(i) => {
                 let Some((i, b)) = m.live(i) else { continue };
                 if m.nodes[i].processes > 0 {
@@ -501,6 +520,7 @@ fuzz_target!(|ops: Vec<Op>| {
         }
         n.direct = [0; 2];
     }
+
     for n in &mut m.nodes[1..] {
         n.handle = None;
     }

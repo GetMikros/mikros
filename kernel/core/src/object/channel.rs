@@ -7,6 +7,7 @@ use super::{Header, Object, ObjectType, signals};
 use crate::fallible::try_arc;
 use crate::status::Error;
 use crate::sync::SpinLock;
+
 use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
@@ -102,6 +103,7 @@ fn endpoint_in(entry: &Entry) -> Option<&Endpoint> {
 /// how many still do.
 fn leave(core: &Core) -> usize {
     let left = core.queued.fetch_sub(1, Ordering::Relaxed) - 1;
+
     match left {
         0 => TRANSIT.lock().remove(core),
         // The one left may not be the one `holder` names.
@@ -126,6 +128,7 @@ fn left_queue(core: &Core) {
 /// does not destroy them inside the drop.
 fn take_last(message: &mut Message, list: &mut Option<Arc<Core>>) {
     let mut i = 0;
+
     while i < message.handles.len() {
         let entry = &message.handles[i];
         if queued_core(entry).is_none() || Arc::strong_count(&entry.object) != 1 {
@@ -133,6 +136,7 @@ fn take_last(message: &mut Message, list: &mut Option<Arc<Core>>) {
             continue;
         }
         let entry = message.handles.swap_remove(i);
+
         let core = super::downcast::<Core>(entry.object.clone()).expect("a queued endpoint");
         drop(entry);
         left_queue(&core);
@@ -150,6 +154,7 @@ fn to_queued(entries: &mut [Entry], holder: &Weak<Core>) {
         let Some(core) = endpoint_in(entry).map(|e| e.core.clone()) else {
             continue;
         };
+
         if core.queued.fetch_add(1, Ordering::Relaxed) == 0 {
             TRANSIT.lock().add(&core);
             *core.holder.lock() = holder.clone();
@@ -171,11 +176,13 @@ fn to_handles(entries: &mut [Entry], holder: &Weak<Core>) -> Result<(), Error> {
             continue;
         }
         let core = super::downcast::<Core>(entries[i].object.clone()).expect("a queued endpoint");
+
         match core.endpoint_of() {
             Ok(endpoint) => {
                 leave(&core);
                 entries[i].object = endpoint;
             }
+
             Err(e) => {
                 to_queued(&mut entries[..i], holder);
                 return Err(e);
@@ -288,6 +295,7 @@ impl Drop for Endpoint {
     fn drop(&mut self) {
         if self.core.queued.load(Ordering::Relaxed) > 0 {
             touch(&self.core);
+
             if !held_by_endpoint(&self.core) {
                 need_collection();
             }
@@ -313,6 +321,7 @@ pub struct Core {
     shared: Arc<SpinLock<Shared>>,
     /// Told when the peer is destroyed.
     observer: SpinLock<Option<Weak<dyn PeerObserver>>>,
+
     /// The `Endpoint` that refers to this, if one does.
     outer: SpinLock<Weak<Endpoint>>,
     /// The number of queued messages that carry this endpoint.
@@ -329,6 +338,7 @@ pub struct Core {
     /// how many of the references counted come from that set, whether it
     /// is reachable, and the next endpoint to examine.
     member: AtomicU64,
+
     internal: AtomicUsize,
     live: AtomicBool,
     next: SpinLock<Option<Arc<Core>>>,
@@ -366,6 +376,7 @@ impl Core {
         if let Some(budget) = budget {
             budget.charge_kernel(CHANNEL_COST)?;
         }
+
         // Shared releases the charge when it goes, also on failure here.
         let shared = try_arc(SpinLock::new(
             crate::lock_order::CHANNEL_SHARED,
@@ -379,6 +390,7 @@ impl Core {
         let end = |side| {
             let header = Header::new(ObjectType::Channel);
             header.update_signals(0, signals::WRITABLE);
+
             try_arc(Core {
                 header,
                 side,
@@ -387,6 +399,7 @@ impl Core {
                 outer: SpinLock::new(crate::lock_order::CHANNEL_OUTER, Weak::new()),
                 queued: AtomicUsize::new(0),
                 slot: AtomicUsize::new(usize::MAX),
+
                 holder: SpinLock::new(crate::lock_order::CHANNEL_HOLDER, Weak::new()),
                 member: AtomicU64::new(0),
                 internal: AtomicUsize::new(0),
@@ -395,6 +408,7 @@ impl Core {
                 dying: SpinLock::new(crate::lock_order::CHANNEL_DYING, None),
             })
         };
+
         let (a, b) = (end(0)?, end(1)?);
         shared.lock().ends = [Arc::downgrade(&a), Arc::downgrade(&b)];
         Ok((a, b))
@@ -448,6 +462,7 @@ impl Core {
             .get(..4)
             .map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes")))
             .filter(|id| id & CALL_ID != 0);
+
         // Room in `TRANSIT` for the endpoints the message carries is
         // made first, as only that can fail once the message is placed.
         let mut message = message;
@@ -467,6 +482,7 @@ impl Core {
                 let koid = peer.upgrade().map_or(0, |p| p.header.koid());
                 return Ok(Some((koid, id)));
             }
+
             if let Some(i) = queue.abandoned.iter().position(|a| a.0 == id) {
                 let abandoned = queue.abandoned.swap_remove(i);
                 // The message and its handles are dropped with no lock
@@ -490,6 +506,7 @@ impl Core {
         if queue.full() {
             self.header.update_signals(signals::WRITABLE, 0);
         }
+
         // The peer is set READABLE while the lock is held, so a reader
         // cannot clear it before it is set. Dropping the upgraded peer
         // may destroy it, which takes the lock, so that waits.
@@ -508,6 +525,7 @@ impl Core {
     pub fn unwrite(&self, matches: impl Fn(&Message) -> bool) -> Option<Message> {
         let mut shared = self.shared.lock();
         let peer = shared.ends[self.peer_side()].clone();
+
         let queue = &mut shared.queues[self.peer_side()];
         let i = queue.messages.iter().position(matches)?;
         let message = queue.messages.remove(i).expect("found above");
@@ -538,6 +556,7 @@ impl Core {
     pub fn begin_call(&self, budget: Option<&Arc<Budget>>) -> Result<u32, Error> {
         let charge = budget.map(|b| b.hold_kernel(CALL_COST)).transpose()?;
         let mut shared = self.shared.lock();
+
         // Its retired IDs stop counting once the peer is gone, as no
         // late reply can come (MIKSPEC-0009.R34).
         if shared.ends[self.peer_side()].strong_count() == 0 {
@@ -555,6 +574,7 @@ impl Core {
             .abandoned
             .try_reserve(queue.calls.len() + 1)
             .map_err(|_| Error::NoMemory)?;
+
         let id = loop {
             let id = CALL_ID | (queue.next_id & !CALL_ID);
             queue.next_id = queue.next_id.wrapping_add(1);
@@ -564,6 +584,7 @@ impl Core {
                 break id;
             }
         };
+
         queue.calls.push(Call {
             id,
             reply: None,
@@ -579,6 +600,7 @@ impl Core {
     pub fn take_reply(&self, id: u32) -> Result<Option<Message>, Error> {
         let mut shared = self.shared.lock();
         let holder = shared.ends[self.side].clone();
+
         let calls = &mut shared.queues[self.side].calls;
         let Some(i) = calls.iter().position(|c| c.id == id && c.reply.is_some()) else {
             return Ok(None);
@@ -595,6 +617,7 @@ impl Core {
         let mut shared = self.shared.lock();
         let queue = &mut shared.queues[self.side];
         let i = queue.calls.iter().position(|c| c.id == id)?;
+
         let Call { reply, charge, .. } = queue.calls.swap_remove(i);
         if reply.is_none() {
             debug_assert!(queue.abandoned.len() < queue.abandoned.capacity());
@@ -639,6 +662,7 @@ impl Core {
         let mut shared = self.shared.lock();
         let peer = shared.ends[self.peer_side()].clone();
         let holder = shared.ends[self.side].clone();
+
         let queue = &mut shared.queues[self.side];
         let Some(message) = queue.messages.front_mut() else {
             return Err(match peer.strong_count() {
@@ -658,6 +682,7 @@ impl Core {
                 return Err(e);
             }
         };
+
         let message = queue.messages.pop_front().expect("checked above");
         queue.bytes -= message.bytes.len();
         if queue.messages.is_empty() {
@@ -705,6 +730,7 @@ impl Drop for Core {
             let queue = core::mem::take(&mut shared.queues[self.side]);
             (queue, shared.ends[self.peer_side()].clone())
         };
+
         if let Some(peer) = peer.upgrade() {
             peer.header
                 .update_signals(signals::WRITABLE, signals::PEER_CLOSED);
@@ -723,6 +749,7 @@ impl Drop for Core {
 fn destroy_queue(queue: Queue) {
     let mut list = None;
     discard(queue, &mut list);
+
     while let Some(core) = list.take() {
         list = core.dying.lock().take();
         let queue = mem::take(&mut core.shared.lock().queues[core.side]);
@@ -739,6 +766,7 @@ fn discard(queue: Queue, list: &mut Option<Arc<Core>>) {
     let Queue {
         messages, calls, ..
     } = queue;
+
     let replies = calls.into_iter().filter_map(|c| c.reply);
     for mut message in messages.into_iter().chain(replies) {
         let count = 1 + message.handles.len();
@@ -782,6 +810,7 @@ impl Transit {
                 self.free_count -= 1;
                 index
             }
+
             None => {
                 self.slots.push(used);
                 self.slots.len() - 1
@@ -818,6 +847,7 @@ static TRANSIT: SpinLock<Transit> = SpinLock::new(
 );
 /// Numbers collections, so that marks of an earlier one do not count.
 static COLLECTION: AtomicU64 = AtomicU64::new(0);
+
 /// Set when an endpoint that the running collection has not found
 /// reachable changes while it counts, which makes what it counted wrong.
 static DISTURBED: AtomicBool = AtomicBool::new(false);
@@ -856,6 +886,7 @@ pub fn collect_if_needed() {
     if !NEEDED.load(Ordering::Acquire) || COLLECTING.swap(true, Ordering::AcqRel) {
         return;
     }
+
     'needed: while NEEDED.swap(false, Ordering::AcqRel) {
         for _ in 0..ATTEMPTS {
             if collect() {
@@ -877,10 +908,12 @@ pub fn collection_pending() -> bool {
 /// Calls `f` with each endpoint in `TRANSIT`, holding a reference to it.
 fn each_in_transit(mut f: impl FnMut(&Arc<Core>)) {
     let mut i = 0;
+
     loop {
         let Some(core) = TRANSIT.lock().get(i) else {
             break;
         };
+
         if let Some(core) = core {
             f(&core);
             // The last reference may go here, with no lock held.
@@ -908,6 +941,7 @@ fn carried(core: &Core, mut f: impl FnMut(&Entry, &Core)) -> usize {
     let queue = &shared.queues[core.side];
     let replies = queue.calls.iter().filter_map(|c| c.reply.as_ref());
     let mut count = 0;
+
     for message in queue.messages.iter().chain(replies) {
         count += 1;
         for entry in &message.handles {
@@ -923,6 +957,7 @@ fn carried(core: &Core, mut f: impl FnMut(&Entry, &Core)) -> usize {
 /// had not found reachable changed while it counted.
 fn collect() -> bool {
     let collection = COLLECTION.fetch_add(1, Ordering::Relaxed) + 1;
+
     // The examined set: every endpoint that a queued message carries.
     each_in_transit(|core| {
         core.member.store(collection, Ordering::Relaxed);
@@ -944,6 +979,7 @@ fn collect() -> bool {
         });
         crate::sync::destroyed(count);
     });
+
     // Any other reference makes an endpoint reachable, and with it the
     // endpoints that messages queued toward it carry. The reference that
     // `members` holds is left out.
@@ -957,6 +993,7 @@ fn collect() -> bool {
             reachable = Some(core.clone());
         }
     });
+
     while let Some(core) = reachable.take() {
         reachable = core.next.lock().take();
         let count = carried(&core, |entry, x| {
@@ -968,6 +1005,7 @@ fn collect() -> bool {
                 reachable = Some(x);
             }
         });
+
         drop(core);
         crate::sync::destroyed(1 + count);
     }
@@ -975,6 +1013,7 @@ fn collect() -> bool {
     if DISTURBED.load(Ordering::Acquire) {
         return false;
     }
+
     // Nothing reaches the rest, so nothing can change them: their queues
     // are discarded, which destroys them once the last message carrying
     // each is gone.
@@ -1032,6 +1071,7 @@ mod tests {
         // b's queue carries d and d's queue carries b.
         a.write(carrying(&d)).ok().unwrap();
         c.write(carrying(&b)).ok().unwrap();
+
         let (b_core, d_core) = (Arc::downgrade(&b.core), Arc::downgrade(&d.core));
         drop((a, b, c, d));
         assert!(b_core.upgrade().is_some() && d_core.upgrade().is_some());
@@ -1052,6 +1092,7 @@ mod tests {
         f.write(carrying(&c)).ok().unwrap();
         drop((c, e));
         collect_now();
+
         let mut got = None;
         b.read::<Error>(|_, h| {
             got = super::super::downcast::<Endpoint>(h[0].object.clone());
@@ -1069,6 +1110,7 @@ mod tests {
         // A collection would hold references of its own for a moment.
         let _one = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
         let worker = std::thread::Builder::new().stack_size(32 * 1024);
+
         let handle = worker
             .spawn(|| {
                 let budget = Budget::child(&Budget::root(), u64::MAX, u64::MAX, None).unwrap();
@@ -1079,6 +1121,7 @@ mod tests {
                     writer.write(carrying(&last)).ok().unwrap();
                     last = end;
                 }
+
                 drop(last);
                 assert_eq!(used(&budget), 0);
             })
@@ -1095,6 +1138,7 @@ mod tests {
         // A read that is not accepted leaves it as it was.
         assert_eq!(b.read(|_, _| Err(Error::NoMemory)), Err(Error::NoMemory));
         assert!(held_by_endpoint(&c.core));
+
         // Carried twice, or toward an endpoint nothing refers to, it is not.
         a.write(carrying(&c)).ok().unwrap();
         assert!(!held_by_endpoint(&c.core));
@@ -1114,6 +1158,7 @@ mod tests {
         a.write(carrying(&c)).ok().unwrap();
         assert_ne!(c.core.slot.load(Ordering::Relaxed), usize::MAX);
         read(&b).unwrap();
+
         assert_eq!(c.core.slot.load(Ordering::Relaxed), usize::MAX);
         // A message that is dropped unread frees its place too.
         a.write(carrying(&d)).ok().unwrap();
@@ -1139,6 +1184,7 @@ mod tests {
                 }
                 // b and d carry each other, and b also carries the chain.
                 let (a, b) = Endpoint::pair(Some(&budget)).unwrap();
+
                 let (c, d) = Endpoint::pair(Some(&budget)).unwrap();
                 a.write(carrying(&last)).ok().unwrap();
                 a.write(carrying(&d)).ok().unwrap();
@@ -1184,6 +1230,7 @@ mod tests {
         assert!(a.unwrite(|m| m.bytes == [3]).is_none());
         // Messages written toward `a` are not this endpoint's to remove.
         b.write(message(&[2], vec![])).ok().unwrap();
+
         assert_eq!(a.unwrite(|m| m.bytes == [2]).unwrap().bytes, [2]);
         assert!(a.unwrite(|m| m.bytes == [2]).is_none());
         assert_eq!(read(&b).unwrap().0, [1]);
@@ -1204,6 +1251,7 @@ mod tests {
             b.write(message(&reply, vec![])).ok(),
             Some(Some((a.header().koid(), two)))
         );
+
         // A reply is not queued and does not make the caller readable.
         assert_eq!(read(&a), Err(Error::ShouldWait));
         assert_eq!(a.header().signals() & signals::READABLE, 0);
@@ -1224,6 +1272,7 @@ mod tests {
         let (a, b) = Endpoint::pair(None).unwrap();
         let id = a.begin_call(Some(&small)).unwrap();
         assert_eq!(a.begin_call(Some(&small)), Err(Error::NoResources));
+
         // An abandoned call stays charged until its late reply comes.
         assert!(a.abandon_call(id).is_none());
         assert_eq!(used(&small), CALL_COST);
@@ -1243,6 +1292,7 @@ mod tests {
         let next = a.begin_call(None).unwrap();
         assert_ne!(next, id);
         assert_eq!(b.write(message(&id.to_le_bytes(), vec![])).ok(), Some(None));
+
         assert_eq!(read(&a), Err(Error::ShouldWait));
         // Only the first late reply is discarded.
         assert_eq!(b.write(message(&id.to_le_bytes(), vec![])).ok(), Some(None));
@@ -1262,6 +1312,7 @@ mod tests {
             assert!(queue.abandoned.capacity() >= queue.abandoned.len() + queue.calls.len());
             queue.abandoned.capacity()
         };
+
         for &id in &ids {
             assert!(a.abandon_call(id).is_none());
         }
@@ -1285,6 +1336,7 @@ mod tests {
         assert_eq!(a.begin_call(None), Err(Error::NoResources));
         // A late reply frees its ID.
         let late = CALL_ID;
+
         assert_eq!(
             b.write(message(&late.to_le_bytes(), vec![])).ok(),
             Some(None)
@@ -1301,6 +1353,7 @@ mod tests {
         assert_eq!(a.header().signals(), signals::WRITABLE);
         a.write(message(b"one", vec![])).ok().unwrap();
         a.write(message(b"two", vec![])).ok().unwrap();
+
         assert_eq!(read(&a), Err(Error::ShouldWait));
         assert_eq!(b.header().signals(), signals::WRITABLE | signals::READABLE);
         assert_eq!(read(&b).unwrap().0, b"one");
@@ -1350,6 +1403,7 @@ mod tests {
         b.write(message(b"to a", vec![entry])).ok().unwrap();
         a.write(message(b"to b", vec![])).ok().unwrap();
         drop(a);
+
         assert!(weak.upgrade().is_none());
         assert_eq!(
             b.header().signals(),
@@ -1369,6 +1423,7 @@ mod tests {
                 self.0.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
         }
+
         let count = Arc::new(Count(Default::default()));
         let (a, b) = Endpoint::pair(None).unwrap();
         let weak: Weak<dyn PeerObserver> = Arc::downgrade(&count) as _;
@@ -1386,6 +1441,7 @@ mod tests {
         let m = Message::new(vec![1, 2, 3], Vec::new(), Some(&budget)).unwrap();
         a.write(m).ok().unwrap();
         let used = |b: &Budget| u64::from_le_bytes(b.info()[8..16].try_into().unwrap());
+
         assert!(used(&budget) >= CHANNEL_COST + 3);
         read(&b).unwrap();
         assert_eq!(used(&budget), CHANNEL_COST);
@@ -1403,6 +1459,7 @@ mod tests {
         a.write(m).ok().unwrap();
         let used = |b: &Budget| u64::from_le_bytes(b.info()[8..16].try_into().unwrap());
         let charged = used(&budget);
+
         let (len, message) = b.take(|bytes, _| Ok::<_, Error>(bytes.len())).unwrap();
         assert_eq!((len, message.bytes.as_slice()), (3, &[1, 2, 3][..]));
         assert_eq!(b.header().signals() & signals::READABLE, 0);

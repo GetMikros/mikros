@@ -27,6 +27,7 @@ impl dmar::Config for Config<'_> {
             return 0xFF;
         }
         let at = usize::from(segment)
+
             ^ usize::from(bus) << 8
             ^ usize::from(device) << 3
             ^ usize::from(function)
@@ -43,6 +44,7 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(Some(fadt)) = tables.find(*b"FACP") {
         let _ = acpi::pm_timer(fadt);
     }
+
     if let Ok(Some(hpet)) = tables.find(*b"HPET") {
         let _ = acpi::hpet_base(hpet);
     }
@@ -62,6 +64,7 @@ fuzz_target!(|data: &[u8]| {
                 segment,
                 base,
                 include_all,
+
                 scopes,
             } = structure
             {
@@ -69,6 +72,7 @@ fuzz_target!(|data: &[u8]| {
                     segment,
                     base,
                     include_all,
+
                     targets: scopes
                         .iter()
                         .filter_map(|s| s.resolve(segment, &config))
@@ -97,6 +101,7 @@ fuzz_target!(|data: &[u8]| {
         }
         let _ = ivrs::reserved(table);
     }
+
     if let Ok(Some(table)) = tables.find(*b"MCFG") {
         for ecam in acpi::ecams(table) {
             let _ = ecam.address(ecam.buses.0, 31, 7, 0xFFF);

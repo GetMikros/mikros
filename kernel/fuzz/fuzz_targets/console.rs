@@ -62,6 +62,7 @@ impl Model {
         if self.rows == 0 {
             return;
         }
+
         for &b in bytes {
             let code = match b {
                 b'\n' => {
@@ -72,6 +73,7 @@ impl Model {
                 0x20..=0x7E => b,
                 _ => 0xFF,
             };
+
             if self.column == self.columns {
                 self.new_line();
             }
@@ -87,6 +89,7 @@ fn check(p: &Pixels, m: &Model, text: u32) {
         for x in 0..l.stride {
             let at = p.pixels[y * l.stride + x];
             let (column, row) = (x / CELL_WIDTH, y / CELL_HEIGHT);
+
             let want = if x >= l.width {
                 UNTOUCHED
             } else if column < m.columns && row < m.rows {
@@ -95,11 +98,13 @@ fn check(p: &Pixels, m: &Model, text: u32) {
                     0x20..=0x7E => &PRINTABLE[usize::from(code - 0x20)],
                     _ => &REPLACEMENT,
                 };
+
                 let on = glyph[y % CELL_HEIGHT] & 0x80 >> (x % CELL_WIDTH) != 0;
                 if on { text } else { 0 }
             } else {
                 0
             };
+
             assert_eq!(at, want, "pixel {x},{y}");
         }
     }
@@ -114,6 +119,7 @@ fuzz_target!(|input: Input| {
         stride: width + usize::from(input.padding % 4),
         masks: input.masks,
     };
+
     let columns = width / CELL_WIDTH;
     let fit = columns * (height / CELL_HEIGHT);
     let count = input.fewer_cells.map_or(fit, |f| fit.saturating_sub(usize::from(f) % 8));
@@ -132,6 +138,7 @@ fuzz_target!(|input: Input| {
         column: 0,
         row: 0,
     };
+
     let text = pixel(input.masks, [0xD0; 3]);
     console.clear(&mut p);
     check(&p, &m, text);

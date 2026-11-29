@@ -62,6 +62,7 @@ pub fn start_writer() -> Result<(), Error> {
 /// writer wakes it.
 fn write_out(_: usize) {
     let mut next = DRAWN.load(Ordering::Acquire) + 1;
+
     loop {
         WRITING.store(true, Ordering::Release);
         while next <= LOG.head() {
@@ -70,11 +71,13 @@ fn write_out(_: usize) {
                     crate::arch::console_write(line(&record, b"\n").as_bytes());
                     crate::sched::preempt_point();
                 }
+
                 Lookup::Gone => {}
                 Lookup::Pending => break,
             }
             next += 1;
         }
+
         WRITING.store(false, Ordering::Release);
         let _ = crate::sched::sleep_until(crate::arch::monotonic_now() + WRITER_PERIOD);
     }
@@ -103,6 +106,7 @@ fn append(koid: u64, severity: Severity, source: Source, message: &[u8]) {
         source,
         message,
     );
+
     let writer = writer();
     LOG.drain(|record| {
         crate::arch::debug_write(line(record, b"\r\n").as_bytes());
@@ -156,6 +160,7 @@ impl LogReader {
                 readers.retain(|r| r.strong_count() > 0);
                 readers.try_reserve(1).map_err(|_| Error::NoMemory)?;
                 budget.charge_kernel(Self::COST)?;
+
                 let reader = crate::fallible::try_arc(LogReader {
                     header: Header::new(ObjectType::LogReader),
                     budget: budget.clone(),
@@ -166,6 +171,7 @@ impl LogReader {
             },
             notify,
         )?;
+
         reader.update();
         Ok(reader)
     }

@@ -30,6 +30,7 @@ struct Group {
     /// The group is being moved to a new frame, which the members' writers
     /// wait for, and no page joins it meanwhile.
     moving: bool,
+
     /// The group moved to another frame: nothing joins this one.
     retired: bool,
     /// How many kernel writes into the frame are under way, held by
@@ -49,6 +50,7 @@ impl Group {
         {
             return Ok(());
         }
+
         self.members.try_reserve(1).map_err(|_| Error::NoMemory)?;
         self.members.push(Member {
             koid,
@@ -64,6 +66,7 @@ struct Share {
     /// The slots and orphans that use the frame: the object that owns it
     /// and the pages that use it.
     uses: u64,
+
     /// How many of those are pages of paged objects that use the frame as
     /// one lent to them.
     lent: u64,
@@ -72,6 +75,7 @@ struct Share {
     /// owner and the lent pages share one frame whatever is written, as
     /// one object.
     copies: u64,
+
     /// The budget that paid for this entry, which gets it back when the
     /// entry goes, `None` for an entry nothing was charged for.
     bookkeeping: Option<Arc<Budget>>,
@@ -144,6 +148,7 @@ pub fn lend(
         if let Some((source, index)) = anchor {
             match &mut share.group {
                 Some(group) => group.add(source, index)?,
+
                 None => {
                     let mut group = crate::fallible::try_box(Group {
                         members: Vec::new(),
@@ -156,6 +161,7 @@ pub fn lend(
                 }
             }
         }
+
         share.uses += 1;
         share.lent += 1;
         return Ok(());
@@ -170,6 +176,7 @@ pub fn lend(
                 retired: false,
                 held: 0,
             })?;
+
             group.add(source, index)?;
             Some(group)
         }
@@ -187,6 +194,7 @@ pub fn lend(
             group,
         },
     );
+
     SHARED.fetch_add(1, Ordering::Release);
     Ok(())
 }
@@ -196,6 +204,7 @@ pub fn lend(
 /// Fails with `NoMemory`, changing nothing, without room.
 pub fn landing(phys: u64, mem: &Arc<MemoryObject>, index: u64) -> Result<(), Error> {
     let mut shares = SHARES.lock();
+
     match shares.get_mut(&phys).and_then(|share| share.group.as_mut()) {
         // A group that moved or is moving cannot take the page: the
         // frame it has is not the group's.
@@ -239,6 +248,7 @@ pub fn hold(phys: u64) -> Hold {
     let Some(share) = shares.get_mut(&phys) else {
         return Hold::Plain;
     };
+
     let copies = share.copies;
     match share.group.as_mut() {
         None => Hold::Plain,
@@ -268,6 +278,7 @@ pub fn write_class(phys: u64, copy: bool) -> Write {
     let Some(share) = shares.get(&phys) else {
         return Write::InPlace;
     };
+
     if copy {
         return if share.uses > 1 {
             Write::Break
@@ -275,6 +286,7 @@ pub fn write_class(phys: u64, copy: bool) -> Write {
             Write::InPlace
         };
     }
+
     match (share.copies, share.lent) {
         (0, _) => Write::InPlace,
         (_, 0) => Write::Break,
@@ -302,6 +314,7 @@ pub fn begin_move(phys: u64) -> Begin {
     if share.copies == 0 || share.lent == 0 {
         return Begin::Gone;
     }
+
     let charge = share.charge.clone();
     match share.group.as_mut() {
         Some(group) if group.retired => Begin::Gone,
@@ -338,6 +351,7 @@ pub fn skip_moved(new: u64, kind: Kind) -> bool {
         // did not move, so nobody holds it.
         return kind == Kind::Owner;
     };
+
     share.uses -= 1;
     if kind == Kind::Lent {
         share.lent -= 1;
@@ -362,6 +376,7 @@ pub fn create_moved(
 ) -> Result<(), Error> {
     let mut group = crate::fallible::try_box(Group {
         members: Vec::new(),
+
         moving: false,
         retired: false,
         held: 0,
@@ -372,6 +387,7 @@ pub fn create_moved(
     }
     let mut shares = SHARES.lock();
     let _claim = nodes::claim_insert()?;
+
     shares.insert(
         new,
         Share {
@@ -383,6 +399,7 @@ pub fn create_moved(
             group: Some(group),
         },
     );
+
     SHARED.fetch_add(1, Ordering::Release);
     Ok(())
 }
@@ -404,6 +421,7 @@ pub fn forget_members(phys: u64, koid: u64) {
 /// Empty for a frame that was not lent. Fails with `NoMemory`.
 pub fn members(phys: u64) -> Result<Vec<(Arc<MemoryObject>, u64)>, Error> {
     let mut snapshot: Vec<(Weak<MemoryObject>, u64)> = Vec::new();
+
     loop {
         let shares = SHARES.lock();
         let Some(group) = shares.get(&phys).and_then(|share| share.group.as_ref()) else {
@@ -414,6 +432,7 @@ pub fn members(phys: u64) -> Result<Vec<(Arc<MemoryObject>, u64)>, Error> {
             snapshot.extend(group.members.iter().map(|m| (m.mem.clone(), m.index)));
             break;
         }
+
         let wanted = group.members.len();
         drop(shares);
         snapshot
@@ -445,6 +464,7 @@ pub fn copy(
     caller: Option<&Arc<Budget>>,
 ) -> Result<(), Error> {
     let mut shares = SHARES.lock();
+
     if let Some(share) = shares.get_mut(&phys) {
         // A kernel write into the frame that is under way finishes first.
         if share.group.as_ref().is_some_and(|group| group.held > 0) {
@@ -459,6 +479,7 @@ pub fn copy(
     if let Some(caller) = caller {
         caller.charge_kernel(SHARE_COST)?;
     }
+
     shares.insert(
         phys,
         Share {
@@ -470,6 +491,7 @@ pub fn copy(
             group: None,
         },
     );
+
     SHARED.fetch_add(1, Ordering::Release);
     Ok(())
 }
@@ -512,6 +534,7 @@ pub fn release(phys: u64, kind: Kind) -> Released {
             return Released::Alone;
         };
         share.uses -= 1;
+
         match kind {
             Kind::Owner => {}
             Kind::Lent => share.lent -= 1,
@@ -528,6 +551,7 @@ pub fn release(phys: u64, kind: Kind) -> Released {
             // any slot does. The entry goes, and its charge with it.
             SHARED.fetch_sub(1, Ordering::Release);
             let share = shares.remove(&phys).expect("the entry was just found");
+
             (Released::Used, share.bookkeeping)
         } else {
             SHARED.fetch_sub(1, Ordering::Release);
@@ -572,6 +596,7 @@ mod tests {
         // Two lends of a frame its owner holds: three uses.
         lend(A, None, None).unwrap();
         lend(A, None, None).unwrap();
+
         assert!(is_lent(A));
         assert!(matches!(release(A, Kind::Lent), Released::Used));
         assert!(matches!(release(A, Kind::Owner), Released::Used));
@@ -598,6 +623,7 @@ mod tests {
         lend(A, Some(&budget), None).unwrap();
         // A later lend does not change who is charged.
         let other = Budget::root();
+
         lend(A, Some(&other), None).unwrap();
         assert!(matches!(release(A, Kind::Owner), Released::Used));
         assert!(matches!(release(A, Kind::Lent), Released::Used));
@@ -615,6 +641,7 @@ mod tests {
         // The lender went again, which left the owner alone with the
         // frame, and the entry with it.
         assert!(matches!(release(A, Kind::Lent), Released::Used));
+
         assert!(!is_lent(A));
         // The anchor did not move: nobody holds the frame.
         assert!(skip_moved(A, Kind::Owner));
@@ -635,6 +662,7 @@ mod tests {
         copy(A, None, None).unwrap();
         assert!(has_copies(A) && is_lent(A));
         assert!(matches!(release(A, Kind::Lent), Released::Used));
+
         assert!(has_copies(A) && !is_lent(A));
         assert!(matches!(release(A, Kind::Copy), Released::Used));
         assert!(!has_copies(A));
@@ -666,6 +694,7 @@ mod tests {
         budget.charge_pages(1).unwrap();
         let phys = crate::frames::alloc_frame().unwrap();
         let free = arena.free();
+
         lend(phys, Some(&budget), None).unwrap();
         // The owner lets go first: the frame and its page stay.
         assert!(matches!(release(phys, Kind::Owner), Released::Used));

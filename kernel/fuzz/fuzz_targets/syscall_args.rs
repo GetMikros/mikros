@@ -155,6 +155,7 @@ mod env {
         I32,
         I64,
         Handle,
+
         Pointer,
         Checked {
             types: Option<&'static [ObjectType]>,
@@ -248,6 +249,7 @@ fn expected(model: &Model, number: u64, raw: &[u64; 8]) -> Result<Vec<Value>, i6
                     if types.is_some_and(|t| !t.contains(&kind)) {
                         return Err(Error::WrongType as i64);
                     }
+
                     if held & rights != rights {
                         return Err(Error::AccessDenied as i64);
                     }
@@ -270,6 +272,7 @@ fn check_call(model: &Model, number: &Number, args: &[Arg; 8]) {
     });
     let status = env::dispatch(number, &raw);
     let called = CALLED.take();
+
     match expected(model, number, &raw) {
         Ok(values) => {
             assert_eq!(status, 0, "call {number}");
@@ -316,6 +319,7 @@ fn check_map_options(options: u32, addr: u64, write_execute: bool) {
                 | u32::from(m.below_4g) << 11;
             assert_eq!(back, options);
         }
+
         Err(e) => {
             assert!(!valid, "refused {options:#x} at {addr:#x}");
             assert_eq!(e, Error::InvalidArgs);
@@ -338,6 +342,7 @@ fn check_action(bytes: &[u8; ACTION_SIZE], user_end: u64) {
     // Only the four flag bits may be set, and the reserved word is zero.
     let valid =
         rest & !0xF == 0 && (handler <= HANDLER_IGNORE || (user(handler) && user(restorer)));
+
     match Action::parse(bytes, user) {
         Ok(action) => {
             assert!(valid);
@@ -361,12 +366,14 @@ fuzz_target!(|ops: Vec<Op>| {
                     model.insert(handle, (kind, *rights));
                 }
             }
+
             Op::Close(index) => {
                 let handle = live(&model, *index);
                 if model.remove(&handle).is_some() {
                     TABLE.with_borrow_mut(|t| t.close(handle)).unwrap();
                 }
             }
+
             Op::Call(number, args) => check_call(&model, number, args),
             Op::MapOptions(options, addr, wx) => check_map_options(*options, *addr, *wx),
             Op::Protection(options, wx) => check_protection(*options, *wx),

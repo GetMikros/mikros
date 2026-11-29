@@ -34,6 +34,7 @@ pub fn started(thread: Option<&Thread>, now: i64) {
 /// woken often by other interrupts still takes its timer interrupt.
 pub fn heartbeat(now: i64) -> i64 {
     let me = crate::cpu::this();
+
     match me.heartbeat_due.load(Ordering::Relaxed) {
         0 => {
             let due = now.saturating_add(HEARTBEAT);
@@ -51,6 +52,7 @@ pub fn tick(now: i64, sched: &CpuSched) {
     me.last_tick.store(now, Ordering::Relaxed);
     me.heartbeat_due
         .store(now.saturating_add(HEARTBEAT), Ordering::Relaxed);
+
     if sched
         .current
         .as_ref()
@@ -58,6 +60,7 @@ pub fn tick(now: i64, sched: &CpuSched) {
     {
         USER_RAN.fetch_max(now, Ordering::Relaxed);
     }
+
     if sched.fair.is_empty() {
         me.waiting_since.store(0, Ordering::Relaxed);
     } else if me.waiting_since.load(Ordering::Relaxed) == 0 {
@@ -85,6 +88,7 @@ impl core::fmt::Display for Failed {
                 "processor {cpu} has not handled its timer interrupt for {} ms",
                 ns / 1_000_000
             ),
+
             Failed::NoUserThread(ns, cpu) => write!(
                 f,
                 "no user thread has run for {} ms while processor {cpu} had runnable threads",
@@ -97,6 +101,7 @@ impl core::fmt::Display for Failed {
 /// The first failed check at `now`, over every processor.
 fn check(now: i64) -> Option<Failed> {
     let ran = USER_RAN.load(Ordering::Relaxed);
+
     (0..crate::cpu::count()).find_map(|index| {
         let cpu = crate::cpu::of(index)?;
         let tick = cpu.last_tick.load(Ordering::Relaxed);
@@ -122,6 +127,7 @@ mod tests {
         cpu.waiting_since.store(0, Ordering::Relaxed);
         assert_eq!(check(5 + LIMIT - 1), None);
         assert_eq!(check(5 + LIMIT), Some(Failed::NoTimer(0, LIMIT)));
+
         cpu.last_tick.store(3 * LIMIT, Ordering::Relaxed);
         cpu.waiting_since.store(2 * LIMIT, Ordering::Relaxed);
         USER_RAN.store(2 * LIMIT + 7, Ordering::Relaxed);
@@ -139,6 +145,7 @@ mod tests {
         cpu.heartbeat_due.store(0, Ordering::Relaxed);
         assert_eq!(heartbeat(5), 5 + HEARTBEAT);
         assert_eq!(heartbeat(HEARTBEAT / 2), 5 + HEARTBEAT);
+
         assert_eq!(heartbeat(2 * HEARTBEAT), 5 + HEARTBEAT);
         cpu.heartbeat_due
             .store(3 * HEARTBEAT + HEARTBEAT, Ordering::Relaxed);

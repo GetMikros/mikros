@@ -16,6 +16,7 @@ fn reads_block_and_flow_collections_and_all_scalar_styles() {
     let r = root(text);
     let mut m = r.as_map().unwrap();
     assert_eq!(m.require("plain").unwrap().as_str().unwrap(), "a b");
+
     assert_eq!(m.require("single").unwrap().as_str().unwrap(), "it's");
     assert_eq!(m.require("double").unwrap().as_str().unwrap(), "x\ty");
     assert_eq!(
@@ -37,6 +38,7 @@ fn reads_block_and_flow_collections_and_all_scalar_styles() {
             .unwrap(),
         "v"
     );
+
     let block = m.require("block").unwrap().as_list().unwrap();
     assert_eq!(block.len(), 2);
     assert!(m.unknown().is_empty());
@@ -45,6 +47,7 @@ fn reads_block_and_flow_collections_and_all_scalar_styles() {
 #[test]
 fn ignores_a_byte_order_mark() {
     let r = parse("\u{FEFF}a: 1\n".as_bytes()).unwrap();
+
     assert_eq!(
         r.as_map()
             .unwrap()
@@ -63,6 +66,7 @@ fn takes_types_from_the_reader_not_the_text() {
     assert_eq!(m.require("no").unwrap().as_str().unwrap(), "no");
     assert!(m.require("no").unwrap().as_bool().is_err());
     assert_eq!(m.require("mode").unwrap().as_str().unwrap(), "0755");
+
     assert_eq!(m.require("mode").unwrap().as_int(0, 1000).unwrap(), 755);
     assert_eq!(m.require("version").unwrap().as_str().unwrap(), "1.10");
     assert!(m.require("version").unwrap().as_int(0, 100).is_err());
@@ -77,6 +81,7 @@ fn reads_integers_in_range() {
     let mut m = r.as_map().unwrap();
     assert_eq!(m.require("a").unwrap().as_int(-100, 100).unwrap(), -12);
     assert_eq!(m.require("b").unwrap().as_int(0, 255).unwrap(), 31);
+
     for key in ["c", "d", "e", "g", "h"] {
         assert!(
             m.require(key).unwrap().as_int(-1000, 1000).is_err(),
@@ -128,6 +133,7 @@ fn rejects_what_mikros_files_may_not_use() {
         ("", 1, "the root must be a map"),
         ("a: \0\n", 1, "the file contains a null byte"),
     ];
+
     for (text, line, message) in cases {
         let e = err(text);
         assert_eq!((e.line, e.message.as_str()), (line, message), "{text:?}");
@@ -145,6 +151,7 @@ fn rejects_files_that_break_the_limits() {
     );
     let deep = |n: usize| format!("a: {}{}\n", "[".repeat(n), "]".repeat(n));
     assert!(parse(deep(31).as_bytes()).is_ok());
+
     assert_eq!(
         err(&deep(32)).message,
         "collections are nested more than 32 deep"

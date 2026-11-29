@@ -38,6 +38,7 @@ impl Checker<'_> {
                         } else {
                             "an integer type"
                         };
+
                         return Err(underlying
                             .name
                             .span
@@ -51,6 +52,7 @@ impl Checker<'_> {
                         continue;
                     }
                     unique(&m.name, &m.span, out.iter().map(|o| &o.name))?;
+
                     let value = self.int_value(scope, int, &m.value, &out)?;
                     out.push(ValueMember {
                         name: m.name.clone(),
@@ -65,6 +67,7 @@ impl Checker<'_> {
                         underlying: int,
                         members: out,
                     },
+
                     true => DeclKind::Bits {
                         strictness: *strictness,
                         underlying: int,
@@ -81,6 +84,7 @@ impl Checker<'_> {
     pub(super) fn count(&self, scope: &Scope, p: &Param, span: &Span) -> Result<u64, Error> {
         match p {
             Param::Int(n, _) => Ok(*n),
+
             Param::Type(t) if t.params.is_empty() && !t.optional => {
                 if let Some(v) = self.const_int(scope, &t.name)?
                     && let Ok(v) = u64::try_from(v)
@@ -92,6 +96,7 @@ impl Checker<'_> {
                     t.name.text()
                 )))
             }
+
             _ => Err(span.error("expected a count")),
         }
     }
@@ -119,6 +124,7 @@ impl Checker<'_> {
                 }
                 Ok(Value::Str(s.clone()))
             }
+
             _ => Err(decl
                 .span
                 .error("the value does not fit the constant's type")),
@@ -154,15 +160,18 @@ impl Checker<'_> {
                         earlier.iter().find(|m| m.name == name.text()),
                     ) {
                         (_, Some(m)) => m.value,
+
                         _ => self.const_int(scope, name)?.ok_or_else(|| {
                             name.span
                                 .error(format!("`{}` is not an integer constant", name.text()))
                         })?,
                     };
+
                     v |= found;
                 }
                 (v, names[0].span.clone())
             }
+
             ast::Constant::Bool(_, span) | ast::Constant::Str(_, span) => {
                 return Err(span.error("expected an integer"));
             }
@@ -186,6 +195,7 @@ impl Checker<'_> {
                 .span
                 .error(format!("constant `{full}` refers to itself")));
         }
+
         let kind = self.decl(decl, decl_scope);
         self.expanding.borrow_mut().remove(&full);
         Ok(match kind? {

@@ -85,6 +85,7 @@ impl CloseWatch {
     pub fn new(process: &Arc<Process>, handle: Handle) -> Result<CloseWatch, Error> {
         let thread = sched::current().ok_or(Error::BadState)?;
         let charge = process.budget().hold_kernel(record_cost::<Waiter>())?;
+
         let waiter = crate::fallible::try_arc(Waiter {
             koid: 0,
             mask: 0,
@@ -93,6 +94,7 @@ impl CloseWatch {
             handle,
             canceled: AtomicBool::new(false),
         })?;
+
         let mut waiters = WAITERS.lock();
         waiters.try_reserve(1).map_err(|_| Error::NoMemory)?;
         waiters.push(waiter.clone());
@@ -163,6 +165,7 @@ pub fn wait_one(
         if waiter.canceled.load(Ordering::Acquire) {
             break Err(Error::Canceled);
         }
+
         if crate::signal::interrupted(&thread, process) || thread.leave_wait_to_suspend() {
             break Err(Error::Interrupted);
         }
@@ -173,6 +176,7 @@ pub fn wait_one(
             break Err(e);
         }
     };
+
     header.unwatch();
     WAITERS.lock().retain(|w| !Arc::ptr_eq(w, &waiter));
     result
@@ -214,6 +218,7 @@ pub fn wait_call(
     deadline: i64,
 ) -> Result<Message, Error> {
     let thread = sched::current().ok_or(Error::BadState)?;
+
     let header = endpoint.header();
     #[cfg(feature = "diag")]
     let _waiting = crate::diag::Waiting::on(header.koid());
@@ -229,6 +234,7 @@ pub fn wait_call(
         handle,
         canceled: AtomicBool::new(false),
     })?;
+
     {
         let mut waiters = WAITERS.lock();
         waiters.try_reserve(1).map_err(|_| Error::NoMemory)?;
@@ -249,6 +255,7 @@ pub fn wait_call(
             Err(e) => break Err(e),
             Ok(None) => {}
         }
+
         if endpoint.peer_closed() {
             break Err(Error::PeerClosed);
         }
@@ -263,6 +270,7 @@ pub fn wait_call(
         if crate::arch::thread_stay_suspended(&thread) {
             continue;
         }
+
         if thread.state() == sched::DEAD || deadline <= crate::arch::monotonic_now() {
             break Err(Error::TimedOut);
         }
@@ -299,6 +307,7 @@ fn futex_key(process: &Process, addr: u64) -> Result<(u64, u64), Error> {
     if !addr.is_multiple_of(4) {
         return Err(Error::InvalidArgs);
     }
+
     process
         .aspace()
         .with_region(addr, |r| {
@@ -319,6 +328,7 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
     let key = futex_key(&process, addr)?;
     #[cfg(feature = "diag")]
     let _waiting = crate::diag::Waiting::on(crate::diag::FUTEX);
+
     let _charge = process.budget().hold_kernel(record_cost::<FutexWaiter>())?;
     let waiter = crate::fallible::try_arc(FutexWaiter {
         key,
@@ -351,6 +361,7 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
         if crate::signal::interrupted(&thread, &process) || thread.leave_wait_to_suspend() {
             break Err(Error::Interrupted);
         }
+
         if thread.state() == sched::DEAD || deadline <= crate::arch::monotonic_now() {
             break Err(Error::TimedOut);
         }
@@ -358,6 +369,7 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
             break Err(e);
         }
     };
+
     FUTEXES.lock().retain(|w| !Arc::ptr_eq(w, &waiter));
     // A wake that came together with the end of the wait counts.
     if waiter.woken.load(Ordering::Acquire) {
@@ -375,6 +387,7 @@ pub fn futex_wake(addr: u64, count: u32) -> Result<u32, Error> {
     let key = futex_key(&process, addr)?;
     let mut woken = 0;
     let mut futexes = FUTEXES.lock();
+
     futexes.retain(|w| {
         if woken == count || w.key != key {
             return true;
