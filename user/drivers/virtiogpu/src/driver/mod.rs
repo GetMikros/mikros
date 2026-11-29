@@ -23,6 +23,7 @@ use mikros_gpudev::{Backend, Client, GpuDevice, Screen};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverReconnectResponse, DriverRequest,
     DriverStartRequest, DriverStartResponse, DriverStopResponse,
@@ -106,6 +107,7 @@ pub fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverAsyncServer::new(end, reactor.clone());
     let process = managed.header.process.raw();
@@ -129,6 +131,7 @@ pub fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some((gpu, _)) = &running {
                         gpu.backend().display.gpu.transport.stop(&reactor).await;
@@ -145,6 +148,7 @@ pub fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -183,6 +187,7 @@ async fn start(
     let device = DeviceAsyncClient::new(ClientEnd::new(bus), reactor.clone());
     let started =
         Transport::start(device, process, &dma, protocol::F_EDID, 2, reactor, spawner).await;
+
     let started = started.map_err(|e| match e {
         mikros_virtio::Error::Bus(status) => status,
         _ => Status::Internal,
@@ -200,6 +205,7 @@ async fn start(
         spawner.clone(),
     ));
     let log = Rc::new(LogScreen::new(gpu.clone()));
+
     if let Some((scanout, width, height)) = first {
         log.place(scanout, width, height).await;
     }
@@ -218,6 +224,7 @@ async fn start(
         spawner.clone(),
     )
     .await?;
+
     spawner.spawn(watch_displays(display, log, edid));
     mikros_rt::log!(
         Info,
@@ -254,6 +261,7 @@ async fn outputs(gpu: &Gpu, edid: bool) -> Result<Vec<Output>, Status> {
         let (width, height) = (scanout.rect.width, scanout.rect.height);
         let enabled = scanout.enabled && width > 0 && height > 0;
         let mut modes = Vec::new();
+
         if enabled {
             modes.push(Mode {
                 width,
@@ -269,6 +277,7 @@ async fn outputs(gpu: &Gpu, edid: bool) -> Result<Vec<Output>, Status> {
                 .query(&protocol::get_edid(index as u32), protocol::EDID_SIZE)
                 .await?;
             blob = protocol::edid(&response).unwrap_or(&[]).to_vec();
+
             for t in edid::modes(&blob) {
                 let preferred = t.width == width && t.height == height;
                 if !preferred && modes.len() < 64 {
@@ -317,6 +326,7 @@ async fn watch_displays(display: Rc<Display>, log: Rc<LogScreen>, edid: bool) {
         let mut now = outputs;
         now.truncate(kept);
         *display.outputs.borrow_mut() = now;
+
         if let Some((scanout, width, height)) = first {
             log.place(scanout, width, height).await;
         }

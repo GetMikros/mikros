@@ -5,6 +5,7 @@
 //! `Interface` bus channel and reads the number of logical units. Each
 //! unit is probed in a task of its own; one that is a direct-access disk
 //! is added, once it is ready, as a child device `disk-<lun>`,
+
 //! `storage:disk`, removable, whose `Block` connections the driver
 //! serves, and its raw access service is published with the class
 //! `storage`. The buffers of those connections are pinned memory objects
@@ -32,6 +33,7 @@ use core::cell::RefCell;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverConnectChildResponse,
     DriverReconnectResponse, DriverRequest, DriverStartRequest, DriverStartResponse,
@@ -69,6 +71,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -90,10 +93,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::Start(_, responder) if started.is_some() => {
                     responder.reply(s, Err(Status::BadState))
                 }
+
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &reactor).await {
                         Ok((bot, dma, serial, manager)) => {
                             started = Some(bot.clone());
+
                             let task = add_disks(
                                 bot,
                                 dma,
@@ -106,6 +111,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             spawner.spawn(task);
                             responder.reply(s, Ok(DriverStartResponse {}))
                         }
+
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
@@ -114,6 +120,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 // A restarted host controller driver gives a new interface
                 // channel.
                 DriverRequest::Reconnect(request, responder) => match &started {
@@ -123,6 +130,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -142,6 +150,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         let writer = unit.writer.clone();
                         mikros_storage::serve_bus(unit, request.bus, writer, reactor, tasks).await;
                     });
+
                     Ok(())
                 }
             };
@@ -155,6 +164,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 /// manager may ask for it before `AddDevice` returned its ID here.
 async fn disk(disks: &Disks, id: u64, reactor: &Reactor) -> Option<Rc<Unit>> {
     let limit = now() + CONNECT_LIMIT;
+
     loop {
         if let Some(unit) = disks.borrow().get(&id).cloned() {
             return Some(unit);
@@ -185,6 +195,7 @@ async fn start(
     Status,
 > {
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
+
     let dma = request
         .resources
         .into_iter()
@@ -214,6 +225,7 @@ async fn start(
         &dma,
         process,
     )?;
+
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
     Ok((Rc::new(bot), Rc::new(dma), info.serial, manager))
 }
@@ -232,6 +244,7 @@ async fn add_disks(
 ) {
     let units = match bot.units().await {
         Ok(units) => units,
+
         Err(status) => {
             mikros_rt::log!(Warning, "usb-storage: Get Max LUN failed: {:?}", status);
             return;
@@ -250,6 +263,7 @@ async fn add_disks(
             reactor.clone(),
             spawner.clone(),
         );
+
         spawner.spawn(task);
     }
     core::future::pending::<()>().await;
@@ -270,6 +284,7 @@ async fn add_disk(
 ) {
     let unit = match Unit::probe(bot, lun, dma, serial, &reactor).await {
         Ok(Some(unit)) => Rc::new(unit),
+
         Ok(None) => return,
         Err(status) => {
             mikros_rt::log!(Warning, "usb-storage: unit {} failed: {:?}", lun, status);
@@ -286,6 +301,7 @@ async fn add_disk(
         mikros_rt::log!(Warning, "usb-storage: could not add unit {}", lun);
         return;
     };
+
     disks.borrow_mut().insert(device.id, unit.clone());
     if let Ok((client, server)) = endpoints::<Provider>()
         && let Ok(Ok(_)) = manager.publish_service(SERVICE_CLASS.into(), client).await

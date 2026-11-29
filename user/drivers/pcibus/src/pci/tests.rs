@@ -55,6 +55,7 @@ impl Fake {
         put(SUBSYSTEM_ID, &header.subsystem_id.to_le_bytes());
         put(REVISION, &[header.revision]);
         put(PROG_IF, &[header.prog_if]);
+
         put(SUBCLASS, &[header.subclass]);
         put(CLASS, &[header.class]);
         put(HEADER_TYPE, &[header_type]);
@@ -73,11 +74,13 @@ impl Function {
         } else {
             BAR_MEMORY_FLAGS
         };
+
         self.bars[index] = Register {
             writable: low_mask & !low_flags,
             fixed: flags,
         };
         self.set(index, (base as u32 & !low_flags) | flags);
+
         if flags & BAR_TYPE == BAR_64 {
             self.bars[index + 1] = Register {
                 writable: !(((size - 1) >> 32) as u32),
@@ -111,6 +114,7 @@ impl Config for Fake {
             return;
         };
         let bar = (BAR0..BAR0 + 24).contains(&offset);
+
         if bar {
             self.written_while_decoding |= decoding;
             let index = usize::from((offset - BAR0) / 4);
@@ -118,6 +122,7 @@ impl Config for Fake {
             function.set(index, (value & register.writable) | register.fixed);
             return;
         }
+
         let offset = usize::from(offset);
         let bytes = value.to_le_bytes();
         function.space[offset..offset + usize::from(width)]
@@ -167,6 +172,7 @@ fn finds_the_functions_with_type_0_headers() {
     fake.add(at(0, 0, 0), &VIRTIO_BLOCK, 0);
     fake.add(at(0, 3, 0), &VIRTIO_BLOCK, MULTI_FUNCTION);
     fake.add(at(0, 3, 2), &VIRTIO_BLOCK, 0);
+
     fake.add(at(0, 7, 0), &VIRTIO_BLOCK, 0);
     fake.add(at(0, 7, 1), &VIRTIO_BLOCK, 0);
     fake.add(at(1, 0, 0), &VIRTIO_BLOCK, 1);
@@ -187,6 +193,7 @@ fn sizes_bars_with_decoding_off_and_restores_them() {
     function.bar(0, 0, 0xFEB0_0000, 0x1000, u32::MAX);
     // I/O BARs may decode only 16 bits.
     function.bar(1, BAR_IO, 0xC040, 0x20, 0xFFFF);
+
     function.bar(
         2,
         BAR_64 | BAR_PREFETCHABLE,
@@ -205,6 +212,7 @@ fn sizes_bars_with_decoding_off_and_restores_them() {
         base,
         size,
     };
+
     assert_eq!(
         bars,
         vec![
@@ -214,6 +222,7 @@ fn sizes_bars_with_decoding_off_and_restores_them() {
             bar(4, BarKind::Mmio, false, 0x40_0000_0000, 8 << 30),
         ]
     );
+
     let after: Vec<u32> = (0..6).map(|i| fake.read(f, BAR0 + 4 * i, 4)).collect();
     assert_eq!(before, after);
     assert_eq!(fake.read(f, COMMAND, 2), 0x07);
@@ -249,6 +258,7 @@ fn walks_capabilities() {
     let mut fake = Fake::default();
     let f = at(0, 2, 0);
     let function = fake.add(f, &VIRTIO_BLOCK, 0);
+
     let mut put = |offset: usize, bytes: &[u8]| {
         function.space[offset..offset + bytes.len()].copy_from_slice(bytes);
     };
@@ -277,6 +287,7 @@ fn chooses_how_to_reset_a_function() {
     let put = |function: &mut Function, offset: usize, bytes: &[u8]| {
         function.space[offset..offset + bytes.len()].copy_from_slice(bytes);
     };
+
     let list = |function: &mut Function, caps: &[(u8, usize)]| {
         put(function, usize::from(STATUS), &(1u16 << 4).to_le_bytes());
         put(function, usize::from(CAPABILITIES), &[caps[0].1 as u8]);
@@ -304,6 +315,7 @@ fn chooses_how_to_reset_a_function() {
     let f = fake.add(pm, &VIRTIO_BLOCK, 0);
     list(f, &[(CAP_PM, 0x40)]);
     assert_eq!(reset_method(&fake, pm, 0), Some(Reset::PowerCycle(0x40)));
+
     put(
         fake.functions.get_mut(&pm).unwrap(),
         0x44,
@@ -322,6 +334,7 @@ fn chooses_how_to_reset_a_function() {
         reset_method(&fake, alone, 0),
         Some(Reset::SecondaryBus(bridge))
     );
+
     fake.add(at(1, 1, 0), &VIRTIO_BLOCK, 0);
     assert_eq!(reset_method(&fake, alone, 0), None);
     // A function on the root bus has no bridge above it.
@@ -346,6 +359,7 @@ fn looks_for_the_bridge_above_a_function_only_where_it_can_be() {
     // A function on the first bus without a way to reset it: no bridge
     // can be above it, so only its own capabilities are read.
     let root = at(0, 2, 0);
+
     fake.add(root, &VIRTIO_BLOCK, 0);
     let counted = Counted(&fake, core::cell::Cell::new(0));
     assert_eq!(reset_method(&counted, root, 0), None);
@@ -359,6 +373,7 @@ fn looks_for_the_bridge_above_a_function_only_where_it_can_be() {
     let below = at(2, 0, 0);
     fake.add(below, &VIRTIO_BLOCK, 0);
     let counted = Counted(&fake, core::cell::Cell::new(0));
+
     assert_eq!(
         reset_method(&counted, below, 0),
         Some(Reset::SecondaryBus(at(1, 4, 1)))
@@ -391,6 +406,7 @@ fn claims_the_pages_that_memory_bars_touch() {
         base: 0xc040,
         size: 0x20,
     };
+
     // A 2 KiB BAR alone in its page, as an AHCI controller's, gets the
     // page; an I/O BAR gets exactly its ports; a large BAR its pages.
     let ahci = [memory(5, 0xfcd0_0000, 0x800), io];
@@ -403,12 +419,14 @@ fn claims_the_pages_that_memory_bars_touch() {
                 pages_claim(0, 0xfcd0_0000, 0xfcd0_1000),
                 Claim::Io {
                     base: 0xc040,
+
                     size: 0x20
                 }
             ],
             vec![pages_claim(0, 0xfcf0_0000, 0xfcf0_4000)],
         ]
     );
+
     // A BAR that is not page-aligned touches the pages around it.
     assert_eq!(pages(&memory(0, 0x1800, 0x1000)), 0x1000..0x3000);
 }
@@ -423,6 +441,7 @@ fn shares_one_resource_between_bars_of_a_function_on_a_page() {
         memory(2, 0x10_0c00, 0x800),
         memory(3, 0x20_0000, 0x1000),
     ];
+
     assert_eq!(
         claims(&[&bars]),
         [vec![
@@ -441,6 +460,7 @@ fn claims_nothing_for_a_page_that_another_function_touches() {
     let a = [memory(0, 0x30_0000, 0x100), memory(1, 0x40_0000, 0x1000)];
     let b = [memory(0, 0x30_0400, 0x100)];
     let c = [memory(2, 0x50_0000, 0x100)];
+
     assert_eq!(
         claims(&[&a, &b, &c]),
         [
@@ -470,6 +490,7 @@ fn writes_and_reads_back_the_bar_properties() {
     let function = fake.add(f, &VIRTIO_BLOCK, 0);
     function.bar(0, BAR_IO, 0xc040, 0x20, u32::MAX);
     function.bar(1, 0, 0xfcd0_0000, 0x800, u32::MAX);
+
     function.bar(
         2,
         BAR_64 | BAR_PREFETCHABLE,
@@ -489,6 +510,7 @@ fn writes_and_reads_back_the_bar_properties() {
             ("bar2".into(), "0x4000".into()),
         ]
     );
+
     // Taking them back reads the registers only, which `kept_bars`'s
     // shared reference to the configuration space ensures.
     assert_eq!(kept_bars(&fake, f, &properties), Some(sized));
@@ -534,6 +556,7 @@ fn sizes_again_unless_the_bar_properties_fit() {
 #[test]
 fn enables_access_control_on_root_and_downstream_ports() {
     let mut fake = Fake::default();
+
     // A port with the PCI Express capability at 0x40 of `port_type`, and,
     // with `acs`, an ACS extended capability at 0x140 that offers those
     // controls, behind another extended capability at 0x100.
@@ -543,6 +566,7 @@ fn enables_access_control_on_root_and_downstream_ports() {
             f.space[offset..offset + bytes.len()].copy_from_slice(bytes);
         };
         put(usize::from(STATUS), &(1u16 << 4).to_le_bytes());
+
         put(usize::from(CAPABILITIES), &[0x40]);
         put(0x40, &[CAP_PCIE, 0x00]);
         put(0x42, &(port_type << 4 | 2).to_le_bytes());
@@ -552,6 +576,7 @@ fn enables_access_control_on_root_and_downstream_ports() {
             put(0x144, &offered.to_le_bytes());
         }
     };
+
     let root = at(0, 1, 0);
     let downstream = at(2, 0, 0);
     let upstream = at(1, 0, 0);
@@ -575,6 +600,7 @@ fn enables_access_control_on_root_and_downstream_ports() {
     // Only what the capability offers, and nothing on other ports.
     assert_eq!(enable_acs(&mut fake, partial), Some(1 << 0 | 1 << 2));
     assert_eq!(control(&fake, partial), 1 << 0 | 1 << 2);
+
     assert_eq!(enable_acs(&mut fake, upstream), None);
     assert_eq!(control(&fake, upstream), 0);
     assert_eq!(enable_acs(&mut fake, without), None);

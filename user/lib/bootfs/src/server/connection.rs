@@ -37,6 +37,7 @@ pub(super) async fn serve(
     bound: bool,
 ) {
     let server = NodeAsyncServer::new(end, fs.reactor.clone());
+
     let mut connection = Connection {
         fs,
         node,
@@ -52,6 +53,7 @@ pub(super) async fn serve(
 impl Connection {
     fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
+
         // A reply that cannot be sent means that the client went away,
         // which the next read finds.
         let _ = match request {
@@ -61,6 +63,7 @@ impl Connection {
                     attributes: self.attributes(self.node),
                 }),
             ),
+
             R::Clone(q, r) => r.reply(s, self.clone(q)),
             R::Sync(_, r) => r.reply(s, Ok(NodeSyncResponse {})),
             R::QueryFilesystem(_, r) => r.reply(
@@ -80,6 +83,7 @@ impl Connection {
             R::Open(q, r) => r.reply(s, self.open(q)),
             R::ReadDirectory(q, r) => r.reply(s, self.read_directory(q.cookie, q.attributes)),
             R::ReadLink(_, r) => r.reply(s, self.read_link()),
+
             R::GetMemoryObject(q, r) => r.reply(s, self.memory(q.flags)),
             R::Lock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Unlock(_, r) => r.reply(s, Err(Error::NotSupported)),
@@ -98,6 +102,7 @@ impl Connection {
                     rights: self.rights,
                 }),
             ),
+
             R::GetAcl(q, r) => {
                 let a = self.attributes(self.node);
                 let entries =
@@ -117,6 +122,7 @@ impl Connection {
             R::Truncate(_, r) => r.reply(s, Err(self.write_denied())),
             R::WriteNext(_, r) => r.reply(s, Err(self.write_denied())),
             R::CloneRange(_, r) => r.reply(s, Err(self.write_denied())),
+
             R::Unlink(_, r) => r.reply(s, Err(self.write_denied())),
             R::GetToken(_, r) => r.reply(s, Err(self.write_denied())),
             R::Rename(_, r) => r.reply(s, Err(self.write_denied())),
@@ -168,6 +174,7 @@ impl Connection {
         let time = i64::try_from(n.mtime)
             .unwrap_or(i64::MAX)
             .saturating_mul(NANOSECONDS);
+
         Attributes {
             r#type: kind,
             mode: n.mode,
@@ -175,6 +182,7 @@ impl Connection {
             size,
             allocated: size.next_multiple_of(BLOCK),
             links: n.links,
+
             inode: node as u64 + 1,
             created: time,
             modified: time,
@@ -230,6 +238,7 @@ impl Connection {
             SeekOrigin::End => *size as u64,
             SeekOrigin::Unknown(_) => return Err(Error::Invalid),
         };
+
         let position = i128::from(base) + i128::from(offset);
         self.cursor = u64::try_from(position).map_err(|_| Error::Invalid)?;
         Ok(NodeSeekResponse {
@@ -247,6 +256,7 @@ impl Connection {
             .fs
             .tree
             .resolve(self.node, q.path.as_bytes(), no_follow);
+
         let node = match resolved {
             Ok(Resolved::Node(node)) => node,
             Ok(Resolved::Redirect(target)) => {
@@ -255,6 +265,7 @@ impl Connection {
                     redirect: Some(String::from_utf8_lossy(&target).into_owned()),
                 });
             }
+
             Err(crate::Error::NotFound) if q.flags.contains(OpenFlags::CREATE) => {
                 return Err(self.write_denied());
             }
@@ -268,6 +279,7 @@ impl Connection {
         if q.flags.contains(OpenFlags::DIRECTORY) && !directory {
             return Err(Error::NotDirectory);
         }
+
         if q.flags.contains(OpenFlags::TRUNCATE) {
             return Err(self.write_denied());
         }
@@ -289,10 +301,12 @@ impl Connection {
             return Err(Error::NotDirectory);
         }
         let (found, next) = self.fs.tree.read_directory(self.node, cookie, ENTRIES_MAX);
+
         let entries = found
             .into_iter()
             .map(|(name, node)| {
                 let attrs = self.attributes(node);
+
                 DirEntry {
                     name: String::from_utf8_lossy(name).into_owned(),
                     r#type: attrs.r#type,
@@ -313,6 +327,7 @@ impl Connection {
         if !read && !may_execute {
             return Err(Error::AccessDenied);
         }
+
         let (offset, size) = match self.kind(self.node) {
             NodeKind::File { offset, size } => (*offset, *size),
             NodeKind::Directory(_) => return Err(Error::IsDirectory),
@@ -336,6 +351,7 @@ impl Connection {
             let rights = super::memory::rights(read, false, execute);
             self.fs.paged_memory(self.node, size, rights)
         };
+
         match memory {
             Ok(memory) => Ok(NodeGetMemoryObjectResponse { memory }),
             Err(status) => {

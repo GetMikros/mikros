@@ -18,6 +18,7 @@ const KEYBOARD_APPLICATION: u16 = 0x06;
 const X: u16 = 0x30;
 const Y: u16 = 0x31;
 const WHEEL: u16 = 0x38;
+
 const AC_PAN: u16 = 0x0238;
 /// The keyboard usage of a report with more keys down than it can
 /// carry.
@@ -80,6 +81,7 @@ pub enum Application {
 /// The applications of `descriptor` that become devices, by index.
 pub fn applications(descriptor: &Descriptor) -> Vec<(usize, Application)> {
     let mut found = Vec::new();
+
     for (at, &u) in descriptor.applications.iter().enumerate() {
         let kind = match u {
             _ if u == usage(GENERIC_DESKTOP, KEYBOARD_APPLICATION) => Application::Keyboard,
@@ -119,6 +121,7 @@ fn target(field: &Field, u: u32) -> Option<Target> {
                 WHEEL => return Some(Target::Relative(REL_WHEEL)),
                 _ => return None,
             };
+
             // ABS_X and ABS_Y have the codes of REL_X and REL_Y.
             Some(if field.relative() {
                 Target::Relative(axis)
@@ -126,6 +129,7 @@ fn target(field: &Field, u: u32) -> Option<Target> {
                 Target::Absolute(axis)
             })
         }
+
         CONSUMER if id == AC_PAN => Some(Target::Relative(REL_HWHEEL)),
         _ => None,
     }
@@ -175,10 +179,12 @@ impl Device {
             .filter(|f| f.application == Some(at) && !f.constant())
             .cloned()
             .collect();
+
         let values = fields
             .iter()
             .map(|f| vec![None; f.count.min(1024) as usize])
             .collect();
+
         let held = fields.iter().map(|_| Vec::new()).collect();
         let mut device = Device {
             fields,
@@ -194,10 +200,12 @@ impl Device {
     fn find_leds(&self, descriptor: &Descriptor) -> Option<LedReport> {
         let mut report = None;
         let mut leds = Vec::new();
+
         for (at, field) in self.fields.iter().enumerate() {
             if field.kind != Kind::Output || !field.variable() {
                 continue;
             }
+
             for n in 0..field.count.min(1024) {
                 let Some(u) = field.variable_usage(n) else {
                     continue;
@@ -205,12 +213,14 @@ impl Device {
                 let Some(&(_, code)) = LEDS.iter().find(|&&(id, _)| u == usage(LED, id)) else {
                     continue;
                 };
+
                 // The LEDs of the first output report that has any.
                 if *report.get_or_insert(field.report_id) == field.report_id {
                     leds.push((code, at, n));
                 }
             }
         }
+
         let id = report?;
         let len = descriptor.report_len_of(Kind::Output, id)?;
         Some((id, len, leds))
@@ -241,6 +251,7 @@ impl Device {
                     c.relative_axes |= 1 << axis;
                     c.event_types |= 1 << EV_REL;
                 }
+
                 Target::Absolute(axis) => {
                     if !c.absolute_axes.iter().any(|a| a.code == axis) {
                         c.absolute_axes.push(Axis {
@@ -284,6 +295,7 @@ impl Device {
             (false, data) => (0, data),
         };
         let mine = |f: &Field| f.kind == Kind::Input && f.report_id == id;
+
         // A keyboard that could not tell its keys reports ErrorRollOver.
         let roll_over = usage(KEYBOARD, ERROR_ROLL_OVER);
         let rolled_over = self
@@ -323,6 +335,7 @@ impl Device {
                         Target::Absolute(axis) if previous != Some(value) => {
                             events.push((EV_ABS, axis, value))
                         }
+
                         Target::Absolute(_) => {}
                     }
                 }
@@ -344,6 +357,7 @@ impl Device {
                         events.push((EV_KEY, key, 1));
                     }
                 }
+
                 self.held[at] = keys;
             }
         }
@@ -369,6 +383,7 @@ impl Device {
             // An LED is on with its logical maximum, usually 1.
             let value = field.logical_maximum.max(1) as u32;
             let start = field.offset + field.size * n;
+
             for bit in 0..field.size.min(32) {
                 if value & (1 << bit) != 0 {
                     let at = (start + bit) as usize;
@@ -378,6 +393,7 @@ impl Device {
                 }
             }
         }
+
         Some(report)
     }
 }

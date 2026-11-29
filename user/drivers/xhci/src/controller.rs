@@ -11,6 +11,7 @@ use crate::transfer::Endpoint;
 use crate::wait::{Sender, Waiters, oneshot};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::rc::Rc;
+
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use mikros_rt::exec::{Reactor, Spawner};
@@ -53,6 +54,7 @@ pub struct Controller {
     /// Whether every structure the controller reaches must lie below
     /// 4 GiB.
     pub below_4g: bool,
+
     pub reactor: Reactor,
     pub spawner: Spawner,
     dcbaa: Contiguous,
@@ -72,6 +74,7 @@ pub struct Controller {
     /// mark of the resets when it was last lent, and the physical address
     /// of each page lent, with its mark.
     pages: RefCell<Vec<(Contiguous, Mark)>>,
+
     lent: RefCell<Vec<(u64, Mark)>>,
     /// The controller resets that the endpoints did not confirm by
     /// stopping, after which class drivers' buffers pinned before are
@@ -95,6 +98,7 @@ impl Controller {
         spawner: &Spawner,
     ) -> Result<Rc<Controller>, Status> {
         let device = pci.get();
+
         let bar = bus(device.get_bar(0).await)?.bar;
         let mmio = Mmio::map(process, &bar.resource, bar.base, bar.size)?;
         let regs = Regs::new(mmio);
@@ -112,6 +116,7 @@ impl Controller {
         regs.reset(reactor).await.map_err(failed)?;
         let below_4g = !regs.ac64;
         let new = |size| Contiguous::new(&dma, &bti, process, size, below_4g);
+
         let dcbaa = new(8 * (u64::from(regs.max_slots) + 1))?;
         let mut scratchpads = Vec::new();
         if regs.scratchpads > 0 {
@@ -142,6 +147,7 @@ impl Controller {
             dcbaa,
             _scratchpads: scratchpads,
             commands,
+
             command_room: Waiters::default(),
             waiting: RefCell::new(BTreeMap::new()),
             events,
@@ -174,6 +180,7 @@ impl Controller {
         let page = loop {
             match self.pages.borrow_mut().pop() {
                 Some((page, mark)) if mark.passed() => drop(page),
+
                 Some((page, _)) => {
                     page.zero();
                     break page;
@@ -181,6 +188,7 @@ impl Controller {
                 None => break self.memory(PAGE)?,
             }
         };
+
         let mark = self.unconfirmed.mark();
         self.lent.borrow_mut().push((page.physical(0), mark));
         Ok(page)
@@ -196,6 +204,7 @@ impl Controller {
                 None => self.unconfirmed.mark(),
             }
         };
+
         if !mark.passed() {
             self.pages.borrow_mut().push((page, mark));
         }
@@ -211,12 +220,14 @@ impl Controller {
     /// ring and is then acknowledged.
     async fn take_interrupts(self: &Rc<Self>) -> Result<(), Status> {
         let device = self.pci.get();
+
         if let Ok(Ok(enabled)) = device.enable_msi(1).await
             && let Some(interrupt) = enabled.interrupts.into_iter().next()
         {
             let raw = interrupt.raw();
             self._interrupts.borrow_mut().push(interrupt);
             let controller = self.clone();
+
             self.spawner.spawn(async move {
                 let reactor = controller.reactor.clone();
                 while reactor.signals(raw, SIGNALED).await.is_ok() {
@@ -234,12 +245,14 @@ impl Controller {
         let raw = event.raw();
         self._interrupts.borrow_mut().push(event);
         let controller = self.clone();
+
         self.spawner.spawn(async move {
             let reactor = controller.reactor.clone();
             while reactor.signals(raw, SIGNALED).await.is_ok() {
                 // The line may be shared: only an interrupt of this
                 // controller has events to process.
                 let regs = &controller.regs;
+
                 if regs.status() & USBSTS_EINT != 0 {
                     regs.clear_status(USBSTS_EINT);
                     regs.clear_pending();
@@ -259,6 +272,7 @@ impl Controller {
             match kind(&trb) {
                 TRB_COMMAND_COMPLETION => {
                     let at = u64::from(trb[0]) | u64::from(trb[1]) << 32;
+
                     let completed = Completed {
                         code: (trb[2] >> 24) as u8,
                         slot: (trb[3] >> 24) as u8,
@@ -277,6 +291,7 @@ impl Controller {
                         taker.event(&trb);
                     }
                 }
+
                 TRB_PORT_STATUS_CHANGE => {
                     self.changed.borrow_mut().insert((trb[0] >> 24) as u8);
                     self.port_changes.wake();
@@ -297,6 +312,7 @@ impl Controller {
         let at = addresses[0];
         let (sender, receiver) = oneshot();
         self.waiting.borrow_mut().insert(at, sender);
+
         self.regs.ring(0, 0);
         let controller = self.clone();
         self.spawner.spawn(async move {

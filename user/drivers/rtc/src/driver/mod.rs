@@ -15,6 +15,7 @@ use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::hardware::IoPorts;
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverReconnectResponse, DriverRequest,
     DriverStartRequest, DriverStartResponse, DriverStopResponse,
@@ -56,6 +57,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverAsyncServer::new(end, reactor.clone());
     let process = managed.header.process.raw();
@@ -76,6 +78,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         continue;
                     }
                     let channel = request.bus.take();
+
                     match start(request, process, &reactor, &spawner).await {
                         Ok(started) => {
                             clock = Some(started);
@@ -85,6 +88,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
@@ -98,6 +102,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -139,6 +144,7 @@ async fn start(
         None => None,
     };
     let mut resources = request.resources.into_iter();
+
     let (resource, base) = loop {
         let Some(resource) = resources.next() else {
             mikros_rt::log!(Error, "rtc: the device has no I/O ports");
@@ -162,6 +168,7 @@ async fn start(
         Ok(Err(status)) => return Err(status),
         Err(_) => return Err(Status::PeerClosed),
     }
+
     spawner.spawn(serve_provider(
         clock.clone(),
         server,
@@ -183,6 +190,7 @@ async fn serve_provider(
     _manager: DeviceManagerAsyncClient,
 ) {
     let provider = ProviderAsyncServer::new(end, reactor.clone());
+
     while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
         // Dropping the server end of another protocol closes it.
         if c.protocol == PROTOCOL {
@@ -196,6 +204,7 @@ async fn serve(clock: Rc<Clock>, end: ServerEnd<Rtc>, reactor: Reactor) {
     let server = RtcAsyncServer::new(end, reactor);
     while let Ok(request) = server.next().await {
         let s = server.server();
+
         let _ = match request {
             RtcRequest::Get(_, responder) => {
                 responder.reply(s, clock.get().map(|utc| RtcGetResponse { utc }))

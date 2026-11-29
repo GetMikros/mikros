@@ -13,6 +13,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
+
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -57,6 +58,7 @@ pub struct Bus {
     pub ecam: Ecam,
     pub segment: u16,
     pub manager: DeviceManagerAsyncClient,
+
     pub directory: DirectoryAsyncClient,
     pub dma: Dma,
     pub msi_resource: RefCell<Option<OwnedHandle>>,
@@ -87,6 +89,7 @@ impl Bus {
             directory,
             dma,
             msi_resource: RefCell::new(None),
+
             lines: RefCell::new(BTreeMap::new()),
             spawner,
             functions: RefCell::new(BTreeMap::new()),
@@ -102,6 +105,7 @@ impl Bus {
             if let Some(function) = self.functions.borrow().get(&id) {
                 return Poll::Ready(Some(function.clone()));
             }
+
             if self.complete.get() {
                 return Poll::Ready(None);
             }
@@ -134,11 +138,13 @@ pub fn requester_id(segment: u16, at: Address) -> u64 {
 /// hardware IDs. A BAR without a resource has `ACCESS_DENIED`.
 pub async fn enumerate(bus: Rc<Bus>) {
     let ecam = &bus.ecam;
+
     // With DMA isolated, requests between the devices below one switch go
     // up to the IOMMU, before any function is added (MIKSPEC-0026.R31).
     if bus.dma.isolated {
         let mut config = ecam;
         let ports = bridges(&ecam, ecam.bus_start(), ecam.bus_end());
+
         let enabled = ports
             .into_iter()
             .filter_map(|at| enable_acs(&mut config, at))
@@ -156,6 +162,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
     // they still fit, rather than written to size them.
     let mut found: Vec<(Address, Header, Vec<Bar>)> = Vec::new();
     let mut taken = 0;
+
     for at in scan(&ecam, ecam.bus_start(), ecam.bus_end()) {
         let kept = match bus.manager.get_kept_child(name(bus.segment, at)).await {
             Ok(Ok(kept)) => {
@@ -165,10 +172,12 @@ pub async fn enumerate(bus: Rc<Bus>) {
                     .into_iter()
                     .map(|p| (p.key, p.value))
                     .collect();
+
                 kept_bars(&ecam, at, &properties)
             }
             _ => None,
         };
+
         taken += usize::from(kept.is_some());
         let bars = kept.unwrap_or_else(|| size_bars(&mut &bus.ecam, at));
         found.push((at, Header::read(&ecam, at), bars));
@@ -199,6 +208,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
                 Claim::Io { base, size } => {
                     request(&bus, KIND_IOPORT, base, size).await.map(Rc::new)
                 }
+
                 Claim::Pages { group, start, end } => match groups.get(&group) {
                     Some(claimed) => claimed.clone(),
                     None => {
@@ -209,6 +219,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
                         claimed
                     }
                 },
+
                 Claim::Shared => Err(Status::AccessDenied),
             };
             bars.push((bar, claimed));
@@ -223,6 +234,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
             .manager
             .add_device(name(bus.segment, at), ids, properties, vec![])
             .await;
+
         if let Ok(Ok(added)) = added {
             let function = Function {
                 at,
@@ -231,6 +243,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
                 bti,
                 intx: RefCell::new(None),
             };
+
             bus.functions
                 .borrow_mut()
                 .insert(added.id, Rc::new(function));

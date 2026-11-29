@@ -19,6 +19,7 @@ const GET_DESCRIPTOR: u8 = 0x06;
 const SET_REPORT: u8 = 0x09;
 const SET_IDLE: u8 = 0x0A;
 const SET_PROTOCOL: u8 = 0x0B;
+
 /// Descriptor types.
 const INTERFACE: u8 = 0x04;
 const HID: u8 = 0x21;
@@ -42,11 +43,13 @@ pub fn report_descriptor_len(configuration: &[u8], number: u8) -> Option<u16> {
             return None;
         }
         let d = &configuration[at..at + len];
+
         match d[1] {
             INTERFACE if len >= 4 => ours = d[2] == number && d[3] == 0,
             HID if ours && len >= 6 => {
                 // Pairs of type and length follow the count at 5.
                 let count = usize::from(d[5]);
+
                 for pair in d[6..].as_chunks::<3>().0.iter().take(count) {
                     if pair[0] == REPORT {
                         return Some(u16::from_le_bytes([pair[1], pair[2]]));
@@ -56,6 +59,7 @@ pub fn report_descriptor_len(configuration: &[u8], number: u8) -> Option<u16> {
             }
             _ => {}
         }
+
         at += len;
     }
     None
@@ -71,6 +75,7 @@ async fn control(
         .await
     {
         Ok(Ok(reply)) => Ok(reply.data),
+
         Ok(Err(status)) => Err(status),
         Err(_) => Err(Status::PeerClosed),
     }
@@ -83,6 +88,7 @@ pub async fn report_descriptor(
 ) -> Result<Vec<u8>, Status> {
     let setup = Setup {
         request_type: DEVICE_TO_HOST_INTERFACE,
+
         request: GET_DESCRIPTOR,
         value: u16::from(REPORT) << 8,
         index: u16::from(number),
@@ -122,6 +128,7 @@ pub async fn set_report(
     report: Vec<u8>,
 ) -> Result<(), Status> {
     let length = u16::try_from(report.len()).map_err(|_| Status::InvalidArgs)?;
+
     let setup = class_request(
         SET_REPORT,
         OUTPUT_REPORT << 8 | u16::from(id),
@@ -142,6 +149,7 @@ pub async fn interrupt_out(
         .await
     {
         Ok(Ok(_)) => Ok(()),
+
         Ok(Err(status)) => Err(status),
         Err(_) => Err(Status::PeerClosed),
     }
@@ -157,6 +165,7 @@ fn transfer(bus: Rc<InterfaceAsyncClient>, endpoint: u8, length: u32) -> Transfe
             .await
         {
             Ok(Ok(reply)) => Ok(reply.data),
+
             Ok(Err(status)) => Err(status),
             Err(_) => Err(Status::PeerClosed),
         }
@@ -174,6 +183,7 @@ pub async fn poll(
     mut report: impl FnMut(Vec<u8>),
 ) -> Status {
     let mut front = transfer(bus.clone(), endpoint, length);
+
     let mut back = transfer(bus.clone(), endpoint, length);
     let mut back_done: Option<Result<Vec<u8>, Status>> = None;
 
@@ -189,6 +199,7 @@ pub async fn poll(
             front.as_mut().poll(cx)
         })
         .await;
+
         front = core::mem::replace(&mut back, transfer(bus.clone(), endpoint, length));
         if let Some(r) = back_done.take() {
             // The new front already completed: keep its result.

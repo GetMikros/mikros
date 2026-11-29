@@ -10,6 +10,7 @@ use alloc::rc::{Rc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
+
 use mikros_display::rects::Rect;
 use mikros_rt::hardware::Mapping;
 use mikros_rt::interfaces::__midl::OwnedHandle;
@@ -61,6 +62,7 @@ impl Display {
         if commit.flags.contains(CommitFlags::ASYNC) {
             return Err(Status::InvalidArgs);
         }
+
         let outputs = self.outputs.borrow();
         let crtcs = self.crtcs.borrow();
         let buffers = self.buffers.borrow();
@@ -80,6 +82,7 @@ impl Display {
                     && m.height == crtc.mode.height
                     && m.refresh_millihertz == crtc.mode.refresh_millihertz
             });
+
             let connector = index as u32 + 1;
             if extras || (crtc.active && (crtc.connector != connector || !reported)) {
                 return Err(Status::InvalidArgs);
@@ -97,6 +100,7 @@ impl Display {
             }
             let is_cursor = plane.plane == cursor_plane(index);
             let at = change_at(&mut changes, &crtcs, index);
+
             if plane.crtc == 0 {
                 match is_cursor {
                     true => changes[at].cursor = None,
@@ -128,6 +132,7 @@ impl Display {
                 if !cursor {
                     return Err(Status::InvalidArgs);
                 }
+
                 // The cursor's position is the image's top-left corner,
                 // kept on the screen.
                 changes[at].cursor = Some(Cursor {
@@ -175,6 +180,7 @@ impl Display {
         let (changes, waits) = self.check(&commit)?;
         let id = self.next_commit.get();
         self.next_commit.set(id + 1);
+
         if commit.flags.contains(CommitFlags::TEST_ONLY) {
             return Ok(id);
         }
@@ -191,6 +197,7 @@ impl Display {
         // when it takes too long, from the start.
         let epoch = self.epoch.get();
         let phase = Rc::new(Cell::new(Phase::Acquire));
+
         self.watch(id, phase.clone());
         let presented =
             self.clone()
@@ -228,6 +235,7 @@ impl Display {
             if self.epoch.get() != epoch {
                 break;
             }
+
             match self.scanout_commands(change) {
                 Ok(more) => commands.extend(more),
                 Err(status) => {
@@ -235,6 +243,7 @@ impl Display {
                 }
             }
         }
+
         if let Some(last) = commands.pop() {
             commands.push(protocol::fenced(last, self.gpu.fence()));
         }
@@ -253,6 +262,7 @@ impl Display {
             if self.epoch.get() != epoch {
                 break;
             }
+
             if let Err(status) = self.gpu.ok(command).await {
                 mikros_rt::log!(Error, "virtiogpu: presenting commit {id}: {status:?}");
                 // The host's copy of the buffer may lack what was meant.
@@ -271,6 +281,7 @@ impl Display {
             }
             let before = self.crtcs.borrow()[change.index];
             let scanout = change.index as u32;
+
             if let Err(status) = self
                 .apply_cursor(scanout, before.cursor, change.cursor)
                 .await
@@ -280,6 +291,7 @@ impl Display {
                     "virtiogpu: showing the cursor of commit {id}: {status:?}"
                 );
             }
+
             let mut crtcs = self.crtcs.borrow_mut();
             let crtc = &mut crtcs[change.index];
             crtc.active = change.active;
@@ -307,6 +319,7 @@ impl Display {
             if !display.showing.borrow().contains_key(&id) {
                 return;
             }
+
             match phase.get() {
                 // The client's fence is slow, which is not a fault of the
                 // driver.
@@ -314,6 +327,7 @@ impl Display {
                     Warning,
                     "virtiogpu: commit {id} was not presented after 2 s; waiting for a sync object"
                 ),
+
                 Phase::Command { at, of, kind } => mikros_rt::log!(
                     Error,
                     "virtiogpu: commit {id} was not presented after 2 s; at command {at} of {of}, kind {kind:#x}"
@@ -336,6 +350,7 @@ impl Display {
         if !change.scanout {
             return Ok(Vec::new());
         }
+
         let scanout = change.index as u32;
         let before = self.crtcs.borrow()[change.index];
         let Some(shown) = change.shown else {
@@ -359,6 +374,7 @@ impl Display {
         // earlier content (MIKSPEC-0029.R28).
         let earlier =
             before.mode == change.mode && before.shown.is_some_and(|b| b.src == shown.src);
+
         let mut plan = self.lacking.borrow_mut()[change.index].present(
             shown.buffer,
             &whole,
@@ -371,6 +387,7 @@ impl Display {
         if changed {
             plan.flush = shown.src;
         }
+
         if let Source::Imported {
             mapping,
             start,
@@ -390,6 +407,7 @@ impl Display {
                 offset,
             ));
         }
+
         if changed {
             commands.push(protocol::set_scanout(
                 scanout,
@@ -397,6 +415,7 @@ impl Display {
                 device_rect(&shown.src),
             ));
         }
+
         commands.push(protocol::resource_flush(
             resource.id,
             device_rect(&plan.flush),
@@ -420,6 +439,7 @@ impl Display {
                     .cursor(&protocol::update_cursor(scanout, 0, 0, 0, (0, 0)))
                     .await
             }
+
             None => Ok(()),
             Some(c) if before.is_some_and(|b| b.buffer == c.buffer) => {
                 if before != Some(c) {
@@ -435,6 +455,7 @@ impl Display {
                     let buffers = self.buffers.borrow();
                     let buffer = buffers.get(&c.buffer).ok_or(Status::BadState)?;
                     let whole = Rect::new(0, 0, u64::from(CURSOR), u64::from(CURSOR));
+
                     if let Source::Imported {
                         mapping,
                         start,
@@ -456,6 +477,7 @@ impl Display {
                 self.gpu
                     .ok(&protocol::transfer_to_host_2d(resource.id, all, 0))
                     .await?;
+
                 self.gpu
                     .cursor(&protocol::update_cursor(
                         scanout,
@@ -477,6 +499,7 @@ fn change_at(changes: &mut Vec<Change>, crtcs: &[Crtc], index: usize) -> usize {
         return at;
     }
     let now = crtcs[index];
+
     changes.push(Change {
         index,
         active: now.active,
@@ -493,6 +516,7 @@ fn change_at(changes: &mut Vec<Change>, crtcs: &[Crtc], index: usize) -> usize {
 /// bytes per line, into `resource`.
 fn copy_in(mapping: &Mapping, start: u64, pitch: u32, resource: &Resource, parts: &[Rect]) {
     let mut line = Vec::new();
+
     for r in parts {
         line.resize(r.width as usize * 4, 0);
         for row in 0..r.height {

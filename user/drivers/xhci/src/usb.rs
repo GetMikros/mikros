@@ -11,6 +11,7 @@ use crate::hub;
 use crate::regs::{PORT_CCS, PORT_CHANGES, PORT_PED, PORT_PP, PORT_PR, PORT_PRC, Protocol};
 use crate::wait::Waiters;
 use alloc::collections::BTreeMap;
+
 use alloc::format;
 use alloc::rc::{Rc, Weak};
 use alloc::string::String;
@@ -66,6 +67,7 @@ pub struct UsbDevice {
     pub parent: Option<Weak<UsbDevice>>,
     pub port: u8,
     pub slot: Rc<Device>,
+
     pub descriptor: descriptors::Device,
     pub configuration: Configuration,
     pub configuration_bytes: Vec<u8>,
@@ -114,6 +116,7 @@ impl Usb {
     /// connected already.
     pub async fn run(self: Rc<Self>) {
         let regs = &self.controller.regs;
+
         for port in 1..=regs.max_ports {
             let portsc = regs.port(port);
             if portsc & PORT_PP == 0 {
@@ -123,6 +126,7 @@ impl Usb {
                 self.controller.port_changed(port);
             }
         }
+
         loop {
             let port = self.controller.port_change().await;
             self.port_changed(port).await;
@@ -137,6 +141,7 @@ impl Usb {
         let portsc = regs.port(port);
         regs.write_port(port, portsc & PORT_CHANGES);
         let connected = portsc & PORT_CCS != 0;
+
         let reconnected = portsc & crate::regs::PORT_CSC != 0;
         let had = self.attached.borrow().contains_key(&port);
         if had && (!connected || reconnected) {
@@ -151,6 +156,7 @@ impl Usb {
                 Ok(device) => {
                     self.attached.borrow_mut().insert(port, device);
                 }
+
                 Err(status) => mikros_rt::log!(
                     Warning,
                     "xhci: could not enumerate the device on port {}: {:?}",
@@ -169,6 +175,7 @@ impl Usb {
         };
         let _ = hub::clear_changes(hub, port, changes).await;
         let connected = status & hub::PORT_CONNECTION != 0;
+
         let reconnected = changes & hub::CHANGE_CONNECTION != 0;
         let had = hub.children.borrow().contains_key(&port);
         if had && (!connected || reconnected) {
@@ -183,6 +190,7 @@ impl Usb {
                 Ok(device) => {
                     hub.children.borrow_mut().insert(port, device);
                 }
+
                 Err(status) => mikros_rt::log!(
                     Warning,
                     "xhci: could not enumerate the device on port {} of the hub in slot {}: {:?}",
@@ -200,6 +208,7 @@ impl Usb {
         let regs = &self.controller.regs;
         regs.write_port(port, PORT_PR);
         let limit = now() + RESET_LIMIT;
+
         loop {
             let portsc = regs.port(port);
             if portsc & PORT_CCS == 0 {
@@ -212,6 +221,7 @@ impl Usb {
                 }
                 return Ok(((portsc >> 10) & 0xF) as u8);
             }
+
             if now() >= limit {
                 return Err(Status::TimedOut);
             }
@@ -239,6 +249,7 @@ impl Usb {
         let mut place = match parent {
             None => Place {
                 root_port: port,
+
                 route: 0,
                 tt: None,
             },
@@ -249,6 +260,7 @@ impl Usb {
                 if depth >= hub::MAX_DEPTH || port > 15 {
                     return Err(Status::NotSupported);
                 }
+
                 Place {
                     root_port: above.root_port,
                     route: above.route | u32::from(port) << (4 * depth),
@@ -277,6 +289,7 @@ impl Usb {
             speed
         );
         let slot = Device::new(self.controller.clone(), place, speed).await?;
+
         let parent = parent.map(Rc::downgrade);
         match self.enumerate(slot.clone(), parent, port).await {
             Ok(device) => Ok(device),
@@ -306,6 +319,7 @@ impl Usb {
             slot,
             descriptor,
             configuration,
+
             configuration_bytes,
             manufacturer: strings[0].clone(),
             product: strings[1].clone(),
@@ -313,6 +327,7 @@ impl Usb {
             interfaces: RefCell::new(Vec::new()),
             children: RefCell::new(BTreeMap::new()),
         });
+
         if hub::is_hub(&device) {
             let task = hub::run(self.clone(), device.clone());
             self.controller.spawner.spawn(task);
@@ -331,6 +346,7 @@ impl Usb {
                 continue;
             }
             let d = &device.descriptor;
+
             let ids = vec![
                 format!(
                     "usb:v{:04x}p{:04x}i{:02x}",
@@ -357,6 +373,7 @@ impl Usb {
                 key: "location".into(),
                 value: location(&device.slot.place),
             }];
+
             match self.manager.add_device(name, ids, properties, vec![]).await {
                 Ok(Ok(response)) => {
                     added.id.set(response.id);
@@ -366,6 +383,7 @@ impl Usb {
                     device.interfaces.borrow_mut().push(added);
                     self.added.wake();
                 }
+
                 _ => mikros_rt::log!(
                     Warning,
                     "xhci: could not add interface {} of the device in slot {}",
@@ -382,6 +400,7 @@ impl Usb {
     pub async fn detach(&self, device: &Rc<UsbDevice>) {
         let mut order = Vec::new();
         let mut stack = vec![device.clone()];
+
         while let Some(next) = stack.pop() {
             let children = core::mem::take(&mut *next.children.borrow_mut());
             stack.extend(children.into_values());
@@ -412,6 +431,7 @@ impl Usb {
     /// enumerated as a new one, and the reset fails with `NOT_FOUND`.
     pub async fn reset_device(self: &Rc<Self>, id: u64) -> Result<(), Status> {
         let interface = self.interfaces.borrow().get(&id).cloned();
+
         let device = interface.ok_or(Status::NotFound)?.device.clone();
         let parent = device.parent.as_ref().and_then(Weak::upgrade);
         let port = match &parent {
@@ -430,6 +450,7 @@ impl Usb {
             Some(hub) => hub.children.borrow_mut().remove(&port),
             None => self.attached.borrow_mut().remove(&port),
         };
+
         if let Some(removed) = removed {
             self.detach(&removed).await;
         }
@@ -451,6 +472,7 @@ impl Usb {
         port: u8,
     ) -> Result<bool, Status> {
         let speed = self.reset(parent, port).await?;
+
         if speed != device.slot.speed {
             return Ok(false);
         }
@@ -473,6 +495,7 @@ impl Usb {
             .until(|| self.interfaces.borrow().get(&id).cloned());
         let limit = self.controller.reactor.sleep_until(now() + REQUEST_LIMIT);
         let mut added = core::pin::pin!(added);
+
         let mut limit = core::pin::pin!(limit);
         core::future::poll_fn(|cx| {
             if let core::task::Poll::Ready(found) = added.as_mut().poll(cx) {
@@ -519,6 +542,7 @@ async fn get_descriptor(
     length: u16,
 ) -> Result<Vec<u8>, Status> {
     let value = u16::from(kind) << 8 | u16::from(index);
+
     let request = setup(0x80, GET_DESCRIPTOR, value, language, length);
     slot.control(request, &[], deadline()).await
 }
@@ -535,6 +559,7 @@ async fn read_descriptors(
         SUPER.. => 1u16.checked_shl(u32::from(size)).unwrap_or(512),
         _ => u16::from(size),
     };
+
     slot.set_max_packet0(max_packet).await?;
     let bytes = get_descriptor(slot, DEVICE, 0, 0, 18).await?;
     let descriptor = descriptors::Device::parse(&bytes).ok_or(Status::Internal)?;
@@ -557,6 +582,7 @@ async fn read_strings(slot: &Device, descriptor: &descriptors::Device) -> [Strin
         descriptor.product_string,
         descriptor.serial,
     ];
+
     let mut strings = [String::new(), String::new(), String::new()];
     if indexes.iter().all(|&i| i == 0) {
         return strings;
@@ -573,6 +599,7 @@ async fn read_strings(slot: &Device, descriptor: &descriptors::Device) -> [Strin
             None => return strings,
         },
     };
+
     for (string, index) in strings.iter_mut().zip(indexes) {
         if index != 0
             && let Ok(bytes) = get_descriptor(slot, STRING, index, language, 255).await
@@ -594,6 +621,7 @@ pub async fn configure(slot: &Device, configuration: &Configuration) -> Result<(
         .flat_map(|i| i.endpoints.iter().copied())
         .filter(|e| e.kind() != ISOCHRONOUS && e.address & 0xF != 0)
         .collect();
+
     if !endpoints.is_empty() {
         slot.configure(&[], &endpoints).await?;
     }

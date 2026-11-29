@@ -13,6 +13,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use mikros_rt::exec::Spawner;
 use mikros_rt::hardware;
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::usb::{
@@ -56,6 +57,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                     info: info(&interface),
                 },
             ),
+
             R::GetConfigurationDescriptor(_, r) => {
                 let data = interface.device.configuration_bytes.clone();
                 r.reply(s, InterfaceGetConfigurationDescriptorResponse { data })
@@ -65,6 +67,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                 let deadline = q.deadline;
                 match control(&interface, &q.setup, q.data).await {
                     Err(status) => r.reply(s, Err(status)),
+
                     Ok(pending) => {
                         let server = server.clone();
                         spawner.spawn(async move {
@@ -81,6 +84,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                 let deadline = q.deadline;
                 match interrupt(&interface, q.endpoint, q.data, q.length).await {
                     Err(status) => r.reply(s, Err(status)),
+
                     Ok(pending) => {
                         let server = server.clone();
                         spawner.spawn(async move {
@@ -97,6 +101,7 @@ pub async fn serve(interface: Rc<Interface>, end: OwnedHandle, spawner: Spawner)
                 let deadline = q.deadline;
                 match bulk(&interface, q.endpoint, q.buffer, q.offset, q.length).await {
                     Err(status) => r.reply(s, Err(status)),
+
                     Ok(pending) => {
                         let server = server.clone();
                         spawner.spawn(async move {
@@ -132,6 +137,7 @@ fn info(interface: &Interface) -> InterfaceInfo {
         SUPER => Speed::Super,
         _ => Speed::SuperPlus,
     };
+
     let current = device
         .configuration
         .interface(interface.number, interface.alternate.get());
@@ -149,6 +155,7 @@ fn info(interface: &Interface) -> InterfaceInfo {
         speed,
         number: interface.number,
         class: current.map_or(0, |i| i.class),
+
         subclass: current.map_or(0, |i| i.subclass),
         protocol: current.map_or(0, |i| i.protocol),
         endpoints: endpoints.collect(),
@@ -186,6 +193,7 @@ fn refused(interface: &Interface, setup: &Setup) -> bool {
         return true;
     }
     let target = setup.index as u8;
+
     match setup.request_type & 0x1F {
         1 => target != interface.number,
         2 => {
@@ -206,6 +214,7 @@ async fn control(
     if refused(interface, setup_packet) {
         return Err(Status::AccessDenied);
     }
+
     let length = setup_packet.length;
     let direction = match setup_packet.request_type & 0x80 {
         0 => Direction::Out,
@@ -220,6 +229,7 @@ async fn control(
         return Err(Status::InvalidArgs);
     }
     let slot = &interface.device.slot;
+
     let packet = setup(
         setup_packet.request_type,
         setup_packet.request,
@@ -236,6 +246,7 @@ async fn control(
     let endpoint = slot.ep0.clone();
     let controller = slot.controller.clone();
     let enqueued = endpoint.enqueue(request).await;
+
     let (id, receiver) = match enqueued {
         Ok(enqueued) => enqueued,
         Err(status) => {
@@ -254,11 +265,13 @@ async fn control(
             }
             data
         });
+
         if let Ok(page) = Rc::try_unwrap(page) {
             controller.give_page(page);
         }
         data
     };
+
     Ok(Pending {
         endpoint,
         id,
@@ -275,6 +288,7 @@ fn endpoint(
     kind: u8,
 ) -> Result<(descriptors::Endpoint, Rc<Endpoint>), Status> {
     let endpoints = interface.endpoints();
+
     let found = endpoints
         .iter()
         .find(|e| e.address == address && e.kind() == kind);
@@ -291,6 +305,7 @@ async fn interrupt(
     length: u32,
 ) -> Result<Pending<Vec<u8>>, Status> {
     let (descriptor, endpoint) = endpoint(interface, address, INTERRUPT)?;
+
     let input = descriptor.is_in();
     let length = match input {
         true if data.is_empty() && length <= INTERRUPT_MAX => length,
@@ -330,6 +345,7 @@ async fn interrupt(
         controller.give_page(page);
         data
     };
+
     Ok(Pending {
         endpoint,
         id,
@@ -366,6 +382,7 @@ async fn bulk(
     length: u32,
 ) -> Result<Pending<u32>, Status> {
     let (descriptor, endpoint) = endpoint(interface, address, BULK)?;
+
     let controller = interface.device.slot.controller.clone();
     let start = offset - offset % PAGE;
     let end = offset
@@ -380,6 +397,7 @@ async fn bulk(
         false => DEVICE_READ,
     };
     let mark = controller.unconfirmed.mark();
+
     let pmt = hardware::pin(
         controller.bti.raw(),
         buffer.raw(),
@@ -399,9 +417,11 @@ async fn bulk(
     // A controller without 64-bit addressing cannot reach pages above
     // 4 GiB: the data goes through a buffer of the driver's below them.
     let bounce = controller.below_4g && pages.iter().any(|&page| page + PAGE > FOUR_GIB);
+
     if bounce {
         drop(pin);
         let input = descriptor.is_in();
+
         return bounced(
             &controller,
             endpoint,
@@ -421,6 +441,7 @@ async fn bulk(
         drop(buffer);
         result
     };
+
     Ok(Pending {
         endpoint,
         id,
@@ -443,6 +464,7 @@ async fn bounced(
     max_packet: u16,
 ) -> Result<Pending<u32>, Status> {
     let memory = controller.memory(u64::from(length))?;
+
     let mut bytes = vec![0u8; length as usize];
     if !input {
         mikros_rt::objects::read_memory(buffer.raw(), offset, &mut bytes).map_err(kernel)?;
@@ -455,6 +477,7 @@ async fn bounced(
     let pages: Vec<u64> = (0..count).map(|i| memory.physical(i * PAGE)).collect();
     let request = Request::normal(&pages, 0, length, max_packet);
     let (id, receiver) = endpoint.enqueue(request).await?;
+
     let finish = move |result: Result<u32, Status>| {
         let actual = result?;
         if input {
@@ -464,6 +487,7 @@ async fn bounced(
         }
         Ok(actual)
     };
+
     Ok(Pending {
         endpoint,
         id,
@@ -482,6 +506,7 @@ async fn set_alternate(interface: &Interface, alternate: u8) -> Result<(), Statu
         .interface(interface.number, alternate)
         .ok_or(Status::InvalidArgs)?;
     let usable = |e: &&descriptors::Endpoint| e.kind() != descriptors::ISOCHRONOUS;
+
     let drop: Vec<u8> = interface
         .endpoints()
         .iter()
@@ -489,6 +514,7 @@ async fn set_alternate(interface: &Interface, alternate: u8) -> Result<(), Statu
         .map(|e| e.id())
         .collect();
     let add: Vec<descriptors::Endpoint> = new.endpoints.iter().filter(usable).copied().collect();
+
     device.slot.configure(&drop, &add).await?;
     interface.alternate.set(alternate);
     let number = u16::from(interface.number);
@@ -505,6 +531,7 @@ async fn clear_halt(interface: &Interface, address: u8) -> Result<(), Status> {
     let found = endpoints.iter().find(|e| e.address == address);
     let found = *found.ok_or(Status::InvalidArgs)?;
     let slot = &interface.device.slot;
+
     if let Some(endpoint) = slot.endpoint(endpoint_id(address)) {
         endpoint.idle().await;
     }

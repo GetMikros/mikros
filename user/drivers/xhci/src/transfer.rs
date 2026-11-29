@@ -39,6 +39,7 @@ pub enum Direction {
 /// their room on the ring until the controller has passed them.
 struct Td {
     id: u64,
+
     addresses: Vec<u64>,
     lengths: Vec<u32>,
     control: bool,
@@ -86,12 +87,14 @@ impl Request {
         let setup_low = u32::from_le_bytes([setup[0], setup[1], setup[2], setup[3]]);
         let setup_high = u32::from_le_bytes([setup[4], setup[5], setup[6], setup[7]]);
         let input = direction == Direction::In;
+
         // The transfer type: no data stage, OUT data or IN data.
         let transfer_type = match (length, input) {
             (0, _) => 0,
             (_, false) => 2,
             (_, true) => 3,
         };
+
         let mut trbs = alloc::vec![[
             setup_low,
             setup_high,
@@ -110,6 +113,7 @@ impl Request {
             ]);
             lengths.push(length);
         }
+
         // The status stage goes the other way, and IN without data.
         let status_in = length == 0 || !input;
         let dir = if status_in { 1 << 16 } else { 0 };
@@ -139,6 +143,7 @@ impl Request {
             // The TD size: the packets still to come after this TRB.
             let left = end - (at + u64::from(chunk));
             let packets = left.div_ceil(u64::from(max_packet.max(1))).min(31) as u32;
+
             trbs.push([
                 address as u32,
                 (address >> 32) as u32,
@@ -169,6 +174,7 @@ impl Endpoint {
             slot,
             id,
             ring,
+
             state: RefCell::new(State {
                 pending: VecDeque::new(),
                 last: 0,
@@ -177,6 +183,7 @@ impl Endpoint {
             }),
             changed: Waiters::default(),
         });
+
         controller.set_endpoint(slot, id, Some(endpoint.clone()));
         endpoint
     }
@@ -192,9 +199,11 @@ impl Endpoint {
         request: Request,
     ) -> Result<(u64, Receiver<Result<u32, Status>>), Status> {
         let count = request.trbs.len();
+
         if count > self.ring.capacity() {
             return Err(Status::NoResources);
         }
+
         let ready = self
             .changed
             .until(|| {
@@ -214,6 +223,7 @@ impl Endpoint {
         let mut state = self.state.borrow_mut();
         state.last += 1;
         let id = state.last;
+
         state.pending.push_back(Td {
             id,
             addresses,
@@ -223,6 +233,7 @@ impl Endpoint {
             after,
             sender: Some(sender),
         });
+
         drop(state);
         self.controller.regs.ring(self.slot, self.id);
         Ok((id, receiver))
@@ -246,6 +257,7 @@ impl Endpoint {
         deadline: i64,
     ) -> Result<u32, Status> {
         let mut result = core::pin::pin!(receiver.recv());
+
         // A transfer with no deadline, such as a HID report read, needs no
         // timer.
         if deadline == i64::MAX {
@@ -262,6 +274,7 @@ impl Endpoint {
                 limit.as_mut().poll(cx).map(|_| None)
             })
             .await;
+
             if let Some(result) = done {
                 return result;
             }
@@ -286,6 +299,7 @@ impl Endpoint {
     /// goes back once the controller has passed them.
     async fn cancel(self: &Rc<Self>, id: u64) {
         let stop = [0, 0, 0, self.command(TRB_STOP_ENDPOINT)];
+
         // A completion, with an error too, means the endpoint no longer
         // runs; without one within the command's limit, the controller is
         // reset, which as for any PCI function counts whatever its result,
@@ -297,6 +311,7 @@ impl Endpoint {
                 self.id,
                 self.slot
             );
+
             self.controller.unconfirmed.note();
             let manager = self.controller.manager.borrow().clone();
             if let Some(manager) = manager {
@@ -313,6 +328,7 @@ impl Endpoint {
             else {
                 return;
             };
+
             if pending.iter().take(at).all(|td| td.sender.is_none()) {
                 let mut skipped: Vec<Td> = pending.drain(..=at).collect();
                 let count = skipped.iter().map(|td| td.addresses.len()).sum();
@@ -380,6 +396,7 @@ impl Endpoint {
             state.gone = true;
             core::mem::take(&mut state.pending)
         };
+
         for sender in pending.into_iter().filter_map(|td| td.sender) {
             sender.send(Err(Status::PeerClosed));
         }
@@ -409,6 +426,7 @@ impl Endpoint {
             };
             let mut passed = td.addresses.len();
             let mut at = 0;
+
             state.pending.retain(|ahead| {
                 let skipped = at < index && ahead.sender.is_none();
                 at += 1;
@@ -434,6 +452,7 @@ impl Endpoint {
         let pointer = u64::from(trb[0]) | u64::from(trb[1]) << 32;
         let code = (trb[2] >> 24) as u8;
         let residual = trb[2] & 0xFF_FFFF;
+
         let found = {
             let state = self.state.borrow();
             // Cancelled TDs are no-op TRBs, which give no events.
@@ -442,6 +461,7 @@ impl Endpoint {
                 .iter()
                 .enumerate()
                 .filter(|(_, td)| td.sender.is_some());
+
             live.find_map(|(i, td)| {
                 let at = td.addresses.iter().position(|&a| a == pointer)?;
                 Some((i, at))
@@ -468,6 +488,7 @@ impl Endpoint {
                 };
                 self.complete(index, Ok(short.unwrap_or(total)));
             }
+
             CODE_SUCCESS => {}
             // A control transfer goes on to its status stage.
             CODE_SHORT_PACKET if control && !last => {
@@ -484,6 +505,7 @@ impl Endpoint {
                     CODE_STALL => Status::BadState,
                     _ => Status::Internal,
                 };
+
                 self.complete(index, Err(status));
                 // The endpoint is halted until it is reset.
                 let endpoint = self
@@ -492,6 +514,7 @@ impl Endpoint {
                     .expect("the endpoint takes its events");
                 self.controller.spawner.spawn(endpoint.recover(after));
             }
+
             _ => self.complete(index, Err(Status::Internal)),
         }
     }

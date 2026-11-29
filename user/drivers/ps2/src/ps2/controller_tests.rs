@@ -14,6 +14,7 @@ pub(crate) struct Fake {
     output: VecDeque<(Port, u8)>,
     expect_config: bool,
     to_second: bool,
+
     mouse: Option<u8>,
     /// How many more device writes are answered with a resend.
     resends: usize,
@@ -30,6 +31,7 @@ impl Fake {
             config: 0x01 | 0x02 | 0x40 | 0x20,
             output: VecDeque::new(),
             expect_config: false,
+
             to_second: false,
             mouse,
             resends: 0,
@@ -64,6 +66,7 @@ impl Ports for Fake {
                 let answer = if self.mouse.is_some() { 0 } else { 1 };
                 self.output.push_back((Port::First, answer));
             }
+
             0xD4 => self.to_second = true,
             // Disabling and enabling a port turns its clock off and on.
             0xAD => self.config |= 0x10,
@@ -97,6 +100,7 @@ impl Ports for Fake {
             self.answer(port, &[RESEND]);
             return;
         }
+
         match (port, data) {
             (Port::First, RESET) => self.answer(port, &[ACK, 0xAA]),
             (Port::Second, RESET) => self.answer(port, &[ACK, 0xAA, 0x00]),
@@ -121,6 +125,7 @@ fn init_follows_the_order_and_finds_both_devices() {
     let mut c = Controller::new(Fake::new(Some(0)));
     let mut stray = Vec::new();
     let present = c.init(&mut |p, b| stray.push((p, b))).unwrap();
+
     assert_eq!(
         present,
         Present {
@@ -139,6 +144,7 @@ fn init_follows_the_order_and_finds_both_devices() {
     );
     // Interrupts on, translation off, and both clocks still on.
     assert_eq!(fake.config & 0x73, 0x03);
+
     assert_eq!(
         fake.written,
         vec![(Port::First, RESET), (Port::Second, RESET)]
@@ -154,6 +160,7 @@ fn a_controller_without_a_second_port_skips_it() {
     fake.config &= !0x20;
     let mut c = Controller::new(fake);
     let present = c.init(&mut ignore).unwrap();
+
     assert_eq!(
         present,
         Present {
@@ -179,6 +186,7 @@ fn a_failed_self_test_is_an_error() {
                 self.0.output.push_back((Port::First, 0xFC));
             }
         }
+
         fn read(&mut self) -> u8 {
             self.0.read()
         }
@@ -189,6 +197,7 @@ fn a_failed_self_test_is_an_error() {
             self.0.now()
         }
     }
+
     let mut c = Controller::new(Broken(Fake::new(None)));
     assert_eq!(c.init(&mut ignore), Err(Error::SelfTest(0xFC)));
 }
@@ -207,6 +216,7 @@ fn a_command_is_resent_once() {
 #[test]
 fn a_missing_ack_times_out() {
     struct Silent(i64);
+
     impl Ports for Silent {
         fn status(&mut self) -> u8 {
             0
@@ -215,12 +225,14 @@ fn a_missing_ack_times_out() {
         fn read(&mut self) -> u8 {
             0
         }
+
         fn write(&mut self, _: u8) {}
         fn now(&mut self) -> i64 {
             self.0 += 1_000_000;
             self.0
         }
     }
+
     let mut c = Controller::new(Silent(0));
     assert_eq!(c.send(Port::First, 0xF4, &mut ignore), Err(Error::NoAck));
     // About 100 ms passed, at 1 ms per look at the clock.
@@ -237,6 +249,7 @@ fn keyboard_bytes_before_an_ack_go_elsewhere() {
     // The `A` make code and a mouse byte arrive before the ACK; neither
     // is the answer.
     c.ports().output.push_back((Port::Second, 0x08));
+
     keyboard_leds(&mut c, 1 << LED_CAPSL, &mut |p, b| stray.push((p, b))).unwrap();
     assert_eq!(
         c.ports().written,
