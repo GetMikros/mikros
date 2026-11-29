@@ -51,6 +51,7 @@ const KEYS: &[&str] = &[
     "priority",
     "stop_timeout",
 ];
+
 /// The keys of an item of `provides`.
 const PROVIDES_KEYS: &[&str] = &["protocol", "permission"];
 /// Those of a package's service, which may also say who may connect.
@@ -160,6 +161,7 @@ pub enum ErrorKind {
     FileName,
     /// `binary` is not an absolute path under `/system`.
     BadBinary,
+
     /// `start` is neither `boot` nor `on-demand`.
     BadStart,
     /// `restart` is not `always`, `on-failure` or `never`.
@@ -173,6 +175,7 @@ pub enum ErrorKind {
     ServiceKey(&'static str),
     /// A driver's `kind` is neither `normal` nor `fallback`.
     BadKind,
+
     /// `needs` holds a value other than `dma`, `ioports` and `bus`.
     BadNeed,
     /// `match` holds a string that is not a hardware ID.
@@ -185,6 +188,7 @@ pub enum ErrorKind {
     /// `permissions` lists a permission that no manifest of its kind may
     /// list.
     ReservedPermission,
+
     /// The manifest of a command has this key, which only other programs'
     /// manifests may have.
     CommandKey(&'static str),
@@ -275,6 +279,7 @@ fn package_service(id: &str, key: &str, bytes: &[u8], strict: bool) -> Result<Ma
     if name != key {
         return Err(error(name_node, ErrorKind::FileName));
     }
+
     let package = alloc::format!("/apps/{id}/");
     let in_package = |binary: &str| {
         binary
@@ -288,6 +293,7 @@ fn package_service(id: &str, key: &str, bytes: &[u8], strict: bool) -> Result<Ma
         in_package,
         true,
     )?;
+
     // Its protocols are named under the package's ID.
     let own = alloc::format!("{id}.");
     if let Some(at) = manifest
@@ -299,6 +305,7 @@ fn package_service(id: &str, key: &str, bytes: &[u8], strict: bool) -> Result<Ma
         let node = list(map, "provides")?.get(at).unwrap_or(&root);
         return Err(error(node, ErrorKind::BadProtocol));
     }
+
     if let Some(node) = map.get("boot_handles") {
         return Err(error(node, ErrorKind::BadBootHandle));
     }
@@ -331,6 +338,7 @@ fn parse_service(
     if !binary_ok(binary) {
         return Err(error(binary_node, ErrorKind::BadBinary));
     }
+
     let start_node = required("start")?;
     let start = match start_node.string()? {
         "boot" => Start::Boot,
@@ -347,6 +355,7 @@ fn parse_service(
         },
     };
     let mut provides = Vec::new();
+
     for item in list(map, "provides")? {
         let entry = item.map()?;
         let keys = if package {
@@ -358,6 +367,7 @@ fn parse_service(
         let protocol = entry
             .get("protocol")
             .ok_or(error(item, ErrorKind::Missing("protocol")))?;
+
         let (own_app, allow) = match package {
             true => (
                 entry
@@ -380,6 +390,7 @@ fn parse_service(
             allow,
         });
     }
+
     let mut boot_handles = Vec::new();
     for item in list(map, "boot_handles")? {
         boot_handles.push(match item.string()? {
@@ -400,6 +411,7 @@ fn parse_service(
         None => STOP_TIMEOUT_DEFAULT,
         Some(node) => node.integer(1, i64::MAX)? as u64,
     };
+
     let service = Service {
         name,
         app_id,

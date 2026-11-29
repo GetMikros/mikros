@@ -18,6 +18,7 @@ unsafe extern "C" {
     fn mikros_btrfs_unchangeable(node: *mut c_void) -> bool;
     #[allow(dead_code)]
     fn mikros_btrfs_unshare(node: *mut c_void);
+
     fn mikros_btrfs_lookup(
         dir: *mut c_void,
         name: *const c_char,
@@ -32,6 +33,7 @@ unsafe extern "C" {
     ) -> i32;
     fn mikros_btrfs_put(node: *mut c_void);
     fn mikros_btrfs_get_attributes(node: *mut c_void, attributes: *mut Attributes) -> i32;
+
     fn mikros_btrfs_read(
         node: *mut c_void,
         offset: u64,
@@ -46,6 +48,7 @@ unsafe extern "C" {
         entry: extern "C" fn(*mut c_void, *const u8, c_int, u64, u32) -> bool,
         arg: *mut c_void,
     ) -> i32;
+
     fn mikros_btrfs_create(
         dir: *mut c_void,
         name: *const c_char,
@@ -57,6 +60,7 @@ unsafe extern "C" {
     ) -> i32;
     fn mikros_btrfs_remove(dir: *mut c_void, name: *const c_char, len: u32, directory: bool)
     -> i32;
+
     fn mikros_btrfs_rename(
         dir: *mut c_void,
         name: *const c_char,
@@ -80,6 +84,7 @@ unsafe extern "C" {
         offset: *mut u64,
     ) -> c_long;
     fn mikros_btrfs_truncate(node: *mut c_void, size: u64) -> i32;
+
     fn mikros_btrfs_set_attributes(
         node: *mut c_void,
         mask: u32,
@@ -96,6 +101,7 @@ unsafe extern "C" {
         buf: *mut u8,
         size: core::ffi::c_ulong,
     ) -> i32;
+
     fn mikros_btrfs_set_xattr(
         node: *mut c_void,
         name: *const c_char,
@@ -343,6 +349,7 @@ impl<'m> Node<'m> {
         };
         let mut node = core::ptr::null_mut();
         // SAFETY: the node is alive, and the pointers are valid for the
+
         // call.
         result(unsafe {
             mikros_btrfs_create(
@@ -461,6 +468,7 @@ impl<'m> Node<'m> {
         set(0x4, changes.modified.is_some());
         set(0x8, changes.owner.is_some());
         set(0x10, changes.group.is_some());
+
         let accessed = changes.accessed.unwrap_or_default();
         let modified = changes.modified.unwrap_or_default();
         // SAFETY: as for `create()`.

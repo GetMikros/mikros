@@ -88,6 +88,7 @@ pub struct Console {
     /// The text consoles, 1 to 6, and the index of the one shown.
     vts: Vec<Rc<Vt>>,
     shown: Cell<usize>,
+
     /// Whether the session manager closed `TextLogin`.
     closed: Cell<bool>,
     log: LogPane,
@@ -288,6 +289,7 @@ impl Console {
         // The layout and grid drawn, which, when they change, make the
         // whole screen be drawn again.
         let mut drawn: Option<(Layout, (usize, usize))> = None;
+
         loop {
             self.changed.changed().await;
             let (layout, grid) = (self.layout(), self.grid.get());
@@ -308,6 +310,7 @@ impl Console {
             rows.extend(drawn_cursor.into_iter().chain(cursor_row));
             rows.retain(|&row| row < layout.view);
             rows.sort_unstable();
+
             rows.dedup();
             drawn_cursor = cursor_row;
             let damaged: Vec<usize> = log_rows
@@ -371,6 +374,7 @@ impl Console {
                 return;
             }
         };
+
         let (cols, rows) = renderer.grid();
         self.grid.set((cols, rows));
         *self.renderer.borrow_mut() = Some(renderer);
@@ -405,6 +409,7 @@ impl Console {
         if !keyboard {
             return;
         }
+
         // Key events of a keyboard that is not accepted are not acted on.
         if !accepted {
             eprintln!(
@@ -428,6 +433,7 @@ impl Console {
                 }
             }
         }
+
         while let Ok(DeviceEvent::OnEvents(batch)) = device.next_event().await {
             for event in batch
                 .events
@@ -440,6 +446,7 @@ impl Console {
                     .borrow_mut()
                     .as_mut()
                     .map(|k| k.key(event.code, event.value, &modes));
+
                 let repeats = self
                     .keyboard
                     .borrow()
@@ -457,6 +464,7 @@ impl Console {
                 if self.log_held.replace(held) != held {
                     self.changed.notify();
                 }
+
                 #[cfg(mikros_diag)]
                 {
                     let shown = self
@@ -468,6 +476,7 @@ impl Console {
                         self.changed.notify();
                     }
                 }
+
                 match pressed {
                     Some(Pressed::Bytes(bytes)) => {
                         // The key goes to the owner of the keyboard when
@@ -492,6 +501,7 @@ impl Console {
                 }
             }
         }
+
         // The device is gone, as when the desktop takes the keyboard: the
         // release of a key held meanwhile goes to its new reader, so the
         // key must not go on repeating here.
@@ -505,6 +515,7 @@ impl Console {
             self.reactor.clone(),
         ));
         *self.seat.borrow_mut() = Some(server.clone());
+
         while let Ok(request) = server.next().await {
             match request {
                 SeatRequest::AddDisplay(SeatAddDisplayRequest { instance, display }) => {
@@ -556,6 +567,7 @@ pub fn main() {
     };
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
+
     let console = Rc::new(Console {
         desktop: std::env::args().skip(1).any(|a| a == "--desktop"),
         seat: RefCell::new(None),
@@ -580,6 +592,7 @@ pub fn main() {
         auth: authorizing::Authorizing::default(),
         router: RefCell::new(Router::default()),
     });
+
     let text_login = Rc::new(TextLoginAsyncClient::new(
         ClientEnd::new(text_login),
         reactor.clone(),

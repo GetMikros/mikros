@@ -214,6 +214,7 @@ static const struct wl_seat_listener seat_listener = {
  * one command buffer that waits for the acquisition and signals the
  * presentation. */
 static int present(struct state *s, const VkClearColorValue *colour)
+
 {
 	VkDevice device = s->device;
 	VkQueue queue = s->queue;
@@ -236,6 +237,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 	VkCommandPool pool;
 	if (vkCreateCommandPool(device, &pool_info, NULL, &pool) != VK_SUCCESS)
 		return 52;
+
 	VkCommandBufferAllocateInfo allocate = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
 		.commandPool = pool,
@@ -258,6 +260,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 		.image = images[index],
 		.subresourceRange = range,
 	};
+
 	vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 			     VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &barrier);
 	vkCmdClearColorImage(commands, images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -281,6 +284,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 		.signalSemaphoreCount = 1,
 		.pSignalSemaphores = &drawn,
 	};
+
 	if (vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS)
 		return 55;
 	VkPresentInfoKHR present_info = {
@@ -299,6 +303,7 @@ static int present(struct state *s, const VkClearColorValue *colour)
 /* Vulkan on the surface `surface` of `display`, its swapchain the size of
  * the toplevel, and one frame presented. */
 static int draw(struct wl_display *display, struct wl_surface *surface, struct state *s)
+
 {
 	const char *instance_extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME,
 					     VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
@@ -313,6 +318,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		.enabledExtensionCount = 2,
 		.ppEnabledExtensionNames = instance_extensions,
 	};
+
 	VkInstance instance;
 	if (vkCreateInstance(&instance_info, NULL, &instance) != VK_SUCCESS)
 		return 30;
@@ -324,6 +330,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 	VkSurfaceKHR target;
 	if (vkCreateWaylandSurfaceKHR(instance, &surface_info, NULL, &target) != VK_SUCCESS)
 		return 31;
+
 	uint32_t count = 1;
 	VkPhysicalDevice physical;
 	VkResult listed = vkEnumeratePhysicalDevices(instance, &count, &physical);
@@ -339,6 +346,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		if (presents && (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))
 			family = i;
 	}
+
 	if (family == UINT32_MAX)
 		return 33;
 	float priority = 1;
@@ -349,6 +357,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		.pQueuePriorities = &priority,
 	};
 	const char *device_extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+
 	VkDeviceCreateInfo device_info = {
 		.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
 		.queueCreateInfoCount = 1,
@@ -362,6 +371,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 	VkQueue queue;
 	vkGetDeviceQueue(device, family, 0, &queue);
 	VkSurfaceCapabilitiesKHR capabilities;
+
 	if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, target, &capabilities) !=
 	    VK_SUCCESS)
 		return 35;
@@ -376,6 +386,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 	if (!unorm)
 		return 37;
 	uint32_t images_wanted = capabilities.minImageCount < 2 ? 2 : capabilities.minImageCount;
+
 	if (capabilities.maxImageCount != 0 && images_wanted > capabilities.maxImageCount)
 		images_wanted = capabilities.maxImageCount;
 	VkSwapchainCreateInfoKHR swapchain_info = {
@@ -393,6 +404,7 @@ static int draw(struct wl_display *display, struct wl_surface *surface, struct s
 		.presentMode = VK_PRESENT_MODE_FIFO_KHR,
 		.clipped = VK_TRUE,
 	};
+
 	if (vkCreateSwapchainKHR(device, &swapchain_info, NULL, &s->swapchain) != VK_SUCCESS)
 		return 38;
 	uint32_t image_count = 8;
@@ -477,6 +489,7 @@ int main(int argc, char **argv)
 	if (argc >= 2 && strcmp(argv[1], "--wallpaper") == 0)
 		return wallpaper(argc >= 3 ? argv[2] : NULL);
 	if (argc == 2 && strcmp(argv[1], "--panel") == 0)
+
 		return panel();
 	struct state s = {0};
 	mikros_handle_t channel = mikros_take_startup_handle(ROLE_USER, WAYLAND_ID);
@@ -521,6 +534,7 @@ int main(int argc, char **argv)
 	 * failed. */
 	if (failed)
 		return failed;
+
 	while (wl_display_dispatch(display) >= 0) {
 		if (s.again == 1 && then_name) {
 			s.again = 2;

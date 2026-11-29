@@ -65,6 +65,7 @@ pub async fn installed(
             return false;
         }
     }
+
     match files::read(config, reactor, SETTINGS, mikros_yaml::SIZE_MAX).await {
         Ok(bytes) => desktop_setting(&bytes) != Some(false),
         Err(Failure::Fs(Error::NotFound)) => true,
@@ -94,6 +95,7 @@ fn desktop_setting(bytes: &[u8]) -> Option<bool> {
             return None;
         }
     };
+
     let map = match root.map() {
         Ok(map) => map,
         Err(e) => {
@@ -134,6 +136,7 @@ pub async fn run(
     let mut exits = VecDeque::new();
     let desktops = &requests.desktops;
     desktops.wanted.set(true);
+
     loop {
         desktops
             .changed
@@ -150,6 +153,7 @@ pub async fn run(
         let Some(arguments) = block(&[COMPOSITOR], &[]) else {
             return;
         };
+
         let request = SpawnRequest {
             path: COMPOSITOR.into(),
             arguments,
@@ -170,6 +174,7 @@ pub async fn run(
                     handle: seat_server.into_handle(),
                 },
             ],
+
             app_id: Some(COMPOSITOR_APP.into()),
             user: GREETER_USER,
             login_session: false,
@@ -177,6 +182,7 @@ pub async fn run(
             working_directory: None,
             umask: u32::MAX,
         };
+
         let pid = match launcher.spawn(request).await {
             Ok(Ok(spawned)) => spawned.pid,
             other => {
@@ -191,6 +197,7 @@ pub async fn run(
             Info,
             "sessionmgr: started the compositor in greeter mode as pid {pid}"
         );
+
         desktops.greeter.set(Some(pid));
         *desktops.greeter_connections.borrow_mut() = Some(Rc::new(CompositorAsyncClient::new(
             connections,
@@ -203,6 +210,7 @@ pub async fn run(
             ServerEnd::new(login_server.into_handle()),
             reactor.clone(),
         ));
+
         let (d, a) = (directory.clone(), accounts.clone());
         let (q, s, sp) = (requests.clone(), seats.clone(), spawner.clone());
         spawner.spawn(async move { serve(login, &d, &a, &q, &s, &sp).await });
@@ -215,6 +223,7 @@ pub async fn run(
             mikros_rt::log!(Info, "sessionmgr: ended the compositor in greeter mode");
             continue;
         }
+
         let at = now();
         exits.push_back(at);
         while exits.front().is_some_and(|&t| at - t > EXIT_WINDOW) {
@@ -261,6 +270,7 @@ pub async fn returned(requests: &Rc<Requests>, ended: Ended) {
             })
             .await;
     }
+
     if !seats.desktop_installed() || desktops.fallback.get() || desktops.linked.borrow().is_some() {
         return;
     }
@@ -296,6 +306,7 @@ async fn serve(
 ) {
     while let Ok(request) = login.next().await {
         let s = login.server();
+
         let _ = match request {
             LoginRequest::ListUsers(q, r) => match accounts.list_users(q.after).await {
                 Ok(listed) => r.reply(s, listing(listed.users)),
@@ -317,6 +328,7 @@ async fn serve(
                     Ok(())
                 }
             },
+
             LoginRequest::Login(q, r) => {
                 let result = match accounts.authenticate(q.name.clone(), q.password).await {
                     Ok(Ok(a)) => {
@@ -397,6 +409,7 @@ async fn log_in(
     match accounts.get_login_mode(user).await {
         Ok(Ok(r)) if r.mode == LoginMode::Console => {
             let reserved = crate::login::reserve_console(requests, user, name)?;
+
             let console = reserved.console;
             seats.switch(seats.console_screen(console)).await;
             crate::desktop::end_greeter(requests).await;
@@ -415,6 +428,7 @@ async fn log_in(
                 }
             }
         }
+
         Ok(Ok(_)) => {
             crate::desktop::start_from_greeter(requests, directory, spawner, user, name).await?;
             Ok(true)

@@ -87,6 +87,7 @@ fn escape(spec: &str) -> Option<String> {
         };
         codes.push(code.into());
     }
+
     match colour {
         "normal" => {}
         hex if hex.starts_with('#') => {
@@ -276,6 +277,7 @@ impl Reader<'_> {
     fn read(&mut self) {
         let mut command = true;
         let mut open: Vec<char> = Vec::new();
+
         while let Some(c) = self.peek() {
             match c {
                 ' ' | '\t' | '\r' => self.at += 1,
@@ -287,6 +289,7 @@ impl Reader<'_> {
                     self.declaring = false;
                     self.literal = false;
                 }
+
                 '#' => {
                     let end = self.line[self.at..]
                         .find('\n')
@@ -302,6 +305,7 @@ impl Reader<'_> {
                 }
                 '>' | '<' => self.redirection(),
                 '2' if self.looking_at("2>") => self.redirection(),
+
                 '(' | '{' | '[' => {
                     open.push(c);
                     self.at += 1;
@@ -322,6 +326,7 @@ impl Reader<'_> {
                     // `else` or `catch` may follow a block.
                     command = c == '}';
                 }
+
                 _ => {
                     let keyword = command && self.looking_at("extern");
                     command = self.word(command);
@@ -355,6 +360,7 @@ impl Reader<'_> {
         let mut bare = String::new();
         let mut plain = true;
         let mut quoted = false;
+
         while let Some(c) = self.peek() {
             if c.is_whitespace() || SPECIAL.contains(c) {
                 break;
@@ -377,6 +383,7 @@ impl Reader<'_> {
                 }
             }
         }
+
         let end = self.at;
         // A word of bare text and variables names a path once expanded;
         // one with strings in it, or whose variables are not known, is
@@ -389,6 +396,7 @@ impl Reader<'_> {
         };
         let operator = OPERATORS.contains(&bare.as_str())
             || self.expression && ARITHMETIC.contains(&bare.as_str());
+
         let style = if plain && operator {
             Style::Operator
         } else if command && plain {
@@ -413,6 +421,7 @@ impl Reader<'_> {
                 self.arguments = Some(walk);
                 self.literal = matches!(bare.as_str(), "run" | "exec");
             }
+
             style
         } else if !looked_up || never_missing(&typed) {
             Style::Argument
@@ -435,6 +444,7 @@ impl Reader<'_> {
         } else {
             Style::Argument
         };
+
         // The strings and variables in the word keep their colours.
         for s in &mut self.styles[start..end] {
             if *s == Style::Plain {
@@ -583,6 +593,7 @@ impl Reader<'_> {
             }
             self.at += 1;
         }
+
         if self.looking_at("...") {
             self.at += 3;
         }
@@ -620,6 +631,7 @@ mod tests {
         fn environment(&self) -> Vec<(String, String)> {
             vec![("HOME".into(), "/".into())]
         }
+
         fn params(&self, _: &str) -> Option<Vec<Param>> {
             None
         }
@@ -683,6 +695,7 @@ mod tests {
             );
             Palette::new(Some(&record))
         };
+
         let p = set(&[
             ("string", "brred bold"),
             ("command", "#0000ff italic underline"),
@@ -727,6 +740,7 @@ mod tests {
         // Declared positions take only what is of their kind, past options
         // and in subcommands.
         assert_eq!(shown("pick src notes.txt nope"), "EEEE.EEE.ppppppppp.EEEE");
+
         assert_eq!(shown("pick no"), "EEEE.aa");
         assert_eq!(
             shown("git push --repo src --repo nope"),

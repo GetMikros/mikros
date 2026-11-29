@@ -61,6 +61,7 @@ impl Model {
                 .copied()
                 .unwrap_or(Decision::Undetermined)
         };
+
         let system = client.checksum.is_empty()
             && self
                 .system
@@ -100,6 +101,7 @@ impl Model {
 fuzz_target!(|data: &[u8]| {
     let mut store = Store::default();
     let mut model = Model::default();
+
     for op in data.chunks_exact(4) {
         let [kind, who, what, how] = [op[0], op[1], op[2], op[3]];
         let permission = PERMISSIONS[usize::from(what) % PERMISSIONS.len()];
@@ -116,6 +118,7 @@ fuzz_target!(|data: &[u8]| {
             1 => Decision::Allowed,
             _ => Decision::Denied,
         };
+
         match kind % 6 {
             0 => assert_eq!(
                 store.check(client, permission),
@@ -127,6 +130,7 @@ fuzz_target!(|data: &[u8]| {
                 model.request(&client, permission),
                 "Request {permission} for {client:?}"
             ),
+
             2 => {
                 let grant = Grant {
                     user: client.user,
@@ -137,6 +141,7 @@ fuzz_target!(|data: &[u8]| {
                 let registered = model
                     .system
                     .contains(&(app_id.to_owned(), permission.to_owned()));
+
                 let expected = match (scope(permission), decision) {
                     (None, _) => Err(Failure::NotFound),
                     (Some(Scope::System | Scope::Admin), _) | (_, Decision::Undetermined) => {
@@ -161,6 +166,7 @@ fuzz_target!(|data: &[u8]| {
                 let set = store.set_grant(&grant).map(|revoked| revoked.is_some());
                 assert_eq!(set, expected, "SetGrant {grant:?}");
             }
+
             3 => {
                 // The prompter's answer to an `Ask`.
                 let allowed = how & 1 == 1;
@@ -184,6 +190,7 @@ fuzz_target!(|data: &[u8]| {
                 }
                 assert_eq!(store.record(client, permission, allowed), answer);
             }
+
             4 => {
                 // An administrator's yes to an `Authorize`.
                 if client.koid != 0 && scope(permission) == Some(Scope::Admin) {

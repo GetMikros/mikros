@@ -337,6 +337,7 @@ impl Spec {
             }
         }
         let mut options: Vec<&'static Opt> = Vec::new();
+
         for level in levels.iter().rev() {
             for o in level.options {
                 let clash = options.iter().any(|p| {
@@ -362,6 +363,7 @@ impl Spec {
         let mut operands: Vec<String> = Vec::new();
         let mut ended = false;
         let mut arguments = arguments.into_iter();
+
         while let Some(argument) = arguments.next() {
             let here = self.below(&path);
             let operand_anyway = here.dash_operand.is_some_and(|is| is(&argument));
@@ -381,6 +383,7 @@ impl Spec {
                 continue;
             }
             let options = self.options_at(&path);
+
             if let Some(long) = argument.strip_prefix("--") {
                 let (name, inline) = match long.split_once('=') {
                     Some((name, value)) => (name, Some(value.to_string())),
@@ -392,6 +395,7 @@ impl Spec {
                 else {
                     return Parsed::Invalid(format!("unknown option --{name}"));
                 };
+
                 let value = match (option.value, inline) {
                     (None, Some(_)) => {
                         return Parsed::Invalid(format!("option --{name} takes no value"));
@@ -406,6 +410,7 @@ impl Spec {
                 given.push((option, value));
                 continue;
             }
+
             let shorts: Vec<char> = argument[1..].chars().collect();
             let mut i = 0;
             while i < shorts.len() {
@@ -430,6 +435,7 @@ impl Spec {
                 break;
             }
         }
+
         if given.iter().any(|(o, _)| std::ptr::eq(*o, &HELP)) {
             return Parsed::Help(path);
         }
@@ -446,6 +452,7 @@ impl Spec {
             true => usize::MAX,
             false => here.operands.len(),
         };
+
         if operands.len() < least {
             let missing = &here.operands[operands.len().min(here.operands.len() - 1)];
             return Parsed::Invalid(format!("missing operand {}", missing.shown()));
@@ -566,6 +573,7 @@ mod tests {
             parse(&TOOL, &["stop"]),
             Parsed::Invalid("missing operand <name>".into())
         );
+
         assert_eq!(
             parse(&TOOL, &["stop", "a", "b"]),
             Parsed::Invalid("unexpected argument b".into())

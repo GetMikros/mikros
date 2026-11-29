@@ -30,6 +30,7 @@ pub fn dynamic(data: &[u8]) -> Result<Dynamic> {
     let endian = header.endian()?;
     let sections = header.sections(endian, data)?;
     let mut found = Dynamic::default();
+
     for section in sections.iter() {
         let Some((entries, link)) = section.dynamic(endian, data)? else {
             continue;
@@ -70,6 +71,7 @@ pub fn dynamic_symbols(data: &[u8]) -> Result<Symbols> {
     else {
         return Ok(found);
     };
+
     for symbol in table.iter() {
         let name = symbol
             .name(endian, table.strings())
@@ -95,10 +97,12 @@ pub fn abi_levels(data: &[u8]) -> Result<(u32, u32)> {
     let header = object::elf::FileHeader64::<object::Endianness>::parse(data)
         .map_err(|_| anyhow::anyhow!("is no ELF file, so it has no ABI note"))?;
     let endian = header.endian()?;
+
     for segment in header.program_headers(endian, data)? {
         let Some(notes) = segment.notes(endian, data)? else {
             continue;
         };
+
         for note in notes {
             let note = note?;
             if note.name() == b"Mikros" && note.n_type(endian) == object::elf::NoteType(1) {
@@ -151,6 +155,7 @@ pub mod fixtures {
         file.resize(16, 0);
         file.extend(3u16.to_le_bytes()); // e_type
         file.extend(0x3eu16.to_le_bytes()); // e_machine
+
         file.extend(1u32.to_le_bytes()); // e_version
         file.extend([0u8; 8]); // e_entry
         file.extend(64u64.to_le_bytes()); // e_phoff
@@ -188,6 +193,7 @@ pub mod fixtures {
     ) -> Vec<u8> {
         // The string table: an empty string, then each name.
         let mut strings = vec![0u8];
+
         let add = |s: &str, strings: &mut Vec<u8>| {
             let at = strings.len() as u64;
             strings.extend(s.as_bytes());
@@ -203,6 +209,7 @@ pub mod fixtures {
             let at = add(name, &mut strings);
             entry(1, at, &mut dynamic); // DT_NEEDED
         }
+
         if let Some(name) = soname {
             let at = add(name, &mut strings);
             entry(14, at, &mut dynamic); // DT_SONAME
@@ -218,6 +225,7 @@ pub mod fixtures {
             table.extend((if *defined { 1u16 } else { 0 }).to_le_bytes()); // st_shndx
             table.extend([0u8; 16]); // st_value, st_size
         }
+
         let mut note = Vec::new();
         if let Some((minimum, target)) = abi {
             for word in [7u32, 8, 1] {
@@ -230,6 +238,7 @@ pub mod fixtures {
         let phnum: u16 = if abi.is_some() { 1 } else { 0 };
         let header = 64usize;
         let headers = 56 * usize::from(phnum);
+
         let note_at = header + headers;
         let strings_at = note_at + note.len();
         let dynamic_at = strings_at + strings.len();
@@ -244,6 +253,7 @@ pub mod fixtures {
         file.extend((if phnum > 0 { 64u64 } else { 0 }).to_le_bytes()); // e_phoff
         file.extend((sections_at as u64).to_le_bytes()); // e_shoff
         file.extend([0u8; 4]); // e_flags
+
         file.extend(64u16.to_le_bytes()); // e_ehsize
         file.extend(56u16.to_le_bytes()); // e_phentsize
         file.extend(phnum.to_le_bytes()); // e_phnum
@@ -259,12 +269,14 @@ pub mod fixtures {
             file.extend((note.len() as u64).to_le_bytes()); // p_memsz
             file.extend(4u64.to_le_bytes()); // p_align
         }
+
         file.extend(&note);
         file.extend(&strings);
         file.extend(&dynamic);
         file.extend(&table);
         // The section headers: the null one, `.dynstr`, `.dynamic`, `.dynsym`.
         file.extend([0u8; 64]);
+
         let section = |kind: u32, at: usize, size: usize, link: u32, info: u32, entsize: u64| {
             let mut header = Vec::new();
             header.extend(0u32.to_le_bytes()); // sh_name

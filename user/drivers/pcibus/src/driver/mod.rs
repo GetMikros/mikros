@@ -49,6 +49,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -64,9 +65,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         reactor.clone(),
     ));
     let mut bus: Option<Rc<Bus>> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     let Some(directory) = directory.take() else {
@@ -87,6 +90,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
@@ -98,6 +102,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ResetChild(request, responder) => {
                     let Some(bus) = bus.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
@@ -114,12 +119,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     });
                     Ok(())
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let Some(bus) = bus.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     };
                     let server = server.clone();
+
                     spawner.spawn(async move {
                         let Some(function) = bus.function(request.device).await else {
                             let _ = responder.reply(server.server(), Err(Status::NotFound));
@@ -140,6 +147,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -159,6 +167,7 @@ async fn start(
         let found = request.device.properties.iter().find(|p| p.key == key);
         found.and_then(|p| p.value.parse::<u64>().ok())
     };
+
     let ecam_base = request
         .device
         .properties
@@ -181,6 +190,7 @@ async fn start(
     ) else {
         return Err(Status::InvalidArgs);
     };
+
     let mmio = request
         .resources
         .iter()
@@ -200,6 +210,7 @@ async fn start(
         Ok(Err(status)) => Err(status),
         Err(_) => Err(Status::PeerClosed),
     };
+
     let isolated = request
         .device
         .properties

@@ -86,6 +86,7 @@ impl Volumes {
                 self.add(&directory, instance).await;
             }
         }
+
         while let Ok(event) = directory.next_event().await {
             match event {
                 DirectoryEvent::OnInstanceAdded(added) if added.protocol == DEVICE_FILESYSTEM => {
@@ -118,6 +119,7 @@ impl Volumes {
             Ok(Ok(queried)) => queried.info.label,
             _ => String::new(),
         };
+
         let mut entries = self.entries.borrow_mut();
         let taken: Vec<&str> = entries
             .iter()
@@ -148,6 +150,7 @@ impl Volumes {
             return Err(Error::AccessDenied);
         }
         let mut parts = q.path.split('/').filter(|p| !p.is_empty() && *p != ".");
+
         let Some(first) = parts.next() else {
             if q.flags.contains(OpenFlags::CREATE | OpenFlags::EXCLUSIVE) {
                 return Err(Error::Exists);
@@ -161,6 +164,7 @@ impl Volumes {
                 redirect: None,
             });
         };
+
         let root = self
             .entries
             .borrow()
@@ -173,6 +177,7 @@ impl Volumes {
                 false => Error::NotFound,
             });
         };
+
         let rest: Vec<&str> = parts.collect();
         let rest = match rest.is_empty() {
             true => String::from("."),
@@ -190,6 +195,7 @@ impl Volumes {
         // subject.
         let (node, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
         let opened = flat(root.open(rest, q.flags, q.mode, q.rights, server).await)?;
+
         if opened.redirect.is_none() {
             let node = NodeAsyncClient::new(node, self.reactor.clone());
             let Subject {
@@ -222,6 +228,7 @@ impl Volumes {
         if !rights.contains(Rights::READ) {
             return Err(Error::AccessDenied);
         }
+
         let entries: Vec<DirEntry> = self
             .entries
             .borrow()
@@ -290,6 +297,7 @@ async fn connect(
             server.into_handle(),
         )
         .await;
+
     if !matches!(connected, Ok(Ok(_))) {
         return None;
     }
@@ -350,9 +358,11 @@ async fn serve(
 ) {
     use NodeRequest as R;
     let server = NodeAsyncServer::new(end, volumes.reactor.clone());
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(
@@ -368,6 +378,7 @@ async fn serve(
                 }
                 false => r.reply(s, Err(Error::AccessDenied)),
             },
+
             R::Sync(_, r) => r.reply(s, Ok(NodeSyncResponse {})),
             R::QueryFilesystem(_, r) => r.reply(
                 s,
@@ -383,6 +394,7 @@ async fn serve(
                     },
                 }),
             ),
+
             R::Open(q, r) => {
                 let opened = volumes.open(q, rights, subject).await;
                 r.reply(s, opened)
@@ -402,6 +414,7 @@ async fn serve(
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::IsDirectory)),
             // The directory stores no owner and no lists.
             R::SetOwner(_, r) => r.reply(s, Err(not_stored(rights))),
+
             // Without lists, the connection's rights alone decide.
             R::Access(_, r) => r.reply(s, Ok(NodeAccessResponse { rights })),
             R::GetAcl(q, r) => r.reply(
@@ -410,6 +423,7 @@ async fn serve(
                     .map(|entries| NodeGetAclResponse { entries }),
             ),
             R::SetAcl(_, r) => r.reply(s, Err(not_stored(rights))),
+
             R::Restrict(q, r) => r.reply(
                 s,
                 match subject {
@@ -431,6 +445,7 @@ async fn serve(
                     },
                 },
             ),
+
             R::Lock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Unlock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Watch(_, r) => r.reply(s, Err(Error::NotSupported)),

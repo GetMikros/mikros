@@ -108,6 +108,7 @@ impl Config {
         }
         let control = self.read32(segment, rid, at) >> 16;
         let id = crate::apic::boot_id() & 0xFF;
+
         self.write32(segment, rid, at + 4, 0xFEE0_0000 | id << 12);
         let data = if control & 1 << 7 != 0 {
             self.write32(segment, rid, at + 8, 0);
@@ -126,6 +127,7 @@ impl Config {
     /// The device IDs of the functions that segment `segment` has.
     fn functions(&self, segment: u16) -> Vec<u16> {
         let mut found = Vec::new();
+
         for ecam in self.0.iter().filter(|e| e.segment == segment) {
             for bus in ecam.buses.0..=ecam.buses.1 {
                 for device in 0..32u16 {
@@ -186,6 +188,7 @@ pub fn init(info: &BootInfo) {
             return;
         }
     };
+
     match result {
         Ok(iommu) => {
             let (count, kind) = match &iommu.units {
@@ -203,6 +206,7 @@ pub fn init(info: &BootInfo) {
             );
             *IOMMU.lock() = Some(iommu);
         }
+
         Err(e) => {
             let cmdline = space::CMDLINE.lock();
             if kernel_core::cmdline::has_word(&cmdline.0[..cmdline.1], b"dma=strict") {
@@ -237,6 +241,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
     let Units::Vtd(v) = &mut iommu.units else {
         unreachable!()
     };
+
     for s in &structures {
         if let Structure::Unit {
             segment,
@@ -254,6 +259,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
                     Some((rid, s.alias(*segment, config)?))
                 })
                 .collect();
+
             v.covers.push(dmar::Unit {
                 segment: *segment,
                 base: *base,
@@ -270,6 +276,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             }
         }
     }
+
     let result = (|| {
         for s in &structures {
             if let Structure::Reserved {
@@ -292,6 +299,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
         v.units.iter().try_for_each(vtd::Unit::enable)?;
         // Interrupts are remapped only when every unit can, as each
         // remaps those of the devices it covers. Entries carry 32-bit
+
         // destination IDs when the local APIC is in x2APIC mode and every
         // unit supports them, and otherwise 8-bit ones, which reach a
         // boot processor whose ID fits.
@@ -315,6 +323,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
         }
         Ok(())
     })();
+
     if let Err(e) = result {
         iommu.disable();
         return Err(e);
@@ -332,6 +341,7 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
         }),
         remapping: Remapping::Off,
     };
+
     let result = (|| {
         let Units::Amd(a) = &mut iommu.units else {
             unreachable!()
@@ -354,6 +364,7 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
                 iommu.reserve(rid, r.base, r.base + r.length, r.read, r.write)?;
             }
         }
+
         // The units' remapping tables hold 8-bit destination IDs.
         let Units::Amd(a) = &mut iommu.units else {
             unreachable!()
@@ -372,6 +383,7 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
         }
         Ok(())
     })();
+
     if let Err(e) = result {
         iommu.disable();
         return Err(e);
@@ -604,6 +616,7 @@ pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> 
         return Ok(());
     }
     let id = crate::apic::boot_id();
+
     match &mut iommu.units {
         Units::Vtd(v) => {
             let entry = match level {
@@ -622,6 +635,7 @@ pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> 
                 .iter_mut()
                 .try_for_each(|u| u.set_remap(index, entry))
         }
+
         Units::Amd(a) => {
             let Some(i) = a.covers.iter().position(|c| c.covers(source)) else {
                 return Err(Error::NotSupported);
@@ -680,6 +694,7 @@ pub fn fault_interrupt() {
         return;
     };
     let now = crate::time::now();
+
     match &iommu.units {
         Units::Vtd(v) => {
             for (unit, covers) in v.units.iter().zip(&v.covers) {

@@ -80,6 +80,7 @@ impl Bus {
     ) -> Bus {
         Bus {
             ecam,
+
             segment,
             reactor,
             manager,
@@ -134,6 +135,7 @@ pub fn requester_id(segment: u16, at: Address) -> u64 {
 pub async fn enumerate(bus: Rc<Bus>) {
     let ecam = &bus.ecam;
     // With DMA isolated, requests between the devices below one switch go
+
     // up to the IOMMU, before any function is added (MIKSPEC-0026.R31).
     if bus.dma.isolated {
         let mut config = ecam;
@@ -151,6 +153,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
     // other function, so all are sized first. A function that the device
     // manager keeps for this restarted driver has a driver that may be
     // using it, so its BARs are taken from the sizes found before when
+
     // they still fit, rather than written to size them.
     let mut found: Vec<(Address, Header, Vec<Bar>)> = Vec::new();
     let mut taken = 0;
@@ -171,16 +174,19 @@ pub async fn enumerate(bus: Rc<Bus>) {
         let bars = kept.unwrap_or_else(|| size_bars(&mut &bus.ecam, at));
         found.push((at, Header::read(&ecam, at), bars));
     }
+
     if taken > 0 {
         mikros_rt::log!(
             Info,
             "pci-bus: took the BAR sizes of {taken} kept functions without sizing them"
         );
     }
+
     let planned = {
         let all: Vec<&[Bar]> = found.iter().map(|(_, _, bars)| bars.as_slice()).collect();
         claims(&all)
     };
+
     for ((at, header, sized), planned) in found.into_iter().zip(planned) {
         let properties = bar_properties(&sized)
             .into_iter()
@@ -188,6 +194,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
             .collect();
         let mut groups: BTreeMap<usize, Result<Rc<OwnedHandle>, Status>> = BTreeMap::new();
         let mut bars = Vec::new();
+
         for (bar, claim) in sized.into_iter().zip(planned) {
             let claimed = match claim {
                 Claim::Io { base, size } => {
@@ -207,6 +214,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
             };
             bars.push((bar, claimed));
         }
+
         let bti = match &bus.dma.bti_resource {
             Ok(resource) => bti_create(resource, requester_id(bus.segment, at)),
             Err(status) => Err(*status),
@@ -230,6 +238,7 @@ pub async fn enumerate(bus: Rc<Bus>) {
             bus.wake();
         }
     }
+
     bus.complete.set(true);
     bus.wake();
 }

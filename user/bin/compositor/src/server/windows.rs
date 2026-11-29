@@ -58,6 +58,7 @@ impl Server {
             width: screen.0,
             height: screen.1,
         };
+
         for surface in self.surfaces.values() {
             let Some(panel) = surface
                 .panel
@@ -80,6 +81,7 @@ impl Server {
                 Edge::Right => area.width = area.width.saturating_sub(zone.width.max(0)),
             }
         }
+
         for (edge, depth) in self.layers.reservations() {
             super::layer::reserve(&mut area, edge, depth);
         }
@@ -103,6 +105,7 @@ impl Server {
                 Some((id, self.extent(s), minimized))
             })
             .collect();
+
         stack.retain_mut(|w| match mapped.iter().find(|(id, ..)| *id == w.surface) {
             Some(&(_, (width, height), minimized)) => {
                 let before = w.frame;
@@ -126,6 +129,7 @@ impl Server {
                 } else {
                     None
                 };
+
                 match corner {
                     Some(corner) => {
                         w.snapped = None;
@@ -150,6 +154,7 @@ impl Server {
             }
             None => false,
         });
+
         for &(id, (width, height), minimized) in &mapped {
             if stack.iter().any(|w| w.surface == id) {
                 continue;
@@ -171,6 +176,7 @@ impl Server {
             let focus = self.activation.waiting.contains(&id)
                 || focused.is_none()
                 || (parent_id.is_some() && parent_id == focused);
+
             let window = Window {
                 surface: id,
                 frame,
@@ -242,6 +248,7 @@ impl Server {
             false
         };
         let before: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
+
         let (raised, kept): (Vec<Window>, Vec<Window>) = self
             .windows
             .stack
@@ -331,6 +338,7 @@ impl Server {
             i64::from(area.width),
             i64::from(area.height),
         );
+
         let (w, h) = (i64::from(width), i64::from(height));
         let to_i32 = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         if let Some(parent) = parent {
@@ -343,6 +351,7 @@ impl Server {
                 height,
             };
         }
+
         let mut x = (ax + (aw - w) / 2).max(ax);
         let mut y = (ay + (ah - h) / 2).max(ay);
         let near = |x: i64, y: i64| {
@@ -380,6 +389,7 @@ pub(super) mod tests {
         size: (u32, u32),
     ) {
         server.buffer_sizes.insert(buffer, size);
+
         server.surfaces.insert(
             id,
             Surface {
@@ -441,6 +451,7 @@ pub(super) mod tests {
                 height: 800
             }
         );
+
         panel(&mut server, 1, Edge::Top, 32, true);
         panel(&mut server, 2, Edge::Bottom, 48, true);
         panel(&mut server, 3, Edge::Left, 100, false);
@@ -523,6 +534,7 @@ pub(super) mod tests {
                 .collect::<Vec<_>>(),
             [2]
         );
+
         server.surfaces.get_mut(&1).expect("made").current.buffer = Some(10);
         assert_eq!(
             server
@@ -747,6 +759,7 @@ pub(super) mod tests {
             (shown[0].x, shown[0].y, shown[0].width, shown[0].height),
             (10, 20, 600, 450)
         );
+
         // The client draws another size that is not the frame's: still stretched.
         server.buffer_sizes.insert(11, (500, 380));
         server.surfaces.get_mut(&1).expect("made").current.buffer = Some(11);

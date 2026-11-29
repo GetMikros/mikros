@@ -41,6 +41,7 @@ pub struct Frame {
     pub r10: u64,
     pub r9: u64,
     pub r8: u64,
+
     pub rbp: u64,
     pub rdi: u64,
     pub rsi: u64,
@@ -59,6 +60,7 @@ pub struct Frame {
 // and has cleared IF, TF, DF, AC and NT. The entry moves to the thread's
 // kernel stack before it stores anything, builds a frame from which both
 // SYSRET and IRETQ can return, and saves every general-purpose register.
+
 // The handler returns nonzero when the return must use IRETQ.
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
@@ -220,6 +222,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     let args = [
         frame.rdi, frame.rsi, frame.rdx, frame.r10, frame.r8, frame.r9, frame.r12, frame.r13,
     ];
+
     let number = frame.rax;
     // A temporary mask applies to a wait that is the next call, from
     // before it begins, and is dropped for any other call. Signals are
@@ -241,6 +244,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     thread.x86().set_syscall_frame(core::ptr::null_mut());
     let changed = thread.x86().take_syscall_changed();
     frame.rax = result as u64;
+
     if let Some(mask) = temporary
         && result == Error::Interrupted as i64
     {
@@ -259,6 +263,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
         }
     } else if result == Error::Interrupted as i64 {
         // A wait that ended for a suspension leaves the thread at its
+
         // SYSCALL instruction with the number restored, so that the call
         // runs again with the same arguments.
         if thread.take_restart() {
@@ -270,6 +275,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     } else {
         thread.take_restart();
     }
+
     crate::sched::preempt_user();
     let reported = before_user_return(frame);
     // Without a handler, whose frame keeps it, the thread's own mask
@@ -341,6 +347,7 @@ fn with_interrupt_frame(
     change: impl FnOnce(&mut crate::idt::Frame) -> bool,
 ) -> bool {
     let f = frame;
+
     let mut regs = crate::idt::Frame {
         r15: f.r15,
         r14: f.r14,
@@ -365,6 +372,7 @@ fn with_interrupt_frame(
         rsp: f.rsp,
         ss: f.ss,
     };
+
     if !change(&mut regs) {
         return false;
     }

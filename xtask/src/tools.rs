@@ -170,6 +170,7 @@ pub const TOOLS: [Tool; 12] = [
     Tool {
         name: "GDB",
         program: "gdb",
+
         min_version: Version(12, 1, 0),
         source: Source::Gdb,
         probe: Probe::Version,
@@ -183,6 +184,7 @@ pub const TOOLS: [Tool; 12] = [
     },
     Tool {
         name: "mkfs.exfat",
+
         program: "mkfs.exfat",
         min_version: Version(1, 2, 0),
         source: Source::Package("exfatprogs"),
@@ -197,6 +199,7 @@ pub const TOOLS: [Tool; 12] = [
     },
     Tool {
         name: "Python mako",
+
         program: "mako",
         min_version: Version(0, 8, 0),
         source: Source::Packages {
@@ -210,6 +213,7 @@ pub const TOOLS: [Tool; 12] = [
         name: "Python packaging",
         program: "packaging",
         min_version: Version(0, 0, 0),
+
         source: Source::Packages {
             arch: "python-packaging",
             debian: "python3-packaging",
@@ -221,6 +225,7 @@ pub const TOOLS: [Tool; 12] = [
         name: "PyYAML",
         program: "yaml",
         min_version: Version(0, 0, 0),
+
         source: Source::Packages {
             arch: "python-yaml",
             debian: "python3-yaml",
@@ -237,6 +242,7 @@ pub const TOOLS: [Tool; 12] = [
     },
     Tool {
         name: "bison",
+
         program: "bison",
         min_version: Version(0, 0, 0),
         source: Source::Package("bison"),
@@ -251,6 +257,7 @@ pub const TOOLS: [Tool; 12] = [
             debian: "pkg-config",
             fedora: "pkgconf-pkg-config",
         },
+
         probe: Probe::Version,
     },
     Tool {
@@ -292,6 +299,7 @@ impl Tool {
                 .args(["--modversion", program])
                 .output(),
         };
+
         let Ok(output) = output else {
             return Status::Missing;
         };

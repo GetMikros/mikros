@@ -67,6 +67,7 @@ impl Display {
         let syncs = self.syncs.borrow();
         let mut changes: Vec<Change> = Vec::new();
         let mut waits = Vec::new();
+
         for crtc in &commit.crtcs {
             let index = (crtc.crtc as usize).wrapping_sub(1);
             let output = outputs.get(index).ok_or(Status::InvalidArgs)?;
@@ -88,6 +89,7 @@ impl Display {
             changes[at].active = crtc.active;
             changes[at].mode = crtc.active.then_some((crtc.mode.width, crtc.mode.height));
         }
+
         for plane in &commit.planes {
             let index = ((plane.plane as usize).wrapping_sub(1)) / 2;
             if index >= outputs.len() {
@@ -105,6 +107,7 @@ impl Display {
                 }
                 continue;
             }
+
             let buffer = buffers
                 .get(&plane.buffer)
                 .filter(|b| !b.destroyed)
@@ -116,6 +119,7 @@ impl Display {
             if plane.crtc as usize != index + 1 || !whole.contains(&src) || !same_size {
                 return Err(Status::InvalidArgs);
             }
+
             if is_cursor {
                 let cursor = buffer.format == ARGB8888
                     && width == CURSOR
@@ -133,6 +137,7 @@ impl Display {
                 });
             } else {
                 changes[at].scanout = true;
+
                 let mode = changes[at].mode.ok_or(Status::InvalidArgs)?;
                 let screen = Rect::new(0, 0, u64::from(mode.0), u64::from(mode.1));
                 if dst != screen || src.width == 0 {
@@ -144,11 +149,13 @@ impl Display {
                 });
                 changes[at].damage = plane.damage.iter().map(rect).collect();
             }
+
             if plane.acquire_sync != 0 {
                 let timeline = syncs.get(&plane.acquire_sync).ok_or(Status::InvalidArgs)?;
                 waits.push((timeline.clone(), plane.acquire_value));
             }
         }
+
         for c in &changes {
             if !c.active && (c.shown.is_some() || c.cursor.is_some()) {
                 return Err(Status::InvalidArgs);
@@ -177,6 +184,7 @@ impl Display {
             showing.extend(c.shown.map(|s| s.buffer));
             showing.extend(c.cursor.map(|s| s.buffer));
         }
+
         self.showing.borrow_mut().insert(id, showing);
         // What the commit was made under, so that the owner closing its
         // connection while it waits ends it, and the watch that says so
@@ -213,6 +221,7 @@ impl Display {
                 );
             }
         }
+
         let mut commands = Vec::new();
         for change in &changes {
             // The owner closed its connection meanwhile: nothing is shown.
@@ -233,6 +242,7 @@ impl Display {
             .iter()
             .map(|c| protocol::response_type(c).unwrap_or(0))
             .collect();
+
         for (at, command) in commands.iter().enumerate() {
             phase.set(Phase::Command {
                 at,
@@ -254,6 +264,7 @@ impl Display {
             }
         }
         phase.set(Phase::Cursor);
+
         for change in &changes {
             if self.epoch.get() != epoch {
                 break;
@@ -277,6 +288,7 @@ impl Display {
             crtc.cursor = change.cursor;
             crtc.pending = false;
         }
+
         self.showing.borrow_mut().remove(&id);
         self.release_unused();
         if let Some(owner) = owner.upgrade() {
@@ -289,6 +301,7 @@ impl Display {
     /// for it, waiting for good, and in which phase it is.
     fn watch(self: &Rc<Self>, id: u64, phase: Rc<Cell<Phase>>) {
         let display = self.clone();
+
         self.spawner.spawn(async move {
             let _ = display.reactor.sleep_until(now() + WATCH).await;
             if !display.showing.borrow().contains_key(&id) {
@@ -334,6 +347,7 @@ impl Display {
                 protocol::Rect::default(),
             )]);
         };
+
         let buffers = self.buffers.borrow();
         let buffer = buffers.get(&shown.buffer).ok_or(Status::BadState)?;
         let resource = &buffer.resource;
@@ -352,6 +366,7 @@ impl Display {
             &change.damage,
             earlier,
         );
+
         // A scanout that was set shows all of the buffer.
         if changed {
             plan.flush = shown.src;
@@ -366,6 +381,7 @@ impl Display {
             copy_in(mapping, *start, *pitch, resource, &plan.copies);
         }
         let mut commands = Vec::new();
+
         for r in &plan.copies {
             let offset = r.y as u64 * u64::from(resource.stride) + r.x as u64 * 4;
             commands.push(protocol::transfer_to_host_2d(
@@ -413,6 +429,7 @@ impl Display {
                 }
                 Ok(())
             }
+
             Some(c) => {
                 let resource = {
                     let buffers = self.buffers.borrow();
@@ -429,6 +446,7 @@ impl Display {
                     }
                     buffer.resource.clone()
                 };
+
                 let all = protocol::Rect {
                     x: 0,
                     y: 0,

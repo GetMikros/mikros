@@ -94,6 +94,7 @@ impl Connection {
     fn handle(&self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(
@@ -118,6 +119,7 @@ impl Connection {
                     },
                 }),
             ),
+
             R::Read(q, r) => r.reply(s, self.read(q.count).map(|data| NodeReadResponse { data })),
             R::ReadNext(q, r) => r.reply(
                 s,
@@ -128,6 +130,7 @@ impl Connection {
                 self.write(&q.data)
                     .map(|written| NodeWriteResponse { written }),
             ),
+
             R::WriteNext(q, r) => r.reply(
                 s,
                 self.write(&q.data)
@@ -143,6 +146,7 @@ impl Connection {
             R::Open(q, r) => r.reply(s, self.open(q)),
             R::ReadDirectory(q, r) => r.reply(s, self.read_directory(q.cookie, q.attributes)),
             R::ReadLink(_, r) => r.reply(s, Err(Error::Invalid)),
+
             R::GetMemoryObject(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Lock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Unlock(_, r) => r.reply(s, Err(Error::NotSupported)),
@@ -153,6 +157,7 @@ impl Connection {
             R::SetOwner(_, r) => {
                 r.reply(s, self.require(Rights::WRITE).and(Err(Error::NotSupported)))
             }
+
             // Without lists, the connection's rights alone decide.
             R::Access(_, r) => r.reply(
                 s,
@@ -169,6 +174,7 @@ impl Connection {
             R::SetAcl(_, r) => {
                 r.reply(s, self.require(Rights::WRITE).and(Err(Error::NotSupported)))
             }
+
             R::Restrict(q, r) => r.reply(
                 s,
                 match self.bound {
@@ -274,6 +280,7 @@ impl Connection {
                 None => return Err(Error::NotFound),
             };
         }
+
         if q.flags.contains(OpenFlags::CREATE | OpenFlags::EXCLUSIVE) {
             return Err(Error::Exists);
         }
@@ -300,6 +307,7 @@ impl Connection {
         if self.kind != Kind::Directory {
             return Err(Error::NotDirectory);
         }
+
         let entries: Vec<DirEntry> = FILES
             .iter()
             .skip(usize::try_from(cookie).unwrap_or(usize::MAX))

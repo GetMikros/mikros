@@ -33,6 +33,7 @@ impl Gen<'_> {
                 _ => {}
             }
         }
+
         let methods = self.method_structures();
         // Every structure, union and table by name, so that pointers to
         // them may come before their definitions.
@@ -45,6 +46,7 @@ impl Gen<'_> {
                 )
             })
             .collect();
+
         for d in &compound {
             let c = self.own(&d.name);
             writeln!(out, "typedef struct {c} {c};").unwrap();
@@ -68,6 +70,7 @@ impl Gen<'_> {
             out.push_str(&doc(s.doc, ""));
             self.struct_type(&s.name, s.fields, out);
         }
+
         for d in decls {
             if let DeclKind::Alias(ty) = &d.kind {
                 out.push_str(&doc(&d.doc, ""));
@@ -80,6 +83,7 @@ impl Gen<'_> {
             DeclKind::Union { .. } => ", bool optional",
             _ => "",
         };
+
         let names = compound
             .iter()
             .map(|d| (self.own(&d.name), optional(d)))
@@ -93,6 +97,7 @@ impl Gen<'_> {
         if !compound.is_empty() || !methods.is_empty() {
             out.push('\n');
         }
+
         for d in &compound {
             match &d.kind {
                 DeclKind::Struct(fields) => self.struct_encoder(&self.own(&d.name), fields, out),
@@ -104,6 +109,7 @@ impl Gen<'_> {
         for s in &methods {
             self.struct_encoder(&s.name, s.fields, out);
         }
+
         for d in &compound {
             match &d.kind {
                 DeclKind::Struct(fields) => self.struct_decoder(&self.own(&d.name), fields, out),
@@ -195,10 +201,12 @@ impl Gen<'_> {
     /// fields.
     fn method_structures(&self) -> Vec<Structure<'_>> {
         let mut out = Vec::new();
+
         for d in &self.library.decls {
             let DeclKind::Protocol(methods) = &d.kind else {
                 continue;
             };
+
             for m in methods {
                 let base = format!("{}_{}", self.own(&d.name), m.name);
                 let parts: Vec<(&str, &[Field])> = match &m.kind {
@@ -250,6 +258,7 @@ impl Gen<'_> {
             }
             _ => Vec::new(),
         };
+
         for ty in types {
             for full in self.held(ty) {
                 let (library, name) = full.rsplit_once('.').expect("full names have a library");
@@ -377,6 +386,7 @@ impl Gen<'_> {
             let field = format!("v->{}", ident(&f.name));
             decode.push_str(&self.decode(&f.ty, &field, &format!("at + {offset}u")));
         }
+
         if shape.size > end {
             writeln!(
                 decode,
@@ -425,6 +435,7 @@ impl Gen<'_> {
     ) {
         let c = self.own(name);
         let mut decode = String::new();
+
         for m in members {
             let (size, ordinal) = (self.size(&m.ty), m.ordinal);
             let o = self.fresh("o");
@@ -472,6 +483,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let body = format!(
             "static inline void {c}_encode(mikros_midl_encoder_t *e, uint32_t at, const {c} *v)\n{{\nuint64_t count = 0;\n{count}mikros_midl_put_vector(e, at, count, UINT64_MAX);\nuint32_t envelopes = mikros_midl_append(e, count * 16u);\n(void)envelopes;\n{encode}(void)v;\n}}\n"
         );

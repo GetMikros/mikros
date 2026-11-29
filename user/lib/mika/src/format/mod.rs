@@ -154,6 +154,7 @@ impl Package {
         if u32_at(&header, 8) != VERSION {
             return invalid("an unknown version");
         }
+
         let count = u32_at(&header, 0xC) as u64;
         let index_offset = u64_at(&header, 0x10);
         let strings_offset = u64_at(&header, 0x18);
@@ -168,6 +169,7 @@ impl Package {
         let mut index = vec![0u8; (index_end - index_offset) as usize];
         source.read_at(index_offset, &mut index)?;
         let mut entries: Vec<Entry> = Vec::with_capacity(count as usize);
+
         for raw in index.as_chunks::<ENTRY>().0 {
             let path_offset = strings_offset + u64::from(u32_at(raw, 0x18));
             let path_len = u32_at(raw, 0x1C) as usize;
@@ -181,6 +183,7 @@ impl Package {
             if !valid_path(&path) {
                 return invalid("a path that is absolute or has an empty, . or .. component");
             }
+
             if let Some(last) = entries.last()
                 && last.path.as_bytes() >= path.as_bytes()
             {
@@ -197,6 +200,7 @@ impl Package {
                 1 => true,
                 _ => return invalid("an unknown compression"),
             };
+
             let entry = Entry {
                 path,
                 kind,
@@ -213,6 +217,7 @@ impl Package {
                     return invalid("data outside the file");
                 }
             }
+
             if entry.kind == Kind::Folder && entry.sha256 != [0; 32] {
                 return invalid("a folder with a checksum");
             }
@@ -226,6 +231,7 @@ impl Package {
             }
             entries.push(entry);
         }
+
         let package = Package { entries };
         match package.find(MANIFEST) {
             Some(e) if e.kind == Kind::File => {}
@@ -300,6 +306,7 @@ fn decompress(stored: &[u8], size: usize) -> Result<Vec<u8>> {
     if !decoder.is_finished() || !input.is_empty() {
         return invalid("compressed data that is not one zstd frame");
     }
+
     let mut contents = vec![0u8; size];
     let mut at = 0;
     while at < size {
@@ -387,6 +394,7 @@ impl Builder {
         let mut data_at = (strings_offset + strings.len()) as u64;
         let mut index = Vec::with_capacity(ENTRY * count);
         let mut data: Vec<(u64, &[u8])> = Vec::new();
+
         for (at, (path, kind, flags, contents)) in self.entries.iter().enumerate() {
             let offset = match kind {
                 Kind::Folder => 0,
@@ -401,6 +409,7 @@ impl Builder {
                 Kind::Folder => [0; 32],
                 _ => Sha256::digest(contents).into(),
             };
+
             let size = contents.len() as u64;
             index.extend_from_slice(&offset.to_le_bytes());
             index.extend_from_slice(&size.to_le_bytes());
@@ -413,6 +422,7 @@ impl Builder {
             index.extend_from_slice(&sha);
             index.extend_from_slice(&[0; 8]);
         }
+
         let mut bytes = Vec::with_capacity(data_at as usize);
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&VERSION.to_le_bytes());

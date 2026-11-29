@@ -45,6 +45,7 @@ fn msh(args: &[&str], input: &str) -> Ran {
         Ok(child) => child,
         Err(e) => return ran("", &format!("not started: {e}"), -1),
     };
+
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(input.as_bytes());
     }
@@ -67,6 +68,7 @@ fn main() -> ExitCode {
     let piped = format!("{greeting} | spawn-std echo");
     let captured = format!("let g = ({greeting} | lines)\nprint $g.0");
     let unparenthesized = format!("let g = {greeting} | lines\nprint $g.0");
+
     let checks: Vec<(Vec<&str>, &str, Ran)> = vec![
         (vec!["-c", "print hello"], "", ran("hello\n", "", 0)),
         (
@@ -153,6 +155,7 @@ fn main() -> ExitCode {
         ),
         (vec!["-c", "exec spawn-std exit 5"], "", ran("", "", 5)),
     ];
+
     for (step, (args, input, expected)) in checks.into_iter().enumerate() {
         let got = msh(&args, input);
         if got != expected {
