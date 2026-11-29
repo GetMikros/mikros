@@ -16,6 +16,7 @@ pub enum Value {
     Float(f64),
     /// In bytes.
     Size(i64),
+
     /// In nanoseconds.
     Duration(i64),
     Date(Date),
@@ -32,6 +33,7 @@ impl From<&Literal> for Value {
             Literal::Float(f) => Value::Float(*f),
             Literal::Size(n) => Value::Size(*n),
             Literal::Duration(n) => Value::Duration(*n),
+
             Literal::Date(d) => Value::Date(*d),
             Literal::String(s) => Value::String(s.clone()),
             Literal::Bool(b) => Value::Bool(*b),
@@ -48,6 +50,7 @@ impl Value {
             Value::Bool(_) => "bool",
             Value::Int(_) => "int",
             Value::Float(_) => "float",
+
             Value::Size(_) => "size",
             Value::Duration(_) => "duration",
             Value::Date(_) => "date",
@@ -106,6 +109,7 @@ pub fn unary(op: Unary, value: &Value) -> Result<Value, String> {
         (Unary::Not, v) => Ok(Value::Bool(!v.truth()?)),
         (Unary::Negate, Value::Int(n)) => n.checked_neg().map(Value::Int).ok_or_else(overflow),
         (Unary::Negate, Value::Float(f)) => Ok(Value::Float(-f)),
+
         (Unary::Negate, Value::Size(n)) => n.checked_neg().map(Value::Size).ok_or_else(overflow),
         (Unary::Negate, Value::Duration(n)) => {
             n.checked_neg().map(Value::Duration).ok_or_else(overflow)
@@ -133,6 +137,7 @@ fn scale(n: i64, by: &Value, divide: bool) -> Result<i64, String> {
             n.checked_div(*m).ok_or_else(overflow)
         }
         Value::Int(m) => n.checked_mul(*m).ok_or_else(overflow),
+
         Value::Float(f) => {
             if divide && *f == 0.0 {
                 return Err("division by zero".into());
@@ -144,6 +149,7 @@ fn scale(n: i64, by: &Value, divide: bool) -> Result<i64, String> {
                 Err(overflow())
             }
         }
+
         _ => Err(String::new()),
     }
 }
@@ -180,6 +186,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
             (Date(d), Duration(n)) | (Duration(n), Date(d)) => {
                 Date(date_at(instant(d) + i128::from(*n), d.offset)?)
             }
+
             (String(x), String(y)) => String(format!("{x}{y}")),
             (List(x), List(y)) => List(x.iter().chain(y).cloned().collect()),
             _ => match (float(a), float(b)) {
@@ -193,6 +200,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
             (Size(x), Size(y)) => Size(x.checked_sub(*y).ok_or_else(overflow)?),
             (Duration(x), Duration(y)) => Duration(x.checked_sub(*y).ok_or_else(overflow)?),
             (Date(d), Duration(n)) => Date(date_at(instant(d) - i128::from(*n), d.offset)?),
+
             (Date(x), Date(y)) => {
                 Duration(i64::try_from(instant(x) - instant(y)).map_err(|_| overflow())?)
             }
@@ -213,6 +221,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
                 }
                 (Int(x), Int(y)) => int(x.checked_mul(*y))?,
                 (Size(n), by) if float(by).is_some() => Size(scale(*n, by, divide)?),
+
                 (Duration(n), by) if float(by).is_some() => Duration(scale(*n, by, divide)?),
                 (by, Size(n)) if !divide && float(by).is_some() => Size(scale(*n, by, false)?),
                 (by, Duration(n)) if !divide && float(by).is_some() => {
@@ -235,6 +244,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
             },
         },
         Binary::Equal => Bool(equal(a, b)),
+
         Binary::NotEqual => Bool(!equal(a, b)),
         Binary::Less | Binary::LessEqual | Binary::Greater | Binary::GreaterEqual => {
             let ordering = order(a, b).ok_or_else(|| mismatch(name, a, b))?;
@@ -252,6 +262,7 @@ pub fn binary(op: Binary, a: &Value, b: &Value) -> Result<Value, String> {
             Null => b.clone(),
             _ => a.clone(),
         },
+
         Binary::Matches | Binary::NotMatches => match (a, b) {
             (String(text), String(pattern)) => {
                 let matched = regex(pattern)?.is_match(text);
@@ -277,6 +288,7 @@ pub fn symbol(op: Binary) -> &'static str {
         Binary::Subtract => "-",
         Binary::Default => "??",
         Binary::Equal => "==",
+
         Binary::NotEqual => "!=",
         Binary::Less => "<",
         Binary::LessEqual => "<=",
@@ -297,6 +309,7 @@ pub fn equal(a: &Value, b: &Value) -> bool {
         (Value::List(x), Value::List(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(a, b)| equal(a, b))
         }
+
         (Value::Record(x), Value::Record(y)) => {
             x.len() == y.len()
                 && x.iter()
@@ -336,6 +349,7 @@ const SIZE_UNITS: [(&str, i64); 11] = [
     ("kib", 1 << 10),
     ("b", 1),
 ];
+
 const DURATION_UNITS: [(&str, i64); 8] = [
     ("wk", 604_800_000_000_000),
     ("day", 86_400_000_000_000),
@@ -378,6 +392,7 @@ fn date_literal(d: &Date) -> String {
     let secs = local.rem_euclid(86_400);
     let (y, m, day) = civil_from_days(days);
     let mut text = format!("{y:04}-{m:02}-{day:02}");
+
     if secs == 0 && d.nanos == 0 && d.offset.is_none() {
         return text;
     }
@@ -393,6 +408,7 @@ fn date_literal(d: &Date) -> String {
         let fraction = format!("{:09}", d.nanos);
         let _ = write!(text, ".{}", fraction.trim_end_matches('0'));
     }
+
     match d.offset {
         None => {}
         Some(0) => text.push('Z'),
@@ -412,6 +428,7 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
@@ -427,6 +444,7 @@ pub fn scalar_text(value: &Value) -> String {
         Value::Null => "null".into(),
         Value::Bool(b) => b.to_string(),
         Value::Int(n) => n.to_string(),
+
         Value::Float(f) => float_literal(*f),
         Value::Size(n) => with_unit(*n, &SIZE_UNITS),
         Value::Duration(n) => with_unit(*n, &DURATION_UNITS),
@@ -455,6 +473,7 @@ fn write_json(out: &mut String, value: &Value) {
         Value::Float(f) if f.is_finite() => out.push_str(&float_literal(*f)),
         Value::Float(_) => out.push_str("null"),
         Value::Date(d) => json_string(out, &date_literal(d)),
+
         Value::String(s) => json_string(out, s),
         Value::List(items) => {
             out.push('[');
@@ -477,6 +496,7 @@ fn write_json(out: &mut String, value: &Value) {
                 out.push(':');
                 write_json(out, item);
             }
+
             out.push('}');
         }
     }
@@ -490,6 +510,7 @@ fn json_string(out: &mut String, s: &str) {
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
+
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
@@ -504,6 +525,7 @@ fn json_string(out: &mut String, s: &str) {
 fn records(value: &Value) -> Option<Vec<&[(String, Value)]>> {
     match value {
         Value::Record(fields) => Some(vec![fields]),
+
         Value::List(items) if !items.is_empty() => items
             .iter()
             .map(|item| match item {
@@ -539,6 +561,7 @@ pub fn program_text(value: &Value) -> String {
                     out.push('\n');
                 }
             }
+
             None => {
                 out.push_str(&scalar_text(value));
                 if !out.ends_with('\n') {
@@ -557,6 +580,7 @@ pub fn prompt_text(value: &Value) -> String {
     let Some(rows) = records(value) else {
         return program_text(value);
     };
+
     let mut columns: Vec<&str> = Vec::new();
     for row in &rows {
         for (key, _) in row.iter() {
@@ -605,6 +629,7 @@ pub fn prompt_text(value: &Value) -> String {
         }
         text.trim_end().to_owned() + "\n"
     };
+
     let mut out = line(columns.clone());
     for row in &cells {
         out.push_str(&line(row.iter().map(String::as_str).collect()));

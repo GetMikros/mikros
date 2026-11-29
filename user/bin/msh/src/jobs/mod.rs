@@ -29,6 +29,7 @@ pub struct Job {
     pub number: usize,
     /// Its process group, which is its first process's ID.
     pub group: i32,
+
     /// Its processes that have not ended, by process ID.
     pub running: Vec<i32>,
     pub state: State,
@@ -67,6 +68,7 @@ impl Jobs {
     /// the highest in use, from 1.
     pub fn add(&mut self, group: i32, pids: Vec<i32>, command: &str) -> usize {
         let number = self.jobs.iter().map(|j| j.number).max().unwrap_or(0) + 1;
+
         self.jobs.push(Job {
             number,
             group,
@@ -135,6 +137,7 @@ impl Jobs {
                         .filter(|j| j.command.contains(part))
                         .map(|j| j.number)
                         .collect(),
+
                     None => self
                         .jobs
                         .iter()
@@ -142,6 +145,7 @@ impl Jobs {
                         .map(|j| j.number)
                         .collect(),
                 };
+
                 match matches.as_slice() {
                     [one] => Some(*one),
                     [] => None,
@@ -184,6 +188,7 @@ impl Jobs {
         let number = self.of_process(pid)?;
         let job = self.get_mut(number)?;
         job.running.retain(|&p| p != pid);
+
         if last {
             job.last = Some(ended);
         }
@@ -241,6 +246,7 @@ impl fmt::Display for Report<'_> {
             State::Done(Ended::Exited(code)) => format!("Done({code})"),
             State::Done(Ended::Signaled(signal)) => format!("Killed({signal})"),
         };
+
         write!(
             f,
             "[{}]{}  {:<24}{}",

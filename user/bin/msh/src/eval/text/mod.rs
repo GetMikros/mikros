@@ -78,6 +78,7 @@ fn input_items<S: System>(
 ) -> Result<Vec<Value>, Flow> {
     match input {
         Some(Value::List(items)) => Ok(items),
+
         Some(Value::String(text)) => Ok(lines(&text)),
         Some(other) => Err(shell.fail(format!("`{name}` takes a list, not a {}", other.kind()))),
         None => Err(shell.fail(format!("`{name}` takes its list from a pipe"))),
@@ -110,6 +111,7 @@ fn map_strings<S: System>(
 ) -> Result<Value, Flow> {
     match input {
         Some(Value::String(text)) => Ok(f(&text)),
+
         Some(Value::List(items)) => items
             .iter()
             .map(|item| match item {
@@ -142,6 +144,7 @@ pub fn run<S: System>(
                     .collect(),
             ))
         }
+
         "split" => {
             let separator = shell.need(a.text(0), "`split` takes a separator")?;
             let text = input_text(shell, name, input)?;
@@ -157,6 +160,7 @@ pub fn run<S: System>(
             let pattern = shell.need(a.text(0), "`parse` takes a pattern such as \"{a} {b}\"")?;
             let re = parse_pattern(shell, &pattern)?;
             let mut rows = Vec::new();
+
             for line in input_items(shell, name, input)? {
                 let line = scalar_text(&line);
                 if let Some(caps) = re.captures(&line) {
@@ -165,6 +169,7 @@ pub fn run<S: System>(
                         .flatten()
                         .map(|n| (n.to_owned(), Value::String(caps[n].to_owned())))
                         .collect();
+
                     rows.push(Value::Record(fields));
                 }
             }
@@ -175,12 +180,14 @@ pub fn run<S: System>(
             let pattern = shell.need(a.text(0), "`match` takes a regular expression")?;
             let re = regex(&pattern).map_err(|e| shell.fail(e))?;
             let mut rows = Vec::new();
+
             for line in input_items(shell, name, input)? {
                 let line = scalar_text(&line);
                 let Some(caps) = re.captures(&line) else {
                     continue;
                 };
                 let mut fields = vec![("line".to_owned(), Value::String(line.clone()))];
+
                 for (i, group) in re.capture_names().enumerate().skip(1) {
                     let key = group.map_or_else(|| i.to_string(), str::to_owned);
                     let value = caps
@@ -201,6 +208,7 @@ pub fn run<S: System>(
                         .fail("`replace` takes a regular expression and its replacement".into()));
                 }
             };
+
             let re = regex(&pattern).map_err(|e| shell.fail(e))?;
             map_strings(shell, name, input, |s| {
                 Value::String(re.replace_all(s, with.as_str()).into_owned())
@@ -210,6 +218,7 @@ pub fn run<S: System>(
         "trim" => map_strings(shell, name, input, |s| Value::String(s.trim().into())),
         "upper" => map_strings(shell, name, input, |s| Value::String(s.to_uppercase())),
         "lower" => map_strings(shell, name, input, |s| Value::String(s.to_lowercase())),
+
         "len" => match input {
             Some(Value::String(s)) => Ok(Value::Int(s.chars().count() as i64)),
             Some(Value::List(l)) => Ok(Value::Int(l.len() as i64)),
@@ -233,6 +242,7 @@ pub fn run<S: System>(
                 None => Err(shell.fail("`contains` takes its value from a pipe".into())),
             }
         }
+
         "where" => {
             let block = shell.need(a.block(0).cloned(), "`where` takes a block")?;
             let mut kept = Vec::new();
@@ -257,12 +267,14 @@ pub fn run<S: System>(
         "sort-by" | "group-by" => {
             let items = list_or_record(shell, name, input)?;
             let mut keyed = Vec::new();
+
             for item in items {
                 let key = match (a.block(0).cloned(), a.text(0)) {
                     (Some(block), _) => shell.with_it(&block, item.clone())?,
                     (None, Some(field)) => {
                         item.field(&field).cloned().map_err(|e| shell.fail(e))?
                     }
+
                     (None, None) if name == "sort-by" => item.clone(),
                     (None, None) => {
                         return Err(shell.fail("`group-by` takes a field or a block".into()));
@@ -279,6 +291,7 @@ pub fn run<S: System>(
                         Ordering::Equal
                     })
                 });
+
                 if failed {
                     return Err(
                         shell.fail("`sort-by` found keys of kinds that do not compare".into())
@@ -307,12 +320,14 @@ pub fn run<S: System>(
                         .map_err(|_| shell.fail(format!("`{name}` takes a count, not `{n}`")))?,
                 ),
             };
+
             Ok(match (name, count) {
                 ("first", None) => items.into_iter().next().unwrap_or(Value::Null),
                 ("first", Some(n)) => Value::List(items.into_iter().take(n).collect()),
                 (_, n) => Value::List(items.into_iter().skip(n.unwrap_or(1)).collect()),
             })
         }
+
         "uniq" => {
             let mut kept: Vec<Value> = Vec::new();
             for item in list_or_record(shell, name, input)? {
@@ -335,6 +350,7 @@ pub fn run<S: System>(
                 }
                 Ok(v)
             };
+
             match input {
                 Some(Value::List(items)) if items.iter().all(|i| matches!(i, Value::Record(_))) => {
                     items
@@ -365,6 +381,7 @@ pub fn run<S: System>(
 fn parse_pattern<S: System>(shell: &Shell<S>, pattern: &str) -> Result<regex::Regex, Flow> {
     let mut re = String::from("^");
     let mut rest = pattern;
+
     while let Some(open) = rest.find('{') {
         re.push_str(&regex::escape(&rest[..open]));
         let close = rest[open..]
@@ -375,6 +392,7 @@ fn parse_pattern<S: System>(shell: &Shell<S>, pattern: &str) -> Result<regex::Re
         let lazy = if rest.is_empty() { "" } else { "?" };
         re.push_str(&format!("(?P<{name}>.*{lazy})"));
     }
+
     re.push_str(&regex::escape(rest));
     re.push('$');
     regex(&re).map_err(|e| shell.fail(e))
@@ -389,6 +407,7 @@ fn table<S: System>(shell: &Shell<S>, text: &str) -> Result<Value, Flow> {
         .ok_or_else(|| shell.fail("`table` takes text with a header row".into()))?;
     let mut columns: Vec<(usize, String)> = Vec::new();
     let mut in_word = false;
+
     for (i, c) in header.char_indices() {
         match (c.is_whitespace(), in_word) {
             (false, false) => {
@@ -407,12 +426,14 @@ fn table<S: System>(shell: &Shell<S>, text: &str) -> Result<Value, Flow> {
                 .enumerate()
                 .map(|(n, (start, key))| {
                     let end = columns.get(n + 1).map_or(line.len(), |(s, _)| *s);
+
                     let cell = line
                         .get((*start).min(line.len())..end.min(line.len()))
                         .unwrap_or("");
                     (key.clone(), Value::String(cell.trim().into()))
                 })
                 .collect();
+
             Value::Record(fields)
         })
         .collect();

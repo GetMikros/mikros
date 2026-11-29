@@ -14,6 +14,7 @@ pub fn matches(pattern: &Pattern, value: &Value, bound: &mut Vec<(String, Value)
             true
         }
         Pattern::Literal(literal) => equal(&Value::from(literal), value),
+
         Pattern::Range(low, high) => {
             let (low, high) = (Value::from(low), Value::from(high));
             let ranged = matches!(
@@ -24,6 +25,7 @@ pub fn matches(pattern: &Pattern, value: &Value, bound: &mut Vec<(String, Value)
                     | Value::Duration(_)
                     | Value::Date(_)
             );
+
             ranged
                 && order(&low, value).is_some_and(|o| o != Ordering::Greater)
                 && order(value, &high).is_some_and(|o| o != Ordering::Greater)
@@ -37,6 +39,7 @@ pub fn matches(pattern: &Pattern, value: &Value, bound: &mut Vec<(String, Value)
                 Some(_) => values.len() >= items.len(),
                 None => values.len() == items.len(),
             };
+
             if !fits || !items.iter().zip(values).all(|(p, v)| matches(p, v, bound)) {
                 return false;
             }
@@ -54,6 +57,7 @@ pub fn matches(pattern: &Pattern, value: &Value, bound: &mut Vec<(String, Value)
                 .iter()
                 .all(|(key, p)| value.field(key).is_ok_and(|v| matches(p, v, bound)))
         }
+
         Pattern::Either(patterns) => patterns.iter().any(|p| {
             let mut tried = Vec::new();
             let ok = matches(p, value, &mut tried);
@@ -91,6 +95,7 @@ mod tests {
         assert!(check("3", Value::Float(3.0)).is_some());
         assert!(check("'a'", Value::String("b".into())).is_none());
         assert!(check("1..5", Value::Int(5)).is_some());
+
         assert!(check("1..5", Value::Int(6)).is_none());
         assert!(check("1kb..1mb", Value::Size(4096)).is_some());
         assert!(check("1..5", Value::String("3".into())).is_none());
@@ -111,6 +116,7 @@ mod tests {
                 Value::List(vec![Value::Int(2), Value::Int(3)])
             )
         );
+
         assert!(check("[a b]", list).is_none());
         let record = Value::Record(vec![
             ("name".into(), Value::String("x".into())),

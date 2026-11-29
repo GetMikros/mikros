@@ -54,6 +54,7 @@ fn splits_statements_and_words() {
     let s = simple("cp a.txt 'b c'/x \"d\"");
     assert_eq!(s.words[0], bare("cp"));
     assert_eq!(s.words[1], bare("a.txt"));
+
     assert_eq!(
         s.words[2],
         Argument::Word(Word {
@@ -78,6 +79,7 @@ fn reads_pipelines_redirections_and_background() {
     };
     assert_eq!(sort.redirections.len(), 2);
     assert_eq!(sort.redirections[0].kind, RedirectionKind::Output);
+
     assert_eq!(sort.redirections[1].kind, RedirectionKind::ErrorToOutput);
     let s = simple("make 2> errors >> log >&2");
     let kinds: Vec<_> = s.redirections.iter().map(|r| r.kind).collect();
@@ -102,6 +104,7 @@ fn continues_lines() {
         expr("1 +\n 2"),
         Expr::Binary(Binary::Add, Box::new(int(1)), Box::new(int(2)))
     );
+
     assert!(failure("echo \"open").incomplete);
     // A `\` at the end asks for the next line, also after a word.
     assert!(failure("echo a \\\n").incomplete);
@@ -134,6 +137,7 @@ fn reads_variables_in_words() {
     let Argument::Word(w) = &s.words[2] else {
         panic!()
     };
+
     assert!(matches!(&w.parts[0], WordPart::Variable(v) if v.spread));
     let Argument::Word(w) = &s.words[3] else {
         panic!()
@@ -152,6 +156,7 @@ fn reads_double_quoted_strings() {
         panic!()
     };
     assert_eq!(parts[0], StringPart::Text("a\tb ".into()));
+
     assert!(matches!(
         parts[1],
         StringPart::Expr(Expr::Binary(Binary::Add, ..))
@@ -181,6 +186,7 @@ fn reads_let_assignments_and_environment() {
         one("n += 1"),
         StatementKind::Assign { target: Variable { name, environment: false, .. }, op: AssignOp::Append, .. } if name == "n"
     ));
+
     assert!(matches!(
         one("env.PATH = null"),
         StatementKind::Assign { target: Variable { name, environment: true, .. }, op: AssignOp::Set, .. } if name == "PATH"
@@ -199,6 +205,7 @@ fn reads_paths_and_removal_in_assignments() {
     };
     assert_eq!(op, AssignOp::Remove);
     assert_eq!(target.name, "cfg");
+
     assert_eq!(
         target.path,
         [
@@ -219,6 +226,7 @@ fn reads_right_sides_as_statements() {
         StatementKind::Return(Some(value)) => value,
         other => panic!("{other:?}"),
     };
+
     assert!(matches!(value("let files = ls -l"), Expr::Pipeline(p) if p.commands.len() == 1));
     assert!(matches!(value("x = $l | len"), Expr::Pipeline(p) if p.commands.len() == 2));
     assert!(matches!(value("return echo a"), Expr::Pipeline(_)));
@@ -234,6 +242,7 @@ fn reads_quoted_field_names() {
     let Expr::Variable(v) = expr("$foo.\"yoo sup\".0.'a'") else {
         panic!()
     };
+
     assert_eq!(
         v.path,
         [
@@ -242,6 +251,7 @@ fn reads_quoted_field_names() {
             Access::Field("a".into())
         ]
     );
+
     assert_eq!(
         failure("print $foo.\"{1}\"").message,
         "a field's name cannot interpolate"
@@ -255,6 +265,7 @@ fn reads_home_folders_at_the_start_of_bare_words() {
         Argument::Word(w) => w.parts[0].clone(),
         Argument::Block(_) => panic!(),
     };
+
     assert_eq!(first(&s.words[1]), WordPart::Home(None));
     assert_eq!(first(&s.words[2]), WordPart::Home(Some("bob".into())));
     assert_eq!(first(&s.words[3]), WordPart::Bare("a~".into()));
@@ -270,6 +281,7 @@ fn reads_extern_declarations() {
     ) else {
         panic!()
     };
+
     assert_eq!(
         (e.command.as_str(), e.subcommands.as_slice()),
         ("git", ["push".to_string()].as_slice())
@@ -290,6 +302,7 @@ fn reads_extern_declarations() {
         (ParamType::Bool, Some("overwrite"))
     );
     assert_eq!(e.options[1].kind.written(), "[fast slow]");
+
     // Items may take several lines.
     let StatementKind::Extern(e) = one("extern ls(\n  --long(-l): bool,\n  ...paths: path\n)")
     else {
@@ -313,6 +326,7 @@ fn reads_nested_subcommands_short_options_and_complete() {
     assert_eq!(e.subcommands, ["remote", "add"]);
     assert!(e.complete);
     let fetch = &e.options[0];
+
     assert_eq!(
         (fetch.long.as_deref(), fetch.short.as_deref()),
         (None, Some("f"))
@@ -334,12 +348,14 @@ fn reads_nested_subcommands_short_options_and_complete() {
     };
     assert_eq!(e.subcommands, ["a", "b", "c", "d"]);
     assert!(e.complete && e.options.is_empty() && e.positional.is_empty());
+
     // `complete` is a word of its own, and only one may follow.
     assert!(
         failure("extern ls() completely")
             .message
             .contains("statement ends here")
     );
+
     assert!(
         failure("extern ls() complete x")
             .message
@@ -371,6 +387,7 @@ fn reads_the_types_of_system_things_and_sources() {
             "string"
         ]
     );
+
     assert_eq!(e.positional[0].kind, ParamType::Thing(Thing::Service));
     let ParamType::From(branch) = &e.options[0].kind else {
         panic!()
@@ -395,6 +412,7 @@ fn reads_the_types_of_system_things_and_sources() {
     };
     assert_eq!(f.type_of("name"), Some(&ParamType::Thing(Thing::Service)));
     assert!(matches!(f.type_of("--why"), Some(ParamType::From(_))));
+
     assert_eq!(
         failure("extern t(a: from ls)").message,
         "`from` takes a pipeline in parentheses"
@@ -434,6 +452,7 @@ fn reads_the_forms_of_completion_files() {
             _ => None,
         })
         .collect();
+
     assert_eq!(declared.len(), 6);
     assert!(!declared[0].complete && !declared[1].complete);
     assert!(declared[2..].iter().all(|e| e.complete));
@@ -447,6 +466,7 @@ fn reads_delete() {
         panic!()
     };
     assert_eq!((v.environment, v.name.as_str()), (true, "PATH"));
+
     assert_eq!(v.path, [Access::Item(1)]);
     assert!(matches!(one("delete env.EDITOR"), StatementKind::Delete(v) if v.environment));
     assert_eq!(
@@ -462,6 +482,7 @@ fn reads_operators_by_precedence() {
     let Expr::Binary(Binary::And, left, right) = e else {
         panic!()
     };
+
     assert!(matches!(*right, Expr::Unary(Unary::Not, _)));
     let Expr::Binary(Binary::Equal, sum, _) = *left else {
         panic!()
@@ -475,6 +496,7 @@ fn reads_operators_by_precedence() {
         expr("$a ?? 1 + 2"),
         Expr::Binary(Binary::Default, ..)
     ));
+
     assert!(matches!(
         expr("$a =~ 'x' or $b"),
         Expr::Binary(Binary::Or, ..)
@@ -493,6 +515,7 @@ fn reads_numbers_sizes_durations_and_dates() {
     assert_eq!(expr("2e3"), Expr::Literal(Literal::Float(2000.0)));
     assert_eq!(expr("10mb"), Expr::Literal(Literal::Size(10_000_000)));
     assert_eq!(expr("2kib"), Expr::Literal(Literal::Size(2048)));
+
     assert_eq!(
         expr("1.5s"),
         Expr::Literal(Literal::Duration(1_500_000_000))
@@ -509,6 +532,7 @@ fn reads_numbers_sizes_durations_and_dates() {
     let Expr::Literal(Literal::Date(d)) = expr("2026-11-10T12:00:00+01:00") else {
         panic!()
     };
+
     assert_eq!(
         (d.seconds, d.offset),
         (1_794_268_800 + 11 * 3600, Some(3600))
@@ -528,6 +552,7 @@ fn reads_lists_records_access_and_blocks() {
     };
     assert!(matches!(items[0], Expr::Words(_)));
     assert_eq!(items[2], int(3));
+
     let Expr::Record(fields) = expr("{name: \"x\", size: 3}") else {
         panic!()
     };
@@ -543,6 +568,7 @@ fn reads_parentheses_as_expression_or_command() {
     assert!(matches!(expr("(1 + 2)"), Expr::Binary(..)));
     assert!(matches!(expr("(ls | lines)"), Expr::Pipeline(_)));
     assert!(matches!(one("(1 + 2)"), StatementKind::Expr(_)));
+
     // A statement that starts like an expression is one.
     assert!(matches!(
         one("$x + 1"),
@@ -562,6 +588,7 @@ fn reads_parentheses_as_expression_or_command() {
     let StatementKind::Pipeline(p) = one("(ls) | lines") else {
         panic!()
     };
+
     assert!(matches!(p.commands[0], Command::Expr(_)));
     let StatementKind::Let { value, .. } = one("let n = (\"abc\" | wc -c)") else {
         panic!()
@@ -582,6 +609,7 @@ fn reads_conditions_as_expression_or_command() {
         panic!()
     };
     assert!(matches!(condition, Condition::Expr(_)));
+
     let StatementKind::If { condition, .. } = &otherwise.unwrap().statements[0].kind else {
         panic!()
     };
@@ -602,6 +630,7 @@ fn reads_loops_functions_params_try_and_use() {
     };
     assert_eq!(name, "f");
     assert!(matches!(items, Expr::Words(w) if w.len() == 2));
+
     assert_eq!(body.statements.len(), 1);
     assert!(matches!(
         one("for x in $list { echo $x }"),
@@ -620,6 +649,7 @@ fn reads_loops_functions_params_try_and_use() {
     else {
         panic!()
     };
+
     assert_eq!(
         typed.types,
         [
@@ -636,6 +666,7 @@ fn reads_loops_functions_params_try_and_use() {
     let StatementKind::Param(p) = one("param --count: int = 3") else {
         panic!()
     };
+
     assert_eq!((p.name.as_str(), p.kind.clone()), ("count", ParamType::Int));
     let StatementKind::Param(p) = one("param --mode: [fast slow]") else {
         panic!()
@@ -652,6 +683,7 @@ fn reads_loops_functions_params_try_and_use() {
         one("try { rm x } catch e { echo $e.message }"),
         StatementKind::Try { .. }
     ));
+
     assert!(matches!(one("use lib/util.msh"), StatementKind::Use(_)));
     // `(command)?` propagates; a lone `?` is a word.
     let StatementKind::Expr(Expr::Propagate(inner)) = one("(rm x)?") else {
@@ -673,6 +705,7 @@ fn reads_match_and_patterns() {
         arms[1].pattern,
         Pattern::Range(Literal::Int(2), Literal::Int(10))
     ));
+
     assert!(
         matches!(&arms[2].pattern, Pattern::List { items, rest: Some(r) } if items.len() == 1 && r == "rest")
     );
