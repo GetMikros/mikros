@@ -20,7 +20,6 @@ mod keyboard;
 mod program;
 mod restarts;
 mod server;
-mod setup_exits;
 mod theme;
 mod wayland;
 
