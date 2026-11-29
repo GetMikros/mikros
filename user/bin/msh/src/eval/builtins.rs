@@ -118,6 +118,7 @@ pub fn run<S: System>(
                     .ok_or_else(|| shell.fail("there is no previous folder".into()))?,
                 Some(path) => path.to_owned(),
             };
+
             let old = shell.system.current_dir();
             shell
                 .system
@@ -135,6 +136,7 @@ pub fn run<S: System>(
             shell.write(Stream::Output, format!("{folder}\n").as_bytes());
             Ok(Value::Null)
         }
+
         "exit" => {
             shell.at_most(name, &values, 1)?;
             let status = match values.first() {
@@ -142,6 +144,7 @@ pub fn run<S: System>(
                     Some(Value::Int(n)) => *n,
                     _ => 0,
                 },
+
                 Some(Value::Int(n)) => *n,
                 Some(v) => scalar_text(v).parse().map_err(|_| {
                     shell.fail(format!("`exit` takes a status, not `{}`", scalar_text(v)))
@@ -156,6 +159,7 @@ pub fn run<S: System>(
                 _ => (true, &values[..]),
             };
             let texts: Vec<String> = input.iter().chain(values).map(text).collect();
+
             let mut out = texts.join(" ");
             if newline {
                 out.push('\n');
@@ -172,6 +176,7 @@ pub fn run<S: System>(
             let source = shell.system.read_file(&path).map_err(|e| shell.fail(e))?;
             let block =
                 crate::parse::parse(&source).map_err(|e| shell.fail(format!("{path}: {e}")))?;
+
             let (line, command) = (shell.line, shell.command.clone());
             let ran = shell
                 .collect_functions(&block)
@@ -183,6 +188,7 @@ pub fn run<S: System>(
 
         "env" => {
             shell.at_most(name, &values, 0)?;
+
             let rows = shell
                 .environment
                 .iter()
@@ -203,12 +209,14 @@ pub fn run<S: System>(
             }
             Ok(Value::Null)
         }
+
         "fg" | "bg" => {
             if name == "fg" {
                 shell.needs_terminal(name)?;
             }
             shell.at_most(name, &values, 1)?;
             let id = values.first().map_or_else(|| "%+".to_owned(), scalar_text);
+
             let ran = shell
                 .system
                 .resume(&id, name == "fg")
@@ -231,6 +239,7 @@ pub fn run<S: System>(
             };
             let number =
                 number.ok_or_else(|| shell.fail("`kill` does not know that signal".into()))?;
+
             if targets.is_empty() {
                 return Err(shell.fail("`kill` takes a job or process ID".into()));
             }
@@ -259,6 +268,7 @@ pub fn run<S: System>(
             let folders =
                 matches!(values.first(), Some(Value::String(flag)) if flag == "--folders");
             shell.at_most(name, &values[usize::from(folders)..], 0)?;
+
             let lines: Vec<String> = shell
                 .history
                 .iter()
@@ -271,6 +281,7 @@ pub fn run<S: System>(
                     false => format!("{:5}  {}\n", i + 1, entry.line),
                 })
                 .collect();
+
             for line in lines {
                 shell.write(Stream::Output, line.as_bytes());
             }

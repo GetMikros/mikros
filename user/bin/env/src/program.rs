@@ -21,6 +21,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let Some((program, arguments)) = plan.command.split_first() else {
         let vars = changes::apply(std::env::vars_os().collect(), &plan);
         let text = changes::written(&vars, plan.null);
@@ -29,6 +30,7 @@ pub fn main() -> ExitCode {
             Err(_) => ExitCode::from(FAILURE),
         };
     };
+
     let mut command = Command::new(program);
     command.args(arguments);
     if plan.clear {
@@ -43,6 +45,7 @@ pub fn main() -> ExitCode {
         command.current_dir(folder);
     }
     let status = command.spawn().and_then(|mut child| child.wait());
+
     match status {
         Ok(status) => ExitCode::from(changes::status(status.code(), status.signal())),
         Err(e) => {
@@ -50,6 +53,7 @@ pub fn main() -> ExitCode {
                 Some(folder) => format!("{program} in {folder}: {e}"),
                 None => format!("{program}: {e}"),
             };
+
             complain(&COMMAND, &run, &what);
             match e.kind() {
                 ErrorKind::NotFound => ExitCode::from(NOT_FOUND),

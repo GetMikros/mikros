@@ -18,6 +18,7 @@ pub struct View<'a> {
     pub styles: &'a [Style],
     /// The escape sequences of the styles and of the suggestion.
     pub palette: &'a Palette,
+
     /// The cursor, a byte offset in `line`.
     pub cursor: usize,
     /// Text shown dimmed after the line.
@@ -48,11 +49,13 @@ fn escape_len(s: &str) -> usize {
     if bytes.first() != Some(&0x1B) {
         return 0;
     }
+
     match bytes.get(1) {
         Some(b'[') => bytes[2..]
             .iter()
             .position(|b| (0x40..=0x7E).contains(b))
             .map_or(bytes.len(), |end| end + 3),
+
         Some(b']') => match bytes.iter().position(|&b| b == 0x07) {
             Some(bel) => bel + 1,
             None => s.find("\x1b\\").map_or(bytes.len(), |st| st + 2),
@@ -66,6 +69,7 @@ fn escape_len(s: &str) -> usize {
 pub fn visible(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
+
     while let Some(c) = rest.chars().next() {
         let skip = escape_len(rest);
         if skip > 0 {
@@ -83,6 +87,7 @@ pub fn cut(s: &str, width: usize) -> String {
     let mut out = String::new();
     let mut shown = 0;
     let mut rest = s;
+
     while let Some(c) = rest.chars().next() {
         let skip = escape_len(rest);
         if skip > 0 {
@@ -90,6 +95,7 @@ pub fn cut(s: &str, width: usize) -> String {
             rest = &rest[skip..];
             continue;
         }
+
         if shown == width {
             break;
         }
@@ -115,6 +121,7 @@ impl At {
             self.column = 0;
             return;
         }
+
         if self.column == columns {
             self.row += 1;
             self.column = 0;
@@ -153,6 +160,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
     if previous_row > 0 {
         text.push_str(&format!("\x1b[{previous_row}A"));
     }
+
     text.push_str("\x1b[J");
     let mut at = At { row: 0, column: 0 };
     let mut cursor = None;
@@ -172,6 +180,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
             text.push_str(view.palette.sgr(next));
             style = next;
         }
+
         let c = shown(c);
         match c {
             '\n' => text.push_str("\r\n"),
@@ -179,6 +188,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
         }
         at.advance(c, columns);
     }
+
     if view.palette.sgr(style) != view.palette.sgr(Style::Plain) {
         text.push_str(NORMAL);
     }
@@ -195,6 +205,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
         }
         text.push_str(NORMAL);
     }
+
     // Past the right margin, the terminal waits to wrap: go on to the
     // next row, as the positions above count.
     if at.column == columns {
@@ -211,6 +222,7 @@ pub fn draw(view: &View, columns: usize, previous_row: usize) -> Frame {
     if row > cursor.row {
         text.push_str(&format!("\x1b[{}A", row - cursor.row));
     }
+
     text.push('\r');
     if cursor.column > 0 {
         text.push_str(&format!("\x1b[{}C", cursor.column));
@@ -234,6 +246,7 @@ pub fn finish(
 ) -> String {
     let view = View {
         prompt,
+
         line,
         styles,
         palette,
@@ -241,6 +254,7 @@ pub fn finish(
         suggestion: "",
         below: &[],
     };
+
     let mut text = draw(&view, columns, previous_row).text;
     text.push_str("\r\n");
     text
@@ -274,6 +288,7 @@ mod tests {
             Style::Argument,
             Style::Argument,
         ];
+
         let v = View {
             styles: &styles,
             ..view("% ", "ls -l", 5)
@@ -298,6 +313,7 @@ mod tests {
         assert_eq!(f.cursor_row, 0);
         // A suggestion is dimmed, and the cursor stays before it.
         let mut v = view("% ", "ls", 2);
+
         v.suggestion = " -l";
         let f = draw(&v, 80, 2);
         assert_eq!(
@@ -313,6 +329,7 @@ mod tests {
         let f = draw(&view("ab% ", "cdefgh", 6), 5, 0);
         assert_eq!(f.text, "\x1b[?25l\r\x1b[Jab% cdefgh\r\n\r\x1b[?25h");
         assert_eq!(f.cursor_row, 2);
+
         let f = draw(&view("ab% ", "cdefgh", 2), 5, 0);
         assert_eq!(
             f.text,
@@ -327,6 +344,7 @@ mod tests {
         let mut v = view("% ", "x", 1);
         v.below = &below;
         let f = draw(&v, 6, 0);
+
         assert_eq!(
             f.text,
             "\x1b[?25l\r\x1b[J% x\r\none\x1b[0m\r\n\x1b[7mtwo t\x1b[0m\x1b[2A\r\x1b[3C\x1b[?25h"
@@ -344,6 +362,7 @@ mod tests {
         assert_eq!(f.cursor_row, 1);
         // With the cursor on an earlier line, it goes back up to it.
         let f = draw(&view("% ", "if x {\n  y", 3), 80, 0);
+
         assert_eq!(
             f.text,
             "\x1b[?25l\r\x1b[J% if x {\r\n  y\x1b[1A\r\x1b[5C\x1b[?25h"

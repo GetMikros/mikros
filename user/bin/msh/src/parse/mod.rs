@@ -42,6 +42,7 @@ pub fn parse(source: &str) -> Result<Block> {
         pos: 0,
         continued: false,
     };
+
     let block = parser.statements(None)?;
     // A `\` that ends the text continues the line on one not yet typed.
     if parser.continued {
@@ -118,6 +119,7 @@ impl Parser<'_> {
                     self.pos += 2;
                     self.continued = self.pos == self.chars.len();
                 }
+
                 Some('\\') if self.peek_at(1) == Some('\r') && self.peek_at(2) == Some('\n') => {
                     self.pos += 3;
                     self.continued = self.pos == self.chars.len();
@@ -168,6 +170,7 @@ impl Parser<'_> {
         }
         let mut name = String::new();
         let mut i = 0;
+
         while let Some(c) = self.peek_at(i) {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
                 name.push(c);
@@ -224,6 +227,7 @@ impl Parser<'_> {
                 (Some('}'), None) => return Err(self.error("this `}` closes nothing")),
                 _ => {}
             }
+
             statements.push(self.statement()?);
             self.skip_spaces();
             self.skip_comment();
@@ -268,6 +272,7 @@ impl Parser<'_> {
             if self.peek() != Some('|') {
                 return Ok(StatementKind::Expr(expr));
             }
+
             let mut pipeline = Pipeline {
                 commands: vec![Command::Expr(expr)],
                 background: false,
@@ -295,6 +300,7 @@ impl Parser<'_> {
                     self.pos += var.chars().count();
                     (true, var)
                 }
+
                 None => {
                     self.pos = start;
                     return Ok(None);
@@ -303,6 +309,7 @@ impl Parser<'_> {
         } else {
             (false, name)
         };
+
         // A word such as `file.99999999999999999999` is no target.
         let Ok(path) = self.path(true) else {
             self.pos = start;
@@ -315,6 +322,7 @@ impl Parser<'_> {
             path,
             spread: false,
         };
+
         let tight = self.peek() == Some('=') && self.peek_at(1).is_some_and(|c| !c.is_whitespace());
         if tight && self.command_follows() {
             // `NAME=value command`, which sets a variable for a command.
@@ -333,6 +341,7 @@ impl Parser<'_> {
             self.pos = start;
             return Ok(None);
         };
+
         self.pos += if op == AssignOp::Set { 1 } else { 2 };
         let value = match tight {
             true => self.tight_value()?,
@@ -354,6 +363,7 @@ impl Parser<'_> {
         // of the operand after it.
         let negation = self.peek() == Some('-')
             && matches!(self.peek_at(1), Some('0'..='9' | '.' | '$' | '('));
+
         if !negation && !self.at_expression() {
             return Ok(Expr::Pipeline(Box::new(self.pipeline(false)?)));
         }
@@ -377,6 +387,7 @@ impl Parser<'_> {
     /// with no glob patterns.
     fn tight_value(&mut self) -> Result<Expr> {
         let start = self.pos;
+
         if self.at_expression() {
             let ends = |p: &Parser| {
                 matches!(

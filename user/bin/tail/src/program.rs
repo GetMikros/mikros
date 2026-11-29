@@ -40,6 +40,7 @@ struct Tail<'a> {
     titled: bool,
     /// Which file was written last, for the titles.
     last: Option<usize>,
+
     out: BufWriter<StdoutLock<'static>>,
     failed: bool,
     /// Follows names rather than open files, with `-F`.
@@ -57,6 +58,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let pid = match run.value("--pid").map(str::parse::<u32>) {
         None => None,
         Some(Ok(pid)) => Some(pid),
@@ -72,6 +74,7 @@ pub fn main() -> ExitCode {
         false => run.operands.clone(),
     };
     let following = run.has("-f") || run.has("-F");
+
     let mut tail = Tail {
         run: &run,
         paint: Paint::stdout(&run),
@@ -90,6 +93,7 @@ pub fn main() -> ExitCode {
             _ => {}
         }
     }
+
     // The titles count the files followed from here on: the last one
     // written needs none for what is added to it next.
     if tail.last.is_some() {
@@ -130,6 +134,7 @@ impl Tail<'_> {
             self.copied(operand, copied);
             return None;
         }
+
         let missing = Followed {
             name: operand.into(),
             file: None,
@@ -145,6 +150,7 @@ impl Tail<'_> {
                 return self.by_name.then_some(missing);
             }
         };
+
         let metadata = match file.metadata() {
             Ok(m) => m,
             Err(e) => {
@@ -159,6 +165,7 @@ impl Tail<'_> {
             self.copied(operand, copied);
             return None;
         }
+
         let from = match tailing::start(part, &mut file, metadata.len()) {
             Ok(from) => from,
             Err(e) => {
@@ -179,6 +186,7 @@ impl Tail<'_> {
             return None;
         }
         let position = file.stream_position().unwrap_or(metadata.len());
+
         Some(Followed {
             name: operand.into(),
             file: Some(file),
@@ -221,6 +229,7 @@ impl Tail<'_> {
         for (i, f) in files.iter_mut().enumerate() {
             f.watch = self.watch(f.file.as_ref(), i);
         }
+
         loop {
             let looks = self.by_name || pid.is_some() || files.iter().any(|f| f.watch.is_none());
             self.wait(looks);
@@ -228,6 +237,7 @@ impl Tail<'_> {
             for i in 0..files.len() {
                 self.check(files, i);
             }
+
             if let Err(e) = self.out.flush() {
                 std::process::exit(i32::from(exit_code(self.run, e)));
             }
@@ -261,6 +271,7 @@ impl Tail<'_> {
             true => mikros_rt::objects::now().saturating_add(SECOND),
             false => FOREVER,
         };
+
         match server.next(deadline) {
             Ok(_) => while let Ok(Some(_)) = server.try_next() {},
             // An error before the deadline is a broken channel: from here
@@ -284,6 +295,7 @@ impl Tail<'_> {
         let Some(file) = f.file.as_mut() else {
             return;
         };
+
         let size = match file.metadata() {
             Ok(m) => m.len(),
             Err(e) => {
@@ -303,6 +315,7 @@ impl Tail<'_> {
             return;
         }
         let name = f.name.clone();
+
         let copied = match file.seek(SeekFrom::Start(f.position)) {
             Ok(_) => {
                 self.title(index, &name);
@@ -310,6 +323,7 @@ impl Tail<'_> {
             }
             Err(e) => Err(Failed::Read(e)),
         };
+
         if self.copied(&name, copied) {
             f.position = file.stream_position().unwrap_or(size);
         } else {
@@ -321,6 +335,7 @@ impl Tail<'_> {
     /// With `-F`, follows the file now under the name at `index`.
     fn check_name(&mut self, files: &mut [Followed], index: usize) {
         let f = &mut files[index];
+
         let identity = match fs::metadata(&f.name) {
             Ok(m) => (m.dev(), m.ino()),
             Err(e) => {
@@ -332,6 +347,7 @@ impl Tail<'_> {
                 return;
             }
         };
+
         if f.file.is_some() && f.identity == Some(identity) {
             return;
         }
@@ -343,6 +359,7 @@ impl Tail<'_> {
             Some(_) => "has been replaced",
             None => "has appeared",
         };
+
         complain(
             &COMMAND,
             self.run,

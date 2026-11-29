@@ -123,6 +123,7 @@ pub fn settings(run: &Run) -> Settings {
         Some(_) => Syntax::Extended,
         None => Syntax::Basic,
     };
+
     Settings {
         syntax,
         ignore_case: run.has("-i"),
@@ -142,6 +143,7 @@ pub struct Options {
     pub line_number: bool,
     /// Whether lines start with their file's name; the program decides.
     pub with_name: bool,
+
     pub only: bool,
     pub quiet: bool,
     pub json: bool,
@@ -158,6 +160,7 @@ impl Options {
         let number = |name: &str| -> Result<Option<u64>, String> {
             match run.value(name) {
                 None => Ok(None),
+
                 Some(text) => text
                     .parse()
                     .map(Some)
@@ -174,6 +177,7 @@ impl Options {
             files_without: run.has("-L"),
             line_number: run.has("-n"),
             with_name: false,
+
             only: run.has("-o"),
             quiet: run.has("-q"),
             json: run.has("--json"),
@@ -182,6 +186,7 @@ impl Options {
             max: number("-m")?,
             terminator: if run.has("-z") { 0 } else { b'\n' },
         };
+
         let lists = options.count || options.files_with || options.files_without;
         let context = run.has("-A") || run.has("-B") || run.has("-C");
         if options.json && (lists || context) {
@@ -240,6 +245,7 @@ impl<W: Write> Writer<'_, W> {
             painted(self.out, self.paint, self.named, self.name.as_bytes())?;
             self.out.write_all(separator)?;
         }
+
         if self.options.line_number {
             let number = number.to_string();
             painted(self.out, self.paint, Role::Number, number.as_bytes())?;
@@ -260,6 +266,7 @@ impl<W: Write> Writer<'_, W> {
             if self.options.invert {
                 return Ok(());
             }
+
             for (start, end) in self.matcher.matches(line) {
                 self.prefix(number, b":")?;
                 painted(self.out, self.paint, Role::Match, &line[start..end])?;
@@ -280,6 +287,7 @@ impl<W: Write> Writer<'_, W> {
             }
             self.out.write_all(&line[at..])?;
         }
+
         self.out.write_all(&[terminator])
     }
 }
@@ -294,6 +302,7 @@ fn objects(input: &Input, number: u64, line: &[u8], matcher: &Matcher, o: &Optio
             json_string(&String::from_utf8_lossy(text))
         )
     };
+
     match (o.only, o.invert) {
         (false, _) => vec![object(line)],
         (true, true) => Vec::new(),
@@ -340,6 +349,7 @@ pub fn search(
             false => EntryType::Other,
         }),
     };
+
     let mut kept: VecDeque<(u64, Vec<u8>)> = VecDeque::new();
     let mut last: Option<u64> = None;
     let mut left = 0;
@@ -366,6 +376,7 @@ pub fn search(
             if o.quiet || o.files_with || o.files_without {
                 return Ok(selected);
             }
+
             if o.json {
                 json.extend(objects(input, number, line, matcher, o));
             } else if shown {
@@ -373,6 +384,7 @@ pub fn search(
                 if (before > 0 || after > 0) && last.is_some_and(|l| first > l + 1) {
                     writer.out.write_all(b"--\n").map_err(Failed::Write)?;
                 }
+
                 for (n, l) in kept.drain(..) {
                     writer.context(n, &l).map_err(Failed::Write)?;
                 }
@@ -391,6 +403,7 @@ pub fn search(
             writer.context(number, line).map_err(Failed::Write)?;
             last = Some(number);
             left -= 1;
+
             if done && left == 0 {
                 break;
             }
@@ -431,6 +444,7 @@ pub fn glob(pattern: &str, name: &str) -> bool {
                 pi += 1;
                 continue;
             }
+
             Some('?') => Some(pi + 1),
             Some('[') => bracket(&p, pi, n[ni]),
             Some('\\') if pi + 1 < p.len() => (p[pi + 1] == n[ni]).then_some(pi + 2),
@@ -443,6 +457,7 @@ pub fn glob(pattern: &str, name: &str) -> bool {
                 pi = next;
                 ni += 1;
             }
+
             (None, Some((after, taken))) => {
                 pi = after;
                 ni = taken + 1;
@@ -474,6 +489,7 @@ fn bracket(p: &[char], at: usize, c: char) -> Option<usize> {
             return (holds != negated).then_some(i + 1);
         }
         first = false;
+
         if p.get(i + 1) == Some(&'-') && p.get(i + 2).is_some_and(|&e| e != ']') {
             holds |= (start..=p[i + 2]).contains(&c);
             i += 3;
@@ -512,6 +528,7 @@ mod tests {
         let run = run(arguments);
         let matcher = Matcher::new(&run.operands[..1], settings(&run)).unwrap();
         let mut options = Options::of(&run).unwrap();
+
         options.with_name = name;
         let input = Input {
             name: "f",
@@ -530,6 +547,7 @@ mod tests {
             &mut json,
         )
         .unwrap();
+
         if options.json {
             out = format!("[{}]", json.join(",")).into_bytes();
         }
@@ -553,6 +571,7 @@ mod tests {
             plain(&["-o", "e."], "seven eleven\n"),
             "ev\nen\nel\nev\nen\n"
         );
+
         assert_eq!(plain(&["x"], "no end"), "");
         assert_eq!(plain(&["end"], "no end"), "no end\n");
         assert_eq!(plain(&["-z", "b"], "a\nb\0c\0"), "a\nb\0".to_string());
@@ -569,6 +588,7 @@ mod tests {
             plain(&["-n", "-C", "1", "^t\\|six"], TEXT),
             "1-one\n2:two\n3:three\n4-four\n5-five\n6:six\n7-seven\n"
         );
+
         assert_eq!(
             plain(&["-A", "1", "one\\|five"], TEXT),
             "one\ntwo\n--\nfive\nsix\n"
@@ -589,6 +609,7 @@ mod tests {
         let path = on.paint(Role::Path(EntryType::Other), "f");
         let found = on.paint(Role::Match, "wo");
         assert_eq!(text, format!("{path}:t{found}\n"));
+
         let options = Options {
             with_name: true,
             ..Options::default()
@@ -607,6 +628,7 @@ mod tests {
             "[{\"path\":\"f\",\"line\":2,\"text\":\"two\"},\
              {\"path\":\"f\",\"line\":3,\"text\":\"t\\\"w\"}]"
         );
+
         assert_eq!(
             plain(&["--json", "-o", "o"], "foo\n"),
             "[{\"path\":\"f\",\"line\":1,\"text\":\"o\"},{\"path\":\"f\",\"line\":1,\"text\":\"o\"}]"

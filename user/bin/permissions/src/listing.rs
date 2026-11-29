@@ -56,6 +56,7 @@ pub enum Request {
         user: Option<String>,
         json: bool,
     },
+
     Set {
         decision: Decision,
         app_id: String,
@@ -67,6 +68,7 @@ pub enum Request {
 /// What `run` asks.
 pub fn read(run: &Run) -> Request {
     let mut operands = run.operands.clone().into_iter();
+
     let decision = match run.subcommand() {
         None => {
             return Request::List {
@@ -77,6 +79,7 @@ pub fn read(run: &Run) -> Request {
         Some("allow") => Decision::Allow,
         Some(_) => Decision::Deny,
     };
+
     Request::Set {
         decision,
         app_id: operands.next().unwrap_or_default(),
@@ -101,6 +104,7 @@ pub struct Grant {
 pub fn text(grants: &[Grant], paint: Paint) -> String {
     let mut sorted: Vec<&Grant> = grants.iter().collect();
     sorted.sort_by(|a, b| (&a.app_id, &a.permission).cmp(&(&b.app_id, &b.permission)));
+
     let rows: Vec<Vec<Cell>> = sorted
         .iter()
         .map(|g| {
@@ -108,6 +112,7 @@ pub fn text(grants: &[Grant], paint: Paint) -> String {
                 "allowed" => Role::Ok,
                 _ => Role::Error,
             };
+
             vec![
                 (g.app_id.clone(), None),
                 (g.permission.clone(), None),
@@ -115,6 +120,7 @@ pub fn text(grants: &[Grant], paint: Paint) -> String {
             ]
         })
         .collect();
+
     let header = ["APP ID", "PERMISSION", "DECISION"];
     columns(&header, &rows, &[false; 3], paint)
 }
@@ -125,6 +131,7 @@ pub fn text(grants: &[Grant], paint: Paint) -> String {
 pub fn json(grants: &[Grant]) -> String {
     let mut sorted: Vec<&Grant> = grants.iter().collect();
     sorted.sort_by(|a, b| (&a.app_id, &a.permission).cmp(&(&b.app_id, &b.permission)));
+
     let objects: Vec<String> = sorted
         .iter()
         .map(|g| {
@@ -137,6 +144,7 @@ pub fn json(grants: &[Grant]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -196,6 +204,7 @@ mod tests {
                 json: false
             })
         );
+
         assert_eq!(
             read_args(&["bob", "--json"]),
             Ok(Request::List {
@@ -213,6 +222,7 @@ mod tests {
                 user: None,
             })
         );
+
         assert_eq!(
             read_args(&["deny", "app.a", "user.camera.use", "bob"]),
             Ok(Request::Set {
@@ -229,6 +239,7 @@ mod tests {
         let invalid = |reason: &str| Err(reason.into());
         assert_eq!(read_args(&["bob", "x"]), invalid("unexpected argument x"));
         assert_eq!(read_args(&["deny"]), invalid("missing operand <app-id>"));
+
         assert_eq!(
             read_args(&["allow", "app.a"]),
             invalid("missing operand <permission>")
@@ -246,6 +257,7 @@ mod tests {
             grant("app.a", "user.microphone.use", "allowed"),
             grant("app.a", "user.camera.use", "allowed"),
         ];
+
         assert_eq!(
             text(&grants, Paint::never()),
             "APP ID   PERMISSION           DECISION\n\
@@ -264,6 +276,7 @@ mod tests {
             text(&grants[..1], on).lines().nth(1),
             Some("app.zed  user.camera.use  \x1b[31mdenied\x1b[0m")
         );
+
         assert_eq!(
             json(&grants[..1]),
             "[{\"user\":1000,\"app_id\":\"app.zed\",\"permission\":\"user.camera.use\",\
@@ -279,6 +292,7 @@ mod tests {
             failure(Some("user.camera.use"), "not_found"),
             "user.camera.use: no such permission"
         );
+
         assert_eq!(
             failure(Some("admin.time.set"), "invalid_args"),
             "admin.time.set: a system or admin permission"

@@ -8,6 +8,7 @@
 /// with a message when it is not wholly a number.
 pub fn integer(argument: &str) -> (i128, Option<String>) {
     let text = argument.trim_start();
+
     if let Some(rest) = text.strip_prefix(['\'', '"']) {
         return (rest.chars().next().map_or(0, |c| c as i128), None);
     }
@@ -16,6 +17,7 @@ pub fn integer(argument: &str) -> (i128, Option<String>) {
         Some(b'+') => (false, &text[1..]),
         _ => (false, text),
     };
+
     let bytes = unsigned.as_bytes();
     let (base, start) = match bytes {
         [b'0', b'x' | b'X', c, ..] if c.is_ascii_hexdigit() => (16, 2),
@@ -37,6 +39,7 @@ pub fn integer(argument: &str) -> (i128, Option<String>) {
             .saturating_mul(base.into())
             .saturating_add(digit.into());
     }
+
     if negative {
         value = -value;
     }
@@ -60,6 +63,7 @@ pub fn float(argument: &str) -> (f64, Option<String>) {
             None,
         );
     }
+
     let length = number_length(text.as_bytes());
     let value = text[..length].parse::<f64>().ok();
     match (value, length == text.len()) {
@@ -81,6 +85,7 @@ fn number_length(text: &[u8]) -> usize {
             return i + word.len();
         }
     }
+
     let count =
         |text: &[u8], at: usize| text[at..].iter().take_while(|c| c.is_ascii_digit()).count();
     let whole = count(text, i);
@@ -96,6 +101,7 @@ fn number_length(text: &[u8]) -> usize {
     if whole + fraction == 0 {
         return 0;
     }
+
     if matches!(text.get(i), Some(b'e' | b'E')) {
         let mut at = i + 1;
         at += usize::from(matches!(text.get(at), Some(b'+' | b'-')));
@@ -124,6 +130,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
         b'e' => Some(0x1b),
         b'f' => Some(0x0c),
         b'n' => Some(b'\n'),
+
         b'r' => Some(b'\r'),
         b't' => Some(b'\t'),
         b'v' => Some(0x0b),
@@ -131,6 +138,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
         b'\'' => Some(b'\''),
         _ => None,
     };
+
     if let Some(byte) = simple {
         out.push(byte);
         return Ok((2, false));
@@ -144,6 +152,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
                 .take(2)
                 .take_while(|c| c.is_ascii_hexdigit())
                 .count();
+
             if length == 0 {
                 return Err("missing hexadecimal number in escape".into());
             }
@@ -159,6 +168,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
             let Some(hex) = hex else {
                 return Err("missing hexadecimal number in escape".into());
             };
+
             let Some(character) = char::from_u32(value(hex, 16)) else {
                 let shown = String::from_utf8_lossy(&text[..2 + wanted]);
                 return Err(format!("invalid universal character name {shown}"));
@@ -178,6 +188,7 @@ pub fn escape(text: &[u8], in_argument: bool, out: &mut Vec<u8>) -> Result<(usiz
             out.push(value(&text[start..start + length], 8) as u8);
             Ok((start + length, false))
         }
+
         _ => {
             out.extend_from_slice(&[b'\\', c]);
             Ok((2, false))
@@ -196,6 +207,7 @@ fn value(digits: &[u8], base: u32) -> u32 {
 /// returns whether it met `\c`, which ends the output.
 pub fn escaped(argument: &[u8], out: &mut Vec<u8>) -> Result<bool, String> {
     let mut i = 0;
+
     while i < argument.len() {
         if argument[i] != b'\\' {
             out.push(argument[i]);
@@ -203,6 +215,7 @@ pub fn escaped(argument: &[u8], out: &mut Vec<u8>) -> Result<bool, String> {
             continue;
         }
         let (length, stop) = escape(&argument[i..], true, out)?;
+
         if stop {
             return Ok(true);
         }
@@ -228,6 +241,7 @@ pub fn quote(text: &str) -> String {
     if text.is_empty() {
         return "''".into();
     }
+
     if text.chars().enumerate().all(|(i, c)| plain(c, i == 0)) {
         return text.into();
     }
@@ -243,11 +257,13 @@ pub fn quote(text: &str) -> String {
             .chars()
             .enumerate()
             .any(|(i, c)| !plain(c, i == 0 && out.is_empty()));
+
         if !needs {
             out.push_str(run);
         } else if run.contains('\'') && !run.contains(['"', '$', '`', '\\', '!']) {
             out.push('"');
             out.push_str(run);
+
             out.push('"');
         } else {
             out.push('\'');
@@ -269,6 +285,7 @@ pub fn quote(text: &str) -> String {
     for c in text.chars() {
         if c.is_control() {
             flush_run(&mut run, &mut out);
+
             let escaped = match c {
                 '\x07' => "\\a".to_string(),
                 '\x08' => "\\b".into(),
@@ -281,6 +298,7 @@ pub fn quote(text: &str) -> String {
                 c if (c as u32) < 0x100 => format!("\\{:03o}", c as u32),
                 c => format!("\\u{:04X}", c as u32),
             };
+
             controls.push_str(&escaped);
         } else {
             flush_controls(&mut controls, &mut out);
@@ -305,6 +323,7 @@ mod tests {
         assert_eq!(integer("'A"), (65, None));
         assert_eq!(integer("\"é"), (233, None));
         let (value, error) = integer("12x");
+
         assert_eq!(value, 12);
         assert_eq!(
             error.as_deref(),
@@ -336,6 +355,7 @@ mod tests {
         assert_eq!(read(b"\\n", false), (b"\n".to_vec(), (2, false)));
         assert_eq!(read(b"\\\\", false), (b"\\".to_vec(), (2, false)));
         assert_eq!(read(b"\\101x", false), (b"A".to_vec(), (4, false)));
+
         assert_eq!(read(b"\\0101", true), (b"A".to_vec(), (5, false)));
         assert_eq!(read(b"\\0101", false), (b"\x08".to_vec(), (4, false)));
         assert_eq!(read(b"\\x41g", false), (b"A".to_vec(), (4, false)));

@@ -16,6 +16,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let separator = run.value("-s").unwrap_or("\n");
     let mut out = io::BufWriter::new(io::stdout().lock());
     let mut written = Ok(());
@@ -31,9 +32,11 @@ pub fn main() -> ExitCode {
             break;
         }
     }
+
     if any {
         written = written.and_then(|()| out.write_all(b"\n"));
     }
+
     match written.and_then(|()| out.flush()) {
         Ok(()) => ExitCode::from(SUCCESS),
         Err(e) => {

@@ -94,6 +94,7 @@ impl Mode {
                         let x = big_x && (folder || mode & 0o111 != 0);
                         bits | if x { 0o111 } else { 0 }
                     }
+
                     Perms::Copy(from) => {
                         let shift = match from {
                             'u' => 6,
@@ -103,6 +104,7 @@ impl Mode {
                         ((mode >> shift) & 0o7) * 0o111
                     }
                 };
+
                 let bits = bits & who & mask;
                 mode = match op {
                     '+' => mode | bits,
@@ -121,6 +123,7 @@ impl Mode {
 fn clause(text: &str) -> Option<Clause> {
     let mut chars = text.chars().peekable();
     let mut who = 0;
+
     while let Some(&c) = chars.peek() {
         who |= match c {
             'u' => 0o4700,
@@ -152,6 +155,7 @@ fn clause(text: &str) -> Option<Clause> {
                         'w' => 0o222,
                         'x' => 0o111,
                         's' => 0o6000,
+
                         't' => 0o1000,
                         'X' => {
                             big_x = true;
@@ -161,6 +165,7 @@ fn clause(text: &str) -> Option<Clause> {
                     };
                     chars.next();
                 }
+
                 Perms::Bits(bits, big_x)
             }
         };
@@ -207,6 +212,7 @@ mod tests {
         assert_eq!(mode("o=", true), 0o770);
         assert_eq!(mode("g=u", true), 0o777);
         assert_eq!(mode("=rx", true), 0o555);
+
         assert_eq!(mode("-w", true), 0o577);
         assert_eq!(mode("+t", true), 0o1777);
         assert_eq!(mode("u+s,g-x", true), 0o4767);

@@ -16,6 +16,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut translator = Translator::new(&tr);
@@ -32,12 +33,14 @@ pub fn main() -> ExitCode {
                 return ExitCode::from(FAILURE);
             }
         };
+
         out.clear();
         translator.feed(&buffer[..n], &mut out);
         if let Err(e) = output.write_all(&out) {
             return written(&run, e);
         }
     }
+
     out.clear();
     translator.finish(&mut out);
     match output.write_all(&out).and_then(|()| output.flush()) {

@@ -29,6 +29,7 @@ struct Finder<'a> {
     follow: bool,
     json: bool,
     paint: Paint,
+
     out: BufWriter<Stdout>,
     objects: Vec<String>,
     references: Vec<(i64, u32)>,
@@ -41,6 +42,7 @@ pub fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if std::env::var("MSH_COMPLETE").is_ok_and(|v| v == "1") {
         let mut out = io::stdout().lock();
+
         for (value, what) in primaries::candidates(&arguments, &mikros_command::list) {
             let _ = match what.is_empty() {
                 true => writeln!(out, "{value}"),
@@ -57,6 +59,7 @@ pub fn main() -> ExitCode {
             mikros_cli::show_help(&primaries::help());
             return ExitCode::from(SUCCESS);
         }
+
         Parsed::Invalid(why) => {
             let terminal = io::stderr().is_terminal();
             let no_color = std::env::var("NO_COLOR").ok();
@@ -86,6 +89,7 @@ pub fn main() -> ExitCode {
         out: BufWriter::new(io::stdout()),
         objects: Vec::new(),
         references: Vec::new(),
+
         batches: expression
             .batches
             .iter()
@@ -108,6 +112,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     let starts: Vec<String> = match run.operands.is_empty() {
         true => vec![".".into()],
         false => run.operands.clone(),
@@ -123,6 +128,7 @@ pub fn main() -> ExitCode {
                 0,
                 &mut Vec::new(),
             ),
+
             Err(e) => finder.fail(&format!("cannot access {start}: {e}")),
         }
     }
@@ -134,6 +140,7 @@ pub fn main() -> ExitCode {
         let text = format!("[{}]\n", finder.objects.join(","));
         finder.failed |= finder.out.write_all(text.as_bytes()).is_err();
     }
+
     finder.failed |= finder.out.flush().is_err();
     match finder.failed {
         true => ExitCode::from(FAILURE),
@@ -148,6 +155,7 @@ fn modified(metadata: &Metadata) -> (i64, u32) {
 
 fn kind(metadata: &Metadata) -> Type {
     let t = metadata.file_type();
+
     if t.is_symlink() {
         Type::Link
     } else if t.is_dir() {
@@ -185,6 +193,7 @@ impl Finder<'_> {
     ) {
         let entry = Entry {
             path,
+
             name,
             kind: kind(metadata),
             size: metadata.len(),
@@ -215,6 +224,7 @@ impl Finder<'_> {
         above: &mut Vec<(u64, u64)>,
     ) {
         let id = (metadata.dev(), metadata.ino());
+
         if self.follow && id.1 != 0 && above.contains(&id) {
             self.fail(&format!("{path} is inside itself through a link"));
             return;
@@ -236,6 +246,7 @@ impl Finder<'_> {
         }
         names.sort();
         above.push(id);
+
         for name in names {
             let at = child(path, &name);
             match self.stat(Path::new(&at)) {
@@ -267,6 +278,7 @@ impl Finder<'_> {
             .args(&command[1..])
             .args(more)
             .status();
+
         match status {
             Ok(status) => Some(status.success()),
             Err(e) => {
@@ -315,6 +327,7 @@ impl World for Finder<'_> {
             Type::Folder => fs::remove_dir(&entry.path),
             _ => fs::remove_file(&entry.path),
         };
+
         match removed {
             Ok(()) => true,
             Err(e) => {

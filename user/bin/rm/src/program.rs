@@ -25,6 +25,7 @@ pub fn main() -> ExitCode {
         complain(&COMMAND, &run, "missing operand <path>...");
         return ExitCode::from(INVALID);
     }
+
     let mut remover = Remover {
         run: &run,
         settings,
@@ -38,6 +39,7 @@ pub fn main() -> ExitCode {
         return ExitCode::from(SUCCESS);
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+
     for operand in &run.operands {
         remover.operand(&cwd, operand);
     }
@@ -57,10 +59,12 @@ impl Remover<'_> {
         if let Some(refusal) = refusal {
             return self.fail(&format!("refusing to remove {operand}: {}", refusal.why()));
         }
+
         match fs::symlink_metadata(path) {
             Err(e) if e.kind() == ErrorKind::NotFound && self.settings.force => {}
             Err(e) => self.fail(&format!("cannot remove {operand}: {e}")),
             Ok(m) if m.is_dir() => self.folder(path, true),
+
             Ok(m) => {
                 let what = match m.file_type().is_symlink() {
                     true => "link",
@@ -81,6 +85,7 @@ impl Remover<'_> {
             }
             return self.remove_folder(path);
         }
+
         if self.settings.asking == Asking::Each
             && !self.ask(&format!("descend into folder {shown}"))
         {
@@ -92,6 +97,7 @@ impl Remover<'_> {
                 let verb = if top { "remove" } else { "read" };
                 return self.fail(&format!("cannot {verb} {shown}: {e}"));
             }
+
             Ok(entries) => {
                 for entry in entries {
                     match entry {

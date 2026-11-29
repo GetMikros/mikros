@@ -50,6 +50,7 @@ impl Parser<'_> {
                     }
                     pipeline.commands.push(self.command(before_block)?);
                 }
+
                 Some('&') if self.peek_at(1) != Some('&') => {
                     self.pos += 1;
                     pipeline.background = true;
@@ -71,6 +72,7 @@ impl Parser<'_> {
             words: Vec::new(),
             redirections: Vec::new(),
         };
+
         // NAME=value and env.NAME=value words before the command.
         while let Some((name, after)) = self.environment_word() {
             self.pos = after + 1;
@@ -93,6 +95,7 @@ impl Parser<'_> {
                         .words
                         .push(Argument::Block(self.statements(Some('}'))?));
                 }
+
                 Some('[') => {
                     let list = self.operand()?;
                     simple.words.push(Argument::Word(Word {
@@ -107,6 +110,7 @@ impl Parser<'_> {
                     }));
                 }
                 Some(']') => return Err(self.error("this `]` closes nothing")),
+
                 _ => {
                     if let Some(redirection) = self.redirection()? {
                         simple.redirections.push(redirection);
@@ -135,6 +139,7 @@ impl Parser<'_> {
     fn environment_word(&self) -> Option<(String, usize)> {
         let mut name = self.peek_name()?;
         let mut after = self.pos + name.chars().count();
+
         if name == "env" && self.chars.get(after) == Some(&'.') {
             let rest = Parser {
                 pos: after + 1,
@@ -163,6 +168,7 @@ impl Parser<'_> {
         } else {
             return Ok(None);
         };
+
         self.pos += length;
 
         if !target {
@@ -177,6 +183,7 @@ impl Parser<'_> {
             None => return Err(self.incomplete("a redirection's file is missing")),
             _ => return Err(self.error("a redirection's file is expected here")),
         }
+
         let target = if self.peek() == Some('(') {
             Word {
                 parts: vec![WordPart::Expr(self.paren()?)],
@@ -216,6 +223,7 @@ impl Parser<'_> {
                     flush(&mut bare, &mut parts);
                     parts.push(WordPart::Quoted(self.single_quoted()?));
                 }
+
                 '"' => {
                     flush(&mut bare, &mut parts);
                     let string = self.double_quoted()?;
@@ -235,6 +243,7 @@ impl Parser<'_> {
                     flush(&mut bare, &mut parts);
                     parts.push(WordPart::Variable(self.variable()?));
                 }
+
                 _ => {
                     bare.push(c);
                     self.pos += 1;
@@ -256,6 +265,7 @@ impl Parser<'_> {
             return None;
         }
         let mut end = self.pos + 1;
+
         while self
             .chars
             .get(end)
@@ -263,6 +273,7 @@ impl Parser<'_> {
         {
             end += 1;
         }
+
         if !self.chars.get(end).is_none_or(|&c| c == '/' || special(c)) {
             return None;
         }
@@ -285,6 +296,7 @@ impl Parser<'_> {
                     });
                 }
                 Some('[') => depth += 1,
+
                 Some(']') => {
                     depth -= 1;
                     if depth == 0 {
@@ -294,6 +306,7 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
+
             self.pos += 1;
         }
     }
@@ -320,6 +333,7 @@ impl Parser<'_> {
             }
             _ => (false, name),
         };
+
         Ok(Variable {
             environment,
             name,
@@ -344,6 +358,7 @@ impl Parser<'_> {
                         .map_err(|_| self.error("the index is too large"))?;
                     path.push(Access::Item(index));
                 }
+
                 Some(c) if c.is_ascii_alphabetic() || c == '_' => {
                     self.pos += 1;
                     path.push(Access::Field(self.variable_name()?));
@@ -359,6 +374,7 @@ impl Parser<'_> {
                         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_') =>
                 {
                     self.pos += 2;
+
                     let variable = Variable {
                         environment: false,
                         name: self.variable_name()?,
@@ -367,6 +383,7 @@ impl Parser<'_> {
                     };
                     path.push(Access::Computed(Box::new(Expr::Variable(variable))));
                 }
+
                 Some('(') => {
                     self.pos += 1;
                     path.push(Access::Computed(Box::new(self.paren()?)));
@@ -384,6 +401,7 @@ impl Parser<'_> {
         if self.peek() == Some('\'') {
             return self.single_quoted();
         }
+
         match self.double_quoted()?.as_slice() {
             [] => Ok(String::new()),
             [StringPart::Text(text)] => Ok(text.clone()),
@@ -405,6 +423,7 @@ impl Parser<'_> {
     pub(super) fn single_quoted(&mut self) -> Result<String> {
         self.pos += 1;
         let mut text = String::new();
+
         loop {
             match self.peek() {
                 None => return Err(self.incomplete("the closing `'` is missing")),
@@ -412,6 +431,7 @@ impl Parser<'_> {
                     self.pos += 1;
                     return Ok(text);
                 }
+
                 Some(c) => {
                     text.push(c);
                     self.pos += 1;
@@ -455,6 +475,7 @@ impl Parser<'_> {
                                 return Err(self
                                     .error_at(at, "`\\u{…}` needs one to six hexadecimal digits"));
                             }
+
                             let code = u32::from_str_radix(&hex, 16).unwrap_or(u32::MAX);
                             let c = char::from_u32(code)
                                 .ok_or_else(|| self.error_at(at, "not a Unicode scalar value"))?;
@@ -462,6 +483,7 @@ impl Parser<'_> {
                             self.pos += 1;
                             continue;
                         }
+
                         None => return Err(self.incomplete("the closing `\"` is missing")),
                         Some(other) => {
                             return Err(self.error_at(at, &format!("`\\{other}` is not an escape")));
@@ -496,6 +518,7 @@ impl Parser<'_> {
                     self.expect('}', "`}` after the interpolation")?;
                     parts.push(StringPart::Expr(expr));
                 }
+
                 Some(c) => {
                     text.push(c);
                     self.pos += 1;

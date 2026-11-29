@@ -68,6 +68,7 @@ impl Part {
             Some(_) => ('n', run.value("-n").unwrap_or_default()),
             None => return Ok(Part::Lines(10)),
         };
+
         match (chosen.0, count(chosen.1)) {
             ('n', Some((false, n))) => Ok(Part::Lines(n)),
             ('n', Some((true, n))) => Ok(Part::AllButLines(n)),
@@ -138,6 +139,7 @@ fn all_but_lines(n: u64, input: &mut impl BufRead, out: &mut impl Write) -> Resu
         if read_line(input, &mut line)? == 0 {
             return Ok(());
         }
+
         held.push_back(line);
         if held.len() as u64 > n
             && let Some(oldest) = held.pop_front()
@@ -150,6 +152,7 @@ fn all_but_lines(n: u64, input: &mut impl BufRead, out: &mut impl Write) -> Resu
 fn all_but_bytes(n: u64, input: &mut impl BufRead, out: &mut impl Write) -> Result<(), Failed> {
     let n = usize::try_from(n).unwrap_or(usize::MAX);
     let mut held: Vec<u8> = Vec::new();
+
     loop {
         let available = match input.fill_buf() {
             Ok(b) => b,
@@ -159,6 +162,7 @@ fn all_but_bytes(n: u64, input: &mut impl BufRead, out: &mut impl Write) -> Resu
         if available.is_empty() {
             return Ok(());
         }
+
         held.extend_from_slice(available);
         let used = available.len();
         input.consume(used);
@@ -177,6 +181,7 @@ fn copy_all(input: &mut impl BufRead, out: &mut impl Write) -> Result<(), Failed
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(Failed::Read(e)),
         };
+
         if available.is_empty() {
             return Ok(());
         }
@@ -223,6 +228,7 @@ mod tests {
         assert_eq!(Part::of(&run(&["--lines=+4"])), Ok(Part::Lines(4)));
         assert_eq!(Part::of(&run(&["-c", "2K"])), Ok(Part::Bytes(2048)));
         assert_eq!(Part::of(&run(&["-c", "-1KB"])), Ok(Part::AllButBytes(1000)));
+
         assert_eq!(
             Part::of(&run(&["-n", "x"])),
             Err("invalid number of lines: x".into())
@@ -253,6 +259,7 @@ mod tests {
         assert_eq!(head(Part::Bytes(4), text), b"abcd");
         assert_eq!(head(Part::Bytes(40), text), text);
         assert_eq!(head(Part::AllButBytes(2), text), b"abcd");
+
         assert_eq!(head(Part::AllButBytes(6), text), b"");
         let long: Vec<u8> = (0..20_000u32).map(|i| i as u8).collect();
         let mut reader = io::BufReader::with_capacity(7, &long[..]);

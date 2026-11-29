@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
         Ok(request) => request,
         Err(reason) => return fail(INVALID, &reason),
     };
+
     let paint = Paint::stdout(&run);
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail(FAILURE, "cannot reach the service directory");
@@ -37,6 +38,7 @@ pub fn main() -> ExitCode {
         Ok(None) => return fail(FAILURE, "not authorized"),
         Err(why) => return fail(FAILURE, &why),
     };
+
     // Following before reading leaves out no record that comes while
     // the log is read; those read twice are printed once.
     if follow && !matches!(reader.follow(FOREVER), Ok(Ok(_))) {
@@ -55,6 +57,7 @@ pub fn main() -> ExitCode {
             .iter()
             .try_for_each(|e| writeln!(out, "{}", listing::line(e, paint)))
     };
+
     if written.and_then(|()| out.flush()).is_err() {
         return ExitCode::from(FAILURE);
     }
@@ -73,6 +76,7 @@ pub fn main() -> ExitCode {
                 return ExitCode::from(FAILURE);
             }
         }
+
         if out.flush().is_err() {
             return ExitCode::from(FAILURE);
         }
@@ -98,11 +102,13 @@ fn read_all(
         if read.records.is_empty() {
             return Ok((entries, latest));
         }
+
         for entry in read.records.into_iter().map(entry) {
             latest = latest.max(entry.sequence);
             if !filter.matches(&entry) {
                 continue;
             }
+
             match last {
                 Some(0) => continue,
                 Some(n) if entries.len() == n => {
@@ -121,6 +127,7 @@ fn entry(record: Record) -> Entry {
         utc: record.utc,
         pid: record.pid,
         app_id: record.app_id,
+
         severity: match record.severity {
             Severity::Debug => 0,
             Severity::Info => 1,

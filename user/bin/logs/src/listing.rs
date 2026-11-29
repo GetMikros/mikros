@@ -31,6 +31,7 @@ pub struct Entry {
     /// The UTC time, in nanoseconds since 1970, or 0 when it was not
     /// known.
     pub utc: i64,
+
     pub pid: u32,
     pub app_id: String,
     /// The severity, 0 for debug to 3 for error.
@@ -72,6 +73,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
     if follow && json {
         return Err("-f and --json cannot go together".into());
     }
+
     let mut filter = Filter {
         app: run.value("--app").map(String::from),
         ..Filter::default()
@@ -89,6 +91,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
             None => return Err(format!("unknown severity {name}")),
         }
     }
+
     let last = match run.value("-n") {
         Some(count) => match count.parse() {
             Ok(count) => Some(count),
@@ -96,6 +99,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
         },
         None => None,
     };
+
     Ok(Request {
         filter,
         last,
@@ -120,6 +124,7 @@ fn time(utc: i64) -> Option<String> {
     }
     let seconds = utc.div_euclid(1_000_000_000);
     let millis = utc.rem_euclid(1_000_000_000) / 1_000_000;
+
     let (year, month, day) = mikros_tz::civil(seconds.div_euclid(86_400));
     let of_day = seconds.rem_euclid(86_400);
     Some(format!(
@@ -135,6 +140,7 @@ fn time(utc: i64) -> Option<String> {
 /// escape sequence.
 fn one_line(message: &str) -> String {
     let mut line = String::with_capacity(message.len());
+
     for c in message.chars() {
         match c {
             '\\' => line.push_str("\\\\"),
@@ -154,6 +160,7 @@ pub fn line(entry: &Entry, paint: Paint) -> String {
     let time = time(entry.utc);
     let time = time.as_deref().unwrap_or("-");
     let severity = severity(entry.severity);
+
     let message = one_line(&entry.message);
     if entry.severity == 0 {
         let line = format!(
@@ -168,6 +175,7 @@ pub fn line(entry: &Entry, paint: Paint) -> String {
         2 => paint.paint(Role::Warning, &severity),
         _ => severity,
     };
+
     format!(
         "{} {severity} {}[{}]: {}",
         paint.paint(Role::Secondary, time),
@@ -187,6 +195,7 @@ pub fn json(entries: &[Entry]) -> String {
                 Some(time) => json_string(&time),
                 None => "null".into(),
             };
+
             format!(
                 "{{\"sequence\":{},\"time\":{time},\"pid\":{},\"app_id\":{},\
                  \"severity\":{},\"message\":{}}}",
@@ -198,6 +207,7 @@ pub fn json(entries: &[Entry]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -239,6 +249,7 @@ mod tests {
                 json: false,
             })
         );
+
         let args = [
             "--app",
             "system.a",
@@ -257,11 +268,13 @@ mod tests {
                     pid: Some(9),
                     severity: 2,
                 },
+
                 last: Some(3),
                 follow: true,
                 json: false,
             })
         );
+
         assert_eq!(read_args(&["-fn", "2"]).map(|r| r.last), Ok(Some(2)));
         assert_eq!(read_args(&["--help"]), Err("help for []".into()));
     }
@@ -274,6 +287,7 @@ mod tests {
             invalid("-f and --json cannot go together")
         );
         assert_eq!(read_args(&["--pid", "x"]), invalid("invalid process ID x"));
+
         assert_eq!(read_args(&["-n", "-1"]), invalid("invalid count -1"));
         assert_eq!(
             read_args(&["--severity", "fatal"]),
@@ -291,6 +305,7 @@ mod tests {
             severity: 1,
         };
         assert!(filter.matches(&entry(0, 1, "")));
+
         assert!(filter.matches(&entry(0, 3, "")));
         assert!(!filter.matches(&entry(0, 0, "")));
         let other = Entry {
@@ -308,6 +323,7 @@ mod tests {
             line(&entry(UTC, 2, "clock set"), never),
             "2026-11-15T09:08:07.123Z warning system.timesvc[12]: clock set"
         );
+
         assert_eq!(
             line(&entry(0, 0, "a\\b\nc\x1b[2Jd\u{9b}"), never),
             "- debug system.timesvc[12]: a\\\\b\\nc?[2Jd?"
@@ -328,6 +344,7 @@ mod tests {
                 paint("31", "error"),
             )
         );
+
         assert_eq!(
             line(&entry(0, 2, "w"), on).split(' ').nth(1),
             Some(paint("33", "warning").as_str())

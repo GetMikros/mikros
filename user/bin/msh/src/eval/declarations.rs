@@ -19,6 +19,7 @@ impl Declarations {
     pub fn parse(text: &str) -> Declarations {
         let mut declarations = Declarations::default();
         let block = crate::parse::parse(text).expect("declarations that parse");
+
         for statement in block.statements {
             if let StatementKind::Extern(e) = statement.kind {
                 declarations.declare(e);
@@ -52,6 +53,7 @@ impl Declarations {
         if !self.known(name, path) {
             return None;
         }
+
         let exact = self.declared.get(&(name.to_owned(), path.to_vec()));
         let above: Vec<&Rc<Extern>> = (0..path.len())
             .rev()
@@ -66,6 +68,7 @@ impl Declarations {
         {
             return Some(exact.clone());
         }
+
         let mut found = match exact {
             Some(exact) => (**exact).clone(),
             None => Extern {
@@ -74,6 +77,7 @@ impl Declarations {
                 ..Extern::default()
             },
         };
+
         for declared in above {
             for option in &declared.options {
                 if !found.options.iter().any(|o| o.same_name(option)) {
@@ -95,6 +99,7 @@ impl Declarations {
             })
             .map(|(_, below)| below[path.len()].clone())
             .collect();
+
         found.dedup();
         found
     }
@@ -136,6 +141,7 @@ mod tests {
         // `--verbose` is the remote's own, without the `-v` of git's.
         assert_eq!(forms(&remote), ["--verbose", "-C", "--git-dir"]);
         assert_eq!(remote.option("--verbose").unwrap().kind.written(), "string");
+
         assert!(remote.option("-v").is_none());
         let add = d.get("git", &path(&["remote", "add"])).unwrap();
         assert_eq!(forms(&add), ["-f", "--git-dir", "--verbose", "-C"]);
@@ -156,6 +162,7 @@ mod tests {
         );
         assert_eq!(d.subcommands("git", &[]), ["push", "remote"]);
         assert_eq!(d.subcommands("git", &path(&["remote"])), ["add", "remove"]);
+
         assert!(d.subcommands("git", &path(&["push"])).is_empty());
         // A command or subcommand declared only through those below it
         // takes nothing of its own.
