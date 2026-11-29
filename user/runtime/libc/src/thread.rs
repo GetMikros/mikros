@@ -183,9 +183,10 @@ pub fn gettid() -> i64 {
         .map_or(-errno::ESRCH, |t| i64::from(t.tid))
 }
 
-/// `__clone` for the threads of `pthread_create`: starts `func(arg)` on
-/// `stack` with the thread pointer `tls`, and returns the thread's ID.
-/// Other kinds of clone are not supported.
+// It starts `func(arg)` on `stack` with the thread pointer `tls`, and
+// returns the thread's ID. Other kinds of clone are not supported.
+
+/// `__clone` for the threads of `pthread_create`.
 #[unsafe(no_mangle)]
 extern "C" fn __mikros_clone(
     func: usize,
@@ -258,12 +259,15 @@ unsafe extern "C" fn thread_entry() -> ! {
     core::arch::naked_asm!(
         "xor ebp, ebp",
         "call {begin}",
+
         "pop rax",
         "pop rdi",
         "call rax",
+
         "mov edi, eax",
         "call {end}",
         "ud2",
+
         begin = sym thread_begin,
         end = sym thread_return,
     )
@@ -332,7 +336,6 @@ extern "C" fn __mikros_unmapself(base: usize, size: usize) -> ! {
 /// of a futex word or 0.
 unsafe fn finish(base: usize, size: usize, clear: usize) -> ! {
     // SAFETY: the system calls change only RAX, RCX and R11, and the
-
     // thread ends.
     unsafe {
         core::arch::asm!(
@@ -341,6 +344,7 @@ unsafe fn finish(base: usize, size: usize, clear: usize) -> ! {
             "mov eax, {vm_unmap}",
             "syscall",
             "2:",
+
             "test r8, r8",
             "jz 3f",
             "mov dword ptr [r8], 0",
@@ -350,12 +354,15 @@ unsafe fn finish(base: usize, size: usize, clear: usize) -> ! {
             "mov eax, {futex_wake}",
             "syscall",
             "3:",
+
             "mov eax, {thread_exit}",
             "syscall",
             "ud2",
+
             vm_unmap = const 21,
             futex_wake = const 67,
             thread_exit = const 13,
+
             in("rdi") syscall::process(),
             in("rsi") base,
             in("rdx") size,

@@ -8,6 +8,7 @@ use mikros_cli::{Kind, Operand, Opt, Spec};
 use mikros_sums::Algorithm;
 use std::io::{self, Read};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "file",
@@ -21,11 +22,13 @@ pub static COMMAND: Spec = Spec {
             'b',
             "mark the files as read in binary mode, with *",
         ),
+
         Opt::both(
             "text",
             't',
             "mark the files as read in text mode, the default",
         ),
+
         Opt::both(
             "zero",
             'z',
@@ -33,6 +36,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::long("tag", "write lines in the BSD form: MD5 (name) = sum"),
         Opt::both("check", 'c', "read sums from the files and check them"),
+
         Opt::long(
             "quiet",
             "with -c, do not print OK for each file that matches",
@@ -42,6 +46,7 @@ pub static COMMAND: Spec = Spec {
             "strict",
             "with -c, fail on lines that are not lines of sums",
         ),
+
         Opt::both(
             "warn",
             'w',
@@ -49,6 +54,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::long("json", "write the sums as a JSON array of objects"),
     ],
+
     ..Spec::new(
         "md5sum",
         "Prints the MD5 sum of each file, or of standard input, or with -c\n\

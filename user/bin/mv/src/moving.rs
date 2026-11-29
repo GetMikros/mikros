@@ -5,6 +5,7 @@ use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some(
         "path",
@@ -16,11 +17,13 @@ pub static COMMAND: Spec = Spec {
         Opt::both("force", 'f', "replace destinations without asking"),
         Opt::both("interactive", 'i', "ask before replacing a destination"),
         Opt::both("no-clobber", 'n', "never replace a destination"),
+
         Opt::both(
             "update",
             'u',
             "move only over destinations older than their source",
         ),
+
         Opt::both("verbose", 'v', "name each file as it is moved"),
         Opt::both(
             "target-directory",
@@ -28,12 +31,14 @@ pub static COMMAND: Spec = Spec {
             "move every source into this folder",
         )
         .takes("folder", Kind::Folder),
+
         Opt::both(
             "no-target-directory",
             'T',
             "take the target as the destination, even a folder",
         ),
     ],
+
     ..Spec::new(
         "mv",
         "Renames files and folders to the target, or moves them into it when\n\
@@ -92,10 +97,11 @@ pub fn conflict(run: &Run) -> Option<&'static str> {
     }
 }
 
-/// Pairs each source of `operands` with its destination: in the folder
-/// `target` of `-t`; the last operand itself with `-T` or when it is
-/// not a folder, for one source; or in the last operand when
-/// `is_folder` says it is one.
+// A destination is in the folder `target` of `-t`; the last operand itself
+// with `-T` or when it is not a folder, for one source; or in the last
+// operand when `is_folder` says it is one.
+
+/// Pairs each source of `operands` with its destination.
 pub fn plan(
     operands: &[String],
     target: Option<&str>,
@@ -108,6 +114,7 @@ pub fn plan(
         }
         Ok(sources.iter().map(|s| inside(folder, s)).collect())
     };
+
     if let Some(folder) = target {
         return into(folder, operands);
     }

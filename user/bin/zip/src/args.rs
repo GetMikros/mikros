@@ -4,6 +4,7 @@
 
 use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[
         Operand::one("archive", Kind::File, "the zip archive to create or change"),
@@ -20,12 +21,14 @@ pub static COMMAND: Spec = Spec {
         Opt::short('0', "store without compressing"),
         Opt::short('1', "deflate, fastest"),
         Opt::short('2', "deflate at level 2"),
+
         Opt::short('3', "deflate at level 3"),
         Opt::short('4', "deflate at level 4"),
         Opt::short('5', "deflate at level 5"),
         Opt::short('6', "deflate at level 6, as without a level"),
         Opt::short('7', "deflate at level 7"),
         Opt::short('8', "deflate at level 8"),
+
         Opt::short('9', "deflate, smallest"),
         Opt::short(
             'd',
@@ -36,6 +39,7 @@ pub static COMMAND: Spec = Spec {
         Opt::short('x', "leave out the paths that this pattern matches")
             .takes("pattern", Kind::Text),
     ],
+
     ..Spec::new(
         "zip",
         "Creates a zip archive of the paths, or adds them to it, replacing entries of\n\

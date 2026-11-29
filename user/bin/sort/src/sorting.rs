@@ -5,6 +5,7 @@
 use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 use std::cmp::Ordering;
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "file",
@@ -23,6 +24,7 @@ pub static COMMAND: Spec = Spec {
         Opt::both("reverse", 'r', "reverse the order"),
         Opt::both("unique", 'u', "write only the first of equal lines"),
         Opt::both("ignore-case", 'f', "compare without regard to case"),
+
         Opt::both(
             "ignore-leading-blanks",
             'b',
@@ -31,12 +33,14 @@ pub static COMMAND: Spec = Spec {
         Opt::both("stable", 's', "keep equal lines in their order"),
         Opt::both("merge", 'm', "merge files that are already sorted"),
         Opt::both("check", 'c', "check that the input is sorted"),
+
         Opt::both(
             "key",
             'k',
             "compare by a key: field[.char][options][,field[.char][options]]",
         )
         .takes("key", Kind::Text),
+
         Opt::both(
             "field-separator",
             't',
@@ -46,6 +50,7 @@ pub static COMMAND: Spec = Spec {
         Opt::both("output", 'o', "write to this file").takes("file", Kind::File),
         Opt::both("zero-terminated", 'z', "lines end with a NUL byte"),
     ],
+
     ..Spec::new(
         "sort",
         "Sorts the lines of the files, or of standard input, by their bytes,\n\
@@ -366,6 +371,7 @@ fn compare(order: &Order, a: &[u8], b: &[u8]) -> Ordering {
     } else {
         a.cmp(b)
     };
+
     match order.reverse {
         true => ordering.reverse(),
         false => ordering,

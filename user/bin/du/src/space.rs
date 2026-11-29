@@ -3,6 +3,7 @@
 
 use mikros_cli::{Kind, Operand, Opt, Paint, Role, Run, Spec, json_string, size};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "path",
@@ -15,20 +16,24 @@ pub static COMMAND: Spec = Spec {
         Opt::both("summarize", 's', "show only a total for each path"),
         Opt::both("total", 'c', "show a grand total at the end"),
         Opt::both("human-readable", 'h', "show sizes with K, M and G"),
+
         Opt::both(
             "max-depth",
             'd',
             "show folders at most <depth> below each path",
         )
         .takes("depth", Kind::Int),
+
         Opt::long(
             "apparent-size",
             "count the sizes of the files, not the space they use",
         ),
+
         Opt::short('k', "show sizes in units of 1024 bytes, as without options"),
         Opt::short('m', "show sizes in units of 1024 * 1024 bytes"),
         Opt::long("json", "write the paths as a JSON array of objects"),
     ],
+
     ..Spec::new(
         "du",
         "Shows the space that each path and the folders below it use, counting\n\

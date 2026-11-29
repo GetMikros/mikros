@@ -3,6 +3,7 @@
 
 use mikros_cli::{EntryType, Kind, Operand, Opt, Paint, Role, Run, Spec, json_string, size, time};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "path",
@@ -16,11 +17,13 @@ pub static COMMAND: Spec = Spec {
             'a',
             "show entries whose names start with a dot, and . and ..",
         ),
+
         Opt::both(
             "almost-all",
             'A',
             "show entries whose names start with a dot",
         ),
+
         Opt::both(
             "directory",
             'd',
@@ -31,6 +34,7 @@ pub static COMMAND: Spec = Spec {
         Opt::both("reverse", 'r', "reverse the order"),
         Opt::short('t', "order by modified time, newest first"),
         Opt::short('S', "order by size, largest first"),
+
         Opt::both(
             "classify",
             'F',
@@ -42,6 +46,7 @@ pub static COMMAND: Spec = Spec {
             'l',
             "long lines: type, access, size, modified time and name",
         ),
+
         Opt::long("json", "write the entries as a JSON array of objects"),
     ],
     ..Spec::new(
@@ -160,8 +165,10 @@ impl Hidden {
     }
 }
 
-/// Orders `entries` by name, or by modified time or size with ties by
-/// name, reversed with `-r`.
+// Entries are ordered by name, or by modified time or size with ties by
+// name.
+
+/// Orders `entries` as `-t` and `-S` ask, reversed with `-r`.
 pub fn order(entries: &mut [Entry], run: &Run) {
     if run.has("-t") {
         entries.sort_by(|a, b| {
@@ -174,6 +181,7 @@ pub fn order(entries: &mut [Entry], run: &Run) {
     } else {
         entries.sort_by(|a, b| a.name.cmp(&b.name));
     }
+
     if run.has("-r") {
         entries.reverse();
     }

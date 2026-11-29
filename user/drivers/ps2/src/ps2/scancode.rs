@@ -27,6 +27,7 @@ const PLAIN: &[(u8, u16)] = &[
     (0x1B, KEY_S), (0x1C, KEY_A), (0x1D, KEY_W), (0x1E, KEY_2),
     (0x21, KEY_C), (0x22, KEY_X), (0x23, KEY_D), (0x24, KEY_E),
     (0x25, KEY_4), (0x26, KEY_3), (0x29, KEY_SPACE), (0x2A, KEY_V),
+
     (0x2B, KEY_F), (0x2C, KEY_T), (0x2D, KEY_R), (0x2E, KEY_5),
     (0x31, KEY_N), (0x32, KEY_B), (0x33, KEY_H), (0x34, KEY_G),
     (0x35, KEY_Y), (0x36, KEY_6), (0x3A, KEY_M), (0x3B, KEY_J),
@@ -36,6 +37,7 @@ const PLAIN: &[(u8, u16)] = &[
     (0x4C, KEY_SEMICOLON), (0x4D, KEY_P), (0x4E, KEY_MINUS), (0x51, KEY_RO),
     (0x52, KEY_APOSTROPHE), (0x54, KEY_LEFTBRACE), (0x55, KEY_EQUAL),
     (0x58, KEY_CAPSLOCK), (0x59, KEY_RIGHTSHIFT), (0x5A, KEY_ENTER),
+
     (0x5B, KEY_RIGHTBRACE), (0x5D, KEY_BACKSLASH), (0x61, KEY_102ND),
     (0x64, KEY_HENKAN), (0x66, KEY_BACKSPACE), (0x67, KEY_MUHENKAN),
     (0x69, KEY_KP1), (0x6A, KEY_YEN), (0x6B, KEY_KP4), (0x6C, KEY_KP7),
@@ -55,6 +57,7 @@ const EXTENDED_KEYS: &[(u8, u16)] = &[
     (0x27, KEY_RIGHTMETA), (0x28, KEY_STOP), (0x2B, KEY_CALC),
     (0x2F, KEY_COMPOSE), (0x30, KEY_FORWARD), (0x32, KEY_VOLUMEUP),
     (0x34, KEY_PLAYPAUSE), (0x37, KEY_POWER), (0x38, KEY_BACK),
+
     (0x3A, KEY_HOMEPAGE), (0x3B, KEY_STOPCD), (0x3F, KEY_SLEEP),
     (0x40, KEY_COMPUTER), (0x48, KEY_MAIL), (0x4A, KEY_KPSLASH),
     (0x4D, KEY_NEXTSONG), (0x50, KEY_MEDIA), (0x5A, KEY_KPENTER),

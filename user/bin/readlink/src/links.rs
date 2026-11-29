@@ -7,6 +7,7 @@ use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some("path", Kind::Path, "the links to read")],
 
@@ -16,19 +17,23 @@ pub static COMMAND: Spec = Spec {
             'f',
             "write the path resolved; all but the last component must exist",
         ),
+
         Opt::both(
             "canonicalize-existing",
             'e',
             "write the path resolved; every component must exist",
         ),
+
         Opt::both(
             "canonicalize-missing",
             'm',
             "write the path resolved; any component may be missing",
         ),
+
         Opt::both("no-newline", 'n', "write no newline after a single target"),
         Opt::both("zero", 'z', "end each target with NUL, not a newline"),
     ],
+
     ..Spec::new(
         "readlink",
         "Writes the target of each link, or with -f, -e or -m each path made\n\

@@ -4,6 +4,7 @@
 use mikros_cli::{Kind, Operand, Opt, Spec};
 use std::path::{Component, Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some(
         "target",
@@ -14,11 +15,13 @@ pub static COMMAND: Spec = Spec {
     options: &[
         Opt::both("symbolic", 's', "create symbolic links, not hard links"),
         Opt::both("force", 'f', "remove names that exist"),
+
         Opt::both(
             "no-dereference",
             'n',
             "treat a name that is a link to a folder as a file",
         ),
+
         Opt::both(
             "relative",
             'r',
@@ -26,6 +29,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::both("target-directory", 't', "create the links in this folder")
             .takes("folder", Kind::Folder),
+
         Opt::both(
             "no-target-directory",
             'T',
@@ -33,6 +37,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::both("verbose", 'v', "name each link created"),
     ],
+
     ..Spec::new(
         "ln",
         "Creates links: ln target [name], ln target... folder or ln -t folder target....\n\
@@ -56,9 +61,10 @@ pub enum Wrong {
     NotFolder(String),
 }
 
-/// The links that `operands` ask for, with `into` the folder of `-t` and
-/// `no_folder` for `-T`; `is_folder` tells whether a name is a folder to
-/// put links in.
+// `into` is the folder of `-t` and `no_folder` is `-T`; `is_folder` tells
+// whether a name is a folder to put links in.
+
+/// The links that `operands` ask for.
 pub fn plan(
     operands: &[String],
     into: Option<&str>,

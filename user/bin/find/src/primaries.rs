@@ -56,6 +56,7 @@ const fn takes(name: &'static str, label: &'static str, kind: Kind, help: &'stat
     }
 }
 
+#[rustfmt::skip]
 pub static PRIMARIES: &[Primary] = &[
     takes(
         "name",
@@ -63,6 +64,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "the name matches the pattern of *, ? and [...]",
     ),
+
     takes(
         "iname",
         "pattern",
@@ -75,6 +77,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "the path matches the pattern",
     ),
+
     takes(
         "type",
         "type",
@@ -87,6 +90,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "the size in the unit, rounded up, is more than, less than or n; bytes without one",
     ),
+
     takes(
         "mtime",
         "[+|-]days",
@@ -99,6 +103,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "it was modified more than, less than or n whole minutes ago",
     ),
+
     takes(
         "newer",
         "file",
@@ -106,6 +111,7 @@ pub static PRIMARIES: &[Primary] = &[
         "it was modified after the file",
     ),
     primary("empty", "the entry is an empty file or folder"),
+
     takes(
         "maxdepth",
         "levels",
@@ -118,12 +124,14 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Int,
         "test no entry fewer levels below the paths",
     ),
+
     primary("print", "write the path and a newline; true"),
     primary("print0", "write the path and NUL; true"),
     primary(
         "delete",
         "remove the entry, a folder after its entries; true when removed",
     ),
+
     takes(
         "exec",
         "command",
@@ -135,6 +143,7 @@ pub static PRIMARIES: &[Primary] = &[
         "a",
         "true when both sides are; also when nothing is between them",
     ),
+
     primary("o", "true when either side is"),
 ];
 

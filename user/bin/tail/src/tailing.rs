@@ -7,6 +7,7 @@ use mikros_cli::{Kind, Operand, Opt, Paint, Run, Spec, size};
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "file",
@@ -21,12 +22,14 @@ pub static COMMAND: Spec = Spec {
             "write the last count lines, 10 when absent, or with +count all from that line on",
         )
         .takes("count", Kind::Text),
+
         Opt::both(
             "bytes",
             'c',
             "write the last size bytes, or with +size all from that byte on",
         )
         .takes("size", Kind::Size),
+
         Opt::both("quiet", 'q', "write no names above the files"),
         Opt::both("verbose", 'v', "write the name above each file"),
         Opt::both("follow", 'f', "keep writing what is added to the files"),
@@ -36,6 +39,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::long("pid", "with -f or -F, stop after process pid has ended").takes("pid", Kind::Int),
     ],
+
     ..Spec::new(
         "tail",
         "Writes the last 10 lines of each file, or of standard input, with its\n\

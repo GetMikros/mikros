@@ -4,6 +4,7 @@
 use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 use std::path::{Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some(
         "path",
@@ -19,6 +20,7 @@ pub static COMMAND: Spec = Spec {
             'f',
             "remove a destination that cannot be opened, and try again",
         ),
+
         Opt::both("interactive", 'i', "ask before replacing a destination"),
         Opt::both("no-clobber", 'n', "never replace a destination"),
         Opt::both(
@@ -26,6 +28,7 @@ pub static COMMAND: Spec = Spec {
             'u',
             "copy only over destinations older than their source",
         ),
+
         Opt::both("verbose", 'v', "name each file as it is copied"),
         Opt::both("link", 'l', "make hard links instead of copying"),
         Opt::both(
@@ -33,25 +36,30 @@ pub static COMMAND: Spec = Spec {
             's',
             "make symbolic links instead of copying",
         ),
+
         Opt::both(
             "target-directory",
             't',
             "copy every source into this folder",
         )
         .takes("folder", Kind::Folder),
+
         Opt::both(
             "no-target-directory",
             'T',
             "take the target as the destination, even a folder",
         ),
+
         Opt::short('p', "keep the times, the mode and the access control lists"),
         Opt::both("archive", 'a', "as -r -p, copying links as links"),
+
         Opt::long(
             "reflink",
             "share contents where the file system can: auto, always or never",
         )
         .takes("when", Kind::Choice(&["auto", "always", "never"])),
     ],
+
     ..Spec::new(
         "cp",
         "Copies files, and folders with -r, to the target, or into it when\n\
@@ -155,10 +163,11 @@ pub fn conflict(run: &Run) -> Option<&'static str> {
     None
 }
 
-/// Pairs each source of `operands` with its destination: in the folder
-/// `target` of `-t`; the last operand itself with `-T` or when it is
-/// not a folder, for one source; or in the last operand when
-/// `is_folder` says it is one.
+// A destination is in the folder `target` of `-t`; the last operand itself
+// with `-T` or when it is not a folder, for one source; or in the last
+// operand when `is_folder` says it is one.
+
+/// Pairs each source of `operands` with its destination.
 pub fn plan(
     operands: &[String],
     target: Option<&str>,
@@ -171,6 +180,7 @@ pub fn plan(
         }
         Ok(sources.iter().map(|s| inside(folder, s)).collect())
     };
+
     if let Some(folder) = target {
         return into(folder, operands);
     }

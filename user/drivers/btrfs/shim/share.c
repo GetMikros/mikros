@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+
 /*
  * Files whose page cache the program shares: it lends the frames of their
  * folios to a paged memory object of its own, which the host names by a
@@ -6,7 +7,9 @@
  * other's writes. The shim holds a folio reference for every lent page,
  * so that the folio's memory is not reused while lent, and gives the
  * inode a copy of its address space operations with two of them wrapped:
- *
+ */
+
+/*
  * - free_folio, which filemap_free_folio() calls once a folio has left the
  *   page cache, by truncation, hole punching or invalidation: the host
  *   discards the object's pages of the folio before its reference goes;
@@ -17,12 +20,16 @@
  *   begins a stable writeback of them, which makes writes to them wait;
  *   their folios are marked dirty, btrfs writes every dirty folio and the
  *   shim waits for it, and the writeback ends.
- *
+ */
+
+/*
  * Reclaim lets go of the folios of pages that the objects no longer have:
  * a shrinker evicts the clean pages of each object it can lock without
  * waiting, and drops the references of the lent pages that are not dirty,
  * as the object then has only those.
- *
+ */
+
+/*
  * Each call runs as a task of the shim while it lasts, unless its thread
  * runs as one already.
  */

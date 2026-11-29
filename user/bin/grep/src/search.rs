@@ -7,6 +7,7 @@ use mikros_cli::{EntryType, Kind, Operand, Opt, Paint, Role, Run, Spec, json_str
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[
         Operand::optional(
@@ -14,6 +15,7 @@ pub static COMMAND: Spec = Spec {
             Kind::Text,
             "the pattern, unless -e or -f gives it",
         ),
+
         Operand::any(
             "file",
             Kind::Path,
@@ -29,6 +31,7 @@ pub static COMMAND: Spec = Spec {
             'E',
             "patterns are extended regular expressions",
         ),
+
         Opt::both("fixed-strings", 'F', "patterns are fixed strings"),
         Opt::both("ignore-case", 'i', "ignore the case of letters"),
         Opt::both("invert-match", 'v', "select the lines that do not match"),
@@ -39,6 +42,7 @@ pub static COMMAND: Spec = Spec {
             'c',
             "write the number of selected lines of each file",
         ),
+
         Opt::both(
             "files-with-matches",
             'l',
@@ -49,6 +53,7 @@ pub static COMMAND: Spec = Spec {
             'L',
             "write the names of the files without selected lines",
         ),
+
         Opt::both("line-number", 'n', "write the number of each line"),
         Opt::both("no-filename", 'h', "never write the names of files"),
         Opt::both(
@@ -61,6 +66,7 @@ pub static COMMAND: Spec = Spec {
             'o',
             "write only the matching parts of lines",
         ),
+
         Opt::both("quiet", 'q', "write nothing, and stop at the first match"),
         Opt::both(
             "no-messages",
@@ -72,6 +78,7 @@ pub static COMMAND: Spec = Spec {
             'r',
             "search folders, without following links in them",
         ),
+
         Opt::both(
             "dereference-recursive",
             'R',
@@ -79,6 +86,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::both("after-context", 'A', "write lines after each selected line")
             .takes("lines", Kind::Int),
+
         Opt::both(
             "before-context",
             'B',
@@ -91,12 +99,14 @@ pub static COMMAND: Spec = Spec {
         Opt::long("exclude", "skip files whose names match").takes("glob", Kind::Text),
         Opt::both("max-count", 'm', "stop after this many selected lines")
             .takes("count", Kind::Int),
+
         Opt::both("null-data", 'z', "lines end with NUL, not line feed"),
         Opt::long(
             "json",
             "write the selected lines as a JSON array of objects",
         ),
     ],
+
     ..Spec::new(
         "grep",
         "Writes the lines of the files, or of standard input, that match a pattern:\n\
@@ -295,9 +305,10 @@ fn objects(input: &Input, number: u64, line: &[u8], matcher: &Matcher, o: &Optio
     }
 }
 
-/// Searches `reader`, writing the selected lines and their context to
-/// `out`, or adding their JSON objects to `json`, and returns how many
-/// lines it selected. With `-q`, `-l` and `-L` it stops at the first.
+// The selected lines and their context are written to `out`, or their JSON
+// objects added to `json`. With `-q`, `-l` and `-L` it stops at the first.
+
+/// Searches `reader`, and returns how many lines it selected.
 pub fn search(
     reader: &mut impl BufRead,
     input: &Input,
@@ -310,6 +321,7 @@ pub fn search(
     if o.max == Some(0) {
         return Ok(0);
     }
+
     let listing = o.count || o.files_with || o.files_without || o.quiet;
     let shown = !listing && !o.json;
     let (before, after) = match shown && !o.only {

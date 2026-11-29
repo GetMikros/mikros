@@ -8,6 +8,7 @@ use mikros_cli::{Kind, Operand, Opt, Paint, Role, Run, Spec, json_string};
 /// The user that a subcommand changes.
 const USER: Operand = Operand::one("name", Kind::User, "the user's name");
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     options: &[Opt::long(
         "json",
@@ -30,6 +31,7 @@ pub static COMMAND: Spec = Spec {
             options: &[Opt::long("delete-home", "delete the home folder too")],
             ..Spec::new("delete", "Deletes a user.")
         },
+
         Spec {
             operands: &[Operand::optional(
                 "name",
@@ -41,6 +43,7 @@ pub static COMMAND: Spec = Spec {
                 "Sets a user's password, asking for your current one when it is yours.",
             )
         },
+
         Spec {
             operands: &[
                 USER,
@@ -52,10 +55,12 @@ pub static COMMAND: Spec = Spec {
             ],
             ..Spec::new("kind", "Makes a user a standard user or an administrator.")
         },
+
         Spec {
             operands: &[USER, Operand::one("text", Kind::Text, "the full name")],
             ..Spec::new("full-name", "Sets a user's full name.")
         },
+
         Spec {
             operands: &[
                 Operand::optional(
@@ -63,18 +68,21 @@ pub static COMMAND: Spec = Spec {
                     Kind::User,
                     "the user's name, yours when none is given",
                 ),
+
                 Operand::one(
                     "mode",
                     Kind::Choice(&["console", "desktop"]),
                     "console or desktop",
                 ),
             ],
+
             ..Spec::new(
                 "login",
                 "Sets whether a user's login stays on the text console or starts the desktop.",
             )
         },
     ],
+
     ..Spec::new(
         "accounts",
         "Lists the users, or adds, deletes or changes one. Changing another\n\
@@ -235,22 +243,22 @@ pub fn text(users: &[User], paint: Paint) -> String {
     columns(&header, &rows, &[true, false, false, false, false], paint)
 }
 
-/// `users` as a JSON array of objects with the members `id`, `name`,
-/// `full_name`, `kind` and `login`, on one line.
+/// `u` as a JSON object with the members `id`, `name`, `full_name`, `kind`
+/// and `login`, on one line.
+fn object(u: &User) -> String {
+    format!(
+        "{{\"id\":{},\"name\":{},\"full_name\":{},\"kind\":{},\"login\":{}}}",
+        u.id,
+        json_string(&u.name),
+        json_string(&u.full_name),
+        json_string(u.kind),
+        json_string(u.login)
+    )
+}
+
+/// `users` as a JSON array of those objects, on one line.
 pub fn json(users: &[User]) -> String {
-    let objects: Vec<String> = users
-        .iter()
-        .map(|u| {
-            format!(
-                "{{\"id\":{},\"name\":{},\"full_name\":{},\"kind\":{},\"login\":{}}}",
-                u.id,
-                json_string(&u.name),
-                json_string(&u.full_name),
-                json_string(u.kind),
-                json_string(u.login)
-            )
-        })
-        .collect();
+    let objects: Vec<String> = users.iter().map(object).collect();
     format!("[{}]\n", objects.join(","))
 }
 

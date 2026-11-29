@@ -6,6 +6,7 @@
 use mikros_cli::{FAILURE, Kind, Operand, Opt, Run, Spec};
 use std::time::Duration;
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[
         Operand::one(
@@ -13,6 +14,7 @@ pub static COMMAND: Spec = Spec {
             Kind::Text,
             "how long the command may run: a number with s, m, h or d, 0 for ever",
         ),
+
         Operand::some(
             "command",
             Kind::Command,
@@ -27,16 +29,19 @@ pub static COMMAND: Spec = Spec {
             "the signal to send when the time is up, TERM without",
         )
         .takes("signal", Kind::Text),
+
         Opt::both(
             "kill-after",
             'k',
             "send KILL this long after the signal, if it still runs",
         )
         .takes("duration", Kind::Text),
+
         Opt::long(
             "preserve-status",
             "exit with the command's status also when the time was up",
         ),
+
         Opt::long(
             "foreground",
             "signal only the command, which may then read the terminal",
@@ -60,6 +65,7 @@ pub const SIGSTOP: i32 = 19;
 const NANOS: u128 = 1_000_000_000;
 
 /// The signals by name, with their numbers on Mikros.
+#[rustfmt::skip]
 const SIGNALS: [(&str, i32); 31] = [
     ("HUP", 1),
     ("INT", 2),
@@ -69,6 +75,7 @@ const SIGNALS: [(&str, i32); 31] = [
     ("ABRT", 6),
     ("BUS", 7),
     ("FPE", 8),
+
     ("KILL", 9),
     ("USR1", 10),
     ("SEGV", 11),
@@ -77,6 +84,7 @@ const SIGNALS: [(&str, i32); 31] = [
     ("ALRM", 14),
     ("TERM", 15),
     ("STKFLT", 16),
+
     ("CHLD", 17),
     ("CONT", 18),
     ("STOP", 19),
@@ -85,6 +93,7 @@ const SIGNALS: [(&str, i32); 31] = [
     ("TTOU", 22),
     ("URG", 23),
     ("XCPU", 24),
+
     ("XFSZ", 25),
     ("VTALRM", 26),
     ("PROF", 27),
@@ -217,15 +226,10 @@ mod tests {
 
     #[test]
     fn reads_options_until_the_duration() {
+        #[rustfmt::skip]
         let plan = plan_of(&[
-            "-s",
-            "INT",
-            "-k1m",
-            "--foreground",
-            "1.5",
-            "sleep",
-            "-k",
-            "9",
+            "-s", "INT", "-k1m", "--foreground",
+            "1.5", "sleep", "-k", "9",
         ])
         .unwrap();
         assert_eq!(plan.limit, Some(Duration::from_millis(1500)));

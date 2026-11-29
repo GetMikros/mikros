@@ -88,6 +88,7 @@ impl Server {
 /// The name of the shape `shape` of cursor-shape, which names the cursor
 /// in a cursor theme (MIKSPEC-0066.R26).
 pub fn shape_name(shape: u32) -> &'static str {
+    #[rustfmt::skip]
     const NAMES: [&str; 36] = [
         "default",
         "context_menu",
@@ -96,6 +97,7 @@ pub fn shape_name(shape: u32) -> &'static str {
         "progress",
         "wait",
         "cell",
+
         "crosshair",
         "text",
         "vertical_text",
@@ -106,6 +108,7 @@ pub fn shape_name(shape: u32) -> &'static str {
         "not_allowed",
         "grab",
         "grabbing",
+
         "e_resize",
         "n_resize",
         "ne_resize",
@@ -114,12 +117,14 @@ pub fn shape_name(shape: u32) -> &'static str {
         "se_resize",
         "sw_resize",
         "w_resize",
+
         "ew_resize",
         "ns_resize",
         "nesw_resize",
         "nwse_resize",
         "col_resize",
         "row_resize",
+
         "all_scroll",
         "zoom_in",
         "zoom_out",

@@ -25,6 +25,7 @@ pub fn refuse(request: NodeRequest, s: &NodeServer, error: Error) {
         };
     }
 
+    #[rustfmt::skip]
     fail!(
         GetAttributes,
         SetAttributes,
@@ -35,6 +36,7 @@ pub fn refuse(request: NodeRequest, s: &NodeServer, error: Error) {
         Write,
         Append,
         Truncate,
+
         GetMemoryObject,
         GetRevocableMemoryObject,
         SetOwner,
@@ -44,6 +46,7 @@ pub fn refuse(request: NodeRequest, s: &NodeServer, error: Error) {
         Restrict,
         Exchange,
         CloneRange,
+
         Lock,
         Unlock,
         ReadLink,
@@ -53,6 +56,7 @@ pub fn refuse(request: NodeRequest, s: &NodeServer, error: Error) {
         Open,
         ReadDirectory,
         Unlink,
+
         GetToken,
         Rename,
         Link,

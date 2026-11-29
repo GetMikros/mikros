@@ -4,6 +4,7 @@
 
 use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "file",
@@ -15,24 +16,28 @@ pub static COMMAND: Spec = Spec {
         Opt::both("bytes", 'b', "select the bytes of the list").takes("list", Kind::Text),
         Opt::both("characters", 'c', "select the characters of the list").takes("list", Kind::Text),
         Opt::both("fields", 'f', "select the fields of the list").takes("list", Kind::Text),
+
         Opt::both(
             "delimiter",
             'd',
             "the character between fields, a tab when absent",
         )
         .takes("delimiter", Kind::Text),
+
         Opt::both(
             "only-delimited",
             's',
             "leave out lines without the delimiter",
         ),
         Opt::long("complement", "select what the list does not"),
+
         Opt::long(
             "output-delimiter",
             "write this between the fields or ranges written",
         )
         .takes("text", Kind::Text),
     ],
+
     ..Spec::new(
         "cut",
         "Writes the selected bytes, characters or fields of each line of the\n\

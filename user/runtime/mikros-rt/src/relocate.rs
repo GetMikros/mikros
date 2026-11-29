@@ -11,12 +11,14 @@
 //! size other than 24, at `DT_REL` or `DT_RELR`, and at any other
 //! relocation type. It uses only registers that a call may change.
 
+#[rustfmt::skip]
 core::arch::global_asm!(
     ".pushsection .text.__mikros_relocate,\"ax\",@progbits",
     ".globl __mikros_relocate",
     ".hidden __mikros_relocate",
     ".p2align 4",
     "__mikros_relocate:",
+
     // r8: the ELF header; rdi: the address of the segment at file
     // offset 0, or -1; rsi: the address of PT_DYNAMIC, or 0.
     "lea r8, [rip + __ehdr_start]",
@@ -29,6 +31,7 @@ core::arch::global_asm!(
     "movzx r11d, word ptr [r8 + 56]",
     "mov rdi, -1",
     "xor esi, esi",
+
     "1:",
     "test r11, r11",
     "jz 3f",
@@ -39,6 +42,7 @@ core::arch::global_asm!(
     "jne 4f",
     "mov rdi, [rcx + 16]",
     "jmp 4f",
+
     "2:",
     "cmp eax, 2",
     "jne 4f",
@@ -47,6 +51,7 @@ core::arch::global_asm!(
     "add rcx, r10",
     "dec r11",
     "jmp 1b",
+
     "3:",
     "cmp rdi, -1",
     "je 9f",
@@ -59,6 +64,7 @@ core::arch::global_asm!(
     "xor r9d, r9d",
     "xor r10d, r10d",
     "mov r11d, 24",
+
     "5:",
     "mov rax, [rcx]",
     "mov rdx, [rcx + 8]",
@@ -70,17 +76,20 @@ core::arch::global_asm!(
     "cmove r10, rdx",
     "cmp rax, 9",
     "cmove r11, rdx",
+
     "cmp rax, 17",
     "je 8f",
     "cmp rax, 36",
     "je 8f",
     "add rcx, 16",
     "jmp 5b",
+
     "6:",
     "cmp r11, 24",
     "jne 8f",
     "lea rcx, [r8 + r9]",
     "add r10, rcx",
+
     "7:",
     "cmp rcx, r10",
     "jae 9f",
@@ -92,6 +101,7 @@ core::arch::global_asm!(
     "mov [r8 + rdx], rax",
     "add rcx, 24",
     "jmp 7b",
+
     "8:",
     "ud2",
     "9:",

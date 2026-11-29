@@ -5,6 +5,7 @@ use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 /// An installed package's ID.
 const ID: Operand = Operand::one("id", Kind::App, "the ID of the installed package");
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     subcommands: &[
         Spec {
@@ -20,11 +21,13 @@ pub static COMMAND: Spec = Spec {
                     "keep the headers of libraries, for building against them",
                 ),
             ],
+
             ..Spec::new(
                 "install",
                 "Installs packages, each after those it needs, asking first.",
             )
         },
+
         Spec {
             operands: &[
                 ID,
@@ -35,6 +38,7 @@ pub static COMMAND: Spec = Spec {
                 "Installs an optional component of an installed package that was left out.",
             )
         },
+
         Spec {
             operands: &[ID],
 
@@ -44,6 +48,7 @@ pub static COMMAND: Spec = Spec {
             )],
             ..Spec::new("remove", "Removes an installed package.")
         },
+
         Spec {
             options: &[Opt::long(
                 "json",
@@ -51,6 +56,7 @@ pub static COMMAND: Spec = Spec {
             )],
             ..Spec::new("list", "Lists the installed packages.")
         },
+
         Spec {
             operands: &[Operand::one(
                 "package",
@@ -59,6 +65,7 @@ pub static COMMAND: Spec = Spec {
             )],
             ..Spec::new("info", "Shows what a package is and what it installs.")
         },
+
         Spec {
             operands: &[Operand::one("folder", Kind::Folder, "the folder to pack")],
 
@@ -72,6 +79,7 @@ pub static COMMAND: Spec = Spec {
             ],
             ..Spec::new("pack", "Makes a package from a folder.")
         },
+
     ],
     ..Spec::new(
         "pkg",
@@ -211,23 +219,27 @@ mod tests {
 
     #[test]
     fn refuses_what_does_not_fit() {
-        for args in [
+        #[rustfmt::skip]
+        let cases: [&[&str]; 15] = [
             &[][..],
             &["frobnicate"],
             &["install"],
             &["install", "a", "--global"],
             &["install", "a", "--local"],
+
             &["remove", "--json", "x"],
             &["remove"],
             &["remove", "a", "b"],
             &["list", "x"],
             &["info", "a", "-o", "b"],
+
             &["list", "--sysroot", "s"],
             &["pack"],
             &["add", "org.example.x"],
             &["add", "a", "b", "c"],
             &["add", "a", "b", "--json"],
-        ] {
+        ];
+        for args in cases {
             assert!(r(args).is_err(), "{args:?}");
         }
     }
