@@ -138,6 +138,7 @@ mod tests {
         let prepared = user.prepare(&ranges, &mut Work::new(|| {}))?;
         let taken = receiver.take(|_, entries| install(entries, table, budget));
         let mut work = Work::new(|| *checks += 1);
+
         match taken {
             Ok((values, message)) => {
                 deliver(
@@ -179,6 +180,7 @@ mod tests {
                 Err(Error::InvalidArgs)
             );
             assert!(table.is_empty());
+
             assert!(user.bytes.iter().all(|&b| b == 0xa5));
             let outputs = [0x10, 0x20, 0x30, 0x38];
             receive(&receiver, &mut user, outputs, &mut table, None, &mut checks).unwrap();
@@ -214,6 +216,7 @@ mod tests {
         let mut table = HandleTable::new();
         let mut user = User::new(0x2000);
         let mut checks = 0;
+
         assert_eq!(
             receive(
                 &receiver,

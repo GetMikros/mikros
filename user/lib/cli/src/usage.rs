@@ -15,6 +15,7 @@ impl Spec {
         if !here.subcommands.is_empty() {
             text.push_str(" <subcommand>");
         }
+
         for o in here.operands {
             let _ = write!(text, " {}", o.shown());
         }
@@ -29,6 +30,7 @@ impl Spec {
                 let _ = writeln!(text, "  {name:width$}  {what}");
             }
         };
+
         if !here.subcommands.is_empty() {
             text.push_str("\nSubcommands:\n");
             let rows: Vec<(String, &str)> = here
@@ -60,6 +62,7 @@ impl Spec {
         );
         let mut levels: Vec<(String, &'static Spec)> = vec![(self.name.into(), self)];
         let mut i = 0;
+
         while i < levels.len() {
             let (name, spec) = (levels[i].0.clone(), levels[i].1);
             let mut items: Vec<String> = spec.operands.iter().map(Operand::declared).collect();
@@ -84,6 +87,7 @@ impl Spec {
             }
             i += 1;
         }
+
         text
     }
 }
@@ -176,6 +180,7 @@ mod tests {
              ) complete\n\
              extern tool list() complete\n"
         );
+
         let list = LIST.declaration();
         assert!(
             list.contains("    ...path: path \"what to list\",\n    -l: bool \"long lines\",\n")

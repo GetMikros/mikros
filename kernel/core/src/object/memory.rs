@@ -138,6 +138,7 @@ impl Ranges {
             self.list.insert(from + 1, (end, tail.1));
             return Ok(());
         }
+
         // At most two ranges stay, in the room of the span's own, which
         // holds at least two here: this allocates nothing.
         let mut kept = [(0, 0); 2];
@@ -613,6 +614,7 @@ mod tests {
             };
             (indices, freed)
         };
+
         // The pages that left are reported even while pinned.
         assert_eq!(shrink(&mut pages, 3 * PAGE_SIZE), (vec![3], vec![]));
         pages.set_size(4 * PAGE_SIZE, MAX).unwrap();
@@ -647,6 +649,7 @@ mod tests {
         assert_eq!((old.phys(), old.is_shared()), (0x2000, true));
         assert_eq!((pages.frame(1), pages.is_shared(1)), (Some(0x7000), false));
         let old = pages.replace(2, 0x8000, true);
+
         assert_eq!((old.phys(), old.is_shared()), (0x3000, false));
         assert!(pages.is_shared(2));
         // Frames leave with the mark they had, taken out or shrunk away.

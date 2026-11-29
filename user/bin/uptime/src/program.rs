@@ -62,6 +62,7 @@ pub fn main() -> ExitCode {
         );
         return ExitCode::from(FAILURE);
     }
+
     let up = u64::try_from(now.seconds).unwrap_or(0);
     let utc = time::seconds(SystemTime::now());
     let paint = match show {
@@ -99,6 +100,7 @@ fn local(seconds: i64) -> Civil {
             second: field(17, 2).unwrap_or(0),
         };
     }
+
     // SAFETY: `localtime_r` filled it in.
     let tm = unsafe { tm.assume_init() };
     Civil {

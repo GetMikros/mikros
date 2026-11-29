@@ -139,6 +139,7 @@ impl Font {
     pub fn open(path: &str, size: u32) -> Option<Font> {
         let path = CString::new(path).ok()?;
         let mut library = std::ptr::null_mut();
+
         // SAFETY: the out pointer is valid; results are checked.
         unsafe {
             if FT_Init_FreeType(&mut library) != 0 {
@@ -182,6 +183,7 @@ impl Font {
     /// it.
     pub fn glyph(&self, c: char) -> Option<Glyph> {
         // SAFETY: as for `resize`; the bitmap stays valid until the next
+
         // load, and is copied out before it.
         unsafe {
             if FT_Load_Char(
@@ -197,6 +199,7 @@ impl Font {
             let (width, rows) = (bitmap.width as usize, bitmap.rows as usize);
             let pitch = bitmap.pitch.unsigned_abs() as usize;
             let mut coverage = vec![0u8; width * rows];
+
             if !bitmap.buffer.is_null() {
                 for row in 0..rows {
                     let from = bitmap.buffer.add(row * pitch);

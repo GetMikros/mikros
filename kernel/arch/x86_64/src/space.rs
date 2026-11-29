@@ -124,6 +124,7 @@ fn unmap(virt: u64, size: u64, mut unmapped: impl FnMut(u64, u64)) {
     // The start of the range whose translations other processors may
     // still hold.
     let mut from = virt;
+
     let mut flush = |to: u64, batch: &[(u64, u64)]| {
         if to == from {
             return;
@@ -140,6 +141,7 @@ fn unmap(virt: u64, size: u64, mut unmapped: impl FnMut(u64, u64)) {
             unmapped(phys, page);
         }
     };
+
     mapper
         .unmap(virt, size, |v, phys, page| {
             crate::cpu::invlpg(v);
@@ -246,6 +248,7 @@ pub fn map_frames(frames: &[u64]) -> Option<u64> {
         user: false,
         policy: Policy::Cached,
     };
+
     let mut tables = FrameTables;
     let mut mapper = Mapper::existing(&mut tables, root(), gib_pages());
     for (i, &phys) in frames.iter().enumerate() {
@@ -289,6 +292,7 @@ pub fn alloc_pages(size: u64) -> Option<u64> {
     let mut tables = FrameTables;
     let mut mapper = Mapper::existing(&mut tables, root(), gib_pages());
     let mut mapped = 0;
+
     while mapped < size {
         let Some(phys) = memory::alloc_frame() else {
             break;
@@ -420,6 +424,7 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
             )?;
             ranges += 1;
         }
+
         log!(
             Info,
             "uefi: {ranges} runtime ranges mapped in the runtime window"
@@ -442,6 +447,7 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
         ),
         (&raw const __data_start, &raw const __data_end, true, false),
     ];
+
     for (start, end, writable, executable) in sections {
         let start = symbol(start) / PAGE_SIZE * PAGE_SIZE;
         let end = symbol(end).next_multiple_of(PAGE_SIZE);

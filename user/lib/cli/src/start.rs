@@ -29,6 +29,7 @@ pub fn start(spec: &'static Spec, list: Lister) -> Run {
         }
         std::process::exit(i32::from(SUCCESS));
     }
+
     match spec.parse(arguments) {
         Parsed::Run(run) => run,
         Parsed::Help(path) => {

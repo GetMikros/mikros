@@ -60,6 +60,7 @@ impl Declarations {
                     .get(&(name.to_owned(), path[..depth].to_vec()))
             })
             .collect();
+
         if let Some(exact) = exact
             && above.is_empty()
         {

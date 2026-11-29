@@ -158,6 +158,7 @@ fn account() -> Option<(String, String, String)> {
         }
         println!("Enter a full name of at most {FULL_NAME_MAX} bytes.");
     };
+
     let password = loop {
         let password = ask_secret("Password: ")?;
         if password.is_empty() || password.len() > PASSWORD_MAX {
@@ -189,10 +190,12 @@ fn main() {
         println!("The accounts service cannot be reached.");
         std::process::exit(1);
     };
+
     loop {
         let Some((name, full_name, password)) = account() else {
             std::process::exit(1);
         };
+
         match accounts.create_user(name.clone(), full_name, UserKind::Admin, password, FOREVER) {
             Ok(Ok(_)) => {
                 println!("Created the administrator {name}.");

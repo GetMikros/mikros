@@ -289,6 +289,7 @@ fn lines(s: &Own) -> Result {
     )?
     .size;
     ensure("the window size", size.rows == 24 && size.columns == 80)?;
+
     let readiness = reply(
         "GetReadiness",
         terminal.get_readiness(copy(&token)?, FOREVER),
@@ -328,6 +329,7 @@ fn limits(s: &Own) -> Result {
         "a read that times out",
         read(10, now() + 50 * MS)? == Err(Status::TimedOut),
     )?;
+
     ensure(
         "refusing a long read",
         read(40000, FOREVER)? == Err(Status::OutOfRange),
@@ -425,6 +427,7 @@ fn closing_the_master(s: &Own) -> Result {
         "numbering terminals upwards",
         second_number > number(&first)?,
     )?;
+
     type_in(&master, b"z\n")?;
     drop(master);
     let deadline = now() + SECOND;

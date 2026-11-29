@@ -97,6 +97,7 @@ impl Input {
             return self.tick(menu);
         }
         let stopped = menu.countdown.take().is_some();
+
         let action = match event {
             Event::Next => move_focus(menu, 1),
             Event::Previous => move_focus(menu, -1),
@@ -114,6 +115,7 @@ impl Input {
                 }
                 Action::Redraw
             }
+
             Event::PointerPressed => {
                 self.pressed = self.item_under_pointer(menu);
                 Action::None
@@ -128,6 +130,7 @@ impl Input {
                 }
             }
         };
+
         match action {
             Action::None if stopped => Action::Redraw,
             action => action,
@@ -194,6 +197,7 @@ fn move_vertically(menu: &mut Menu, down: bool, width: i32, height: i32) -> Acti
         let last = (first + grid.per_row).min(menu.cards.len());
         (first..last).min_by_key(|&i| (center(Item::Card(i)) - x).abs())
     };
+
     let target = match item {
         Item::Card(index) => {
             let row = Menu::row(&grid, index);

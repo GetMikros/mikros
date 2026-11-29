@@ -71,6 +71,7 @@ fn loads_files_in_list_and_byte_order() {
     });
     let list = b"init\nlib/\nbin/tool\nlib/a/x\ninit\n";
     let modules = modules(&mut v, root, list).unwrap();
+
     assert_eq!(
         paths(&modules),
         [
@@ -99,6 +100,7 @@ fn follows_links() {
     });
     let list = b"top\ndir/\nrealdir/sub/inner\n";
     let modules = modules(&mut v, root, list).unwrap();
+
     assert_eq!(
         paths(&modules),
         [
@@ -128,6 +130,7 @@ fn refuses_links_that_leave_the_version() {
     assert_eq!(err(b"absolute"), Error::AbsoluteLink("absolute".into()));
     assert_eq!(err(b"outside"), Error::Outside("outside".into()));
     assert_eq!(err(b"loop"), Error::Links("loop".into()));
+
     assert_eq!(err(b"dangling"), Error::Missing("dangling".into()));
     drop(err);
     // A directory that holds a link to its parent is refused once the
@@ -197,6 +200,7 @@ fn loads_the_drivers_marked_for_boot() {
     );
     let mut v = Volume::open(image).unwrap();
     let found = drivers(&mut v).unwrap();
+
     assert_eq!(
         paths(&found),
         [
@@ -209,6 +213,7 @@ fn loads_the_drivers_marked_for_boot() {
         write(t, "drivers/org.example.drv/drv", b"driver");
     });
     assert_eq!(drivers(&mut Volume::open(image).unwrap()).unwrap(), []);
+
     let image = mkfs("no-drivers", &["--subvol", "version"], |t| {
         write(t, "version/mikros", b"kernel");
     });

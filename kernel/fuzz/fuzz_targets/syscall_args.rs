@@ -224,18 +224,21 @@ fn expected(model: &Model, number: u64, raw: &[u64; 8]) -> Result<Vec<Value>, i6
         .find(|c| c.number == number && (!c.fuzz_only || cfg!(feature = "fuzz")))
         .ok_or(Error::BadSyscall as i64)?;
     let mut values = Vec::new();
+
     for (arg, &raw) in call.args.iter().zip(raw) {
         values.push(match *arg {
             ArgModel::U32 | ArgModel::Handle => Value::Int(raw & 0xFFFF_FFFF),
             ArgModel::I32 => Value::Int(i64::from(raw as u32 as i32) as u64),
             ArgModel::U64 | ArgModel::I64 => Value::Int(raw),
             ArgModel::Pointer => Value::Pointer(raw),
+
             ArgModel::Checked {
                 types,
                 rights,
                 allow_invalid,
             } => {
                 let value = raw as u32;
+
                 if allow_invalid && value == 0 {
                     Value::Handle(None)
                 } else {
@@ -303,6 +306,7 @@ fn check_map_options(options: u32, addr: u64, write_execute: bool) {
         } else {
             addr == 0
         };
+
     match MapOptions::parse(options, addr, write_execute) {
         Ok(m) => {
             assert!(valid, "accepted {options:#x} at {addr:#x}");
@@ -346,6 +350,7 @@ fn check_action(bytes: &[u8; ACTION_SIZE], user_end: u64) {
 fuzz_target!(|ops: Vec<Op>| {
     TABLE.set(HandleTable::new());
     let mut model = Model::new();
+
     for op in ops.iter().take(256) {
         match op {
             Op::Insert(kind, rights) => {

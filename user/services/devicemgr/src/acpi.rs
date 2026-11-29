@@ -40,6 +40,7 @@ impl Memory<'_> {
         // SAFETY: the kernel just created the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         let mut at = 0;
+
         // SAFETY: the out pointer is valid for the call.
         let status = unsafe {
             sys::vm_map(
@@ -52,6 +53,7 @@ impl Memory<'_> {
                 &mut at,
             )
         };
+
         if status != mikros_rt::OK {
             return None;
         }

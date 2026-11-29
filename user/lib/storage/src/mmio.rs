@@ -40,6 +40,7 @@ impl Mmio {
                 &mut mem,
             )
         })?;
+
         // SAFETY: the kernel just created the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         let mut mapped = 0;

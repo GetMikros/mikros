@@ -107,6 +107,7 @@ impl Disk {
     ) -> Result<(), Status> {
         let mut data = Vec::new();
         let (mut at, end) = (offset, offset + len);
+
         while at < end {
             let piece = (PAGE - at % PAGE).min(end - at);
             let address = pages[(at / PAGE) as usize] + at % PAGE;
@@ -174,6 +175,7 @@ impl Disk {
                 *count -= n;
                 ranges += 1;
             }
+
             let ata = Ata {
                 command: DATA_SET_MANAGEMENT,
                 features: TRIM,
@@ -186,6 +188,7 @@ impl Disk {
                 .issue(ata, &[(page.physical(0), PAGE as u32)], true, false)
                 .await?;
         }
+
         Ok(())
     }
 }

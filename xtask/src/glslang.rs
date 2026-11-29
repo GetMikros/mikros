@@ -51,6 +51,7 @@ pub fn build() -> Result<PathBuf> {
     args.extend(OPTIONS.iter().map(|o| o.to_string()));
     // A build configured with other options is configured again.
     let configured = build.join(".mikros-cmake-options");
+
     if fs::read_to_string(&configured).ok() != Some(args.join("\n")) {
         fs::create_dir_all(&build)?;
         crate::port::run(

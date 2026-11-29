@@ -51,6 +51,7 @@ pub fn main() -> ExitCode {
     let mut failed = false;
     let mut out = String::new();
     let mut all = Vec::new();
+
     for path in &run.operands {
         let Some(facts) = gather(&run, path, &mut names) else {
             failed = true;
@@ -67,6 +68,7 @@ pub fn main() -> ExitCode {
             Form::Json => all.push(facts),
         }
     }
+
     if form == Form::Json {
         out = facts::json(&all);
     }
@@ -97,6 +99,7 @@ fn gather(run: &Run, path: &str, names: &mut Names) -> Option<Facts> {
         Type::Link => fs::read_link(path).ok().map(|t| t.display().to_string()),
         _ => None,
     };
+
     let (access, acl, default_acl) = lists(Path::new(path), kind, names);
     Some(Facts {
         name: path.into(),
@@ -142,6 +145,7 @@ fn lists(path: &Path, kind: Type, names: &mut Names) -> Lists {
         return (None, None, None);
     };
     let access = node::access(&node).ok().map(node::rwx);
+
     let mut list = |default: bool| -> Option<Vec<AclLine>> {
         let entries = node::acl(&node, default).ok()?;
         let lines = entries

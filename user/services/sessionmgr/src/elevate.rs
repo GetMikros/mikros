@@ -60,6 +60,7 @@ async fn elevate(
         );
         return Some(Err(Status::AccessDenied));
     }
+
     let answer = requests
         .authorize(client, String::new(), ADMIN_RUN.into(), reason.clone())
         .await;

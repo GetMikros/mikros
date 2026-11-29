@@ -75,6 +75,7 @@ fn main() {
         ("ls_long_lines_and_json", ls_long_lines_and_json),
         ("ls_names_what_is_missing", ls_names_what_is_missing),
     ];
+
     for (number, (name, check)) in checks.iter().enumerate() {
         if let Err(Failure { what, status }) = check() {
             eprintln!("{name} FAILED: {what} ({status})");
@@ -103,6 +104,7 @@ fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Result<R
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed("starting the utility"))?;
+
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         stdin
             .write_all(input)
@@ -294,6 +296,7 @@ fn ps_lists() -> Result<(), Failure> {
         "the header",
         header == ["PID", "PARENT", "USER", "APP", "ID", "PATH"],
     )?;
+
     let pid_of = |line: &str| {
         line.split_whitespace()
             .next()
@@ -400,6 +403,7 @@ fn services_lists() -> Result<(), Failure> {
         "a header line",
         header.eq(["NAME", "STATE", "PID", "RESTARTS", "ENABLED"]),
     )?;
+
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split_whitespace().collect()).collect();
     ensure(&run, "five columns", rows.iter().all(|r| r.len() == 5))?;
     let log = rows.iter().find(|r| r[0] == "logsvc");
@@ -477,6 +481,7 @@ fn permissions_deny_and_list() -> Result<(), Failure> {
             .split_whitespace()
             .eq(["APP", "ID", "PERMISSION", "DECISION"]),
     )?;
+
     let row = [NO_APP, "user.camera.use", "denied"];
     ensure(
         &list,
@@ -503,6 +508,7 @@ fn permissions_refuses_bad_grants() -> Result<(), Failure> {
         "naming it",
         unknown.err == "permissions: no.such: no such permission\n",
     )?;
+
     for permission in ["system.devices.manage", "admin.time.set"] {
         let refused = run(PERMISSIONS, &["deny", NO_APP, permission])?;
         ensure(
@@ -561,6 +567,7 @@ fn accounts_lists() -> Result<(), Failure> {
         header.eq(["ID", "NAME", "KIND", "LOGIN", "FULL", "NAME"]),
     )?;
     let users: Vec<Vec<&str>> = lines.map(|l| l.split_whitespace().collect()).collect();
+
     let well_formed = users.iter().all(|u| {
         u.len() >= 5
             && u[0].parse::<u32>().is_ok()
@@ -620,6 +627,7 @@ fn accounts_bad_arguments() -> Result<(), Failure> {
         &["add", "Not-Valid"],
         &["full-name", "a", ""],
     ];
+
     for arguments in refused {
         let run = run(ACCOUNTS, arguments)?;
         ensure(&run, "refusing the arguments", run.status == 2)?;
@@ -680,6 +688,7 @@ fn ls_long_lines_and_json() -> Result<(), Failure> {
         "the type, access and size of a",
         file.len() == 5 && file[0].starts_with("-r") && file[1] == "5" && file[4] == "a",
     )?;
+
     ensure(
         &long,
         "b as a folder",

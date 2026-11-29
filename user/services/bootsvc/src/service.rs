@@ -70,6 +70,7 @@ fn command_line(info: &OwnedHandle) -> String {
     let len =
         (u32::from_le_bytes(place[4..].try_into().expect("4 bytes")) as usize).min(CMDLINE_MAX);
     let mut bytes = vec![0u8; len];
+
     // SAFETY: the pointer describes `bytes`.
     let status = unsafe {
         sys::mem_read(
@@ -122,6 +123,7 @@ impl Boot {
                 &mut attributes,
             )
         };
+
         match status {
             mikros_rt::OK => {
                 let len = (actual as usize).min(data.len());
@@ -231,6 +233,7 @@ pub fn main() -> ExitCode {
     let Ok(mut executor) = Executor::new() else {
         return ExitCode::FAILURE;
     };
+
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let provider = ProviderAsyncServer::new(ServerEnd::<Provider>::new(provider), reactor.clone());

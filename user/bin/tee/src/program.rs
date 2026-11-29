@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
         name: "standard output".into(),
         writer: Some(Box::new(io::stdout())),
     }];
+
     for name in &run.operands {
         let opened = OpenOptions::new()
             .write(true)
@@ -45,6 +46,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     let copied = copying::copy(&mut io::stdin().lock(), &mut outputs, run.has("-p"));
     for (name, e) in &copied.failed {
         complain(&COMMAND, &run, &format!("{name}: {e}"));

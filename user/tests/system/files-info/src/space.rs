@@ -32,6 +32,7 @@ fn du_measures_folders() -> Result<(), Failure> {
         "the folders after what they hold",
         lines[1].ends_with(&format!("\t{top}/sub")) && lines[2].ends_with(&format!("\t{top}")),
     )?;
+
     let summary = run(&utility("du"), &["-s", "-c", &top])?;
     let lines: Vec<&str> = summary.out.lines().collect();
     ensure(
@@ -106,6 +107,7 @@ fn df_shows_volumes() -> Result<(), Failure> {
     let one = run(&utility("df"), &["-h", "-T", &dir.path()])?;
     ensure(&one, "succeeding with a path", one.status == 0)?;
     let lines: Vec<&str> = one.out.lines().collect();
+
     ensure(
         &one,
         "the header and the volume",

@@ -103,6 +103,7 @@ impl<F: Format> Fs<F> {
     /// keeps the node for as long as the server runs.
     pub fn paged_memory(self: &Rc<Self>, id: u64, rights: u32) -> Result<OwnedHandle, Error> {
         let existing = self.paged.borrow().get(&id).map(|(mem, _, _)| mem.raw());
+
         let raw = match existing {
             Some(raw) => raw,
             None => {
@@ -111,6 +112,7 @@ impl<F: Format> Fs<F> {
                 let packets = self.reactor.packets();
                 let key = packets.key();
                 let mut raw = 0;
+
                 // SAFETY: the out pointer is valid for the call.
                 let created = unsafe {
                     sys::pager_create_memory(
@@ -130,6 +132,7 @@ impl<F: Format> Fs<F> {
                 raw
             }
         };
+
         let mut out = 0;
         // SAFETY: the out pointer is valid for the call.
         let handle = owned(
@@ -218,6 +221,7 @@ async fn supply<F: Format>(fs: Rc<Fs<F>>, packets: Packets, id: u64) {
             continue;
         }
         let (at, len) = (word(8), word(16));
+
         let Some(mem) = fs.paged.borrow().get(&id).map(|(mem, _, _)| mem.raw()) else {
             return;
         };

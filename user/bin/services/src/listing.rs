@@ -16,6 +16,7 @@ pub static COMMAND: Spec = Spec {
         "json",
         "write the services as a JSON array of objects",
     )],
+
     subcommands: &[
         Spec {
             operands: NAME,
@@ -31,6 +32,7 @@ pub static COMMAND: Spec = Spec {
         },
         Spec {
             operands: NAME,
+
             options: START_NOW,
             ..Spec::new("enable", "Enables a service, so that it starts at boot.")
         },

@@ -65,6 +65,7 @@ fn main() {
         ("whoami_names_the_user", whoami_names_the_user),
         ("whoami_bad_arguments", whoami_bad_arguments),
     ];
+
     for (number, (name, check)) in checks.iter().enumerate() {
         if let Err(Failure { what, status }) = check() {
             eprintln!("{name} FAILED: {what} ({status})");
@@ -157,6 +158,7 @@ fn date_writes_times() -> Result<(), Failure> {
         format.out == "1970-01-01_00:00:00 Thu 001 0 UTC\n",
     )?;
     let at = "@1794733687";
+
     let forms: [(&[&str], &str); 5] = [
         (&["-u", "-d", at], "2026-11-15 09:08:07 UTC\n"),
         (&["-u", "-d", at, "-I"], "2026-11-15\n"),
@@ -170,6 +172,7 @@ fn date_writes_times() -> Result<(), Failure> {
         ),
         (&["-u", "-d", at, "-R"], "Sun, 15 Nov 2026 09:08:07 +0000\n"),
     ];
+
     for (arguments, expected) in forms {
         let run = run(DATE, arguments)?;
         ensure(&run, "each form", run.status == 0 && run.out == expected)?;
@@ -280,6 +283,7 @@ fn env_runs_a_command() -> Result<(), Failure> {
     )?;
     let failing = self::run(ENV, &[FALSE])?;
     ensure(&failing, "the command's status", failing.status == 1)?;
+
     let dir = folder()?;
     let modified = std::fs::metadata(dir.join("f"))
         .and_then(|m| m.modified())
@@ -338,6 +342,7 @@ fn true_and_false_exit() -> Result<(), Failure> {
             )?;
         }
     }
+
     let help = run(TRUE, &["--help"])?;
     ensure(
         &help,
@@ -426,6 +431,7 @@ fn uptime_writes_the_time_up() -> Result<(), Failure> {
         pretty.status == 0 && pretty.out.starts_with("up "),
     )?;
     let since = run(UPTIME, &["-s"])?;
+
     ensure(
         &since,
         "the start",
@@ -491,6 +497,7 @@ fn uname_writes_the_fields() -> Result<(), Failure> {
     let all = run(UNAME, &["-a"])?;
     let fields: Vec<&str> = all.out.split_whitespace().collect();
     ensure(&all, "succeeding with -a", all.status == 0)?;
+
     ensure(
         &all,
         "every field",
@@ -505,6 +512,7 @@ fn uname_writes_the_fields() -> Result<(), Failure> {
         "the version of -a",
         release.out.trim_end() == fields[2],
     )?;
+
     let json = run(UNAME, &["--json"])?;
     ensure(
         &json,
@@ -537,6 +545,7 @@ fn whoami_names_the_user() -> Result<(), Failure> {
         !name.is_empty() && !name.contains(char::is_whitespace),
     )?;
     let json = run(WHOAMI, &["--json"])?;
+
     let prefix = format!("{{\"name\":\"{name}\",\"id\":");
     let id = json
         .out

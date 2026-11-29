@@ -59,6 +59,7 @@ pub(crate) fn short_basis(name: &str) -> ([u8; 11], bool) {
         Some(dot) => (&stripped[..dot], &stripped[dot + 1..]),
         None => (stripped, ""),
     };
+
     let convert = |part: &str, room: usize, out: &mut [u8], lossless: &mut bool| {
         let mut n = 0;
         for c in part.chars() {
@@ -82,6 +83,7 @@ pub(crate) fn short_basis(name: &str) -> ([u8; 11], bool) {
             n += 1;
         }
     };
+
     let mut short = [b' '; 11];
     convert(base, 8, &mut short[..8], &mut lossless);
     convert(ext, 3, &mut short[8..], &mut lossless);

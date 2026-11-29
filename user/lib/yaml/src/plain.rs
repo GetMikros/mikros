@@ -54,6 +54,7 @@ impl<'a> Parser<'a> {
     /// `first`: the lines after it indented past `parent`, folded.
     pub(crate) fn plain_rest(&mut self, parent: isize, first: String) -> Result<String, Error> {
         let mut text = first;
+
         loop {
             // The cursor is after the line's text.
             self.skip_spaces();
@@ -71,6 +72,7 @@ impl<'a> Parser<'a> {
                 && self.peek() != Some(b'#')
                 && self.column() as isize > parent
                 && !self.at_marker();
+
             if !continues {
                 self.reset(mark);
                 break;
@@ -86,6 +88,7 @@ impl<'a> Parser<'a> {
             }
             text.push_str(line);
         }
+
         self.end_line()?;
         Ok(text)
     }

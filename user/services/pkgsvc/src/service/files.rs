@@ -181,6 +181,7 @@ impl Root {
     pub fn files(&self, path: &str) -> Result<Vec<String>, Status> {
         let mut found = Vec::new();
         let mut folders = vec![String::new()];
+
         while let Some(below) = folders.pop() {
             let at = match below.is_empty() {
                 true => String::from(path),
@@ -192,6 +193,7 @@ impl Root {
                 Err(e) => return Err(e),
             };
             let mut cookie = 0;
+
             loop {
                 let listed = flat(dir.read_directory(cookie, false, FOREVER))?;
                 if listed.entries.is_empty() {
@@ -214,6 +216,7 @@ impl Root {
                 cookie = listed.next;
             }
         }
+
         found.sort();
         Ok(found)
     }
@@ -228,6 +231,7 @@ impl Root {
         };
         let mut names = Vec::new();
         let mut cookie = 0;
+
         loop {
             let listed = flat(dir.read_directory(cookie, false, FOREVER))?;
             if listed.entries.is_empty() {
@@ -300,6 +304,7 @@ impl Root {
     ) -> Result<(), Status> {
         let dir = self.open(parent, OpenFlags::DIRECTORY, 0, RW)?;
         let token = flat(dir.get_token(FOREVER))?.token;
+
         let exists = self
             .open(
                 &format!("{parent}/{to}"),
@@ -335,6 +340,7 @@ impl Root {
         let below = self.open(path, OpenFlags::DIRECTORY, 0, RW)?;
         let mut names = Vec::new();
         let mut cookie = 0;
+
         loop {
             let listed = flat(below.read_directory(cookie, false, FOREVER))?;
             if listed.entries.is_empty() {

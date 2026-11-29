@@ -68,6 +68,7 @@ pub(crate) fn set_raw<D: Device>(
         Some(active) => &fats[usize::from(active)..=usize::from(active)],
         None => &fats[..usize::from(layout.fats.min(8))],
     };
+
     for &fat in fats {
         let where_ = layout.fat_start + u64::from(fat) * layout.fat_size + at;
         let mut bytes = [0u8; 4];
@@ -108,6 +109,7 @@ pub(crate) fn count_free<D: Device>(disk: &mut Disk<D>, layout: &Layout) -> Resu
     let entries = u64::from(layout.clusters) + 2;
     let end = (entries * width).next_multiple_of(disk.sector());
     let mut buf = alloc::vec![0u8; COUNT_CHUNK];
+
     let (mut at, mut free) = (0, 0);
     while at < end {
         let len = (end - at).min(COUNT_CHUNK as u64) as usize;

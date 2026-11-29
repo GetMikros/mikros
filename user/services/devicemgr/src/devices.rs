@@ -23,6 +23,7 @@ pub struct Device {
     pub hardware_ids: Vec<String>,
     pub properties: Vec<(String, String)>,
     pub parent: Option<u64>,
+
     pub resources: Vec<OwnedHandle>,
     pub driver: Option<String>,
     pub failed: bool,
@@ -65,6 +66,7 @@ impl Devices {
     ) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
+
         let device = Device {
             id,
             name,
@@ -82,6 +84,7 @@ impl Devices {
             taken_over: false,
             stopped: false,
         };
+
         mikros_rt::log!(Info, "device-manager: added {}", describe(&device));
         mikros_rt::diag!(
             "device-manager: device {id} has parent {:?}, hardware IDs {:?}, {} properties and {} resources",
@@ -238,6 +241,7 @@ impl Devices {
             return false;
         };
         let name = &device.name;
+
         {
             let Some(choice) = mikros_manifest::choose(drivers, &device.hardware_ids) else {
                 mikros_rt::log!(Info, "device-manager: no driver for device {id}, {name}");
@@ -262,6 +266,7 @@ impl Devices {
             );
             device.driver = Some(driver.clone());
         }
+
         true
     }
 }

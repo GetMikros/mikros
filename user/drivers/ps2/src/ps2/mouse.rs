@@ -57,6 +57,7 @@ pub fn setup<P: Ports>(
     other: &mut impl FnMut(Port, u8),
 ) -> Result<Protocol, Error> {
     let mut protocol = Protocol::Standard;
+
     for (rates, wanted) in [
         ([200, 200, 80], Protocol::FiveButton),
         ([200, 100, 80], Protocol::Wheel),
@@ -131,6 +132,7 @@ impl Decoder {
         // The mouse counts upwards as positive.
         let dy = -signed(y, Y_SIGN);
         let mut events = Vec::new();
+
         for (n, &button) in self.protocol.buttons().iter().enumerate() {
             let now = buttons & (1 << n) != 0;
             if now != (self.buttons & (1 << n) != 0) {

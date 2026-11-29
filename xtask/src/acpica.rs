@@ -93,6 +93,7 @@ fn source() -> Result<PathBuf> {
     )?;
     let source = dir.join(&port.source);
     let stamp = source.join(".mikros-extracted");
+
     if stamp.exists() {
         return Ok(source);
     }
@@ -169,6 +170,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
         }
     }
     glue_files.sort();
+
     // The glue's headers change the stamp, and its C files are compiled.
     let release = crate::ports::load("acpica")?.source;
     let mut stamp = format!("{release}\n{mikros}");
@@ -214,6 +216,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
         crate::port::run(&mut clang)?;
         objects.push(object);
     }
+
     let object = out.join("acpica.o");
     let mut ld = Command::new(crate::llvm::tool("ld.lld"));
     ld.arg("-r").arg("-o").arg(&object).args(&objects);

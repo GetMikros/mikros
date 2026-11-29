@@ -145,6 +145,7 @@ impl<B: Backend + 'static> InputDevice<B> {
                     info: copy(&self.info),
                 },
             ),
+
             DeviceRequest::GetState(_, responder) => {
                 let state = self.inner.borrow().state.clone();
                 let absolute = state
@@ -161,6 +162,7 @@ impl<B: Backend + 'static> InputDevice<B> {
                     },
                 )
             }
+
             DeviceRequest::SetLeds(request, responder) => {
                 let result = if self.info.leds == 0 {
                     Err(Status::NotSupported)

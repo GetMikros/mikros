@@ -35,6 +35,7 @@ const OPTIONS: u32 = 1 | 2 | 4;
 const PACKET_SIGNAL: u32 = 1;
 const PACKET_PAGER: u32 = 3;
 const PAGER_READ: u32 = 1;
+
 const OP_FAIL: u32 = 1;
 const OP_DISCARD: u32 = 6;
 const BAD_STATE: i64 = -20;
@@ -345,6 +346,7 @@ impl Fs {
             unsafe { sys::pager_create_memory(pager, port, cookie, len, OPTIONS, &mut raw) },
             raw,
         )?;
+
         let shared = open.node.share(cookie).map_err(crate::driver::fs::error)?;
         OBJECTS.lock().insert(cookie, (mem.raw(), shared));
         let file = Rc::new(File {
@@ -394,6 +396,7 @@ extern "C" fn answer(_: *mut c_void) {
     let (pager, port) = (PAGER.load(Ordering::Relaxed), PORT.load(Ordering::Relaxed));
     let word = |p: &[u8], at: usize| u64::from_le_bytes(p[at..at + 8].try_into().expect("8 bytes"));
     let half = |p: &[u8], at: usize| u32::from_le_bytes(p[at..at + 4].try_into().expect("4 bytes"));
+
     loop {
         let mut packet = [0u8; 48];
         // SAFETY: the pointer describes `packet`, a whole packet.
@@ -412,6 +415,7 @@ extern "C" fn answer(_: *mut c_void) {
             continue;
         };
         // The pages after those asked for, unless they are past the end,
+
         // are lent first, so that the client finds them once it goes on,
         // but never failed; lending skips those present.
         let end = offset + len;
@@ -496,6 +500,7 @@ extern "C" fn mikros_host_share_dirty(
     };
     let pager = PAGER.load(Ordering::Relaxed);
     let mut n = 0;
+
     // SAFETY: the shim's buffer holds `cap` pairs of words.
     let status = unsafe {
         sys::pager_query_dirty(

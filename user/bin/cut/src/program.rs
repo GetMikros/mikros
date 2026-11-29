@@ -23,6 +23,7 @@ pub fn main() -> ExitCode {
     };
     let mut out = io::BufWriter::new(io::stdout().lock());
     let mut failed = false;
+
     for operand in &operands {
         match cut_file(operand, &cut, &mut out) {
             Ok(()) => {}
@@ -38,6 +39,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     if let Err(e) = out.flush() {
         if e.kind() != io::ErrorKind::BrokenPipe {
             complain(&COMMAND, &run, &format!("standard output: {e}"));

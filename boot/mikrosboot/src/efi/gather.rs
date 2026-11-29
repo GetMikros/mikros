@@ -76,6 +76,7 @@ fn command_line(fs: &mut FileSystem) -> Result<(String, Handle), Failure> {
         false => None,
     };
     let mut renamed = Vec::new();
+
     if let Some(text) = conf.take_if(|text| cmdline::renews_guids(text)) {
         let (kept, renewal) = renew_guids(fs, device, &text);
         if let Some(found) = renewal {
@@ -110,6 +111,7 @@ fn renew_guids(
     let rng = boot::get_handle_for_protocol::<Rng>()
         .ok()
         .and_then(|handle| boot::open_protocol_exclusive::<Rng>(handle).ok());
+
     let result = match rng {
         None => Err(String::from("there is no EFI_RNG_PROTOCOL")),
         Some(mut rng) => {
@@ -375,6 +377,7 @@ pub fn gather() -> Result<Gathered, Failure> {
         true => random_words(),
         false => Vec::new(),
     };
+
     Ok(Gathered {
         kernel_file,
         kernel,

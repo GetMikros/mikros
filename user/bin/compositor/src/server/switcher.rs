@@ -127,6 +127,7 @@ impl Server {
         if items.is_empty() {
             return;
         }
+
         let selected = match (backwards, items.len()) {
             (_, 1) => 0,
             (true, n) => n - 1,
@@ -165,6 +166,7 @@ impl Server {
         } else {
             open.before
         };
+
         let Some(surface) = target else {
             return;
         };
@@ -297,6 +299,7 @@ mod tests {
         assert_eq!(kinds, [1, 2, 2, 2, 3]);
         assert_eq!(sent[1].1[1], Arg::String(Some("window 1".into())));
         assert_eq!(sent[4].1, [Arg::Uint(1)]);
+
         // The compositor holds the keyboard while Alt is held.
         assert_eq!(server.keyboard_focus(), None);
         press(&mut server, &[TAB]);
@@ -406,6 +409,7 @@ mod tests {
         toplevel(&mut server, 4, 13, (400, 300));
         server.focus_new_windows();
         assert_eq!(server.keyboard_focus(), None);
+
         release(&mut server, &[ALT]);
         server.focus_new_windows();
         // The selection has the keyboard, and the new window waits below.

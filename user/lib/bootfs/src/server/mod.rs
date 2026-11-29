@@ -53,6 +53,7 @@ impl Fs {
                 _ => (0, 0),
             })
             .collect();
+
         let pager = pager::Pager::start(process, image, files)?;
         for (path, flag) in &tree.skipped {
             mikros_rt::log!(
@@ -133,10 +134,12 @@ impl Fs {
         };
         let mut items = alloc::vec::Vec::new();
         let mut pending = alloc::vec![(alloc::string::String::new(), top)];
+
         while let Some((prefix, dir)) = pending.pop() {
             let crate::NodeKind::Directory(entries) = &self.tree.nodes[dir].kind else {
                 continue;
             };
+
             for (name, &node) in entries {
                 let name = alloc::string::String::from_utf8_lossy(name);
                 let path = match prefix.is_empty() {
@@ -161,6 +164,7 @@ impl Fs {
                 });
             }
         }
+
         Some(items)
     }
 }
@@ -230,6 +234,7 @@ impl Fs {
         let crate::NodeKind::File { offset, size } = self.tree.nodes[node].kind else {
             return Err(ACCESS_DENIED);
         };
+
         if self.tree.nodes[node].mode & EXECUTE_BITS == 0 {
             return Err(ACCESS_DENIED);
         }
@@ -275,6 +280,7 @@ fn map(process: Handle, image: &OwnedHandle) -> Result<&'static [u8], Status> {
             &mut len,
         )
     };
+
     if status != mikros_rt::OK {
         return Err(status);
     }

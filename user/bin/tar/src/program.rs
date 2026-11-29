@@ -110,6 +110,7 @@ fn create(run: &Run) -> bool {
         true => Box::new(GzEncoder::new(out, Compression::default())),
         false => out,
     };
+
     let mut select = Select::new(&[], &run.values("--exclude"));
     let from = run.value("-C").map(PathBuf::from);
     let mut creator = Creator::new(out, &mut select, &mut told, key);
@@ -166,6 +167,7 @@ fn extract(run: &Run) -> bool {
         }
     };
     let mut select = Select::new(&run.operands, &run.values("--exclude"));
+
     let existing = match run.has("-k") {
         true => Existing::Keep,
         false => Existing::Replace,
@@ -202,6 +204,7 @@ fn list(run: &Run) -> bool {
             }
         }
     }
+
     let text = match (run.has("--json"), run.has("-v")) {
         (true, _) => listing::json(&entries),
         (false, true) => listing::long(&entries, Paint::stdout(run)),

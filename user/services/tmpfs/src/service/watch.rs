@@ -99,6 +99,7 @@ impl Watches {
     /// ends.
     pub fn notify(&self, node: Id, events: &[WatchEvent]) {
         let mut list = self.list.borrow_mut();
+
         list.retain_mut(|w| {
             if w.node != node {
                 return true;
@@ -111,6 +112,7 @@ impl Watches {
             if selected.is_empty() {
                 return true;
             }
+
             if w.overflowed {
                 match w
                     .watcher

@@ -34,6 +34,7 @@ pub fn records(out: &mut dyn Write, wait: bool) -> fmt::Result {
         false => crate::memory::FRAMES.try_lock(),
     };
     // The counts are read with the allocator locked and written after: the
+
     // text may grow, and the heap may take frames to grow it.
     let counts = frames
         .as_deref()

@@ -63,6 +63,7 @@ fn reads_device_entries() {
             &special,
         ],
     )]);
+
     let units = units(&table);
     assert_eq!(units.len(), 1);
     let u = &units[0];
@@ -93,6 +94,7 @@ fn reads_dte_settings() {
     };
     let alias = [66, 0x40, 0, 0x04, 0, 0x41, 0, 0];
     let special = [72, 0, 0, 0xD7, 9, 0xA0, 0, 1];
+
     let table = ivrs(&[ivhd(
         0x10,
         0x02,

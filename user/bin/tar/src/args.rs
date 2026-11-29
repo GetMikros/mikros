@@ -11,6 +11,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "with -c, the files and folders to store; with -x and -t, the entries to take",
     )],
+
     options: &[
         Opt::both("create", 'c', "create an archive of the paths"),
         Opt::both("extract", 'x', "extract every entry, or those named"),

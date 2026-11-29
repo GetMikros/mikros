@@ -217,6 +217,7 @@ pub fn decode(
 ) -> Result<Vec<Arg>, DecodeError> {
     let mut reader = Reader { bytes: body };
     let mut args = Vec::with_capacity(message.args.len());
+
     for &ty in message.args {
         let arg = match ty {
             ArgType::Int => Arg::Int(reader.word()? as i32),
@@ -231,6 +232,7 @@ pub fn decode(
                 0 => Arg::Object(None),
                 id => Arg::Object(Some(id)),
             },
+
             ArgType::NewId { interface: Some(_) } => Arg::NewId(reader.new_id()?),
             ArgType::NewId { interface: None } => Arg::Untyped {
                 interface: reader.string()?.ok_or(DecodeError::Null)?,
@@ -245,6 +247,7 @@ pub fn decode(
         };
         args.push(arg);
     }
+
     if !reader.bytes.is_empty() {
         return Err(DecodeError::Length);
     }
@@ -290,6 +293,7 @@ impl Outgoing {
         let start = self.bytes.len();
         self.word(sender);
         self.word(0);
+
         for arg in args {
             match arg {
                 Arg::Int(value) => self.word(value as u32),
@@ -311,6 +315,7 @@ impl Outgoing {
                 Arg::Fd(fd) => self.fds.push(fd),
             }
         }
+
         let size = self.bytes.len() - start;
         assert!(
             size <= usize::from(u16::MAX),

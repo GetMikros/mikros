@@ -68,6 +68,7 @@ static FAULT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 // that the caller keeps, and returns to the caller; `recover` resumes
 // there when the call faults. The stack below holds the home of the four
 // register arguments and the fifth argument, and stays 16-byte aligned
+
 // for the call.
 global_asm!(
     ".global firmware_call",
@@ -147,6 +148,7 @@ fn service(info: &BootInfo, offset: u64) -> Option<u64> {
         info.uefi_system_table_phys,
         RUNTIME_SERVICES + 8,
     )?;
+
     // SAFETY: the window maps the system table's range readable.
     let services = unsafe { ((table + RUNTIME_SERVICES) as *const u64).read_unaligned() };
     let services = in_window(info, &data, window_phys(services)?, offset + 8)?;
@@ -208,6 +210,7 @@ unsafe fn call(
 ) -> Result<Option<usize>, Error> {
     let status = in_firmware_state(|| {
         CALLER.store(percpu::index() as usize, Ordering::Relaxed);
+
         // SAFETY: the firmware's runtime services run at their window
         // addresses, which the kernel's tables map, with interrupts
         // disabled and no other call running, which `CALLS` ensures; the
@@ -217,6 +220,7 @@ unsafe fn call(
         CALLER.store(usize::MAX, Ordering::Relaxed);
         returned.then_some(status)
     })?;
+
     if status.is_none() {
         variables.get = None;
         variables.set = None;
@@ -239,6 +243,7 @@ pub fn recover(frame: &mut Frame) -> bool {
     {
         return false;
     }
+
     let address = match vector {
         PAGE_FAULT => crate::cpu::read_cr2(),
         _ => 0,
@@ -288,6 +293,7 @@ pub fn get_variable(name: &[u16], data: &mut [u8]) -> Result<(usize, usize, u32)
         (&raw mut size) as u64,
         data.as_mut_ptr() as u64,
     ];
+
     // SAFETY: `get` is `GetVariable` in the window. The name is
     // terminated, and `data` has room for `size` bytes; the pointers are
     // to the kernel's own memory.
@@ -346,6 +352,7 @@ pub fn selftest(info: &BootInfo) {
         return;
     };
     let mut name = [0u16; NAME_CHARS];
+
     let mut size = size_of_val(&name);
     let mut guid = [0u8; 16];
     let args = [

@@ -64,6 +64,7 @@ pub(crate) fn hold_resources() {
         if found != AE_OK {
             continue;
         }
+
         let held = match space {
             SPACE_IO => u16::try_from(address)
                 .ok()
@@ -79,6 +80,7 @@ pub(crate) fn hold_resources() {
             );
         }
     }
+
     if !ports::enable(RESET_CONTROL, 1) {
         mikros_rt::log!(Warning, "acpi: holding port {RESET_CONTROL:#x} failed");
     }
@@ -110,6 +112,7 @@ pub fn hold_operation_regions() -> (usize, usize) {
         );
     }
     let (mut held, mut failed) = (0, 0);
+
     for (space, address, length) in regions {
         let kept = match space {
             SPACE_IO => u16::try_from(address)

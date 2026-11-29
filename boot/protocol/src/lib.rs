@@ -70,6 +70,7 @@ pub struct BootInfo {
     pub cmdline_phys: u64,
     pub cmdline_len: u64,
     pub firmware_table_phys: u64,
+
     pub uefi_system_table_phys: u64,
     pub framebuffer: Framebuffer,
     pub rng_seed: [u8; 32],
@@ -169,6 +170,7 @@ pub enum Kind {
     AcpiReclaimable = 7,
     AcpiNvs = 8,
     FirmwareRuntime = 9,
+
     Mmio = 10,
     Framebuffer = 11,
     ApTrampoline = 12,
@@ -279,6 +281,7 @@ mod tests {
     fn boot_info_has_the_version_1_4_layout() {
         assert_eq!(size_of::<BootInfo>(), BOOT_INFO_SIZE as usize);
         assert_eq!(align_of::<BootInfo>(), 8);
+
         let offsets = [
             (offset_of!(BootInfo, magic), 0x00),
             (offset_of!(BootInfo, version_major), 0x08),
@@ -313,6 +316,7 @@ mod tests {
             (offset_of!(BootInfo, modules_phys), 0xF8),
             (offset_of!(BootInfo, modules_count), 0x100),
         ];
+
         for (i, (actual, expected)) in offsets.into_iter().enumerate() {
             assert_eq!(actual, expected, "field {i}");
         }
@@ -351,6 +355,7 @@ mod tests {
         ] {
             assert!(!kind.in_direct_map(), "{kind:?}");
         }
+
         let runtime: [Kind; 4] = [
             Kind::FirmwareRuntime,
             Kind::FirmwareRuntimeCode,

@@ -12,6 +12,7 @@
 #include <linux/sched.h>
 #include <linux/sched/debug.h>
 #include <linux/capability.h>
+
 #include <linux/random.h>
 #include <linux/notifier.h>
 #include <linux/jiffies.h>
@@ -305,6 +306,7 @@ int mikros_btrfs_start(void)
 	mikros_vfs_init();
 	mikros_block_init();
 	mm_percpu_wq = alloc_workqueue("mm_percpu_wq", WQ_MEM_RECLAIM, 0);
+
 	if (!mm_percpu_wq)
 		panic("no memory for mm_percpu_wq");
 	/* Work for a CPU runs on a worker's own, so nothing may wait in a

@@ -44,6 +44,7 @@ impl<'a> Mapped<'a> {
             Err(_) => return Err(Status::PeerClosed),
         };
         let size = size.next_multiple_of(PAGE);
+
         let mapping = match Mapping::new(process, PERM_READ, created.memory.raw(), 0, size) {
             Ok(mapping) => mapping,
             Err(status) => {
@@ -72,6 +73,7 @@ impl<'a> Mapped<'a> {
     ) -> Result<Vec<u8>, Status> {
         let count = bytes.div_ceil(u64::from(block_size));
         let mut done = 0;
+
         while done < count {
             let step = (count - done).min(u64::from(max));
             let offset = done * u64::from(block_size);
@@ -133,6 +135,7 @@ pub async fn layout(disk: &BlockAsyncClient, info: &BlockInfo, process: sys::Han
     {
         return Layout::Whole(found.clone());
     }
+
     if mbr::is_mbr(&first) {
         let (mut partitions, extended) = mbr::primaries(&first);
         if let Some(extended) = extended {
@@ -240,6 +243,7 @@ async fn read_one(
     };
     let bytes = header.entries_size();
     let blocks = bytes.div_ceil(u64::from(size));
+
     let fits = header
         .entries_lba
         .checked_add(blocks)

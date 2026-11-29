@@ -116,6 +116,7 @@ fn checks_messages_as_the_rust_bindings_do() {
     let _s = serial();
     let good = rust_bytes();
     let mut rejected = 0;
+
     for at in 0..good.len() {
         for value in [0, 1, 2, 0x80, 0xff, good[at] ^ 1] {
             let mut bytes = good.clone();
@@ -140,6 +141,7 @@ fn checks_messages_as_the_rust_bindings_do() {
             }
         }
     }
+
     assert!(rejected > good.len(), "most changes are rejected");
     let mut longer = good.clone();
     longer.extend([0; 8]);
@@ -210,6 +212,7 @@ fn calls_a_rust_server() {
     let server = std::thread::spawn(move || serve(CalcServer::new(server_end)));
     let channel = client.into_handle().into_raw();
     let mut sum = 0;
+
     // SAFETY: the out pointers are valid for each call.
     unsafe {
         assert_eq!(c_add(channel, 2, 3, &mut sum), OK);
@@ -231,6 +234,7 @@ fn calls_a_rust_server() {
         );
         assert_eq!(&text[..5], b"echo\0");
     }
+
     mock::handle_close(channel);
     server.join().unwrap();
     assert_eq!(mock::open_handles(), before);

@@ -116,6 +116,7 @@ pub fn framebuffer<O: Output>(
     current.size = size(out, &current);
     let mut modes = out.modes();
     // The firmware reports a mode's framebuffer size only once it is
+
     // current, so a mode whose framebuffer turns out too small is left
     // out and the choice is made again.
     loop {
@@ -243,6 +244,7 @@ mod tests {
             height: 1080,
             stride: 1920,
             size: None,
+
             linear_32bit: true,
         },
         ModeInfo {
@@ -316,6 +318,7 @@ mod tests {
             }
             .usable()
         );
+
         let small = ModeInfo {
             size: Some(832 * 600 * 4 - 1),
             ..good
@@ -341,6 +344,7 @@ mod tests {
         assert!(bitmask_is_32bit(0xff, 0xff00, 0xff_0000, 0xff00_0000));
         assert!(!bitmask_is_32bit(0xf800, 0x07e0, 0x001f, 0));
     }
+
     #[test]
     fn describes_the_pixel_layout() {
         let mode = |pixels| Mode {
@@ -358,6 +362,7 @@ mod tests {
         );
         assert_eq!((rgb.stride, rgb.phys_base), (1024, 0x8000_0000));
         let bgr = describe(mode(Pixels::Bgr));
+
         assert_eq!(
             (bgr.format, bgr.red_mask, bgr.blue_mask),
             (2, 0xff_0000, 0xff)

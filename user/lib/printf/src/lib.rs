@@ -53,6 +53,7 @@ pub fn integer(d: &Directive, value: i128) -> String {
             digits.insert_str(0, &"0".repeat(p - digits.len()));
         }
     }
+
     let mut prefix = "";
     if matches!(d.conversion, b'd' | b'i') {
         prefix = sign(value < 0, d);
@@ -180,6 +181,7 @@ mod tests {
             ..d(b'i')
         };
         assert_eq!(integer(&left, 7), "+7   ");
+
         let precise = Directive {
             precision: Some(3),
             width: Some(5),
@@ -219,6 +221,7 @@ mod tests {
         assert_eq!(float(&d(b'g'), 1.5), "1.5");
         assert_eq!(float(&d(b'g'), 0.0), "0");
         assert_eq!(float(&p(b'g', 3), 1.23456), "1.23");
+
         let alt = Directive {
             alt: true,
             ..d(b'g')

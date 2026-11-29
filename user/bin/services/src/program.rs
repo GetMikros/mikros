@@ -21,6 +21,7 @@ pub fn main() -> ExitCode {
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail("cannot reach the service directory");
     };
+
     match listing::read(&run) {
         Request::List { json } => {
             let services = match list(&directory) {
@@ -82,6 +83,7 @@ fn call_on(
         Call::Start => control.start(name.into(), FOREVER).map(|r| r.map(drop)),
         Call::Stop => control.stop(name.into(), FOREVER).map(|r| r.map(drop)),
         Call::Restart => control.restart(name.into(), FOREVER).map(|r| r.map(drop)),
+
         Call::Enable { now } => control.enable(name.into(), FOREVER).map(|r| {
             // Then started, unless it runs already (MIKSPEC-0098.R30).
             r.map(drop).and_then(|()| match now {
@@ -96,6 +98,7 @@ fn call_on(
             })
         }),
     };
+
     let status = match done {
         Ok(Ok(())) => return Ok(()),
         Ok(Err(Status::AccessDenied)) => return Err("not authorized".into()),

@@ -49,6 +49,7 @@ pub fn line(algorithm: &Algorithm, hash: &str, name: &[u8], form: Form, paint: P
     if escaped {
         out.push(b'\\');
     }
+
     if form.tag {
         out.extend_from_slice(format!("{} (", algorithm.name).as_bytes());
         out.extend_from_slice(&shown);
@@ -101,6 +102,7 @@ pub fn parse(algorithm: &Algorithm, line: &[u8]) -> Option<Listed> {
         line = &line[1..];
     }
     let prefix = format!("{} (", algorithm.name);
+
     let (hash, name) = match line.strip_prefix(prefix.as_bytes()) {
         Some(rest) => {
             let at = rest.windows(4).rposition(|w| w == b") = ")?;
@@ -116,6 +118,7 @@ pub fn parse(algorithm: &Algorithm, line: &[u8]) -> Option<Listed> {
             (&line[..digits], &line[digits + 2..])
         }
     };
+
     if hash.len() != digits || !hash.iter().all(u8::is_ascii_hexdigit) || name.is_empty() {
         return None;
     }
@@ -175,6 +178,7 @@ impl Tally {
                 "lines are improperly formatted",
             ));
         }
+
         if self.unread > 0 {
             warnings.push(counted(
                 self.unread,
@@ -254,6 +258,7 @@ mod tests {
             parse(format!("  SHA256 (x) = y) = {ABC}").as_bytes()),
             listed(b"x) = y")
         );
+
         assert_eq!(
             parse(format!("{}  f", ABC.to_uppercase()).as_bytes()),
             listed(b"f")

@@ -115,6 +115,7 @@ pub fn now() -> i64 {
         // process runs.
         unsafe { core::ptr::read_volatile(at as *const u64) }
     };
+
     // The page's first word is odd while the time service changes it.
     let offset = loop {
         let before = read(page) as u32;
@@ -154,6 +155,7 @@ pub async fn take_time_page(
         );
         return;
     }
+
     let Ok(reply) = ClockAsyncClient::new(client, reactor).get_time_page().await else {
         return;
     };
@@ -308,6 +310,7 @@ impl Fs {
         let conflicts = file.held.iter().any(|l| {
             l.owner != owner && l.start < end && start < l.end && (exclusive || l.exclusive)
         });
+
         if conflicts {
             if let Some(waker) = waker {
                 file.waiting.push(waker.clone());

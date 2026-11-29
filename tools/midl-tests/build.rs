@@ -22,6 +22,7 @@ fn main() {
         .zip(texts.iter().map(String::as_str))
         .collect();
     let model = midlc::compile(&sources, None).unwrap_or_else(|e| panic!("{e}"));
+
     let options = midlc::rust::Options {
         kernel: "crate::mock".into(),
     };

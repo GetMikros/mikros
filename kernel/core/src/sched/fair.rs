@@ -346,6 +346,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                 .min_by_key(|(_, q)| q.entity.vd)
                 .map(|(i, _)| i)
         });
+
         // Some thread is eligible, as the lags add up to zero; the one
         // furthest behind is taken should rounding hide it.
         let i = i.or_else(|| {
@@ -434,6 +435,7 @@ mod tests {
         let total: u64 = priorities.iter().map(|&p| weight(p)).sum();
         let interval = wait_limit(n);
         let mut now = 0i64;
+
         while now < duration {
             let (id, _) = fair.pick().unwrap();
             let id = id as usize;
@@ -454,6 +456,7 @@ mod tests {
                 );
             }
         }
+
         // Threads whose deadlines come together start 1 ns apart.
         for (j, &gap) in max_gap.iter().enumerate() {
             assert!(gap <= interval + n as i64, "thread {j} waited {gap} ns");
@@ -508,6 +511,7 @@ mod tests {
             fair.enqueue(id, Entity::new(p));
         }
         let mut sleeping = None;
+
         for _ in 0..20_000 {
             let (id, _) = fair.pick().unwrap();
             fair.charge(fair.slice());
@@ -540,6 +544,7 @@ mod tests {
         for _ in 0..300 {
             run(&mut fair, None, false);
         }
+
         // A blocked thread that was ahead keeps that; one that was behind
         // starts again at zero.
         let mut ahead = Entity::new(16);
@@ -615,6 +620,7 @@ mod tests {
         let before = fair.lag(id).unwrap();
         assert!(fair.reweigh_running(weight(25)));
         let after = fair.lag(id).unwrap();
+
         assert!(
             (after - before).abs() <= before.abs(),
             "{before} -> {after}"
@@ -710,6 +716,7 @@ mod tests {
             }
             let mut last = None;
             let mut repeats = 0;
+
             for step in 0..10_000i64 {
                 let (id, _) = fair.pick().unwrap();
                 if last == Some(id) {

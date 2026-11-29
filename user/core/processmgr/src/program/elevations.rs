@@ -55,6 +55,7 @@ async fn set_admin(shared: &Shared, koid: u64, admin: u32) -> Result<(), Status>
         return Err(Status::InvalidArgs);
     }
     let pid = running(shared, koid).ok_or(Status::NotFound)?;
+
     let identity = {
         let mut records = shared.records.borrow_mut();
         let record = records.get_mut(pid).ok_or(Status::NotFound)?;
@@ -71,6 +72,7 @@ async fn set_admin(shared: &Shared, koid: u64, admin: u32) -> Result<(), Status>
             portable_checksum: record.checksum(),
         }
     };
+
     let control = shared.control.borrow().clone().ok_or(Status::BadState)?;
     let (client, server) = endpoints::<Directory>().map_err(|_| Status::NoResources)?;
     crate::program::processes::bind(&control, identity, server).await?;

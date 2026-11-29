@@ -69,6 +69,7 @@ fn untested_members() -> Result<Vec<String>> {
         .as_array()
         .context("no default members")?;
     let mut problems = Vec::new();
+
     for package in metadata["packages"].as_array().context("no packages")? {
         if default.contains(&package["id"]) {
             continue;
@@ -275,6 +276,7 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
             println!("warning  {subject}: changes {lines} lines, more than {SOFT_MAX_LINES}");
         }
     }
+
     if let Some(last) = commits.lines().last()
         && range_needs_tested
         && ci
@@ -320,6 +322,7 @@ pub fn run(args: &Args) -> Result<()> {
     const MODULE_LAYOUT: [&str; 2] = ["-D", "clippy::self_named_module_files"];
 
     // The UEFI code of the boot manager and the bootloader is only compiled
+
     // for the UEFI target, and the kernel's for its own target.
     let clippy_runs: [&[&str]; 3] = [
         &[
@@ -353,6 +356,7 @@ pub fn run(args: &Args) -> Result<()> {
             "warnings",
         ],
     ];
+
     for clippy_args in clippy_runs {
         let mut clippy = cargo();
         clippy.args(clippy_args).args(MODULE_LAYOUT);
@@ -401,6 +405,7 @@ pub fn run(args: &Args) -> Result<()> {
         without_std.extend(["--exclude", name.as_str()]);
     }
     without_std.extend(["--target", target]);
+
     let user_clippy_runs: [&[&str]; 2] = [
         &without_std,
         &[
@@ -413,6 +418,7 @@ pub fn run(args: &Args) -> Result<()> {
             target,
         ],
     ];
+
     for clippy_args in user_clippy_runs {
         let mut clippy = user_cargo();
         crate::build::without_std(&mut clippy)

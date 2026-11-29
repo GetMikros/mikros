@@ -53,6 +53,7 @@ fn lets_go_of_pages_the_object_evicted() {
     let file = root.create(b"f", Kind::File, 0o644).unwrap();
     assert_eq!(file.write(0, &data), Ok(data.len()));
     let shared = file.share(COOKIE).unwrap();
+
     // SAFETY: the node lives until the end of the test.
     unsafe {
         for index in 0..3 {
@@ -94,6 +95,7 @@ fn lets_go_of_pages_once_the_lends_under_way_end() {
     let shared = file.share(COOKIE).unwrap();
     OBJECTS.lock().unwrap().entry(COOKIE).or_default().evictable = true;
     let evicts = || ops(COOKIE).iter().filter(|op| op.0 == EVICT).count();
+
     // SAFETY: the node lives until the end of the test.
     unsafe {
         for index in 0..3 {
@@ -105,6 +107,7 @@ fn lets_go_of_pages_once_the_lends_under_way_end() {
         assert_eq!(evicts(), 0);
         shared.lent();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+
         while evicts() == 0 {
             assert!(
                 std::time::Instant::now() < deadline,

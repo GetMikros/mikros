@@ -160,6 +160,7 @@ impl Menu {
         let room = height - TOP_MARGIN - BOTTOM_MARGIN - block;
         let fits = (room.max(0) / ROW_SPACING + 1) as usize;
         let shown = rows.min(fits);
+
         let first = match self.focus {
             Some((Item::Card(index), _)) => (index / per_row + 1).saturating_sub(shown),
             Some((Item::Button(_), _)) => rows - shown,
@@ -364,6 +365,7 @@ impl Menu {
             }
             None => shape::stroke_circle(canvas, center, 27.5, 1.0, BORDER),
         }
+
         draw_power_icon(canvas, power, center, icon, fill);
         if focus.is_some() {
             let label_y = y + h / 2 + BUTTON_LABEL;
@@ -433,6 +435,7 @@ fn draw_power_icon(
 ) {
     let at = |dx: f32, dy: f32| (cx + dx, cy + dy);
     const STROKE: f32 = 1.98;
+
     match power {
         Power::Restart => {
             shape::stroke_arc(
@@ -446,6 +449,7 @@ fn draw_power_icon(
             let head = [at(1.57, -8.54), at(-3.85, -10.54), at(-1.28, -3.51)];
             shape::fill_polygon(canvas, &head, color);
         }
+
         Power::ShutDown => {
             shape::stroke_arc(
                 canvas,

@@ -60,6 +60,7 @@ pub fn main() -> ExitCode {
     {
         return fail(&run, failure);
     }
+
     let moment = moment(seconds, nanos, request.utc);
     let text = request::written(&moment, &request.output);
     let text = match request.output {
@@ -183,6 +184,7 @@ fn local_to_utc(date: (i64, u32, u32), time: (u32, u32, u32)) -> Option<i64> {
         gmtoff: 0,
         zone: std::ptr::null(),
     };
+
     // SAFETY: the pointer is valid for the call.
     let seconds = unsafe { mktime(&mut tm) };
     // -1 is also one second before 1970, which mktime gives as such.
@@ -210,6 +212,7 @@ fn moment(seconds: i64, nanos: u32, utc: bool) -> Moment {
     }
     // SAFETY: `localtime_r` filled it in.
     let tm = unsafe { tm.assume_init() };
+
     let offset = i32::try_from(tm.gmtoff).unwrap_or(0);
     let zone = match tm.zone.is_null() {
         // SAFETY: the C library's zone names are C strings.

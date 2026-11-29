@@ -27,6 +27,7 @@
  * runs as one already.
  */
 #include <linux/fs.h>
+
 #include <linux/mount.h>
 #include <linux/pagemap.h>
 #include <linux/writeback.h>
@@ -228,6 +229,7 @@ int mikros_btrfs_share(struct mikros_node *node, u64 cookie)
 		goto unlock;
 	share->mapping = mapping;
 	share->cookie = cookie;
+
 	xa_init(&share->lent);
 	mutex_init(&share->lock);
 	init_waitqueue_head(&share->wait);
@@ -288,6 +290,7 @@ int mikros_btrfs_lend_page(struct mikros_node *node, u64 index, void **page)
 	if (ret)
 		goto done;
 	old = xa_load(&share->lent, index);
+
 	if (old == folio) {
 		/* Lent before and evicted since: it holds a reference already. */
 		folio_put(folio);
@@ -304,6 +307,7 @@ int mikros_btrfs_lend_page(struct mikros_node *node, u64 index, void **page)
 		 * reference with it in shared_free_folio(). */
 		WARN_ON_ONCE(old);
 	}
+
 	*page = page_address(folio_page(folio, index - folio->index));
 	ret = 0;
 	goto out;

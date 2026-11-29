@@ -53,6 +53,7 @@ int main(int argc, char **argv)
 	   closed. */
 	if (argc == 4 && (atoi(argv[3]) != getpid() || fcntl(7, F_GETFD) != -1
 			  || errno != EBADF))
+
 		return 6;
 	if (argc < 3 || argc > 4 || strcmp(argv[1], "one") != 0 || strcmp(argv[2], "two") != 0)
 		return 1;

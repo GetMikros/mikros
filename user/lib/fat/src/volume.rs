@@ -151,6 +151,7 @@ impl<D: Device> Volume<D> {
         let mut disk = Disk::new(disk.device, layout.sector_size);
         let dirty = !table::clean(&mut disk, &layout)?;
         let writable = writable && (!dirty || heal);
+
         let mut volume = Volume {
             disk,
             layout,
@@ -345,6 +346,7 @@ impl<D: Device> Volume<D> {
             }
             slot += 1;
         }
+
         let Some(bytes) = entry.or(self.layout.boot_label) else {
             return Ok(None);
         };
@@ -362,10 +364,12 @@ impl<D: Device> Volume<D> {
         let mut nodes = Vec::new();
         let mut long = LongName::default();
         let mut slot = from;
+
         while nodes.len() < max {
             let Some(at) = self.slot_at(dir, slot)? else {
                 break;
             };
+
             match Slot::parse(&self.read_slot(at)?) {
                 Slot::End => break,
                 Slot::Free => long.reset(),
@@ -375,6 +379,7 @@ impl<D: Device> Volume<D> {
                     checksum,
                     units,
                 } => long.push(slot, order, last, checksum, &units),
+
                 Slot::Short(short) => {
                     let named = long.take(&short);
                     let label = short.attributes & VOLUME_ID != 0;
@@ -393,6 +398,7 @@ impl<D: Device> Volume<D> {
                     }
                 }
             }
+
             slot += 1;
         }
         Ok((nodes, slot))

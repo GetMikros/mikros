@@ -19,6 +19,7 @@ pub static COMMAND: Spec = Spec {
             "the command to run and its arguments",
         ),
     ],
+
     options: &[
         Opt::both(
             "signal",
@@ -41,6 +42,7 @@ pub static COMMAND: Spec = Spec {
             "signal only the command, which may then read the terminal",
         ),
     ],
+
     stops: true,
     ..Spec::new(
         "timeout",
@@ -152,6 +154,7 @@ pub fn nanos(text: &str) -> Option<u128> {
     if whole.len() + fraction.len() == 0 || !digits(whole) || !digits(fraction) {
         return None;
     }
+
     let whole: u128 = match whole {
         "" => 0,
         w => w.parse().unwrap_or(u128::MAX),
@@ -226,6 +229,7 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(plan.limit, Some(Duration::from_millis(1500)));
+
         assert_eq!(plan.signal, 2);
         assert_eq!(plan.kill_after, Some(Duration::from_secs(60)));
         assert!(plan.foreground && !plan.preserve);

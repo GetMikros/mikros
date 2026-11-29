@@ -48,6 +48,7 @@ pub fn collect(dir: &Path) -> Result<Vec<Demo>> {
         let flat = name != "share";
         collect_folder(&entry, &name, flat, &mut files)?;
     }
+
     // The system's paths are not case folded here, so a clash of two demos
     // that differ in case is only a trap for whoever copies the image to
     // another file system.
@@ -74,6 +75,7 @@ fn collect_folder(
     if !fs::metadata(folder)?.is_dir() {
         bail!("{} is not a folder", folder.display());
     }
+
     for entry in sorted(folder)? {
         let name = file_name(&entry)?;
         let path = format!("{at}/{name}");
@@ -85,6 +87,7 @@ fn collect_folder(
         if kind.is_symlink() && meta.is_dir() {
             bail!("{} is a link to a folder", entry.display());
         }
+
         if meta.is_dir() {
             if flat {
                 bail!("{} is a folder, and {at} holds only files", entry.display());

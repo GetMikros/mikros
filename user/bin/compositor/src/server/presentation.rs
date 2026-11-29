@@ -36,6 +36,7 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match wp_presentation::Request::decode(request.opcode, args).map_err(invalid)? {
             wp_presentation::Request::Destroy => {
                 self.client_mut(request).destroy(request.object);
@@ -132,11 +133,13 @@ impl Server {
         let shown: Vec<SurfaceId> = self.shown().into_iter().map(|s| s.surface).collect();
         let queued: Vec<SurfaceId> = self.presentation.queued.keys().copied().collect();
         let (secs, nanos) = (ns / 1_000_000_000, (ns % 1_000_000_000) as u32);
+
         for surface in queued {
             if !shown.contains(&surface) {
                 self.discard_feedback(surface);
                 continue;
             }
+
             for (client, feedback) in self
                 .presentation
                 .queued
@@ -152,6 +155,7 @@ impl Server {
                 }
                 let refresh = 0;
                 let (seq_hi, seq_lo, flags) = (0, 0, 0);
+
                 wp_presentation_feedback::send_presented(
                     &mut c.out,
                     feedback,
@@ -260,6 +264,7 @@ mod tests {
         let sent = events(&mut server, &client);
         let kinds: Vec<(ObjectId, u16)> = sent.iter().map(|e| (e.0, e.1)).collect();
         assert_eq!(kinds, [(8, 0), (8, 1)]);
+
         assert_eq!(
             sent[1].2,
             [

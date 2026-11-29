@@ -38,6 +38,7 @@ pub struct Pager {
     ended: bool,
     columns: usize,
     height: usize,
+
     /// The first row on the screen.
     top: usize,
     /// Whether the last screen was asked for before the whole input was
@@ -180,6 +181,7 @@ impl Pager {
             }
             return Next::Show;
         }
+
         match key {
             Key::Char(' ' | 'f') | Key::PageDown => self.top = (self.top + page).min(last),
             Key::Char('b') | Key::PageUp => self.top = self.top.saturating_sub(page),
@@ -211,6 +213,7 @@ impl Pager {
             let row = self.first[*line];
             row >= self.top && row < self.top + self.page()
         };
+
         let from = self
             .matched
             .filter(on_screen)
@@ -257,6 +260,7 @@ pub fn cut(line: &str, columns: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let mut row = String::new();
     let (mut width, mut column) = (0, 0);
+
     for c in line.chars() {
         let shown = match c {
             '\t' => " ".repeat(TAB - column % TAB),
@@ -339,6 +343,7 @@ mod tests {
         assert_eq!(press(Key::Char('b')), "line 3");
         assert_eq!(press(Key::PageUp), "line 1");
         assert_eq!(press(Key::Char('k')), "line 1");
+
         assert_eq!(press(Key::Enter), "line 2");
         assert_eq!(press(Key::Char('j')), "line 3");
         assert_eq!(press(Key::Down), "line 4");
