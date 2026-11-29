@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicU64, Ordering, fence};
 use core::task::Waker;
 use mikros_acl::Subject;
 use mikros_rt::exec::{Reactor, Spawner};
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::fs::{
     Error, Filesystem, FilesystemAsyncServer, FilesystemGetRootResponse, FilesystemInfo,
@@ -74,6 +75,7 @@ pub struct Fs {
     /// The byte-range locks of files, and the next owner of locks.
     locks: RefCell<BTreeMap<Id, Locks>>,
     next_owner: Cell<u64>,
+
     /// The budgets that directories charge the memory of the files below
     /// them to.
     pub budgets: RefCell<BTreeMap<Id, Rc<OwnedHandle>>>,
@@ -89,6 +91,7 @@ pub struct Fs {
 /// The protocol's error for the tree's.
 pub fn error(e: crate::memfs::Error) -> Error {
     use crate::memfs::Error as E;
+
     match e {
         E::NotFound => Error::NotFound,
         E::Exists => Error::Exists,
@@ -107,6 +110,7 @@ pub fn error(e: crate::memfs::Error) -> Error {
 /// tmpfs, which starts before the time service, has none.
 pub fn now() -> i64 {
     let page = TIME_PAGE.load(Ordering::Acquire);
+
     if page == 0 {
         return 0;
     }
@@ -127,6 +131,7 @@ pub fn now() -> i64 {
         }
         core::hint::spin_loop();
     };
+
     let mut monotonic = 0;
     // SAFETY: the out pointer is valid for the call.
     unsafe { sys::clock_get_monotonic(&mut monotonic) };
@@ -144,6 +149,7 @@ pub async fn take_time_page(
     let Ok((client, server)) = endpoints::<Clock>() else {
         return;
     };
+
     // The connection waits until the time service runs.
     let connected = directory
         .connect(CLOCK.into(), None, server.into_handle())
@@ -160,6 +166,7 @@ pub async fn take_time_page(
         return;
     };
     let mut at = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let status = unsafe {
         sys::vm_map(
@@ -172,6 +179,7 @@ pub async fn take_time_page(
             &mut at,
         )
     };
+
     if status == mikros_rt::OK {
         TIME_PAGE.store(at, Ordering::Release);
     }
@@ -189,6 +197,7 @@ impl Fs {
             watches: Watches::default(),
             directory,
             reactor,
+
             spawner,
             pager: {
                 let mut raw = 0;
@@ -210,6 +219,7 @@ impl Fs {
         else {
             return false;
         };
+
         for (protocol, server) in [
             (BROKER, broker_server.into_handle()),
             (APP_NUMBERS, numbers_server.into_handle()),
@@ -219,6 +229,7 @@ impl Fs {
                 return false;
             }
         }
+
         let broker = BrokerAsyncClient::new(broker, self.reactor.clone());
         let numbers = AppNumbersAsyncClient::new(numbers, self.reactor.clone());
         mikros_acl::midl::may_manage(&broker, &numbers, subject).await
@@ -237,6 +248,7 @@ impl Fs {
         folded: bool,
     ) {
         *self.refs.borrow_mut().entry(node).or_default() += 1;
+
         let task = node::serve(self.clone(), end, node, rights, subject, append, folded);
         self.spawner.spawn(task);
     }
@@ -245,6 +257,7 @@ impl Fs {
     /// name and no connection left.
     pub fn close(&self, node: Id) {
         let mut refs = self.refs.borrow_mut();
+
         if let Some(count) = refs.get_mut(&node) {
             *count -= 1;
             if *count == 0 {
@@ -275,6 +288,7 @@ impl Fs {
     /// that its contents or attributes changed, as `kind` says.
     pub fn changed(&self, node: Id, kind: WatchKind) {
         self.watches.notify(node, &[event(kind, 0, "")]);
+
         let names = self
             .tree
             .borrow()
@@ -306,6 +320,7 @@ impl Fs {
         waker: Option<&Waker>,
     ) -> bool {
         let mut locks = self.locks.borrow_mut();
+
         let file = locks.entry(id).or_default();
         let conflicts = file.held.iter().any(|l| {
             l.owner != owner && l.start < end && start < l.end && (exclusive || l.exclusive)
@@ -318,6 +333,7 @@ impl Fs {
             return false;
         }
         cut(&mut file.held, owner, start, end);
+
         file.held.push(Lock {
             owner,
             exclusive,
@@ -334,6 +350,7 @@ impl Fs {
             return;
         };
         cut(&mut file.held, owner, start, end);
+
         for waker in file.waiting.drain(..) {
             waker.wake();
         }
@@ -353,6 +370,7 @@ impl Fs {
         let event = unsafe { OwnedHandle::from_raw(raw) };
         let koid = koid(&event).ok_or(Error::Io)?;
         let mut token = 0;
+
         // SAFETY: the out pointer is valid for the call.
         if unsafe { sys::handle_duplicate(event.raw(), TOKEN_RIGHTS, &mut token) } != mikros_rt::OK
         {
@@ -393,6 +411,7 @@ impl Fs {
 /// `start..end`, keeping what lies outside.
 fn cut(locks: &mut Vec<Lock>, owner: u64, start: u64, end: u64) {
     let mut kept = Vec::with_capacity(locks.len());
+
     for lock in locks.drain(..) {
         if lock.owner != owner || lock.end <= start || end <= lock.start {
             kept.push(lock);
@@ -401,6 +420,7 @@ fn cut(locks: &mut Vec<Lock>, owner: u64, start: u64, end: u64) {
         if lock.start < start {
             kept.push(Lock { end: start, ..lock });
         }
+
         if end < lock.end {
             kept.push(Lock { start: end, ..lock });
         }
@@ -412,6 +432,7 @@ fn cut(locks: &mut Vec<Lock>, owner: u64, start: u64, end: u64) {
 fn koid(handle: &OwnedHandle) -> Option<u64> {
     let mut record = [0u8; 24];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -422,6 +443,7 @@ fn koid(handle: &OwnedHandle) -> Option<u64> {
             &mut len,
         )
     };
+
     let id = u64::from_le_bytes(record[..8].try_into().ok()?);
     (status == mikros_rt::OK).then_some(id)
 }
@@ -430,6 +452,7 @@ fn koid(handle: &OwnedHandle) -> Option<u64> {
 /// root directory, without a subject.
 pub async fn serve_filesystem(fs: Rc<Fs>, end: ServerEnd<Filesystem>) {
     let server = FilesystemAsyncServer::new(end, fs.reactor.clone());
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -437,6 +460,7 @@ pub async fn serve_filesystem(fs: Rc<Fs>, end: ServerEnd<Filesystem>) {
                 fs.serve(q.node, ROOT, q.rights, None, false, false);
                 r.reply(s, Ok(FilesystemGetRootResponse {}))
             }
+
             FilesystemRequest::QueryFilesystem(_, r) => {
                 r.reply(s, Ok(FilesystemQueryFilesystemResponse { info: fs.info() }))
             }

@@ -8,6 +8,7 @@
 //! it has the same variables and the folder it was given. Either exits
 //! with 0 when every check passed, and with the number of the first
 //! check that failed otherwise.
+
 //!
 //! Started as the package's command `hello-probe` with the arguments
 //! `command <folder>`, it checks that it runs as the app, with the app's
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
         }
         _ => checks(),
     };
+
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(code) => ExitCode::from(code),
@@ -74,6 +76,7 @@ fn checks() -> Result<(), u8> {
         Path::new(&format!("{FOLDER}/package/manifest.yaml")).is_file(),
         46,
     )?;
+
     let status = Command::new(ME)
         .arg("child")
         .current_dir("/tmp")
@@ -115,6 +118,7 @@ fn portable_checks(build: bool, folder: &str, executable: &str, id: &str) -> Res
         code + 5,
     )?;
     let files = format!("/apps/{id}");
+
     match build {
         false => {
             check(

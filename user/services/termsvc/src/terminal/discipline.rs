@@ -53,6 +53,7 @@ pub struct Discipline {
     /// Completed lines, each with whether it ended with end-of-file
     /// rather than a delimiter, which stays out of the data.
     lines: VecDeque<(Vec<u8>, bool)>,
+
     /// Non-canonical input.
     raw: VecDeque<u8>,
     /// The next byte is taken literally.
@@ -79,6 +80,7 @@ impl Discipline {
     pub fn set_attributes(&mut self, attributes: Attributes) {
         let was = self.canonical();
         self.attributes = attributes;
+
         match (was, self.canonical()) {
             (true, false) => {
                 for (line, _) in self.lines.drain(..) {
@@ -86,12 +88,14 @@ impl Discipline {
                 }
                 self.raw.extend(self.line.drain(..));
             }
+
             (false, true) if !self.raw.is_empty() => {
                 let bytes: Vec<u8> = self.raw.drain(..).collect();
                 self.lines.push_back((bytes, false));
             }
             _ => {}
         }
+
         if !self.attributes.input(IXON) {
             self.stopped = false;
         }
@@ -130,6 +134,7 @@ impl Discipline {
             let Some((line, eof)) = self.lines.front_mut() else {
                 return Read::Empty;
             };
+
             if line.is_empty() && *eof {
                 self.lines.pop_front();
                 return Read::End;
@@ -141,6 +146,7 @@ impl Discipline {
             }
             return Read::Data(data);
         }
+
         if self.raw.is_empty() {
             return Read::Empty;
         }
@@ -160,6 +166,7 @@ impl Discipline {
         let mut e = Effects::default();
         let a = self.attributes;
         let mut b = byte;
+
         if a.input(ISTRIP) {
             b &= 0x7F;
         }
@@ -175,6 +182,7 @@ impl Discipline {
                 e.output_stopped = Some(true);
                 return e;
             }
+
             if a.is(VSTART, b) || (self.stopped && a.input(IXANY)) {
                 let was = self.stopped;
                 self.stopped = false;
@@ -194,6 +202,7 @@ impl Discipline {
                 _ if a.is(VSUSP, b) => Some(Signal::Suspend),
                 _ => None,
             };
+
             if let Some(signal) = signal {
                 e.signal = Some(signal);
                 if !a.local(NOFLSH) {
@@ -204,6 +213,7 @@ impl Discipline {
                 return e;
             }
         }
+
         match b {
             CR if a.input(IGNCR) => return e,
             CR if a.input(ICRNL) => b = NL,
@@ -223,6 +233,7 @@ impl Discipline {
                 self.erase(&mut e);
                 return e;
             }
+
             if a.local(IEXTEN) && a.is(VWERASE, b) {
                 while self.line.last().is_some_and(|c| c.is_ascii_whitespace()) {
                     self.erase(&mut e);
@@ -245,6 +256,7 @@ impl Discipline {
                         self.echo(NL, &mut e);
                     }
                 }
+
                 self.line.clear();
                 return e;
             }
@@ -257,11 +269,13 @@ impl Discipline {
                 }
                 return e;
             }
+
             if a.is(VEOF, b) {
                 let line = core::mem::take(&mut self.line);
                 self.lines.push_back((line, true));
                 return e;
             }
+
             let delimiter = b == NL || a.is(VEOL, b) || (a.local(IEXTEN) && a.is(VEOL2, b));
             if delimiter {
                 if a.local(ECHO) || (b == NL && a.local(ECHONL)) {
@@ -285,6 +299,7 @@ impl Discipline {
             true => queue_len >= INPUT_MAX - 1,
             false => self.raw.len() >= INPUT_MAX,
         };
+
         if full {
             return;
         }
@@ -301,6 +316,7 @@ impl Discipline {
         if !self.attributes.local(ECHO) {
             return;
         }
+
         if self.attributes.local(ECHOCTL) && is_control(b) {
             e.echo.extend([b'^', b ^ 0x40]);
             self.column += 2;
@@ -324,6 +340,7 @@ impl Discipline {
     fn erase(&mut self, e: &mut Effects) {
         let utf8 = self.attributes.input(IUTF8);
         let mut erased = Vec::new();
+
         while let Some(c) = self.line.pop() {
             erased.push(c);
             if !utf8 || c & 0xC0 != 0x80 {
@@ -343,6 +360,7 @@ impl Discipline {
             self.echo_char(erase, e);
             return;
         }
+
         let width = match first {
             TAB => self.tab_width(),
             c if a.local(ECHOCTL) && is_control(c) => 2,
@@ -358,6 +376,7 @@ impl Discipline {
     /// the rest of the line ends.
     fn tab_width(&self) -> usize {
         let mut column = 0;
+
         for &c in &self.line {
             column = match c {
                 TAB => (column | 7) + 1,
@@ -383,6 +402,7 @@ impl Discipline {
                     out.extend([CR, NL]);
                     self.column = 0;
                 }
+
                 NL => {
                     out.push(NL);
                     if a.output(ONLRET) {
@@ -397,6 +417,7 @@ impl Discipline {
                         self.column = 0;
                     }
                 }
+
                 _ => {
                     out.push(b);
                     self.track(&[b]);
@@ -413,6 +434,7 @@ impl Discipline {
                 TAB => (self.column | 7) + 1,
                 BACKSPACE => self.column.saturating_sub(1),
                 c if c < 0x20 || c == 0x7F => self.column,
+
                 // UTF-8 continuation bytes take no column.
                 c if c & 0xC0 == 0x80 => self.column,
                 _ => self.column + 1,

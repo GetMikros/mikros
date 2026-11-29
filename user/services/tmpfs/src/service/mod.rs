@@ -10,6 +10,7 @@ mod node;
 mod paged;
 mod watch;
 use crate::service::fs::Fs;
+
 use alloc::rc::Rc;
 use mikros_rt::exec::Executor;
 use mikros_rt::interfaces::__midl::ServerEnd;
@@ -35,6 +36,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let Some(at) = managed
         .handles
         .iter()
@@ -42,6 +44,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let provider = managed.handles.remove(at).handle;
     let directory = DirectoryAsyncClient::new(managed.header.directory, reactor.clone());
     let fs = Rc::new(Fs::new(directory, reactor.clone(), spawner.clone()));
@@ -54,6 +57,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         crate::service::fs::take_time_page(&clock_fs.directory, clock_reactor, process).await;
     });
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor);
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
@@ -61,6 +65,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             if c.instance.is_some() {
                 continue;
             }
+
             if c.protocol == PROTOCOL {
                 let end = ServerEnd::new(c.server);
                 spawner.spawn(crate::service::fs::serve_filesystem(fs.clone(), end));
@@ -72,5 +77,6 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         }
     });
+
     PANIC_EXIT_CODE
 }

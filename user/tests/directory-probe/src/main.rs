@@ -4,6 +4,7 @@
 //! not exist or that it may not use, and to a protocol it provides
 //! itself. It then registers named instances through the registrar,
 //! lists, watches and connects to them, and removes them. It exits with
+
 //! 0 when every check passed or with the number of the first that
 //! failed. Started as `system.restart-probe`, it exits with 1 at once,
 //! for the service manager to restart it. Started as
@@ -50,6 +51,7 @@ const RESTART_PROBE: &str = "system.restart-probe";
 const DEMAND_PROBE: &str = "system.demand-probe";
 const DEMAND_DEP: &str = "system.demand-dep";
 const DEMAND: &str = "test.directory.Demand";
+
 /// What the demand probe writes on each connection.
 const HELLO: &[u8] = b"hi";
 /// The step a failure to set the checks up ends with.
@@ -64,6 +66,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let reactor = executor.reactor().clone();
+
     let received = executor.block_on(managed::receive_async(
         bootstrap,
         reactor.clone(),
@@ -81,6 +84,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         DEMAND_PROBE => return demanded(&mut managed.handles, &mut executor, &reactor),
         _ => {}
     }
+
     // The boot handles its manifest lists: the log, which it logs
     // through, and the platform information, without a framebuffer.
     if !boot_handles(&managed.handles) {
@@ -94,6 +98,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .handles
         .iter()
         .position(|h| h.role == HandleRole::Provider && h.id == PROVIDER_ID);
+
     let Some(at) = at else {
         return SETUP;
     };
@@ -109,6 +114,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         koid: mikros_rt::midl::koid(header.process.raw()).unwrap_or(0),
         portable_checksum: Default::default(),
     };
+
     let directory = DirectoryAsyncClient::new(header.directory, reactor.clone());
     executor.block_on(async move {
         match probe(&directory, &provider, &own, &reactor).await {
@@ -127,6 +133,7 @@ fn boot_handles(handles: &[StartupHandle]) -> bool {
     const READ: u32 = 1 << 2;
     const WRITE: u32 = 1 << 3;
     const MANAGE: u32 = 1 << 8;
+
     let user = |id| {
         handles
             .iter()
@@ -146,6 +153,7 @@ fn boot_handles(handles: &[StartupHandle]) -> bool {
     let info_ok = mikros_rt::midl::handle_info(info.raw()).is_some_and(|(kind, rights)| {
         kind == MEMORY_OBJECT && rights & READ != 0 && rights & WRITE == 0
     });
+
     let mut bytes = [0u8; 8];
     // SAFETY: the pointer describes `bytes`.
     let read = unsafe { sys::mem_read(info.raw(), 0, bytes.as_mut_ptr(), 8) };
@@ -172,6 +180,7 @@ fn demanded(handles: &mut Vec<StartupHandle>, executor: &mut Executor, reactor: 
         let Ok(ProviderRequest::Connect(c)) = provider.next().await else {
             return 1;
         };
+
         // SAFETY: the pointer and length describe `HELLO`.
         let wrote = unsafe {
             sys::channel_write(
@@ -182,6 +191,7 @@ fn demanded(handles: &mut Vec<StartupHandle>, executor: &mut Executor, reactor: 
                 0,
             )
         };
+
         if wrote != mikros_rt::OK {
             return 1;
         }
@@ -199,6 +209,7 @@ async fn hello(d: &DirectoryAsyncClient, reactor: &Reactor) -> bool {
         let Ok(client) = connect(d, DEMAND, None).await else {
             return false;
         };
+
         let client = client.into_handle();
         if reactor.readable(client.raw()).await.is_err() {
             return false;
@@ -218,6 +229,7 @@ async fn hello(d: &DirectoryAsyncClient, reactor: &Reactor) -> bool {
                 &mut count,
             )
         };
+
         if read == mikros_rt::OK {
             return &bytes[..len as usize] == HELLO;
         }
@@ -243,6 +255,7 @@ fn priority(handles: &[StartupHandle], thread: sys::Handle) -> bool {
     else {
         return false;
     };
+
     let set = |priority| {
         // SAFETY: the call takes no pointers.
         unsafe { sys::thread_set_priority(thread, resource.handle.raw(), priority) }
@@ -257,6 +270,7 @@ fn priority(handles: &[StartupHandle], thread: sys::Handle) -> bool {
 fn koids(handle: &OwnedHandle) -> Option<(u64, u64)> {
     let mut record = [0u8; INFO_BASIC_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let s = unsafe {
         sys::object_get_info(
@@ -267,6 +281,7 @@ fn koids(handle: &OwnedHandle) -> Option<(u64, u64)> {
             &mut len,
         )
     };
+
     if s != mikros_rt::OK || len < INFO_BASIC_SIZE as u64 {
         return None;
     }
@@ -282,6 +297,7 @@ async fn connect(
     instance: Option<&str>,
 ) -> Result<ClientEnd<Broker>, Status> {
     let (client, server) = endpoints::<Broker>().map_err(|_| Status::NoMemory)?;
+
     let instance = instance.map(String::from);
     match directory
         .connect(protocol.into(), instance, server.into_handle())
@@ -308,6 +324,7 @@ async fn register(
     permission: Option<&str>,
 ) -> Result<ServerEnd<Provider>, Status> {
     let (client, server) = endpoints::<Provider>().map_err(|_| Status::NoMemory)?;
+
     let permission = permission.map(String::from);
     match registrar
         .register(protocol.into(), instance.into(), permission, client)
@@ -332,6 +349,7 @@ async fn told(directory: &DirectoryAsyncClient, instance: &str, added: bool) -> 
         Ok(DirectoryEvent::OnInstanceAdded(e)) => {
             added && e.protocol == NAMED && e.instance == instance
         }
+
         Ok(DirectoryEvent::OnInstanceRemoved(e)) => {
             !added && e.protocol == NAMED && e.instance == instance
         }
@@ -367,6 +385,7 @@ async fn probe(
     reactor: &Reactor,
 ) -> Result<(), i64> {
     let mut step = 0;
+
     let mut check = |what: &str, passed: bool| {
         step += 1;
         if !passed {
@@ -379,6 +398,7 @@ async fn probe(
     let decision = match broker {
         Ok(client) => {
             let broker = BrokerAsyncClient::new(client, reactor.clone());
+
             match broker
                 .check(identity(1, "test.app"), "default.network.use".into())
                 .await
@@ -389,6 +409,7 @@ async fn probe(
         }
         Err(_) => None,
     };
+
     check(
         "checking a permission through the broker",
         decision == Some(Decision::Allowed),
@@ -402,11 +423,13 @@ async fn probe(
         "refusing an instance of a single-instance protocol",
         connect(d, BROKER, Some("x")).await.err() == Some(Status::InvalidArgs),
     )?;
+
     check(
         "refusing to list a protocol",
         list(d, BROKER).await == Err(Status::InvalidArgs)
             && list(d, MISSING).await == Err(Status::NotFound),
     )?;
+
     check(
         "refusing to watch a protocol",
         watch(d, BROKER).await == Err(Status::InvalidArgs),
@@ -422,6 +445,7 @@ async fn probe(
         Err(_) => None,
     };
     let kept = open.ok().map(ClientEnd::into_handle);
+
     check(
         "forwarding a connection to its provider",
         match (forwarded, kept.as_ref().and_then(koids)) {
@@ -447,6 +471,7 @@ async fn probe(
     let one = register(&r, NAMED, "one", None).await;
     check("registering an instance", one.is_ok())?;
     let one = ProviderAsyncServer::new(one.map_err(|_| SETUP)?, reactor.clone());
+
     check(
         "refusing an instance twice",
         register(&r, NAMED, "one", None).await.err() == Some(Status::AlreadyExists),
@@ -470,6 +495,7 @@ async fn probe(
     let secret = register(&r, NAMED, "secret", Some("user.camera.use")).await;
     check("registering a protected instance", secret.is_ok())?;
     let listed = list(d, NAMED).await;
+
     check(
         "listing only the instances it may use",
         listed.as_deref() == Ok(&[String::from("one"), String::from("two")][..]),
@@ -492,11 +518,13 @@ async fn probe(
         Ok(_) => one.next().await.ok(),
         Err(_) => None,
     };
+
     check(
         "forwarding a connection to an instance",
         matches!(forwarded, Some(ProviderRequest::Connect(c))
             if c.protocol == NAMED && c.instance.as_deref() == Some("one") && c.client == *own),
     )?;
+
     check(
         "unregistering an instance",
         unregister(&r, "two").await == Ok(()) && told(d, "two", false).await,
@@ -519,6 +547,7 @@ async fn probe(
     // A connection watches at most 256 protocols (MIKSPEC-0036.R53); this
     // one watches some already.
     let mut refused = None;
+
     for watched in 0..=256 {
         if let Err(status) = watch(d, MISSING).await {
             refused = Some((watched, status));

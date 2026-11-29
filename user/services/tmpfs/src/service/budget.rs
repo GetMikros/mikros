@@ -31,6 +31,7 @@ impl Fs {
             return Err(Error::AccessDenied);
         }
         let tree = self.tree.borrow();
+
         let dir = match tree
             .resolve(ROOT, path, false)
             .map_err(crate::service::fs::error)?
@@ -39,6 +40,7 @@ impl Fs {
             // A link that leads out of the file system, or nothing.
             Resolved::Redirect(_) | Resolved::Missing { .. } => return Err(Error::NotFound),
         };
+
         if !tree.get(dir).is_some_and(|n| n.is_directory()) {
             return Err(Error::NotDirectory);
         }

@@ -9,6 +9,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use mikros_rt::exec::Reactor;
+
 use mikros_rt::interfaces::__midl::{ClientEnd, endpoints};
 use mikros_rt::interfaces::mikros::fs::btrfs::{SubvolumeInfo, Subvolumes, SubvolumesAsyncClient};
 use mikros_rt::interfaces::mikros::fs::{
@@ -65,6 +66,7 @@ async fn check(
     process: sys::Handle,
 ) -> Option<()> {
     let root = named(directory, reactor, "root").await.must()?;
+
     let info = ok(root.query_filesystem().await)?.info;
     expect(!info.read_only && info.free_bytes > 0 && info.block_size == 4096)?;
     // Its ID is its partition's GUID.
@@ -120,6 +122,7 @@ async fn check(
     expect(ok(file.write(0, b"hello btrfs".to_vec()).await)?.written == 11)?;
     expect(ok(file.append(b"!".to_vec()).await)?.offset == 11)?;
     let attributes = ok(file.get_attributes().await)?.attributes;
+
     expect(
         attributes.size == 12 && attributes.mode == 0o644 && attributes.r#type == NodeType::File,
     )?;
@@ -147,6 +150,7 @@ async fn check(
             .kept()?;
     }
     let listed = names(&many).await.must()?;
+
     expect(listed.len() == MANY)?;
     for i in 0..MANY {
         expect(listed.iter().any(|(n, _)| *n == format!("f{i:02}")))?;
@@ -189,6 +193,7 @@ async fn system(root: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let (current, kind) = open(root, "@system/current", OpenFlags::NO_FOLLOW, reactor)
         .await
         .kept()?;
+
     expect(kind == NodeType::Symlink)?;
     let version = ok(current.read_link().await)?.target;
     expect(!version.is_empty() && !version.contains('/'))?;
@@ -205,6 +210,7 @@ async fn system(root: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
                 .any(|(n, t)| n == dir && *t == NodeType::Directory),
         )?;
     }
+
     let (_, kind) = open(root, "@system/current/drivers", OpenFlags(0), reactor)
         .await
         .kept()?;
@@ -219,6 +225,7 @@ async fn booted(root: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let (system, kind) = open(root, "system", OpenFlags(0), reactor).await.kept()?;
     expect(kind == NodeType::Directory)?;
     let listed = names(&system).await.must()?;
+
     for dir in VERSION_DIRS {
         expect(
             listed
@@ -239,6 +246,7 @@ async fn booted(root: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     expect(ok(manager.get_attributes().await)?.attributes.size > 0)?;
     let create = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
     let written = open(root, "system/new", create, reactor).await;
+
     expect(matches!(written, Err(Some(Error::ReadOnly))))?;
     let made = open(root, "system", create, reactor).await;
     expect(matches!(made, Err(Some(Error::AccessDenied))))?;
@@ -254,6 +262,7 @@ async fn booted(root: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
 async fn names(dir: &NodeAsyncClient) -> Option<Vec<(String, NodeType)>> {
     let mut names = Vec::new();
     let mut cookie = 0;
+
     loop {
         let read = ok(dir.read_directory(cookie, false).await)?;
         if read.entries.is_empty() {
@@ -274,6 +283,7 @@ async fn watches(dir: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let mask =
         WatchMask::CREATED.0 | WatchMask::REMOVED.0 | WatchMask::MODIFIED.0 | WatchMask::MOVED.0;
     ok(dir.watch(WatchMask(mask), 7, client).await)?;
+
     let create = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
     let (x, _) = open(dir, "x", create, reactor).await.kept()?;
     ok(x.write(0, b"1".to_vec()).await)?;
@@ -288,6 +298,7 @@ async fn watches(dir: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
             return None;
         };
         expect(message.cookie == 7)?;
+
         let events: Vec<(WatchKind, u32, String)> = message
             .events
             .into_iter()
@@ -306,6 +317,7 @@ async fn watches(dir: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
         ],
         alloc::vec![(WatchKind::Removed, 0, String::from("y"))],
     ];
+
     expect(moved != 0 && changes == expected)?;
     ok(dir.unwatch(7).await)?;
     expect(failed(dir.unwatch(7).await) == Some(Error::NotFound))?;
@@ -323,6 +335,7 @@ async fn links(dir: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let (link, kind) = open(dir, "near", OpenFlags::NO_FOLLOW, reactor)
         .await
         .kept()?;
+
     expect(kind == NodeType::Symlink && ok(link.read_link().await)?.target == "file")?;
     // A link that leads out of the directory comes back for the client
     // to follow, with the rest of the path.
@@ -342,6 +355,7 @@ async fn links(dir: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let token = ok(dir.get_token().await)?.token;
     ok(dir.rename("hard".into(), token, "moved".into()).await)?;
     let old = open(dir, "hard", OpenFlags(0), reactor).await;
+
     expect(matches!(old, Err(Some(Error::NotFound))))?;
     let (moved, _) = open(dir, "moved", OpenFlags(0), reactor).await.kept()?;
     expect(ok(moved.read(0, 100).await)?.data == b"hello btrfs!")?;
@@ -362,6 +376,7 @@ async fn clones(dir: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &Reactor
     ok(copy.clone_range(reader(file).await?, 0, 0, 12).await)?;
     expect(ok(copy.read(0, 100).await)?.data == b"hello btrfs!")?;
     let (whole, _) = open(dir, "whole", create, reactor).await.kept()?;
+
     ok(whole.clone_range(reader(file).await?, 0, 0, 0).await)?;
     expect(ok(whole.read(0, 100).await)?.data == b"hello btrfs!")?;
     let unaligned = whole.clone_range(reader(file).await?, 0, 100, 12).await;
@@ -382,6 +397,7 @@ async fn clones(dir: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &Reactor
 /// "hello btrfs!" again after.
 async fn memory(file: &NodeAsyncClient, process: sys::Handle) -> Option<()> {
     let shared = ok(file.get_memory_object(MemoryFlags(0)).await)?.memory;
+
     let view = map(shared.raw(), process, PERM_READ)?;
     expect(bytes(view, 12) == b"hello btrfs!")?;
     ok(file.write(0, b"HELLO".to_vec()).await)?;
@@ -397,6 +413,7 @@ async fn memory(file: &NodeAsyncClient, process: sys::Handle) -> Option<()> {
     expect(bytes(view, 12) == b"JELLO btrfs!" && bytes(copy, 12) == b"HELLO btrfs!")?;
     ok(file.sync().await)?;
     let execute = file.get_memory_object(MemoryFlags::EXECUTE).await;
+
     expect(failed(execute) == Some(Error::AccessDenied))?;
     for at in [view, copy, window] {
         // SAFETY: the call takes no pointers; a page is mapped at `at`.
@@ -415,6 +432,7 @@ async fn memory(file: &NodeAsyncClient, process: sys::Handle) -> Option<()> {
 /// from from being given. `file` holds "hello btrfs!".
 async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let runner = open_runner(root, reactor).await.must()?;
+
     let object = got(
         "an object to run from",
         ok(runner.get_memory_object(MemoryFlags::EXECUTE).await),
@@ -429,6 +447,7 @@ async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &React
         "busy truncating",
         failed(file.truncate(0).await) == Some(Error::Busy),
     )?;
+
     step(
         "busy writable object",
         failed(file.get_memory_object(MemoryFlags::WRITE).await) == Some(Error::Busy),
@@ -444,6 +463,7 @@ async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &React
     drop(object);
     drop(runner);
     changeable(file, reactor).await.must()?;
+
     // A writable object keeps an object to run from from being given
     // until it is unreferenced and has no dirty page.
     let writable = got(
@@ -465,6 +485,7 @@ async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &React
         }
         let _ = reactor.sleep_until(crate::now() + SETTLE_STEP).await;
     }
+
     let given = got("an object to run from at last", given)?;
     drop(given);
     drop(runner);
@@ -491,6 +512,7 @@ fn got<T>(what: &str, value: Option<T>) -> Option<T> {
 async fn open_runner(root: &NodeAsyncClient, reactor: &Reactor) -> Option<NodeAsyncClient> {
     let (node, server) = endpoints::<Node>().kept()?;
     let rights = Rights(Rights::READ.0 | Rights::EXECUTE.0);
+
     ok(root
         .open(
             "btrfs-test/file".into(),
@@ -541,6 +563,7 @@ async fn case_insensitive(
     reactor: &Reactor,
 ) -> Option<()> {
     let folded = OpenFlags::CASE_INSENSITIVE;
+
     let create = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
     open(dir, "Straße", create, reactor).await.kept()?;
     let (found, kind) = open(dir, "STRAẞE", folded, reactor).await.kept()?;
@@ -558,6 +581,7 @@ async fn case_insensitive(
         reactor,
     )
     .await;
+
     expect(matches!(taken, Err(Some(Error::Exists))))?;
     let (_, kind) = open(root, "BTRFS-TEST/STRAßE", folded, reactor)
         .await
@@ -574,6 +598,7 @@ async fn case_insensitive(
     let listed = names(dir).await.must()?;
     let (first, _) = listed.iter().find(|(n, _)| n == "dup" || n == "DUP")?;
     let (want, _) = open(dir, first, OpenFlags(0), reactor).await.kept()?;
+
     let (got, _) = open(dir, "Dup", folded, reactor).await.kept()?;
     let inode =
         async |node: &NodeAsyncClient| Some(ok(node.get_attributes().await)?.attributes.inode);
@@ -593,6 +618,7 @@ async fn case_insensitive(
     ok(linked)?;
     let token = ok(ci.get_token().await)?.token;
     let taken = ci.link("strasse".into(), token, "Linked".into()).await;
+
     expect(failed(taken) == Some(Error::NotFound))?;
     let token = ok(ci.get_token().await)?.token;
     let taken = ci.link("straße".into(), token, "linked".into()).await;
@@ -618,6 +644,7 @@ async fn case_insensitive(
     )?;
     let (one, _) = open(dir, "one", OpenFlags(0), reactor).await.kept()?;
     expect(inode(&one).await? == moved)?;
+
     let (clone, server) = endpoints::<Node>().kept()?;
     ok(ci
         .clone(server, Rights(Rights::READ.0 | Rights::WRITE.0))
@@ -648,6 +675,7 @@ async fn connect_subvolumes(
                 let connected = directory
                     .connect(SUBVOLUMES.into(), Some(instance), server.into_handle())
                     .await;
+
                 if matches!(connected, Ok(Ok(_))) {
                     return Some(SubvolumesAsyncClient::new(
                         ClientEnd::new(client.into_handle()),
@@ -656,6 +684,7 @@ async fn connect_subvolumes(
                 }
             }
         }
+
         if crate::now() > deadline {
             return None;
         }
@@ -667,6 +696,7 @@ async fn connect_subvolumes(
 async fn list_all(subvolumes: &SubvolumesAsyncClient) -> Option<Vec<SubvolumeInfo>> {
     let mut all = Vec::new();
     let mut cursor = 0;
+
     loop {
         let listed = ok(subvolumes.list(cursor).await)?;
         if listed.subvolumes.is_empty() {
@@ -714,6 +744,7 @@ async fn subvolumes(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Opti
     ok(subvolumes.set_read_only("btrfs-snap".into(), false).await)?;
     expect(has(&list_all(&subvolumes).await?, "btrfs-snap", false))?;
     expect(failed(subvolumes.create("../x".into()).await) == Some(Error::Invalid))?;
+
     expect(failed(subvolumes.delete("missing".into()).await) == Some(Error::NotFound))?;
     for path in ["btrfs-snap", "btrfs-subvol"] {
         ok(subvolumes.delete(path.into()).await)?;

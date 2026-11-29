@@ -19,6 +19,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use mikros_rt::exec::Reactor;
+
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::gpu::{
@@ -34,6 +35,7 @@ const INPUT: &str = "device.input";
 /// How often the devices are looked for, so that those added later, or
 /// again after their driver restarted, reach the owner.
 const POLL: i64 = SECOND;
+
 /// How long, and how often, a device is opened again while the
 /// connection of the previous owner is still being closed.
 const REOPEN_FOR: i64 = 2 * SECOND;
@@ -69,6 +71,7 @@ pub struct Seats {
     /// Whether a desktop is installed, which gives it screen 1.
     desktop: bool,
     console: Rc<SeatAsyncClient>,
+
     /// The `Seat` channels of the compositor in greeter mode and of the
     /// compositor of a user's session, while they run.
     greeter: RefCell<Option<Rc<SeatAsyncClient>>>,
@@ -85,6 +88,7 @@ pub struct Seats {
     generation: Cell<u64>,
     /// Whether devices are being given, which happens once at a time.
     giving: Cell<bool>,
+
     /// Whether the console has the seat for a question, which a
     /// compositor that starts meanwhile does not take.
     lent: Cell<bool>,
@@ -113,6 +117,7 @@ impl Seats {
             greeter: RefCell::new(None),
             desktop_seat: RefCell::new(None),
             owner: Cell::new(Owner::Console),
+
             leases: RefCell::new(Vec::new()),
             displays: RefCell::new(BTreeSet::new()),
             inputs: RefCell::new(BTreeSet::new()),
@@ -172,6 +177,7 @@ impl Seats {
         for lease in self.leases.borrow_mut().drain(..) {
             let _ = objects::signal(lease.raw(), 0, SIGNALED);
         }
+
         self.displays.borrow_mut().clear();
         self.inputs.borrow_mut().clear();
         self.owner.set(owner);
@@ -222,6 +228,7 @@ impl Seats {
             return;
         }
         *self.desktop_seat.borrow_mut() = None;
+
         if let Some(screen) = screen
             && self.shown.get() == 1
         {
@@ -264,11 +271,13 @@ impl Seats {
             mikros_rt::log!(Info, "sessionmgr: there is no screen {screen}");
             return;
         }
+
         // A switch that the user asks for while the text console asks a
         // question moves the devices to the owner of the screen
         // (MIKSPEC-0057.R45); the question stays open.
         self.shown.set(screen);
         self.lent.set(false);
+
         if self.owner_of(screen) == Owner::Console {
             if self.owner.get() != Owner::Console {
                 self.give(Owner::Console).await;
@@ -286,6 +295,7 @@ impl Seats {
             let _ = self.reactor.sleep_until(now() + REOPEN_EVERY).await;
         }
         let generation = self.generation.get();
+
         let owner = self.owner.get();
         if let Some(seat) = self.seat(owner) {
             self.hand_out_displays(&seat, generation).await;
@@ -309,6 +319,7 @@ impl Seats {
             if !self.displays.borrow().is_empty() {
                 return;
             }
+
             let Some(device) = connect::<Gpu>(&self.directory, GPU, &instance).await else {
                 continue;
             };
@@ -327,6 +338,7 @@ impl Seats {
                 else {
                     return;
                 };
+
                 match device.open_display(server, Some(revoke)).await {
                     Ok(Ok(_)) => break Some(display),
                     Ok(Err(Status::AlreadyExists)) if now() < until => {
@@ -343,6 +355,7 @@ impl Seats {
             if self.generation.get() != generation {
                 return;
             }
+
             match seat.add_display(instance.clone(), display) {
                 Ok(()) => mikros_rt::log!(
                     Info,
@@ -375,6 +388,7 @@ impl Seats {
                 else {
                     return;
                 };
+
                 match input.open(server, Some(revoke)).await {
                     Ok(Ok(_)) => break Some(device),
                     Ok(Err(Status::AlreadyExists)) if now() < until => {
@@ -421,6 +435,7 @@ impl Seats {
             match event {
                 SeatEvent::OnSwitchRequested(e) => {
                     let desktops = &requests.desktops;
+
                     if self.desktop && e.screen == 1 && !self.compositor_runs() {
                         if desktops.fallback.get() {
                             mikros_rt::log!(Info, "sessionmgr: no desktop runs for screen 1");

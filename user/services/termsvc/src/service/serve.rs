@@ -11,6 +11,7 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
+
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::service::ClientIdentity;
 use mikros_rt::interfaces::mikros::terminal::{
@@ -101,6 +102,7 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                 let set = set_attributes(&c, &q.terminal, &q.attributes, q.when).await;
                 r.reply(s, set.map(|()| TerminalSetAttributesResponse {}))
             }
+
             R::GetWindowSize(q, r) => {
                 let got = c.tty(&q.terminal).map(|t| TerminalGetWindowSizeResponse {
                     size: window(t.size.get()),
@@ -120,6 +122,7 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                 });
                 r.reply(s, got)
             }
+
             R::SetForeground(q, r) => {
                 let set = match c.tty(&q.terminal) {
                     Ok(t) => jobs::set_foreground(&c.service, &t, &c.client, q.pgid).await,
@@ -127,6 +130,7 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                 };
                 r.reply(s, set.map(|()| TerminalSetForegroundResponse {}))
             }
+
             R::MakeControlling(q, r) => {
                 let made = match c.tty(&q.terminal) {
                     Ok(t) => jobs::make_controlling(&c.service, &t, &c.client).await,
@@ -145,6 +149,7 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                 };
                 r.reply(s, drained)
             }
+
             R::Flush(q, r) => {
                 let flushed = c.tty(&q.terminal).map(|t| {
                     flush(&t, q.queues);
@@ -166,11 +171,13 @@ pub async fn serve(service: Rc<Service>, end: ServerEnd<Terminal>, client: Clien
                 let written = write(&c, &q.terminal, q.data, q.deadline).await;
                 r.reply(s, written.map(|written| TerminalWriteResponse { written }))
             }
+
             R::GetReadiness(q, r) => {
                 let got =
                     readiness(&c, &q.terminal).map(|event| TerminalGetReadinessResponse { event });
                 r.reply(s, got)
             }
+
             R::GetNumber(q, r) => {
                 let got = c
                     .tty(&q.terminal)
@@ -204,6 +211,7 @@ async fn set_attributes(
     when: When,
 ) -> Result<(), Status> {
     let t = c.tty(token)?;
+
     match when {
         When::Now => {}
         When::Drain => drain(&t).await,
@@ -213,6 +221,7 @@ async fn set_attributes(
         }
         When::Unknown(_) => return Err(Status::InvalidArgs),
     }
+
     t.discipline.borrow_mut().set_attributes(attributes(w));
     t.update();
     Ok(())
@@ -221,6 +230,7 @@ async fn set_attributes(
 fn readiness(c: &Connection, token: &OwnedHandle) -> Result<OwnedHandle, Status> {
     let t = c.tty(token)?;
     let id = crate::service::koid(token).ok_or(Status::BadHandle)?;
+
     let event = match c.readiness.borrow().get(&id) {
         Some(event) => event.clone(),
         None => {
@@ -264,6 +274,7 @@ async fn read(
 ) -> Result<Vec<u8>, Status> {
     let t = c.tty(token)?;
     let count = count as usize;
+
     if count > TRANSFER_MAX {
         return Err(Status::OutOfRange);
     }
@@ -282,6 +293,7 @@ async fn read(
             let a = d.attributes;
             let canonical = a.local(crate::terminal::termios::ICANON);
             let cc = a.control_chars;
+
             (
                 canonical,
                 usize::from(cc[VMIN]),
@@ -298,6 +310,7 @@ async fn read(
                     || (min > 0 && (available >= min.min(count) || (available > 0 && expired)))
             }
         };
+
         if ready {
             let got = t.discipline.borrow_mut().read(count);
             t.update();
@@ -319,6 +332,7 @@ async fn read(
                 false => Status::TimedOut,
             });
         }
+
         let until = match timer {
             Some(at) => at.min(deadline),
             None => deadline,
@@ -354,6 +368,7 @@ async fn write(
             t.queue_output(&out);
             return Ok(data.len() as u32);
         }
+
         if now() >= deadline {
             return Err(match nonblocking {
                 true => Status::ShouldWait,

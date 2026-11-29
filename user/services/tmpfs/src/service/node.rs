@@ -7,6 +7,7 @@ use crate::service::watch::event;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
+
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::future::poll_fn;
@@ -30,6 +31,7 @@ struct Connection {
     /// apply to, and whom the nodes it makes belong to.
     subject: Option<Subject>,
     cursor: u64,
+
     append: bool,
     /// Whether the connection looks names up case-insensitively, as it was
     /// opened with `CASE_INSENSITIVE` (MIKSPEC-0071.R17).
@@ -59,6 +61,7 @@ pub async fn serve(
         fs,
         node,
         rights,
+
         subject,
         cursor: 0,
         append,
@@ -75,6 +78,7 @@ pub async fn serve(
             NodeRequest::Lock(q, r) if q.wait => {
                 let waiter = Connection {
                     fs: connection.fs.clone(),
+
                     node,
                     rights,
                     subject: connection.subject,
@@ -84,6 +88,7 @@ pub async fn serve(
                     owner,
                     closed: closed.clone(),
                 };
+
                 let server = server.clone();
                 connection.fs.spawner.spawn(async move {
                     let locked = waiter.lock(q).await;
@@ -140,6 +145,7 @@ fn failed(e: Failed) -> Error {
 impl Connection {
     fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
+
         // A reply that cannot be sent means that the client went away,
         // which the next read finds.
         let _ = match request {
@@ -150,6 +156,7 @@ impl Connection {
                     attributes.map(|attributes| NodeGetAttributesResponse { attributes }),
                 )
             }
+
             R::SetAttributes(q, r) => r.reply(s, self.set_attributes(q)),
             R::Clone(q, r) => r.reply(s, self.clone(q)),
             // Nothing is ever more durable than memory.
@@ -173,6 +180,7 @@ impl Connection {
                     .map(|_| q.data.len() as u32);
                 r.reply(s, written.map(|written| NodeWriteResponse { written }))
             }
+
             R::Append(q, r) => r.reply(
                 s,
                 self.write(None, &q.data)
@@ -194,6 +202,7 @@ impl Connection {
             R::GetToken(_, r) => r.reply(s, self.token()),
             R::Rename(q, r) => r.reply(s, self.rename(q).map(|()| NodeRenameResponse {})),
             R::Link(q, r) => r.reply(s, self.link(q).map(|()| NodeLinkResponse {})),
+
             R::CreateSymlink(q, r) => {
                 let created = self.create_symlink(&q.name, q.target);
                 r.reply(s, created.map(|()| NodeCreateSymlinkResponse {}))
@@ -217,6 +226,7 @@ impl Connection {
                 self.unlock(q.start, q.length)
                     .map(|()| NodeUnlockResponse {}),
             ),
+
             R::Watch(q, r) => r.reply(s, self.watch(q).map(|()| NodeWatchResponse {})),
             R::Unwatch(q, r) => r.reply(s, self.unwatch(q.cookie).map(|()| NodeUnwatchResponse {})),
             R::BindSocket(q, r) => {
@@ -242,6 +252,7 @@ impl Connection {
     fn allowed(&self, id: Id, rights: Rights) -> Result<(), Error> {
         self.require(rights)?;
         let tree = self.fs.tree.borrow();
+
         let node = tree.get(id).ok_or(Error::NotFound)?;
         let subject = self.subject.as_ref();
         match mikros_acl::permits(subject, node.acl.as_deref(), node.owner, rights.0) {
@@ -290,6 +301,7 @@ impl Connection {
             let node = tree.get(self.node).ok_or(Error::NotFound)?;
             (node.owner, node.is_directory())
         };
+
         if q.default && !directory {
             return Err(Error::NotDirectory);
         }
@@ -306,6 +318,7 @@ impl Connection {
         }
         let mut tree = self.fs.tree.borrow_mut();
         let node = tree.get_mut(self.node).ok_or(Error::NotFound)?;
+
         match (q.default, list) {
             (true, list) => node.default_acl = list,
             (false, Some(list)) => {
@@ -314,6 +327,7 @@ impl Connection {
             }
             (false, None) => {}
         }
+
         node.times.changed = fs::now();
         drop(tree);
         self.fs.changed(self.node, WatchKind::Attributes);
@@ -327,6 +341,7 @@ impl Connection {
         if self.subject.is_some() {
             return Err(Error::BadState);
         }
+
         let subject = Subject {
             user: q.user,
             app: q.app,
@@ -356,6 +371,7 @@ impl Connection {
             Kind::Symlink(t) => (NodeType::Symlink, t.len() as u64, 0),
             Kind::Socket(_) => (NodeType::Socket, 0, 0),
         };
+
         Ok(Attributes {
             r#type,
             mode: node.mode,
@@ -363,6 +379,7 @@ impl Connection {
             size,
             allocated,
             links: tree.links(id),
+
             inode: id,
             created: node.times.created,
             modified: node.times.modified,
@@ -378,6 +395,7 @@ impl Connection {
             return Err(Error::AccessDenied);
         }
         let mut tree = self.fs.tree.borrow_mut();
+
         let node = tree.get_mut(self.node).ok_or(Error::NotFound)?;
         node.owner = owner;
         node.times.changed = fs::now();
@@ -396,6 +414,7 @@ impl Connection {
         if q.mask.contains(AttributeMask::MODE) {
             node.mode = q.mode & MODE_BITS;
         }
+
         if q.mask.contains(AttributeMask::ACCESSED) {
             node.times.accessed = q.accessed;
         }
@@ -430,6 +449,7 @@ impl Connection {
         );
         let budget = new.then(|| self.fs.budget_of(self.node)).flatten();
         let mut tree = self.fs.tree.borrow_mut();
+
         match &mut tree.get_mut(self.node).ok_or(Error::NotFound)?.kind {
             Kind::File(file) => {
                 if file.mem.is_none() {
@@ -464,6 +484,7 @@ impl Connection {
     fn memory(&self, flags: MemoryFlags) -> Result<NodeGetMemoryObjectResponse, Error> {
         let read = self.allowed(self.node, Rights::READ).is_ok();
         let may_execute = self.allowed(self.node, Rights::EXECUTE).is_ok();
+
         if !read && !may_execute {
             return Err(Error::AccessDenied);
         }
@@ -478,6 +499,7 @@ impl Connection {
             self.allowed(self.node, Rights::WRITE)?;
         }
         let rights = memory_rights(read, write, execute);
+
         let memory = self.with_file(|file| {
             let made = if private {
                 file.private(rights)
@@ -495,6 +517,7 @@ impl Connection {
     /// does.
     async fn lock(&self, q: NodeLockRequest) -> Result<(), Error> {
         self.with_file(|_| Ok(()))?;
+
         let exclusive = match q.kind {
             LockKind::Shared => false,
             LockKind::Exclusive => true,
@@ -512,6 +535,7 @@ impl Connection {
                 return Poll::Ready(Err(Error::Io));
             }
             let waker = q.wait.then_some(cx.waker());
+
             match self
                 .fs
                 .try_lock(self.node, self.owner, exclusive, range, waker)
@@ -549,6 +573,7 @@ impl Connection {
             self.new_owner(),
             fs::now(),
         );
+
         drop(tree);
         created.map_err(fs::error)?;
         self.fs
@@ -565,6 +590,7 @@ impl Connection {
         self.require(Rights::WRITE)?;
         let (_, id) = self.find(self.node, &q.name)?.ok_or(Error::NotFound)?;
         let tree = self.fs.tree.borrow();
+
         let Some(Kind::Socket(socket)) = tree.get(id).map(|n| &n.kind) else {
             return Err(Error::Invalid);
         };
@@ -604,6 +630,7 @@ impl Connection {
     /// where it went.
     fn write(&self, offset: Option<u64>, data: &[u8]) -> Result<u64, Error> {
         self.allowed(self.node, Rights::WRITE)?;
+
         let at = self.with_file(|file| {
             let at = offset.unwrap_or(file.size);
             if at
@@ -614,6 +641,7 @@ impl Connection {
             }
             file.write(at, data).map(|()| at).map_err(failed)
         })?;
+
         self.modified();
         self.fs.changed(self.node, WatchKind::Modified);
         Ok(at)
@@ -649,6 +677,7 @@ impl Connection {
             SeekOrigin::End => size,
             SeekOrigin::Unknown(_) => return Err(Error::Invalid),
         };
+
         let position = i128::from(base) + i128::from(offset);
         self.cursor = u64::try_from(position).map_err(|_| Error::Invalid)?;
         Ok(NodeSeekResponse {
@@ -671,6 +700,7 @@ impl Connection {
         }
         let no_follow = q.flags.contains(OpenFlags::NO_FOLLOW);
         let folded = q.flags.contains(OpenFlags::CASE_INSENSITIVE);
+
         let create = q.flags.contains(OpenFlags::CREATE);
         let want_dir = q.flags.contains(OpenFlags::DIRECTORY) || q.path.ends_with('/');
         let resolved = self
@@ -696,6 +726,7 @@ impl Connection {
                 };
                 let mode = q.mode & MODE_BITS;
                 let mut tree = self.fs.tree.borrow_mut();
+
                 let id = tree
                     .create(parent, &name, kind, mode, self.new_owner(), fs::now())
                     .map_err(fs::error)?;
@@ -704,6 +735,7 @@ impl Connection {
                 self.fs.watches.notify(parent, &[created]);
                 id
             }
+
             Resolved::Missing { .. } => return Err(Error::NotFound),
             Resolved::Node(_) if q.flags.contains(OpenFlags::CREATE | OpenFlags::EXCLUSIVE) => {
                 return Err(Error::Exists);
@@ -718,6 +750,7 @@ impl Connection {
         if r#type == NodeType::Socket {
             return Err(Error::Invalid);
         }
+
         if q.flags.contains(OpenFlags::TRUNCATE) && r#type == NodeType::File {
             self.allowed(id, Rights::WRITE)?;
             let mut tree = self.fs.tree.borrow_mut();
@@ -727,6 +760,7 @@ impl Connection {
             drop(tree);
             self.fs.changed(id, WatchKind::Modified);
         }
+
         let append = q.flags.contains(OpenFlags::APPEND);
         self.fs
             .serve(q.node, id, q.rights, self.subject, append, folded);
@@ -748,6 +782,7 @@ impl Connection {
             .borrow()
             .list(self.node, cookie, ENTRIES_MAX)
             .map_err(fs::error)?;
+
         let mut entries = Vec::with_capacity(found.len());
         for (name, id) in found {
             let attrs = self.attributes(id)?;
@@ -773,6 +808,7 @@ impl Connection {
             .tree
             .borrow_mut()
             .unlink(self.node, name, directory, fs::now());
+
         let removed = removed.map_err(fs::error)?;
         self.fs
             .watches
@@ -801,6 +837,7 @@ impl Connection {
         let to = self.fs.token_dir(&q.target).ok_or(Error::CrossDevice)?;
         self.allowed(to, Rights::WRITE)?;
         let (name, moved) = self.find(self.node, &q.name)?.ok_or(Error::NotFound)?;
+
         // An entry equal to the new name under case folding is replaced as
         // one of exactly that name: the moved entry takes that entry's own
         // name, which replaces it, and then the new name as given. The
@@ -809,6 +846,7 @@ impl Connection {
             Some((own, id)) if own != q.new_name && !(id == moved && to == self.node) => Some(own),
             _ => None,
         };
+
         let q = NodeRenameRequest { name, ..q };
         let target = replacing.as_deref().unwrap_or(&q.new_name);
         let mut tree = self.fs.tree.borrow_mut();
@@ -831,9 +869,11 @@ impl Connection {
             self.fs.watches.notify(self.node, &[from]);
             self.fs.watches.notify(to, &[into]);
         }
+
         self.fs
             .watches
             .notify(moved, &[event(WatchKind::SelfMoved, 0, "")]);
+
         if let Some(replaced) = replaced
             && replaced.last
         {
@@ -851,6 +891,7 @@ impl Connection {
         self.allowed(self.node, Rights::WRITE)?;
         let to = self.fs.token_dir(&q.target).ok_or(Error::CrossDevice)?;
         self.allowed(to, Rights::WRITE)?;
+
         let (name, a) = self.find(self.node, &q.name)?.ok_or(Error::NotFound)?;
         let (other, b) = self.find(to, &q.other_name)?.ok_or(Error::NotFound)?;
         self.fs
@@ -868,6 +909,7 @@ impl Connection {
             self.fs
                 .watches
                 .notify(from, &[event(WatchKind::MovedFrom, cookie, old)]);
+
             self.fs
                 .watches
                 .notify(into, &[event(WatchKind::MovedTo, cookie, new)]);
@@ -885,6 +927,7 @@ impl Connection {
         let (name, _) = self.find(self.node, &q.name)?.ok_or(Error::NotFound)?;
         self.free_folded(to, &q.new_name)?;
         let q = NodeLinkRequest { name, ..q };
+
         let linked = self
             .fs
             .tree
@@ -905,6 +948,7 @@ impl Connection {
         }
         self.free_folded(self.node, name)?;
         let mut tree = self.fs.tree.borrow_mut();
+
         let created = tree.create(
             self.node,
             name,
@@ -913,6 +957,7 @@ impl Connection {
             self.new_owner(),
             fs::now(),
         );
+
         drop(tree);
         created.map_err(fs::error)?;
         self.fs
@@ -942,6 +987,7 @@ impl Connection {
 
     fn read_link(&self) -> Result<NodeReadLinkResponse, Error> {
         self.allowed(self.node, Rights::READ)?;
+
         match &self
             .fs
             .tree
@@ -953,6 +999,7 @@ impl Connection {
             Kind::Symlink(target) => Ok(NodeReadLinkResponse {
                 target: target.clone(),
             }),
+
             _ => Err(Error::Invalid),
         }
     }
