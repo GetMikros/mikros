@@ -40,6 +40,7 @@ pub fn main() -> ExitCode {
         true => table::json(&processes),
         false => table::text(&processes, Paint::stdout(&run)),
     };
+
     let mut out = std::io::stdout().lock();
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::from(SUCCESS),
@@ -79,6 +80,7 @@ fn list() -> Result<Vec<Process>, String> {
             .entry(info.user)
             .or_insert_with(|| user_name(info.user))
             .clone();
+
         processes.push(Process {
             pid: info.pid,
             parent: info.parent,
@@ -86,6 +88,7 @@ fn list() -> Result<Vec<Process>, String> {
             session: info.session,
             login_session: info.login_session,
             user: info.user,
+
             user_name,
             app_id: info.app_id,
             path: info.path.to_string_lossy().into_owned(),
@@ -102,6 +105,7 @@ fn user_name(user: u32) -> String {
     }
     // SAFETY: the call takes no pointers.
     let entry = unsafe { getpwuid(user) };
+
     // SAFETY: a non-null entry and its name stay valid until the next
     // call of getpwuid.
     match unsafe { entry.as_ref() } {

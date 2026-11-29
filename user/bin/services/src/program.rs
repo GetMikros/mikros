@@ -33,12 +33,14 @@ pub fn main() -> ExitCode {
                 false => write(&listing::text(&services, Paint::stdout(&run))),
             }
         }
+
         Request::Call(call, name) => {
             let control = match directory.connect_unless_denied(SERVICE_CONTROL) {
                 Ok(Some(client)) => ServiceControlClient::new(client),
                 Ok(None) => return fail("not authorized"),
                 Err(why) => return fail(&why),
             };
+
             match call_on(&directory, &control, call, &name) {
                 Ok(()) => ExitCode::from(SUCCESS),
                 Err(why) => fail(&why),
@@ -51,11 +53,13 @@ pub fn main() -> ExitCode {
 fn list(directory: &Directory) -> Result<Vec<Service>, String> {
     let services = ServicesClient::new(directory.connect(SERVICES)?);
     let mut all = Vec::new();
+
     loop {
         let after = all.last().map(|s: &Service| s.name.clone());
         let page = services
             .list(after, FOREVER)
             .map_err(|e| format!("List failed: {e:?}"))?;
+
         all.extend(page.entries.into_iter().map(|e| Service {
             name: e.name,
             state: listing::lowercase(&format!("{:?}", e.state)),
@@ -65,6 +69,7 @@ fn list(directory: &Directory) -> Result<Vec<Service>, String> {
             exit_status: e.exit_status,
             enabled: e.enabled,
         }));
+
         if !page.more {
             return Ok(all);
         }
@@ -91,6 +96,7 @@ fn call_on(
                 false => Ok(()),
             })
         }),
+
         Call::Disable { now } => control.disable(name.into(), FOREVER).map(|r| {
             r.map(drop).and_then(|()| match now {
                 true => now_too(control.stop(name.into(), FOREVER).map(|r| r.map(drop))),
@@ -105,6 +111,7 @@ fn call_on(
         Ok(Err(status)) => listing::lowercase(&format!("{status:?}")),
         Err(error) => return Err(format!("{name}: {error:?}")),
     };
+
     // A service in the wrong state is named with the state it is in.
     let state = list(directory)
         .ok()

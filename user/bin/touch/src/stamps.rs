@@ -138,6 +138,7 @@ fn civil(date: (i64, u32, u32), time: (u32, u32, u32), leap: bool) -> Option<Civ
         && hour < 24
         && minute < 60
         && (second < 60 || (leap && second == 60));
+
     ok.then_some(Civil {
         year,
         month,
@@ -179,6 +180,7 @@ pub fn stamp(text: &str, this_year: i64) -> Option<When> {
         12 => (main[..4].parse().ok()?, &main[4..]),
         _ => return None,
     };
+
     let date = (year, two(rest, 0)?, two(rest, 2)?);
     let time = (two(rest, 4)?, two(rest, 6)?, second);
     Some(When::Civil(civil(date, time, true)?, 0, Zone::Local))
@@ -193,6 +195,7 @@ pub fn date(text: &str, today: Today) -> Option<When> {
         "tomorrow" => return Some(When::Now(DAY)),
         _ => {}
     }
+
     if let Some(seconds) = text.strip_prefix('@') {
         let (whole, nanos) = split_fraction(seconds)?;
         let negative = whole.starts_with('-');
@@ -200,6 +203,7 @@ pub fn date(text: &str, today: Today) -> Option<When> {
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
+
         let value: i64 = digits.parse().ok()?;
         return Some(match (negative, nanos) {
             (false, _) => When::Seconds(value, nanos),
@@ -221,6 +225,7 @@ pub fn date(text: &str, today: Today) -> Option<When> {
         Some((time, nanos, rest)) => (Some(time), nanos, rest),
         None => (None, 0, rest),
     };
+
     let date = match (date, time) {
         (None, None) => return None,
         (Some(date), _) => date,
@@ -240,6 +245,7 @@ fn leading_date(text: &str) -> Option<((i64, u32, u32), &str)> {
     let year: i64 = text[..digits].parse().ok()?;
     let rest = &text[digits + 1..];
     let month = two(rest, 0)?;
+
     if rest.as_bytes().get(2) != Some(&b'-') {
         return None;
     }
@@ -262,6 +268,7 @@ fn leading_time(text: &str) -> Option<((u32, u32, u32), u32, &str)> {
     let mut rest = &text[5..];
     let mut second = 0;
     let mut nanos = 0;
+
     if let Some(after) = rest.strip_prefix(':') {
         second = two(after, 0)?;
         rest = &after[2..];
@@ -284,6 +291,7 @@ fn split_fraction(text: &str) -> Option<(&str, u32)> {
     if fraction.is_empty() || !fraction.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
+
     let mut nanos = 0;
     for i in 0..9 {
         let digit = fraction
@@ -307,6 +315,7 @@ fn zone(text: &str) -> Option<Zone> {
         b'-' => -1,
         _ => return None,
     };
+
     let digits = text[1..].replacen(':', "", 1);
     let (hours, minutes) = match digits.len() {
         2 => (two(&digits, 0)?, 0),
@@ -356,6 +365,7 @@ mod tests {
             stamp("202402291200.60", 2026),
             local((2024, 2, 29), (12, 0, 60))
         );
+
         for bad in [
             "",
             "1118093",
@@ -376,6 +386,7 @@ mod tests {
         assert_eq!(date(" Yesterday ", TODAY), Some(When::Now(-DAY)));
         assert_eq!(date("tomorrow", TODAY), Some(When::Now(DAY)));
         assert_eq!(date("@0", TODAY), Some(When::Seconds(0, 0)));
+
         assert_eq!(
             date("@1794733687.5", TODAY),
             Some(When::Seconds(1_794_733_687, 500_000_000))
@@ -393,6 +404,7 @@ mod tests {
             date("2026-11-15 09:08", TODAY),
             local((2026, 11, 15), (9, 8, 0))
         );
+
         assert_eq!(
             date("2026-11-15T09:08:07.25Z", TODAY),
             Some(When::Civil(
@@ -410,6 +422,7 @@ mod tests {
                 Zone::Offset(5400)
             ))
         );
+
         assert_eq!(
             date("2026-11-15 09:08-0500", TODAY),
             Some(When::Civil(
@@ -457,6 +470,7 @@ mod tests {
             Parsed::Run(run) => Which::of(&run),
             other => panic!("{other:?}"),
         };
+
         let both = Which {
             access: true,
             modified: true,

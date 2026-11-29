@@ -29,6 +29,7 @@ pub struct Creator<'a, W: Write> {
     written: u64,
     select: &'a mut Select,
     report: &'a mut dyn Report,
+
     /// The first name of each file with more than one, by device and
     /// inode.
     names: HashMap<(u64, u64), String>,
@@ -47,6 +48,7 @@ impl<'a, W: Write> Creator<'a, W> {
     ) -> Creator<'a, W> {
         Creator {
             out,
+
             written: 0,
             select,
             report,
@@ -83,6 +85,7 @@ impl<'a, W: Write> Creator<'a, W> {
             }
         }
         let parts: Vec<&str> = name.split('/').collect();
+
         if let Some(last) = parts.iter().rposition(|p| *p == "..") {
             if !self.told.1 {
                 self.told.1 = true;
@@ -105,6 +108,7 @@ impl<'a, W: Write> Creator<'a, W> {
                 return Ok(());
             }
         };
+
         if self.select.excluded(&name) {
             return Ok(());
         }
@@ -119,6 +123,7 @@ impl<'a, W: Write> Creator<'a, W> {
             let mut folder = name.trim_end_matches('/').to_string();
             folder.push('/');
             self.write_entry(&metadata, folder.clone(), Kind::Folder, String::new())?;
+
             let mut children: Vec<_> = match fs::read_dir(path) {
                 Ok(listing) => listing
                     .filter_map(|item| match item {
@@ -130,6 +135,7 @@ impl<'a, W: Write> Creator<'a, W> {
                         }
                     })
                     .collect(),
+
                 Err(e) => {
                     self.report
                         .error(&format!("cannot open folder {}: {e}", path.display()));
@@ -148,6 +154,7 @@ impl<'a, W: Write> Creator<'a, W> {
                     let target = target.to_string_lossy().into_owned();
                     self.write_entry(&metadata, name, Kind::Link, target)?;
                 }
+
                 Err(e) => self
                     .report
                     .error(&format!("cannot read {}: {e}", path.display())),
@@ -161,6 +168,7 @@ impl<'a, W: Write> Creator<'a, W> {
                 }
                 self.names.insert(key, name.clone());
             }
+
             match File::open(path) {
                 Ok(file) => self.write_file(&metadata, name, file)?,
                 Err(e) => self
@@ -172,6 +180,7 @@ impl<'a, W: Write> Creator<'a, W> {
                 "{name}: is not a file, folder or link, not stored"
             ));
         }
+
         Ok(())
     }
 
@@ -183,6 +192,7 @@ impl<'a, W: Write> Creator<'a, W> {
                 Kind::File => metadata.len(),
                 _ => 0,
             },
+
             mode: metadata.mode() & 0o7777,
             modified: metadata.mtime(),
             target,
@@ -211,6 +221,7 @@ impl<'a, W: Write> Creator<'a, W> {
         let mut data = file.take(entry.size);
         let mut buffer = vec![0; 64 * 1024];
         let mut copied = 0;
+
         loop {
             let got = match data.read(&mut buffer) {
                 Ok(0) => break,
@@ -221,6 +232,7 @@ impl<'a, W: Write> Creator<'a, W> {
                     break;
                 }
             };
+
             self.put(&buffer[..got])?;
             copied += got as u64;
         }
@@ -232,6 +244,7 @@ impl<'a, W: Write> Creator<'a, W> {
                 entry.path
             ));
             let zeros = vec![0; BLOCK];
+
             let mut left = missing;
             while left > 0 {
                 let n = left.min(BLOCK as u64) as usize;
@@ -239,6 +252,7 @@ impl<'a, W: Write> Creator<'a, W> {
                 left -= n as u64;
             }
         }
+
         let pad = entry.size.next_multiple_of(BLOCK as u64) - entry.size;
         self.put(&vec![0; pad as usize])
     }
@@ -297,6 +311,7 @@ pub mod tests {
         fs::set_permissions(s.join("d/b.txt"), fs::Permissions::from_mode(0o751)).unwrap();
         symlink("b.txt", s.join("d/link")).unwrap();
         fs::hard_link(s.join("d/b.txt"), s.join("d/sub/hard")).unwrap();
+
         let mut select = Select::new(&[], &["*.o"]);
         let mut told = Told::default();
         let mut creator = Creator::new(Vec::new(), &mut select, &mut told, None);
@@ -318,6 +333,7 @@ pub mod tests {
             (read[2].0.kind, read[2].0.target.as_str()),
             (Kind::Link, "b.txt")
         );
+
         assert_eq!(
             (read[4].0.kind, read[4].0.target.as_str()),
             (Kind::Hard, "d/b.txt")
@@ -339,6 +355,7 @@ pub mod tests {
         creator.add(&s.join("f"), "../up/f").unwrap();
         let bytes = creator.finish().unwrap();
         let read = entries(&bytes);
+
         assert_eq!(read[0].0.path, absolute.trim_start_matches('/'));
         assert_eq!(read[1].0.path, "up/f");
         assert_eq!(told.notes.len(), 2);
@@ -359,6 +376,7 @@ pub mod tests {
         let mut told = Told::default();
         let mut creator = Creator::new(Vec::new(), &mut select, &mut told, None);
         creator.add(&s.join("none"), "none").unwrap();
+
         creator.finish().unwrap();
         assert!(
             told.errors[0].starts_with("cannot access ")

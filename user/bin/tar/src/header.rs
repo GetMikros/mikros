@@ -18,6 +18,7 @@ pub enum Kind {
     Folder,
     /// A symbolic link.
     Link,
+
     Hard,
     /// A character or block device.
     Device,
@@ -32,6 +33,7 @@ impl Kind {
         match self {
             Kind::File => '-',
             Kind::Folder => 'd',
+
             Kind::Link => 'l',
             Kind::Hard => 'h',
             Kind::Device => 'c',
@@ -46,6 +48,7 @@ impl Kind {
             Kind::File => "file",
             Kind::Folder => "folder",
             Kind::Link => "link",
+
             Kind::Hard => "hardlink",
             Kind::Device => "device",
             Kind::Fifo => "fifo",
@@ -61,6 +64,7 @@ pub struct Entry {
     pub kind: Kind,
     /// The size of its data.
     pub size: u64,
+
     /// The stored mode, without the type.
     pub mode: u32,
     /// Seconds since 1970.
@@ -76,6 +80,7 @@ pub enum Block {
     End,
     /// A pax extended header for the next entry, of this size.
     Pax(u64),
+
     /// A pax global header, of this size.
     Global(u64),
     /// A GNU long name for the next entry, of this size.
@@ -92,6 +97,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
         return Ok(Block::End);
     }
     let stored = octal(&block[148..156]).ok_or("a header has an invalid checksum field")?;
+
     let unsigned: i64 = block
         .iter()
         .enumerate()
@@ -123,6 +129,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
     }
     let size = number(&block[124..136]).ok_or("a header has an invalid size")?;
     let size = u64::try_from(size).map_err(|_| "a header has a negative size")?;
+
     let flag = block[156];
     match flag {
         b'x' => return Ok(Block::Pax(size)),
@@ -141,6 +148,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
         }
     }
     let path = String::from_utf8_lossy(&name).into_owned();
+
     let kind = match flag {
         b'0' | 0 | b'7' if path.ends_with('/') => Kind::Folder,
         b'0' | 0 | b'7' => Kind::File,
@@ -160,6 +168,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
     };
     let mode = number(&block[100..108]).ok_or("a header has an invalid mode")?;
     let modified = number(&block[136..148]).ok_or("a header has an invalid modified time")?;
+
     let entry = Entry {
         path,
         kind,
@@ -167,6 +176,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
             Kind::File => size,
             _ => 0,
         },
+
         mode: (mode & 0o7777) as u32,
         modified: i64::try_from(modified).map_err(|_| "a header has an invalid modified time")?,
         target: String::from_utf8_lossy(&text(&block[157..257])).into_owned(),
@@ -184,6 +194,7 @@ fn text(field: &[u8]) -> Vec<u8> {
 fn octal(field: &[u8]) -> Option<i64> {
     let start = field.iter().position(|&b| b != b' ' && b != 0)?;
     let mut value: i64 = 0;
+
     for &b in &field[start..] {
         match b {
             b'0'..=b'7' => value = value.checked_mul(8)?.checked_add(i64::from(b - b'0'))?,
@@ -202,6 +213,7 @@ fn number(field: &[u8]) -> Option<i128> {
             return None;
         }
         let first = i128::from(field[0] & 0x7f);
+
         let mut value = match first & 0x40 {
             0 => first,
             _ => (-1 << 7) | first,
@@ -211,6 +223,7 @@ fn number(field: &[u8]) -> Option<i128> {
         }
         return Some(value);
     }
+
     match field.iter().all(|&b| b == 0 || b == b' ') {
         true => Some(0),
         false => octal(field).map(i128::from),
@@ -244,6 +257,7 @@ pub fn pax(mut data: &[u8], into: &mut Pax) -> Result<(), String> {
         let record = &data[space + 1..length - 1];
         let equals = record.iter().position(|&b| b == b'=').ok_or_else(bad)?;
         let key = &record[..equals];
+
         let value = String::from_utf8_lossy(&record[equals + 1..]).into_owned();
         match key {
             b"path" => into.path = Some(value),
@@ -266,6 +280,7 @@ fn seconds(text: &str) -> Option<i64> {
     }
     let negative = whole.starts_with('-');
     let digits = whole.strip_prefix('-').unwrap_or(whole);
+
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -289,6 +304,7 @@ pub fn long(data: &[u8]) -> String {
 pub fn write(entry: &Entry) -> Vec<u8> {
     let mut records = Vec::new();
     let path = entry.path.as_bytes();
+
     let split = split(path);
     if split.is_none() || !path.is_ascii() {
         records.extend(record("path", &entry.path));
@@ -306,6 +322,7 @@ pub fn write(entry: &Entry) -> Vec<u8> {
     if size > MOST {
         records.extend(record("size", &size.to_string()));
     }
+
     let modified = match u64::try_from(entry.modified) {
         Ok(m) if m <= MOST => m,
         _ => {
@@ -325,6 +342,7 @@ pub fn write(entry: &Entry) -> Vec<u8> {
         out.extend(&records);
         out.resize(out.len().next_multiple_of(BLOCK), 0);
     }
+
     let (prefix, name) = split.unwrap_or((&[][..], &path[..path.len().min(100)]));
     let flag = match entry.kind {
         Kind::File => b'0',
@@ -338,6 +356,7 @@ pub fn write(entry: &Entry) -> Vec<u8> {
 
     let target = &target[..target.len().min(100)];
     let size = if size > MOST { 0 } else { size };
+
     out.append(&mut ustar(
         name,
         prefix,
@@ -362,6 +381,7 @@ fn ustar(
     target: &[u8],
 ) -> Vec<u8> {
     let mut block = vec![0u8; BLOCK];
+
     block[..name.len()].copy_from_slice(name);
     put_octal(&mut block[100..108], u64::from(mode));
 
@@ -372,6 +392,7 @@ fn ustar(
     block[156] = flag;
     block[157..157 + target.len()].copy_from_slice(target);
     block[257..263].copy_from_slice(b"ustar\0");
+
     block[263..265].copy_from_slice(b"00");
     block[345..345 + prefix.len()].copy_from_slice(prefix);
     block[148..156].fill(b' ');
@@ -447,6 +468,7 @@ mod tests {
         assert_eq!(&bytes[108..116], b"0000000\0");
         assert_eq!(&bytes[265..329], &[0; 64][..]);
         assert_eq!(parse(&block(&bytes)).unwrap(), Block::Entry(file, 1234));
+
         let mut link = entry("l", Kind::Link, 0);
         link.target = "../x".into();
         let read = parse(&block(&write(&link))).unwrap();
@@ -474,6 +496,7 @@ mod tests {
         file.target = String::new();
         file.modified = -5;
         let bytes = write(&file);
+
         assert_eq!(bytes.len(), 3 * BLOCK);
         let Block::Pax(size) = parse(&block(&bytes)).unwrap() else {
             panic!("no pax header");
@@ -487,6 +510,7 @@ mod tests {
         let mut unicode = entry("ä", Kind::Link, 0);
         unicode.target = "ö".repeat(60);
         let bytes = write(&unicode);
+
         let Block::Pax(size) = parse(&block(&bytes)).unwrap() else {
             panic!("no pax header");
         };
@@ -515,6 +539,7 @@ mod tests {
         assert_eq!(seconds("-12"), Some(-12));
         assert_eq!(seconds("x"), None);
         let mut read = Pax::default();
+
         assert!(pax(b"30 path=a\n", &mut read).is_err());
         assert!(pax(b"9 path=a", &mut read).is_err());
         assert!(pax(b"x path=a\n", &mut read).is_err());
@@ -530,6 +555,7 @@ mod tests {
         bytes[345] = b'x';
         bytes[124] = 0x80;
         bytes[125..136].copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0]);
+
         bytes[136..148].fill(0xff);
         bytes[148..156].fill(b' ');
         let sum: u64 = bytes.iter().map(|&b| u64::from(b)).sum();
@@ -558,6 +584,7 @@ mod tests {
         bytes[156] = 0;
         bytes[148..156].fill(b' ');
         let sum: u64 = bytes.iter().map(|&b| u64::from(b)).sum();
+
         bytes[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
         let Block::Entry(read, _) = parse(&block(&bytes)).unwrap() else {
             panic!();

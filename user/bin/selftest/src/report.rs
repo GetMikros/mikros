@@ -29,6 +29,7 @@ pub fn options(args: &[String]) -> Result<Options, String> {
         names: Vec::new(),
     };
     let mut args = args.iter();
+
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--poweroff" => options.poweroff = true,
@@ -39,6 +40,7 @@ pub fn options(args: &[String]) -> Result<Options, String> {
                     _ => return Err(format!("--factor needs a positive number, not {value}")),
                 }
             }
+
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             name => options.names.push(name.to_owned()),
         }
@@ -76,6 +78,7 @@ pub fn selected(available: &[String], named: &[String]) -> Result<Vec<String>, S
         return Ok(available.into_iter().cloned().collect());
     }
     let mut chosen = BTreeSet::new();
+
     for name in named {
         if !available.contains(name) {
             return Err(format!("there is no test {name}"));
@@ -147,6 +150,7 @@ mod tests {
         assert_eq!(options(&[]).unwrap().names, Vec::<String>::new());
         let o = options(&strings(&["--factor", "2.5", "a"])).unwrap();
         assert_eq!(o.factor, Some(2.5));
+
         assert_eq!(o.names, strings(&["a"]));
         for bad in [
             &["--factor"][..],
@@ -178,6 +182,7 @@ mod tests {
             selected(&available, &[]).unwrap(),
             strings(&["clock", "files", "spawn"])
         );
+
         assert_eq!(
             selected(&available, &strings(&["spawn", "clock"])).unwrap(),
             strings(&["clock", "spawn"])

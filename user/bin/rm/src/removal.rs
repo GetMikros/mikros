@@ -10,6 +10,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the files and folders to remove",
     )],
+
     options: &[
         Opt::both("force", 'f', "ignore paths that do not exist and never ask"),
         Opt::short('i', "ask before each removal"),
@@ -59,6 +60,7 @@ impl Settings {
             Some("-I") => Asking::Once,
             _ => Asking::Never,
         };
+
         Settings {
             force,
             asking,
@@ -74,6 +76,7 @@ impl Settings {
         if self.asking != Asking::Once || (count <= 3 && !self.recursive) {
             return None;
         }
+
         let noun = if count == 1 { "path" } else { "paths" };
         Some(match self.recursive {
             true => format!("remove {count} {noun} recursively"),
@@ -123,6 +126,7 @@ pub fn refused(path: &Path) -> Option<Refusal> {
         return Some(Refusal::Root);
     }
     let rest = path.strip_prefix("/system").ok()?;
+
     let below_writable = WRITABLE.iter().any(|w| {
         rest.strip_prefix(w)
             .is_ok_and(|inside| inside.components().next().is_some())
@@ -137,6 +141,7 @@ pub fn refused(path: &Path) -> Option<Refusal> {
 /// names alone.
 pub fn normalized(cwd: &Path, path: &Path) -> PathBuf {
     let mut out = PathBuf::from("/");
+
     for component in cwd.join(path).components() {
         match component {
             Component::Normal(name) => out.push(name),
@@ -158,6 +163,7 @@ pub fn resolved(
     canonical: impl Fn(&Path) -> Option<PathBuf>,
 ) -> PathBuf {
     let path = normalized(cwd, operand);
+
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return path;
     };
@@ -215,6 +221,7 @@ mod tests {
         assert_eq!(refused("/system/bin/ls"), Some(Refusal::System));
         assert_eq!(refused("/system/state"), Some(Refusal::System));
         assert_eq!(refused("/system/boot"), Some(Refusal::System));
+
         assert_eq!(refused("/system/boot/efi"), Some(Refusal::System));
         assert_eq!(refused("/system/drivers/x"), Some(Refusal::System));
         assert_eq!(refused("/system/state/logsvc"), None);
@@ -234,6 +241,7 @@ mod tests {
         );
         assert_eq!(resolved(cwd, Path::new("../../.."), none), Path::new("/"));
         assert_eq!(resolved(cwd, Path::new("/"), none), Path::new("/"));
+
         let link = |p: &Path| (p == Path::new("/users/ada/s")).then(|| PathBuf::from("/system"));
         assert_eq!(
             resolved(cwd, Path::new("s/bin"), link),

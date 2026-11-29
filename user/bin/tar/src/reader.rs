@@ -21,6 +21,7 @@ pub fn unpacked<R: Read + 'static>(mut input: R) -> io::Result<Box<dyn Read>> {
             Err(e) => return Err(e),
         }
     }
+
     let gzip = got == 2 && head == [0x1f, 0x8b];
     let whole = io::Cursor::new(head[..got].to_vec()).chain(input);
     Ok(match gzip {
@@ -95,11 +96,13 @@ impl<R: Read> Reader<R> {
                     if let Some(target) = pax.target.take().or(long_link.take()) {
                         entry.target = target;
                     }
+
                     if let (Some(size), header::Kind::File) = (pax.size, entry.kind) {
                         entry.size = size;
                         self.left = size;
                         self.pad = size.next_multiple_of(BLOCK as u64) - size;
                     }
+
                     if let Some(modified) = pax.modified.or(self.global) {
                         entry.modified = modified;
                     }
@@ -125,6 +128,7 @@ impl<R: Read> Reader<R> {
                 refused = Some(why);
                 continue;
             }
+
             let mut data = Vec::new();
             (&mut self.input)
                 .take(size)
@@ -135,6 +139,7 @@ impl<R: Read> Reader<R> {
                 return Err(format!("the archive ends inside a {what}"));
             }
             self.skip(padded - size)?;
+
             match header::parse(&block)? {
                 Block::Pax(_) => header::pax(&data, &mut pax)?,
                 Block::Global(_) => {
@@ -151,6 +156,7 @@ impl<R: Read> Reader<R> {
     /// Reads a whole block, or less only at the end of the archive.
     fn fill(&mut self, block: &mut [u8]) -> Result<usize, String> {
         let mut got = 0;
+
         while got < block.len() {
             match self.input.read(&mut block[got..]) {
                 Ok(0) => break,
@@ -196,6 +202,7 @@ pub mod tests {
             path: path.into(),
             kind,
             size,
+
             mode: match kind {
                 Kind::Folder => 0o755,
                 _ => 0o644,
@@ -234,6 +241,7 @@ pub mod tests {
     fn all(bytes: Vec<u8>, limited: bool) -> Result<Vec<(Next, Vec<u8>)>, String> {
         let mut reader = Reader::new(io::Cursor::new(bytes), limited);
         let mut out = Vec::new();
+
         loop {
             let next = reader.next()?;
             if next == Next::End {
@@ -253,6 +261,7 @@ pub mod tests {
             (entry("b", Kind::File, 600), &[7; 600]),
         ]);
         let read = all(bytes, true).unwrap();
+
         assert_eq!(read.len(), 3);
         assert_eq!(
             read[0],
@@ -268,6 +277,7 @@ pub mod tests {
             (entry("a", Kind::File, 1000), &[1; 1000]),
             (entry("b", Kind::File, 1), b"x"),
         ]);
+
         let mut reader = Reader::new(io::Cursor::new(bytes), true);
         assert!(matches!(reader.next().unwrap(), Next::Entry(_)));
         let Next::Entry(b) = reader.next().unwrap() else {
@@ -286,6 +296,7 @@ pub mod tests {
         bytes.extend(raw(b'L', "././@LongLink", name.len() as u64));
         bytes.extend(name);
         bytes.resize(bytes.len().next_multiple_of(BLOCK), 0);
+
         let target = b"gnu-long-target";
         bytes.extend(raw(b'K', "././@LongLink", target.len() as u64));
         bytes.extend(target);
@@ -306,6 +317,7 @@ pub mod tests {
             (first.path.as_str(), read[0].1.as_slice()),
             (long.as_str(), &b"hi"[..])
         );
+
         let Next::Entry(second) = &read[1].0 else {
             panic!();
         };
@@ -324,6 +336,7 @@ pub mod tests {
         let size = LONGEST + 1;
         let mut bytes = raw(b'x', "PaxHeaders/big", size);
         bytes.extend(vec![b'a'; size.next_multiple_of(BLOCK as u64) as usize]);
+
         bytes.extend(archive(&[
             (entry("victim", Kind::File, 1), b"v"),
             (entry("next", Kind::File, 1), b"n"),
@@ -340,6 +353,7 @@ pub mod tests {
             "{why}"
         );
         assert!(matches!(&read[1].0, Next::Entry(e) if e.path == "next"));
+
         // A header of 1 MiB exactly is taken.
         let mut bytes = raw(b'L', "././@LongLink", LONGEST);
         bytes.extend(vec![b'n'; LONGEST as usize]);
@@ -358,6 +372,7 @@ pub mod tests {
                 "{size} comment={}\n",
                 "a".repeat((size - digits - 10) as usize)
             );
+
             assert_eq!(record.len() as u64, size);
             bytes.extend(record.as_bytes());
             bytes.extend(archive(&[(entry("e", Kind::File, 0), b"")]));
@@ -377,6 +392,7 @@ pub mod tests {
         let mut data = Vec::new();
         reader.read_to_end(&mut data).unwrap();
         assert_eq!(data.len(), 188);
+
         assert!(reader.next().unwrap_err().contains("ends inside"));
         let mut reader = Reader::new(io::Cursor::new(bytes[..100].to_vec()), true);
         assert!(reader.next().unwrap_err().contains("inside a header"));
@@ -394,6 +410,7 @@ pub mod tests {
         let mut gz = GzEncoder::new(Vec::new(), Compression::default());
         gz.write_all(&bytes).unwrap();
         let gz = gz.finish().unwrap();
+
         for input in [gz, bytes] {
             let mut reader = Reader::new(unpacked(io::Cursor::new(input)).unwrap(), true);
             let Next::Entry(a) = reader.next().unwrap() else {

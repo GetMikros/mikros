@@ -90,6 +90,7 @@ impl Order {
             'V' => self.version = true,
             _ => return false,
         }
+
         true
     }
 }
@@ -125,6 +126,7 @@ impl Key {
                 char = after[..n].parse().map_err(|_| "a character is a number")?;
                 rest = &after[n..];
             }
+
             if field == 0 || (start && char == 0) {
                 return Err("fields and characters count from 1".into());
             }
@@ -144,6 +146,7 @@ impl Key {
             Ok(e) => e,
             Err(why) => return invalid(&why),
         };
+
         if order.plain() {
             order = global;
         }
@@ -157,6 +160,7 @@ pub struct Sort {
     pub keys: Vec<Key>,
     /// The bytes between fields, or none for blanks.
     pub separator: Option<Vec<u8>>,
+
     /// Whether equal keys keep their lines' order, without comparing the
     /// whole lines last.
     pub stable: bool,
@@ -171,6 +175,7 @@ impl Sort {
     /// invalid.
     pub fn of(run: &Run) -> Result<Sort, String> {
         let mut global = Order::default();
+
         for c in ['b', 'f', 'h', 'n', 'r', 'V'] {
             if run.has(&format!("-{c}")) {
                 global.set(c, true);
@@ -191,12 +196,14 @@ impl Sort {
                 order: global,
             });
         }
+
         let separator = match run.value("-t") {
             None => None,
             Some("\\0") => Some(vec![0]),
             Some(t) if t.chars().count() == 1 => Some(t.as_bytes().to_vec()),
             Some(t) => return Err(format!("the separator must be one character, not {t}")),
         };
+
         Ok(Sort {
             keys,
             separator,
@@ -247,6 +254,7 @@ impl Sort {
             true => self.keys(a, b),
             false => self.lines(a, b),
         };
+
         lines
             .windows(2)
             .position(|pair| {
@@ -259,12 +267,14 @@ impl Sort {
     /// The part of `line` that `key` selects.
     fn field<'a>(&self, line: &'a [u8], key: &Key) -> &'a [u8] {
         let start = self.position(line, key.start.0, key.start.1, key.order.blanks_start);
+
         let end = match key.end {
             None => line.len(),
             Some((field, 0)) => {
                 let at = self.skip_fields(line, field - 1);
                 self.field_end(line, at)
             }
+
             Some((field, char)) => {
                 let at = self.skip_fields(line, field - 1);
                 let end = self.field_end(line, at);
@@ -275,6 +285,7 @@ impl Sort {
                 at + characters(&line[at..end], char)
             }
         };
+
         if end <= start {
             return &[];
         }
@@ -294,15 +305,18 @@ impl Sort {
     /// Where field `n + 1` of `line` starts.
     fn skip_fields(&self, line: &[u8], n: usize) -> usize {
         let mut at = 0;
+
         for _ in 0..n {
             if at >= line.len() {
                 break;
             }
+
             match &self.separator {
                 Some(separator) => match find(&line[at..], separator) {
                     Some(i) => at += i + separator.len(),
                     None => at = line.len(),
                 },
+
                 None => {
                     at += line[at..].iter().take_while(|b| blank(**b)).count();
                     at += line[at..].iter().take_while(|b| !blank(**b)).count();
@@ -315,6 +329,7 @@ impl Sort {
     /// Where the field that starts at `at` in `line` ends.
     fn field_end(&self, line: &[u8], at: usize) -> usize {
         let rest = &line[at.min(line.len())..];
+
         let length = match &self.separator {
             Some(separator) => find(rest, separator).unwrap_or(rest.len()),
             None => {
@@ -339,6 +354,7 @@ fn find(text: &[u8], what: &[u8]) -> Option<usize> {
 fn characters(text: &[u8], n: usize) -> usize {
     let mut left = n;
     let mut at = 0;
+
     for chunk in text.utf8_chunks() {
         for c in chunk.valid().chars() {
             if left == 0 {
@@ -347,6 +363,7 @@ fn characters(text: &[u8], n: usize) -> usize {
             left -= 1;
             at += c.len_utf8();
         }
+
         for _ in chunk.invalid() {
             if left == 0 {
                 return at;
@@ -398,6 +415,7 @@ fn number(text: &[u8]) -> (bool, &[u8], &[u8], &[u8]) {
     if negative {
         at += 1;
     }
+
     let digits = |from: usize| {
         text[from..]
             .iter()
@@ -414,6 +432,7 @@ fn number(text: &[u8]) -> (bool, &[u8], &[u8], &[u8]) {
         fraction = &text[at + 1..at + 1 + length];
         at += 1 + length;
     }
+
     while let [b'0', rest @ ..] = whole {
         whole = rest;
     }
@@ -435,9 +454,11 @@ fn magnitude(a: (&[u8], &[u8]), b: (&[u8], &[u8])) -> Ordering {
 fn numeric(a: &[u8], b: &[u8]) -> Ordering {
     let (a_negative, a_whole, a_fraction, _) = number(a);
     let (b_negative, b_whole, b_fraction, _) = number(b);
+
     match (a_negative, b_negative) {
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
+
         (negative, _) => {
             let ordering = magnitude((a_whole, a_fraction), (b_whole, b_fraction));
             if negative {
@@ -460,6 +481,7 @@ fn human(a: &[u8], b: &[u8]) -> Ordering {
             })
             .map_or(0, |p| p + 1)
     };
+
     let (a_negative, a_whole, a_fraction, a_rest) = number(a);
     let (b_negative, b_whole, b_fraction, b_rest) = number(b);
 
@@ -473,6 +495,7 @@ fn human(a: &[u8], b: &[u8]) -> Ordering {
     };
     let a_sign = sign(a_negative, a_whole, a_fraction);
     let b_sign = sign(b_negative, b_whole, b_fraction);
+
     a_sign.cmp(&b_sign).then_with(|| {
         let ordering = power(a_rest)
             .cmp(&power(b_rest))
@@ -495,6 +518,7 @@ pub fn version(a: &[u8], b: &[u8]) -> Ordering {
         (false, true) => return Ordering::Greater,
         _ => {}
     }
+
     for special in [&b"."[..], b".."] {
         match (a == special, b == special) {
             (true, true) => return Ordering::Equal,
@@ -510,6 +534,7 @@ pub fn version(a: &[u8], b: &[u8]) -> Ordering {
         _ => {}
     }
     let a_prefix = prefix(a);
+
     let b_prefix = prefix(b);
     let ordering = parts(&a[..a_prefix], &b[..b_prefix]);
     if ordering != Ordering::Equal || (a_prefix == a.len() && b_prefix == b.len()) {
@@ -524,9 +549,11 @@ fn prefix(name: &[u8]) -> usize {
     let n = name.len();
     let mut length = 0;
     let mut i = 0;
+
     while i < n {
         i += 1;
         length = i;
+
         while i + 1 < n
             && name[i] == b'.'
             && (name[i + 1].is_ascii_alphabetic() || name[i + 1] == b'~')
@@ -567,6 +594,7 @@ fn parts(a: &[u8], b: &[u8]) -> Ordering {
             i += 1;
             j += 1;
         }
+
         while a.get(i) == Some(&b'0') {
             i += 1;
         }
@@ -585,6 +613,7 @@ fn parts(a: &[u8], b: &[u8]) -> Ordering {
         if digit(a, i) {
             return Ordering::Greater;
         }
+
         if digit(b, j) {
             return Ordering::Less;
         }
@@ -633,6 +662,7 @@ mod tests {
             sort(&[], &["b", "ä", "a", "B", "z"]),
             ["B", "a", "b", "z", "ä"]
         );
+
         assert_eq!(sort(&["-r"], &["a", "c", "b"]), ["c", "b", "a"]);
         assert_eq!(sort(&["-f"], &["b", "A", "a", "B"]), ["A", "a", "B", "b"]);
         assert_eq!(sort(&["-u"], &["b", "a", "b"]), ["a", "b"]);
@@ -647,6 +677,7 @@ mod tests {
             sort(&["-n"], &["10", "9", "-3", "x", "2.50", "2.5", "-10", "0"]),
             ["-10", "-3", "0", "x", "2.5", "2.50", "9", "10"]
         );
+
         assert_eq!(
             sort(
                 &["-n"],
@@ -654,6 +685,7 @@ mod tests {
             ),
             ["99999999999999999999999", "123456789012345678901234567890"]
         );
+
         assert_eq!(
             sort(&["-h"], &["2G", "1K", "900", "3M", "-1K", "1.5K"]),
             ["-1K", "900", "1K", "1.5K", "3M", "2G"]
@@ -670,6 +702,7 @@ mod tests {
             ),
             ["a-1.2", "a-1.2.tar.gz", "a-1.9~rc1", "a-1.9", "a-1.10"]
         );
+
         assert_eq!(
             sort(&["-V"], &["b", ".a", "..", "."]),
             [".", "..", ".a", "b"]
@@ -684,6 +717,7 @@ mod tests {
         assert_eq!(sort(&["-k", "2n"], &lines), ["y 1 c", "z 2 a", "x 3 b"]);
         assert_eq!(sort(&["-k3"], &lines), ["z 2 a", "x 3 b", "y 1 c"]);
         assert_eq!(sort(&["-k2,2nr"], &lines), ["x 3 b", "z 2 a", "y 1 c"]);
+
         assert_eq!(
             sort(&["-t", ":", "-k", "2"], &["a:b", "b:a", "c"]),
             ["c", "b:a", "a:b"]
@@ -700,6 +734,7 @@ mod tests {
         assert_eq!(sort(&["-k", "1.2,1.2"], &["äb", "öa"]), ["öa", "äb"]);
         // Equal keys fall back to the whole line, unless stable.
         assert_eq!(sort(&["-k2,2"], &["b 1", "a 1"]), ["a 1", "b 1"]);
+
         assert_eq!(sort(&["-s", "-k2,2"], &["b 1", "a 1"]), ["b 1", "a 1"]);
         assert_eq!(sort(&["-u", "-k2,2"], &["b 1", "a 1"]), ["b 1"]);
         // Global options apply to keys without their own.

@@ -47,6 +47,7 @@ fn negative(argument: &str) -> bool {
         return false;
     };
     let lower = rest.to_ascii_lowercase();
+
     let bytes = rest.as_bytes();
     match bytes.first() {
         Some(c) if c.is_ascii_digit() => true,
@@ -79,6 +80,7 @@ pub fn number(text: &str) -> Option<Number> {
         true => text.strip_prefix('+').unwrap_or(text).parse().ok(),
         false => None,
     };
+
     let exponent = unsigned.contains(['e', 'E']) && !value.is_infinite();
     let mantissa = unsigned.split(['e', 'E']).next().unwrap_or("");
     let decimals = mantissa.split_once('.').map_or(0, |(_, d)| d.len());
@@ -108,6 +110,7 @@ impl Format {
             Format::Given(before, d, after) => {
                 format!("{before}{}{after}", numbers::float(d, value))
             }
+
             Format::Fixed(decimals, width) => {
                 let d = Directive {
                     zero: true,
@@ -144,6 +147,7 @@ pub fn given(text: &str) -> Result<Format, String> {
             }
             continue;
         }
+
         if chars.next_if(|(_, c)| *c == '%').is_some() {
             if let Some(part) = parts.last_mut() {
                 part.push('%');
@@ -155,6 +159,7 @@ pub fn given(text: &str) -> Result<Format, String> {
             return Err(format!("format '{text}' has too many % directives"));
         }
         let mut d = Directive::default();
+
         while let Some((_, c)) = chars.next_if(|(_, c)| "-+ #0'".contains(*c)) {
             match c {
                 '-' => d.minus = true,
@@ -174,6 +179,7 @@ pub fn given(text: &str) -> Result<Format, String> {
             }
             value
         };
+
         d.width = digits(&mut chars);
         if chars.next_if(|(_, c)| *c == '.').is_some() {
             d.precision = Some(digits(&mut chars).unwrap_or(0));
@@ -187,12 +193,14 @@ pub fn given(text: &str) -> Result<Format, String> {
                     "format '{text}': hexadecimal floating-point conversions are not supported"
                 ));
             }
+
             Some((_, c)) => return Err(format!("format '{text}' has unknown %{c} directive")),
             None => {
                 let rest = &text[at..];
                 return Err(format!("format '{text}' ends in %: {rest}"));
             }
         }
+
         directive = Some(d);
         parts.push(String::new());
     }
@@ -214,6 +222,7 @@ pub enum Numbers {
         last: i128,
         width: usize,
     },
+
     Floats {
         first: f64,
         step: f64,
@@ -231,6 +240,7 @@ pub fn numbers(operands: &[String], format: Option<&str>, equal: bool) -> Result
         .iter()
         .map(|o| number(o).ok_or_else(|| format!("invalid floating point argument: '{o}'")))
         .collect::<Result<_, _>>()?;
+
     let one = Number {
         value: 1.0,
         integer: Some(1),
@@ -244,6 +254,7 @@ pub fn numbers(operands: &[String], format: Option<&str>, equal: bool) -> Result
         [first, step, last] => (first, step, last),
         _ => return Err("expected one to three operands".into()),
     };
+
     if step.value == 0.0 {
         let shown = operands.get(1).map_or("0", String::as_str);
         return Err(format!("invalid Zero increment value: '{shown}'"));
@@ -268,6 +279,7 @@ pub fn numbers(operands: &[String], format: Option<&str>, equal: bool) -> Result
     let format = match format {
         Some(text) => given(text)?,
         None if first.exponent || step.exponent || last.exponent => Format::General,
+
         None => {
             let decimals = first.decimals.max(step.decimals);
             let width = match equal {
@@ -280,6 +292,7 @@ pub fn numbers(operands: &[String], format: Option<&str>, equal: bool) -> Result
             Format::Fixed(decimals, width)
         }
     };
+
     Ok(Numbers::Floats {
         first: first.value,
         step: step.value,
@@ -302,6 +315,7 @@ impl Iterator for Numbers {
                 width,
             } => {
                 let value = (*next)?;
+
                 if (*step > 0 && value > *last) || (*step < 0 && value < *last) {
                     return None;
                 }
@@ -321,6 +335,7 @@ impl Iterator for Numbers {
                 last,
                 format,
                 index,
+
                 done,
             } => {
                 if *done {
@@ -336,6 +351,7 @@ impl Iterator for Numbers {
                 // A number past the last only by rounding is written when
                 // it is written as the last is.
                 *done = true;
+
                 let (shown, end) = (format.write(value), format.write(*last));
                 (shown == end).then_some(shown)
             }
@@ -377,6 +393,7 @@ mod tests {
         assert_eq!(seq(&["0.5", "2"], None, true), ["0.5", "1.5"]);
         assert_eq!(seq(&["1", "0.5", "10"], None, true)[0], "01.0");
         assert_eq!(seq(&["1e3", "1e3"], None, false), ["1000"]);
+
         assert_eq!(
             seq(&["1", "3"], Some("x%04.1fy"), false),
             ["x01.0y", "x02.0y", "x03.0y"]
@@ -399,6 +416,7 @@ mod tests {
             refused(&["x"], None, false),
             "invalid floating point argument: 'x'"
         );
+
         assert_eq!(
             refused(&["nan"], None, false),
             "invalid floating point argument: 'nan'"
@@ -407,6 +425,7 @@ mod tests {
             refused(&["1", "0", "3"], None, false),
             "invalid Zero increment value: '0'"
         );
+
         assert!(refused(&["3"], Some("%f"), true).contains("-w"));
         assert!(refused(&["3"], Some("%d"), false).contains("unknown %d"));
         assert!(refused(&["3"], Some("x"), false).contains("no % directive"));
@@ -424,6 +443,7 @@ mod tests {
         let run = given(&["-w", "-.5", "1"]);
         assert!(run.has("-w"));
         assert_eq!(run.operands, ["-.5", "1"]);
+
         let run = given(&["-s", "-1", "3"]);
         assert_eq!(
             (run.value("-s"), &run.operands[..]),
