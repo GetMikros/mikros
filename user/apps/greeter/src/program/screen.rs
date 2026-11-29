@@ -109,7 +109,9 @@ impl Ui {
         if !model::may_log_in(users.len(), index, &password, self.busy.get()) {
             return;
         }
-        self.password.set(String::new());
+        // The state's own copy is overwritten; the copy that goes to the
+        // service is consumed by the call, which this program cannot wipe.
+        self.password.update(model::wipe);
         self.message.set(String::new());
         self.busy.set(true);
         let sent = self.ask(Request::Login {
@@ -190,7 +192,19 @@ fn Chip(index: usize, user: User, selected: State<usize>) -> impl IntoView {
 #[component]
 fn Screen() -> impl IntoView {
     let ui = Ui::new();
-    let (users, selected, password, message) = (ui.users, ui.selected, ui.password, ui.message);
+    let (users, selected, message) = (ui.users, ui.selected, ui.message);
+    // The field's edits go through a setter that overwrites the value that
+    // they replace; the value that the field hands over is kept as it is.
+    let state = ui.password;
+    let password = Binding::new(
+        move || state.get(),
+        move |text: String| {
+            state.update(|old| {
+                model::wipe(old);
+                *old = text;
+            });
+        },
+    );
     let (date, time) = (ui.date, ui.time);
     let focus = State::new(true);
     let submit = ui.clone();

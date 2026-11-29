@@ -158,6 +158,18 @@ impl Moment {
     }
 }
 
+/// Overwrites the bytes of `text` with zeros and empties it, so that a
+/// password does not stay in the memory that the string keeps.
+pub fn wipe(text: &mut String) {
+    // SAFETY: a NUL byte is valid UTF-8, so the string stays valid.
+    for byte in unsafe { text.as_mut_vec() }.iter_mut() {
+        // SAFETY: `byte` is a valid, aligned reference. The write is volatile
+        // so that the compiler does not drop it as dead.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    text.clear();
+}
+
 /// Whether the password of the selected user may be sent: a user is
 /// selected, a password is typed, and no login is waiting for an answer.
 pub fn may_log_in(users: usize, selected: usize, password: &str, busy: bool) -> bool {
@@ -271,6 +283,19 @@ mod tests {
             ..later
         };
         assert_eq!(none.date_line(), "");
+    }
+
+    #[test]
+    fn wiping_zeroes_the_memory_and_empties_the_string() {
+        let mut text = String::from("secret1");
+        let (at, len) = (text.as_ptr(), text.len());
+        wipe(&mut text);
+        assert!(text.is_empty());
+        // SAFETY: the bytes lie in the buffer that the string still owns.
+        let bytes = unsafe { std::slice::from_raw_parts(at, len) };
+        assert_eq!(bytes, [0u8; 7]);
+        wipe(&mut text);
+        assert!(text.is_empty());
     }
 
     #[test]
