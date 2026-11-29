@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::future::{Future, poll_fn};
 use core::pin::{Pin, pin};
+
 use core::task::Poll;
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::{OwnedHandle, endpoints};
@@ -35,6 +36,7 @@ const STDERR_ID: u32 = 2 | KIND_STREAM << 28;
 const HANDLES_MAX: usize = 32;
 /// The log service, which gets no streams, and its protocol.
 const LOG_SERVICE: &str = "system.logsvc";
+
 const PROCESS_SOURCES: &str = "mikros.log.ProcessSources";
 const SECOND: i64 = 1_000_000_000;
 const SHOULD_WAIT: sys::Status = -22;
@@ -86,6 +88,7 @@ pub fn give(handles: &mut Vec<StartupHandle>, app_id: &str) -> Kept {
         if handles.len() >= HANDLES_MAX || handles.iter().any(|h| h.role == role) {
             continue;
         }
+
         if let Some((given, ours)) = stream() {
             handles.push(StartupHandle {
                 role,
@@ -113,6 +116,7 @@ impl Lines {
                 continue;
             }
             self.0.push(b);
+
             if self.0.len() >= LINE_MAX {
                 // A character that the bytes end inside of goes with the
                 // next part.
@@ -120,6 +124,7 @@ impl Lines {
                     Err(e) if e.error_len().is_none() => e.valid_up_to(),
                     _ => self.0.len(),
                 };
+
                 let rest = self.0.split_off(cut);
                 write(severity, prefix, &self.0);
                 self.0 = rest;
@@ -143,12 +148,14 @@ fn write(severity: Severity, prefix: &str, line: &[u8]) {
     let text = String::from_utf8_lossy(line);
     let room = MESSAGE_MAX.saturating_sub(prefix.len()).max(4);
     let mut rest: &str = &text;
+
     loop {
         let mut end = rest.len().min(room);
         while !rest.is_char_boundary(end) {
             end -= 1;
         }
         let (part, after) = rest.split_at(end);
+
         mikros_rt::log::write(severity, format_args!("{prefix}{part}"));
         if after.is_empty() {
             return;
@@ -164,12 +171,14 @@ fn drain(stream: &mut Option<OwnedHandle>, lines: &mut Lines, severity: Severity
         return;
     };
     let mut buf = [0u8; 1024];
+
     loop {
         let mut read = 0;
         // SAFETY: the pointers describe `buf` and `read`.
         let status = unsafe {
             sys::stream_read(handle.raw(), buf.as_mut_ptr(), buf.len() as u64, &mut read)
         };
+
         match status {
             mikros_rt::OK => lines.push(&buf[..read as usize], severity, prefix),
             SHOULD_WAIT => return,
@@ -190,6 +199,7 @@ async fn wait(reactor: &Reactor, kept: &Kept, deadline: i64) {
         .map(|h| reactor.signals(h.raw(), READABLE | PEER_CLOSED))
         .collect();
     let mut sleep = pin!(reactor.sleep_until(deadline));
+
     poll_fn(|cx| {
         let woken = signals.iter_mut().any(|s| Pin::new(s).poll(cx).is_ready());
         match woken || sleep.as_mut().poll(cx).is_ready() {
@@ -206,12 +216,14 @@ async fn wait(reactor: &Reactor, kept: &Kept, deadline: i64) {
 pub async fn forward(shared: Rc<Shared>, pid: u32, app_id: String, mut kept: Kept) {
     let prefix = format!("{app_id} {pid}: ");
     let (mut output, mut error) = (Lines::default(), Lines::default());
+
     while kept.output.is_some() || kept.error.is_some() {
         let sources = shared.output.sources.borrow().clone();
         if let Some(sources) = sources {
             // The start of a line that was read goes to the kernel log.
             output.finish(Severity::Info, &prefix);
             error.finish(Severity::Error, &prefix);
+
             let (out, err) = (kept.output.take(), kept.error.take());
             let added = sources.add(pid, app_id.clone(), out, err).await;
             if !matches!(added, Ok(Ok(_))) {
@@ -219,6 +231,7 @@ pub async fn forward(shared: Rc<Shared>, pid: u32, app_id: String, mut kept: Kep
             }
             return;
         }
+
         drain(&mut kept.output, &mut output, Severity::Info, &prefix);
         drain(&mut kept.error, &mut error, Severity::Error, &prefix);
         wait(&shared.reactor, &kept, mikros_rt::objects::now() + SECOND).await;
@@ -237,6 +250,7 @@ pub async fn connect(shared: Rc<Shared>, control: Rc<ProcessDirectoryAsyncClient
                     .reactor
                     .sleep_until(mikros_rt::objects::now() + SECOND)
             );
+
             let connected = poll_fn(|cx| match attempt.as_mut().poll(cx) {
                 Poll::Ready(connected) => Poll::Ready(connected),
                 Poll::Pending if sleep.as_mut().poll(cx).is_ready() => Poll::Ready(None),
@@ -262,6 +276,7 @@ async fn attempt(
     let directory = crate::program::init::bind_own_directory(shared, control)
         .await
         .ok()?;
+
     let directory = DirectoryAsyncClient::new(directory, shared.reactor.clone());
     let (client, server) = endpoints::<ProcessSources>().ok()?;
     let connected = directory

@@ -7,6 +7,7 @@
 //! table's entries then come from the root file system, and `/tmp` from
 //! tmpfs, for which an entry waits until tmpfs serves.
 //!
+
 //! When `live` is a word of the command line, the root file system is
 //! read-only, and profiles apply only once the process manager has made
 //! tmpfs's `live/config`, `live/state`, `live/logs` and `live/users` and,
@@ -26,6 +27,7 @@
 //! (MIKSPEC-0064.R22, MIKSPEC-0064.R15). Processes whose profiles apply and
 //! that hold `user.volumes.access` get `/volumes`, read and write, and so
 //! do the command-line tools of `system.cli`, whose home folder may also
+
 //! hold programs. An elevated process also gets its user's home folder,
 //! read and write, and `/apps`, read only, unless it has them already
 //! (MIKSPEC-0092.R9).
@@ -49,6 +51,7 @@ use core::future::poll_fn;
 use core::task::{Poll, Waker};
 use mikros_bootfs::server::ItemKind;
 use mikros_manifest::path;
+
 use mikros_rt::exec::Reactor;
 use mikros_rt::files;
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, endpoints};
@@ -70,6 +73,7 @@ const ACCOUNTS_APP: &str = "system.accountsvc";
 const CLI_APP: &str = "system.cli";
 /// The protocols of the temporary file system.
 const TMPFS: &str = "mikros.fs.Filesystem";
+
 const TEMPORARY: &str = "mikros.fs.TemporaryFilesystem";
 /// The protocol of the file systems of partitions, and the instance of
 /// the root file system.
@@ -86,6 +90,7 @@ const APPS: &str = "/apps";
 const VOLUMES: &str = "/volumes";
 /// The folders that apps share (MIKSPEC-0101.R33).
 const PUBLIC: &str = "/public";
+
 /// The drivers: the version's and the installed ones, and the subvolume
 /// of the installed ones from the root (MIKSPEC-0100.R19).
 const DRIVERS: &str = "/system/drivers";
@@ -105,6 +110,7 @@ const APPS_WRITE: &str = "admin.apps.write";
 /// The system version, its configuration, and the folders of services'
 /// and drivers' temporary files and state.
 const SYSTEM_ENTRY: &str = "/system";
+
 const CONFIG: &str = "/system/config";
 const SYSTEM_TMP: &str = "/system/tmp";
 const STATE: &str = "/system/state";
@@ -121,6 +127,7 @@ const SYSTEM_FILE_MAX: usize = 1 << 16;
 /// where its folders below `/users/greeter` are.
 const GREETER_USER: u32 = 1;
 const GREETER_NAME: &str = "greeter";
+
 const GREETER_FOLDERS: &str = "/system/state/greeter";
 /// Where the system version's apps are, and how their IDs start
 /// (MIKSPEC-0101.R77).
@@ -171,6 +178,7 @@ pub struct Namespaces {
     ready: RefCell<Option<Rc<Ready>>>,
     /// tmpfs, once it serves, and the tasks that wait for it.
     tmpfs: RefCell<Option<Rc<Tmpfs>>>,
+
     tmpfs_waiting: RefCell<Vec<Waker>>,
     /// The process manager's connection to the folder of commands, once
     /// the install service gave it.
@@ -196,6 +204,7 @@ pub enum Origin {
     Folder { real: String, rights: Rights },
     /// A directory of the boot file system, by its path from the root.
     Boot(String),
+
     /// A directory on a file system server, through a connection of the
     /// process manager's own with the entry's rights, whether it is the
     /// root's `/system`, whose files are system components, its path on
@@ -225,6 +234,7 @@ impl Programs {
                 String::from("/"),
                 Origin::Dir {
                     dir: root,
+
                     system: true,
                     real: Some(String::from("/")),
                     rights: RX,
@@ -253,11 +263,13 @@ impl Programs {
             .filter_map(|(at, origin)| {
                 let rest = match at.as_str() {
                     "/" => path.strip_prefix('/')?,
+
                     at => match path.strip_prefix(at)? {
                         "" => "",
                         rest => rest.strip_prefix('/')?,
                     },
                 };
+
                 Some((at.len(), origin, rest))
             })
             .max_by_key(|&(len, ..)| len)
@@ -290,6 +302,7 @@ impl Programs {
     /// that entry is a folder there and not a view.
     pub fn folder_of(&self, path: &str) -> Option<(String, Rights)> {
         let normal = path::normalize(path)?;
+
         let (real, rights, rest) = match self.find(&normal)? {
             (
                 Origin::Dir {
@@ -299,6 +312,7 @@ impl Programs {
                 },
                 rest,
             ) => (real, *rights, rest),
+
             (Origin::Folder { real, rights }, rest) => (real, *rights, rest),
             _ => return None,
         };
@@ -314,6 +328,7 @@ impl Programs {
     /// `path` names, when the entry it lies in is a folder there.
     pub fn real_path(&self, path: &str) -> Option<String> {
         let normal = path::normalize(path)?;
+
         let (
             Origin::Dir {
                 real: Some(real), ..
@@ -372,6 +387,7 @@ pub fn package_of(path: &str) -> Option<&str> {
             let rest = path.strip_prefix("/users/")?;
             let (user, rest) = rest.split_once('/')?;
             let (id, rest) = rest.strip_prefix("apps/")?.split_once('/')?;
+
             let below = rest.strip_prefix("package/")?;
             if user.is_empty() {
                 return None;
@@ -379,6 +395,7 @@ pub fn package_of(path: &str) -> Option<&str> {
             (id, below)
         }
     };
+
     if system.is_some() && !id.starts_with(SYSTEM_APP_PREFIX) {
         return None;
     }
@@ -428,6 +445,7 @@ pub async fn open(
     reactor: &Reactor,
 ) -> Result<NodeAsyncClient, Error> {
     let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
+
     flat(dir.open(path.into(), flags, mode, rights, server).await)?;
     Ok(NodeAsyncClient::new(client, reactor.clone()))
 }
@@ -441,6 +459,7 @@ async fn directories(
 ) -> Result<NodeAsyncClient, Error> {
     let make = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0);
     let mut at: Option<NodeAsyncClient> = None;
+
     for name in path.split('/').filter(|n| !n.is_empty()) {
         let parent = at.as_ref().unwrap_or(dir);
         at = Some(open(parent, name, make, 0o755, RWX, reactor).await?);
@@ -456,6 +475,7 @@ async fn directories(
 fn rights(text: &str) -> Option<Rights> {
     let mut rights = 0;
     let mut next = 0;
+
     for c in text.chars() {
         let (at, bit) = match c {
             'r' => (1, Rights::READ.0),
@@ -463,6 +483,7 @@ fn rights(text: &str) -> Option<Rights> {
             'x' => (3, Rights::EXECUTE.0),
             _ => return None,
         };
+
         if at <= next {
             return None;
         }
@@ -476,6 +497,7 @@ impl Namespaces {
     /// The namespaces of a system started with `command_line`.
     pub fn new(command_line: &str) -> Namespaces {
         let live = command_line.split_whitespace().any(|word| word == "live");
+
         Namespaces {
             live,
             esp: RefCell::new(None),
@@ -499,6 +521,7 @@ impl Namespaces {
         if !mikros_mika::id::is_valid(app_id) {
             return false;
         }
+
         let (root, reactor) = (ready.roots.root(), &shared.reactor);
         let at = format!("{}/{app_id}", APPS.trim_start_matches('/'));
         let path = format!("{at}/manifest.yaml");
@@ -512,6 +535,7 @@ impl Namespaces {
         if manifest.id != app_id {
             return false;
         }
+
         for (key, path) in &manifest.services {
             let path = format!("{at}/{path}");
             let Ok(bytes) = files::read(root, reactor, &path, SYSTEM_FILE_MAX).await else {
@@ -543,6 +567,7 @@ impl Namespaces {
             let manifest = mikros_mika::manifest::Manifest::parse(&bytes).ok()?;
             (manifest.id == app_id).then_some(manifest.version)
         };
+
         let base = format!("{SYSTEM_APPS}/{app_id}");
         let base_version = version(base.clone()).await?;
         let update = format!("{APPS}/{app_id}");
@@ -560,6 +585,7 @@ impl Namespaces {
         if let Some(view) = self.drivers.borrow().clone() {
             return Some(view);
         }
+
         let made = async {
             let (version, _) = self.entry(shared, ready, DRIVERS, RX).await?;
             let installed = open(
@@ -572,6 +598,7 @@ impl Namespaces {
             )
             .await
             .map_err(status)?;
+
             let layers = alloc::vec![version.directory, connection(&installed, RX).await?];
             crate::program::users::merged(shared, layers, RX).await
         };
@@ -582,6 +609,7 @@ impl Namespaces {
                 *self.drivers.borrow_mut() = Some(view.clone());
                 Some(view)
             }
+
             Err(e) => {
                 mikros_rt::log!(
                     Warning,
@@ -612,6 +640,7 @@ impl Namespaces {
                     // A system without the install service has no commands
                     // of packages.
                     Err(Status::NotFound) => return None,
+
                     Err(e) => {
                         mikros_rt::log!(
                             Warning,
@@ -631,6 +660,7 @@ impl Namespaces {
                         path: COMMANDS.into(),
                         directory,
                     };
+
                     let origin = Origin::Dir {
                         dir: Rc::new(programs),
                         system: false,
@@ -639,6 +669,7 @@ impl Namespaces {
                     };
                     return Some((entry, origin));
                 }
+
                 // The install service went away: ask it again.
                 _ => *self.commands.borrow_mut() = None,
             }
@@ -695,6 +726,7 @@ impl Namespaces {
         reactor: Reactor,
     ) {
         let rights = if self.live { RX } else { RWX };
+
         let root = match filesystem(&directory, &reactor, ROOT_INSTANCE, rights).await {
             Ok(root) => Rc::new(root),
             // The system ends before the root file system came.
@@ -708,6 +740,7 @@ impl Namespaces {
         let roots = match self.live {
             true => {
                 let tmpfs = self.serve_tmpfs(&directory, &reactor).await;
+
                 match live_views(shared, &root, &tmpfs.root, &reactor).await {
                     Ok(views) => Roots::Live { root, views },
                     Err(e) => {
@@ -715,6 +748,7 @@ impl Namespaces {
                             Error,
                             "process-manager: making the live system's views failed: {e:?}"
                         );
+
                         return;
                     }
                 }
@@ -739,6 +773,7 @@ impl Namespaces {
     /// paths.
     pub async fn system_file(&self, shared: &Shared, path: &str) -> Option<Vec<u8>> {
         let ready = self.ready.borrow().clone();
+
         if let Some(root) = ready.as_deref().map(|r| r.roots.root()) {
             let at = format!("system/{path}");
             if let Ok(bytes) = files::read(root, &shared.reactor, &at, SYSTEM_FILE_MAX).await {
@@ -760,6 +795,7 @@ impl Namespaces {
         ready: &Ready,
     ) -> Vec<(String, ClientEnd<Node>)> {
         let root = ready.roots.root();
+
         let reactor = &shared.reactor;
         let Ok(ids) = files::list(root, reactor, KEPT, NodeType::Directory, "").await else {
             return Vec::new();
@@ -772,6 +808,7 @@ impl Namespaces {
             else {
                 continue;
             };
+
             versions.sort_by(|a, b| {
                 let parse = mikros_mika::version::Version::parse;
                 parse(b).cmp(&parse(a))
@@ -787,6 +824,7 @@ impl Namespaces {
                     layers.push(layer);
                 }
             }
+
             if layers.is_empty() {
                 continue;
             }
@@ -816,6 +854,7 @@ impl Namespaces {
         if !mikros_mika::id::is_valid(app_id) {
             return None;
         }
+
         let ready = self.ready.borrow().clone()?;
         let mut places = Vec::new();
         if let Some(at) = self.system_app(shared, &ready, app_id).await {
@@ -831,6 +870,7 @@ impl Namespaces {
                 format!("/users/{name}/apps/{app_id}/package"),
             ));
         }
+
         for at in places {
             let path = format!("{}/app.yaml", at.trim_start_matches('/'));
             if let Ok(bytes) =
@@ -853,6 +893,7 @@ impl Namespaces {
             let listed = files::list(root, &shared.reactor, &at, NodeType::File, suffix).await;
             return listed.unwrap_or_default();
         }
+
         let items = shared.fs.subtree(&at).unwrap_or_default();
         items
             .into_iter()
@@ -868,6 +909,7 @@ impl Namespaces {
         let ready = self.ready.borrow();
         let root = ready.as_deref().map(|r| r.roots.root().clone());
         let mut programs = root.map(Programs::root)?;
+
         // The installed drivers too (MIKSPEC-0068.R24).
         if let Some(view) = self.drivers.borrow().clone() {
             let origin = Origin::Dir {
@@ -909,6 +951,7 @@ impl Namespaces {
                 .await
                 .map(|(entry, _)| entry.directory),
         };
+
         // The service manager's own state, made when it is missing
         // (MIKSPEC-0036.R47).
         let state = self.entry(shared, &ready, SERVICE_MANAGER_STATE, RW).await;
@@ -930,6 +973,7 @@ impl Namespaces {
         // now on, so that it starts the services there.
         if let Some(pid) = shared.identity_setter.get() {
             let app_id = shared.records.borrow().get(pid).map(|r| r.app_id.clone());
+
             if let Some(app_id) = app_id {
                 match self.of(shared, &app_id, 0, 0, true, None, None).await {
                     Ok((_, programs, _)) => {
@@ -937,6 +981,7 @@ impl Namespaces {
                             record.programs = Rc::new(programs);
                         }
                     }
+
                     Err(e) => mikros_rt::log!(
                         Error,
                         "process-manager: the service manager's programs stay the boot file system's: {e:?}"
@@ -944,6 +989,7 @@ impl Namespaces {
                 }
             }
         }
+
         match control.root_available(system, config, drivers, state).await {
             Ok(Ok(_)) => {}
             Ok(Err(e)) => mikros_rt::log!(Error, "process-manager: RootAvailable failed: {e:?}"),
@@ -961,6 +1007,7 @@ impl Namespaces {
         let mut found = filesystem(&directory, &reactor, ESP_INSTANCE, RW)
             .await
             .map(|root| (root, RW));
+
         if let Err(Status::AccessDenied) = found {
             found = filesystem(&directory, &reactor, ESP_INSTANCE, Rights::READ)
                 .await
@@ -976,6 +1023,7 @@ impl Namespaces {
                     "process-manager: serving the EFI system partition{only} as /system/boot/efi"
                 );
             }
+
             Err(Status::PeerClosed) => {}
             Err(e) => mikros_rt::log!(Error, "process-manager: no EFI system partition: {e:?}"),
         }
@@ -1003,6 +1051,7 @@ impl Namespaces {
     ) -> Result<(Vec<NamespaceEntry>, Programs, Option<App>), Status> {
         let dev = NamespaceEntry {
             path: "/dev".into(),
+
             directory: shared.dev.directory()?,
         };
 
@@ -1018,6 +1067,7 @@ impl Namespaces {
             ];
             return Ok((entries, Programs::boot(), None));
         };
+
         let reactor = &shared.reactor;
         let mut entries = Vec::new();
         let mut origins = Vec::new();
@@ -1029,6 +1079,7 @@ impl Namespaces {
                 &mut origins,
                 self.entry(shared, &ready, SYSTEM_ENTRY, RX).await?,
             );
+
             add(
                 &mut entries,
                 &mut origins,
@@ -1058,6 +1109,7 @@ impl Namespaces {
                 self.entry(shared, &ready, APPS, RX).await?,
             );
             let libraries = self.entry(shared, &ready, "/libraries", RX).await?;
+
             let libraries = match &name {
                 None => libraries,
                 Some(name) => {
@@ -1065,6 +1117,7 @@ impl Namespaces {
                         .await?
                 }
             };
+
             add(&mut entries, &mut origins, libraries);
             if let Some(name) = &name {
                 let home = format!("/users/{name}");
@@ -1101,8 +1154,10 @@ impl Namespaces {
                         self.is_package_service(shared, &ready, app_id, program)
                             .await
                     }
+
                     _ => false,
                 };
+
                 if !service {
                     return Err(Status::AccessDenied);
                 }
@@ -1113,11 +1168,13 @@ impl Namespaces {
                     self.portable_app(shared, &ready, portable, user, &mut entries, &mut origins)
                         .await?
                 }
+
                 None => {
                     let name = match user {
                         0 => String::new(),
                         _ => user_name(shared, user).await?,
                     };
+
                     self.app(
                         shared,
                         &ready,
@@ -1165,6 +1222,7 @@ impl Namespaces {
                     );
                 }
                 let path = format!("apps/{user}/{app_id}");
+
                 let budget = shared.budget_of(user, app_id)?;
                 let tmpfs = self.tmpfs().await;
                 add(
@@ -1185,6 +1243,7 @@ impl Namespaces {
                     &mut origins,
                     none(tmp(&tmpfs, &dir, &at, budget, reactor).await?),
                 );
+
                 let state = format!("{STATE}/{app_id}");
                 add(
                     &mut entries,
@@ -1210,6 +1269,7 @@ impl Namespaces {
                     (_, false) => path,
                 };
                 let path = path::normalize(&path).ok_or(Status::NotFound)?;
+
                 // Only the accounts service reaches its data, which only
                 // entries in `/system/state` can: `/system` itself comes
                 // from the system version.
@@ -1227,6 +1287,7 @@ impl Namespaces {
                     }
                     let budget = shared.budget_of(user, app_id)?;
                     let tmpfs = self.tmpfs().await;
+
                     let dir = format!("system/{name}");
                     add(
                         &mut entries,
@@ -1235,6 +1296,7 @@ impl Namespaces {
                     );
                     continue;
                 }
+
                 add(
                     &mut entries,
                     &mut origins,
@@ -1253,6 +1315,7 @@ impl Namespaces {
             };
             let home = name.as_ref().map(|name| format!("/users/{name}"));
             let folders = home.clone().map(|h| (h, RW)).into_iter();
+
             for (path, rights) in folders.chain([(String::from(APPS), Rights::READ)]) {
                 if !entries.iter().any(|e| e.path == path) {
                     let entry = self.entry(shared, &ready, &path, rights).await?;
@@ -1271,6 +1334,7 @@ impl Namespaces {
                 path: VOLUMES.into(),
                 directory: shared.volumes.directory()?,
             };
+
             add(&mut entries, &mut origins, none(volumes));
         } else if self
             .holds_volumes(
@@ -1284,6 +1348,7 @@ impl Namespaces {
         {
             // A revocable view, as for the folder grants (MIKSPEC-0050.R38).
             let grant = (user, app_id, crate::program::grants::VOLUMES);
+
             let directory = shared.volumes.directory()?;
 
             if let Some(view) = crate::program::grants::view(shared, grant, directory, RW).await {
@@ -1296,6 +1361,7 @@ impl Namespaces {
         } else if app.is_some() && user != 0 && user != GREETER_USER {
             // Asked for on first use (MIKSPEC-0094.R10).
             let grant = (user, app_id, crate::program::grants::VOLUMES);
+
             let pending = (crate::gate::Target::Volumes, String::new());
             let view = crate::program::pending::view(&shared.rc(), grant, pending, RW).await;
             if let Some(directory) = view {
@@ -1312,6 +1378,7 @@ impl Namespaces {
         if entries.iter().any(|e| e.path == "/libraries") {
             for (id, view) in self.kept_libraries(shared, &ready).await {
                 let path = format!("/libraries/{id}");
+
                 if !entries.iter().any(|e| e.path == path) {
                     add(
                         &mut entries,
@@ -1334,6 +1401,7 @@ impl Namespaces {
                 path: DRIVERS.into(),
                 directory: connection(&view, RX).await?,
             };
+
             // Installed drivers are system components (MIKSPEC-0068.R24).
             let origin = Origin::Dir {
                 dir: view,
@@ -1343,6 +1411,7 @@ impl Namespaces {
             };
             add(&mut entries, &mut origins, (entry, origin));
         }
+
         add(&mut entries, &mut origins, none(dev));
         Ok((entries, Programs { entries: origins }, app))
     }
@@ -1384,6 +1453,7 @@ impl Namespaces {
                 .await
                 .map(|_| global.clone()),
         };
+
         let (installed, mode) = match selected {
             Ok(installed) => (installed, "global"),
             // A service of user 0 is only one of a global package.
@@ -1411,6 +1481,7 @@ impl Namespaces {
             origins,
             self.entry(shared, ready, SYSTEM_ENTRY, RX).await?,
         );
+
         // A local install also gets its user's libraries, which are looked
         // for first (MIKSPEC-0050.R50).
         let libraries = self.entry(shared, ready, "/libraries", RX).await?;
@@ -1437,6 +1508,7 @@ impl Namespaces {
                 self.entry(shared, ready, &folder, Rights::READ).await,
                 Err(Status::NotFound)
             );
+
         if missing && matches!(ready.roots, Roots::Root(_)) {
             self.apps_folder(shared, ready, name, user).await?;
             // The root file system holds /system/state as `state`.
@@ -1444,6 +1516,7 @@ impl Namespaces {
                 Some(rest) => format!("state{rest}"),
                 None => String::from(folder.trim_start_matches('/')),
             };
+
             match crate::program::users::subvolume(shared, &on_root).await {
                 // A root file system without subvolumes gets a folder.
                 Ok(()) | Err(Status::NotSupported) => {}
@@ -1463,6 +1536,7 @@ impl Namespaces {
         let (cache, _) = self
             .entry(shared, ready, &format!("{folder}/cache"), RWX)
             .await?;
+
         // They are the user's, as their home folder is.
         for path in [
             folder.clone(),
@@ -1489,12 +1563,14 @@ impl Namespaces {
             reactor.clone(),
         );
         let at = format!("{APPS}/{app_id}");
+
         add(
             entries,
             origins,
             (
                 NamespaceEntry {
                     path: at.clone(),
+
                     directory: connection(&view, RWX).await?,
                 },
                 Origin::Dir {
@@ -1521,6 +1597,7 @@ impl Namespaces {
             !base && (mode == "local" || self.holds(shared, app_id, user, admin, APPS_WRITE).await);
         let rights = if writes { RWX } else { RX };
         let (package, origin) = self.entry(shared, ready, &installed, rights).await?;
+
         add(
             entries,
             origins,
@@ -1532,6 +1609,7 @@ impl Namespaces {
                 origin,
             ),
         );
+
         add(
             entries,
             origins,
@@ -1545,6 +1623,7 @@ impl Namespaces {
             add(entries, origins, own);
         }
         let budget = shared.budget_of(user, app_id)?;
+
         let tmpfs = self.tmpfs().await;
         let path = format!("apps/{user}/{app_id}");
         add(
@@ -1557,6 +1636,7 @@ impl Namespaces {
             .executable
             .map(|e| format!("{at}/{e}"))
             .unwrap_or_default();
+
         Ok(App {
             cache: Some(format!("{at}/cache")),
             package: Some(format!("{at}/package")),
@@ -1583,6 +1663,7 @@ impl Namespaces {
         origins: &mut Vec<(String, Origin)>,
     ) -> Result<App, Status> {
         let id = portable.id.as_str();
+
         let reactor = &shared.reactor;
         add(
             entries,
@@ -1606,6 +1687,7 @@ impl Namespaces {
                     path: at.clone(),
                     directory: connection(files, RX).await?,
                 };
+
                 let origin = Origin::Dir {
                     dir: files.clone(),
                     system: false,
@@ -1629,6 +1711,7 @@ impl Namespaces {
         {
             add(entries, origins, own);
         }
+
         let budget = shared.budget_of(user, id)?;
         let tmpfs = self.tmpfs().await;
         let path = format!("apps/{user}/{id}");
@@ -1646,6 +1729,7 @@ impl Namespaces {
                 self.entry(shared, ready, folder, portable.rights).await?,
             );
         }
+
         Ok(App {
             folder: folder.clone(),
             mode: "portable",
@@ -1669,6 +1753,7 @@ impl Namespaces {
         rights: Rights,
     ) -> Result<(NamespaceEntry, Origin), Status> {
         let path = self.apps_folder(shared, ready, name, user).await?;
+
         self.entry(shared, ready, &path, rights).await
     }
 
@@ -1682,6 +1767,7 @@ impl Namespaces {
         user: u32,
     ) -> Result<String, Status> {
         let path = greeter_path(user, format!("/users/{name}/apps"));
+
         if let Err(Status::NotFound) = self.entry(shared, ready, &path, Rights::READ).await {
             self.entry(shared, ready, &path, RWX).await?;
             self.own(shared, ready, &path, user).await;
@@ -1710,6 +1796,7 @@ impl Namespaces {
     ) -> bool {
         let client = ClientIdentity {
             pid: 0,
+
             user,
             app_id: app_id.into(),
             admin,
@@ -1741,6 +1828,7 @@ impl Namespaces {
             koid: 0,
             portable_checksum: checksum.into(),
         };
+
         let mut held = BTreeMap::new();
         // Full disk covers the user's folders, so no entry of one waits
         // for an answer.
@@ -1777,12 +1865,14 @@ impl Namespaces {
                         rights,
                     )
                     .await;
+
                     if let Some(view) = gate {
                         add(
                             entries,
                             origins,
                             none(NamespaceEntry {
                                 path,
+
                                 directory: view,
                             }),
                         );
@@ -1795,6 +1885,7 @@ impl Namespaces {
                 continue;
             };
             let grant = (user, app_id, permission);
+
             if let Some(view) =
                 crate::program::grants::view(shared, grant, folder.directory, rights).await
             {
@@ -1803,6 +1894,7 @@ impl Namespaces {
                     origins,
                     none(NamespaceEntry {
                         path,
+
                         directory: view,
                     }),
                 );
@@ -1823,12 +1915,14 @@ impl Namespaces {
     ) -> bool {
         let client = ClientIdentity {
             pid: 0,
+
             user,
             app_id: app_id.into(),
             admin,
             koid: 0,
             portable_checksum: checksum.into(),
         };
+
         shared
             .permissions
             .holds(client, false, VOLUMES_PERMISSION)
@@ -1859,6 +1953,7 @@ impl Namespaces {
                 return Ok(system);
             }
         };
+
         let layers = match own_first {
             true => alloc::vec![own.directory, system.0.directory],
             false => alloc::vec![system.0.directory, own.directory],
@@ -1883,6 +1978,7 @@ impl Namespaces {
         rights: Rights,
     ) -> Result<(NamespaceEntry, Origin), Status> {
         let normal = path.trim_end_matches('/');
+
         let root = ready.roots.root();
         if normal.is_empty() || path::overlaps(normal, SYSTEM) {
             return Err(Status::AccessDenied);
@@ -1896,6 +1992,7 @@ impl Namespaces {
             Roots::Live { views, .. } => views.clone().map(|view| Source::Dir(view, "")),
         };
         let [config, state, logs, users] = changing;
+
         let mut table: Vec<(&str, Source, Rights)> = alloc::vec![
             (SYSTEM_ENTRY, Source::Dir(root.clone(), "system"), RX),
             (CONFIG, config, RWX),
@@ -1910,11 +2007,13 @@ impl Namespaces {
         if let Some((esp, rights)) = self.esp.borrow().as_ref() {
             table.push((BOOT_EFI, Source::Dir(esp.clone(), ""), *rights));
         }
+
         // The longest root that holds the path.
         let (top, source, most, rest) = table
             .into_iter()
             .filter_map(|(root, source, most)| {
                 let rest = normal.strip_prefix(root)?;
+
                 (rest.is_empty() || rest.starts_with('/')).then(|| {
                     (
                         root,
@@ -1946,6 +2045,7 @@ impl Namespaces {
                     (false, true) => String::from(top),
                     (false, false) => format!("{top}/{rest}"),
                 };
+
                 let target = match rest.is_empty() {
                     true => String::from("."),
                     false => rest.clone(),
@@ -1977,6 +2077,7 @@ impl Namespaces {
                                 rights,
                             },
                         };
+
                         let entry = NamespaceEntry {
                             path: String::from(normal),
                             directory: again,
@@ -2002,6 +2103,7 @@ impl Namespaces {
                             .await
                             .map_err(status)?,
                         ),
+
                         system,
                         real: Some(String::from(normal)),
                         rights,
@@ -2035,6 +2137,7 @@ async fn tmp(
     let dir = directories(&tmpfs.root, path, reactor)
         .await
         .map_err(status)?;
+
     flat(tmpfs.temporary.set_budget(path.into(), budget).await).map_err(status)?;
     let (directory, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
     flat(dir.clone(server, RW).await).map_err(status)?;
@@ -2054,6 +2157,7 @@ async fn tmpfs_once_served(
         if let Some(found) = tmpfs(directory, reactor).await {
             return found;
         }
+
         let mut now = 0;
         // SAFETY: the out pointer is valid for the call.
         unsafe { mikros_rt::sys::clock_get_monotonic(&mut now) };
@@ -2071,6 +2175,7 @@ async fn filesystem(
     rights: Rights,
 ) -> Result<NodeAsyncClient, Status> {
     let midl = |_| Status::PeerClosed;
+
     directory
         .watch(DEVICE_FILESYSTEM.into())
         .await
@@ -2091,6 +2196,7 @@ async fn filesystem(
         if listed.iter().any(|i| i == instance) {
             break;
         }
+
         loop {
             match directory.next_event().await.map_err(midl)? {
                 DirectoryEvent::OnInstanceAdded(added)
@@ -2112,6 +2218,7 @@ async fn filesystem(
         )
         .await
         .map_err(midl)??;
+
     let fs = FilesystemAsyncClient::new(client, reactor.clone());
     let (root, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
     flat(fs.get_root(server, rights).await).map_err(status)?;
@@ -2125,6 +2232,7 @@ async fn tmpfs(
     reactor: &Reactor,
 ) -> Option<(NodeAsyncClient, TemporaryFilesystemAsyncClient)> {
     let (client, server) = endpoints::<Filesystem>().ok()?;
+
     match directory
         .connect(TMPFS.into(), None, server.into_handle())
         .await
@@ -2137,6 +2245,7 @@ async fn tmpfs(
     let (root, server) = endpoints::<Node>().ok()?;
     flat(fs.get_root(server, RWX).await).ok()?;
     let (temporary, server) = endpoints::<TemporaryFilesystem>().ok()?;
+
     match directory
         .connect(TEMPORARY.into(), None, server.into_handle())
         .await
@@ -2168,6 +2277,7 @@ async fn live_views(
         let lower = open(root, top, OpenFlags::DIRECTORY, 0, Rights::READ, reactor)
             .await
             .map_err(status)?;
+
         let layers = alloc::vec![
             Layer {
                 directory: connection(&upper, RWX).await?,
@@ -2178,6 +2288,7 @@ async fn live_views(
                 writable: false,
             },
         ];
+
         let view = crate::program::users::view(shared, layers, RWX).await?;
         made.push(Rc::new(NodeAsyncClient::new(view, reactor.clone())));
     }
@@ -2193,6 +2304,7 @@ async fn bound(
     shared: &Shared,
 ) -> Result<NodeAsyncClient, Status> {
     let own = NodeAsyncClient::new(connection(dir, RX).await?, shared.reactor.clone());
+
     let (client, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
     let checksum = String::new();
     flat(own.restrict(user, 0, 0, 0, 0, checksum, server).await).map_err(status)?;
@@ -2214,6 +2326,7 @@ pub struct App {
     pub folder: String,
     pub mode: &'static str,
     pub executable: String,
+
     /// The package on the root file system, for an installed app.
     pub installed: Option<String>,
     /// The folder of the package's files as the app sees it:
@@ -2229,6 +2342,7 @@ impl App {
     /// `real` on the root file system.
     pub fn sees(&self, real: &str) -> Option<String> {
         let package = self.package.as_deref()?;
+
         match real.strip_prefix(self.installed.as_deref()?)? {
             "" => Some(String::from(package)),
             rest => rest
@@ -2260,6 +2374,7 @@ async fn manifest_entries(
     let pairs = |entries: Vec<mikros_manifest::NamespaceEntry>| {
         entries.into_iter().map(|e| (e.path, e.rights)).collect()
     };
+
     if app_id.starts_with(DRIVER_PREFIX) {
         let path = format!("drivers/{app_id}/driver.yaml");
         return match namespaces
@@ -2292,6 +2407,7 @@ async fn manifest_entries(
         };
     }
     let program = format!("{app_id}.yaml");
+
     match namespaces
         .system_file(shared, &format!("programs/{program}"))
         .await

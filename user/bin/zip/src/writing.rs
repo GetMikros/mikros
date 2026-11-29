@@ -94,6 +94,7 @@ impl<W: Write + Seek> Writer<W> {
         header.u16(record.needed);
         header.u16(record.flags);
         header.u16(record.method);
+
         header.u16(record.time);
         header.u16(record.date);
         let described = record.flags & DESCRIBED != 0;
@@ -113,6 +114,7 @@ impl<W: Write + Seek> Writer<W> {
             extra.u64(record.size);
             extra.u64(record.compressed);
         }
+
         extra.extend(&record.extra);
         header.u16(record.name.len() as u16);
         header.u16(extra.len() as u16);
@@ -134,6 +136,7 @@ impl<W: Write + Seek> Writer<W> {
         level: u32,
     ) -> io::Result<Result<Record, io::Error>> {
         let (time, date) = central::to_dos(modified);
+
         let length = match &data {
             Data::File(_, size) => *size,
             Data::Bytes(bytes) => bytes.len() as u64,
@@ -153,6 +156,7 @@ impl<W: Write + Seek> Writer<W> {
                 (false, _) if mode & central::S_IFMT == central::S_IFDIR => 20,
                 _ => 10,
             },
+
             flags: UTF8,
             method,
             time,
@@ -162,6 +166,7 @@ impl<W: Write + Seek> Writer<W> {
             extra: timestamp(modified),
             ..Record::default()
         };
+
         let start = self.at;
         self.local(&record, roomy)?;
         let mut hasher = crc32fast::Hasher::new();
@@ -183,6 +188,7 @@ impl<W: Write + Seek> Writer<W> {
                     out: &mut self.out,
                     count: 0,
                 };
+
                 let pumped = match method {
                     DEFLATED => {
                         let mut encoder = DeflateEncoder::new(&mut sink, Compression::new(level));
@@ -192,6 +198,7 @@ impl<W: Write + Seek> Writer<W> {
                     }
                     _ => pump(&mut read, &mut sink, &mut hasher)?,
                 };
+
                 (size, failed) = pumped;
                 self.at += sink.count;
             }
@@ -220,6 +227,7 @@ impl<W: Write + Seek> Writer<W> {
                 .write_all(&small(record.compressed).to_le_bytes())?;
             self.out.write_all(&small(record.size).to_le_bytes())?;
         }
+
         self.out.seek(SeekFrom::Start(end))?;
         self.records.push(record.clone());
         Ok(Ok(record))
@@ -230,6 +238,7 @@ impl<W: Write + Seek> Writer<W> {
     /// only where it is encrypted.
     pub fn copy<F: Read + Seek>(&mut self, from: &mut F, record: &Record) -> Result<(), String> {
         let header = central::read_at(from, record.offset, 30)?;
+
         if header[..4] != LOCAL.to_le_bytes() {
             return Err(format!(
                 "{}: its local header is not where the central directory says",
@@ -245,6 +254,7 @@ impl<W: Write + Seek> Writer<W> {
         }
         record.flags |= UTF8;
         let roomy = record.size >= MOST32 || record.compressed >= MOST32;
+
         if roomy {
             record.needed = record.needed.max(45);
         }
@@ -265,6 +275,7 @@ impl<W: Write + Seek> Writer<W> {
             let mut descriptor = Vec::new();
             descriptor.u32(DESCRIPTOR);
             descriptor.u32(record.crc);
+
             match roomy {
                 true => {
                     descriptor.u64(record.compressed);
@@ -277,6 +288,7 @@ impl<W: Write + Seek> Writer<W> {
             }
             self.put(&descriptor).map_err(write)?;
         }
+
         self.records.push(record);
         Ok(())
     }
@@ -301,6 +313,7 @@ fn pump(
 ) -> io::Result<(u64, Option<io::Error>)> {
     let mut buffer = vec![0; 64 * 1024];
     let mut size = 0;
+
     loop {
         let got = match read.read(&mut buffer) {
             Ok(0) => return Ok((size, None)),
@@ -330,6 +343,7 @@ fn directory(records: &[Record], start: u64) -> Vec<u8> {
                 false => value as u32,
             }
         };
+
         let size = field(record.size);
         let compressed = field(record.compressed);
         let offset = field(record.offset);
@@ -354,6 +368,7 @@ fn directory(records: &[Record], start: u64) -> Vec<u8> {
         directory.u16(record.date);
         directory.u32(record.crc);
         directory.u32(compressed);
+
         directory.u32(size);
         directory.u16(record.name.len() as u16);
         directory.u16(extra.len() as u16);
@@ -376,6 +391,7 @@ fn directory(records: &[Record], start: u64) -> Vec<u8> {
         directory.u16(VERSION);
         directory.u16(45);
         directory.u32(0);
+
         directory.u32(0);
         directory.u64(count);
         directory.u64(count);
@@ -443,6 +459,7 @@ pub mod tests {
             bytes[record.offset as usize + 29],
         ]);
         let start = record.offset as usize + 30 + name as usize + extra as usize;
+
         let raw = &bytes[start..start + record.compressed as usize];
         let mut out = Vec::new();
         match record.method {
@@ -465,6 +482,7 @@ pub mod tests {
             w.add("dir/", S_IFDIR | 0o755, 1_700_000_000, Data::Bytes(b""), 6)
                 .unwrap()
                 .unwrap();
+
             w.add(
                 "dir/ä.txt",
                 S_IFREG | 0o640,
@@ -479,6 +497,7 @@ pub mod tests {
             w.add("s", S_IFREG | 0o600, 0, Data::File(&mut stored, 5), 0)
                 .unwrap()
                 .unwrap();
+
             w.add(
                 "l",
                 S_IFLNK | 0o777,
@@ -499,6 +518,7 @@ pub mod tests {
         assert!(file.flags & UTF8 != 0);
         assert_eq!(file.mode(), Some(S_IFREG | 0o640));
         assert_eq!(file.modified(), 1_700_000_100);
+
         assert!(file.compressed < file.size);
         assert_eq!(data(&bytes, file), text);
         assert_eq!(
@@ -517,6 +537,7 @@ pub mod tests {
                 Err(io::Error::other("broken"))
             }
         }
+
         let bytes = written(|w| {
             let failed = w
                 .add("bad", S_IFREG, 0, Data::File(&mut Broken, 10), 6)
@@ -526,6 +547,7 @@ pub mod tests {
                 .unwrap()
                 .unwrap();
         });
+
         let directory = central::read(&mut io::Cursor::new(&bytes)).unwrap();
         assert_eq!(directory.records.len(), 1);
         assert_eq!(directory.records[0].offset, 0);
@@ -542,6 +564,7 @@ pub mod tests {
                 .unwrap();
         });
         let mut from = io::Cursor::new(&first);
+
         let old = central::read(&mut from).unwrap();
         let second = written(|w| {
             w.add("c", S_IFREG, 0, Data::Bytes(b"new"), 6)
@@ -564,6 +587,7 @@ pub mod tests {
                     .unwrap();
             }
         });
+
         let directory = central::read(&mut io::Cursor::new(&bytes)).unwrap();
         assert_eq!(directory.records.len(), 0x10000);
         assert_eq!(directory.records[0xffff].name, "65535");
@@ -579,6 +603,7 @@ pub mod tests {
             made_by: VERSION,
             ..Record::default()
         };
+
         let tail = directory(&[record], 7 << 30);
         assert_eq!(u16::from_le_bytes([tail[30], tail[31]]), 20);
         assert_eq!(&tail[24..28], &[0xff; 4]);
@@ -591,6 +616,7 @@ pub mod tests {
             u64::from_le_bytes(tail[61..69].try_into().unwrap()),
             5 << 30
         );
+
         // The directory starts past 4 GiB: ZIP64 end records.
         let records = central::read(&mut Offset(7 << 30, tail, 0)).unwrap();
         assert_eq!(records.records[0].offset, 5 << 30);
@@ -604,6 +630,7 @@ pub mod tests {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
             let end = self.0 + self.1.len() as u64;
             let n = buffer.len().min((end.saturating_sub(self.2)) as usize);
+
             for (i, b) in buffer[..n].iter_mut().enumerate() {
                 let at = self.2 + i as u64;
                 *b = match at.checked_sub(self.0) {

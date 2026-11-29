@@ -23,6 +23,7 @@ const FILES: [(&str, Kind); 4] = [
     ("random", Kind::Random),
     ("urandom", Kind::Urandom),
 ];
+
 /// The block size reported.
 const BLOCK: u32 = 512;
 /// The most bytes that one read returns, as many as a reply holds.
@@ -79,6 +80,7 @@ struct Connection {
 /// when `bound`, until the client closes it or sends an invalid message.
 async fn serve(dev: Dev, end: ServerEnd<Node>, kind: Kind, rights: Rights, bound: bool) {
     let server = NodeAsyncServer::new(end, dev.reactor.clone());
+
     let connection = Connection {
         dev,
         kind,
@@ -113,6 +115,7 @@ impl Connection {
                         r#type: "devfs".into(),
                         block_size: BLOCK,
                         total_bytes: 0,
+
                         free_bytes: 0,
                         read_only: true,
                         label: String::new(),
@@ -137,6 +140,7 @@ impl Connection {
                 self.write(&q.data)
                     .map(|written| NodeWriteNextResponse { written }),
             ),
+
             R::Append(q, r) => r.reply(
                 s,
                 self.write(&q.data)
@@ -166,6 +170,7 @@ impl Connection {
                     rights: self.rights,
                 }),
             ),
+
             R::GetAcl(q, r) => {
                 let a = attributes(self.kind);
                 let entries =
@@ -186,9 +191,11 @@ impl Connection {
                     }
                 },
             ),
+
             // Everything that would change the directory or a node's
             // attributes.
             R::SetAttributes(_, r) => r.reply(s, Err(self.write_denied())),
+
             R::CloneRange(_, r) => r.reply(s, Err(self.write_denied())),
             R::Unlink(_, r) => r.reply(s, Err(self.write_denied())),
             R::GetToken(_, r) => r.reply(s, Err(self.write_denied())),
@@ -228,9 +235,11 @@ impl Connection {
     fn read(&self, count: u32) -> Result<Vec<u8>, Error> {
         self.require(Rights::READ)?;
         let len = count.min(READ_MAX) as usize;
+
         match self.kind {
             Kind::Null => Ok(Vec::new()),
             Kind::Zero => Ok(alloc::vec![0; len]),
+
             Kind::Random | Kind::Urandom => {
                 let mut data = alloc::vec![0; len];
                 for chunk in data.chunks_mut(RANDOM_MAX) {
@@ -238,12 +247,14 @@ impl Connection {
                     let status = unsafe {
                         mikros_rt::sys::system_get_random(chunk.as_mut_ptr(), chunk.len() as u64)
                     };
+
                     if status != mikros_rt::OK {
                         return Err(Error::Io);
                     }
                 }
                 Ok(data)
             }
+
             Kind::Directory => Err(Error::IsDirectory),
         }
     }
@@ -271,6 +282,7 @@ impl Connection {
             return Err(Error::NotDirectory);
         }
         let mut target = Kind::Directory;
+
         for name in q.path.split('/').filter(|n| !n.is_empty() && *n != ".") {
             if target != Kind::Directory {
                 return Err(Error::NotDirectory);
@@ -288,6 +300,7 @@ impl Connection {
         if target != Kind::Directory && q.flags.contains(OpenFlags::DIRECTORY) {
             return Err(Error::NotDirectory);
         }
+
         // Truncating a file changes nothing.
         if target == Kind::Directory && q.flags.contains(OpenFlags::TRUNCATE) {
             return Err(Error::IsDirectory);
@@ -314,6 +327,7 @@ impl Connection {
             .skip(usize::try_from(cookie).unwrap_or(usize::MAX))
             .map(|&(name, kind)| {
                 let attrs = self::attributes(kind);
+
                 DirEntry {
                     name: String::from(name),
                     r#type: attrs.r#type,
@@ -322,6 +336,7 @@ impl Connection {
                 }
             })
             .collect();
+
         let next = cookie + entries.len() as u64;
         Ok(NodeReadDirectoryResponse { entries, next })
     }
@@ -335,6 +350,7 @@ fn attributes(kind: Kind) -> Attributes {
         Kind::Random => (NodeType::File, 0o666, 1, 4),
         Kind::Urandom => (NodeType::File, 0o666, 1, 5),
     };
+
     Attributes {
         r#type,
         mode,
@@ -342,6 +358,7 @@ fn attributes(kind: Kind) -> Attributes {
         size: 0,
         allocated: 0,
         links,
+
         inode,
         created: 0,
         modified: 0,

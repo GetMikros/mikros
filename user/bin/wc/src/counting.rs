@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to count, or - for standard input",
     )],
+
     options: &[
         Opt::both("lines", 'l', "count lines"),
         Opt::both("words", 'w', "count words"),
@@ -67,6 +68,7 @@ impl Counter {
             self.count(&bytes[..cut]);
             return;
         }
+
         let mut joined = std::mem::take(&mut self.carry);
         joined.extend_from_slice(bytes);
         let cut = joined.len() - incomplete(&joined);
@@ -87,6 +89,7 @@ impl Counter {
             for c in chunk.valid().chars() {
                 self.char(c);
             }
+
             // Bytes that are not UTF-8 are part of words, and are not
             // characters.
             if !chunk.invalid().is_empty() {
@@ -108,6 +111,7 @@ impl Counter {
                 self.counts.longest = self.counts.longest.max(self.width);
                 self.width = 0;
             }
+
             '\t' => self.width += 8 - self.width % 8,
             '\r' | '\x0c' => {
                 self.counts.longest = self.counts.longest.max(self.width);
@@ -116,6 +120,7 @@ impl Counter {
             c if c.is_control() => {}
             _ => self.width += 1,
         }
+
         if separates(c) {
             self.in_word = false;
         } else if !self.in_word {
@@ -139,6 +144,7 @@ fn incomplete(bytes: &[u8]) -> usize {
         if b & 0xc0 == 0x80 {
             continue;
         }
+
         let needs = match b {
             0xc0..=0xdf => 2,
             0xe0..=0xef => 3,
@@ -170,6 +176,7 @@ impl Show {
             bytes: run.has("-c"),
             longest: run.has("-L"),
         };
+
         match show.lines || show.words || show.chars || show.bytes || show.longest {
             true => show,
             false => Show {
@@ -217,6 +224,7 @@ pub fn text(rows: &[(Option<Name>, Counts)], show: Show, paint: Paint) -> String
             .map(|v| paint.paint(Role::Number, &format!("{v:>width$}")))
             .collect();
         text.push_str(&shown.join(" "));
+
         if let Some((name, kind)) = name {
             text.push(' ');
             text.push_str(&paint.paint(Role::Path(*kind), name));
@@ -242,6 +250,7 @@ pub fn json(rows: &[(String, Counts)]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -268,6 +277,7 @@ mod tests {
     #[test]
     fn counts_lines_words_characters_and_bytes() {
         let c = count(&["one two\n  three\nfour".as_bytes()]);
+
         assert_eq!(
             c,
             Counts {
@@ -278,6 +288,7 @@ mod tests {
                 longest: 7
             }
         );
+
         let c = count(&["grüße\tx\n".as_bytes()]);
         assert_eq!((c.chars, c.bytes, c.words, c.longest), (8, 10, 2, 9));
         assert_eq!(count(&[]), Counts::default());
@@ -311,6 +322,7 @@ mod tests {
         };
         let name = |n: &str| Some((n.to_string(), EntryType::Other));
         let rows = vec![(name("a"), c), (name("total"), c)];
+
         assert_eq!(
             text(&rows, Show::of(&run(&[])), Paint::never()),
             "  3  10 120 a\n  3  10 120 total\n"
@@ -319,6 +331,7 @@ mod tests {
             text(&[(None, c)], Show::of(&run(&["-L", "-ml"])), Paint::never()),
             " 3 50  9\n"
         );
+
         assert_eq!(
             text(&[(None, c)], Show::of(&run(&["-c"])), Paint::never()),
             "120\n"
@@ -334,6 +347,7 @@ mod tests {
             bytes: 4,
             longest: 5,
         };
+
         assert_eq!(
             json(&[("a b".into(), c)]),
             "[{\"path\":\"a b\",\"lines\":1,\"words\":2,\"bytes\":4,\"characters\":3}]\n"

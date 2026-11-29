@@ -47,6 +47,7 @@ pub struct Merge {
     pub count: bool,
     pub repeated: bool,
     pub unique: bool,
+
     pub ignore_case: bool,
     pub skip_fields: usize,
     pub skip_chars: usize,
@@ -62,12 +63,14 @@ impl Merge {
         let number = |option: &str| -> Result<Option<usize>, String> {
             match run.value(option) {
                 None => Ok(None),
+
                 Some(text) => text
                     .parse()
                     .map(Some)
                     .map_err(|_| format!("invalid number {text} for {option}")),
             }
         };
+
         Ok(Merge {
             count: run.has("-c"),
             repeated: run.has("-d"),
@@ -84,6 +87,7 @@ impl Merge {
     pub fn key(&self, line: &[u8]) -> Vec<u8> {
         let mut at = 0;
         let blank = |b: u8| b == b' ' || b == b'\t';
+
         for _ in 0..self.skip_fields {
             while at < line.len() && blank(line[at]) {
                 at += 1;
@@ -102,6 +106,7 @@ impl Merge {
         if !self.ignore_case {
             return rest.to_vec();
         }
+
         let mut folded = Vec::with_capacity(rest.len());
         for chunk in rest.utf8_chunks() {
             folded.extend_from_slice(chunk.valid().to_lowercase().as_bytes());
@@ -116,6 +121,7 @@ impl Merge {
 fn characters(text: &[u8], n: usize) -> usize {
     let mut left = n;
     let mut at = 0;
+
     for chunk in text.utf8_chunks() {
         for c in chunk.valid().chars() {
             if left == 0 {
@@ -124,6 +130,7 @@ fn characters(text: &[u8], n: usize) -> usize {
             left -= 1;
             at += c.len_utf8();
         }
+
         for _ in chunk.invalid() {
             if left == 0 {
                 return at;
@@ -152,6 +159,7 @@ impl<'a> Merger<'a> {
     /// when it starts another.
     pub fn line(&mut self, line: &[u8], out: &mut impl Write) -> io::Result<()> {
         let key = self.merge.key(line);
+
         if let Some((_, run_key, count)) = &mut self.run
             && *run_key == key
         {
@@ -178,6 +186,7 @@ impl<'a> Merger<'a> {
             (false, true) => count == 1,
             (false, false) => true,
         };
+
         if !shown {
             return Ok(());
         }

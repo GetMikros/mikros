@@ -64,8 +64,10 @@ pub fn extract<F: Read + Seek>(
 ) -> bool {
     if let Err(why) = data::overlapping(file, directory) {
         report.error(&format!("refused: {why}"));
+
         return false;
     }
+
     let total = chosen
         .iter()
         .map(|&i| &directory.records[i])
@@ -82,6 +84,7 @@ pub fn extract<F: Read + Seek>(
             }
         }
     }
+
     let fits = space
         .volume(there)
         .and_then(|volume| inside::fits("the entries", total, &volume));
@@ -103,6 +106,7 @@ pub fn extract<F: Read + Seek>(
     };
     let mut ok = true;
     let mut folders: Vec<(Vec<String>, Option<u32>, i64)> = Vec::new();
+
     for &i in chosen {
         let record = &directory.records[i];
         match one(file, record, &target, space, options, &mut folders, report) {
@@ -111,6 +115,7 @@ pub fn extract<F: Read + Seek>(
                 report.error(&format!("{}: {why}", record.name));
                 ok = false;
             }
+
             Err(Failed::Stop(why)) => {
                 report.error(&why);
                 ok = false;
@@ -124,6 +129,7 @@ pub fn extract<F: Read + Seek>(
             Some(mode) => target.mode(parts, *mode),
             None => Ok(()),
         };
+
         if let Err(e) = set.and_then(|()| target.modified(parts, *modified)) {
             report.error(&format!(
                 "{}: cannot set its mode and time: {e}",
@@ -146,6 +152,7 @@ fn one<F: Read + Seek>(
     report: &mut dyn Report,
 ) -> Result<(), Failed> {
     let failed = Failed::Entry;
+
     let mut parts = inside::parts(&record.name).map_err(refused)?;
     let folder = record.is_folder();
     let link = record.is_link();
@@ -158,12 +165,14 @@ fn one<F: Read + Seek>(
         report.note(&format!("{}: skipped, a special entry", record.name));
         return Ok(());
     }
+
     if options.junk {
         if folder {
             return Ok(());
         }
         parts = parts.split_off(parts.len().saturating_sub(1));
     }
+
     if parts.is_empty() {
         return match folder {
             true => Ok(()),
@@ -192,6 +201,7 @@ fn one<F: Read + Seek>(
             let replace = match options.existing {
                 Existing::Overwrite => true,
                 Existing::Never => false,
+
                 Existing::Ask => match report.replace(&inside::shown(&at)) {
                     Some(answer) => answer,
                     None => {
@@ -203,6 +213,7 @@ fn one<F: Read + Seek>(
                     }
                 },
             };
+
             if !replace {
                 return Ok(());
             }
@@ -226,6 +237,7 @@ fn one<F: Read + Seek>(
         let mut bytes = Vec::new();
         inside::copy(&mut data, &mut bytes, record.size).map_err(failed)?;
         data::checked(record, data.crc()).map_err(failed)?;
+
         let to =
             String::from_utf8(bytes).map_err(|_| failed("its link target is not UTF-8".into()))?;
         target
@@ -245,6 +257,7 @@ fn one<F: Read + Seek>(
             target.remove(&at);
             return Err(failed(why));
         }
+
         if let Some(mode) = record.mode() {
             target
                 .mode(&at, mode)
@@ -286,6 +299,7 @@ mod tests {
         fn error(&mut self, message: &str) {
             self.errors.push(message.into());
         }
+
         fn note(&mut self, message: &str) {
             self.notes.push(message.into());
         }
@@ -308,6 +322,7 @@ mod tests {
     ) -> (bool, Told) {
         let mut file = io::Cursor::new(bytes);
         let directory = central::read(&mut file).unwrap();
+
         let chosen: Vec<usize> = (0..directory.records.len()).collect();
         let mut told = Told::default();
         let mut space = space;
@@ -353,6 +368,7 @@ mod tests {
             0o750
         );
         assert_eq!(fs::read(root.join("d/plain")).unwrap(), b"no mode");
+
         assert_eq!(
             fs::read_link(root.join("d/l")).unwrap(),
             Path::new("/far/away")
@@ -368,6 +384,7 @@ mod tests {
         let root = s.join("root");
         fs::create_dir_all(s.join("outside")).unwrap();
         let outside = s.join("outside").display().to_string();
+
         let entries = [
             crafted("../escape", b"x"),
             crafted("a/../../escape", b"x"),
@@ -378,6 +395,7 @@ mod tests {
             folder("abs/sub/"),
             crafted("fine", b"y"),
         ];
+
         let (ok, told) = run(&entries, &root, Existing::Ask, plenty());
         assert!(!ok);
         assert_eq!(told.errors.len(), 5, "{:?}", told.errors);
@@ -394,6 +412,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(s.join("victim"), b"keep").unwrap();
         symlink(s.join("victim"), root.join("f")).unwrap();
+
         let (ok, told) = run(
             &[crafted("f", b"new")],
             &root,
@@ -413,6 +432,7 @@ mod tests {
         let (ok, told) = run(&entries, &s.0, Existing::Never, plenty());
         assert!(ok && told.notes.is_empty());
         assert_eq!(fs::read(s.join("f")).unwrap(), b"old");
+
         let (ok, told) = run(&entries, &s.0, Existing::Ask, plenty());
         assert!(ok && told.notes[0].contains("skipped"));
         assert_eq!(fs::read(s.join("f")).unwrap(), b"old");
@@ -428,6 +448,7 @@ mod tests {
             junk: false,
             existing: Existing::Ask,
         };
+
         assert!(extract(
             &mut file,
             &directory,
@@ -459,6 +480,7 @@ mod tests {
             told.errors
         );
         assert!(told.errors[1].starts_with("shorter: its data is shorter"));
+
         assert!(told.errors[2].starts_with("bad-crc: its CRC-32"));
         let names: Vec<String> = fs::read_dir(&s.0)
             .unwrap()
@@ -473,6 +495,7 @@ mod tests {
         let entries = [crafted("a", &[0; 60]), crafted("b", &[0; 60])];
         let (ok, told) = run(&entries, &s.join("new"), Existing::Ask, Fixed(1000, 150));
         assert!(!ok);
+
         assert!(
             told.errors[0].starts_with("the entries: its 120 bytes"),
             "{:?}",
@@ -485,6 +508,7 @@ mod tests {
     fn stops_before_an_entry_that_does_not_fit() {
         // The space that is left shrinks as other programs write.
         struct Shrinking(u64);
+
         impl Space for Shrinking {
             fn volume(&mut self, _: &Path) -> Result<inside::Volume, String> {
                 let free = self.0;
@@ -496,6 +520,7 @@ mod tests {
                 })
             }
         }
+
         let s = Scratch::new("each");
         let entries = [
             crafted("a", &[0; 10]),
@@ -511,6 +536,7 @@ mod tests {
             junk: false,
             existing: Existing::Ask,
         };
+
         let ok = extract(
             &mut file,
             &directory,
@@ -520,6 +546,7 @@ mod tests {
             options,
             &mut told,
         );
+
         assert!(!ok);
         assert_eq!(told.errors.len(), 1);
         assert!(
@@ -535,6 +562,7 @@ mod tests {
         let s = Scratch::new("overlap");
         let mut second = crafted("b", &[0; 1000]);
         second.offset = Some(0);
+
         let (ok, told) = run(
             &[crafted("a", &[0; 1000]), second],
             &s.join("out"),
@@ -554,6 +582,7 @@ mod tests {
         let entries = [link("l", &"x".repeat(5000)), fifo];
         let (ok, told) = run(&entries, &s.0, Existing::Ask, plenty());
         assert!(!ok);
+
         assert!(
             told.errors[0].contains("longer than 4096"),
             "{:?}",
@@ -571,6 +600,7 @@ mod tests {
             crafted("a/b/c", b"c"),
             crafted("../x/y", b"y"),
         ]);
+
         let (ok, told) = run_bytes(&bytes, &s.0, Existing::Ask, plenty(), true);
         assert!(!ok && told.errors.len() == 1);
         assert_eq!(fs::read(s.join("c")).unwrap(), b"c");
@@ -587,6 +617,7 @@ mod tests {
             Existing::Ask,
             plenty(),
         );
+
         assert!(ok);
         assert_eq!(fs::read(s.join("inner.zip")).unwrap(), inner);
         assert!(!s.join("inner").exists());

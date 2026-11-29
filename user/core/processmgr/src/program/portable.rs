@@ -22,6 +22,7 @@ use mikros_rt::interfaces::mikros::fs::{
 /// The suffix of package files, and the file of a build's manifest.
 const SUFFIX: &str = ".mika";
 const MANIFEST: &str = "manifest.yaml";
+
 /// The folders of a home folder that no portable app may take
 /// (MIKSPEC-0100.R13).
 const HOME_FOLDERS: [&str; 9] = [
@@ -35,6 +36,7 @@ const HOME_FOLDERS: [&str; 9] = [
     "libraries",
     "apps",
 ];
+
 /// The largest manifest of a build that is read.
 const MANIFEST_MAX: u32 = 1 << 15;
 /// The `portable_checksum` of a build (MIKSPEC-0036.R41).
@@ -47,6 +49,7 @@ pub struct Portable {
     /// The process manager's connection to the package's files, which the
     /// install service serves; none for a build.
     pub package: Option<Rc<NodeAsyncClient>>,
+
     /// The app's own folder, at its real path, and the rights it gets
     /// there.
     pub folder: String,
@@ -95,6 +98,7 @@ async fn open(
     rights: Rights,
 ) -> Result<(NodeAsyncClient, NodeType), Status> {
     let (client, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
+
     let opened = flat(dir.open(name.into(), flags, mode, rights, server).await)?;
     Ok((
         NodeAsyncClient::new(client, shared.reactor.clone()),
@@ -123,6 +127,7 @@ async fn installed(shared: &Shared, id: &str, user: u32) -> Result<bool, Status>
     {
         return Ok(true);
     }
+
     if user == 0 {
         return Ok(false);
     }
@@ -148,6 +153,7 @@ pub async fn package(
     let Some(normal) = mikros_manifest::path::normalize(path) else {
         return Ok(None);
     };
+
     let (parent, file) = split(&normal);
     let Some(name) = file.strip_suffix(SUFFIX).filter(|n| !n.is_empty()) else {
         return Ok(None);
@@ -169,6 +175,7 @@ pub async fn package(
     };
     let (package, _) = package?;
     let magic = flat(package.read(0, MAGIC.len() as u32).await)?.data;
+
     if magic != MAGIC {
         return Ok(None);
     }
@@ -186,6 +193,7 @@ pub async fn package(
     if installed(shared, &manifest.id, user).await? {
         return Err(Status::AlreadyExists);
     }
+
     // The app's folder, next to the package: never one of a home folder's
     // own, made when it is missing.
     if user != 0 {
@@ -202,6 +210,7 @@ pub async fn package(
     match open(shared, &dir, name, OpenFlags::NO_FOLLOW, 0, Rights::READ).await {
         Ok((_, NodeType::Directory)) => {}
         Ok(_) => return Err(Status::AlreadyExists),
+
         Err(Status::NotFound) => {
             let flags =
                 OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0 | OpenFlags::EXCLUSIVE.0);
@@ -217,6 +226,7 @@ pub async fn package(
         "/" => format!("/{name}"),
         parent => format!("{parent}/{name}"),
     };
+
     let portable = Portable {
         id: manifest.id.clone(),
         package: Some(Rc::new(NodeAsyncClient::new(files, shared.reactor.clone()))),
@@ -241,6 +251,7 @@ pub async fn build(
     let Some(normal) = mikros_manifest::path::normalize(path) else {
         return Ok(None);
     };
+
     let (parent, _) = split(&normal);
     let Some((real_parent, rights)) = programs.folder_of(parent) else {
         return Ok(None);
@@ -262,6 +273,7 @@ pub async fn build(
     let Ok(manifest) = Manifest::parse(&bytes) else {
         return Ok(None);
     };
+
     if installed(shared, &manifest.id, user).await? {
         return Err(Status::AlreadyExists);
     }
