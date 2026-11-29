@@ -9,15 +9,19 @@ use mikros_command::Directory;
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::service::{ControlClient, ShutdownKind};
-use mikros_rt::interfaces::mikros::session::{Login, LoginClient};
+use mikros_rt::interfaces::mikros::session::{Login, LoginClient, LoginEvent};
+use mikros_rt::objects;
 use std::os::mikros::startup;
 use std::sync::{Arc, mpsc};
 use std::thread;
+use std::time::Duration;
 
 /// The `USER` startup handles of a part in greeter mode: the `Login`
 /// channel.
 const USER: u32 = 16;
 const LOGIN: u32 = 3;
+/// The rights of a copy of a handle: those of the handle.
+const SAME_RIGHTS: u32 = 1 << 31;
 /// Calls wait for their reply without a deadline.
 const NO_DEADLINE: i64 = i64::MAX;
 /// The service that restarts and shuts the machine down, which the greeter
@@ -35,6 +39,9 @@ pub enum Request {
 
 /// What comes back.
 pub enum Event {
+    /// The credentials are right, and the session starts: the user's full
+    /// name, for the welcome screen.
+    Authenticated(String),
     Users(Result<Vec<User>, Failure>),
     Login(Result<(), Failure>),
     Power(Result<(), Failure>),
@@ -54,6 +61,10 @@ impl Service {
         let handle = startup::take_handle(USER, LOGIN)?;
         // SAFETY: the handle is ours, and is handed over once.
         let handle = unsafe { OwnedHandle::from_raw(handle.into_raw_handle()) };
+        // The thread that reads the events has a client of its own on a copy
+        // of the handle: a client is not shared between threads.
+        let copy = objects::duplicate(handle.raw(), SAME_RIGHTS).ok()?;
+        let events = LoginClient::new(ClientEnd::<Login>::new(copy));
         let client = LoginClient::new(ClientEnd::<Login>::new(handle));
         let (requests, queue) = mpsc::channel();
 
@@ -65,6 +76,15 @@ impl Service {
                     worker(serve(&client, request));
                 }
             })
+            .ok()?;
+
+        // The events of the channel are read on a thread of their own,
+        // since a login call that waits for the desktop is outstanding
+        // when the welcome screen is asked for.
+        let announced = deliver.clone();
+        thread::Builder::new()
+            .name("welcome".to_owned())
+            .spawn(move || welcome(&events, &*announced))
             .ok()?;
         Some(Service { requests, deliver })
     }
@@ -82,6 +102,23 @@ impl Service {
     /// Queues `request`; false when the thread is gone.
     pub fn send(&self, request: Request) -> bool {
         self.requests.send(request).is_ok()
+    }
+}
+
+/// How long the welcome screen is given to be drawn before the service
+/// manager is told that it shows: a few frames of the display.
+const SHOWN_AFTER: Duration = Duration::from_millis(120);
+
+/// Reads the events of the channel: when the credentials are right, the
+/// screen is asked to show the welcome, and once it has had time to draw it
+/// the service manager is told with `WelcomeShown` (MIKSPEC-0075.R40).
+fn welcome(client: &LoginClient, deliver: &(dyn Fn(Event) + Send + Sync)) {
+    while let Ok(event) = client.next_event(NO_DEADLINE) {
+        let LoginEvent::OnAuthenticated(authenticated) = event;
+
+        deliver(Event::Authenticated(authenticated.full_name));
+        thread::sleep(SHOWN_AFTER);
+        let _ = client.welcome_shown(NO_DEADLINE);
     }
 }
 

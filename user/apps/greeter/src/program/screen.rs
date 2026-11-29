@@ -18,7 +18,11 @@ struct Ui {
     selected: State<usize>,
     password: State<String>,
     message: State<String>,
+
     busy: State<bool>,
+    /// The line of the welcome screen once the credentials are right, and
+    /// empty while the form shows.
+    welcome: State<String>,
     /// Whether a restart or a shutdown is under way, which a second click
     /// does not start again.
     powering: Cell<bool>,
@@ -63,6 +67,8 @@ impl Ui {
             password: State::new(String::new()),
             message: State::new(String::new()),
             busy: State::new(false),
+
+            welcome: State::new(String::new()),
             powering: Cell::new(false),
             date: State::new(String::new()),
             time: State::new(String::new()),
@@ -152,6 +158,10 @@ fn deliver(event: Event) {
     };
 
     match event {
+        Event::Authenticated(full_name) => {
+            ui.welcome.set(format!("Welcome back, {full_name}"));
+        }
+
         Event::Users(Ok(users)) => {
             ui.selected.set(0);
             let none = users.is_empty();
@@ -166,8 +176,15 @@ fn deliver(event: Event) {
         Event::Users(Err(failure)) => ui.message.set(failure.message().to_owned()),
         Event::Login(result) => {
             ui.busy.set(false);
+            // A login that failed after the welcome shows the form again
+            // with the failure; one that worked keeps the welcome until
+            // the compositor ends.
+            if result.is_err() {
+                ui.welcome.set(String::new());
+            }
             ui.message.set(failed(result));
         }
+
         Event::Power(result) => {
             ui.powering.set(false);
             ui.message.set(failed(result));
@@ -218,6 +235,7 @@ fn Screen() -> impl IntoView {
     );
 
     let (date, time) = (ui.date, ui.time);
+    let welcome = ui.welcome;
     let focus = State::new(true);
     let submit = ui.clone();
     let restart = ui.clone();
@@ -263,6 +281,18 @@ fn Screen() -> impl IntoView {
                 }
                 .padding(24)
             }
+
+            VStack(spacing: 28) {
+                Spacer()
+                Text(move || welcome.get()).font(Font::system(44.0, .semibold)).foreground_style(Color::WHITE)
+                Progress().frame(width: 240)
+
+                Spacer()
+            }
+            .frame(max_width: .infinity, max_height: .infinity)
+            .background(Color::hex(0x1B2230))
+            .opacity(move || if welcome.get().is_empty() { 0.0 } else { 1.0 })
+            .allows_hit_testing(false)
         }
         .frame(max_width: .infinity, max_height: .infinity)
         .background(Color::hex(0x1B2230))
