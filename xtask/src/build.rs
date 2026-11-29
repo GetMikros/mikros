@@ -1105,43 +1105,24 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &[],
             )?;
             println!("built    {}", term_c.display());
+            let term_manifest = crate::workspace_root().join("user/services/termsvc/termsvc.yaml");
+            let term_probe_manifest =
+                crate::workspace_root().join("user/tests/term-probe/term-probe.yaml");
 
-            let term_image = test_image(
-                kind,
-                "term.img",
-                &[
-                    ("system/servicemgr", services.as_path()),
-                    (
-                        "system/services/system.permbroker/permbroker",
-                        broker.as_path(),
-                    ),
-                    (
-                        "system/services/system.permbroker/service.yaml",
-                        broker_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.termsvc/termsvc",
-                        term_service.as_path(),
-                    ),
-                    (
-                        "system/services/system.termsvc/service.yaml",
-                        crate::workspace_root()
-                            .join("user/services/termsvc/termsvc.yaml")
-                            .as_path(),
-                    ),
-                    (
-                        "system/services/system.term-probe/term-probe",
-                        term_probe.as_path(),
-                    ),
-                    ("system/bin/term-c", term_c.as_path()),
-                    (
-                        "system/services/system.term-probe/service.yaml",
-                        crate::workspace_root()
-                            .join("user/tests/term-probe/term-probe.yaml")
-                            .as_path(),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let term_files: &[(&str, &Path)] = &[
+                ("system/servicemgr", services.as_path()),
+                ("system/services/system.permbroker/permbroker", broker.as_path()),
+                ("system/services/system.permbroker/service.yaml", broker_manifest.as_path()),
+
+                ("system/services/system.termsvc/termsvc", term_service.as_path()),
+                ("system/services/system.termsvc/service.yaml", term_manifest.as_path()),
+                ("system/services/system.term-probe/term-probe", term_probe.as_path()),
+                ("system/bin/term-c", term_c.as_path()),
+                ("system/services/system.term-probe/service.yaml", term_probe_manifest.as_path()),
+            ];
+
+            let term_image = test_image(kind, "term.img", term_files)?;
 
             println!("built    {}", term_image.display());
             // The namespaces run's root partition holds these files: the
@@ -1157,15 +1138,14 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let probe_data = probe_dir.join("data.txt");
             let programs = probe_dir.join("programs");
 
+            #[rustfmt::skip]
             let namespaces_files: Vec<(String, PathBuf)> = vec![
-                (
-                    "system/services/system.tmpfs/tmpfs".to_owned(),
-                    tmpfs.to_path_buf(),
-                ),
+                ("system/services/system.tmpfs/tmpfs".to_owned(), tmpfs.to_path_buf()),
                 (
                     "system/services/system.tmpfs/service.yaml".to_owned(),
                     tmpfs_manifest.to_path_buf(),
                 ),
+
                 (
                     "system/services/system.namespace-probe/namespace-probe".to_owned(),
                     namespace_probe.to_path_buf(),
@@ -1174,24 +1154,17 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "system/services/system.namespace-probe/service.yaml".to_owned(),
                     namespace_probe_manifest.to_path_buf(),
                 ),
-                (
-                    "system/share/probe/data.txt".to_owned(),
-                    probe_data.to_path_buf(),
-                ),
+                ("system/share/probe/data.txt".to_owned(), probe_data.to_path_buf()),
                 ("config/probe.conf".to_owned(), probe_conf.to_path_buf()),
+
                 ("libraries/probe.txt".to_owned(), probe_data.to_path_buf()),
-                (
-                    "apps/test.native/bin/hello".to_owned(),
-                    hello_dynamic.to_path_buf(),
-                ),
-                (
-                    "system/libraries/ld-mikros.dlib".to_owned(),
-                    dynamic_linker.to_path_buf(),
-                ),
+                ("apps/test.native/bin/hello".to_owned(), hello_dynamic.to_path_buf()),
+                ("system/libraries/ld-mikros.dlib".to_owned(), dynamic_linker.to_path_buf()),
                 (
                     "system/programs/system.probe-tool.yaml".to_owned(),
                     programs.join("system.probe-tool.yaml").to_path_buf(),
                 ),
+
                 (
                     "system/programs/system.tmpfs.yaml".to_owned(),
                     programs.join("system.tmpfs.yaml").to_path_buf(),
@@ -1200,6 +1173,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "system/programs/system.idle.yaml".to_owned(),
                     programs.join("system.idle.yaml").to_path_buf(),
                 ),
+
                 (
                     "system/services/system.idle/service.yaml".to_owned(),
                     probe_dir.join("idle.yaml").to_path_buf(),
@@ -1229,23 +1203,20 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let sneak_manifest = probe_dir.join("accounts-sneak.yaml");
             let users = accounts_users(kind)?;
 
+            #[rustfmt::skip]
             let accounts_files: Vec<(String, PathBuf)> = vec![
-                (
-                    "system/services/system.tmpfs/tmpfs".to_owned(),
-                    tmpfs.to_path_buf(),
-                ),
+                ("system/services/system.tmpfs/tmpfs".to_owned(), tmpfs.to_path_buf()),
                 (
                     "system/services/system.tmpfs/service.yaml".to_owned(),
                     tmpfs_manifest.to_path_buf(),
                 ),
-                (
-                    "system/services/system.accountsvc/accountsvc".to_owned(),
-                    accounts.to_path_buf(),
-                ),
+
+                ("system/services/system.accountsvc/accountsvc".to_owned(), accounts.to_path_buf()),
                 (
                     "system/services/system.accountsvc/service.yaml".to_owned(),
                     accounts_manifest.to_path_buf(),
                 ),
+
                 (
                     "system/services/system.accounts-probe/accounts-probe".to_owned(),
                     accounts_probe.to_path_buf(),
@@ -1254,6 +1225,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "system/services/system.accounts-probe/service.yaml".to_owned(),
                     accounts_probe_manifest.to_path_buf(),
                 ),
+
                 (
                     "system/services/system.accounts-guest/service.yaml".to_owned(),
                     accounts_guest_manifest.to_path_buf(),
@@ -1262,6 +1234,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "system/services/system.authorization-stub/service.yaml".to_owned(),
                     stub_manifest.to_path_buf(),
                 ),
+
                 (
                     "system/services/system.accounts-thief/service.yaml".to_owned(),
                     thief_manifest.to_path_buf(),
@@ -1313,30 +1286,21 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             println!("built    {}", power_probe.display());
             let devices_manifest =
                 crate::workspace_root().join("user/services/devicemgr/devicemgr.yaml");
+
+            #[rustfmt::skip]
+            let device_base: Vec<(String, PathBuf)> = vec![
+                ("system/servicemgr".into(), services.clone()),
+                ("system/services/system.permbroker/permbroker".into(), broker.clone()),
+                ("system/services/system.permbroker/service.yaml".into(), broker_manifest.clone()),
+                ("system/services/system.devicemgr/devicemgr".into(), devices.clone()),
+                ("system/services/system.devicemgr/service.yaml".into(), devices_manifest.clone()),
+            ];
+
             let device_image = |file: &str,
                                 drivers: &[(&str, bool)],
-
                                 more: &[(String, PathBuf)]|
              -> Result<PathBuf> {
-                let mut members: Vec<(String, PathBuf)> = vec![
-                    ("system/servicemgr".into(), services.clone()),
-                    (
-                        "system/services/system.permbroker/permbroker".into(),
-                        broker.clone(),
-                    ),
-                    (
-                        "system/services/system.permbroker/service.yaml".into(),
-                        broker_manifest.clone(),
-                    ),
-                    (
-                        "system/services/system.devicemgr/devicemgr".into(),
-                        devices.clone(),
-                    ),
-                    (
-                        "system/services/system.devicemgr/service.yaml".into(),
-                        devices_manifest.clone(),
-                    ),
-                ];
+                let mut members = device_base.clone();
 
                 for &(name, starts) in drivers {
                     let manifest = format!("user/tests/drivers/{name}/driver.yaml");
@@ -1380,62 +1344,43 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             )?;
 
             println!("built    {}", restart_image.display());
+
             // The ACPI server test serves this image, with the ACPI server
             // for the platform:acpi device, the RTC driver for the clock it
             // adds, the time service, which takes UTC from the clock, and a
             // test driver for the host bridge that checks the server's and
-
             // the clock's services as their client.
-            let acpi_image = device_image(
-                "acpi.img",
-                &[("test-acpi", true)],
-                &[
-                    (
-                        "system/drivers/system.driver.acpi/acpi".to_owned(),
-                        acpi.clone(),
-                    ),
-                    (
-                        "system/drivers/system.driver.acpi/driver.yaml".to_owned(),
-                        crate::workspace_root().join("user/drivers/acpi/driver.yaml"),
-                    ),
-                    // The log service, through which the drivers' messages
-                    // reach the kernel log.
-                    (
-                        "system/services/system.logsvc/logsvc".to_owned(),
-                        log_service.clone(),
-                    ),
-                    (
-                        "system/services/system.logsvc/service.yaml".to_owned(),
-                        log_manifest.clone(),
-                    ),
-                    (
-                        "system/drivers/system.driver.rtc/rtc".to_owned(),
-                        rtc.clone(),
-                    ),
-                    (
-                        "system/drivers/system.driver.rtc/driver.yaml".to_owned(),
-                        crate::workspace_root().join("user/drivers/rtc/driver.yaml"),
-                    ),
-                    (
-                        "system/services/system.timesvc/timesvc".to_owned(),
-                        time_service.clone(),
-                    ),
-                    (
-                        "system/services/system.timesvc/service.yaml".to_owned(),
-                        time_manifest.clone(),
-                    ),
-                    // The PS/2 driver for the i8042 device that the
-                    // server adds.
-                    (
-                        "system/drivers/system.driver.ps2/ps2".to_owned(),
-                        ps2.clone(),
-                    ),
-                    (
-                        "system/drivers/system.driver.ps2/driver.yaml".to_owned(),
-                        crate::workspace_root().join("user/drivers/ps2/driver.yaml"),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let acpi_files = [
+                ("system/drivers/system.driver.acpi/acpi".to_owned(), acpi.clone()),
+                (
+                    "system/drivers/system.driver.acpi/driver.yaml".to_owned(),
+                    crate::workspace_root().join("user/drivers/acpi/driver.yaml"),
+                ),
+
+                // The log service, through which the drivers' messages
+                // reach the kernel log.
+                ("system/services/system.logsvc/logsvc".to_owned(), log_service.clone()),
+                ("system/services/system.logsvc/service.yaml".to_owned(), log_manifest.clone()),
+                ("system/drivers/system.driver.rtc/rtc".to_owned(), rtc.clone()),
+                (
+                    "system/drivers/system.driver.rtc/driver.yaml".to_owned(),
+                    crate::workspace_root().join("user/drivers/rtc/driver.yaml"),
+                ),
+
+                ("system/services/system.timesvc/timesvc".to_owned(), time_service.clone()),
+                ("system/services/system.timesvc/service.yaml".to_owned(), time_manifest.clone()),
+
+                // The PS/2 driver for the i8042 device that the
+                // server adds.
+                ("system/drivers/system.driver.ps2/ps2".to_owned(), ps2.clone()),
+                (
+                    "system/drivers/system.driver.ps2/driver.yaml".to_owned(),
+                    crate::workspace_root().join("user/drivers/ps2/driver.yaml"),
+                ),
+            ];
+
+            let acpi_image = device_image("acpi.img", &[("test-acpi", true)], &acpi_files)?;
 
             println!("built    {}", acpi_image.display());
             // The ACPI restart run serves this image: the ACPI server, the
@@ -1444,53 +1389,36 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let restart_probe = user_build("restart-probe", kind)?;
             println!("built    {}", restart_probe.display());
 
-            let acpi_restart_image = device_image(
-                "acpi-restart.img",
-                &[],
-                &[
-                    (
-                        "system/drivers/system.driver.acpi/acpi".to_owned(),
-                        acpi.clone(),
-                    ),
-                    (
-                        "system/drivers/system.driver.acpi/driver.yaml".to_owned(),
-                        crate::workspace_root().join("user/drivers/acpi/driver.yaml"),
-                    ),
-                    (
-                        "system/services/system.logsvc/logsvc".to_owned(),
-                        log_service.clone(),
-                    ),
-                    (
-                        "system/services/system.logsvc/service.yaml".to_owned(),
-                        log_manifest.clone(),
-                    ),
-                    (
-                        "system/drivers/system.driver.rtc/rtc".to_owned(),
-                        rtc.clone(),
-                    ),
-                    (
-                        "system/drivers/system.driver.rtc/driver.yaml".to_owned(),
-                        crate::workspace_root().join("user/drivers/rtc/driver.yaml"),
-                    ),
-                    (
-                        "system/services/system.timesvc/timesvc".to_owned(),
-                        time_service.clone(),
-                    ),
-                    (
-                        "system/services/system.timesvc/service.yaml".to_owned(),
-                        time_manifest.clone(),
-                    ),
-                    (
-                        "system/services/system.restart-probe/restart-probe".to_owned(),
-                        restart_probe.clone(),
-                    ),
-                    (
-                        "system/services/system.acpi-restart-probe/service.yaml".to_owned(),
-                        crate::workspace_root()
-                            .join("user/tests/restart-probe/acpi-restart-probe.yaml"),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let acpi_restart_files = [
+                ("system/drivers/system.driver.acpi/acpi".to_owned(), acpi.clone()),
+                (
+                    "system/drivers/system.driver.acpi/driver.yaml".to_owned(),
+                    crate::workspace_root().join("user/drivers/acpi/driver.yaml"),
+                ),
+                ("system/services/system.logsvc/logsvc".to_owned(), log_service.clone()),
+                ("system/services/system.logsvc/service.yaml".to_owned(), log_manifest.clone()),
+
+                ("system/drivers/system.driver.rtc/rtc".to_owned(), rtc.clone()),
+                (
+                    "system/drivers/system.driver.rtc/driver.yaml".to_owned(),
+                    crate::workspace_root().join("user/drivers/rtc/driver.yaml"),
+                ),
+                ("system/services/system.timesvc/timesvc".to_owned(), time_service.clone()),
+                ("system/services/system.timesvc/service.yaml".to_owned(), time_manifest.clone()),
+
+                (
+                    "system/services/system.restart-probe/restart-probe".to_owned(),
+                    restart_probe.clone(),
+                ),
+                (
+                    "system/services/system.acpi-restart-probe/service.yaml".to_owned(),
+                    crate::workspace_root()
+                        .join("user/tests/restart-probe/acpi-restart-probe.yaml"),
+                ),
+            ];
+
+            let acpi_restart_image = device_image("acpi-restart.img", &[], &acpi_restart_files)?;
 
             println!("built    {}", acpi_restart_image.display());
             // The input run serves this image: the ACPI server with the
@@ -1504,44 +1432,36 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             println!("built    {}", input_probe.display());
             let mut input_files: Vec<(String, PathBuf)> = Vec::new();
 
-            for (name, binary) in [
+            let input_drivers = [
                 ("acpi", &acpi),
                 ("ps2", &ps2),
                 ("pcibus", &pci_bus),
                 ("xhci", &xhci),
                 ("usbhid", &usb_hid),
                 ("basicgraphics", &basic_display),
-            ] {
-                input_files.extend([
-                    (
-                        format!("system/drivers/system.driver.{name}/{name}"),
-                        binary.clone(),
-                    ),
-                    (
-                        format!("system/drivers/system.driver.{name}/driver.yaml"),
-                        crate::workspace_root().join(format!("user/drivers/{name}/driver.yaml")),
-                    ),
-                ]);
+            ];
+
+            for (name, binary) in input_drivers {
+                let manifest =
+                    crate::workspace_root().join(format!("user/drivers/{name}/driver.yaml"));
+                let at = format!("system/drivers/system.driver.{name}");
+
+                input_files.push((format!("{at}/{name}"), binary.clone()));
+                input_files.push((format!("{at}/driver.yaml"), manifest));
             }
 
-            input_files.extend([
-                (
-                    "system/services/system.logsvc/logsvc".to_owned(),
-                    log_service.clone(),
-                ),
-                (
-                    "system/services/system.logsvc/service.yaml".to_owned(),
-                    log_manifest.clone(),
-                ),
-                (
-                    "system/services/system.input-probe/input-probe".to_owned(),
-                    input_probe.clone(),
-                ),
+            #[rustfmt::skip]
+            let input_probe_files = [
+                ("system/services/system.logsvc/logsvc".to_owned(), log_service.clone()),
+                ("system/services/system.logsvc/service.yaml".to_owned(), log_manifest.clone()),
+                ("system/services/system.input-probe/input-probe".to_owned(), input_probe.clone()),
                 (
                     "system/services/system.input-probe/service.yaml".to_owned(),
                     crate::workspace_root().join("user/tests/input-probe/input-probe.yaml"),
                 ),
-            ]);
+            ];
+
+            input_files.extend(input_probe_files);
 
             let input_image = device_image("input.img", &[], &input_files)?;
             println!("built    {}", input_image.display());
@@ -1612,20 +1532,16 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 .cloned()
                 .collect();
 
-            console_files.extend([
-                (
-                    "system/services/system.termsvc/termsvc".to_owned(),
-                    term_service.clone(),
-                ),
+            #[rustfmt::skip]
+            let console_more = [
+                ("system/services/system.termsvc/termsvc".to_owned(), term_service.clone()),
                 (
                     "system/services/system.termsvc/service.yaml".to_owned(),
                     crate::workspace_root().join("user/services/termsvc/termsvc.yaml"),
                 ),
                 ("system/bin/console".to_owned(), console.clone()),
-                (
-                    "system/libraries/ld-mikros.dlib".to_owned(),
-                    dynamic_linker.clone(),
-                ),
+                ("system/libraries/ld-mikros.dlib".to_owned(), dynamic_linker.clone()),
+
                 (
                     "system/libraries/libfreetype.dlib".to_owned(),
                     freetype.install.join("libraries/libfreetype.dlib"),
@@ -1634,61 +1550,36 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "system/libraries/libxkbcommon.dlib".to_owned(),
                     xkbcommon.install.join("libraries/libxkbcommon.dlib"),
                 ),
+
                 (
                     "system/programs/system.console.yaml".to_owned(),
                     crate::workspace_root().join("user/bin/console/system.console.yaml"),
                 ),
-                (
-                    "system/services/system.tmpfs/tmpfs".to_owned(),
-                    tmpfs.clone(),
-                ),
-                (
-                    "system/services/system.tmpfs/service.yaml".to_owned(),
-                    tmpfs_manifest.clone(),
-                ),
-                (
-                    "system/services/system.accountsvc/accountsvc".to_owned(),
-                    accounts.clone(),
-                ),
+                ("system/services/system.tmpfs/tmpfs".to_owned(), tmpfs.clone()),
+                ("system/services/system.tmpfs/service.yaml".to_owned(), tmpfs_manifest.clone()),
+
+                ("system/services/system.accountsvc/accountsvc".to_owned(), accounts.clone()),
                 (
                     "system/services/system.accountsvc/service.yaml".to_owned(),
                     accounts_manifest.clone(),
                 ),
                 ("state/accounts/users".to_owned(), accounts_users(kind)?),
-                (
-                    "system/services/system.sessionmgr/sessionmgr".to_owned(),
-                    sessions.clone(),
-                ),
+
+                ("system/services/system.sessionmgr/sessionmgr".to_owned(), sessions.clone()),
                 (
                     "system/services/system.sessionmgr/service.yaml".to_owned(),
                     test_sessions_manifest.clone(),
                 ),
                 ("system/bin/msh".to_owned(), session_shell.clone()),
                 ("system/bin/app-probe".to_owned(), app_probe.clone()),
-                (
-                    "system/share/package-c/package-user".to_owned(),
-                    package_user.clone(),
-                ),
-                (
-                    "system/share/package-c/librunpath.dlib".to_owned(),
-                    runpath_library.clone(),
-                ),
-                (
-                    "system/share/package-c/libown.dlib".to_owned(),
-                    own_library.clone(),
-                ),
-                (
-                    "system/share/package-c/greet.dlib".to_owned(),
-                    greet_library.clone(),
-                ),
-                (
-                    "system/services/system.union/union".to_owned(),
-                    union.clone(),
-                ),
-                (
-                    "system/services/system.union/service.yaml".to_owned(),
-                    union_manifest.clone(),
-                ),
+
+                ("system/share/package-c/package-user".to_owned(), package_user.clone()),
+                ("system/share/package-c/librunpath.dlib".to_owned(), runpath_library.clone()),
+                ("system/share/package-c/libown.dlib".to_owned(), own_library.clone()),
+                ("system/share/package-c/greet.dlib".to_owned(), greet_library.clone()),
+                ("system/services/system.union/union".to_owned(), union.clone()),
+                ("system/services/system.union/service.yaml".to_owned(), union_manifest.clone()),
+
                 // The install service, which the session shell installs a
                 // package for its user through.
                 (
@@ -1699,6 +1590,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "system/services/system.pkgsvc/service.yaml".to_owned(),
                     crate::workspace_root().join("user/services/pkgsvc/pkgsvc.yaml"),
                 ),
+
                 (
                     "apps/README".to_owned(),
                     crate::workspace_root().join("user/tests/session-shell/system/Apps/README"),
@@ -1708,11 +1600,14 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     crate::workspace_root()
                         .join("user/tests/session-shell/system/Libraries/README"),
                 ),
+
                 (
                     "users/bob/libraries/README".to_owned(),
                     crate::workspace_root().join("user/tests/session-shell/home/Libraries/README"),
                 ),
-            ]);
+            ];
+
+            console_files.extend(console_more);
 
             for font in ["DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf"] {
                 console_files.push((
