@@ -30,6 +30,7 @@ struct CursorPlane {
     /// The most pixels across and down that the plane takes.
     limit: u32,
     images: [CursorImage; 2],
+
     /// The pointer image that each holds.
     holds: [Option<u64>; 2],
     /// What the display shows: the image and where its corner is.
@@ -78,6 +79,7 @@ pub struct Output {
     targets: Vec<(Target, u32)>,
     /// The image the next frame is drawn into.
     back: usize,
+
     /// What each image lacks of the frames since it was drawn: rectangles,
     /// or None for all of it.
     damage: Vec<Option<Vec<crate::server::Rect>>>,
@@ -108,6 +110,7 @@ impl Output {
             .await
             .map_err(|e| format!("GetResources: {e:?}"))?
             .resources;
+
         let connector = resources
             .connectors
             .iter()
@@ -120,6 +123,7 @@ impl Output {
             .find(|m| m.flags.contains(ModeFlags::PREFERRED))
             .or(connector.modes.first())
             .ok_or("no mode")?;
+
         let mode = Mode {
             width: mode.width,
             height: mode.height,
@@ -148,6 +152,7 @@ impl Output {
                 .map_err(|e| format!("an output image: {e:?}"))?;
             // SAFETY: the handle is ours, and the call takes it over.
             let memory = unsafe { OwnedHandle::from_raw(memory.into_raw_handle()) };
+
             let imported = display
                 .import_memory(
                     memory,
@@ -158,6 +163,7 @@ impl Output {
                     target.offset,
                 )
                 .await;
+
             match imported {
                 Ok(Ok(r)) => targets.push((target, r.buffer)),
                 other => return Err(format!("ImportMemory: {other:?}")),
@@ -170,6 +176,7 @@ impl Output {
             crtc: *crtc,
             plane,
             mode,
+
             damage: vec![None; targets.len()],
             targets,
             back: 0,
@@ -193,6 +200,7 @@ impl Output {
                     .iter()
                     .any(|f| f.format == ARGB8888 && f.modifier == 0)
         })?;
+
         let limit = plane.max_width.min(plane.max_height);
         let mut images = Vec::new();
 
@@ -206,6 +214,7 @@ impl Output {
             // The lines of the image must lie in the memory that maps it,
             // which the display tells and this does not take on trust.
             let wide = u64::from(buffer.stride) >= u64::from(limit) * 4;
+
             let fits = u64::from(buffer.stride) * u64::from(limit) <= buffer.size;
             if !wide || !fits {
                 mikros_rt::log!(
@@ -230,6 +239,7 @@ impl Output {
                     &mut address,
                 )
             };
+
             if status != mikros_rt::OK {
                 mikros_rt::log!(Warning, "compositor: mapping a cursor image: {status}");
                 return None;
@@ -248,6 +258,7 @@ impl Output {
             Info,
             "compositor: the pointer goes on the cursor plane of the display, {limit} pixels across at most"
         );
+
         Some(CursorPlane {
             plane: plane.id,
             limit,
@@ -297,6 +308,7 @@ impl Output {
                         unsafe { image.pixels.add(y * image.stride + x).write_volatile(pixel) };
                     }
                 }
+
                 cursor.holds[at] = Some(want.id);
                 at
             }
@@ -326,6 +338,7 @@ impl Output {
                 acquire_sync: 0,
                 acquire_value: 0,
             }),
+
             (None, Some(_)) => Some(PlaneState {
                 plane: cursor.plane,
                 crtc: 0,
@@ -336,6 +349,7 @@ impl Output {
                 acquire_sync: 0,
                 acquire_value: 0,
             }),
+
             (None, None) => None,
         }
     }
@@ -352,6 +366,7 @@ impl Output {
         let Some(state) = self.cursor_state() else {
             return Ok(());
         };
+
         let commit = Commit {
             flags: CommitFlags(0),
             crtcs: Vec::new(),
@@ -371,6 +386,7 @@ impl Output {
             Ok(Err(status)) => return Err(status),
             Err(_) => return Err(Status::PeerClosed),
         };
+
         loop {
             match self.display.next_event().await {
                 Ok(DisplayEvent::OnCommitComplete(c)) if c.commit_id == id => return Ok(()),
@@ -433,12 +449,14 @@ impl Output {
             None => vec![Rect { ..whole }],
             // Everything, when the display may lack an earlier commit.
             Some(_) if self.lost => vec![Rect { ..whole }],
+
             Some(rects) => crate::server::join_damage(rects, DAMAGE_MAX)
                 .iter()
                 .filter_map(|r| {
                     let (x0, y0) = (r.x.max(0) as u32, r.y.max(0) as u32);
                     let x1 = (r.x.saturating_add(r.width).max(0) as u32).min(width);
                     let y1 = (r.y.saturating_add(r.height).max(0) as u32).min(height);
+
                     (x1 > x0 && y1 > y0).then_some(Rect {
                         x: x0 as i32,
                         y: y0 as i32,
@@ -469,6 +487,7 @@ impl Output {
                 active: true,
                 connector: self.connector,
                 mode: Mode { ..self.mode },
+
                 vrr: false,
                 gamma: None,
                 colorspace: Colorspace::Default,
@@ -483,6 +502,7 @@ impl Output {
             return Err(status);
         }
         self.lost = false;
+
         if let Some(cursor) = &mut self.cursor {
             cursor.shown = cursor.want;
         }

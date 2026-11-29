@@ -51,6 +51,7 @@ pub trait Imports {
     fn timeline(&mut self, handle: Fd) -> Option<TimelineId>;
     /// Forgets a buffer or a timeline that nothing uses any more.
     fn drop_buffer(&mut self, buffer: BufferId);
+
     fn drop_timeline(&mut self, timeline: TimelineId);
     /// Copies the pixels of `buffer` as the output's wallpaper, or returns
     /// false when they cannot be copied.
@@ -90,6 +91,7 @@ impl Server {
                 self.client_mut(request).destroy(request.object);
                 self.collect(imports);
             }
+
             Resource::SurfaceSync(surface) => {
                 let decoded = mikros_surface_sync_v1::Request::decode(request.opcode, args)
                     .map_err(decoded)?;
@@ -118,9 +120,11 @@ impl Server {
                 modifier_hi,
                 modifier_lo,
                 stride,
+
                 offset,
             } => {
                 let modifier = u64::from(modifier_hi) << 32 | u64::from(modifier_lo);
+
                 let layout = Layout {
                     width,
                     height,
@@ -139,12 +143,14 @@ impl Server {
                 height,
                 format,
                 stride,
+
                 offset,
             } => {
                 // Memory objects hold linear pixels.
                 let layout = Layout {
                     width,
                     height,
+
                     format,
                     modifier: 0,
                     stride,
@@ -161,6 +167,7 @@ impl Server {
                     ));
                 };
                 self.imported_timelines.insert(timeline);
+
                 let c = self.client_mut(request);
                 return c.create(
                     id,
@@ -180,6 +187,7 @@ impl Server {
                 else {
                     unreachable!("surfaces are wl_surface objects");
                 };
+
                 let s = self.surface_mut(surface)?;
                 if s.sync.is_some() {
                     return Err(error(
@@ -193,6 +201,7 @@ impl Server {
                     .clients
                     .get_mut(&request.client)
                     .expect("a dispatched client");
+
                 return c.create(
                     id,
                     &mikros_surface_sync_v1::INTERFACE,
@@ -208,6 +217,7 @@ impl Server {
                 "an empty buffer",
             ));
         }
+
         let Some(buffer) = imports.buffer(memory, handle, layout) else {
             return Err(error(
                 mikros_buffer_v1::error::INVALID_BUFFER,
@@ -246,6 +256,7 @@ impl Server {
                     s.pending.acquire = None;
                     s.pending.release = None;
                 }
+
                 let c = self
                     .clients
                     .get_mut(&request.client)
@@ -270,6 +281,7 @@ impl Server {
             .clients
             .get_mut(&request.client)
             .expect("a dispatched client");
+
         let Resource::Timeline(timeline) =
             c.resource(request.object, timeline, &mikros_timeline_v1::INTERFACE)?
         else {
@@ -279,6 +291,7 @@ impl Server {
             timeline,
             value: u64::from(point_hi) << 32 | u64::from(point_lo),
         };
+
         let s = self
             .surfaces
             .get_mut(&surface)
@@ -309,6 +322,7 @@ impl Server {
                 "a buffer without both points",
             ));
         };
+
         if acquire.timeline == release.timeline && release.value <= acquire.value {
             return Err(error(
                 mikros_surface_sync_v1::error::CONFLICTING_POINTS,
@@ -329,6 +343,7 @@ impl Server {
     pub(super) fn collect(&mut self, imports: &mut dyn Imports) {
         let mut buffers = std::collections::BTreeSet::new();
         let mut timelines = std::collections::BTreeSet::new();
+
         for c in self.clients.values() {
             for object in c.objects.values() {
                 match object.resource {
@@ -350,6 +365,7 @@ impl Server {
                         .map(|p| p.timeline),
                 );
             }
+
             for w in &s.waiting {
                 buffers.insert(w.buffer);
                 timelines.extend([w.acquire].iter().chain(&w.release).map(|p| p.timeline));
@@ -362,6 +378,7 @@ impl Server {
             timelines.extend(points.map(|p| p.timeline));
         }
         timelines.extend(self.releases.iter().map(|p| p.timeline));
+
         self.imported_buffers.retain(|b| {
             let used = buffers.contains(b);
             if !used {
@@ -369,6 +386,7 @@ impl Server {
             }
             used
         });
+
         self.buffer_sizes.retain(|b, _| buffers.contains(b));
         self.imported_timelines.retain(|t| {
             let used = timelines.contains(t);
@@ -410,6 +428,7 @@ mod tests {
             0,
             vec![Arg::Object(Some(7)), Arg::Uint(0), Arg::Uint(acquire)],
         );
+
         client.send(
             server,
             8,
@@ -425,6 +444,7 @@ mod tests {
         bind(server, &client);
         client.send(server, 5, 0, token(6, 40));
         client.send(server, 5, 2, vec![Arg::NewId(NewId(7)), Arg::Fd(Fd(41))]);
+
         client.send(
             server,
             5,
@@ -456,6 +476,7 @@ mod tests {
             events[0],
             (5, 0, vec![Arg::String(Some("basicgraphics".into()))])
         );
+
         assert_eq!(
             events[1],
             (
@@ -474,6 +495,7 @@ mod tests {
         let client = with_sync(&mut server);
         server.surfaces.values_mut().next().unwrap().role = Role::Toplevel;
         client.bind(&mut server, 2, &wp_presentation::INTERFACE, 20);
+
         let events = |server: &mut Server| {
             client
                 .events(server, &|id| match id {
@@ -481,6 +503,7 @@ mod tests {
                     2 => &wl_registry::EVENTS,
                     20 => &wp_presentation::EVENTS,
                     21 | 22 => &wp_presentation_feedback::EVENTS,
+
                     _ => &mikros_buffer_v1::EVENTS,
                 })
                 .into_iter()
@@ -488,6 +511,7 @@ mod tests {
                 .map(|e| (e.0, e.1))
                 .collect::<Vec<_>>()
         };
+
         // The feedback of the commit that attaches a buffer that waits is
         // neither presented nor discarded before the buffer is shown.
         points(&mut server, &client, 1, 2);
@@ -504,6 +528,7 @@ mod tests {
         // Another buffer waits; the first is shown at its point, and a
         // frame presents its feedback while the second still waits.
         client.send(&mut server, 5, 0, token(9, 42));
+
         points(&mut server, &client, 3, 4);
         feedback(&mut server, 22);
         attach(&mut server, &client, 9);
@@ -526,12 +551,14 @@ mod tests {
         assert_eq!(client.error(&mut server), None);
         let (buffer, timeline) = (1, 2);
         let point = |value| Point { timeline, value };
+
         // The buffer waits for its acquire point; until a frame finds it
         // reached, the surface shows nothing, and nothing changed.
         assert_eq!(server.awaited(), [point(1)]);
         server.settle(|_| false);
         assert_eq!(server.surfaces().next().unwrap().1.current.buffer, None);
         assert!(server.take_damage().is_empty());
+
         server.settle(|p| p.value <= 1);
         let surface = server.surfaces().next().unwrap().1;
         assert_eq!(surface.current.buffer, Some(buffer));
@@ -546,6 +573,7 @@ mod tests {
         client.send(&mut server, 5, 0, token(9, 42));
         points(&mut server, &client, 3, 4);
         attach(&mut server, &client, 9);
+
         client.send(&mut server, 5, 0, token(10, 43));
         points(&mut server, &client, 5, 6);
         attach(&mut server, &client, 10);
@@ -577,6 +605,7 @@ mod tests {
             client.error(&mut server),
             Some(mikros_buffer_v1::error::INVALID_BUFFER)
         );
+
         let client = with_surface(&mut server);
         bind(&mut server, &client);
         client.send(
@@ -591,6 +620,7 @@ mod tests {
             Some(mikros_buffer_v1::error::INVALID_TIMELINE)
         );
         let client = with_sync(&mut server);
+
         client.send(
             &mut server,
             5,
@@ -612,6 +642,7 @@ mod tests {
             client.error(&mut server),
             Some(mikros_surface_sync_v1::error::MISSING_POINT)
         );
+
         let client = with_sync(&mut server);
         points(&mut server, &client, 5, 5);
         attach(&mut server, &client, 6);
@@ -628,6 +659,7 @@ mod tests {
             client.error(&mut server),
             Some(mikros_surface_sync_v1::error::NO_SURFACE)
         );
+
         // But destroying the sync object after its surface is not one.
         let client = with_sync(&mut server);
         client.send(&mut server, 4, 0, vec![]);

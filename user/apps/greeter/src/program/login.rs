@@ -56,6 +56,7 @@ impl Service {
         let handle = unsafe { OwnedHandle::from_raw(handle.into_raw_handle()) };
         let client = LoginClient::new(ClientEnd::<Login>::new(handle));
         let (requests, queue) = mpsc::channel();
+
         let worker = deliver.clone();
         thread::Builder::new()
             .name("login".to_owned())
@@ -99,6 +100,7 @@ fn serve(client: &LoginClient, request: Request) -> Event {
     match request {
         Request::Users => Event::Users(collect_users(|after| {
             let page = client.list_users(after, NO_DEADLINE).ok()?;
+
             let users = page
                 .users
                 .into_iter()
@@ -109,6 +111,7 @@ fn serve(client: &LoginClient, request: Request) -> Event {
                 .collect();
             Some((users, page.last))
         })),
+
         Request::Login { name, password } => {
             Event::Login(match client.login(name, password, NO_DEADLINE) {
                 Ok(Ok(_)) => Ok(()),
@@ -128,6 +131,7 @@ fn shut_down(power: Power) -> Result<(), Failure> {
     };
     let directory =
         Directory::new(std::os::mikros::directory().as_raw_handle()).ok_or(Failure::Power)?;
+
     let client = match directory.connect_unless_denied(CONTROL) {
         Ok(Some(client)) => client,
         _ => return Err(Failure::Power),

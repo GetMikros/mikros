@@ -27,6 +27,7 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
             .map_err(|e| problems.push(format!("{path}: {e}")))
             .ok()
     };
+
     let base = values(accessibility::CONFIG, false)
         .or_else(|| values(accessibility::SYSTEM, false))
         .unwrap_or_default();
@@ -48,6 +49,7 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
                 problems.extend(notes);
                 settings
             }
+
             Err(e) => {
                 problems.push(format!("{}: {e}", keyboard::PATH));
                 keyboard::Settings::default()
@@ -55,6 +57,7 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
         },
         Err(_) => keyboard::Settings::default(),
     };
+
     let system = keyboard.repeat;
     let repeat = Repeat {
         rate: user.repeat_rate.unwrap_or(system.rate),
@@ -74,6 +77,7 @@ fn read() -> (Theme, Vec<String>) {
         problems.extend(ignored.into_iter().map(|note| format!("{path}: {note}")));
         Some(values)
     };
+
     let base = values(theme::CONFIG).or_else(|| values(theme::SYSTEM));
     let user = std::env::var("HOME")
         .ok()
@@ -99,6 +103,7 @@ impl Compositor {
                 }
                 reported = problems;
             }
+
             {
                 let mut pointer = self.pointer.borrow_mut();
                 let themed = pointer.set_theme(&theme.cursor, &self.renderer);
@@ -107,6 +112,7 @@ impl Compositor {
                     self.changed.notify();
                 }
             }
+
             if self
                 .server
                 .borrow_mut()
@@ -123,11 +129,13 @@ impl Compositor {
                     store.scheme = theme.scheme;
                     store.remake_haze(&self.renderer);
                 }
+
                 drop(store);
                 self.server.borrow_mut().set_theme(theme);
                 self.flush_all();
                 self.changed.notify();
             }
+
             let next = mikros_rt::objects::now() + PERIOD;
             if self.reactor.sleep_until(next).await.is_err() {
                 mikros_rt::log!(Error, "compositor: no timer for reading the theme");

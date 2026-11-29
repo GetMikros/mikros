@@ -15,6 +15,7 @@ pub(super) fn pipeline(
     device: &ash::Device,
 ) -> Result<(vk::DescriptorSetLayout, vk::PipelineLayout, vk::Pipeline), Error> {
     let stages = vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT;
+
     let bindings: Vec<_> = (0..6)
         .map(|binding| {
             let kind = match binding {
@@ -22,6 +23,7 @@ pub(super) fn pipeline(
                 5 => vk::DescriptorType::SAMPLER,
                 _ => vk::DescriptorType::STORAGE_BUFFER,
             };
+
             vk::DescriptorSetLayoutBinding::default()
                 .binding(binding)
                 .descriptor_type(kind)
@@ -29,6 +31,7 @@ pub(super) fn pipeline(
                 .stage_flags(stages)
         })
         .collect();
+
     let info = vk::DescriptorSetLayoutCreateInfo::default()
         .flags(vk::DescriptorSetLayoutCreateFlags::PUSH_DESCRIPTOR_KHR)
         .bindings(&bindings);
@@ -39,6 +42,7 @@ pub(super) fn pipeline(
     let info = vk::PipelineLayoutCreateInfo::default().set_layouts(&set_layouts);
     // SAFETY: as above.
     let layout = unsafe { device.create_pipeline_layout(&info, None)? };
+
     let module = |bytes: &[u8]| {
         let words = ash::util::read_spv(&mut std::io::Cursor::new(bytes))
             .expect("the build script's SPIR-V");
@@ -72,6 +76,7 @@ pub(super) fn pipeline(
         .line_width(1.0);
     let multisample = vk::PipelineMultisampleStateCreateInfo::default()
         .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+
     let blend = [vk::PipelineColorBlendAttachmentState::default()
         .blend_enable(true)
         .src_color_blend_factor(vk::BlendFactor::ONE)
@@ -88,6 +93,7 @@ pub(super) fn pipeline(
     let formats = [FORMAT];
     let mut rendering =
         vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats);
+
     let info = vk::GraphicsPipelineCreateInfo::default()
         .push_next(&mut rendering)
         .stages(&stages)

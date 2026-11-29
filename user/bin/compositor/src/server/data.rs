@@ -50,6 +50,7 @@ impl Server {
                 {
                     wl_data_device_manager::Request::CreateDataSource { id } => {
                         let interface = &wl_data_source::INTERFACE;
+
                         self.client_mut(request).create(
                             id,
                             interface,
@@ -66,6 +67,7 @@ impl Server {
                         c.resource(request.object, seat, &wl_seat::INTERFACE)?;
                         let interface = &wl_data_device::INTERFACE;
                         c.create(id, interface, request.version, Resource::DataDevice)?;
+
                         // A client that has the keyboard learns the selection.
                         if self.keyboard_client() == Some(request.client) {
                             self.announce_selection_to_device(request.client, id.0);
@@ -83,6 +85,7 @@ impl Server {
                         }
                     }
                     wl_data_source::Request::SetActions { .. } => {}
+
                     wl_data_source::Request::Destroy => {
                         self.data.sources.remove(&key);
                         self.client_mut(request).destroy(request.object);
@@ -107,6 +110,7 @@ impl Server {
                             wl_data_source::send_cancelled(&mut c.out, source);
                         }
                     }
+
                     wl_data_device::Request::Release => {
                         self.client_mut(request).destroy(request.object);
                     }
@@ -124,6 +128,7 @@ impl Server {
                             wl_data_source::send_send(&mut c.out, source, &mime_type, fd);
                         }
                     }
+
                     wl_data_offer::Request::Destroy => {
                         self.data.offers.remove(&key);
                         self.client_mut(request).destroy(request.object);
@@ -134,6 +139,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             _ => unreachable!("data_request handles the data device manager"),
         }
     }
@@ -149,6 +155,7 @@ impl Server {
         let source = match source {
             Some(object) => {
                 let c = self.client_mut(request);
+
                 c.resource(request.object, object, &wl_data_source::INTERFACE)?;
                 Some((request.client, object))
             }
@@ -164,6 +171,7 @@ impl Server {
         {
             wl_data_source::send_cancelled(&mut c.out, object);
         }
+
         self.data.selection = source;
         self.announce_selection();
         Ok(())
@@ -190,6 +198,7 @@ impl Server {
             .selection
             .and_then(|key| self.data.sources.get(&key))
             .map(|s| s.mimes.clone());
+
         let source = self.data.selection;
         let (Some(mimes), Some(source)) = (mimes, source) else {
             if let Some(c) = self.clients.get_mut(&client) {
@@ -197,6 +206,7 @@ impl Server {
             }
             return;
         };
+
         let Some(c) = self.clients.get_mut(&client) else {
             return;
         };
@@ -216,6 +226,7 @@ impl Server {
         self.data
             .offers
             .retain(|(c, _), (s, _)| *c != client && *s != client);
+
         if self.data.selection.is_some_and(|(c, _)| c == client) {
             self.data.selection = None;
             self.announce_selection();
@@ -239,6 +250,7 @@ mod tests {
         client.bind(server, 2, &wl_data_device_manager::INTERFACE, 4);
         client.bind(server, 2, &wl_seat::INTERFACE, 5);
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
+
         client.send(
             server,
             4,
@@ -256,6 +268,7 @@ mod tests {
             .find(|(_, s)| s.client == client.id)
             .unwrap()
             .0;
+
         server.buffer_sizes.insert(100 + id, (100, 50));
         let s = server.surfaces.get_mut(&id).unwrap();
         s.role = super::super::Role::Toplevel;
@@ -286,6 +299,7 @@ mod tests {
         let _ = toplevel;
         // A offers text and makes it the selection while it has the keyboard.
         server.focus_keyboard(Some(wa));
+
         a.send(&mut server, 4, 0, vec![Arg::NewId(NewId(8))]);
         a.send(
             &mut server,
@@ -309,6 +323,7 @@ mod tests {
             (offer.1, &offer.2[..]),
             (0, &[Arg::String(Some("text/plain".into()))][..])
         );
+
         // B receives: A's source is asked to send, with the descriptor.
         b.send(
             &mut server,
@@ -332,6 +347,7 @@ mod tests {
         server.focus_keyboard(Some(wa));
         // B has no keyboard: its selection is ignored.
         b.send(&mut server, 4, 0, vec![Arg::NewId(NewId(8))]);
+
         b.send(&mut server, 6, 1, vec![Arg::Object(Some(8)), Arg::Uint(1)]);
         assert!(server.data.selection.is_none());
         // A sets one, and then another: the first is cancelled.
@@ -354,6 +370,7 @@ mod tests {
         let wa = make_window(&mut server, &a);
         let wb = make_window(&mut server, &b);
         server.focus_keyboard(Some(wa));
+
         a.send(&mut server, 4, 0, vec![Arg::NewId(NewId(8))]);
         a.send(&mut server, 6, 1, vec![Arg::Object(Some(8)), Arg::Uint(1)]);
         server.focus_keyboard(Some(wb));
@@ -370,6 +387,7 @@ mod tests {
         let mut server = Server::new();
         let a = client(&mut server);
         a.send(&mut server, 4, 0, vec![Arg::NewId(NewId(8))]);
+
         a.send(
             &mut server,
             6,
@@ -381,6 +399,7 @@ mod tests {
                 Arg::Uint(1),
             ],
         );
+
         let sent = events(&mut server, &a);
         assert!(sent.iter().any(|e| (e.0, e.1) == (8, 2)));
     }

@@ -98,6 +98,7 @@ impl Lines {
                     if show.squeeze && self.blanks > 1 {
                         continue;
                     }
+
                     if show.number && !show.nonblank {
                         self.prefix(out);
                     }
@@ -107,6 +108,7 @@ impl Lines {
                     out.push(b'\n');
                     continue;
                 }
+
                 self.blanks = 0;
                 self.at_start = false;
                 if show.number || show.nonblank {
@@ -142,6 +144,7 @@ fn shown(byte: u8, show: Show, out: &mut Vec<u8>) {
         }
         return;
     }
+
     if !show.nonprinting {
         out.push(byte);
         return;
@@ -154,6 +157,7 @@ fn shown(byte: u8, show: Show, out: &mut Vec<u8>) {
         }
         false => byte,
     };
+
     match low {
         // Below 128, a tab is shown above; above, it is `M-^I`.
         0..0x20 => out.extend_from_slice(&[b'^', low + 0x40]),

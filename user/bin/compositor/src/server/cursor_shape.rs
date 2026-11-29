@@ -33,6 +33,7 @@ impl Server {
                     wp_cursor_shape_manager_v1::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
+
                     wp_cursor_shape_manager_v1::Request::GetPointer {
                         cursor_shape_device,
                         pointer,
@@ -62,11 +63,13 @@ impl Server {
                     wp_cursor_shape_device_v1::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
+
                     wp_cursor_shape_device_v1::Request::SetShape { serial, shape } => {
                         let last = match request.version {
                             1 => LAST_SHAPE_V1,
                             _ => LAST_SHAPE_V2,
                         };
+
                         if shape == 0 || shape > last {
                             return Err(ProtocolError::new(
                                 request.object,
@@ -154,6 +157,7 @@ mod tests {
         assert_eq!(shape_name(34), "zoom_out");
         assert_eq!(shape_name(36), "all_resize");
         assert_eq!(shape_name(0), "default");
+
         assert_eq!(shape_name(37), "default");
         let file = include_str!("../../../../../target/wayland-protocols/cursor-shape-v1.xml");
         for shape in 1..=36 {
@@ -171,6 +175,7 @@ mod tests {
         client.bind(&mut server, 2, &wl_compositor::INTERFACE, 3);
         client.bind(&mut server, 2, &wl_seat::INTERFACE, 4);
         client.send(&mut server, 4, 0, vec![Arg::NewId(NewId(5))]);
+
         client.bind(&mut server, 2, &wp_cursor_shape_manager_v1::INTERFACE, 6);
         client.send(
             &mut server,
@@ -192,6 +197,7 @@ mod tests {
             _ => &wl_registry::EVENTS,
         });
         let enter = events.iter().find(|e| (e.0, e.1) == (5, 0)).unwrap();
+
         let Arg::Uint(serial) = enter.2[0] else {
             panic!("a serial");
         };

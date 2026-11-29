@@ -29,6 +29,7 @@ pub struct Store {
     pub buffers: BTreeMap<BufferId, ClientBuffer>,
     pub wallpaper: Option<Wallpaper>,
     pub haze: Option<Haze>,
+
     /// The theme's scheme, which tints the haze.
     pub scheme: Scheme,
     /// Whether the haze changed, which changes all of the output.
@@ -69,6 +70,7 @@ impl Store {
         };
         let (width, height) = (wallpaper.buffer.width, wallpaper.buffer.height);
         let (w, h) = (width as usize, height as usize);
+
         let pixels = crate::haze::haze(&wallpaper.pixels, w, h, w, self.scheme);
         let new = match renderer.host_pixels(&pixels, width, height) {
             Ok(new) => new,
@@ -88,6 +90,7 @@ impl Store {
             }
             None => None,
         };
+
         self.haze = Some(Haze { new, old, made });
         self.damaged_all = true;
     }
@@ -124,6 +127,7 @@ impl Imports for Importer<'_> {
         }
         let shape = (layout.width, layout.height, layout.stride, layout.offset);
         let alpha = layout.format == ARGB8888;
+
         let buffer = self
             .renderer
             .import(handle, memory == Memory::Token, shape, alpha)
@@ -172,6 +176,7 @@ impl Imports for Importer<'_> {
             let buffer = self.renderer.host_picture(&pixels, width, height, false)?;
             Ok(Wallpaper { pixels, buffer })
         });
+
         match copied {
             Ok(wallpaper) => {
                 if let Some(old) = self.store.wallpaper.replace(wallpaper) {
@@ -180,6 +185,7 @@ impl Imports for Importer<'_> {
                 self.store.remake_haze(self.renderer);
                 true
             }
+
             Err(e) => {
                 mikros_rt::log!(Error, "compositor: copying the wallpaper: {e:?}");
                 false

@@ -42,6 +42,7 @@ use mikros_rt::interfaces::mikros::session::{SeatAsyncServer, SeatRequest};
 use output::{Output, Want};
 use render::{Haze, Layer, Look, Renderer, Under};
 use std::cell::{Cell, RefCell};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, poll_fn};
 use std::os::mikros::startup;
@@ -56,6 +57,7 @@ const USER: u32 = 16;
 /// The `Compositor` channel, on which the session manager forwards the
 /// connections of clients (MIKSPEC-0066.R40).
 const CONNECTIONS_ID: u32 = 1;
+
 const SESSION_ID: u32 = 2;
 const LOGIN_ID: u32 = 3;
 const SEAT_ID: u32 = 7;
@@ -115,6 +117,7 @@ pub struct Compositor {
     /// The instance of the display shown on, which is shown on again when
     /// the session manager gives it again.
     display_instance: RefCell<Option<String>>,
+
     /// The channels of the clients.
     channels: RefCell<BTreeMap<ClientId, OwnedHandle>>,
     /// Set when a surface committed, or the display came.
@@ -143,6 +146,7 @@ pub struct Compositor {
     /// The keymap that the keyboards share, once one came, and the
     /// layout it was compiled from (`keys`).
     keymap: RefCell<Option<mikros_xkb::Keymap>>,
+
     layout: RefCell<Option<crate::keyboard::Layout>>,
     /// The identities that the session manager forwarded with the
     /// connections of the clients, which the permission broker is asked
@@ -206,6 +210,7 @@ impl Compositor {
             mikros_rt::interfaces::mikros::base::Status::PeerClosed
         ) {
             let time = milliseconds();
+
             self.server.borrow_mut().pointer_seat_lost(time);
             self.flush_all();
         }
@@ -240,6 +245,7 @@ impl Compositor {
                     {
                         Ok(output) => {
                             let (width, height) = output.size();
+
                             mikros_rt::log!(
                                 Info,
                                 "compositor: showing {width}x{height} on the display {}",
@@ -291,6 +297,7 @@ impl Compositor {
                         );
                         continue;
                     }
+
                     mikros_rt::log!(Info, "compositor: a client of {app_id} connected");
                     let this = self.clone();
                     self.spawner.spawn(async move {
@@ -305,6 +312,7 @@ impl Compositor {
                         "compositor: {app_id} asked for the opener, which is not served yet"
                     );
                 }
+
                 CompositorRequest::ConnectFilePicker(connect) => {
                     let app_id = connect.identity.app_id;
                     mikros_rt::log!(
@@ -357,6 +365,7 @@ impl Compositor {
                 }
                 Err(_) => break,
             };
+
             // SAFETY: the kernel gave us these handles.
             let fds = handles
                 .into_iter()
@@ -381,6 +390,7 @@ impl Compositor {
                 None => Some(String::from("the client is gone")),
                 Some(c) => c.error.as_ref().map(|e| format!("{e:?}")),
             };
+
             if let Some(error) = error {
                 mikros_rt::log!(
                     Error,
@@ -410,6 +420,7 @@ impl Compositor {
         let Some(channel) = self.channels.borrow().get(&client).map(|c| c.raw()) else {
             return;
         };
+
         let mut server = self.server.borrow_mut();
         let Some(c) = server.client(client) else {
             return;
@@ -418,6 +429,7 @@ impl Compositor {
         while let Some((bytes, fds)) = c.out.front() {
             debug_assert!(bytes.len() <= CHANNEL_BYTES && fds.len() <= CHANNEL_HANDLES);
             let handles: Vec<u32> = fds.iter().map(|fd| fd.as_raw_handle()).collect();
+
             match mikros_rt::midl::channel_write(channel, bytes, &handles) {
                 // The handles went with the message.
                 Ok(()) => {
@@ -425,6 +437,7 @@ impl Compositor {
                         let _ = fd.into_raw_handle();
                     }
                 }
+
                 Err(mikros_rt::midl::SHOULD_WAIT) => break,
                 // The serve loop ends a channel that broke.
                 Err(_) => return,
@@ -442,6 +455,7 @@ impl Compositor {
             (_, true) => Some("1024 handles of unread events"),
             _ => None,
         };
+
         if let Some(limit) = exceeded {
             mikros_rt::log!(
                 Error,
@@ -458,6 +472,7 @@ impl Compositor {
             self.flushing.borrow_mut().remove(&client);
             return;
         };
+
         self.spawner.spawn(async move {
             let writable = me.reactor.signals(watched.raw(), WRITABLE | PEER_CLOSED);
             let _ = writable.await;
@@ -485,6 +500,7 @@ impl Compositor {
             .into_iter()
             .map(|p| (p.timeline, p.value))
             .collect();
+
         self.acquiring.borrow_mut().retain(|key, ended| {
             let keep = awaited.contains(key);
             if !keep {
@@ -508,6 +524,7 @@ impl Compositor {
             self.spawner.spawn(async move {
                 let mut reached = pin!(me.reactor.timeline(handle.raw(), value));
                 let mut ended = pin!(ended.changed());
+
                 let woken = poll_fn(|cx| {
                     if reached.as_mut().poll(cx).is_ready() {
                         return Poll::Ready(true);
@@ -518,6 +535,7 @@ impl Compositor {
                     }
                 })
                 .await;
+
                 if woken {
                     me.acquiring.borrow_mut().remove(&key);
                     me.changed.notify();
@@ -533,6 +551,7 @@ impl Compositor {
             let Some(mut output) = self.output.borrow_mut().take() else {
                 continue;
             };
+
             // The pointer goes to what now lies under it.
             {
                 let mut server = self.server.borrow_mut();
@@ -552,6 +571,7 @@ impl Compositor {
                 };
                 self.server.borrow_mut().settle(reached);
             }
+
             self.watch_acquires();
             // What the frame shows, and the cursor of the client under the
             // pointer.
@@ -564,6 +584,7 @@ impl Compositor {
                     (server.pointer.x as i32, server.pointer.y as i32),
                 )
             };
+
             let cursor_surface = match cursor {
                 Cursor::Surface { surface, hotspot } => self
                     .server
@@ -578,6 +599,7 @@ impl Compositor {
             // area when it moved, changed or is animated, or everything
             // (MIKSPEC-0066.R17).
             let mut damage = self.server.borrow_mut().take_damage();
+
             let cursor_committed = match cursor {
                 Cursor::Surface { surface, .. } => {
                     self.server.borrow_mut().take_cursor_damage(surface)
@@ -609,6 +631,7 @@ impl Compositor {
                         .filter(|i| i.corner.0 >= 0 && i.corner.1 >= 0)
                         .map(|i| {
                             next_cursor = i.next;
+
                             output.set_cursor(Some(Want {
                                 id: i.id,
                                 pixels: i.pixels,
@@ -626,6 +649,7 @@ impl Compositor {
                             let b = store.buffers.get(&buffer)?;
                             let (width, height) = (b.width, b.height);
                             let corner = (at.0 - hx, at.1 - hy);
+
                             if width == 0
                                 || height == 0
                                 || width.max(height) > limit
@@ -634,6 +658,7 @@ impl Compositor {
                             {
                                 return None;
                             }
+
                             let commits = self.cursor_commits.get();
                             let mut cached = self.plane_surface.borrow_mut();
                             let current = cached
@@ -663,6 +688,7 @@ impl Compositor {
                                 }
                                 *cached = Some(PlaneSurface {
                                     buffer,
+
                                     commits,
                                     // Apart from the ids of the theme's images.
                                     id: (1 << 63) | self.plane_made.get(),
@@ -687,6 +713,7 @@ impl Compositor {
                 if !on_plane {
                     output.set_cursor(None);
                 }
+
                 let cursor_part = match (cursor, cursor_surface) {
                     _ if on_plane => None,
                     (Cursor::Shape(shape), _) => pointer
@@ -695,6 +722,7 @@ impl Compositor {
                             next_cursor = next;
                             Some((image.pixels()?, corner, (image.width, image.height)))
                         }),
+
                     (Cursor::Surface { .. }, Some((buffer, (hx, hy)))) => store
                         .buffers
                         .get(&buffer)
@@ -714,6 +742,7 @@ impl Compositor {
                     damage.extend(last.map(|l| l.1));
                     damage.extend(cursor_rect);
                 }
+
                 let fading_now = store.haze.as_ref().is_some_and(|h| h.old.is_some());
                 let whole = whole || fading_now || self.damaged_all.take();
                 output.add_damage(&damage, whole);
@@ -740,6 +769,7 @@ impl Compositor {
                 // The wallpaper below every surface (MIKSPEC-0075.R22).
                 let wallpaper = store.wallpaper.as_ref().and_then(|w| {
                     let pixels = w.buffer.pixels()?;
+
                     Some(Layer {
                         pixels,
                         x: 0,
@@ -760,6 +790,7 @@ impl Compositor {
                         pixels: store.buffers.get(&s.buffer)?.pixels(),
                         x: s.x,
                         y: s.y,
+
                         size: (s.width, s.height),
                         extent: s.extent,
                         source: s.source,
@@ -776,6 +807,7 @@ impl Compositor {
                         x,
                         y,
                         size: (pixels.width as i32, pixels.height as i32),
+
                         extent: (pixels.width as i32, pixels.height as i32),
                         source: None,
                         under: Under::Flat,
@@ -789,6 +821,7 @@ impl Compositor {
                     translucent: haze::translucent(store.scheme),
                 };
                 let fading = haze.as_ref().is_some_and(|h| h.fade < 1.0);
+
                 // The image is drawn and shown where it lacks something,
                 // which a new output lacks all of; an image that lacks
                 // nothing is neither.
@@ -809,6 +842,7 @@ impl Compositor {
                         rects.as_deref(),
                     ),
                 };
+
                 (drawn, fading, next_cursor, changed)
             };
 
@@ -820,6 +854,7 @@ impl Compositor {
                 output.invalidate();
                 self.changed.notify();
             }
+
             if !fading {
                 self.store.borrow_mut().faded_in(&self.renderer);
             }
@@ -839,6 +874,7 @@ impl Compositor {
                         self.display_lost(&e);
                     }
                 },
+
                 // Only the pointer changed, which the cursor plane shows
                 // without a frame.
                 None => {
@@ -868,6 +904,7 @@ impl Compositor {
                 (false, Some(ms)) => Some(ms as i64 * 1_000_000),
                 (false, None) => None,
             };
+
             if let Some(wait) = wait {
                 let next = mikros_rt::objects::now() + wait;
                 let _ = self.reactor.sleep_until(next).await;
@@ -887,6 +924,7 @@ impl Compositor {
                 self.keep_part(part, Some(login), "the greeter".into())
                     .await
             }
+
             Err(e) => mikros_rt::log!(Error, "compositor: no greeter: {e:?}"),
         }
     }
@@ -911,6 +949,7 @@ impl Compositor {
                     continue;
                 }
             };
+
             for part in found {
                 let name = format!("the part {} of {package}", part.roles.join(" "));
                 let first = self.clone().start_part(&part, None, &name).await;
@@ -944,6 +983,7 @@ impl Compositor {
         first: Option<Started>,
     ) {
         let mut restarts = Restarts::default();
+
         let mut started = first;
 
         loop {
@@ -954,11 +994,13 @@ impl Compositor {
                     serving.await;
                     signal.notify();
                 });
+
                 exited.await;
                 // Its connection ends with it, which frees its roles for
                 // the part that starts next.
                 ended.changed().await;
             }
+
             if !restarts.allow(mikros_rt::objects::now()) {
                 mikros_rt::log!(
                     Error,
@@ -987,6 +1029,7 @@ impl Compositor {
         // SAFETY: the kernel just made both ends for us.
         let (ours, theirs) =
             unsafe { (OwnedHandle::from_raw(ours), OwnedHandle::from_raw(theirs)) };
+
         let login = match login {
             Some(login) => match duplicate(login.raw()) {
                 Some(copy) => Some(copy),
@@ -1017,6 +1060,7 @@ impl Compositor {
                 Err(e) => mikros_rt::log!(Error, "compositor: waiting for {name}: {e}"),
             }
         };
+
         let serving = self
             .clone()
             .serve_component(ours, part.roles.clone(), part.app_id.clone());
@@ -1049,6 +1093,7 @@ async fn render_device(directory: &DirectoryAsyncClient, reactor: &Reactor) -> O
         let connected = directory
             .connect(GPU.into(), Some(instance.clone()), server.into_handle())
             .await;
+
         if !matches!(connected, Ok(Ok(_))) {
             continue;
         }
@@ -1074,6 +1119,7 @@ pub fn main() {
     std::panic::set_hook(Box::new(|info| {
         mikros_rt::log!(Error, "compositor: {info}");
     }));
+
     let Some(seat) = take(SEAT_ID) else {
         mikros_rt::log!(Error, "compositor: the Seat channel is missing");
         std::process::exit(1);
@@ -1104,6 +1150,7 @@ pub fn main() {
             std::process::exit(1);
         }
     };
+
     let directory = DirectoryAsyncClient::new(directory, reactor.clone());
     let mut server = Server::new();
     server.buffer_formats = imports::FORMATS.to_vec();
@@ -1120,6 +1167,7 @@ pub fn main() {
         me: me.clone(),
         flushing: RefCell::default(),
         reactor: reactor.clone(),
+
         spawner: spawner.clone(),
         launcher: Rc::new(launcher),
         directory,
@@ -1135,6 +1183,7 @@ pub fn main() {
         damaged_all: Cell::new(false),
         drawn_cursor: Cell::new(None),
         plane_surface: RefCell::new(None),
+
         cursor_commits: Cell::new(0),
         plane_made: Cell::new(0),
         acquiring: RefCell::default(),
@@ -1155,6 +1204,7 @@ pub fn main() {
             Some(login) => c.spawner.spawn(c.clone().greet(login)),
             None => c.spawner.spawn(c.clone().start_shell()),
         }
+
         if let Some(session) = session {
             c.spawner.spawn(session::serve(c.reactor.clone(), session));
         }

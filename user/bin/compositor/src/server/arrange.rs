@@ -14,6 +14,7 @@ const KEY_RIGHTSHIFT: u32 = 54;
 const KEY_LEFTMETA: u32 = 125;
 const KEY_RIGHTMETA: u32 = 126;
 const KEY_F4: u32 = 62;
+
 const KEY_UP: u32 = 103;
 const KEY_LEFT: u32 = 105;
 const KEY_RIGHT: u32 = 106;
@@ -38,6 +39,7 @@ impl Server {
         let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
             return;
         };
+
         if xdg.fullscreen || xdg.maximized {
             return;
         }
@@ -57,6 +59,7 @@ impl Server {
             .get(&surface)
             .and_then(|s| s.xdg.as_ref())
             .is_some_and(|x| x.maximized);
+
         let snapped = self
             .with_window(surface, |w| w.snapped.is_some())
             .unwrap_or(false);
@@ -72,6 +75,7 @@ impl Server {
         }
         self.with_window(surface, |w| w.snapped = None);
         self.set_frame(surface, before);
+
         // The configure drops the maximized state: it goes out at once
         // (MIKSPEC-0074.R30).
         if maximized {
@@ -87,6 +91,7 @@ impl Server {
     pub fn snap_window(&mut self, surface: SurfaceId, side: Snap) {
         let area = self.work_area();
         let half = area.width / 2;
+
         let frame = match side {
             Snap::Left => Rect {
                 x: area.x,
@@ -94,6 +99,7 @@ impl Server {
                 width: half,
                 height: area.height,
             },
+
             Snap::Right => Rect {
                 x: area.x + half,
                 y: area.y,
@@ -119,6 +125,7 @@ impl Server {
                 Some(w.frame)
             }
         });
+
         let Some(kept) = kept.flatten() else {
             return;
         };
@@ -128,6 +135,7 @@ impl Server {
             w.snapped = Some(side);
         });
         self.set_frame(surface, frame);
+
         // A configure that drops the maximized state goes out at once
         // (MIKSPEC-0074.R30).
         if was_maximized {
@@ -162,6 +170,7 @@ impl Server {
         if self.shortcuts_inhibited() {
             return !pressed && self.keyboard.swallowed.remove(&key);
         }
+
         // Alt let go ends the window switcher with its selection.
         if !pressed
             && (key == KEY_LEFTALT || key == KEY_RIGHTALT)
@@ -170,6 +179,7 @@ impl Server {
         {
             self.end_switcher(true);
         }
+
         // A Super key alone asks for the start menu.
         if key == KEY_LEFTMETA || key == KEY_RIGHTMETA {
             self.super_pressed(pressed);
@@ -184,6 +194,7 @@ impl Server {
             self.keyboard.swallowed.insert(key);
             return true;
         }
+
         if pressed
             && key == KEY_TAB
             && self.alt_held()
@@ -215,6 +226,7 @@ impl Server {
                                 self.minimize_window(surface);
                             }
                         }
+
                         KEY_LEFT => self.snap_window(surface, Snap::Left),
                         _ => self.snap_window(surface, Snap::Right),
                     }
@@ -231,6 +243,7 @@ impl Server {
                 if let Some(surface) = window {
                     self.close_window(surface);
                 }
+
                 true
             }
             _ => false,

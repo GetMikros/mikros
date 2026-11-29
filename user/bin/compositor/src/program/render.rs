@@ -6,6 +6,7 @@
 //! and every layer's pixels are an image that the shader samples: a frame
 //! first copies the part of each layer's buffer that it draws into the
 //! layer's image. A frame clears the output, or only the rectangles of its
+
 //! damage on an image that keeps the rest, to the background colour and
 //! draws a quad for each layer that touches them, whose fragment shader
 //! (shaders/compose.wgsl) reads the layer's pixels from its image and puts
@@ -76,6 +77,7 @@ pub struct ClientBuffer {
     /// Whether the image is bound to the buffer's memory, in which case
     /// there is no buffer of its own and nothing to copy.
     direct: bool,
+
     pub width: u32,
     pub height: u32,
     pub(super) stride: u32,
@@ -117,6 +119,7 @@ pub struct Pixels {
     pub(super) view: vk::ImageView,
     /// The layout that shaders sample the image in.
     pub(super) layout: vk::ImageLayout,
+
     /// What each frame copies from, unless the image is the buffer's
     /// memory itself.
     pub(super) source: Option<Source>,
@@ -135,6 +138,7 @@ impl ClientBuffer {
             } else {
                 vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
             },
+
             source: (!self.direct).then_some(Source {
                 buffer: self.buffer,
                 row: self.stride / BYTES_PER_PIXEL,
@@ -163,6 +167,7 @@ pub struct Layer<'a> {
     /// The size that the pixels are drawn at, which is theirs unless a
     /// window is stretched to its frame (MIKSPEC-0074.R15).
     pub size: (i32, i32),
+
     /// The surface's own size, in which `haze` and `blur` lie, and the
     /// part of the pixels that it shows when its viewport crops them, in
     /// 24.8 fixed-point texels.
@@ -206,6 +211,7 @@ struct LayerValues {
     alpha: u32,
     haze: u32,
     flat: u32,
+
     translucent: u32,
     fade: f32,
     haze_first: u32,
@@ -232,6 +238,7 @@ pub struct Renderer {
     fence: vk::Fence,
     memory_types: vk::PhysicalDeviceMemoryProperties,
     get_memory_handle: GetMemoryHandle,
+
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -285,6 +292,7 @@ impl Renderer {
                     .unwrap_or_default();
                 // SAFETY: as above.
                 let format = unsafe { instance.get_physical_device_format_properties(p, FORMAT) };
+
                 let target = vk::FormatFeatureFlags::COLOR_ATTACHMENT
                     | vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND;
                 properties.device_type == vk::PhysicalDeviceType::CPU
@@ -309,6 +317,7 @@ impl Renderer {
             .queue_priorities(&priorities)];
         let extensions = wanted.map(|name| name.as_ptr());
         let mut features = vk::PhysicalDeviceVulkan13Features::default().dynamic_rendering(true);
+
         let info = vk::DeviceCreateInfo::default()
             .push_next(&mut features)
             .queue_create_infos(&queues)
@@ -346,6 +355,7 @@ impl Renderer {
         let get_memory_handle = unsafe {
             std::mem::transmute::<unsafe extern "system" fn(), GetMemoryHandle>(function)
         };
+
         let (set_layout, layout, pipeline) = super::pipeline::pipeline(&device)?;
         let info = vk::SamplerCreateInfo::default()
             .mag_filter(vk::Filter::LINEAR)
@@ -371,6 +381,7 @@ impl Renderer {
             pool,
             commands,
             fence,
+
             memory_types,
             get_memory_handle,
             set_layout,
@@ -389,6 +400,7 @@ impl Renderer {
         flags: vk::MemoryPropertyFlags,
     ) -> Result<u32, Error> {
         let count = self.memory_types.memory_type_count as usize;
+
         self.memory_types.memory_types[..count]
             .iter()
             .enumerate()
@@ -401,6 +413,7 @@ impl Renderer {
     /// memory object that holds it, for the display to import.
     pub fn target(&self, width: u32, height: u32) -> Result<(Target, OwnedHandle), Error> {
         let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(MEMORY_OBJECT);
+
         let info = vk::ImageCreateInfo::default()
             .push_next(&mut external)
             .image_type(vk::ImageType::TYPE_2D)
@@ -408,6 +421,7 @@ impl Renderer {
             .extent(vk::Extent3D {
                 width,
                 height,
+
                 depth: 1,
             })
             .mip_levels(1)
@@ -423,6 +437,7 @@ impl Renderer {
         let needs = unsafe { self.device.get_image_memory_requirements(image) };
         let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(MEMORY_OBJECT);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
+
         let info = vk::MemoryAllocateInfo::default()
             .push_next(&mut export)
             .push_next(&mut dedicated)
@@ -444,6 +459,7 @@ impl Renderer {
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(FORMAT)
             .subresource_range(range);
+
         // SAFETY: the image is bound to memory.
         let view = unsafe { self.device.create_image_view(&info, None)? };
         let get = MemoryGetHandleInfo {
@@ -460,6 +476,7 @@ impl Renderer {
         let subresource = vk::ImageSubresource::default().aspect_mask(vk::ImageAspectFlags::COLOR);
         // SAFETY: the image is linear and bound.
         let layout = unsafe { self.device.get_image_subresource_layout(image, subresource) };
+
         let target = Target {
             image,
             view,
@@ -488,6 +505,7 @@ impl Renderer {
         alpha: bool,
     ) -> Result<ClientBuffer, Error> {
         let handle_type = if token { TOKEN } else { MEMORY_OBJECT };
+
         if width
             .checked_mul(BYTES_PER_PIXEL)
             .is_none_or(|row| stride < row)
@@ -506,6 +524,7 @@ impl Renderer {
         };
         let raw = handle.into_raw_handle();
         let linear = self.linear(handle_type, &shape);
+
         mikros_rt::log!(
             Info,
             "compositor: a buffer of {width} by {height} pixels with {stride} bytes a row at {offset} is {}",
@@ -515,6 +534,7 @@ impl Renderer {
                 "copied for each frame"
             }
         );
+
         match linear {
             Some((image, needs)) => self.import_image(raw, handle_type, image, needs, shape),
             None => self.import_buffer(raw, handle_type, shape),
@@ -541,6 +561,7 @@ impl Renderer {
             .extent(vk::Extent3D {
                 width: shape.width,
                 height: shape.height,
+
                 depth: 1,
             })
             .mip_levels(1)
@@ -562,6 +583,7 @@ impl Renderer {
             && needs.alignment != 0
             && u64::from(shape.offset) % needs.alignment == 0
             && needs.size <= u64::from(shape.stride) * u64::from(shape.height);
+
         if fits {
             Some((image, needs))
         } else {
@@ -582,6 +604,7 @@ impl Renderer {
     ) -> Result<vk::DeviceMemory, Error> {
         let import = ImportMemoryHandleInfo {
             s_type: IMPORT_MEMORY_HANDLE_INFO,
+
             p_next: std::ptr::null(),
             handle_type,
             handle: raw,
@@ -598,6 +621,7 @@ impl Renderer {
             // on success the driver owns the handle.
             Ok(unsafe { self.device.allocate_memory(&info, None)? })
         });
+
         if result.is_err() {
             // SAFETY: a failed import leaves the handle with us.
             drop(unsafe { OwnedHandle::from_raw_handle(raw) });
@@ -625,6 +649,7 @@ impl Renderer {
                 return Err(e);
             }
         };
+
         let range = vk::ImageSubresourceRange::default()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .level_count(1)
@@ -642,6 +667,7 @@ impl Renderer {
                 .bind_image_memory(image, memory, u64::from(shape.offset))
                 .and_then(|()| self.device.create_image_view(&info, None))
         };
+
         let view = match view {
             Ok(view) => match self.make_general(image) {
                 Ok(()) => view,
@@ -662,6 +688,7 @@ impl Renderer {
                 view,
                 memory: vk::DeviceMemory::null(),
             },
+
             direct: true,
             width: shape.width,
             height: shape.height,
@@ -689,6 +716,7 @@ impl Renderer {
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .level_count(1)
             .layer_count(1);
+
         let barrier = vk::ImageMemoryBarrier::default()
             .image(image)
             .old_layout(vk::ImageLayout::PREINITIALIZED)
@@ -703,6 +731,7 @@ impl Renderer {
         unsafe {
             d.reset_command_buffer(self.commands, vk::CommandBufferResetFlags::empty())?;
             d.begin_command_buffer(self.commands, &vk::CommandBufferBeginInfo::default())?;
+
             d.cmd_pipeline_barrier(
                 self.commands,
                 vk::PipelineStageFlags::HOST,
@@ -712,6 +741,7 @@ impl Renderer {
                 &[],
                 &[barrier],
             );
+
             d.end_command_buffer(self.commands)?;
             let commands = [self.commands];
             let submit = vk::SubmitInfo::default().command_buffers(&commands);
@@ -732,10 +762,12 @@ impl Renderer {
     ) -> Result<ClientBuffer, Error> {
         let size = u64::from(shape.offset) + u64::from(shape.stride) * u64::from(shape.height);
         let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle_type);
+
         let info = vk::BufferCreateInfo::default()
             .push_next(&mut external)
             .size(size)
             .usage(vk::BufferUsageFlags::TRANSFER_SRC);
+
         // SAFETY: the create info and what it points to live for the call.
         let buffer = match unsafe { self.device.create_buffer(&info, None) } {
             Ok(buffer) => buffer,
@@ -755,6 +787,7 @@ impl Renderer {
             needs.memory_type_bits,
         ) {
             Ok(memory) => memory,
+
             Err(e) => {
                 // SAFETY: the buffer is unused.
                 unsafe { self.device.destroy_buffer(buffer, None) };
@@ -767,6 +800,7 @@ impl Renderer {
         let picture = bound
             .map_err(Error::from)
             .and_then(|()| self.picture(shape.width, shape.height));
+
         let picture = match picture {
             Ok(picture) => picture,
             Err(e) => {
@@ -811,6 +845,7 @@ impl Renderer {
             .extent(vk::Extent3D {
                 width,
                 height,
+
                 depth: 1,
             })
             .mip_levels(1)
@@ -833,6 +868,7 @@ impl Renderer {
                 // SAFETY: the info lives for the call.
                 Ok(unsafe { self.device.allocate_memory(&info, None)? })
             });
+
         let memory = match made {
             Ok(memory) => memory,
             Err(e) => {
@@ -851,6 +887,7 @@ impl Renderer {
             .view_type(vk::ImageViewType::TYPE_2D)
             .format(FORMAT)
             .subresource_range(range);
+
         // SAFETY: the memory was made for the image.
         let view = unsafe {
             self.device
@@ -864,6 +901,7 @@ impl Renderer {
                 view,
                 memory,
             }),
+
             Err(e) => {
                 // SAFETY: the image and its memory are unused.
                 unsafe {
@@ -916,9 +954,11 @@ impl Renderer {
                     )
                     .image_extent(vk::Extent3D {
                         width: p.width,
+
                         height: p.height,
                         depth: 1,
                     });
+
                 match copies.iter_mut().find(|(q, _)| q.image == p.image) {
                     Some((_, all)) => all.push(whole),
                     None => copies.push((p, vec![whole])),
@@ -931,6 +971,7 @@ impl Renderer {
                 .filter_map(|area| {
                     let left = area.offset.x.max(x0);
                     let top = area.offset.y.max(y0);
+
                     let right = area
                         .offset
                         .x
@@ -958,6 +999,7 @@ impl Renderer {
                             )
                             .image_offset(vk::Offset3D {
                                 x: x as i32,
+
                                 y: y as i32,
                                 z: 0,
                             })
@@ -983,6 +1025,7 @@ impl Renderer {
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .level_count(1)
             .layer_count(1);
+
         let barrier = |image, old, new, src, dst| {
             vk::ImageMemoryBarrier::default()
                 .image(image)
@@ -1005,6 +1048,7 @@ impl Renderer {
                 )
             })
             .collect();
+
         let to_sample: Vec<_> = copies
             .iter()
             .map(|(p, _)| {
@@ -1044,6 +1088,7 @@ impl Renderer {
                     regions,
                 );
             }
+
             self.device.cmd_pipeline_barrier(
                 self.commands,
                 vk::PipelineStageFlags::TRANSFER,
@@ -1066,11 +1111,13 @@ impl Renderer {
         {
             return Ok(());
         }
+
         if let Some((l, r)) = frame.take() {
             self.forget_host(l);
             self.forget_host(r);
         }
         let l = self.host_buffer(layers.next_power_of_two())?;
+
         match self.host_buffer(rects.next_power_of_two()) {
             Ok(r) => *frame = Some((l, r)),
             Err(e) => {
@@ -1094,6 +1141,7 @@ impl Renderer {
         damage: Option<&[Rect]>,
     ) -> Result<(), Error> {
         let mut values = Vec::with_capacity(layers.len());
+
         let mut rects: Vec<[i32; 4]> = Vec::new();
 
         for layer in layers {
@@ -1112,6 +1160,7 @@ impl Renderer {
                             (f64::from(r.x) * sx).floor() as i32,
                             (f64::from(r.y) * sy).floor() as i32,
                         );
+
                         let (x1, y1) = (
                             (f64::from(r.x.saturating_add(r.width)) * sx).ceil() as i32,
                             (f64::from(r.y.saturating_add(r.height)) * sy).ceil() as i32,
@@ -1139,6 +1188,7 @@ impl Renderer {
                 },
                 flat: look.flat,
                 translucent: look.translucent,
+
                 fade: haze.map_or(1.0, |h| h.fade),
                 haze_first,
                 haze_count,
@@ -1160,10 +1210,12 @@ impl Renderer {
         layer_buffer.write(0, &values);
         rect_buffer.write(0, &rects);
         let d = &self.device;
+
         let range = vk::ImageSubresourceRange::default()
             .aspect_mask(vk::ImageAspectFlags::COLOR)
             .level_count(1)
             .layer_count(1);
+
         let barrier = |old, new, src, dst| {
             vk::ImageMemoryBarrier::default()
                 .image(target.image)
@@ -1183,6 +1235,7 @@ impl Renderer {
             Some(h) => (h.new.buffer, h.old.buffer),
             None => (rect_buffer.buffer, rect_buffer.buffer),
         };
+
         let shared = [
             whole(haze_new),
             whole(haze_old),
@@ -1198,6 +1251,7 @@ impl Renderer {
             None => vec![vk::Rect2D::from(extent)],
             Some(rects) => clip(rects, target),
         };
+
         // SAFETY: the command buffer, the target, the pipeline and every
         // buffer that the descriptors name belong to the device, the host
         // wrote the frame's values before the submission, and the previous
@@ -1205,6 +1259,7 @@ impl Renderer {
         unsafe {
             d.reset_command_buffer(self.commands, vk::CommandBufferResetFlags::empty())?;
             d.begin_command_buffer(self.commands, &vk::CommandBufferBeginInfo::default())?;
+
             // A frame of the whole output need not keep what the image
             // holds; one of its damage draws over it.
             let old = match damage {
@@ -1219,6 +1274,7 @@ impl Renderer {
                 vk::AccessFlags::empty(),
                 vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
             );
+
             d.cmd_pipeline_barrier(
                 self.commands,
                 vk::PipelineStageFlags::ALL_COMMANDS,
@@ -1246,6 +1302,7 @@ impl Renderer {
                 .layer_count(1)
                 .color_attachments(&attachments);
             d.cmd_begin_rendering(self.commands, &rendering);
+
             d.cmd_bind_pipeline(
                 self.commands,
                 vk::PipelineBindPoint::GRAPHICS,
@@ -1277,12 +1334,14 @@ impl Renderer {
                     let image = [vk::DescriptorImageInfo::default()
                         .image_view(layer.pixels.view)
                         .image_layout(layer.pixels.layout)];
+
                     let mut writes = vec![
                         vk::WriteDescriptorSet::default()
                             .dst_binding(0)
                             .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                             .image_info(&image),
                     ];
+
                     let sampler = [vk::DescriptorImageInfo::default().sampler(self.sampler)];
                     writes.push(
                         vk::WriteDescriptorSet::default()
@@ -1299,6 +1358,7 @@ impl Renderer {
                                 .buffer_info(&info[..]),
                         );
                     }
+
                     self.push.cmd_push_descriptor_set(
                         self.commands,
                         vk::PipelineBindPoint::GRAPHICS,
@@ -1317,6 +1377,7 @@ impl Renderer {
                 vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
                 vk::AccessFlags::MEMORY_READ,
             );
+
             d.cmd_pipeline_barrier(
                 self.commands,
                 vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
@@ -1326,6 +1387,7 @@ impl Renderer {
                 &[],
                 &[to_show],
             );
+
             d.end_command_buffer(self.commands)?;
             let commands = [self.commands];
             let submit = vk::SubmitInfo::default().command_buffers(&commands);
@@ -1342,6 +1404,7 @@ impl Renderer {
 /// empty ones; more than eight become the one rectangle that covers them.
 fn clip(rects: &[Rect], target: &Target) -> Vec<vk::Rect2D> {
     let (width, height) = (target.width as i32, target.height as i32);
+
     let mut areas: Vec<(i32, i32, i32, i32)> = rects
         .iter()
         .filter_map(|r| {
@@ -1358,6 +1421,7 @@ fn clip(rects: &[Rect], target: &Target) -> Vec<vk::Rect2D> {
         });
         areas = vec![cover];
     }
+
     areas
         .into_iter()
         .map(|(x0, y0, x1, y1)| vk::Rect2D {
@@ -1393,6 +1457,7 @@ impl Drop for Renderer {
                 self.forget_host(r);
             }
             self.device.destroy_sampler(self.sampler, None);
+
             self.device.destroy_pipeline(self.pipeline, None);
             self.device.destroy_pipeline_layout(self.layout, None);
             self.device

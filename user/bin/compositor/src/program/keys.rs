@@ -51,6 +51,7 @@ fn compile(layout: &keyboard::Layout) -> Option<mikros_xkb::Keymap> {
         variant: layout.variant.clone(),
         options: layout.options.clone(),
     };
+
     let keymap = mikros_xkb::Keymap::new(&names).or_else(|| {
         mikros_rt::log!(Error, "compositor: the keymap {names:?} cannot be compiled");
         mikros_xkb::Keymap::new(&mikros_xkb::Names::default())
@@ -89,6 +90,7 @@ impl Compositor {
             return true;
         }
         let layout = read_layout();
+
         let Some(keymap) = compile(&layout) else {
             return false;
         };
@@ -112,6 +114,7 @@ impl Compositor {
             return;
         }
         *self.layout.borrow_mut() = Some(layout.clone());
+
         let Some(mut keymap) = compile(layout) else {
             return;
         };
@@ -130,6 +133,7 @@ impl Compositor {
             return;
         };
         let mut store = self.store.borrow_mut();
+
         let mut importer = super::imports::Importer {
             renderer: &self.renderer,
             store: &mut store,
@@ -152,6 +156,7 @@ impl Keys {
         if info.keys[usize::from(KEY_A / 8)] & (1 << (KEY_A % 8)) == 0 {
             return None;
         }
+
         if !compositor.compile_keymap() {
             return None;
         }
@@ -172,6 +177,7 @@ impl Keys {
             _ => return,
         };
         let mut keymap = compositor.keymap.borrow_mut();
+
         let Some(keymap) = keymap.as_mut() else {
             return;
         };
@@ -192,6 +198,7 @@ impl Keys {
             self.switched.retain(|&k| k != code);
             return;
         }
+
         if self.switched.contains(&code) {
             return;
         }

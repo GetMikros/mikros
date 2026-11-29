@@ -14,6 +14,7 @@ fn on_output(rect: Rect, origin: (i32, i32), size: (i32, i32)) -> Option<Rect> {
     let (x0, y0) = (rect.x.max(0), rect.y.max(0));
     let x1 = rect.x.saturating_add(rect.width).min(size.0);
     let y1 = rect.y.saturating_add(rect.height).min(size.1);
+
     (x1 > x0 && y1 > y0).then(|| Rect {
         x: origin.0 + x0,
         y: origin.1 + y0,
@@ -30,6 +31,7 @@ fn union(a: Rect, b: Rect) -> Rect {
     let y1 =
         a.y.saturating_add(a.height)
             .max(b.y.saturating_add(b.height));
+
     Rect {
         x: x0,
         y: y0,
@@ -64,6 +66,7 @@ pub fn coalesce(rects: &[Rect], extra: i64) -> Vec<Rect> {
                 }
             }
         }
+
         let Some((i, j)) = found else {
             return list;
         };
@@ -79,6 +82,7 @@ pub fn coalesce(rects: &[Rect], extra: i64) -> Vec<Rect> {
 pub fn join(rects: &[Rect], most: usize) -> Vec<Rect> {
     let mut list = rects.to_vec();
     let most = most.max(1);
+
     if list.len() <= most {
         return list;
     }
@@ -97,6 +101,7 @@ pub fn join(rects: &[Rect], most: usize) -> Vec<Rect> {
                 }
             }
         }
+
         let joined = union(list[best.0], list[best.1]);
         list.swap_remove(best.1);
         list[best.0] = joined;
@@ -113,6 +118,7 @@ impl Server {
         let Some(s) = self.surfaces.get_mut(&surface) else {
             return;
         };
+
         let state = &s.current;
         let mut rects: Vec<Rect> = state
             .damage
@@ -129,6 +135,7 @@ impl Server {
                 height: i32::MAX,
             });
         }
+
         if let (true, Some(waiting)) = (waits, s.waiting.last_mut()) {
             waiting.damage.extend(rects);
         } else if !rects.is_empty() {
@@ -145,6 +152,7 @@ impl Server {
             let Some(&buffer) = self.buffer_sizes.get(&shown.buffer) else {
                 continue;
             };
+
             let rect = Rect {
                 x: shown.x,
                 y: shown.y,
@@ -162,6 +170,7 @@ impl Server {
                         damage.push(rect);
                     }
                 }
+
                 Some(&old) if old == rect => {
                     let size = (rect.width, rect.height);
                     let committed = self.committed.get(&shown.surface).into_iter().flatten();
@@ -220,6 +229,7 @@ mod tests {
             r(120, 110, 24, 24),
             r(130, 115, 24, 24),
         ];
+
         assert_eq!(coalesce(&frames, 100), vec![r(100, 100, 54, 39)]);
         // Two windows' places far apart stay two areas.
         let far = [r(0, 0, 300, 200), r(600, 400, 300, 200)];
@@ -251,6 +261,7 @@ mod tests {
                     && j.y + j.height >= m.y + m.height
             }));
         }
+
         // The pair that adds least is joined: the two nearest.
         let near = [r(0, 0, 10, 10), r(10, 0, 10, 10), r(500, 500, 10, 10)];
         let joined = join(&near, 2);
@@ -275,6 +286,7 @@ mod tests {
         let client = TestClient::new(server);
         client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
+
         client.send(server, 3, 0, vec![Arg::NewId(NewId(4))]);
         let (&id, surface) = server.surfaces.iter_mut().next().unwrap();
         surface.role = Role::Toplevel;
@@ -305,6 +317,7 @@ mod tests {
             9,
             Vec::from([90, 40, 120, 30].map(Arg::Int)),
         );
+
         client.send(&mut server, 4, 6, vec![]);
         assert_eq!(server.take_damage(), [rect(90, 40, 10, 10)]);
         // A new buffer without damage damages the whole surface.
