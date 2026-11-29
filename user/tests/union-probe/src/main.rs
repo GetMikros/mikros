@@ -154,6 +154,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
         layer(&upper, false).ok_or(3)?,
         layer(&lower, false).ok_or(3)?
     ];
+
     let (view, server) = endpoints::<Node>().map_err(|_| 3)?;
     ok(union.create(layers, Rights::READ, server, FOREVER)).ok_or(3)?;
     let view = NodeClient::new(view);
@@ -181,6 +182,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
         ),
         7,
     )?;
+
     expect(
         matches!(
             open(&view, ".wh.gone", OpenFlags(0), Rights::READ),
@@ -230,6 +232,7 @@ fn check(directory: &DirectoryClient, executor: &mut Executor) -> Result<(), i64
     ];
     let (writer, server) = endpoints::<Node>().map_err(|_| 13)?;
     ok(union.create(layers, RW, server, FOREVER)).ok_or(13)?;
+
     let writer = NodeClient::new(writer);
     expect(
         matches!(
@@ -301,6 +304,7 @@ fn waiting_locks(
     let (view, view_server) = endpoints::<Node>().map_err(|_| 46)?;
     ok(union.create_revocable(backing, RW, 13, view_server, FOREVER)).ok_or(46)?;
     let view = NodeAsyncClient::new(view, reactor.clone());
+
     executor.block_on(async {
         let holder = file_of(&view, &reactor).await.ok_or(47)?;
         let waiter = file_of(&view, &reactor).await.ok_or(47)?;
@@ -314,6 +318,7 @@ fn waiting_locks(
         unsafe { sys::clock_get_monotonic(&mut now) };
         let mut timeout = pin!(reactor.sleep_until(now + QUICK));
         let mut unlocking = pin!(waiter.unlock(8, 1));
+
         let answered = poll_fn(|cx| {
             if locking.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(None);
@@ -327,6 +332,7 @@ fn waiting_locks(
             }
         })
         .await;
+
         if answered != Some(true) {
             return Err(50);
         }
@@ -379,12 +385,14 @@ fn stalled_view(
 ) -> Result<NodeAsyncClient, i64> {
     let (backing, server) = endpoints::<Node>().map_err(|_| 40)?;
     let served = reactor.clone();
+
     spawner.spawn(async move {
         let server = NodeAsyncServer::new(server, served);
         // The calls of `Open` that are never answered.
         let mut held = Vec::new();
         let mut kept = Vec::new();
         let mut held_locks = Vec::new();
+
         while let Ok(request) = server.next().await {
             match request {
                 NodeRequest::GetAttributes(_, r) => {
@@ -406,6 +414,7 @@ fn stalled_view(
             }
         }
     });
+
     let (view, view_server) = endpoints::<Node>().map_err(|_| 40)?;
     ok(union.create_revocable(backing, RW, key, view_server, FOREVER)).ok_or(40)?;
     Ok(NodeAsyncClient::new(view, reactor.clone()))
@@ -420,6 +429,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
     let view = stalled_view(union, 11, &reactor, &spawner)?;
     let (_node, node_server) = endpoints::<Node>().map_err(|_| 40)?;
     let (_cloned, clone_server) = endpoints::<Node>().map_err(|_| 40)?;
+
     executor.block_on(async {
         let mut opening = pin!(view.open("f".into(), OpenFlags(0), 0o644, RW, node_server));
         // Let the open reach the backing node and wait there.
@@ -439,6 +449,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
         }
         let mut timeout = pin!(reactor.sleep_until(now + QUICK));
         let mut attributes = pin!(view.get_attributes());
+
         let mut cloning = pin!(view.clone(clone_server, Rights::READ));
         let (mut got, mut cloned) = (false, false);
         poll_fn(|cx| {
@@ -459,6 +470,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
         })
         .await
     })?;
+
     let view = stalled_view(union, 12, &reactor, &spawner)?;
     executor.block_on(async {
         let mut locking = pin!(view.lock(LockKind::Exclusive, 0, 0, true));
@@ -476,6 +488,7 @@ fn quick_calls(union: &UnionClient, executor: &mut Executor) -> Result<(), i64> 
         if !waited {
             return Err(43);
         }
+
         let mut timeout = pin!(reactor.sleep_until(now + QUICK));
         let mut unlocking = pin!(view.unlock(0, 0));
         poll_fn(|cx| {
@@ -539,6 +552,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
         ok(view.unlink("both.txt".into(), false, FOREVER)).is_some(),
         23,
     )?;
+
     expect(
         matches!(
             open(&view, "both.txt", F(0), Rights::READ),
@@ -562,6 +576,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
         err(view.unlink("d".into(), true, FOREVER)) == Some(Error::NotEmpty),
         24,
     )?;
+
     // A file renamed out of a lower layer.
     let token = ok(view.get_token(FOREVER)).ok_or(25)?.token;
     expect(
@@ -582,6 +597,7 @@ fn writes(root: &NodeClient, union: &UnionClient, lower: &NodeClient) -> Result<
     // A lower directory removed and made again shows none of its old
     // entries.
     let (e, _) = open(&view, "e", F::DIRECTORY, RW).map_err(|_| 26)?;
+
     expect(ok(e.unlink("x".into(), false, FOREVER)).is_some(), 26)?;
     expect(ok(view.unlink("e".into(), true, FOREVER)).is_some(), 26)?;
     let (e, _) = open(&view, "e", flags(&[F::CREATE, F::DIRECTORY]), RW).map_err(|_| 26)?;
@@ -626,6 +642,7 @@ fn revocable(root: &NodeClient, union: &UnionClient) -> Result<(), i64> {
     let (other, server) = endpoints::<Node>().map_err(|_| 33)?;
     ok(view.clone(server, Rights::READ, FOREVER)).ok_or(33)?;
     let other = NodeClient::new(other);
+
     let shared = f.get_memory_object(MemoryFlags(0), FOREVER);
     expect(err(shared) == Some(Error::NotSupported), 34)?;
     expect(

@@ -119,6 +119,7 @@ pub async fn keep(
         },
         Err(_) => None,
     };
+
     let Some(folder) = folder else {
         mikros_rt::log!(
             Error,
@@ -139,6 +140,7 @@ pub async fn keep(
         mikros_rt::log!(Error, "permbroker: reading {GRANTS} failed: {e:?}");
         Vec::new()
     });
+
     {
         let mut store = store.borrow_mut();
         for (name, skipped) in [
@@ -159,6 +161,7 @@ pub async fn keep(
     // What each file holds, so that one that did not change is not
     // written again.
     let mut written = [numbers, grants];
+
     loop {
         files.next_change().await;
         // The changes of a while go out together, as each file that is
@@ -172,6 +175,7 @@ pub async fn keep(
             let store = store.borrow();
             (store.encode_numbers(), store.encode_grants())
         };
+
         for (at, (name, bytes)) in [(NUMBERS, numbers), (GRANTS, grants)]
             .into_iter()
             .enumerate()
@@ -194,6 +198,7 @@ async fn root(
     reactor: &Reactor,
 ) -> Result<NodeAsyncClient, Option<Error>> {
     ok(directory.watch(FILESYSTEM.into()).await).ok_or(None)?;
+
     loop {
         let listed = match directory.list(FILESYSTEM.into()).await {
             Ok(Ok(listed)) => listed.instances,
@@ -272,6 +277,7 @@ async fn read(folder: &NodeAsyncClient, name: &str, reactor: &Reactor) -> Result
         Err(Error::NotFound) => return Ok(Vec::new()),
         Err(e) => return Err(e),
     }
+
     let file = NodeAsyncClient::new(client, reactor.clone());
     let mut bytes = Vec::new();
     loop {
@@ -299,6 +305,7 @@ async fn replace(
     flat(folder.open(new.clone(), flags, MODE, RW, server).await)?;
     let file = NodeAsyncClient::new(client, reactor.clone());
     let mut at = 0;
+
     while at < bytes.len() {
         let end = bytes.len().min(at + WRITE_MAX);
         let written = flat(file.write(at as u64, bytes[at..end].into()).await)?.written as usize;

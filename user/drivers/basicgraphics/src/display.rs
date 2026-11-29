@@ -155,6 +155,7 @@ impl Display {
                 modes: vec![self.mode()],
                 edid: Vec::new(),
             }],
+
             crtcs: vec![CRTC],
             planes: vec![Plane {
                 id: PLANE,
@@ -187,6 +188,7 @@ impl Display {
         let client = mikros_rt::objects::duplicate(memory.raw(), SAME_RIGHTS)
             .map_err(|_| Status::NoResources)?;
         let buffer = self.id();
+
         self.buffers.borrow_mut().insert(
             buffer,
             Buffer {
@@ -227,6 +229,7 @@ impl Display {
         if end > size {
             return Err(Status::InvalidArgs);
         }
+
         let first = q.offset & !(PAGE_SIZE - 1);
         let mapping = Mapping::new(self.process, PERM_READ, q.memory.raw(), first, end - first)
             .map_err(|_| Status::InvalidArgs)?;
@@ -292,6 +295,7 @@ impl Display {
             return Err(Status::InvalidArgs);
         }
         let mut active = self.active.get();
+
         for crtc in &commit.crtcs {
             let mode = self.mode();
             let wrong_mode = crtc.mode.width != mode.width
@@ -312,6 +316,7 @@ impl Display {
         let mut shown = self.shown.get();
         let mut damage = Vec::new();
         let mut sync = None;
+
         for plane in &commit.planes {
             if plane.plane != PLANE {
                 return Err(Status::InvalidArgs);
@@ -329,6 +334,7 @@ impl Display {
             });
             let on_screen = Rect::new(0, 0, u64::from(width), u64::from(height)).contains(&dst);
             let same_size = src.width == dst.width && src.height == dst.height;
+
             if plane.crtc != CRTC
                 || !fits
                 || !on_screen
@@ -350,6 +356,7 @@ impl Display {
             });
             damage = plane.damage.iter().map(rect).collect();
         }
+
         if shown.is_some() && !active {
             return Err(Status::InvalidArgs);
         }
@@ -394,6 +401,7 @@ impl Display {
             let _ = self.reactor.timeline(timeline.raw(), value).await;
         }
         let earliest = self.last_present.get().saturating_add(FRAME);
+
         if now() < earliest {
             let _ = self.reactor.sleep_until(earliest).await;
         }
@@ -408,6 +416,7 @@ impl Display {
                 .get()
                 .zip(shown)
                 .is_some_and(|(before, now)| before.src == now.src && before.dst == now.dst);
+
         // Once the owner closed its connection, the screen shows the log.
         let owner = owner.upgrade();
         let mut copied = false;
@@ -423,6 +432,7 @@ impl Display {
                 None => clear(fb),
             }
         }
+
         self.content.set(copied);
         let done = now();
         self.last_present.set(done);
@@ -515,6 +525,7 @@ fn clear(fb: &Framebuffer) {
 pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
     while let Ok(request) = server.next().await {
         let s = server.server();
+
         let _ = match request {
             DisplayRequest::GetResources(_, r) => r.reply(
                 s,
@@ -536,6 +547,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                 display.destroy_buffer(q.buffer);
                 Ok(())
             }
+
             DisplayRequest::ImportSync(q, r) => {
                 let sync = display.id();
                 display.syncs.borrow_mut().insert(sync, Rc::new(q.timeline));
@@ -552,6 +564,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     committed.map(|commit_id| DisplayCommitResponse { commit_id }),
                 )
             }
+
             DisplayRequest::ImportMemory(q, r) => {
                 let imported = display.import_memory(q);
                 r.reply(

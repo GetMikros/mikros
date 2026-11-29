@@ -59,6 +59,7 @@ const T_DESCRIPTORS: [u64; 3] = [0, 0x00AF_9A00_0000_FFFF, 0x00CF_9200_0000_FFFF
 // which takes the stack and the argument, points the GS base at the
 // argument, the processor's data, and jumps to the entry point. The
 // fuzz build's coverage hook reads that data through GS from the entry
+
 // point's first instruction on.
 core::arch::global_asm!(
     ".pushsection .rodata.ap_trampoline, \"a\"",
@@ -141,6 +142,7 @@ static TSC_DISAGREES: AtomicBool = AtomicBool::new(false);
 /// The most cycles a processor's TSC lay from processor 0's after the
 /// corrections, among those that disagree.
 static TSC_WARP: AtomicU64 = AtomicU64::new(0);
+
 /// In one comparison, the most cycles the starting processor's TSC lay
 /// behind processor 0's, as it saw, and ahead of it, as processor 0 saw.
 static TSC_BEHIND: AtomicU64 = AtomicU64::new(0);
@@ -235,6 +237,7 @@ pub fn start(info: &BootInfo) {
             "no trampoline page: no other processor can be started"
         );
     }
+
     if ids.len() > 1 && info.arch_data0 != 0 {
         *BOOT_FEATURES.lock() = Some((Optional::read(cpuid), apic::x2apic()));
         MADT_LEN.store(madt.len(), Ordering::Relaxed);
@@ -250,6 +253,7 @@ pub fn start(info: &BootInfo) {
             user: false,
             policy: Policy::Cached,
         };
+
         mapper
             .map(page, page, PAGE_SIZE, flags)
             .unwrap_or_else(|e| panic!("building the startup page table: {e}"));
@@ -266,6 +270,7 @@ pub fn start(info: &BootInfo) {
         free_frame(root);
         MADT.store(core::ptr::null_mut(), Ordering::Release);
     }
+
     if used.len() > 1 {
         if TSC_DISAGREES.load(Ordering::Relaxed) {
             let warp = TSC_WARP.load(Ordering::Relaxed);
@@ -274,6 +279,7 @@ pub fn start(info: &BootInfo) {
                 "TSC comparison: up to {warp} cycles apart after corrections"
             );
         }
+
         match TSC_DISAGREES.load(Ordering::Relaxed) {
             false => log!(Info, "the TSCs of all {} processors agree", used.len()),
             true if crate::time::from_tsc() && crate::time::leave_tsc() => {
@@ -291,6 +297,7 @@ pub fn start(info: &BootInfo) {
             true => log!(Info, "the processors' TSCs disagree"),
         }
     }
+
     RELEASED.store(true, Ordering::Release);
     log!(Info, "{} processors running", used.len());
     *APIC_IDS.lock() = used;
@@ -305,6 +312,7 @@ fn write_trampoline(page: u64, root: u64) {
     let base = space::direct(page) as *mut u8;
     // SAFETY: the code lies in the kernel image between the two symbols,
     // the trampoline page is in the direct map and used for nothing else,
+
     // and the code ends before the data offsets.
     unsafe {
         core::ptr::copy_nonoverlapping(start as *const u8, base, (end - start) as usize);
@@ -378,6 +386,7 @@ fn sync_tsc(index: usize) {
     let mut attempt = 0;
     // The largest difference of the first comparison, before corrections.
     let mut first = None;
+
     let (behind, ahead, agree) = loop {
         TSC_BEHIND.store(0, Ordering::Relaxed);
         TSC_AHEAD.store(0, Ordering::Relaxed);
@@ -392,6 +401,7 @@ fn sync_tsc(index: usize) {
             break (behind, ahead, false);
         }
         // A processor behind moves forward by what it saw; one ahead,
+
         // which processor 0 saw, moves back by that.
         let by = if behind >= ahead {
             behind as i64
@@ -408,6 +418,7 @@ fn sync_tsc(index: usize) {
         corrected += by;
         attempt += 1;
     };
+
     let worst = behind.max(ahead);
     let first = first.unwrap_or(worst);
     let ns =
@@ -443,6 +454,7 @@ fn sync_tsc_secondary() {
                 verdict => break verdict,
             }
         };
+
         if verdict != CORRECT {
             return;
         }
@@ -463,6 +475,7 @@ fn sync_tsc_secondary() {
 /// and gives the turn back with its own.
 fn compare_tsc_secondary() {
     let tolerance = tolerance();
+
     for round in 0..SYNC_ROUNDS {
         loop {
             match SYNC_TURN.load(Ordering::Acquire) {
@@ -477,6 +490,7 @@ fn compare_tsc_secondary() {
             TSC_BEHIND.fetch_max(theirs - mine, Ordering::Relaxed);
         }
         SYNC_LAST.store(mine, Ordering::Release);
+
         // Processor 0 may have given up meanwhile; then the turn stays.
         if SYNC_TURN
             .compare_exchange(
@@ -508,6 +522,7 @@ fn start_one(page: u64, id: u32, index: usize) -> bool {
     let top = space::new_stack(STACK_SIZE);
     #[cfg(feature = "diag")]
     crate::panic::others::set_stack(index, top - STACK_SIZE, top);
+
     SYNC_TURN.store(0, Ordering::Relaxed);
     STAGE.store(WAITING, Ordering::Release);
     let base = space::direct(page) as *mut u8;
@@ -525,6 +540,7 @@ fn start_one(page: u64, id: u32, index: usize) -> bool {
     apic::send_ipi(id, apic::ICR_INIT);
     wait_until(crate::time::now() + 10_000_000, || false);
     let first = crate::time::now();
+
     let vector = (page / PAGE_SIZE) as u32;
     apic::send_ipi(id, apic::ICR_STARTUP | vector);
     if !wait_until(first + 200_000, started) {
@@ -534,6 +550,7 @@ fn start_one(page: u64, id: u32, index: usize) -> bool {
         log!(Error, "processor with APIC ID {id} did not start");
         return false;
     }
+
     // Once started, it no longer uses the trampoline page.
     loop {
         match STAGE.load(Ordering::Acquire) {
@@ -548,6 +565,7 @@ fn start_one(page: u64, id: u32, index: usize) -> bool {
                 kernel_core::cpu::register(index, core);
                 return true;
             }
+
             FAILED => {
                 log!(
                     Error,
@@ -582,6 +600,7 @@ extern "sysv64" fn ap_entry(cpu: &'static PerCpu) -> ! {
     gdt::init(ist(), ist(), ist(), ist());
     crate::idt::load();
     crate::syscall::init();
+
     // SAFETY: `start` keeps the MADT in place until this processor is
     // ready.
     let madt = unsafe {

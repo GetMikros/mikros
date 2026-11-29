@@ -85,6 +85,7 @@ pub struct Desktops {
     pub connections: RefCell<Option<Rc<CompositorAsyncClient>>>,
     /// The same of the greeter's compositor while it runs.
     pub greeter_connections: RefCell<Option<Rc<CompositorAsyncClient>>>,
+
     /// Whether the compositor in greeter mode is to run when no compositor
     /// of a user's session does: at boot, after a session ended and when
     /// screen 1 is asked for, and not after it was ended for a login.
@@ -169,6 +170,7 @@ pub async fn start_for(
         .ok_or(Status::BadState)?;
     let name = name_of(requests, user).await?;
     // No await lies between this check and the link that it makes, so that
+
     // two logins cannot both start a desktop.
     if desktops.linked.borrow().is_some() {
         return Err(Status::AlreadyExists);
@@ -208,6 +210,7 @@ pub async fn start_from_greeter(
     name: &str,
 ) -> Result<(), Status> {
     let seats = requests.seats.borrow().clone().ok_or(Status::BadState)?;
+
     let desktops = &requests.desktops;
     if desktops.linked.borrow().is_some() {
         return Err(Status::AlreadyExists);
@@ -219,6 +222,7 @@ pub async fn start_from_greeter(
         exited: false,
         text_ended: false,
     });
+
     launch(
         requests,
         directory,
@@ -265,6 +269,7 @@ async fn launch(
 ) -> Result<(), Status> {
     let desktops = &requests.desktops;
     let name = String::from(name);
+
     let started = spawn(requests, user, &name).await;
     let (pid, seat, session, connections) = match started {
         Ok(started) => started,
@@ -281,6 +286,7 @@ async fn launch(
             return Err(status);
         }
     };
+
     if let Some(linked) = desktops.linked.borrow_mut().as_mut() {
         linked.leader = Some(pid);
     }
@@ -298,12 +304,14 @@ async fn launch(
         connections,
         requests.reactor.clone(),
     )));
+
     let seat = Rc::new(SeatAsyncClient::new(seat, requests.reactor.clone()));
     spawner.spawn(seats.clone().switches(requests.clone(), seat.clone()));
     let (q, d) = (requests.clone(), directory.clone());
     spawner.spawn(async move { serve_session(&q, &d, session, pid).await });
     seats.set_desktop(seat.clone()).await;
     let (q, ended_seats, ended_seat) = (requests.clone(), seats.clone(), seat);
+
     spawner.spawn(async move {
         wait_exit(&q, pid).await;
         mikros_rt::log!(Info, "sessionmgr: the desktop of {name} ended");
@@ -315,6 +323,7 @@ async fn launch(
         }
         q.desktops.changed.wake_all();
         // When the desktop was started from a text session that was not
+
         // ended, the console of that session shows again (MIKSPEC-0057.R44).
         let back = match (
             origin,
@@ -374,6 +383,7 @@ async fn spawn(
     Status,
 > {
     let (seat, seat_server) = endpoints::<Seat>().map_err(|_| Status::NoResources)?;
+
     let (connections, connections_server) =
         endpoints::<Compositor>().map_err(|_| Status::NoResources)?;
     let (session_client, session) = endpoints::<Session>().map_err(|_| Status::NoResources)?;
@@ -385,6 +395,7 @@ async fn spawn(
         PATH.into(),
     ];
     let arguments = block(&[COMPOSITOR], &environment).ok_or(Status::NoResources)?;
+
     let request = SpawnRequest {
         path: COMPOSITOR.into(),
         arguments,
@@ -405,6 +416,7 @@ async fn spawn(
                 handle: seat_server.into_handle(),
             },
         ],
+
         app_id: Some(COMPOSITOR_APP.into()),
         user,
         login_session: true,
@@ -412,6 +424,7 @@ async fn spawn(
         working_directory: Some(format!("/users/{name}")),
         umask: u32::MAX,
     };
+
     match requests.launcher.spawn(request).await {
         Ok(Ok(spawned)) => Ok((spawned.pid, seat, session, connections)),
         Ok(Err(status)) => Err(status),
@@ -473,6 +486,7 @@ async fn serve_session(
 ) {
     let server = Rc::new(SessionAsyncServer::new(session, requests.reactor.clone()));
     *requests.desktops.session.borrow_mut() = Some(server.clone());
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -489,6 +503,7 @@ async fn serve_session(
                 let done = crate::greeter::shutdown(directory, &requests.reactor, q.kind).await;
                 r.reply(s, done.map(|()| SessionShutdownResponse {}))
             }
+
             SessionRequest::Answer(q, r) => {
                 let answered = requests
                     .answer(Answerer::Desktop, q.request, q.name, q.password)
@@ -537,6 +552,7 @@ pub async fn forward(
         }
         _ => return,
     };
+
     let sent = match protocol {
         WAYLAND => connections.connect(server, identity).is_ok(),
         OPENER => connections

@@ -110,9 +110,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let directory = DirectoryClient::new(managed.header.directory);
     let mut served: Option<Rc<Fs>> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(_, responder) if served.is_some() => {
                     responder.reply(s, Err(Status::BadState))
@@ -136,6 +138,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(request, responder) => match &served {
                     Some(fs) => responder.reply(
                         s,
@@ -155,6 +158,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         0
     })
 }
@@ -192,6 +196,7 @@ fn start(
     let system = property(SYSTEM);
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
     let block = BlockClient::new(ClientEnd::new(bus));
+
     let disk = Disk::new(block, process).ok_or(Status::NoResources)?;
     host::init(
         process,
@@ -216,6 +221,7 @@ fn start(
         )
     }
     .map_err(|_| Status::Internal)?;
+
     let options = match (live, disk.discards()) {
         (true, _) => OPTIONS_LIVE,
         (false, true) => OPTIONS_DISCARD,
@@ -227,6 +233,7 @@ fn start(
     })?;
     // The mount stays for the rest of the program, as its nodes do.
     let mount: &'static Mount = Box::leak(Box::new(mount));
+
     let mut fs = Fs::new(
         mount,
         read_only,
@@ -247,6 +254,7 @@ fn start(
         }
         _ => Status::Internal,
     })?;
+
     fs.id = property(PARTITION_GUID).unwrap_or_default();
     fs.broker = broker(directory, reactor);
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());

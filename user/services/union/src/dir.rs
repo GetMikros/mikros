@@ -55,6 +55,7 @@ impl Connection {
     async fn handle(&self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => r.reply(s, self.attributes().await),
@@ -75,6 +76,7 @@ impl Connection {
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::SetOwner(q, r) => r.reply(s, self.set_owner(q.owner).await),
             R::GetAcl(q, r) => r.reply(s, self.get_acl(q.default).await),
+
             R::Access(_, r) => r.reply(s, self.access().await),
             R::SetAcl(q, r) => r.reply(s, self.set_acl(q).await),
             R::Restrict(q, r) => r.reply(s, self.restrict(q).await),
@@ -231,6 +233,7 @@ impl Connection {
             return Err(Error::BadState);
         }
         let mut roots = Vec::with_capacity(view.roots.len());
+
         for root in &view.roots {
             let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
             flat(
@@ -247,6 +250,7 @@ impl Connection {
             )?;
             roots.push(Rc::new(NodeAsyncClient::new(client, view.reactor.clone())));
         }
+
         let bound = Rc::new(View {
             writable: view.writable,
             rights: view.rights,
@@ -335,6 +339,7 @@ impl Connection {
         rest.reverse();
         let mut stack: Vec<Dir> = alloc::vec![self.dir.clone()];
         let mut followed = 0;
+
         while let Some(name) = rest.pop() {
             match name.as_str() {
                 "." => continue,
@@ -346,6 +351,7 @@ impl Connection {
                 _ => {}
             }
             let at = stack.last().expect("the stack holds the directory").clone();
+
             match at.lookup(&name).await? {
                 Found::Dir(dir) => stack.push(dir),
                 Found::Missing if rest.is_empty() => {
@@ -365,6 +371,7 @@ impl Connection {
                         kind,
                     });
                 }
+
                 Found::Other { layer, .. } => {
                     followed += 1;
                     if followed > LINKS_MAX {
@@ -383,6 +390,7 @@ impl Connection {
                         );
                         continue;
                     }
+
                     let mut redirect = target;
                     for c in rest.iter().rev() {
                         redirect.push('/');
@@ -392,6 +400,7 @@ impl Connection {
                 }
             }
         }
+
         Ok(Resolved::Dir(
             stack.pop().expect("the stack holds the directory"),
         ))
@@ -409,6 +418,7 @@ impl Connection {
         }
         let want_dir = flags.contains(OpenFlags::DIRECTORY) || q.path.ends_with('/');
         let exclusive = flags.contains(OpenFlags::CREATE) && flags.contains(OpenFlags::EXCLUSIVE);
+
         match self
             .resolve(&q.path, flags.contains(OpenFlags::NO_FOLLOW))
             .await?
@@ -430,6 +440,7 @@ impl Connection {
             }
             Resolved::Other { .. } if exclusive => Err(Error::Exists),
             Resolved::Other { .. } if want_dir => Err(Error::NotDirectory),
+
             Resolved::Other {
                 parent,
                 name,
@@ -439,6 +450,7 @@ impl Connection {
                 // A file of a lower layer is copied up before it changes,
                 // and the client then talks to the writable layer's server.
                 let rights = Rights(q.rights.0 & self.rights.0);
+
                 let opened = if changes {
                     let upper = parent.copy_up(&name, layer, kind).await?;
                     flat(upper.open(name, flags, q.mode, rights, q.node).await)?
@@ -456,6 +468,7 @@ impl Connection {
                     redirect: opened.redirect,
                 })
             }
+
             Resolved::Missing { parent, name } if flags.contains(OpenFlags::CREATE) => {
                 check_name(&name)?;
                 let rights = Rights(q.rights.0 & self.rights.0);
@@ -478,6 +491,7 @@ impl Connection {
                     redirect: opened.redirect,
                 })
             }
+
             Resolved::Missing { .. } => Err(Error::NotFound),
         }
     }

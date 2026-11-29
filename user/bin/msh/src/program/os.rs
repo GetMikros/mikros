@@ -103,6 +103,7 @@ impl Os {
         group: i32,
     ) -> Result<i32, String> {
         let mut ends = [stdin, stdout, stderr];
+
         for (kind, target) in &program.redirections {
             let opened = |file: io::Result<File>| match file {
                 Ok(file) => Ok(Some(OwnedFd::from(file))),
@@ -124,6 +125,7 @@ impl Os {
                 RedirectionKind::OutputToError => ends[1] = Some(copy(&ends[2], 2)?),
             }
         }
+
         let [stdin, stdout, stderr] = ends;
         let mut command = Command::new(&program.path);
         if let Some((name, args)) = program.args.split_first() {
@@ -166,6 +168,7 @@ impl Os {
         let mut output = None;
         let mut pids: Vec<i32> = Vec::new();
         let count = run.programs.len();
+
         for (i, program) in run.programs.iter().enumerate() {
             let stdin = input.take();
             let started = pipe().and_then(|(reader, writer)| {
@@ -190,6 +193,7 @@ impl Os {
                 }
             }
         }
+
         drop(errors_writer);
         let (sender, receiver) = mpsc::channel();
         if let Some(fd) = output {
@@ -200,6 +204,7 @@ impl Os {
             });
         }
         let mut ended: Vec<Option<Ended>> = vec![None; pids.len()];
+
         while ended.iter().any(Option::is_none) {
             if Instant::now() >= deadline {
                 kill_all(&pids, &ended);
@@ -222,6 +227,7 @@ impl Os {
             }
             thread::sleep(Duration::from_millis(5));
         }
+
         let left = deadline.saturating_duration_since(Instant::now());
         let output = receiver.recv_timeout(left).map_err(|_| TOO_LONG)?;
         Ok(Ran {
@@ -277,6 +283,7 @@ impl Os {
                 Err(_) => self.changed(pid, Change::Signaled(sys::SIGKILL)),
             }
         }
+
         self.jobs.remove(number);
         let started = self.started.remove(&number);
         started.map_or_else(Vec::new, |s| s.ended.into_iter().flatten().collect())
@@ -462,6 +469,7 @@ impl System for Os {
         let mut output = None;
         let mut pids = Vec::new();
         let count = run.programs.len();
+
         for (i, program) in run.programs.iter().enumerate() {
             let stdin = input.take();
             let stdout = if i + 1 < count || run.capture {
@@ -486,6 +494,7 @@ impl System for Os {
                 }
             }
         }
+
         let reader = output.map(|fd| {
             thread::spawn(move || {
                 let mut bytes = Vec::new();
@@ -499,6 +508,7 @@ impl System for Os {
         if run.background {
             return Ok(Ran::default());
         }
+
         let ended = self.foreground(number, false);
         // A job that stopped may still read its input and write its
         // output.
@@ -552,6 +562,7 @@ impl System for Os {
                 output: Vec::new(),
             });
         }
+
         self.jobs.make_current(number);
         self.jobs.continued(number);
         let ended = match foreground {

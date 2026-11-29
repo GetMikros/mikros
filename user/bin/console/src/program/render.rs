@@ -71,6 +71,7 @@ impl Renderer {
             .iter()
             .find(|c| c.connected)
             .ok_or("no connected connector")?;
+
         let mode = connector
             .modes
             .iter()
@@ -89,6 +90,7 @@ impl Renderer {
             other => return Err(format!("CreateDumbBuffer: {other:?}")),
         };
         let mut address = 0;
+
         // SAFETY: the out pointer is valid for the call.
         let status = unsafe {
             sys::vm_map(
@@ -108,6 +110,7 @@ impl Renderer {
         let mut bold = Font::open(BOLD_FONT, *SIZES.start()).ok_or("opening the bold font")?;
         let (w, h) = (mode.width as usize, mode.height as usize);
         let mut fitting = Vec::new();
+
         for s in SIZES {
             let fits = regular.resize(s).is_some()
                 && w / regular.cell.0 >= MIN_COLS
@@ -121,6 +124,7 @@ impl Renderer {
             .min_by_key(|&&(s, row)| (row.abs_diff(ROW_TARGET), std::cmp::Reverse(s)))
             .map_or(*SIZES.start(), |&(s, _)| s);
         regular.resize(size).ok_or("sizing the font")?;
+
         bold.resize(size).ok_or("sizing the bold font")?;
         let stride = buffer.stride as usize / 4;
         Ok(Renderer {
@@ -176,6 +180,7 @@ impl Renderer {
                 self.put(x0 + x, y0 + y, bg);
             }
         }
+
         if cell.ch != ' ' && cell.attrs & INVISIBLE == 0 {
             let bold = cell.attrs & BOLD != 0;
             let key = (cell.ch, bold);
@@ -183,6 +188,7 @@ impl Renderer {
                 let font = if bold { &self.bold } else { &self.regular };
                 self.glyphs.insert(key, font.glyph(cell.ch));
             }
+
             if let Some(glyph) = self.glyphs.get(&key).and_then(Option::as_ref) {
                 let baseline = self.regular.baseline as i32;
                 let (w, rows, left, top) = (glyph.width, glyph.rows, glyph.left, glyph.top);
@@ -204,6 +210,7 @@ impl Renderer {
                 }
             }
         }
+
         if cell.attrs & UNDERLINE != 0 {
             let y = y0 + (self.regular.baseline + 1).min(ch - 1);
             for x in 0..width {
@@ -248,6 +255,7 @@ impl Renderer {
             width: w,
             height: h,
         };
+
         let commit = Commit {
             flags: CommitFlags(0),
             crtcs: vec![CrtcState {
@@ -271,6 +279,7 @@ impl Renderer {
                 acquire_value: 0,
             }],
         };
+
         let id = match self.display.commit(commit).await {
             Ok(Ok(r)) => r.commit_id,
             Ok(Err(status)) => return Err(status),
@@ -304,6 +313,7 @@ fn damage(rows: &[usize], ch: u32, width: u32, height: u32) -> Vec<Rect> {
             _ => runs.push((row, row + 1)),
         }
     }
+
     if runs.len() > DAMAGE_MAX {
         runs = vec![(runs[0].0, runs[runs.len() - 1].1)];
     }

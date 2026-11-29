@@ -57,6 +57,7 @@ impl<S: System> Shell<S> {
         for command in &p.commands {
             found.push(self.find(command)?);
         }
+
         if p.background {
             if self.deadline.is_some() {
                 return Err(self.fail("completion runs nothing in the background".into()));
@@ -71,6 +72,7 @@ impl<S: System> Shell<S> {
                     _ => unreachable!("all programs"),
                 })
                 .collect();
+
             let run = Run {
                 text: text(&programs),
                 programs,
@@ -82,10 +84,12 @@ impl<S: System> Shell<S> {
             self.system.run(run).map_err(|e| self.fail(e))?;
             return Ok(Value::Null);
         }
+
         let count = found.len();
         let mut carry = Carry::Nothing;
         let mut failure = None;
         let mut programs: Vec<Program> = Vec::new();
+
         for (index, f) in found.into_iter().enumerate() {
             let last = index + 1 == count;
             match f {
@@ -100,6 +104,7 @@ impl<S: System> Shell<S> {
                         )?;
                     }
                 }
+
                 other => {
                     if !programs.is_empty() {
                         carry =
@@ -123,6 +128,7 @@ impl<S: System> Shell<S> {
                 }
             }
         }
+
         if let Some(failure) = failure {
             return Err(Flow::Error(failure));
         }
@@ -152,6 +158,7 @@ impl<S: System> Shell<S> {
         };
         let gathered = !capture && !self.captures.is_empty();
         let names: Vec<String> = programs.iter().map(|p| p.args[0].clone()).collect();
+
         let run = Run {
             text: text(&programs),
             programs,
@@ -228,6 +235,7 @@ impl<S: System> Shell<S> {
                 Argument::Block(b) => args.push(builtins::Arg::Block(b.clone())),
             }
         }
+
         // `run name args…` runs the command whose name is a value.
         if matches!(args.first(), Some(builtins::Arg::Value(Value::String(n))) if n == "run") {
             if args.len() < 2 {
@@ -249,6 +257,7 @@ impl<S: System> Shell<S> {
             environment.push((var.clone(), value));
         }
         let mut redirections = Vec::new();
+
         for r in &simple.redirections {
             let target = match r.target.parts.is_empty() {
                 true => String::new(),
@@ -273,6 +282,7 @@ impl<S: System> Shell<S> {
                 .collect::<Result<_, _>>()?;
             return Ok(Found::Function(f, values, redirections));
         }
+
         if let Some(builtin) = builtins::find(&name).filter(|_| name != SUDO) {
             self.only_programs(&environment)?;
             return Ok(Found::Builtin(builtin, rest, redirections));
@@ -324,6 +334,7 @@ impl<S: System> Shell<S> {
                 None => Err(not_found(NOT_FOUND, "command not found")),
             };
         }
+
         let folders: Vec<String> = match self.env("PATH") {
             Some(Value::List(items)) => items.iter().map(scalar_text).collect(),
             Some(other) => vec![scalar_text(other)],
@@ -380,6 +391,7 @@ impl<S: System> Shell<S> {
         let mut input = input;
         let mut output = None;
         let mut errors = Vec::new();
+
         for (kind, target) in redirections {
             match kind {
                 RedirectionKind::Input => {
@@ -401,10 +413,12 @@ impl<S: System> Shell<S> {
                 }
             }
         }
+
         let depth = self.inherited.len();
         self.inherited.extend(errors);
         let result = match output {
             None => self.gathering(gather, |s| f(s, input)),
+
             Some((kind, target)) => {
                 self.captures.push(Vec::new());
                 let result = f(self, input);
@@ -428,6 +442,7 @@ impl<S: System> Shell<S> {
                 result.and_then(|_| sent.map(|()| Value::Null).map_err(|e| self.fail(e)))
             }
         };
+
         self.inherited.truncate(depth);
         result
     }
@@ -460,6 +475,7 @@ impl<S: System> Shell<S> {
         let mut positional = Vec::new();
         let mut flags: Vec<(String, Value)> = Vec::new();
         let mut args = args.into_iter().peekable();
+
         while let Some(arg) = args.next() {
             let flag = match &arg {
                 Value::String(s) if s.starts_with("--") && s.len() > 2 => s[2..].to_owned(),
@@ -483,6 +499,7 @@ impl<S: System> Shell<S> {
             }
             flags.push((name, value));
         }
+
         if positional.len() != f.arguments.len() {
             return Err(self.fail(format!(
                 "`{}` takes {} arguments, not {}",
@@ -491,6 +508,7 @@ impl<S: System> Shell<S> {
                 positional.len()
             )));
         }
+
         let positional = f
             .arguments
             .iter()
@@ -512,6 +530,7 @@ impl<S: System> Shell<S> {
             };
             defaults.push((name.clone(), value));
         }
+
         let line = self.line;
         let result = self.scoped(true, |s| {
             for (name, value) in f
@@ -553,6 +572,7 @@ impl<S: System> Shell<S> {
                 | (ParamType::Duration, Value::Duration(_))
                 | (ParamType::Date, Value::Date(_))
         );
+
         if same {
             return Ok(value);
         }

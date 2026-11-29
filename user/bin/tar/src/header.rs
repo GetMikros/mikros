@@ -103,6 +103,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
             }
         })
         .sum();
+
     let signed: i64 = block
         .iter()
         .enumerate()
@@ -114,6 +115,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
             }
         })
         .sum();
+
     if stored != unsigned && stored != signed {
         return Err(
             "a header's checksum does not match: this is not a tar archive or it is damaged".into(),
@@ -129,6 +131,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
         b'K' => return Ok(Block::LongLink(size)),
         _ => {}
     }
+
     let ustar = &block[257..263] == b"ustar\0";
     let mut name = text(&block[..100]);
     if ustar {
@@ -149,6 +152,7 @@ pub fn parse(block: &[u8; BLOCK]) -> Result<Block, String> {
         b'6' => Kind::Fifo,
         other => Kind::Other(other),
     };
+
     // Only files, dump folders and types not known have data.
     let data = match (kind, flag) {
         (Kind::File | Kind::Other(_), _) | (_, b'D') => size,
@@ -227,6 +231,7 @@ pub struct Pax {
 /// the size and the modified time.
 pub fn pax(mut data: &[u8], into: &mut Pax) -> Result<(), String> {
     let bad = || String::from("a pax extended header is malformed");
+
     while !data.is_empty() && data[0] != 0 {
         let space = data.iter().position(|&b| b == b' ').ok_or_else(bad)?;
         let length: usize = std::str::from_utf8(&data[..space])
@@ -292,6 +297,7 @@ pub fn write(entry: &Entry) -> Vec<u8> {
     if target.len() > 100 || !target.is_ascii() {
         records.extend(record("linkpath", &entry.target));
     }
+
     const MOST: u64 = 0o77777777777;
     let size = match entry.kind {
         Kind::File => entry.size,
@@ -308,6 +314,7 @@ pub fn write(entry: &Entry) -> Vec<u8> {
         }
     };
     let mut out = Vec::new();
+
     if !records.is_empty() {
         let base = entry.path.trim_end_matches('/');
         let base = base.rsplit('/').next().unwrap_or(base);
@@ -328,6 +335,7 @@ pub fn write(entry: &Entry) -> Vec<u8> {
         Kind::Fifo => b'6',
         Kind::Other(flag) => flag,
     };
+
     let target = &target[..target.len().min(100)];
     let size = if size > MOST { 0 } else { size };
     out.append(&mut ustar(
@@ -356,6 +364,7 @@ fn ustar(
     let mut block = vec![0u8; BLOCK];
     block[..name.len()].copy_from_slice(name);
     put_octal(&mut block[100..108], u64::from(mode));
+
     put_octal(&mut block[108..116], 0);
     put_octal(&mut block[116..124], 0);
     put_octal(&mut block[124..136], size);
@@ -472,6 +481,7 @@ mod tests {
         let mut pax_read = Pax::default();
         pax(&bytes[BLOCK..BLOCK + size as usize], &mut pax_read).unwrap();
         assert_eq!(pax_read.path.as_deref(), Some(&*"n".repeat(150)));
+
         assert_eq!(pax_read.size, Some(1 << 34));
         assert_eq!(pax_read.modified, Some(-5));
         let mut unicode = entry("ä", Kind::Link, 0);
@@ -527,6 +537,7 @@ mod tests {
         let Block::Entry(read, data) = parse(&block(&bytes)).unwrap() else {
             panic!();
         };
+
         // No prefix in GNU headers.
         assert_eq!(read.path, "f");
         assert_eq!((read.size, data), (1 << 25, 1 << 25));

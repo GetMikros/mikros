@@ -40,6 +40,7 @@ impl Parser<'_> {
     ) -> Result<()> {
         loop {
             self.skip_spaces();
+
             match self.peek() {
                 Some('|') if self.peek_at(1) != Some('|') => {
                     self.pos += 1;
@@ -80,6 +81,7 @@ impl Parser<'_> {
             simple.environment.push((name, value));
             self.skip_spaces();
         }
+
         loop {
             self.skip_spaces();
             match self.peek() {
@@ -97,6 +99,7 @@ impl Parser<'_> {
                         parts: vec![WordPart::Expr(list)],
                     }));
                 }
+
                 Some('(') => {
                     let expr = self.operand()?;
                     simple.words.push(Argument::Word(Word {
@@ -114,6 +117,7 @@ impl Parser<'_> {
                 }
             }
         }
+
         if simple.words.is_empty() {
             if simple.environment.is_empty() && simple.redirections.is_empty() {
                 return Err(match self.peek() {
@@ -160,6 +164,7 @@ impl Parser<'_> {
             return Ok(None);
         };
         self.pos += length;
+
         if !target {
             return Ok(Some(Redirection {
                 kind,
@@ -193,6 +198,7 @@ impl Parser<'_> {
                 parts.push(WordPart::Bare(std::mem::take(bare)));
             }
         };
+
         while let Some(c) = self.peek() {
             if c == '[' && !(parts.is_empty() && bare.is_empty()) {
                 // A `[` right after the word's text belongs to it, up to its
@@ -203,6 +209,7 @@ impl Parser<'_> {
             if special(c) {
                 break;
             }
+
             match c {
                 '\\' if matches!(self.peek_at(1), Some('\n' | '\r')) => break,
                 '\'' => {
@@ -220,6 +227,7 @@ impl Parser<'_> {
                         _ => parts.push(WordPart::Expr(Expr::String(string))),
                     }
                 }
+
                 '$' if self
                     .peek_at(1)
                     .is_some_and(|c| c.is_ascii_alphabetic() || c == '_') =>
@@ -233,6 +241,7 @@ impl Parser<'_> {
                 }
             }
         }
+
         flush(&mut bare, &mut parts);
         if parts.is_empty() {
             return Err(self.error_at(start, "a word is expected here"));
@@ -266,6 +275,7 @@ impl Parser<'_> {
     fn bracket(&mut self) -> Result<String> {
         let start = self.pos;
         let mut depth = 0;
+
         loop {
             match self.peek() {
                 None | Some('\n') => {
@@ -323,6 +333,7 @@ impl Parser<'_> {
     /// `.$name`, a variable without a path of its own, and `.(expr)`.
     pub(super) fn path(&mut self, quoted_names: bool) -> Result<Vec<Access>> {
         let mut path = Vec::new();
+
         while self.peek() == Some('.') && !self.looking_at("...") {
             match self.peek_at(1) {
                 Some(c) if c.is_ascii_digit() => {
@@ -341,6 +352,7 @@ impl Parser<'_> {
                     self.pos += 1;
                     path.push(Access::Field(self.quoted_text("a field's name")?));
                 }
+
                 Some('$')
                     if self
                         .peek_at(2)
@@ -415,6 +427,7 @@ impl Parser<'_> {
         self.pos += 1;
         let mut parts = Vec::new();
         let mut text = String::new();
+
         loop {
             match self.peek() {
                 None => return Err(self.incomplete("the closing `\"` is missing")),
@@ -422,15 +435,18 @@ impl Parser<'_> {
                     self.pos += 1;
                     break;
                 }
+
                 Some('\\') => {
                     let at = self.pos;
                     self.pos += 1;
+
                     let escaped = match self.peek() {
                         Some('n') => '\n',
                         Some('t') => '\t',
                         Some('r') => '\r',
                         Some('0') => '\0',
                         Some(c @ ('"' | '\\' | '$' | '{' | '}')) => c,
+
                         Some('u') => {
                             self.pos += 1;
                             self.expect('{', "`{` after `\\u`")?;
@@ -451,9 +467,11 @@ impl Parser<'_> {
                             return Err(self.error_at(at, &format!("`\\{other}` is not an escape")));
                         }
                     };
+
                     text.push(escaped);
                     self.pos += 1;
                 }
+
                 Some('$')
                     if self
                         .peek_at(1)
@@ -466,6 +484,7 @@ impl Parser<'_> {
                     let variable = self.variable_path(false)?;
                     parts.push(StringPart::Expr(Expr::Variable(variable)));
                 }
+
                 Some('{') => {
                     if !text.is_empty() {
                         parts.push(StringPart::Text(std::mem::take(&mut text)));
@@ -483,6 +502,7 @@ impl Parser<'_> {
                 }
             }
         }
+
         if !text.is_empty() {
             parts.push(StringPart::Text(text));
         }

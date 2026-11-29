@@ -56,6 +56,7 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -74,10 +75,12 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let mut zoneinfo = time::zoneinfo(&mut managed.namespace);
+
     let fs = loop {
         let Ok(request) = server.next(FOREVER) else {
             return 0;
         };
+
         let _ = match request {
             DriverRequest::Start(request, responder) => {
                 match start::<F>(
@@ -96,6 +99,7 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
                     Err(status) => responder.reply(&server, Err(status)),
                 }
             }
+
             DriverRequest::Stop(_, responder) => {
                 let _ = responder.reply(&server, DriverStopResponse {});
                 return 0;
@@ -114,6 +118,7 @@ pub fn run<F: Format>(bootstrap: sys::Handle) -> i64 {
             }
         };
     };
+
     if !thread.start(server, process) {
         mikros_rt::log!(Error, "{}: the driver's thread did not start", F::NAME);
         return PANIC_EXIT_CODE;
@@ -148,6 +153,7 @@ fn start<F: Format>(
         .properties
         .iter()
         .any(|p| p.key == CACHE && p.value == QUICK_DISCONNECT);
+
     // The boot's EFI system partition is served writable also when it
     // was not shut down cleanly, which heals it (MIKSPEC-0064.R23).
     let boot_esp = request
@@ -162,6 +168,7 @@ fn start<F: Format>(
         .find(|p| p.key == PARTITION_GUID)
         .map(|p| p.value.clone())
         .unwrap_or_default();
+
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
     let block = BlockClient::new(ClientEnd::new(bus));
     let device = BlockDevice::new(block, process, &driver::GATE).ok_or(Status::NoResources)?;
@@ -178,6 +185,7 @@ fn start<F: Format>(
             F::NAME
         );
     }
+
     let pager = memory::pager(F::NAME).ok_or(Status::NoResources)?;
     let clock = time::Clock::new(F::NAME, directory, process, zoneinfo.take());
     let fs = Rc::new(Fs::new(

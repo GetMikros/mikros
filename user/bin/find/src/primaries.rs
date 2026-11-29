@@ -171,6 +171,7 @@ pub fn split(arguments: &[String]) -> (Vec<String>, Vec<String>) {
             false => at + 1,
         }
     };
+
     while i < arguments.len() {
         let word = arguments[i].as_str();
         if leading && (word == "--" || word == "-L") {
@@ -190,6 +191,7 @@ pub fn split(arguments: &[String]) -> (Vec<String>, Vec<String>) {
         }
     }
     let mut exec = false;
+
     while i < arguments.len() {
         let word = arguments[i].as_str();
         if exec {
@@ -224,6 +226,7 @@ pub fn help() -> String {
             None => (format!("-{}", p.name), p.help),
         })
         .collect();
+
     rows.push(("! <expression>".into(), "true when the expression is false"));
     rows.push(("( <expression> )".into(), "the expression, grouped"));
     let width = rows
@@ -281,6 +284,7 @@ pub fn candidates(words: &[String], list: Lister) -> Vec<Candidate> {
             return of_spec(&COMMAND, &[before.clone(), last.to_string()], list);
         }
     }
+
     let mut found = of_spec(&COMMAND, &[last.to_string()], list);
     if last.starts_with('-') && !last.starts_with("--") {
         found.extend(

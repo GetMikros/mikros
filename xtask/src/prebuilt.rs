@@ -38,6 +38,7 @@ pub fn entries(port: &Port, archive: &Path) -> Result<Vec<String>> {
 /// `entries` says.
 fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
     let mut files = Vec::new();
+
     for line in listing.lines() {
         // `-rw-r--r-- 0/0 1234 1970-01-01 00:00 libraries/libx.dlib`
         let kind = line.chars().next().unwrap_or(' ');
@@ -60,6 +61,7 @@ fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
         let plain = path
             .components()
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+
         let first = path
             .components()
             .find_map(|c| match c {
@@ -73,6 +75,7 @@ fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
                 port.name
             );
         }
+
         match kind {
             'd' => {}
             '-' => {
@@ -88,6 +91,7 @@ fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
             ),
         }
     }
+
     files.sort();
     Ok(files)
 }
@@ -163,6 +167,7 @@ pub fn check_tree(
             bail!("{name}: the file {file} would replace a file of the system or of another port");
         }
     }
+
     let level = sysroot_level(sysroot).with_context(|| name.clone())?;
     let own = libraries_in(tree)?;
     for file in files.iter().filter(|f| f.starts_with("libraries/")) {
@@ -185,6 +190,7 @@ pub fn check_tree(
             );
         }
     }
+
     let system = libraries_in(sysroot)?;
     let library = |soname: &str| own.get(soname).or_else(|| system.get(soname));
     for (soname, path) in &own {
@@ -209,6 +215,7 @@ pub fn check_tree(
                 queue.push_back((needed, next.as_path()));
             }
         }
+
         let mut defined = BTreeSet::new();
         for at in closure.values() {
             let data = fs::read(at)?;
@@ -305,6 +312,7 @@ pub fn install_in(sysroot: &Path, record: &Path, prepared: &[Prepared]) -> Resul
             }
         }
     }
+
     for item in prepared {
         let own = recorded(record, &item.port.name);
         let mut taken = BTreeSet::new();
@@ -319,6 +327,7 @@ pub fn install_in(sysroot: &Path, record: &Path, prepared: &[Prepared]) -> Resul
         }
         check_tree(&item.port, &item.files, &item.tree, sysroot, &taken)?;
     }
+
     fs::create_dir_all(record)?;
     for item in prepared {
         let mut installed = String::new();
@@ -380,6 +389,7 @@ fn image_members_in(
     sysroot: &Path,
 ) -> Result<Vec<(String, PathBuf)>> {
     let mut members: Vec<(String, PathBuf)> = Vec::new();
+
     for item in prepared {
         // The checks of the sysroot install apply to what an image holds
         // as well (MIKSPEC-0062.R19, MIKSPEC-0062.R20).
@@ -396,6 +406,7 @@ fn image_members_in(
             .map(String::as_str)
             .filter(|f| for_images(f))
             .collect();
+
         item.port.check_editions(&files)?;
         for file in files {
             if !item.port.installed_in(file, edition) {
@@ -577,6 +588,7 @@ mod tests {
             &[Symbol("def", true, false)],
             Some((1, 1)),
         );
+
         let x = dynamic_elf(
             Some("libx.dlib"),
             &["libc.dlib"],
@@ -612,6 +624,7 @@ mod tests {
         assert_eq!(files, ["include/x.h", "libraries/libx.dlib"]);
         let dest = tree.with_extension("out");
         unpack(&port(), &archive, &dest).unwrap();
+
         assert_eq!(fs::read(dest.join("include/x.h")).unwrap(), b"h");
         // An archive with a loose file is refused.
         let loose = tree.with_extension("loose.tar.gz");
@@ -779,6 +792,7 @@ mod tests {
             ],
         );
         let sysroot = sysroot();
+
         let names = |edition| -> Vec<String> {
             image_members_in(std::slice::from_ref(&item), edition, &[], &sysroot)
                 .unwrap()
@@ -793,6 +807,7 @@ mod tests {
         assert_eq!(names(Edition::Server), ["system/share/x/data"]);
         // A member that is there already is not replaced.
         let have = vec![("system/share/x/data".to_owned(), PathBuf::from("x"))];
+
         let error = image_members_in(
             std::slice::from_ref(&item),
             Edition::Server,
@@ -805,6 +820,7 @@ mod tests {
                 && format!("{error:#}").contains("would replace"),
             "{error:#}"
         );
+
         // A library that does not fit the sysroot is refused here too.
         let bad = prepared(
             "bad",

@@ -262,6 +262,7 @@ mod tests {
     #[test]
     fn never_crosses_owners() {
         let mut random = XorShift(0x9E37_79B9_7F4A_7C15);
+
         for _ in 0..200 {
             let mut r = Router::default();
             // The owner at each moment, to judge each route by.
@@ -277,6 +278,7 @@ mod tests {
             let mut request = 0u32;
             // The owner that the repeating key was pressed under.
             let mut repeating: Option<Owner> = None;
+
             for _ in 0..500 {
                 now += (random.next() % 50_000_000) as i64;
                 match random.next() % 6 {
@@ -293,6 +295,7 @@ mod tests {
                         r.set_owner(Owner::Terminal, now);
                         history.push((now, Owner::Terminal));
                     }
+
                     2 | 3 => {
                         // Events may be handled up to a second late.
                         let late = (random.next() % 1_000_000_000) as i64;
@@ -315,6 +318,7 @@ mod tests {
                             Route::Dropped => {}
                         }
                     }
+
                     4 => r.release((random.next() % 4) as u16),
                     _ => {
                         let route = r.repeat(now, |_| Some(vec![2]));

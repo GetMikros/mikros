@@ -79,6 +79,7 @@ pub enum Error {
     Devices(u64),
     /// `incompat_flags` holds these flags that are not accepted.
     Incompat(u64),
+
     /// The chunk at this logical address has a profile other than single
     /// and DUP.
     Profile(u64),
@@ -234,6 +235,7 @@ impl<D: Disk> Volume<D> {
             return Err(Error::SuperblockChecksum);
         }
         let devices = u64_at(&sb, 0x88);
+
         if devices != 1 {
             return Err(Error::Devices(devices));
         }
@@ -253,6 +255,7 @@ impl<D: Disk> Volume<D> {
             .ok_or(Error::Corrupt("the system chunk array is too long"))?;
         let mut chunks = Vec::new();
         let mut at = 0;
+
         while at < array.len() {
             let item = array
                 .get(at..)
@@ -270,6 +273,7 @@ impl<D: Disk> Volume<D> {
             chunks.push(chunk(key, body)?);
             at += KEY + len;
         }
+
         let mut volume = Volume {
             disk,
             nodesize,
@@ -284,6 +288,7 @@ impl<D: Disk> Volume<D> {
             cache: Vec::new(),
             next_slot: 0,
         };
+
         let chunk_root = Root {
             bytenr: u64_at(&sb, 0x58),
             level: sb[0xc7],
@@ -343,6 +348,7 @@ impl<D: Disk> Volume<D> {
                 block
             }
         };
+
         if u64_at(&block, 48) != bytenr || block[100] != level {
             return Err(Error::Corrupt("a tree block is not where its parent says"));
         }
@@ -368,6 +374,7 @@ impl<D: Disk> Volume<D> {
             return Err(Error::Corrupt("a tree block holds too many items"));
         }
         let entry = |i: usize| HEADER + i * size;
+
         if root.level == 0 {
             for i in 0..count {
                 let key = Key::at(&block, entry(i));
@@ -383,6 +390,7 @@ impl<D: Disk> Volume<D> {
             }
             return Ok(());
         }
+
         for i in 0..count {
             let key = Key::at(&block, entry(i));
             if key > max {

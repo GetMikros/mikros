@@ -38,6 +38,7 @@ fn reads_the_kernel_table() {
             allow_invalid: true
         })
     );
+
     // The generated code is valid Rust syntax as far as balance goes.
     for code in [
         kernel_dispatch(&read.table, "x86_64"),
@@ -102,6 +103,7 @@ fn refuses_bad_entries() {
     let nine: String = (0..9)
         .map(|i| format!("      - {{name: x{i}, type: u64, dir: in}}\n"))
         .collect();
+
     let cases = [
         (
             "      - {name: h, type: Handle, dir: in, rights: []}\n",
@@ -145,6 +147,7 @@ fn refuses_bad_entries() {
         ),
         (nine.as_str(), "`obj_op` has more than 8 arguments"),
     ];
+
     for (args, message) in cases {
         assert_eq!(error(&table(args)), message, "{args}");
     }
@@ -161,6 +164,7 @@ fn refuses_bad_entries() {
     );
     assert_eq!(error(&spec), "`MIKSPEC-7.R1` is not a requirement ID");
     let arch = format!("syscalls:\n{}", ENTRY.replace("x86_64", "vax"));
+
     assert_eq!(error(&arch), "unknown architecture `vax`");
     let fuzz = format!("syscalls:\n{}", ENTRY.replace("false", "'false'"));
     assert_eq!(error(&fuzz), "expected `true` or `false`");
@@ -196,6 +200,7 @@ fn generates_handle_checks_and_bindings() {
         "handle(args[1] as u32, Some(&[ObjectType::Budget]), rights::WRITE | rights::MANAGE)"
     ));
     assert!(kernel.contains("let c = args[2] as u32 as i32;"));
+
     assert!(kernel.contains("UserOut::<kernel_core::object::handles::Handle>::new(args[3])"));
     assert!(kernel.contains("status(handlers::obj_op(a, b, c, d))"));
     let user = user_bindings_x86_64(&table);

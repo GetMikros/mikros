@@ -118,6 +118,7 @@ impl Model {
         } else {
             r.size != 0
         };
+
         if !(KIND_MMIO..=KIND_FIRMWARE).contains(&r.kind)
             || parent.kind != KIND_ROOT && parent.kind != r.kind
             || !size_ok
@@ -135,6 +136,7 @@ impl Model {
         if r.kind == KIND_IOPORT && end > 0x1_0000 {
             return Err(Error::OutOfRange);
         }
+
         // kernel-core is built here without its diagnostic build.
         if r.kind == KIND_DIAG {
             return Err(Error::NotSupported);
@@ -148,6 +150,7 @@ impl Model {
         let alive = self.alive();
         let ancestors = self.ancestors(p);
         let shared = r.options & SHARED != 0;
+
         let conflict = r.kind != KIND_PRIORITY
             && self.nodes.iter().enumerate().skip(1).any(|(i, n)| {
                 alive[i]
@@ -200,6 +203,7 @@ fuzz_target!(|input: Input| {
             handle: Some(root),
         }],
     };
+
     for op in input.ops.iter().take(256) {
         match *op {
             Op::Create {
@@ -217,6 +221,7 @@ fuzz_target!(|input: Input| {
                 if m.nodes.len() == MAX {
                     continue;
                 }
+
                 let request = Request {
                     kind: u32::from(kind) % 12,
                     base: base.get(),
@@ -239,6 +244,7 @@ fuzz_target!(|input: Input| {
                     });
                 }
             }
+
             Op::DropHandle(i) => {
                 let i = usize::from(i) % m.nodes.len();
                 if i > 0 {
@@ -261,6 +267,7 @@ fuzz_target!(|input: Input| {
         }
         m.check();
     }
+
     // Dropping every resource releases every charge.
     drop(m);
     assert_eq!(budget.info()[0x08..0x10], [0; 8]);

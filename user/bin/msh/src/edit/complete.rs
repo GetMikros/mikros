@@ -75,6 +75,7 @@ pub trait Sources {
     fn declaration(&self, _name: &str, _path: &[String]) -> Option<Rc<Extern>> {
         None
     }
+
     /// The subcommands declared right below the subcommands `path` of
     /// the command `name`.
     fn subcommands(&self, _name: &str, _path: &[String]) -> Vec<String> {
@@ -160,6 +161,7 @@ impl Walk {
                 .and_then(|d| d.option_value(word).cloned());
             return Taken::Option;
         }
+
         if self.position == 0 {
             let mut path = self.path.clone();
             path.push(word.to_owned());
@@ -227,6 +229,7 @@ fn words(before: &str) -> (Vec<(usize, String)>, Option<char>) {
     let mut words: Vec<(usize, String)> = Vec::new();
     let mut current: Option<(usize, String)> = None;
     let mut quote = None;
+
     for (i, c) in before.char_indices() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
@@ -280,6 +283,7 @@ fn quoted(name: &str, open: Option<char>, done: bool) -> String {
     {
         return format!("{}/", quoted(folder, open, true));
     }
+
     let quote = match open {
         _ if name.contains('\'') => '"',
         Some(q) => q,
@@ -324,6 +328,7 @@ pub fn expanded(word: &str, sources: &dyn Sources) -> Option<String> {
         return Some(collapsed(word));
     }
     let environment = sources.environment();
+
     let value_of = |name: &str| match name.strip_prefix("env.") {
         Some(var) => environment
             .iter()
@@ -344,12 +349,14 @@ pub fn expanded(word: &str, sources: &dyn Sources) -> Option<String> {
     };
     let mut out = String::new();
     let mut rest = word;
+
     if let Some(after) = word.strip_prefix('~')
         && (after.is_empty() || after.starts_with('/'))
     {
         out.push_str(&joined(value_of("env.HOME")?, after));
         rest = after;
     }
+
     while let Some(at) = rest.find('$') {
         out.push_str(&rest[..at]);
         let after = &rest[at + 1..];
@@ -373,6 +380,7 @@ pub fn expanded(word: &str, sources: &dyn Sources) -> Option<String> {
         out.push_str(&joined(value_of(&name)?, &after[used..]));
         rest = &after[used..];
     }
+
     out.push_str(rest);
     Some(collapsed(&out))
 }
@@ -463,6 +471,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
         .iter()
         .any(|(_, w)| w == "run" || w == "exec");
     let mut requests = Vec::new();
+
     let candidates = if word.starts_with('$') && !word.contains('/') {
         // A variable whose value names a folder goes on with its `/`,
         // as the folder's path would, rather than a blank.
@@ -475,6 +484,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
                 c.done = false;
             }
         }
+
         found
     } else if index == first && !word.contains('/') {
         quote_names(commands(&word, sources, !literal), open)
@@ -490,6 +500,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
             walk.take(arg, sources);
         }
         let declared = walk.declared().cloned();
+
         if declared.as_ref().is_some_and(|d| d.complete) {
             let mut after: Vec<String> = command[1..].iter().map(|(_, w)| w.clone()).collect();
             after.push(word.clone());
@@ -498,6 +509,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
                 words: after,
             });
         }
+
         if word.starts_with('-') {
             let mut found = options(&word, &command, sources);
             if let Some(declared) = &declared {
@@ -509,6 +521,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
                 Some(_) => walk.next_type(),
                 None => option_type(&command, sources),
             };
+
             let mut found: Vec<Candidate> = walk
                 .subcommands(sources)
                 .into_iter()
@@ -525,6 +538,7 @@ fn gather(line: &str, cursor: usize, sources: &dyn Sources) -> (Completion, Opti
             found
         }
     };
+
     let pending = (!requests.is_empty()).then_some(Pending {
         requests,
         word: word.clone(),
@@ -581,6 +595,7 @@ fn by_type(
             .filter(|c| !c.done)
             .collect(),
         ParamType::File | ParamType::Path | ParamType::Bool => files(word, raw, sources, open),
+
         ParamType::Command => quote_names(commands(word, sources, false), open),
         ParamType::Choices(choices) => choices
             .iter()
@@ -619,6 +634,7 @@ fn variables(word: &str, sources: &dyn Sources) -> Vec<Candidate> {
             })
             .collect();
     }
+
     let prefix = &word[1..];
     let mut found: Vec<Candidate> = sources
         .variables()
@@ -700,6 +716,7 @@ fn files(word: &str, raw: &str, sources: &dyn Sources, open: Option<char>) -> Ve
         Some('\'') => Some(collapsed(word)),
         _ => expanded(word, sources),
     };
+
     let Some(full) = full else {
         return Vec::new();
     };
@@ -716,6 +733,7 @@ fn files(word: &str, raw: &str, sources: &dyn Sources, open: Option<char>) -> Ve
             None => Vec::new(),
         };
     }
+
     let prefix = &word[at.map_or(0, |at| at + 1)..];
     let cut = last_part(raw);
     let kept = collapsed(&raw[..cut]);
@@ -730,6 +748,7 @@ fn files(word: &str, raw: &str, sources: &dyn Sources, open: Option<char>) -> Ve
         "/" => "/",
         f => f.trim_end_matches('/'),
     };
+
     let Some(entries) = sources.entries(listed) else {
         return Vec::new();
     };
@@ -777,6 +796,7 @@ fn options(word: &str, command: &[(usize, String)], sources: &dyn Sources) -> Ve
         return Vec::new();
     };
     let mut found = Vec::new();
+
     if let Some((_, flags)) = sources.functions().into_iter().find(|(f, _)| f == name) {
         for flag in flags {
             let text = format!("--{flag}");
@@ -854,6 +874,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         fn aliases(&self) -> Vec<String> {
             vec!["gr".into(), "ts".into(), "p2".into()]
         }
+
         fn things(&self, thing: Thing) -> Vec<String> {
             let names: &[&str] = match thing {
                 Thing::Service => &["logsvc", "termsvc", "time svc"],
@@ -862,6 +883,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
             };
             names.iter().map(|n| n.to_string()).collect()
         }
+
         fn entries(&self, folder: &str) -> Option<Vec<(String, bool)>> {
             let entries: &[(&str, bool)] = match folder {
                 "." => &[("notes.txt", false), ("src", true), (".hidden", false)],
@@ -879,6 +901,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
             };
             Some(entries.iter().map(|(n, f)| (n.to_string(), *f)).collect())
         }
+
         fn programs(&self) -> Vec<String> {
             vec!["printf".into(), "cat".into()]
         }
@@ -900,6 +923,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 ("HOME".into(), "/".into()),
             ]
         }
+
         fn params(&self, path: &str) -> Option<Vec<Param>> {
             if path != "./go.msh" && path != "go.msh" {
                 return None;
@@ -947,6 +971,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         fn variables(&self) -> Vec<(String, String)> {
             Fake.variables()
         }
+
         fn environment(&self) -> Vec<(String, String)> {
             Fake.environment()
         }
@@ -959,6 +984,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         fn subcommands(&self, name: &str, path: &[String]) -> Vec<String> {
             Fake.subcommands(name, path)
         }
+
         fn alias(&self, name: &str) -> Option<Vec<String>> {
             Fake.alias(name)
         }
@@ -968,6 +994,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
         fn things(&self, thing: Thing) -> Vec<String> {
             Fake.things(thing)
         }
+
         fn run(&mut self, request: &Request) -> Vec<String> {
             self.asked.push(request.clone());
             let lines: &[&str] = match request {
@@ -1134,6 +1161,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
             }]
         );
         // Its candidates that start as the word does, with their
+
         // descriptions, and those that the declaration gives.
         let shown: Vec<_> = found
             .iter()
@@ -1149,6 +1177,7 @@ extern tool stop(name: service, --force(-f): bool "do it anyway") complete
                 ("test", None, true),
             ]
         );
+
         // Without Tab, only the declaration's.
         assert_eq!(texts("tool stop te"), ["termsvc"]);
         // The words after the name, as typed, the last empty after a

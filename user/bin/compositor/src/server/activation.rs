@@ -133,6 +133,7 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::Activation => {
                 match xdg_activation_v1::Request::decode(request.opcode, args).map_err(invalid)? {
@@ -147,6 +148,7 @@ impl Server {
                             .making
                             .insert((request.client, id.0), Making::default());
                     }
+
                     xdg_activation_v1::Request::Activate { token, surface } => {
                         let c = self.client_mut(request);
                         let Resource::Surface(id) = c.resource(
@@ -162,6 +164,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::ActivationToken => {
                 let key = (request.client, request.object);
                 match xdg_activation_token_v1::Request::decode(request.opcode, args)
@@ -179,6 +182,7 @@ impl Server {
                     }
                     xdg_activation_token_v1::Request::SetAppId { .. }
                     | xdg_activation_token_v1::Request::SetSurface { .. } => {}
+
                     xdg_activation_token_v1::Request::Commit => {
                         let serial = match self.activation.making.get_mut(&key) {
                             Some(made) if !made.committed => {
@@ -197,6 +201,7 @@ impl Server {
                         let c = self.client_mut(request);
                         xdg_activation_token_v1::send_done(&mut c.out, request.object, &value);
                     }
+
                     xdg_activation_token_v1::Request::Destroy => {
                         self.activation.making.remove(&key);
                         self.client_mut(request).destroy(request.object);
@@ -204,6 +209,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             _ => unreachable!("activation_request handles activation"),
         }
     }
@@ -226,6 +232,7 @@ impl Server {
                 .any(|p| p.client == client && p.serial == serial && p.focused)
         });
         let value = self.activation.value();
+
         if component || pressed {
             let at = self.activation.clock;
             let tokens = &mut self.activation.tokens;
@@ -296,6 +303,7 @@ mod tests {
             id,
             imports: Default::default(),
         };
+
         client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(server, 2, &wl_compositor::INTERFACE, 3);
         client.bind(server, 2, &xdg_activation_v1::INTERFACE, 4);
