@@ -22,10 +22,12 @@ impl Checker<'_> {
             }
             no_params(ty)
         };
+
         if let [name] = t.name.parts.as_slice() {
             if let Some(int) = Int::from_name(name) {
                 return plain(Type::Int(int));
             }
+
             match name.as_str() {
                 "bool" => return plain(Type::Bool),
                 "f32" => return plain(Type::F32),
@@ -39,6 +41,7 @@ impl Checker<'_> {
                         optional: opt,
                     });
                 }
+
                 "vector" | "array" => {
                     let [Param::Type(element), count] = params.as_slice() else {
                         return Err(
@@ -62,6 +65,7 @@ impl Checker<'_> {
                         len: count,
                     });
                 }
+
                 "handle" => return self.handle(params, span, opt),
                 "client_end" | "server_end" => {
                     let [Param::Type(p)] = params.as_slice() else {
@@ -86,6 +90,7 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+
         let (full, decl, decl_scope) = self.lookup(scope, &t.name)?;
         match &decl.kind {
             ast::DeclKind::Alias(target) => {
@@ -104,6 +109,7 @@ impl Checker<'_> {
                 make_optional(resolved)
                     .ok_or_else(|| span.error(format!("`{}` cannot be optional", t.name.text())))
             }
+
             ast::DeclKind::Struct(_) | ast::DeclKind::Union { .. } => no_params(Type::Named {
                 name: full,
                 optional: opt,
@@ -126,6 +132,7 @@ impl Checker<'_> {
             Param::Union(names) => Some(names.clone()),
             _ => None,
         };
+
         let object = match params.first() {
             None => None,
             Some(p) => {
@@ -144,6 +151,7 @@ impl Checker<'_> {
                 )
             }
         };
+
         let rights = match params.get(1) {
             None => None,
             Some(p) => {
@@ -186,6 +194,7 @@ fn make_optional(ty: Type) -> Option<Type> {
             rights,
             optional: true,
         },
+
         Type::Endpoint {
             client, protocol, ..
         } => Type::Endpoint {

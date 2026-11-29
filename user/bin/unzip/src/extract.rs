@@ -71,6 +71,7 @@ pub fn extract<F: Read + Seek>(
         .map(|&i| &directory.records[i])
         .filter(|r| !r.is_folder())
         .fold(0u64, |sum, r| sum.saturating_add(r.size));
+
     let mut there = root;
     while !there.is_dir() {
         match there.parent() {
@@ -92,6 +93,7 @@ pub fn extract<F: Read + Seek>(
         report.error(&format!("cannot create {}: {e}", root.display()));
         return false;
     }
+
     let target = match Target::new(root) {
         Ok(target) => target,
         Err(e) => {
@@ -116,6 +118,7 @@ pub fn extract<F: Read + Seek>(
             }
         }
     }
+
     for (parts, mode, modified) in folders.iter().rev() {
         let set = match mode {
             Some(mode) => target.mode(parts, *mode),
@@ -146,6 +149,7 @@ fn one<F: Read + Seek>(
     let mut parts = inside::parts(&record.name).map_err(refused)?;
     let folder = record.is_folder();
     let link = record.is_link();
+
     if let Some(mode) = record.mode()
         && !folder
         && !link
@@ -167,6 +171,7 @@ fn one<F: Read + Seek>(
         };
     }
     let at = target.resolve(&parts, folder).map_err(refused)?;
+
     let size = if folder { 0 } else { record.size };
     target
         .room(space, &at, &record.name, size)
@@ -178,9 +183,11 @@ fn one<F: Read + Seek>(
         folders.push((at, record.mode(), modified));
         return Ok(());
     }
+
     match target.what(&at) {
         Ok(None) => {}
         Ok(Some(t)) if t.is_dir() => return Err(failed("a folder is in its place".into())),
+
         Ok(Some(_)) => {
             let replace = match options.existing {
                 Existing::Overwrite => true,
@@ -203,10 +210,12 @@ fn one<F: Read + Seek>(
         }
         Err(e) => return Err(failed(format!("cannot look at it: {e}"))),
     }
+
     target
         .parents(&at)
         .map_err(|e| failed(format!("cannot create its folder: {e}")))?;
     let mut data = Crc::new(data::open(file, record).map_err(failed)?);
+
     if link {
         if record.size > TARGET_MAX {
             return Err(refused(format!(
@@ -228,6 +237,7 @@ fn one<F: Read + Seek>(
         let mut out = target
             .create(&at)
             .map_err(|e| failed(format!("cannot create it: {e}")))?;
+
         let copied = inside::copy(&mut data, &mut out, record.size)
             .and_then(|()| data::checked(record, data.crc()));
         drop(out);
@@ -246,6 +256,7 @@ fn one<F: Read + Seek>(
         };
         report.did(what, &record.name, entry_type(record));
     }
+
     target
         .modified(&at, modified)
         .map_err(|e| failed(format!("cannot set its modified time: {e}")))
@@ -336,6 +347,7 @@ mod tests {
         let (ok, told) = run(&entries, &root, Existing::Ask, plenty());
         assert!(ok, "{:?}", told.errors);
         assert_eq!(fs::read(root.join("d/f")).unwrap(), b"contents");
+
         assert_eq!(
             fs::metadata(root.join("d/f")).unwrap().mode() & 0o7777,
             0o750
@@ -409,6 +421,7 @@ mod tests {
             ..Told::default()
         };
         let bytes = archive(&entries);
+
         let mut file = io::Cursor::new(&bytes);
         let directory = central::read(&mut file).unwrap();
         let options = Options {
@@ -439,6 +452,7 @@ mod tests {
         let entries = [longer, shorter, bad, crafted("good", b"g")];
         let (ok, told) = run(&entries, &s.0, Existing::Ask, plenty());
         assert!(!ok);
+
         assert!(
             told.errors[0].starts_with("longer: its data is longer"),
             "{:?}",
@@ -490,6 +504,7 @@ mod tests {
         ];
         let bytes = archive(&entries);
         let mut file = io::Cursor::new(&bytes);
+
         let directory = central::read(&mut file).unwrap();
         let mut told = Told::default();
         let options = Options {

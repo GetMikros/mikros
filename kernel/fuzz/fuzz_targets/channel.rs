@@ -48,6 +48,7 @@ fuzz_target!(|ops: Vec<Op>| {
     // Calls of end 0: their ID and whether their reply arrived.
     let mut calls: Vec<(u32, bool)> = Vec::new();
     let mut abandoned: Vec<u32> = Vec::new();
+
     for op in ops.iter().take(512) {
         match *op {
             Op::Write { from, len, repeat, handles } => {
@@ -67,6 +68,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Read { at, refuse } => {
                 let at = usize::from(at);
                 let Some(end) = &ends[at] else { continue };
@@ -86,6 +88,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     (r, e) => panic!("read gave {r:?} with {e:?} queued"),
                 }
             }
+
             Op::Call => {
                 let Some(end) = &ends[0] else { continue };
                 if ends[1].is_none() {
@@ -97,6 +100,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 assert!(!calls.iter().any(|c| c.0 == id) && !abandoned.contains(&id));
                 calls.push((id, false));
             }
+
             Op::Reply { call, raw } => {
                 let Some(end) = &ends[1] else { continue };
                 let id = match raw {
@@ -119,6 +123,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     queued[0].push_back((id.to_le_bytes().to_vec(), 0));
                 }
             }
+
             Op::TakeReply(i) => {
                 let Some(end) = &ends[0] else { continue };
                 if calls.is_empty() {
@@ -133,6 +138,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     calls.swap_remove(i);
                 }
             }
+
             Op::Abandon(i) => {
                 let Some(end) = &ends[0] else { continue };
                 if calls.is_empty() {

@@ -29,6 +29,7 @@ const QUEUE_NOTIFY_OFF: u64 = 0x1E;
 const QUEUE_DESC: u64 = 0x20;
 const QUEUE_DRIVER: u64 = 0x28;
 const QUEUE_DEVICE: u64 = 0x30;
+
 /// Device status bits.
 const ACKNOWLEDGE: u8 = 1;
 const DRIVER: u8 = 2;
@@ -115,6 +116,7 @@ impl Transport {
         spawner: &Spawner,
     ) -> Result<Started, Error> {
         let device = Rc::new(device);
+
         let structures = Rc::new(caps::find(&device, process).await?);
         bus(device.set_bus_master(true).await)?;
         let bti = match device.get_bti().await {
@@ -127,6 +129,7 @@ impl Transport {
         let status = |bits: u8| common.write8(DEVICE_STATUS, common.read8(DEVICE_STATUS) | bits);
         status(ACKNOWLEDGE);
         status(DRIVER);
+
         let started = async {
             let features = negotiate(&structures, wanted)?;
             status(FEATURES_OK);
@@ -149,6 +152,7 @@ impl Transport {
                 common.write16(CONFIG_MSIX_VECTOR, 0);
             }
             let mut made = Vec::new();
+
             for index in 0..queues {
                 common.write16(QUEUE_SELECT, index);
                 let max = common.read16(QUEUE_SIZE);
@@ -172,10 +176,12 @@ impl Transport {
                 common.write16(QUEUE_ENABLE, 1);
                 made.push(Rc::new(queue));
             }
+
             status(DRIVER_OK);
             Ok((features, interrupts, made))
         }
         .await;
+
         let (features, interrupts, made) = match started {
             Ok(started) => started,
             Err(e) => {
@@ -194,6 +200,7 @@ impl Transport {
             reactor,
             spawner,
         );
+
         let transport = Rc::new(Transport {
             device,
             reactor: reactor.clone(),
@@ -356,6 +363,7 @@ fn watch(
     match interrupts {
         Interrupts::Msi(list) => {
             let vectors = list.len();
+
             for (vector, interrupt) in list.iter().enumerate() {
                 let mine: Vec<Rc<Queue>> = queues
                     .iter()
@@ -380,11 +388,13 @@ fn watch(
             }
             list
         }
+
         Interrupts::Intx(event) => {
             let (device, structures) = (device.clone(), structures.clone());
             let (queues, changes) = (queues.to_vec(), config_changes.clone());
             let raw = event.raw();
             let reactor = reactor.clone();
+
             spawner.spawn(async move {
                 while reactor.signals(raw, SIGNALED).await.is_ok() {
                     let isr = structures.isr.read8(0);

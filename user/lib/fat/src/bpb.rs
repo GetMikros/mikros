@@ -24,6 +24,7 @@ pub struct Layout {
     pub fat_size: u64,
     pub fats: u8,
     pub active_fat: Option<u8>,
+
     /// The fixed root directory of FAT12 and FAT16, and its entry count.
     pub root_start: u64,
     pub root_entries: u32,
@@ -63,6 +64,7 @@ impl Layout {
         let sector_size = u32::from(u16_at(sector, 11));
         let per_cluster = u32::from(sector[13]);
         let reserved = u64::from(u16_at(sector, 14));
+
         let fats = sector[16];
         let root_entries = u32::from(u16_at(sector, 17));
         let total16 = u64::from(u16_at(sector, 19));
@@ -79,6 +81,7 @@ impl Layout {
         {
             return Err(Error::Invalid);
         }
+
         let fat32_layout = fat16_size == 0;
         let fat_sectors = match fat32_layout {
             true => u64::from(u32_at(sector, 36)),
@@ -91,6 +94,7 @@ impl Layout {
         let s = u64::from(sector_size);
         let root_sectors = (u64::from(root_entries) * 32).div_ceil(s);
         let data_sector = reserved + u64::from(fats) * fat_sectors + root_sectors;
+
         if data_sector >= total || total * s > partition_bytes {
             return Err(Error::Invalid);
         }
@@ -104,6 +108,7 @@ impl Layout {
         // The cluster count decides the type, and the BPB must be laid
         // out for it.
         let fat32 = fat_type == FatType::Fat32;
+
         if fat32 != fat32_layout || fat32 && (root_entries != 0 || total16 != 0) {
             return Err(Error::Invalid);
         }
@@ -119,6 +124,7 @@ impl Layout {
             return Err(Error::Invalid);
         }
         let (mut active_fat, mut root_cluster, mut fs_info) = (None, 0, None);
+
         if fat32 {
             let flags = u16_at(sector, 40);
             if flags & 0x80 != 0 {
@@ -137,6 +143,7 @@ impl Layout {
                 fs_info = Some(info * s);
             }
         }
+
         // The extended boot record, which signature 0x29 marks, holds a
         // label.
         let (signature, label_at) = if fat32 { (0x42, 0x47) } else { (0x26, 0x2B) };
@@ -144,6 +151,7 @@ impl Layout {
         boot_label.copy_from_slice(&sector[label_at..label_at + 11]);
         let boot_label =
             (sector[signature] == 0x29 && &boot_label != b"NO NAME    ").then_some(boot_label);
+
         Ok(Layout {
             fat_type,
             sector_size,

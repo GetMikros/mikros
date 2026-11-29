@@ -17,6 +17,7 @@ impl Parser<'_> {
                     value: self.right_side()?,
                 }
             }
+
             "if" => {
                 let condition = self.condition()?;
                 let then = self.block()?;
@@ -40,12 +41,14 @@ impl Parser<'_> {
                     self.pos = save;
                     None
                 };
+
                 StatementKind::If {
                     condition,
                     then,
                     otherwise,
                 }
             }
+
             "while" => StatementKind::While {
                 condition: self.condition()?,
                 body: self.block()?,
@@ -65,6 +68,7 @@ impl Parser<'_> {
                     body: self.block()?,
                 }
             }
+
             "match" => {
                 let value = self.operand()?;
                 self.skip_spaces();
@@ -76,6 +80,7 @@ impl Parser<'_> {
             }
             "fn" => StatementKind::Fn(self.function()?),
             "param" => StatementKind::Param(self.param()?),
+
             "try" => {
                 let body = self.block()?;
                 self.skip_blank();
@@ -91,6 +96,7 @@ impl Parser<'_> {
                     handler: self.block()?,
                 }
             }
+
             "use" => StatementKind::Use(self.word()?),
             "return" => {
                 self.skip_spaces();
@@ -99,6 +105,7 @@ impl Parser<'_> {
                     _ => StatementKind::Return(Some(self.right_side()?)),
                 }
             }
+
             "delete" => match self.peek() {
                 Some('$') => StatementKind::Delete(self.variable_path(true)?),
                 _ if self.looking_at("env.") => {
@@ -149,6 +156,7 @@ impl Parser<'_> {
     /// The arms of `match`, up to its `}`.
     fn arms(&mut self) -> Result<Vec<Arm>> {
         let mut arms = Vec::new();
+
         loop {
             self.skip_separators();
             match self.peek() {
@@ -168,6 +176,7 @@ impl Parser<'_> {
             } else {
                 None
             };
+
             self.skip_spaces();
             if !self.looking_at("=>") {
                 return Err(self.error("`=>` is expected here"));
@@ -224,6 +233,7 @@ impl Parser<'_> {
                 }
                 Ok(Pattern::List { items, rest })
             }
+
             Some('{') => {
                 self.pos += 1;
                 let mut fields = Vec::new();
@@ -247,6 +257,7 @@ impl Parser<'_> {
                 }
                 Ok(Pattern::Record(fields))
             }
+
             _ if self.at_keyword("_") => {
                 self.pos += 1;
                 Ok(Pattern::Any)
@@ -296,6 +307,7 @@ impl Parser<'_> {
         let mut arguments = Vec::new();
         let mut flags = Vec::new();
         let mut types = Vec::new();
+
         loop {
             self.skip_blank();
             match self.peek() {
@@ -305,6 +317,7 @@ impl Parser<'_> {
                     break;
                 }
                 Some(',') => self.pos += 1,
+
                 _ if self.looking_at("--") => {
                     self.pos += 2;
                     let flag = self.name()?;
@@ -321,6 +334,7 @@ impl Parser<'_> {
                     };
                     flags.push((flag, default));
                 }
+
                 _ => {
                     let argument = self.name()?;
                     if let Some(kind) = self.written_type()? {
@@ -330,6 +344,7 @@ impl Parser<'_> {
                 }
             }
         }
+
         Ok(Function {
             name,
             arguments,
@@ -368,6 +383,7 @@ impl Parser<'_> {
             self.skip_spaces();
         }
         self.expect('(', "`(`")?;
+
         loop {
             self.skip_blank();
             match self.peek() {
@@ -382,6 +398,7 @@ impl Parser<'_> {
                     return Ok(declared);
                 }
                 Some(',') => self.pos += 1,
+
                 _ if self.looking_at("--") => {
                     self.pos += 2;
                     let long = self.name()?;
@@ -403,6 +420,7 @@ impl Parser<'_> {
                         description: self.description()?,
                     });
                 }
+
                 Some('-') => {
                     self.pos += 1;
                     let short = self.name()?;
@@ -414,6 +432,7 @@ impl Parser<'_> {
                         description: self.description()?,
                     });
                 }
+
                 _ => {
                     let rest = self.looking_at("...");
                     if rest {
@@ -460,6 +479,7 @@ impl Parser<'_> {
         if self.peek() == Some('[') {
             self.pos += 1;
             let mut choices = Vec::new();
+
             loop {
                 self.skip_spaces();
                 match self.peek() {
@@ -479,12 +499,14 @@ impl Parser<'_> {
                     }
                 }
             }
+
             if choices.is_empty() {
                 return Err(self.error("a list of choices needs one at least"));
             }
             return Ok(ParamType::Choices(choices));
         }
         let at = self.pos;
+
         if self.at_keyword("from") {
             self.pos += 4;
             self.skip_spaces();
@@ -499,6 +521,7 @@ impl Parser<'_> {
                     _ => self.error("`from` takes a pipeline in parentheses"),
                 });
             }
+
             let open = self.pos;
             let expr = self.paren()?;
             // The `)` is the last character taken, or the one before a `?`.
@@ -513,6 +536,7 @@ impl Parser<'_> {
                 expr,
             })));
         }
+
         let name = self.name()?;
         if let Some(thing) = Thing::named(&name) {
             return Ok(ParamType::Thing(thing));
@@ -547,6 +571,7 @@ impl Parser<'_> {
         self.skip_spaces();
         let kind = self.param_type()?;
         self.skip_spaces();
+
         let default = if self.peek() == Some('=') {
             self.pos += 1;
             self.skip_spaces();

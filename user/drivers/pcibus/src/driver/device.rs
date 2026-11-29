@@ -38,6 +38,7 @@ pub async fn serve(
     process: sys::Handle,
 ) {
     use DeviceRequest as R;
+
     let at = function.at;
     let command = |change: &dyn Fn(u32) -> u32| {
         let mut config = &bus.ecam;
@@ -47,6 +48,7 @@ pub async fn serve(
     command(&|c| c | u32::from(COMMAND_IO | COMMAND_MEMORY));
     let server = DeviceAsyncServer::new(ServerEnd::<Device>::new(end), bus.reactor.clone());
     let mut msi: Option<Msi> = None;
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -69,6 +71,7 @@ pub async fn serve(
                 s,
                 bar(&function, q.index).map(|bar| DeviceGetBarResponse { bar }),
             ),
+
             R::SetBusMaster(q, r) => {
                 let set = match q.enabled && !dma {
                     true => Err(Status::AccessDenied),
@@ -90,6 +93,7 @@ pub async fn serve(
                 };
                 r.reply(s, event.map(|event| DeviceGetInterruptResponse { event }))
             }
+
             R::AckInterrupt(_, r) => {
                 let acked = interrupts::ack_interrupt(&bus, &function);
                 r.reply(s, acked.map(|()| DeviceAckInterruptResponse {}))
@@ -108,6 +112,7 @@ pub async fn serve(
                 };
                 r.reply(s, reply)
             }
+
             R::DisableMsi(_, r) => {
                 let disabled = match msi.take() {
                     Some(state) => {
@@ -128,6 +133,7 @@ pub async fn serve(
             }
         };
     }
+
     if let Some(state) = msi.take() {
         interrupts::disable(&bus, state);
     }

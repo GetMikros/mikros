@@ -70,6 +70,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let decoded =
             |e: DecodeError| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::BufferFactory => {
                 let decoded =
@@ -82,6 +83,7 @@ impl Server {
                 self.client_mut(request).destroy(request.object);
                 self.collect(imports);
             }
+
             Resource::Timeline(_) => {
                 let mikros_timeline_v1::Request::Destroy =
                     mikros_timeline_v1::Request::decode(request.opcode, args).map_err(decoded)?;
@@ -105,6 +107,7 @@ impl Server {
         decoded: mikros_buffer_v1::Request,
     ) -> Result<(), ProtocolError> {
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
+
         let (id, memory, handle, layout) = match decoded {
             mikros_buffer_v1::Request::CreateFromToken {
                 id,
@@ -128,6 +131,7 @@ impl Server {
                 };
                 (id, Memory::Token, token, layout)
             }
+
             mikros_buffer_v1::Request::CreateFromMemory {
                 id,
                 memory,
@@ -148,6 +152,7 @@ impl Server {
                 };
                 (id, Memory::Object, memory, layout)
             }
+
             mikros_buffer_v1::Request::ImportTimeline { id, timeline } => {
                 let Some(timeline) = imports.timeline(timeline) else {
                     return Err(error(
@@ -164,6 +169,7 @@ impl Server {
                     Resource::Timeline(timeline),
                 );
             }
+
             mikros_buffer_v1::Request::GetSurfaceSync { id, surface } => {
                 let c = self
                     .clients
@@ -181,6 +187,7 @@ impl Server {
                         "a sync object already",
                     ));
                 }
+
                 s.sync = Some(id.0);
                 let c = self
                     .clients
@@ -194,6 +201,7 @@ impl Server {
                 );
             }
         };
+
         if layout.width == 0 || layout.height == 0 {
             return Err(error(
                 mikros_buffer_v1::error::INVALID_BUFFER,
@@ -226,6 +234,7 @@ impl Server {
                 "the surface was destroyed",
             )
         };
+
         let (timeline, point_hi, point_lo, acquire) = match decoded {
             mikros_surface_sync_v1::Request::Destroy => {
                 if let Some(s) = self
@@ -244,6 +253,7 @@ impl Server {
                 c.destroy(request.object);
                 return Ok(());
             }
+
             mikros_surface_sync_v1::Request::SetAcquirePoint {
                 timeline,
                 point_hi,
@@ -255,6 +265,7 @@ impl Server {
                 point_lo,
             } => (timeline, point_hi, point_lo, false),
         };
+
         let c = self
             .clients
             .get_mut(&request.client)
@@ -291,6 +302,7 @@ impl Server {
             return Ok(());
         }
         let error = |code, message: &str| ProtocolError::new(sync, code, message);
+
         let (Some(acquire), Some(release)) = (s.pending.acquire, s.pending.release) else {
             return Err(error(
                 mikros_surface_sync_v1::error::MISSING_POINT,
@@ -326,6 +338,7 @@ impl Server {
                 }
             }
         }
+
         for s in self.surfaces.values() {
             for state in [&s.pending, &s.current] {
                 buffers.extend(state.buffer);
@@ -342,6 +355,7 @@ impl Server {
                 timelines.extend([w.acquire].iter().chain(&w.release).map(|p| p.timeline));
             }
         }
+
         for held in self.subsurfaces.held() {
             buffers.extend(held.state.buffer.filter(|_| held.attached));
             let points = held.state.acquire.iter().chain(&held.state.release);
@@ -477,6 +491,7 @@ mod tests {
         // The feedback of the commit that attaches a buffer that waits is
         // neither presented nor discarded before the buffer is shown.
         points(&mut server, &client, 1, 2);
+
         let feedback = |server: &mut Server, id| {
             let args = vec![Arg::Object(Some(4)), Arg::NewId(NewId(id))];
             client.send(server, 20, 1, args);
@@ -525,6 +540,7 @@ mod tests {
         assert!(server.take_releases().is_empty());
         assert!(!server.take_damage().is_empty());
         // Two more buffers wait, and the first stays shown; once both
+
         // points are reached, the newest is shown, and the release points
         // of the two before it are due.
         client.send(&mut server, 5, 0, token(9, 42));
@@ -568,6 +584,7 @@ mod tests {
             2,
             vec![Arg::NewId(NewId(7)), Arg::Fd(Fd(0))],
         );
+
         assert_eq!(
             client.error(&mut server),
             Some(mikros_buffer_v1::error::INVALID_TIMELINE)
@@ -601,6 +618,7 @@ mod tests {
             client.error(&mut server),
             Some(mikros_surface_sync_v1::error::CONFLICTING_POINTS)
         );
+
         // A request of the sync object after its surface is gone.
         let client = with_sync(&mut server);
         client.send(&mut server, 4, 0, vec![]);

@@ -35,6 +35,7 @@ fuzz_target!(|ops: Vec<Op>| {
     let mut regions: Regions<u32> =
         Regions::new(0, PAGES * PAGE_SIZE, (PAGES + 16) * PAGE_SIZE).unwrap();
     let mut model: BTreeMap<u64, Page> = BTreeMap::new();
+
     for (id, op) in ops.iter().take(256).enumerate() {
         let id = id as u32;
         match *op {
@@ -53,6 +54,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     charge: Charge::NONE,
                     record: (),
                 };
+
                 assert_eq!(regions.insert(region).is_ok(), free);
                 if free {
                     for p in page..page + pages {
@@ -60,6 +62,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Remove { page, pages } => {
                 let (start, end) = (u64::from(page) % PAGES, u64::from(page) % PAGES + u64::from(pages) % 16);
                 let removed = regions.remove(start * PAGE_SIZE, end * PAGE_SIZE, 1, None).unwrap();
@@ -78,6 +81,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Protect { page, pages, perms, allow } => {
                 let (start, end) = (u64::from(page) % PAGES, u64::from(page) % PAGES + u64::from(pages) % 16);
                 let perms = u32::from(perms) % 8;
@@ -98,6 +102,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Choose { pages, random } => {
                 let pages = u64::from(pages) % 8 + 1;
                 // A few values derived from the input; once they run out,
@@ -110,6 +115,7 @@ fuzz_target!(|ops: Vec<Op>| {
                         Error::Internal
                     })
                 };
+
                 match regions.choose(pages * PAGE_SIZE, true, source) {
                     Ok(at) => {
                         let first = at / PAGE_SIZE;
@@ -125,6 +131,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
             }
         }
+
         regions.check_gaps();
         // Every mapped page is found in a region that maps the same
         // object page, and every other page is free.

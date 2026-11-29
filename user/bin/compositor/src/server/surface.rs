@@ -48,6 +48,7 @@ pub struct SurfaceState {
     /// The damage in surface coordinates and in buffer coordinates.
     pub damage: Vec<Rect>,
     pub buffer_damage: Vec<Rect>,
+
     /// The opaque and input regions, each rectangle added or, when false,
     /// taken away, in order. No input region is the whole surface.
     pub opaque: Vec<(bool, Rect)>,
@@ -97,6 +98,7 @@ pub struct Surface {
     pub sync: Option<ObjectId>,
     /// The committed state, whose buffer is the one that frames show.
     pub current: SurfaceState,
+
     /// The buffers that commits attached after it with an acquire point
     /// that no frame found reached yet, oldest first.
     pub(super) waiting: Vec<Waiting>,
@@ -201,6 +203,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let decoded =
             |e: DecodeError| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::Compositor => self.compositor(
                 request,
@@ -229,6 +232,7 @@ impl Server {
             .clients
             .get_mut(&request.client)
             .expect("a dispatched client");
+
         match decoded {
             wl_compositor::Request::CreateSurface { id } => {
                 self.next_surface += 1;
@@ -239,6 +243,7 @@ impl Server {
                     request.version,
                     Resource::Surface(surface),
                 )?;
+
                 self.surfaces.insert(
                     surface,
                     Surface {
@@ -258,6 +263,7 @@ impl Server {
                     },
                 );
             }
+
             wl_compositor::Request::CreateRegion { id } => {
                 c.create(id, &wl_region::INTERFACE, request.version, Resource::Region)?;
                 self.regions.insert((request.client, id.0), Vec::new());
@@ -272,6 +278,7 @@ impl Server {
         decoded: wl_region::Request,
     ) -> Result<(), ProtocolError> {
         let key = (request.client, request.object);
+
         let (add, rect) = match decoded {
             wl_region::Request::Destroy => {
                 self.regions.remove(&key);
@@ -296,6 +303,7 @@ impl Server {
                     height,
                 },
             ),
+
             wl_region::Request::Subtract {
                 x,
                 y,
@@ -311,6 +319,7 @@ impl Server {
                 },
             ),
         };
+
         let rects = self.regions.entry(key).or_default();
         if rects.len() >= REGION_RECTS_MAX {
             return Err(ProtocolError::new(
@@ -353,6 +362,7 @@ impl Server {
         decoded: wl_surface::Request,
     ) -> Result<(), ProtocolError> {
         let error = |code, message: &str| ProtocolError::new(request.object, code, message);
+
         match decoded {
             wl_surface::Request::Destroy => {
                 if let Some(surface) = self.surfaces.remove(&id) {
@@ -367,6 +377,7 @@ impl Server {
                 self.collect(imports);
                 return Ok(());
             }
+
             wl_surface::Request::Attach { buffer, x, y } => {
                 if request.version >= 5 && (x, y) != (0, 0) {
                     return Err(error(
@@ -389,6 +400,7 @@ impl Server {
                 surface.pending.offset = (x, y);
                 surface.attached = true;
             }
+
             wl_surface::Request::Damage {
                 x,
                 y,
@@ -404,6 +416,7 @@ impl Server {
                 });
                 pending.limit_damage();
             }
+
             wl_surface::Request::DamageBuffer {
                 x,
                 y,
@@ -419,6 +432,7 @@ impl Server {
                 });
                 pending.limit_damage();
             }
+
             wl_surface::Request::Frame { callback } => {
                 let c = self
                     .clients
@@ -435,6 +449,7 @@ impl Server {
                 let rects = self.region_of(request, region)?;
                 self.surface_mut(id)?.pending.input = rects;
             }
+
             wl_surface::Request::SetBufferTransform { transform } => {
                 let Ok(transform) = u32::try_from(transform) else {
                     return Err(error(
@@ -450,6 +465,7 @@ impl Server {
                 }
                 self.surface_mut(id)?.pending.transform = transform;
             }
+
             wl_surface::Request::SetBufferScale { scale } => {
                 if scale < 1 {
                     return Err(error(wl_surface::error::INVALID_SCALE, "a scale below 1"));
@@ -504,6 +520,7 @@ impl Server {
         let surface = self.surfaces.get_mut(&id).expect("a checked surface");
         let attached = std::mem::take(&mut surface.attached);
         let pending = &mut surface.pending;
+
         let state = SurfaceState {
             buffer: pending.buffer,
             acquire: pending.acquire.take(),
@@ -563,6 +580,7 @@ impl Server {
         // reached; any other replaces what the surface shows at once, and
         // what waits: the compositor no longer reads those.
         let mut waits = false;
+
         if attached {
             match (staged_state.buffer, staged_state.acquire.take()) {
                 (Some(buffer), Some(acquire)) => {
@@ -581,6 +599,7 @@ impl Server {
                     });
                     waits = true;
                 }
+
                 (buffer, _) => {
                     self.releases.extend(current.release.take());
                     for w in surface.waiting.drain(..) {
@@ -594,6 +613,7 @@ impl Server {
                 }
             }
         }
+
         current.damage = staged_state.damage;
         current.buffer_damage = staged_state.buffer_damage;
         current.opaque = staged_state.opaque;
@@ -618,6 +638,7 @@ impl Server {
     pub fn settle(&mut self, reached: impl Fn(Point) -> bool) {
         let mut discarded = Vec::new();
         let mut shown_now = Vec::new();
+
         for (&id, s) in self.surfaces.iter_mut() {
             let Some(newest) = s.waiting.iter().rposition(|w| reached(w.acquire)) else {
                 continue;
@@ -789,6 +810,7 @@ pub(super) mod tests {
             vec![Arg::Int(0), Arg::Int(0), Arg::Int(5), Arg::Int(5)],
         );
         client.send(&mut server, 4, 4, vec![Arg::Object(Some(5))]);
+
         client.send(&mut server, 5, 0, vec![]);
         client.send(&mut server, 4, 3, vec![Arg::NewId(NewId(5))]);
         client.drain(&mut server);
@@ -824,6 +846,7 @@ pub(super) mod tests {
             1,
             vec![Arg::Object(None), Arg::Int(1), Arg::Int(0)],
         );
+
         assert_eq!(
             client.error(&mut server),
             Some(wl_surface::error::INVALID_OFFSET)

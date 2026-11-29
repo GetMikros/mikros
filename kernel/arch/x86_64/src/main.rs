@@ -20,6 +20,7 @@ mod clock;
 mod console;
 #[cfg(target_os = "none")]
 mod context;
+
 #[cfg(any(target_os = "none", test))]
 #[cfg_attr(test, allow(dead_code))]
 mod control;
@@ -35,6 +36,7 @@ mod diag;
 mod entropy;
 #[cfg(target_os = "none")]
 mod entry;
+
 #[cfg(target_os = "none")]
 mod exception;
 #[cfg(any(target_os = "none", test))]
@@ -49,6 +51,7 @@ mod heap;
 #[cfg(any(target_os = "none", test))]
 #[cfg_attr(test, allow(dead_code))]
 mod idt;
+
 #[cfg(target_os = "none")]
 mod interface;
 #[cfg(target_os = "none")]
@@ -65,6 +68,7 @@ mod memory;
 use kernel_core::memory_object;
 #[cfg(target_os = "none")]
 use kernel_core::output;
+
 #[cfg(target_os = "none")]
 mod page_tables;
 #[cfg(target_os = "none")]
@@ -79,6 +83,7 @@ mod paging;
 mod panic;
 #[cfg(target_os = "none")]
 mod percpu;
+
 #[cfg(target_os = "none")]
 use kernel_core::port;
 #[cfg(target_os = "none")]
@@ -93,6 +98,7 @@ mod reserved;
 use kernel_core::sched;
 #[cfg(target_os = "none")]
 mod serial;
+
 #[cfg(target_os = "none")]
 use kernel_core::signal;
 #[cfg(target_os = "none")]
@@ -107,6 +113,7 @@ mod syscall;
 mod thread_arch;
 #[cfg(any(target_os = "none", test))]
 mod thread_state;
+
 #[cfg(target_os = "none")]
 mod time;
 #[cfg(target_os = "none")]

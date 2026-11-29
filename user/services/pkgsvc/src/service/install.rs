@@ -94,6 +94,7 @@ pub(super) fn component(
     optional: bool,
 ) -> Result<Component, Status> {
     let entry = package.find(path).ok_or(Status::InvalidArgs)?;
+
     let bytes = package
         .read(given, entry)
         .map_err(|_| Status::InvalidArgs)?;
@@ -143,6 +144,7 @@ pub fn install(
         eprintln!("pkgsvc: {} has no component {path}", manifest.id);
         return Err(Status::InvalidArgs);
     }
+
     let (_, owner) = scope(shared, caller, manifest.global)?;
     let root = shared.root()?;
     let mut all = Vec::new();
@@ -159,6 +161,7 @@ pub fn install(
         commands: &q.commands,
     };
     let of_component = |c| one_of(c, (&manifest.id, owner), q.dev);
+
     let plan = |root: &Root| -> Result<Plan, Status> {
         // Every required component, the optional ones it names and those
         // of it that are installed, which are updated with it
@@ -178,6 +181,7 @@ pub fn install(
                 false => left_out.push(c),
             }
         }
+
         // What this install brings may satisfy what its components need.
         let coming: Vec<(&str, Option<&Version>)> = core::iter::once(&manifest)
             .chain(taken.iter().map(|c| &c.manifest))
@@ -197,6 +201,7 @@ pub fn install(
             left_out,
         })
     };
+
     // Everything is checked before the question, and before anything is
     // written. admin.packages.install is asked for once for everything
     // that goes for every user, without the change held, as a question
@@ -219,6 +224,7 @@ pub fn install(
         components,
         left_out,
     } = plan(&txn)?;
+
     let permitted = |m: &Manifest, c: &Checked| c.scope != Scope::Global || granted.contains(&m.id);
     let needed_and_refused = !permitted(&manifest, &checked)
         || components
@@ -303,6 +309,7 @@ pub(super) fn check_one<S: format::Source + ?Sized>(
         super::drivers::check(package, one.source, manifest)?;
     }
     super::services::check(package, one.source, manifest)?;
+
     super::grants::check(root, package, one.source, manifest, one.owner_of.is_some())?;
     if !manifest.installable {
         return Err(Status::InvalidArgs);
@@ -319,6 +326,7 @@ pub(super) fn check_one<S: format::Source + ?Sized>(
         return Err(Status::AlreadyExists);
     }
     let (scope, owner) = scope(shared, caller, manifest.global)?;
+
     // Not for every user and for this user at once.
     let other = match &scope {
         Scope::Global => scope_of_caller(shared, caller).ok(),
@@ -329,6 +337,7 @@ pub(super) fn check_one<S: format::Source + ?Sized>(
     {
         return Err(Status::AlreadyExists);
     }
+
     // Every package it needs, in a version of its range.
     for (needed, range) in &manifest.needs {
         let local = scope_of_caller(shared, caller).ok();
@@ -366,6 +375,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
     let at = place::subvolume(kind, &manifest.id, &scope).ok_or(Status::InvalidArgs)?;
     // What the scope's other packages have of its commands.
     let others = super::commands::others(root, &scope, &manifest.id)?;
+
     // An old version of a library that a program still needs is kept
     // (MIKSPEC-0101.R51).
     let old = installed(root, kind, &manifest.id, &scope);
@@ -379,6 +389,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
         }
         _ => None,
     };
+
     write(
         root,
         shared,
@@ -396,6 +407,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
     };
     root.update_records(|records| records.set(owner, &manifest.id, record))?;
     let names: Vec<String> = manifest.bins.iter().map(|b| b.name.clone()).collect();
+
     super::commands::installed(root, owner, &manifest.id, &names, one.commands, &others)?;
     // A driver marked for boot changes the boot list (MIKSPEC-0101.R20).
     if kind == Kind::Driver {
@@ -440,6 +452,7 @@ fn write<S: format::Source + ?Sized>(
     // What an install that failed half-way left.
     let _ = subvolumes.delete(&new);
     subvolumes.create(&new)?;
+
     let written = (|| {
         for entry in &package.entries {
             // Headers only for those who build against the package.
@@ -448,6 +461,7 @@ fn write<S: format::Source + ?Sized>(
                 continue;
             }
             let path = format!("{new}/{}", entry.path);
+
             match entry.kind {
                 EntryKind::Folder => root.make_folders(&path)?,
                 EntryKind::File => {
@@ -466,11 +480,13 @@ fn write<S: format::Source + ?Sized>(
                 }
             }
         }
+
         if read_only {
             subvolumes.set_read_only(&new, true)?;
         }
         root.replace(parent, &format!(".new-{name}"), name, &subvolumes, keep)
     })();
+
     if written.is_err() {
         let _ = subvolumes.delete(&new);
     }

@@ -60,6 +60,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
         libraries.entry(name).or_default().push(file);
     }
     let mut decls: HashMap<String, (&ast::Decl, Scope)> = HashMap::new();
+
     for (name, files) in &libraries {
         for file in files {
             let Some(library) = errors.take(window(&file.attrs, None, &file.library.span)) else {
@@ -79,6 +80,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
                 usings: file.usings.iter().map(ast::Path::text).collect(),
                 window: library,
             };
+
             for decl in &file.decls {
                 if errors.take(scope.includes(&decl.attrs, &decl.span, version)) != Some(true) {
                     continue;
@@ -96,6 +98,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
             }
         }
     }
+
     let checker = Checker {
         decls: &decls,
         version,
@@ -108,6 +111,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
     let order = errors
         .take(order(&libraries))
         .unwrap_or_else(|| libraries.keys().cloned().collect());
+
     for name in order {
         let mut library = Library {
             name: name.clone(),
@@ -117,6 +121,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
                 .collect(),
             decls: Vec::new(),
         };
+
         for file in &libraries[&name] {
             for decl in &file.decls {
                 let full = format!("{name}.{}", decl.name);
@@ -135,6 +140,7 @@ pub fn check_all(files: &[ast::File], version: Option<u64>) -> Checked {
         }
         model.libraries.push(library);
     }
+
     if errors.0.is_empty() {
         errors.take(contain::no_self_containment(&model, &decls));
     }
@@ -218,6 +224,7 @@ fn order(libraries: &BTreeMap<String, Vec<&ast::File>>) -> Result<Vec<String>, E
             }
             None => {}
         }
+
         state.insert(name.to_string(), false);
         for file in &libraries[name] {
             // An unknown library is an error of its own.
@@ -233,6 +240,7 @@ fn order(libraries: &BTreeMap<String, Vec<&ast::File>>) -> Result<Vec<String>, E
         out.push(name.to_string());
         Ok(())
     }
+
     let (mut state, mut out) = (HashMap::new(), Vec::new());
     for name in libraries.keys() {
         visit(name, libraries, &mut state, &mut out)?;
@@ -267,6 +275,7 @@ impl Checker<'_> {
             }
             [] => unreachable!("a path has a part"),
         };
+
         match self.decls.get(&full) {
             Some((decl, scope)) => {
                 self.references.borrow_mut().push(Reference {
@@ -324,6 +333,7 @@ impl Checker<'_> {
         union: bool,
     ) -> Result<Vec<OrdinalField>, Error> {
         let mut out: Vec<OrdinalField> = Vec::new();
+
         for m in members {
             if !scope.includes(&m.attrs, &m.span, self.version)? {
                 continue;
@@ -347,6 +357,7 @@ impl Checker<'_> {
                 ty,
             });
         }
+
         out.sort_by_key(|o| o.ordinal);
         Ok(out)
     }
@@ -364,14 +375,17 @@ impl Checker<'_> {
                     m.ordinal
                 )));
             }
+
             let kind = match &m.kind {
                 ast::MethodKind::TwoWay {
                     request,
                     response,
+
                     error,
                 } => {
                     let error = match error {
                         None => None,
+
                         Some(e) => {
                             let ty = self.ty(scope, e)?;
                             let fits = match &ty {
@@ -393,15 +407,18 @@ impl Checker<'_> {
                             Some(ty)
                         }
                     };
+
                     MethodKind::TwoWay {
                         request: self.fields(scope, request)?,
                         response: self.fields(scope, response)?,
                         error,
                     }
                 }
+
                 ast::MethodKind::OneWay(args) => MethodKind::OneWay(self.fields(scope, args)?),
                 ast::MethodKind::Event(args) => MethodKind::Event(self.fields(scope, args)?),
             };
+
             out.push(Method {
                 name: m.name.clone(),
                 doc: m.attrs.doc.clone(),
@@ -410,6 +427,7 @@ impl Checker<'_> {
                 kind,
             });
         }
+
         Ok(out)
     }
 }

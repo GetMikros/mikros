@@ -55,6 +55,7 @@ const USER_CONTROL_PERMISSION: &str = "user.power.control";
 /// The protocol that starts and stops services, and the permission it
 /// needs.
 const SERVICE_CONTROL: &str = "mikros.service.ServiceControl";
+
 pub const SERVICE_CONTROL_PERMISSION: &str = "admin.services.control";
 /// The most protocols one connection watches (MIKSPEC-0036.R53).
 const WATCHES_MAX: usize = 256;
@@ -98,6 +99,7 @@ pub struct Dir {
     /// The number of instances registered so far, which tells each
     /// one apart from a later one of the same name.
     registered: Cell<u64>,
+
     demand: RefCell<Option<Demand>>,
     shutdown: RefCell<Option<Shutdown>>,
     listing: RefCell<Option<Listing>>,
@@ -222,6 +224,7 @@ impl Dir {
             watchers: RefCell::new(Vec::new()),
             awaiting: RefCell::new(Vec::new()),
             registered: Cell::new(0),
+
             demand: RefCell::new(None),
             shutdown: RefCell::new(None),
             listing: RefCell::new(None),
@@ -265,6 +268,7 @@ impl Dir {
             }
         }
         let mut provided = self.provided.borrow_mut();
+
         for (protocol, by) in providers {
             let [i] = by[..] else {
                 mikros_rt::log!(
@@ -279,6 +283,7 @@ impl Dir {
                 .iter()
                 .find(|p| p.protocol == protocol)
                 .and_then(|p| p.permission.clone());
+
             let provider = match initially(i) {
                 Initially::Starting => Provider::Waiting(Vec::new()),
                 Initially::Idle => Provider::Idle,
@@ -295,6 +300,7 @@ impl Dir {
                 },
             );
         }
+
         for own in [
             REGISTRAR,
             CONTROL,
@@ -309,6 +315,7 @@ impl Dir {
                 );
             }
         }
+
         // Installed apps and drivers register without a permission, for
         // their own protocols (MIKSPEC-0036.R50).
         let registrar = Provided {
@@ -331,6 +338,7 @@ impl Dir {
             admits: Vec::new(),
             provider: Provider::Services,
         };
+
         provided.insert(SERVICES.into(), services);
         let service_control = Provided {
             service: String::new(),
@@ -372,6 +380,7 @@ impl Dir {
             }
         }
         let mut provided = self.provided.borrow_mut();
+
         for (protocol, by) in providers {
             let ([k], false) = (&by[..], provided.contains_key(&protocol)) else {
                 mikros_rt::log!(
@@ -392,6 +401,7 @@ impl Dir {
                     .collect(),
                 _ => Vec::new(),
             };
+
             let provider = match initially(first + k) {
                 Initially::Starting => Provider::Waiting(Vec::new()),
                 Initially::Idle => Provider::Idle,
@@ -657,6 +667,7 @@ impl Dir {
                 .await;
             return matches!(requested, Ok(Ok(r)) if r.decision == Decision::Allowed);
         }
+
         let Some(permission) = permission.filter(|p| p.starts_with(ADMIN_SCOPE)) else {
             return self.allowed(caller, permission).await;
         };
@@ -679,6 +690,7 @@ impl Dir {
     ) -> Result<(), Status> {
         let permission = {
             let provided = self.provided.borrow();
+
             if let Some(p) = provided.get(&protocol) {
                 if instance.is_some() {
                     return Err(Status::InvalidArgs);
@@ -702,6 +714,7 @@ impl Dir {
                 found.permission.clone()
             }
         };
+
         if !self
             .may_connect(caller, &protocol, permission.as_deref())
             .await
@@ -710,6 +723,7 @@ impl Dir {
         }
         // The provider may have changed while the broker answered.
         let mut provided = self.provided.borrow_mut();
+
         if let Some(p) = provided.get_mut(&protocol) {
             let client = caller.clone();
             let demanded = match &mut p.provider {
@@ -722,6 +736,7 @@ impl Dir {
                     None
                 }
                 Provider::Never => return Err(Status::NotFound),
+
                 // A disabled service starts only by ServiceControl.
                 Provider::Idle if self.disabled.borrow().contains(&p.service) => {
                     return Err(Status::NotFound);
@@ -736,6 +751,7 @@ impl Dir {
                     crate::registrar::serve(self.clone(), server, caller.clone());
                     return Ok(());
                 }
+
                 Provider::Control => {
                     drop(provided);
                     crate::control::serve(self.clone(), ServerEnd::new(server));
@@ -760,6 +776,7 @@ impl Dir {
                     return Ok(());
                 }
             };
+
             if let Some(service) = demanded {
                 // Every protocol of the service waits for it now.
                 for q in provided.values_mut() {
@@ -775,6 +792,7 @@ impl Dir {
             }
             return Ok(());
         }
+
         drop(provided);
         let instances = self.instances.borrow();
         let found = instances
@@ -797,6 +815,7 @@ impl Dir {
         if self.provided.borrow().contains_key(protocol) {
             return Err(Status::InvalidArgs);
         }
+
         let named: Vec<(String, Option<String>)> = {
             let instances = self.instances.borrow();
             let named = instances.get(protocol).filter(|i| !i.is_empty());
@@ -847,6 +866,7 @@ impl Dir {
         privileged: bool,
     ) -> Result<(), Status> {
         let mut admits = Vec::new();
+
         if !privileged {
             let installed =
                 !owner.app_id.starts_with(SYSTEM_PREFIX) && owner.portable_checksum.is_empty();
@@ -865,6 +885,7 @@ impl Dir {
                 }
             }
         }
+
         self.check_free(&protocol, &instance)?;
         if let Some(permission) = &permission {
             self.known(owner, permission).await?;
@@ -881,6 +902,7 @@ impl Dir {
             owner: owner.pid,
             number,
         };
+
         self.instances
             .borrow_mut()
             .entry(protocol.clone())
@@ -1003,6 +1025,7 @@ impl Dir {
             }
             true
         });
+
         for (server, caller) in tell {
             let (protocol, instance) = (String::from(protocol), String::from(instance));
             let permission = permission.clone();
@@ -1043,9 +1066,11 @@ async fn serve(dir: Rc<Dir>, end: ServerEnd<Directory>, caller: Rc<ClientIdentit
     use DirectoryRequest as R;
     dir.wait_ready().await;
     let server = Rc::new(DirectoryAsyncServer::new(end, dir.reactor.clone()));
+
     while let Ok(request) = server.next().await {
         // Each request may wait for the broker, so each runs on its own.
         let (dir, server, caller) = (dir.clone(), server.clone(), dir.identity(&caller));
+
         dir.spawner.clone().spawn(async move {
             let s = server.server();
             let _ = match request {
@@ -1060,6 +1085,7 @@ async fn serve(dir: Rc<Dir>, end: ServerEnd<Directory>, caller: Rc<ClientIdentit
                         result.map(|instances| DirectoryListResponse { instances }),
                     )
                 }
+
                 R::Watch(q, r) => {
                     let own = Rc::downgrade(&server);
                     let watched = dir
@@ -1068,6 +1094,7 @@ async fn serve(dir: Rc<Dir>, end: ServerEnd<Directory>, caller: Rc<ClientIdentit
                         .iter()
                         .filter(|w| w.server.ptr_eq(&own))
                         .count();
+
                     let result = if dir.provided.borrow().contains_key(&q.protocol) {
                         Err(Status::InvalidArgs)
                     } else if watched >= WATCHES_MAX {
@@ -1086,6 +1113,7 @@ async fn serve(dir: Rc<Dir>, end: ServerEnd<Directory>, caller: Rc<ClientIdentit
             };
         });
     }
+
     // The bound connection closes when its process ends.
     let mut identities = dir.identities.borrow_mut();
     if identities

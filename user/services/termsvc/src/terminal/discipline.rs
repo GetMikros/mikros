@@ -168,6 +168,7 @@ impl Discipline {
             self.queue(b, &mut e);
             return e;
         }
+
         if a.input(IXON) {
             if a.is(VSTOP, b) {
                 self.stopped = true;
@@ -185,6 +186,7 @@ impl Discipline {
                 }
             }
         }
+
         if a.local(ISIG) {
             let signal = match () {
                 _ if a.is(VINTR, b) => Some(Signal::Interrupt),
@@ -208,6 +210,7 @@ impl Discipline {
             NL if a.input(INLCR) => b = CR,
             _ => {}
         }
+
         if a.local(ICANON) {
             if a.local(IEXTEN) && a.is(VLNEXT, b) {
                 self.literal = true;
@@ -229,6 +232,7 @@ impl Discipline {
                 }
                 return e;
             }
+
             if a.is(VKILL, b) {
                 if a.local(ECHO) && a.local(ECHOKE) && a.local(ECHOE) {
                     while !self.line.is_empty() {
@@ -244,6 +248,7 @@ impl Discipline {
                 self.line.clear();
                 return e;
             }
+
             if a.local(IEXTEN) && a.is(VREPRINT, b) {
                 self.echo_char(b, &mut e);
                 self.echo(NL, &mut e);
@@ -268,6 +273,7 @@ impl Discipline {
                 return e;
             }
         }
+
         self.queue(b, &mut e);
         e
     }
@@ -328,6 +334,7 @@ impl Discipline {
             return;
         };
         let a = self.attributes;
+
         if !a.local(ECHO) {
             return;
         }
@@ -369,6 +376,7 @@ impl Discipline {
             return data.to_vec();
         }
         let mut out = Vec::with_capacity(data.len());
+
         for &b in data {
             match b {
                 NL if a.output(ONLCR) => {
@@ -382,6 +390,7 @@ impl Discipline {
                     }
                 }
                 CR if a.output(ONOCR) && self.column == 0 => {}
+
                 CR if a.output(OCRNL) => {
                     out.push(NL);
                     if a.output(ONLRET) {
