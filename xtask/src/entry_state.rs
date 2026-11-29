@@ -101,6 +101,7 @@ pub fn check(
     timeout: Duration,
 ) -> Result<()> {
     let elf = fs::read(kernel).with_context(|| format!("reading {}", kernel.display()))?;
+
     let Some(entry) = entry_point(&elf) else {
         bail!("{} has no ELF header", kernel.display());
     };
@@ -118,6 +119,7 @@ pub fn check(
     args.extend(["-ex".into(), "monitor info registers".into()]);
     args.extend(["-ex".into(), "kill".into()]);
     let output_path = log.with_file_name("gdb-entry.log");
+
     let output = fs::File::create(&output_path)
         .with_context(|| format!("creating {}", output_path.display()))?;
     let errors = output.try_clone()?;
@@ -137,6 +139,7 @@ pub fn check(
             log.display()
         )
     })?;
+
     let output = fs::read_to_string(&output_path)
         .with_context(|| format!("reading {}", output_path.display()))?;
     let Some(values) = values(&output).into_iter().collect::<Option<Vec<u64>>>() else {

@@ -192,6 +192,7 @@ fn list(m: &Manager, after: &str) -> Vec<Volume> {
             all.insert(id, volume);
         }
     }
+
     for record in m.volumes.records.borrow().iter() {
         all.entry(record.id.clone()).or_insert_with(|| Volume {
             id: record.id.clone(),
@@ -271,6 +272,7 @@ async fn eject(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
     if !m.volumes.registered.borrow().contains(id) {
         return Err(Status::BadState);
     }
+
     m.volumes.forced.borrow_mut().remove(id);
     unregister(m, &format!("{VOLUME}{id}")).await;
     if !found.removable {
@@ -286,6 +288,7 @@ async fn eject(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
             .and_then(|disk| devices.get(disk))
             .and_then(|disk| disk.parent)
     };
+
     let Some(server) = server else {
         stop_driver(m, found.device).await;
         return Ok(());
@@ -307,6 +310,7 @@ async fn eject(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
             });
         }
     }
+
     let children = m.devices.borrow().children(server);
     for child in children {
         supervise::remove_within(m.clone(), child, EJECT_STOP_LIMIT).await;
@@ -352,6 +356,7 @@ async fn mount(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
         return Err(Status::AccessDenied);
     }
     m.volumes.forced.borrow_mut().insert(id.into());
+
     if let Some(found) = found {
         let running = m
             .devices
@@ -365,6 +370,7 @@ async fn mount(m: &Rc<Manager>, client: &ClientIdentity, id: &str) -> Result<(),
         mikros_rt::log!(Info, "device-manager: mounted volume {id}");
         return Ok(());
     }
+
     let device = record.ok_or(Status::NotFound)?;
     start_driver(m, device);
     let deadline = supervise::now().saturating_add(MOUNT_LIMIT);
@@ -398,6 +404,7 @@ async fn register(m: &Manager, device: u64, id: &str) -> Result<(), Status> {
             ClientEnd::new(provider),
         )
         .await;
+
     match registered {
         Ok(Ok(_)) => {}
         Ok(Err(status)) => return Err(status),
@@ -418,6 +425,7 @@ async fn register(m: &Manager, device: u64, id: &str) -> Result<(), Status> {
 pub async fn serve(m: Rc<Manager>, client: ClientIdentity, end: ServerEnd<Volumes>) {
     let server = Rc::new(VolumesAsyncServer::new(end, m.reactor.clone()));
     let client = Rc::new(client);
+
     while let Ok(request) = server.next().await {
         let (m, server, client) = (m.clone(), server.clone(), client.clone());
         match request {

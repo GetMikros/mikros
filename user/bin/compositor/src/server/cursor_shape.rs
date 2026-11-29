@@ -24,6 +24,7 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::CursorShapes => {
                 match wp_cursor_shape_manager_v1::Request::decode(request.opcode, args)
@@ -42,6 +43,7 @@ impl Server {
                         let device = Resource::CursorShape;
                         c.create(cursor_shape_device, interface, request.version, device)?;
                     }
+
                     wp_cursor_shape_manager_v1::Request::GetTabletToolV2 { .. } => {
                         return Err(ProtocolError::new(
                             request.object,
@@ -52,6 +54,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::CursorShape => {
                 match wp_cursor_shape_device_v1::Request::decode(request.opcode, args)
                     .map_err(invalid)?
@@ -76,6 +79,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             _ => unreachable!("cursor_shape_request handles cursor shapes"),
         }
     }
@@ -122,6 +126,7 @@ pub fn shape_name(shape: u32) -> &'static str {
         "dnd_ask",
         "all_resize",
     ];
+
     NAMES
         .get((shape as usize).wrapping_sub(1))
         .copied()
@@ -171,6 +176,7 @@ mod tests {
         client.send(&mut server, 3, 0, vec![Arg::NewId(NewId(8))]);
         let (&id, surface) = server.surfaces.iter_mut().next().unwrap();
         surface.role = Role::Toplevel;
+
         surface.current.buffer = Some(99);
         server.buffer_sizes.insert(99, (100, 50));
         server.move_window(id, 0, 0);

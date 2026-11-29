@@ -62,6 +62,7 @@ impl Console {
     /// one; an event of a request that ended does nothing.
     pub(super) fn apply(self: &Rc<Self>, event: Event) {
         let shown = self.shown_request();
+
         match event {
             Event::Asked(request) => {
                 self.auth.pending.borrow_mut().push_back(request);
@@ -78,6 +79,7 @@ impl Console {
                     self.end_prompt();
                 }
             }
+
             Event::Key(request, key) if shown == Some(request) => {
                 let step = match self.auth.shown.borrow_mut().as_mut() {
                     Some(prompt) => prompt.key(&key),
@@ -99,6 +101,7 @@ impl Console {
                     Step::AnswerAsk(allowed) => self.answer_ask(request, allowed),
                 }
             }
+
             Event::Answered(request, refused) if shown == Some(request) => {
                 if !refused {
                     return self.end_prompt();

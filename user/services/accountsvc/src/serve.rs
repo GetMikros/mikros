@@ -24,6 +24,7 @@ pub async fn serve(
 ) {
     let server = Rc::new(AccountsAsyncServer::new(end, service.reactor.clone()));
     let client = Rc::new(client);
+
     while let Ok(request) = server.next().await {
         let request = match request {
             AccountsRequest::ListUsers(q, r) => {
@@ -39,6 +40,7 @@ pub async fn serve(
             other => other,
         };
         let (service, server, client) = (service.clone(), server.clone(), client.clone());
+
         spawner.spawn(async move {
             let (v, s, c) = (&service, server.server(), &*client);
             let _ = match request {
@@ -59,6 +61,7 @@ pub async fn serve(
                     let deleted = v.delete_user(c, q.user, q.delete_home).await;
                     r.reply(s, deleted.map(|()| AccountsDeleteUserResponse {}))
                 }
+
                 AccountsRequest::SetPassword(q, r) => {
                     let (old, new) = (Secret(q.old_password), Secret(q.new_password));
                     let set = v.set_password(c, q.user, old, new).await;

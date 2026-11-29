@@ -50,6 +50,7 @@ pub fn run(bootstrap: sys::Handle) -> i64 {
     };
     // The service has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let mut take = |role: HandleRole, id: Option<u32>| {
         let at = managed
             .handles
@@ -69,6 +70,7 @@ pub fn run(bootstrap: sys::Handle) -> i64 {
     let status = unsafe { sys::resource_create(root.raw(), KIND_DIAG, 0, 0, 0, &mut diag) };
     // The service keeps no more than the DIAG resource.
     drop(root);
+
     if status != mikros_rt::OK {
         mikros_rt::log!(Error, "diag: creating the DIAG resource failed: {status}");
         return PANIC_EXIT_CODE;
@@ -84,6 +86,7 @@ pub fn run(bootstrap: sys::Handle) -> i64 {
         matches!(connected, Ok(Ok(_))).then(|| BrokerAsyncClient::new(client, reactor.clone()))
     });
     let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
+
     let service = Rc::new(Service {
         diag,
         broker,
@@ -174,6 +177,7 @@ impl Service {
     /// kernel says it needs.
     fn read(&self) -> Result<Vec<u8>, Status> {
         let mut size = FIRST_BUFFER;
+
         loop {
             let mut buffer = Vec::new();
             buffer
@@ -191,6 +195,7 @@ impl Service {
                     &mut actual,
                 )
             };
+
             match status {
                 mikros_rt::OK => {
                     buffer.truncate(actual as usize);

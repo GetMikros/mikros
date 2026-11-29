@@ -99,6 +99,7 @@ impl Request {
             trb_type(TRB_SETUP) | IDT | transfer_type << 16,
         ]];
         let mut lengths = alloc::vec![0];
+
         if length > 0 {
             let dir = if input { 1 << 16 } else { 0 };
             trbs.push([
@@ -130,6 +131,7 @@ impl Request {
         let mut lengths = Vec::new();
         let mut at = offset;
         let end = offset + u64::from(length);
+
         loop {
             let page_end = (at / PAGE + 1) * PAGE;
             let chunk = (end.min(page_end) - at) as u32;
@@ -149,6 +151,7 @@ impl Request {
                 break;
             }
         }
+
         let last = trbs.last_mut().expect("there is a TRB");
         last[3] = last[3] & !CHAIN | IOC;
         Request {
@@ -202,6 +205,7 @@ impl Endpoint {
                 }
             })
             .await;
+
         if !ready {
             return Err(Status::PeerClosed);
         }
@@ -247,6 +251,7 @@ impl Endpoint {
         if deadline == i64::MAX {
             return result.await;
         }
+
         if deadline > now() {
             let limit = self.controller.reactor.sleep_until(deadline);
             let mut limit = core::pin::pin!(limit);
@@ -261,6 +266,7 @@ impl Endpoint {
                 return result;
             }
         }
+
         let pending = self
             .state
             .borrow()
@@ -297,6 +303,7 @@ impl Endpoint {
                 let _ = manager.request_reset().await;
             }
         }
+
         let (sender, skip) = {
             let mut state = self.state.borrow_mut();
             let pending = &mut state.pending;
@@ -317,6 +324,7 @@ impl Endpoint {
                 (td.sender.take(), None)
             }
         };
+
         if let Some((after, count)) = skip {
             let _ = self.set_dequeue(after).await;
             self.ring.release(count);
@@ -411,6 +419,7 @@ impl Endpoint {
             });
             (td, passed)
         };
+
         self.ring.release(passed);
         if let Some(sender) = td.sender {
             sender.send(result);
@@ -438,6 +447,7 @@ impl Endpoint {
                 Some((i, at))
             })
         };
+
         // Events of TDs that were completed or cancelled already.
         let Some((index, at)) = found else {
             return;
@@ -449,6 +459,7 @@ impl Endpoint {
             let actual = before + td.lengths[at].saturating_sub(residual);
             (at + 1 == td.addresses.len(), actual, td.control, td.short)
         };
+
         match code {
             CODE_SUCCESS if last => {
                 let total = match control {
@@ -465,6 +476,7 @@ impl Endpoint {
             }
             CODE_SHORT_PACKET => self.complete(index, Ok(short.unwrap_or(actual))),
             CODE_STOPPED | CODE_STOPPED_LENGTH | CODE_STOPPED_SHORT => {}
+
             CODE_STALL | CODE_BABBLE | CODE_TRANSACTION => {
                 let after = self.state.borrow().pending[index].after;
                 self.state.borrow_mut().recovering = true;

@@ -211,6 +211,7 @@ impl Parser<'_> {
     /// the text, which is taken.
     fn statements(&mut self, end: Option<char>) -> Result<Block> {
         let mut statements = Vec::new();
+
         loop {
             self.skip_separators();
             match (self.peek(), end) {
@@ -259,6 +260,7 @@ impl Parser<'_> {
         if let Some(assign) = self.assignment()? {
             return Ok(assign);
         }
+
         // A statement that starts like an expression is one.
         if self.at_expression() {
             let expr = self.expression()?;
@@ -285,6 +287,7 @@ impl Parser<'_> {
         };
         let start = self.pos;
         self.pos += name.chars().count();
+
         let (environment, name) = if name == "env" && self.peek() == Some('.') {
             self.pos += 1;
             match self.peek_name() {
@@ -305,6 +308,7 @@ impl Parser<'_> {
             self.pos = start;
             return Ok(None);
         };
+
         let target = Variable {
             environment,
             name,
@@ -318,6 +322,7 @@ impl Parser<'_> {
             return Ok(None);
         }
         self.skip_spaces();
+
         let op = if self.looking_at("+=") {
             AssignOp::Append
         } else if self.looking_at("-=") {
@@ -352,6 +357,7 @@ impl Parser<'_> {
         if !negation && !self.at_expression() {
             return Ok(Expr::Pipeline(Box::new(self.pipeline(false)?)));
         }
+
         let expr = self.expression()?;
         self.skip_spaces();
         if self.peek() != Some('|') {
@@ -383,6 +389,7 @@ impl Parser<'_> {
                 _ => self.pos = start,
             }
         }
+
         let word = words::as_written(self.word()?);
         let mut parts: Vec<StringPart> = word.parts.into_iter().map(string_part).collect();
         // A lone variable or expression gives its value, as in a word.

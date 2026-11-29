@@ -10,6 +10,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 // registers saved there. Returns on the new stack, after filling the
 // return stack buffer with 32 entries that lead to speculation traps, so
 // that no return in the thread switched to is predicted from another
+
 // thread's calls.
 global_asm!(
     ".global context_switch",
@@ -61,6 +62,7 @@ global_asm!(
 // Enters user mode at RDI with stack pointer RSI, RDX and RCX as the
 // first two arguments, RFLAGS 0x202 and every other general-purpose
 // register zero, after clearing CPU buffers when the processor needs it.
+
 // The user GS base must be in IA32_KERNEL_GS_BASE.
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
@@ -120,6 +122,7 @@ global_asm!(
 
 // Leaves for user mode with every register taken from the interrupt
 // frame at RDI, after clearing CPU buffers when the processor needs it.
+
 // The user GS base must be in IA32_KERNEL_GS_BASE.
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
@@ -242,6 +245,7 @@ pub unsafe fn enter_user(rip: u64, rsp: u64, arg1: u64, arg2: u64) -> ! {
 pub unsafe fn prepare(top: u64, entry: u64, arg: u64) -> u64 {
     // From the lowest address: R15, R14, R13, R12, RBX, RBP, the return
     // address, then two zero words, which leave the stack aligned after
+
     // the return and end backtraces.
     let frame = [
         0,

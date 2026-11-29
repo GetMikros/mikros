@@ -91,6 +91,7 @@ pub fn sigaction(signo: i64, act: *const KSigaction, old: *mut KSigaction, size:
     let mut action = Action::default();
     // SAFETY: musl passes a `struct k_sigaction` or null.
     let new = unsafe { act.as_ref() };
+
     if let Some(new) = new {
         action.mask = new.mask;
         action.flags = FLAGS
@@ -109,6 +110,7 @@ pub fn sigaction(signo: i64, act: *const KSigaction, old: *mut KSigaction, size:
     }
     let mut kernel_old = Action::default();
     let action_ptr = new.map_or(core::ptr::null(), |_| (&raw const action).cast::<u8>());
+
     // SAFETY: the pointers describe the two actions.
     let status =
         unsafe { sys::signal_set_action(signo as u32, action_ptr, (&raw mut kernel_old).cast()) };
@@ -117,6 +119,7 @@ pub fn sigaction(signo: i64, act: *const KSigaction, old: *mut KSigaction, size:
         HANDLER_FLAGS[at].store(previous.1, Ordering::Release);
         return -errno::from_status(status);
     }
+
     // SAFETY: musl passes a `struct k_sigaction` or null.
     if let Some(old) = unsafe { old.as_mut() } {
         let caught = kernel_old.handler == trampoline as *const () as u64;
@@ -156,6 +159,7 @@ extern "C" fn trampoline(signo: i32, info: *const Info, context: *mut u64) {
         return;
     }
     let handler = HANDLERS[at].load(Ordering::Acquire);
+
     if handler <= 1 {
         return;
     }
@@ -305,6 +309,7 @@ impl Ucontext {
         if info.code == 2 {
             self.gregs[REG_CR2] = info.address;
         }
+
         // SAFETY: the mask and the size follow the register state.
         let (mask, xsave_size) =
             unsafe { (*context.add(CONTEXT_MASK), *context.add(CONTEXT_XSAVE_SIZE)) };
@@ -387,6 +392,7 @@ pub fn sigaltstack(ss: *const Stack, old: *mut Stack) -> i64 {
     let (base, size) = thread::altstack();
     let sp = stack_pointer();
     let on = size != 0 && (base..base + size).contains(&sp);
+
     // SAFETY: musl passes a `stack_t` or null.
     if let Some(ss) = unsafe { ss.as_ref() } {
         if on {
@@ -407,6 +413,7 @@ pub fn sigaltstack(ss: *const Stack, old: *mut Stack) -> i64 {
         }
         thread::set_altstack(new);
     }
+
     if !old.is_null() {
         let flags = match (size, on) {
             (0, _) => SS_DISABLE,
@@ -501,6 +508,7 @@ pub fn sigtimedwait(set: *const u64, out: *mut u8, timeout: *const [i64; 2], siz
         }
         Some(_) => return -EINVAL,
     };
+
     let mut info = Info::default();
     // SAFETY: musl passes a signal set, and the record is valid for the
     // call.

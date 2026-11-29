@@ -36,6 +36,7 @@ impl Contiguous {
         let mut mem = 0;
         // SAFETY: the out pointer is valid for the call.
         kernel(unsafe { sys::mem_create_contiguous(dma.raw(), size, 12, options, &mut mem) })?;
+
         // SAFETY: the kernel just created the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         let mut at = 0;
@@ -51,6 +52,7 @@ impl Contiguous {
                 &mut at,
             )
         })?;
+
         let mut pmt = 0;
         // SAFETY: the out pointer is valid for the call.
         let pinned = kernel(unsafe {
@@ -68,6 +70,7 @@ impl Contiguous {
             unsafe { sys::vm_unmap(process, at, size) };
             return Err(status);
         }
+
         // SAFETY: the kernel just created the handle for us.
         let pmt = unsafe { OwnedHandle::from_raw(pmt) };
         let mut physical = 0;

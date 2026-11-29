@@ -132,6 +132,7 @@ impl fmt::Display for Error {
                 write!(f, "the entry point is not in an executable segment")
             }
             Error::NoVersionNote => write!(f, "it has no Mikros boot protocol note"),
+
             Error::SeveralVersionNotes => {
                 write!(f, "it has more than one Mikros boot protocol note")
             }
@@ -186,6 +187,7 @@ fn notes(
     let end = offset.checked_add(size).ok_or(Error::Truncated)?;
     let mut found = Vec::new();
     let mut at = offset;
+
     while add(at, 12)? <= end {
         let name_size = u64::from(u32_at(file, at)?);
         let desc_size = u64::from(u32_at(file, add(at, 4)?)?);
@@ -221,6 +223,7 @@ fn relocations(
     let end = offset.checked_add(size).ok_or(Error::Truncated)?;
     let (mut table, mut table_size, mut entry_size) = (None, 0, RELA_SIZE);
     let mut at = offset;
+
     while add(at, DYN_SIZE)? <= end {
         let (tag, value) = (u64_at(file, at)?, u64_at(file, add(at, 8)?)?);
         match tag {
@@ -239,6 +242,7 @@ fn relocations(
     if entry_size != RELA_SIZE || !table_size.is_multiple_of(RELA_SIZE) {
         return Err(Error::BadRelocations);
     }
+
     if table_size == 0 {
         return Ok(Vec::new());
     }
@@ -250,6 +254,7 @@ fn relocations(
         .map(|s| s.offset + (table - s.vaddr))
         .ok_or(Error::BadRelocations)?;
     let mut found = Vec::new();
+
     for i in 0..table_size / RELA_SIZE {
         let entry = add(from, i * RELA_SIZE)?;
         let target = u64_at(file, entry)?;
@@ -293,6 +298,7 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
     let mut segments: Vec<Segment> = Vec::new();
     let mut versions = Vec::new();
     let mut dynamic = Vec::new();
+
     for i in 0..ph_count {
         let ph = add(ph_offset, i * ph_size)?;
         let kind = u32_at(file, ph)?;
@@ -302,10 +308,12 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
         let file_size = u64_at(file, add(ph, 32)?)?;
         let mem_size = u64_at(file, add(ph, 40)?)?;
         let align = u64_at(file, add(ph, 48)?)?;
+
         match kind {
             PT_DYNAMIC if image_type == ET_DYN => dynamic.push((offset, file_size)),
             PT_INTERP | PT_DYNAMIC | PT_TLS => return Err(Error::ForbiddenSegment(kind)),
             PT_NOTE => versions.extend(notes(file, offset, file_size, align)?),
+
             PT_LOAD => {
                 let index = segments.len();
                 let in_file = offset
@@ -319,6 +327,7 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
                 }
                 // The kernel range runs to the top of the address space.
                 let end = u128::from(vaddr) + u128::from(mem_size);
+
                 if vaddr < range_start || end > 1 << 64 {
                     return Err(Error::OutsideKernelRange(index));
                 }
@@ -333,9 +342,11 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
                     flags,
                 });
             }
+
             _ => {}
         }
     }
+
     if segments.is_empty() {
         return Err(Error::NoLoadSegment);
     }

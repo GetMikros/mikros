@@ -65,9 +65,11 @@ pub async fn find(device: &DeviceAsyncClient, process: sys::Handle) -> Result<St
     let mut places: [Option<Place>; 5] = [None; 5];
     let mut multiplier = 0;
     let mut shared_memory = Vec::new();
+
     if read(device, STATUS, 2).await? & STATUS_CAPABILITIES != 0 {
         let mut next = read(device, CAPABILITIES, 1).await? as u16 & 0xFC;
         let mut seen = 0;
+
         while next >= 0x40 && seen < CAPABILITIES_MAX {
             seen += 1;
             let at = next;
@@ -79,6 +81,7 @@ pub async fn find(device: &DeviceAsyncClient, process: sys::Handle) -> Result<St
             let bar = read(device, at + 4, 1).await? as u8;
             let offset = u64::from(read(device, at + 8, 4).await?);
             let length = u64::from(read(device, at + 12, 4).await?);
+
             match kind {
                 SHARED_MEMORY => {
                     let high_offset = u64::from(read(device, at + 16, 4).await?);
@@ -90,6 +93,7 @@ pub async fn find(device: &DeviceAsyncClient, process: sys::Handle) -> Result<St
                         length: high_length << 32 | length,
                     });
                 }
+
                 COMMON | NOTIFY | ISR | DEVICE
                     if places[usize::from(kind)].is_none() && bar < 6 =>
                 {
@@ -106,6 +110,7 @@ pub async fn find(device: &DeviceAsyncClient, process: sys::Handle) -> Result<St
             }
         }
     }
+
     let mut mapped = Vec::new();
     for kind in [COMMON, NOTIFY, ISR, DEVICE] {
         let place = places[usize::from(kind)].ok_or(Error::MissingStructure(kind))?;

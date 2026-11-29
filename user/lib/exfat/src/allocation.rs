@@ -126,6 +126,7 @@ impl<D: Device> Volume<D> {
             return Err(Error::NoSpace);
         }
         let more = more as u32;
+
         if extent.count == 0 {
             if let Some(first) = self.bitmap.run(self.hint, more) {
                 let row: Vec<u32> = (first..first + more).collect();
@@ -147,6 +148,7 @@ impl<D: Device> Volume<D> {
             };
             return Ok(());
         }
+
         if extent.contiguous {
             let end = u64::from(extent.first) + extent.count;
             let after = (end..end + u64::from(more))

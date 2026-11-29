@@ -35,6 +35,7 @@ fn all(shared: &Shared, root: &Root) -> Result<Vec<Installed>, Status> {
         }
     }
     let mut found = Vec::new();
+
     for (scope, owner) in scopes {
         for (folder, kind, below) in place::folders(&scope) {
             for id in root.folders(&folder)? {
@@ -87,6 +88,7 @@ pub fn remove(
     // long: the plan stops at the first question it has no answer to,
     // which is asked without it, and is then made again with the answer.
     let mut answers = BTreeMap::new();
+
     loop {
         let question = {
             let txn = root.begin()?;
@@ -159,6 +161,7 @@ fn plan(
         owner,
         keep_data,
     } = *start;
+
     let kind = [Kind::App, Kind::Library, Kind::Driver]
         .into_iter()
         .find(|kind| installed(root, *kind, id, scope).is_some())
@@ -171,6 +174,7 @@ fn plan(
     if needed(&state.everything, id) {
         return Err(Status::BadState);
     }
+
     if *scope == Scope::Global {
         let manifest = state
             .everything
@@ -189,6 +193,7 @@ fn plan(
             Some(true) => {}
         }
     }
+
     if let Err(question) = state.delete(answers, id, kind, scope, owner, keep_data) {
         return Ok(Planned::Ask(question));
     }
@@ -239,6 +244,7 @@ impl State {
                 continue;
             };
             // A global component of a local package needs the
+
             // permission; it stays, without an owner, when that is not
             // granted.
             let local_owner = matches!(owner, Owner::User(_));
@@ -262,6 +268,7 @@ impl State {
             let (kind, scope) = (c.kind, c.scope.clone());
             self.delete(answers, &component, kind, &scope, in_scope, keep_data)?;
         }
+
         let had_services = self
             .everything
             .iter()
@@ -290,6 +297,7 @@ fn take(shared: &Shared, root: &Txn<'_>, step: Step) -> Result<(), Status> {
             record.owner_in = None;
             records.set(owner, &id, record);
         }),
+
         Step::Delete {
             id,
             kind,
@@ -333,11 +341,13 @@ fn delete(
         super::drivers::boot_modules_changed(shared, root)?;
     }
     // The service manager stops the services of a removed global package
+
     // (MIKSPEC-0101.R55).
     if *scope == Scope::Global && had_services {
         super::services::changed(shared);
     }
     let _ = subvolumes.delete(&format!("public/{id}"));
+
     if kind == Kind::App && !keep_data {
         let homes: Vec<String> = match scope {
             Scope::Global => {

@@ -65,10 +65,12 @@ namespace:
 priority: 20
 stop_timeout: 600
 ";
+
     let s = manifest("system.net-stack", text).service;
     assert_eq!(s.start, Start::OnDemand);
     assert_eq!(s.restart, Restart::OnFailure);
     assert_eq!(s.after, ["log", "devices"]);
+
     assert_eq!(
         s.provides,
         [
@@ -86,6 +88,7 @@ stop_timeout: 600
             },
         ]
     );
+
     assert_eq!(
         s.boot_handles,
         [
@@ -302,6 +305,7 @@ fn reads_and_checks_command_manifests() {
         kind("app_id: system.ps\nbinary: /system/bin/ps\ncommand: false\n"),
         Ok(false)
     );
+
     assert_eq!(
         kind("app_id: system.ps\nbinary: /system/libraries/ps\ncommand: true\n"),
         Err(ErrorKind::BadBinary)
@@ -361,6 +365,7 @@ fn reads_a_driver_manifest() {
         (d.kind, d.needs.as_slice()),
         (DriverKind::Normal, &[Need::Bus, Need::Dma][..])
     );
+
     assert_eq!(
         (d.permissions.as_slice(), d.priority),
         (&["system.devices.manage".into()][..], 20)
@@ -396,6 +401,7 @@ fn refuses_driver_manifests_that_break_the_rules() {
         kind_of(&format!("{base}provides: []\n")),
         ErrorKind::ServiceKey("provides")
     );
+
     assert_eq!(
         kind_of("name: a\nbinary: /system/a\nkind: odd\n"),
         ErrorKind::BadKind
@@ -408,6 +414,7 @@ fn refuses_driver_manifests_that_break_the_rules() {
         kind_of(&format!("{base}match: [Pci:1]\n")),
         ErrorKind::BadHardwareId
     );
+
     assert_eq!(
         kind_of(&format!(
             "{base}permissions: [dma.map, system.log_sources.create]\n"
@@ -420,6 +427,7 @@ fn refuses_driver_manifests_that_break_the_rules() {
     )
     .unwrap_err();
     assert_eq!((e.line, e.column), (4, 15));
+
     assert_eq!(kind_of("binary: /system/a\n"), ErrorKind::Missing("name"));
     assert_eq!(kind_of("name: a\n"), ErrorKind::Missing("binary"));
     assert_eq!(
@@ -482,6 +490,7 @@ fn chooses_drivers_by_hardware_id_kind_and_name() {
     };
     // A normal driver for a later ID beats a fallback for the first.
     let gpu = ids(&["pci:1af4:1050", "pci:class_0300"]);
+
     assert_eq!(
         chosen(&gpu),
         Some(("virtio-gpu".into(), "pci:1af4:1050".into(), 0))
@@ -556,6 +565,7 @@ fn limits_what_installed_drivers_need_and_match() {
     ] {
         assert!(installed_may_match(allowed), "{allowed}");
     }
+
     for refused in [
         "pci:c0300",
         "pci:c030000",
@@ -574,6 +584,7 @@ fn limits_what_installed_drivers_need_and_match() {
     ] {
         assert!(!installed_may_match(refused), "{refused}");
     }
+
     let head = "name: org.example.drv\nbinary: /system/drivers/org.example.drv/drv\n";
     let installed =
         |rest: &str| parse_driver("org.example.drv", format!("{head}{rest}").as_bytes());
@@ -615,6 +626,7 @@ fn prefers_system_drivers_and_keeps_installed_ones_off_protected_classes() {
     // On the same ID, the system's driver wins whatever the names.
     let function = ids(&["pci:v8086d100e", "pci:c0200"]);
     let nic = choose(&drivers, &function).unwrap();
+
     assert_eq!(
         (nic.driver.name.as_str(), nic.passed_over),
         ("nic", vec!["org.example.cam"])
@@ -652,6 +664,7 @@ fn reads_services_of_packages() {
     )
     .unwrap();
     assert_eq!(system.service.app_id, "system.logsvc");
+
     let kind_of = |key: &str, text: &[u8]| {
         parse_package_service("org.example.editor", key, text)
             .unwrap_err()
@@ -712,6 +725,7 @@ fn a_grant_list_keeps_what_it_may_hold_and_names_the_rest() {
             "system.gpu_priority.use"
         ]
     );
+
     let why: Vec<_> = read.rejected.iter().map(|(_, r)| *r).collect();
     assert_eq!(
         why,
@@ -826,6 +840,7 @@ fn an_install_keeps_the_names_of_the_base_copy() {
         Err(Refused::Differs)
     );
     assert_eq!(check_install(None, Some(Some(a))), Err(Refused::Differs));
+
     assert_eq!(check_install(Some(a), Some(None)), Err(Refused::Differs));
     assert_eq!(check_install(None, Some(None)), Ok(()));
     assert_eq!(

@@ -126,6 +126,7 @@ impl Tree {
             nodes: alloc::vec![Node::directory()],
             skipped: Vec::new(),
         };
+
         if image.starts_with(&mikros_bootimage::MAGIC) {
             tree.add_modules(image);
             return tree;
@@ -159,6 +160,7 @@ impl Tree {
             });
             self.entries_mut(parent).insert(name.to_vec(), node);
         }
+
         for node in &mut self.nodes {
             if matches!(node.kind, NodeKind::Directory(_)) {
                 node.mode = MODULE_MODE;
@@ -181,6 +183,7 @@ impl Tree {
             return skip(self, b'5');
         };
         let existing = self.child(parent, name);
+
         let node = match kind {
             Kind::Directory => {
                 if let Some(dir) = existing.filter(|&d| self.is_directory(d)) {
@@ -198,6 +201,7 @@ impl Tree {
                 },
                 entry,
             )),
+
             Kind::Symlink => self.push(Node::from_entry(
                 NodeKind::Symlink(entry.link_name().to_vec()),
                 entry,
@@ -215,6 +219,7 @@ impl Tree {
             }
             Kind::Other(flag) => return skip(self, flag),
         };
+
         if existing != Some(node) {
             if let Some(old) = existing {
                 self.nodes[old].links -= 1;
@@ -314,6 +319,7 @@ impl Tree {
         let mut rest: Vec<&[u8]> = components.into_iter().rev().collect();
         let mut stack = alloc::vec![dir];
         let mut followed = 0;
+
         while let Some(name) = rest.pop() {
             let at = *stack.last().expect("the stack holds `dir`");
             match name {
@@ -333,6 +339,7 @@ impl Tree {
                 stack.push(node);
                 continue;
             };
+
             if rest.is_empty() && no_follow {
                 stack.push(node);
                 continue;
@@ -352,6 +359,7 @@ impl Tree {
             }
             return Ok(Resolved::Redirect(redirect));
         }
+
         Ok(Resolved::Node(
             *stack.last().expect("the stack holds `dir`"),
         ))

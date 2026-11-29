@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::future::Future;
 use core::future::poll_fn;
+
 use core::pin::Pin;
 use core::task::{Poll, Waker};
 use mikros_manifest::{Restart, Service, Start};
@@ -64,6 +65,7 @@ pub struct Supervisor {
     /// are added after them.
     pub services: RefCell<Vec<Service>>,
     pub manifests: RefCell<Vec<Vec<u8>>>,
+
     pub broker: RefCell<Option<Rc<BrokerAsyncClient>>>,
     /// The services that started and have not stopped for good.
     pub active: RefCell<BTreeSet<usize>>,
@@ -79,6 +81,7 @@ pub struct Supervisor {
     /// The service manager's `/system/state/servicemgr`, once the root
     /// file system is available, which keeps the disabled services.
     pub state: RefCell<Option<Rc<mikros_rt::interfaces::mikros::fs::NodeAsyncClient>>>,
+
     /// The services that are being started.
     pub starting: RefCell<BTreeSet<usize>>,
     /// When each service was restarted, within the last `WINDOW`.
@@ -91,6 +94,7 @@ pub struct Supervisor {
     pub running: RefCell<Vec<(usize, u32)>>,
     /// What `Services` tells of each service that has started or failed.
     pub status: RefCell<BTreeMap<usize, crate::status::Status>>,
+
     /// Set once `Shutdown` began: from then on, no service is started or
     /// restarted.
     pub stopping: Cell<bool>,
@@ -139,6 +143,7 @@ impl Supervisor {
     /// provided.
     pub fn start(self: &Rc<Self>, i: usize) -> Pin<Box<dyn Future<Output = bool>>> {
         let this = self.clone();
+
         Box::pin(async move {
             let name = this.service(i).name;
             let first = this.starting.borrow_mut().insert(i);
@@ -146,6 +151,7 @@ impl Supervisor {
             if first {
                 this.starting.borrow_mut().remove(&i);
             }
+
             match launched {
                 Ok(mut started) => {
                     mikros_rt::log!(Info, "started service {name} as pid {}", started.pid);
@@ -177,6 +183,7 @@ impl Supervisor {
     async fn launch(&self, i: usize) -> Result<Started, String> {
         let service = self.service(i);
         let service = &service;
+
         if service.name == broker::NAME {
             let me = self.me.clone();
             let (launcher, boot, reactor) = (&self.launcher, &self.boot, &self.reactor);
@@ -199,6 +206,7 @@ impl Supervisor {
             }
             return Ok(started);
         }
+
         let broker = self.broker.borrow().clone();
         let broker = broker.ok_or_else(|| String::from("the permission broker is not running"))?;
         self.grant(&broker, i).await?;
@@ -226,6 +234,7 @@ impl Supervisor {
         }
         self.dir.running(&name, provider);
         let this = self.clone();
+
         self.dir.spawner().clone().spawn(async move {
             let ended = launch::exited(&this.reactor, &process).await;
             match ended {
@@ -250,6 +259,7 @@ impl Supervisor {
                 Some(ended) => this.after(i, ended),
                 None => After::Stop,
             };
+
             this.ended(i, code, matches!(after, After::Restart));
             match after {
                 After::Restart => {
@@ -291,6 +301,7 @@ impl Supervisor {
             return After::Stop;
         }
         let now = now();
+
         let mut restarts = self.restarts.borrow_mut();
         let times = restarts.entry(i).or_default();
         while times.front().is_some_and(|&t| now - t >= WINDOW) {
@@ -464,6 +475,7 @@ impl Supervisor {
             );
             return;
         };
+
         mikros_rt::log!(Info, "watching the power button");
         while let Ok(event) = acpi.next_event().await {
             if !matches!(event, AcpiEvent::OnPowerButton(_)) || self.stopping.get() {
@@ -496,6 +508,7 @@ impl Supervisor {
         if self.stopping.replace(true) {
             return Err(Status::BadState);
         }
+
         let Some(acpi) = self.connect_acpi().await else {
             self.stopping.set(false);
             return Err(Status::NotSupported);
@@ -524,10 +537,12 @@ impl Supervisor {
         chain: Vec<usize>,
     ) -> Pin<Box<dyn Future<Output = bool>>> {
         let this = self.clone();
+
         Box::pin(async move {
             let name = this.service(i).name;
             let mut chain = chain;
             chain.push(i);
+
             for after in this.service(i).after {
                 let Some(j) = this.position(&after) else {
                     continue;

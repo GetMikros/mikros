@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
         true => vec!["-".into()],
         false => run.operands.clone(),
     };
+
     let mut failed = false;
     let mut lines = Vec::new();
     for operand in &operands {
@@ -44,6 +45,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     if check {
         return ExitCode::from(FAILURE);
     }
@@ -60,6 +62,7 @@ pub fn main() -> ExitCode {
         Some(path) => File::create(path).and_then(|mut f| f.write_all(&text)),
         None => io::stdout().lock().write_all(&text),
     };
+
     if let Err(e) = written {
         match output {
             Some(path) => complain(&COMMAND, &run, &format!("{path}: {e}")),

@@ -71,6 +71,7 @@ pub fn run_with(
     let mut qemu = scenario::start_on(machine, processor, dir, false, &|_| Ok(()), &[], false)?;
     let (mut lines, mut progress) = (0, Instant::now());
     let mut counted = None;
+
     let ended = loop {
         if qemu.try_wait()?.is_some() {
             break Ok(());
@@ -84,6 +85,7 @@ pub fn run_with(
             counted = Some(Instant::now());
         }
         let now = Instant::now();
+
         if let Some(at) = counted
             && now > at + POWER_OFF_WAIT
         {
@@ -99,6 +101,7 @@ pub fn run_with(
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();

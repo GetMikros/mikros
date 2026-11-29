@@ -55,6 +55,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let mut copier = Copier {
         run: &run,
         options: Options::of(&run),
@@ -108,6 +109,7 @@ impl Copier<'_> {
         if metadata.is_dir() {
             return self.folder(source, destination, metadata, there.as_ref());
         }
+
         if let Some(there) = &there {
             if fs::metadata(destination)
                 .is_ok_and(|d| d.dev() == metadata.dev() && d.ino() == metadata.ino())
@@ -119,6 +121,7 @@ impl Copier<'_> {
                 let d = destination.display();
                 return self.fail(&format!("cannot replace the folder {d} with a file"));
             }
+
             if self.options.update
                 && !copying::newer(
                     (metadata.mtime(), metadata.mtime_nsec()),
@@ -133,6 +136,7 @@ impl Copier<'_> {
                 _ => {}
             }
         }
+
         let kind = metadata.file_type();
         let replace = self.options.force || self.options.clobber == Clobber::Ask;
         let made = match self.options.make {
@@ -154,6 +158,7 @@ impl Copier<'_> {
                 source.display()
             )),
         };
+
         match made {
             Ok(()) => {
                 if self.options.preserve && self.options.make == Make::Copy {
@@ -210,6 +215,7 @@ impl Copier<'_> {
             other => other,
         }
         .map_err(|e| format!("cannot create {d}: {e}"))?;
+
         let length = metadata.len();
         if self.options.reflink != Reflink::Never && length > 0 {
             let shared = node::node(&to).map_err(|_| "Io".to_string()).and_then(|n| {
@@ -251,6 +257,7 @@ impl Copier<'_> {
                 self.tell(source, destination);
             }
         }
+
         let entries = match fs::read_dir(source) {
             Ok(entries) => entries,
             Err(e) => return self.fail(&format!("cannot open the folder {s}: {e}")),
@@ -331,6 +338,7 @@ const NOT_AUTHORIZED: &str = "not authorized";
 fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
     let from = node::open(source, true).map_err(|e| e.to_string())?;
     let to = node::open(destination, true).map_err(|e| e.to_string())?;
+
     for default in [false, true] {
         if default && !folder {
             continue;
@@ -343,6 +351,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
         if default && entries.is_empty() {
             continue;
         }
+
         let extended = node::extended(&entries);
         match to.set_acl(default, entries, FOREVER) {
             Ok(Ok(_)) => {}

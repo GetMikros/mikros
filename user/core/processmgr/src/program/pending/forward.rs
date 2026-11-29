@@ -24,6 +24,7 @@ pub fn refuse(request: NodeRequest, s: &NodeServer, error: Error) {
             }
         };
     }
+
     fail!(
         GetAttributes,
         SetAttributes,
@@ -70,6 +71,7 @@ pub fn refuse(request: NodeRequest, s: &NodeServer, error: Error) {
 /// fails with `BAD_STATE`.
 pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) {
     use NodeRequest as R;
+
     let _ = match request {
         R::GetAttributes(_, r) => r.reply(s, flat(b.get_attributes().await)),
         R::SetAttributes(q, r) => r.reply(
@@ -83,6 +85,7 @@ pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) 
         R::Sync(_, r) => r.reply(s, flat(b.sync().await)),
         R::QueryFilesystem(_, r) => r.reply(s, flat(b.query_filesystem().await)),
         R::Read(q, r) => r.reply(s, flat(b.read(q.offset, q.count).await)),
+
         R::Write(q, r) => r.reply(s, flat(b.write(q.offset, q.data).await)),
         R::Append(q, r) => r.reply(s, flat(b.append(q.data).await)),
         R::Truncate(q, r) => r.reply(s, flat(b.truncate(q.size).await)),
@@ -96,6 +99,7 @@ pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) 
         R::SetAcl(q, r) => r.reply(s, flat(b.set_acl(q.default, q.entries).await)),
         R::Restrict(_, r) => r.reply(s, Err(Error::BadState)),
         R::Exchange(q, r) => r.reply(s, flat(b.exchange(q.name, q.target, q.other_name).await)),
+
         R::CloneRange(q, r) => r.reply(
             s,
             flat(
@@ -113,6 +117,7 @@ pub async fn forward(b: &NodeAsyncClient, request: NodeRequest, s: &NodeServer) 
             s,
             flat(b.open(q.path, q.flags, q.mode, q.rights, q.node).await),
         ),
+
         R::ReadDirectory(q, r) => r.reply(s, flat(b.read_directory(q.cookie, q.attributes).await)),
         R::Unlink(q, r) => r.reply(s, flat(b.unlink(q.name, q.directory).await)),
         R::GetToken(_, r) => r.reply(s, flat(b.get_token().await)),

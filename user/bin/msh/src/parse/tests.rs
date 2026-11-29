@@ -160,6 +160,7 @@ fn reads_double_quoted_strings() {
     let Expr::String(parts) = expr(r#""a $b.c... \$d""#) else {
         panic!()
     };
+
     let StringPart::Expr(Expr::Variable(v)) = &parts[1] else {
         panic!()
     };
@@ -279,6 +280,7 @@ fn reads_extern_declarations() {
     assert_eq!(remote.description.as_deref(), Some("where to"));
     assert!(e.positional[1].rest);
     let force = &e.options[0];
+
     assert_eq!(
         (force.long.as_deref(), force.short.as_deref()),
         (Some("force"), Some("f"))
@@ -323,6 +325,7 @@ fn reads_nested_subcommands_short_options_and_complete() {
     let StatementKind::Extern(e) = one("extern logs(-n: int, -f: bool)") else {
         panic!()
     };
+
     assert_eq!(e.option_value("-n"), Some(&ParamType::Int));
     assert_eq!(e.option_value("-f"), None);
     // Empty parentheses, `complete` alone, and deep subcommands.
@@ -354,6 +357,7 @@ fn reads_the_types_of_system_things_and_sources() {
         panic!()
     };
     let kinds: Vec<String> = e.positional.iter().map(|p| p.kind.written()).collect();
+
     assert_eq!(
         kinds,
         [
@@ -371,6 +375,7 @@ fn reads_the_types_of_system_things_and_sources() {
     let ParamType::From(branch) = &e.options[0].kind else {
         panic!()
     };
+
     assert!(!branch.cached);
     assert_eq!(branch.text, "git branch | lines");
     assert!(matches!(&branch.expr, Expr::Pipeline(p) if p.commands.len() == 2));
@@ -383,6 +388,7 @@ fn reads_the_types_of_system_things_and_sources() {
     let StatementKind::Param(p) = one("param --to: user") else {
         panic!()
     };
+
     assert_eq!(p.kind, ParamType::Thing(Thing::User));
     let StatementKind::Fn(f) = one("fn stop(name: service, --why: from (print a)) { }") else {
         panic!()
@@ -419,6 +425,7 @@ fn reads_the_forms_of_completion_files() {
          -n: int \"at most count\"\n) complete\n",
     )
     .unwrap();
+
     let declared: Vec<Extern> = block
         .statements
         .into_iter()
@@ -462,6 +469,7 @@ fn reads_operators_by_precedence() {
     let Expr::Binary(Binary::Add, _, product) = *sum else {
         panic!()
     };
+
     assert!(matches!(*product, Expr::Binary(Binary::Multiply, ..)));
     assert!(matches!(
         expr("$a ?? 1 + 2"),
@@ -493,6 +501,7 @@ fn reads_numbers_sizes_durations_and_dates() {
         expr("1day"),
         Expr::Literal(Literal::Duration(86_400_000_000_000))
     );
+
     let Expr::Literal(Literal::Date(d)) = expr("2026-11-10") else {
         panic!()
     };
@@ -544,6 +553,7 @@ fn reads_parentheses_as_expression_or_command() {
         one("[1 2] | each { $it }"),
         StatementKind::Pipeline(_)
     ));
+
     // Fields and items of parentheses, in arguments too.
     let s = simple("print (f).status");
     assert!(
@@ -600,6 +610,7 @@ fn reads_loops_functions_params_try_and_use() {
             ..
         }
     ));
+
     let StatementKind::Fn(f) = one("fn greet(name, --loud = false) { return \"hi\" }") else {
         panic!()
     };
@@ -617,6 +628,7 @@ fn reads_loops_functions_params_try_and_use() {
             ("--fast".to_string(), ParamType::Bool)
         ]
     );
+
     assert!(matches!(
         f.body.statements[0].kind,
         StatementKind::Return(Some(_))
@@ -632,6 +644,7 @@ fn reads_loops_functions_params_try_and_use() {
         p.kind,
         ParamType::Choices(vec!["fast".into(), "slow".into()])
     );
+
     assert_eq!(p.kind.written(), "[fast slow]");
     assert_eq!(failure("param --x: thing").message, "`thing` is not a type");
     assert!(failure("param --x: thing").message.contains("thing"));

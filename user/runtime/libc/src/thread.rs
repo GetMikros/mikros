@@ -79,6 +79,7 @@ pub fn set_tid_address(clear: usize, first: u32) -> i64 {
         }
         return i64::from(t.tid);
     }
+
     threads.push(Thread {
         tid: first,
         handle: FIRST.load(Ordering::Relaxed),
@@ -196,6 +197,7 @@ extern "C" fn __mikros_clone(
     ctid: usize,
 ) -> i32 {
     let needed = CLONE_VM | CLONE_THREAD | CLONE_SETTLS;
+
     if flags & needed != needed {
         return -ENOSYS as i32;
     }
@@ -211,6 +213,7 @@ extern "C" fn __mikros_clone(
         // SAFETY: musl passes the address of the thread's ID.
         unsafe { ptid.write_volatile(tid as i32) };
     }
+
     let clear = if flags & CLONE_CHILD_CLEARTID != 0 {
         ctid
     } else {
@@ -228,6 +231,7 @@ extern "C" fn __mikros_clone(
         clear,
         ended: false,
     });
+
     // SAFETY: musl's stack for the thread is mapped and unused below
     // `stack`.
     unsafe {
@@ -285,6 +289,7 @@ fn forget(detached: bool) -> usize {
     let Some(at) = threads.iter().position(|t| t.tls == tp && !t.ended) else {
         return 0;
     };
+
     if !detached && threads[at].owned {
         // The thread pointer, which is the thread's `pthread_t`, stays: the
         // join and the affinity calls name the thread by it, and the
@@ -327,6 +332,7 @@ extern "C" fn __mikros_unmapself(base: usize, size: usize) -> ! {
 /// of a futex word or 0.
 unsafe fn finish(base: usize, size: usize, clear: usize) -> ! {
     // SAFETY: the system calls change only RAX, RCX and R11, and the
+
     // thread ends.
     unsafe {
         core::arch::asm!(

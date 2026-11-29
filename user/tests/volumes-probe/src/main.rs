@@ -67,6 +67,7 @@ const HELLO_TEXT: &[u8] = b"hello from the host\n";
 const WRITTEN: &str = "WRITTEN.TXT";
 const WRITTEN_TEXT: &[u8] = b"written on Mikros\n";
 const AGAIN: &str = "AGAIN.TXT";
+
 const AGAIN_TEXT: &[u8] = b"written across an xHCI restart\n";
 const RESET: &str = "RESET.TXT";
 const RESET_TEXT: &[u8] = b"written across a USB device reset\n";
@@ -121,6 +122,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .find(|e| e.path == VOLUMES)
         .map(|e| NodeAsyncClient::new(e.directory, reactor.clone()));
     let header = managed.header;
+
     let checked = match volumes {
         Some(volumes) => {
             let launcher = LauncherAsyncClient::new(header.launcher, reactor.clone());
@@ -140,6 +142,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             executor.block_on(started)
         }
     };
+
     match checked {
         Ok(()) => 0,
         Err(what) => {
@@ -162,6 +165,7 @@ async fn start_copy(
     let connected = directory
         .connect(BROKER.into(), None, server.into_handle())
         .await;
+
     if !matches!(connected, Ok(Ok(_))) {
         return Err("connecting to the broker");
     }
@@ -175,6 +179,7 @@ async fn start_copy(
     if !matches!(broker.set_grant(grant).await, Ok(Ok(_))) {
         return Err("granting user.volumes.access");
     }
+
     let mut handles = Vec::new();
     if let Some(log) = log {
         let copy = duplicate(&log).ok_or("copying the log handle")?;
@@ -184,6 +189,7 @@ async fn start_copy(
             handle: copy,
         });
     }
+
     let request = SpawnRequest {
         path: BINARY.into(),
         arguments: arguments(&[BINARY]).ok_or("making the arguments")?,
@@ -213,6 +219,7 @@ async fn use_volumes(
     for label in LABELS {
         use_volume(volumes, reactor, label).await?;
     }
+
     for (driver, file, text) in [
         (HOST_DRIVER, AGAIN, AGAIN_TEXT),
         (STORAGE_DRIVER, RESET, RESET_TEXT),
@@ -255,6 +262,7 @@ async fn use_volume(
         let _ = reactor.sleep_until(now() + 100 * MS).await;
     };
     let read = file.read(0, 4096).await;
+
     if !matches!(&read, Ok(Ok(r)) if r.data == HELLO_TEXT) {
         return Err("reading HELLO.TXT");
     }
@@ -307,6 +315,7 @@ async fn restart(
     text: &[u8],
 ) -> Result<(), &'static str> {
     let before = drivers(launcher).await?;
+
     let killed: Vec<u32> = before
         .iter()
         .filter(|(app, _)| app == driver)
@@ -323,6 +332,7 @@ async fn restart(
     }
     let path = format!("{}/{file}", LABELS[0]);
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
+
     let written = open(volumes, reactor, &path, flags, RW).await?;
     let wrote = written.write(0, text.to_vec()).await;
     if !matches!(wrote, Ok(Ok(w)) if w.written as usize == text.len()) {
@@ -346,6 +356,7 @@ async fn restart(
         }
         let _ = reactor.sleep_until(now() + 100 * MS).await;
     }
+
     let _ = reactor.sleep_until(now() + SETTLE).await;
     let after = drivers(launcher).await?;
     for (app, pid) in before.iter().filter(|(app, _)| app != driver) {
@@ -374,6 +385,7 @@ async fn by_id(
     if id.is_empty() || id.bytes().any(|b| b.is_ascii_uppercase()) {
         return Err("finding a volume's ID");
     }
+
     if label == "WHOLEFAT" && id.split('-').count() != 3 {
         return Err("finding the disk's serial in a whole disk's ID");
     }
@@ -421,6 +433,7 @@ async fn eject_and_mount(
 ) -> Result<(), &'static str> {
     let device = connect_volumes(directory, reactor).await?;
     let root = open(volumes, reactor, EJECTED, OpenFlags(0), Rights::READ).await?;
+
     let id = match root.query_filesystem().await {
         Ok(Ok(queried)) => queried.info.id,
         _ => return Err("querying the ejected volume's file system"),
@@ -438,6 +451,7 @@ async fn eject_and_mount(
     if run(launcher, &[UTILITY, "eject", EJECTED]).await != Some(0) {
         return Err("ejecting the volume with the utility");
     }
+
     let names = names(volumes).await?;
     if names.iter().any(|n| n == EJECTED) {
         return Err("removing the ejected volume from /volumes");
@@ -451,6 +465,7 @@ async fn eject_and_mount(
     let unknown = String::from("0000-unknown");
     let ejected = device.eject(unknown.clone()).await;
     let mounted = device.mount(unknown).await;
+
     if !matches!(ejected, Ok(Err(Status::NotFound)))
         || !matches!(mounted, Ok(Err(Status::NotFound)))
     {

@@ -33,6 +33,7 @@ impl Server {
         args: Vec<Arg>,
     ) -> Result<(), ProtocolError> {
         let invalid = |e| ProtocolError::invalid_method(request.object, format!("{e:?}"));
+
         match resource {
             Resource::FractionalManager => {
                 match wp_fractional_scale_manager_v1::Request::decode(request.opcode, args)
@@ -41,6 +42,7 @@ impl Server {
                     wp_fractional_scale_manager_v1::Request::Destroy => {
                         self.client_mut(request).destroy(request.object);
                     }
+
                     wp_fractional_scale_manager_v1::Request::GetFractionalScale { id, surface } => {
                         let c = self.client_mut(request);
                         let Resource::Surface(surface_id) =
@@ -56,6 +58,7 @@ impl Server {
                             ));
                         }
                         let c = self.client_mut(request);
+
                         let interface = &wp_fractional_scale_v1::INTERFACE;
                         let resource = Resource::FractionalScale(surface_id);
                         c.create(id, interface, request.version, resource)?;
@@ -71,6 +74,7 @@ impl Server {
                 }
                 Ok(())
             }
+
             Resource::FractionalScale(surface) => {
                 match wp_fractional_scale_v1::Request::decode(request.opcode, args)
                     .map_err(invalid)?

@@ -50,6 +50,7 @@ pub enum Error {
     WriteExecute,
     /// Loadable segments that overlap.
     Overlap,
+
     /// A `PT_INTERP` other than `INTERPRETER`.
     Interpreter,
     /// No note with the image's ABI levels.
@@ -147,6 +148,7 @@ fn headers(file: &[u8]) -> Result<impl Iterator<Item = &[u8; PHDR_SIZE]>, Error>
     if kind != ET_DYN {
         return Err(Error::NotPositionIndependent);
     }
+
     let phoff = u64_at(file, 32);
     let phentsize = usize::from(u16_at(file, 54));
     let phnum = usize::from(u16_at(file, 56));
@@ -191,6 +193,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
     let mut count = 0;
     let mut interpreter = None;
     let mut abi = None;
+
     for p in headers(file)? {
         let (kind, flags) = (u32_at(p, 0), u32_at(p, 4));
         let (offset, vaddr) = (u64_at(p, 8), u64_at(p, 16));
@@ -208,6 +211,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
                 _ => return Err(Error::Interpreter),
             }
         }
+
         if kind == PT_NOTE && in_file && abi.is_none() {
             abi = abi_levels(&file[offset as usize..(offset + filesz) as usize]);
         }
@@ -217,6 +221,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
         if !in_file {
             return Err(Error::OutsideFile);
         }
+
         if flags & PF_W != 0 && flags & PF_X != 0 {
             return Err(Error::WriteExecute);
         }
@@ -241,6 +246,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
         *found.get_mut(count).ok_or(Error::Unmappable)? = Some(segment);
         count += 1;
     }
+
     if count == 0 {
         return Err(Error::Unmappable);
     }
@@ -309,6 +315,7 @@ fn map_segment(process: Handle, image: &Image, base: u64, s: &Segment) -> Result
     let file_end = s.vaddr + s.filesz;
     let file_pages = page_up(file_end)? - start;
     let end = page_up(s.vaddr + s.memsz)?;
+
     if s.filesz > 0 {
         let mem = (image.private)(file_offset, file_pages)?;
         // The bytes after the segment's file part on its last page come
@@ -355,6 +362,7 @@ pub fn load<'a>(process: Handle, image: &Image<'a>) -> Result<Loaded<'a>, Error>
             phdr = Some(u64_at(p, 16));
         }
     }
+
     let phdr = phdr.or_else(|| {
         segments()
             .find(|s| (s.offset..s.offset + s.filesz).contains(&phoff))

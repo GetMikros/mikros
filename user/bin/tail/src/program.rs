@@ -66,6 +66,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let operands: Vec<String> = match run.operands.is_empty() {
         true => vec!["-".into()],
         false => run.operands.clone(),
@@ -81,6 +82,7 @@ pub fn main() -> ExitCode {
         by_name: run.has("-F"),
         watcher: None,
     };
+
     let mut followed = Vec::new();
     for (index, operand) in operands.iter().enumerate() {
         match tail.first(operand, index, part) {
@@ -99,6 +101,7 @@ pub fn main() -> ExitCode {
             false => usize::MAX,
         });
     }
+
     if let Err(e) = tail.out.flush() {
         return ExitCode::from(exit_code(&run, e));
     }
@@ -134,6 +137,7 @@ impl Tail<'_> {
             identity: None,
             watch: None,
         };
+
         let mut file = match File::open(operand) {
             Ok(file) => file,
             Err(e) => {
@@ -149,6 +153,7 @@ impl Tail<'_> {
             }
         };
         self.title(index, operand);
+
         if !metadata.is_file() {
             let copied = tailing::copy(part, &mut BufReader::new(file), &mut self.out);
             self.copied(operand, copied);
@@ -165,6 +170,7 @@ impl Tail<'_> {
             Part::FromLine(n) => Part::FromLine(n),
             _ => Part::FromByte(1),
         };
+
         let copied = match file.seek(SeekFrom::Start(from)) {
             Ok(_) => tailing::copy(rest, &mut BufReader::new(&mut file), &mut self.out),
             Err(e) => Err(Failed::Read(e)),
@@ -288,6 +294,7 @@ impl Tail<'_> {
                 return;
             }
         };
+
         if size < f.position {
             complain(&COMMAND, self.run, &format!("{}: file truncated", f.name));
             f.position = 0;
@@ -328,6 +335,7 @@ impl Tail<'_> {
         if f.file.is_some() && f.identity == Some(identity) {
             return;
         }
+
         let Ok(file) = File::open(&f.name) else {
             return;
         };

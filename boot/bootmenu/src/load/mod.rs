@@ -43,6 +43,7 @@ pub fn load_config(file: Result<Vec<u8>, ReadError>) -> Loaded {
         notice: Some(format!("Couldn't use {ENTRIES_PATH}: {problem}")),
         missing: false,
     };
+
     match file {
         Ok(bytes) => match Config::parse(&bytes) {
             Ok(config) => Loaded {
@@ -97,6 +98,7 @@ pub fn build_menu<P>(
     firmware_ui: bool,
 ) -> Menu {
     let mut notices: Vec<String> = config_notice.into_iter().collect();
+
     let cards = config
         .entries
         .iter()
@@ -114,6 +116,7 @@ pub fn build_menu<P>(
                         None
                     }
                 });
+
             Card {
                 name: entry.name.clone(),
                 detail: entry.detail.clone(),
@@ -132,6 +135,7 @@ pub fn build_menu<P>(
             icon: None,
         }))
         .collect::<Vec<_>>();
+
     let notice = (!notices.is_empty()).then(|| notices.join("; "));
     let mut buttons = vec![Power::Restart, Power::ShutDown];
     if firmware_ui {

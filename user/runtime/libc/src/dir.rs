@@ -98,6 +98,7 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
     let mut guard = listing.lock();
     let l = &mut *guard;
     let mut filled = 0;
+
     loop {
         if l.used == l.batch.len() {
             let Some(node) = node.filter(|_| !l.ended) else {
@@ -117,12 +118,14 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
             };
             return if filled > 0 { filled as i64 } else { -error };
         }
+
         if l.position < l.target {
             l.used += 1;
             l.position += 1;
             continue;
         }
         let entry = &l.batch[l.used];
+
         let name = entry.name.as_bytes();
         let size = (HEADER + name.len() + 1).next_multiple_of(8);
         if filled + size > len as usize {
@@ -135,6 +138,7 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
         l.used += 1;
         l.position += 1;
         l.target = l.position;
+
         // SAFETY: musl passes `len` bytes, and the record fits in them.
         unsafe {
             let at = buf.add(filled);

@@ -52,6 +52,7 @@ impl Flags {
         if self.global {
             bits |= GLOBAL;
         }
+
         if self.user {
             bits |= USER;
         }
@@ -171,6 +172,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
         for upper in (level + 1..=3).rev() {
             let i = index(virt, upper);
             let entry = self.tables.table(table)[i];
+
             table = if entry & PRESENT == 0 {
                 let next = Self::new_table(self.tables)?;
                 let user = if flags.user { USER } else { 0 };
@@ -182,6 +184,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 // Another processor that maps into the same missing table
                 // may install one first, in the kernel's tables, whose
                 // mappings must not be lost with the table that this one
+
                 // overwrote.
                 match atomic.compare_exchange(
                     entry,
@@ -204,6 +207,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 entry & ADDR_MASK
             };
         }
+
         let entry = &mut self.tables.table(table)[index(virt, level)];
         if *entry & PRESENT != 0 {
             return Err(Error::AlreadyMapped(virt));
@@ -276,6 +280,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
     ) -> Result<(), Error> {
         for apply in [false, true] {
             let mut done = 0;
+
             while done < size {
                 let v = virt.wrapping_add(done);
                 let (table, i, page) = self.find_leaf(v).ok_or(Error::NotMapped(v))?;
@@ -339,12 +344,14 @@ impl<'t, T: Tables> Mapper<'t, T> {
         let end = virt.wrapping_add(size);
         let mut v = virt;
         let mut visited = 0;
+
         while v != end {
             // The entries of one table are visited in turn; the walk from
             // the top level is done again only where the table ends or an
             // entry leads to a lower table.
             let (table, level) = self.deepest_table(v);
             let span = 1u64 << (12 + 9 * level);
+
             loop {
                 if visited == limit {
                     return Ok(Some(v));
@@ -356,6 +363,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                     break;
                 }
                 visited += 1;
+
                 if entry & PRESENT != 0 {
                     if level != 0 {
                         return Err(Error::PartOfLargePage(v));
@@ -426,6 +434,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
             take: &mut impl FnMut(u64) -> bool,
         ) {
             let span = 1u64 << (12 + 9 * level);
+
             let base = from & !((span << 9) - 1);
             for i in index(from, level)..=index(to, level) {
                 let entry = tables.table(table)[i];
@@ -443,6 +452,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 }
             }
         }
+
         let mut cleared = [0u64; 4];
         if size == 0 {
             return cleared;
@@ -524,6 +534,7 @@ mod tests {
     ) -> Result<Option<u64>, Error> {
         let end = virt.wrapping_add(size);
         let (mut v, mut visited) = (virt, 0);
+
         while v != end {
             if visited == limit {
                 return Ok(Some(v));
@@ -633,6 +644,7 @@ mod tests {
                 .map(base + at, 0xfed0_0000 + at, PAGE_SIZE, flags)
                 .unwrap();
         }
+
         let root = mapper.root();
         let bits: Vec<u64> = (0..4)
             .map(|i| leaf(&mut pool, root, base + i * PAGE_SIZE).unwrap().0 & (PWT | PCD | PAT_4K))
@@ -686,6 +698,7 @@ mod tests {
             policy: Policy::Cached,
         };
         let (a, b, c) = (0x1000_0000, 0x1000_1000, 0x7f00_0000_0000);
+
         for v in [a, b, c] {
             m.map(v, 0x5000, PAGE_SIZE, flags).unwrap();
         }
@@ -700,6 +713,7 @@ mod tests {
             }),
             [0; 4]
         );
+
         assert!(freed.is_empty());
         assert!(m.translate(b).is_some());
         // Once nothing is mapped there, the PT, PD and PDPT go, and the
@@ -748,6 +762,7 @@ mod tests {
             Err(Error::NotMapped(end))
         );
         assert!(seen.is_empty());
+
         mapper
             .unmap(base, MIB_2 + PAGE_SIZE, |v, p, size| {
                 seen.push((v, p, size))
@@ -820,9 +835,11 @@ mod tests {
             0x7FFF_FFFF_E000,
         ];
         let range = (0x1_0000, 0x7FFF_FFFF_F000 - 0x1_0000);
+
         for limit in [1, 2, 3, 7, 64, 511, 512, 513, 5000, usize::MAX] {
             for huge in [false, true] {
                 let mut results = Vec::new();
+
                 for by_walks in [false, true] {
                     let mut pool = Pool(Vec::new());
                     let kernel = Mapper::new(&mut pool, false).unwrap().root();
@@ -836,6 +853,7 @@ mod tests {
                             .map(0x20_0000_0000, 0x4000_0000, 2 << 20, USER_DATA)
                             .unwrap();
                     }
+
                     let (mut at, mut seen, mut steps) = (Some(range.0), Vec::new(), Vec::new());
                     while let Some(v) = at {
                         let size = range.0 + range.1 - v;
@@ -849,6 +867,7 @@ mod tests {
                     }
                     results.push((seen, steps));
                 }
+
                 assert_eq!(results[0], results[1], "limit {limit}, huge {huge}");
             }
         }
@@ -892,6 +911,7 @@ mod tests {
         mapper
             .unmap_present(base, 3 * PAGE_SIZE, |v, p| seen.push((v, p)))
             .unwrap();
+
         assert_eq!(seen, [(base, 0x9000), (base + 2 * PAGE_SIZE, 0xA000)]);
         // A range as large as the user half is walked by its tables.
         seen.clear();
@@ -911,6 +931,7 @@ mod tests {
         assert!(!freed.contains(&root) && !freed.contains(&kernel));
         assert!(pool.table(root)[..256].iter().all(|&e| e == 0));
     }
+
     /// Tables whose next allocation is followed by another processor's
     /// installing a table of its own in the entry that the first is for.
     struct Racing {
@@ -952,6 +973,7 @@ mod tests {
         // The other processor's table, with its own page in it.
         let rival = pool.alloc().unwrap();
         pool.table(rival).fill(0);
+
         pool.table(rival)[index(virt, 0)] = 0x9000 | PRESENT | WRITABLE;
         let mut racing = Racing {
             pool,
