@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::future::poll_fn;
 use core::task::{Poll, Waker};
+
 use mikros_rt::hardware::Mapping;
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::mikros::base::Status;
@@ -24,6 +25,7 @@ pub const F_BLK_SIZE: u64 = 1 << 6;
 pub const F_FLUSH: u64 = 1 << 9;
 pub const F_DISCARD: u64 = 1 << 13;
 pub const FEATURES: u64 = F_SIZE_MAX | F_SEG_MAX | F_RO | F_BLK_SIZE | F_FLUSH | F_DISCARD;
+
 /// Request types and statuses.
 const T_IN: u32 = 0;
 const T_OUT: u32 = 1;
@@ -46,6 +48,7 @@ const SECTOR: u64 = 512;
 /// the payload, the bytes of the payload, and the bytes of a discard
 /// segment and a device ID.
 const STATUS: u64 = 16;
+
 const PAYLOAD: u64 = 64;
 const PAYLOAD_SIZE: u64 = PAGE - PAYLOAD;
 const DISCARD_SEGMENT: u64 = 16;
@@ -65,6 +68,7 @@ pub struct Disk {
     pub block_size: u32,
     pub blocks: u64,
     pub read_only: bool,
+
     pub flush: bool,
     pub discard: bool,
     pub max_transfer_blocks: u32,
@@ -108,6 +112,7 @@ pub fn transfer_limit(block_size: u32, descriptors: u64, segment: u64) -> u32 {
             bytes.div_ceil(segment) + pages
         }
     };
+
     let mut blocks = (PAGE * descriptors / u64::from(block_size)).min(u64::from(u32::MAX));
     while blocks > 0 && worst(blocks * u64::from(block_size)) > descriptors {
         blocks -= 1;
@@ -128,6 +133,7 @@ impl Disk {
         process: sys::Handle,
     ) -> Result<Disk, Status> {
         let has = |f: u64| features & f != 0;
+
         let config = transport.read_config(|c| {
             (
                 read64(c, CAPACITY),
@@ -150,6 +156,7 @@ impl Disk {
         } else {
             u64::from(queue.size()) - 2
         };
+
         let segment = if has(F_SIZE_MAX) && size_max > 0 {
             u64::from(size_max).min(PAGE)
         } else {
@@ -166,6 +173,7 @@ impl Disk {
             PAGE * u64::from(count),
         )
         .map_err(kernel)?;
+
         let slots = Slots {
             mapping,
             pages: pages(&mem, u64::from(count))?,
@@ -174,6 +182,7 @@ impl Disk {
             _mem: mem,
             _pmt: pmt,
         };
+
         let unlimited = |n: u32| {
             if n == 0 {
                 u64::from(u32::MAX)
@@ -190,6 +199,7 @@ impl Disk {
             blocks: capacity * SECTOR / u64::from(block_size),
             read_only: has(F_RO),
             flush: has(F_FLUSH),
+
             discard: has(F_DISCARD),
             max_transfer_blocks: transfer_limit(block_size, descriptors, segment),
             serial: String::new(),
@@ -198,6 +208,7 @@ impl Disk {
             max_discard_segments: unlimited(discard_segments).min(PAYLOAD_SIZE / DISCARD_SEGMENT),
             slots,
         };
+
         if let Ok(id) = disk.request(T_GET_ID, 0, &[], &[], ID_SIZE).await {
             let end = id.iter().position(|&b| b == 0).unwrap_or(id.len());
             disk.serial = String::from_utf8_lossy(&id[..end]).into();
@@ -211,6 +222,7 @@ impl Disk {
     fn data(&self, pages: &[u64], offset: u64, len: u64, device_writes: bool) -> Vec<Buffer> {
         let mut data = Vec::new();
         let (mut at, end) = (offset, offset + len);
+
         while at < end {
             let in_page = at % PAGE;
             let piece = (PAGE - in_page).min(end - at).min(self.segment);
@@ -245,6 +257,7 @@ impl Disk {
     async fn discard_blocks(&self, block: u64, count: u64) -> Result<(), Status> {
         let per_block = u64::from(self.block_size) / SECTOR;
         let (mut sector, end) = (block * per_block, (block + count) * per_block);
+
         while sector < end {
             let mut segments = Vec::new();
             while sector < end
@@ -256,6 +269,7 @@ impl Disk {
                 segments.extend_from_slice(&0u32.to_le_bytes());
                 sector += sectors;
             }
+
             self.request(T_DISCARD, 0, &[], &segments, 0).await?;
         }
         Ok(())
@@ -281,6 +295,7 @@ impl Disk {
         mapping.write32(at, kind);
         mapping.write32(at + 4, 0);
         mapping.write64(at + 8, sector);
+
         mapping.write8(at + STATUS, 0xFF);
         mapping.write(at + PAYLOAD, payload);
         let mut buffers = vec![Buffer {
@@ -296,6 +311,7 @@ impl Disk {
                 device_writes: false,
             });
         }
+
         buffers.extend_from_slice(data);
         if reply > 0 {
             buffers.push(Buffer {
@@ -313,6 +329,7 @@ impl Disk {
         self.queue.submit(&buffers).await;
         // The device is done with the slot.
         let status = mapping.read8(at + STATUS);
+
         let mut replied = vec![0u8; reply as usize];
         mapping.read(at + PAYLOAD, &mut replied);
         self.give_back(slot);
@@ -352,6 +369,7 @@ impl mikros_storage::Disk for Disk {
         if self.flush {
             flags |= BlockFlags::FLUSH.0;
         }
+
         if self.discard {
             flags |= BlockFlags::DISCARD.0;
         }
@@ -384,6 +402,7 @@ impl mikros_storage::Disk for Disk {
         fua: bool,
     ) -> Result<(), Status> {
         let data = self.data(pages, offset, len, !write);
+
         self.transfer_data(write, block, &data).await?;
         if write && fua {
             self.flush_cache().await?;

@@ -52,6 +52,7 @@ impl<'a> Mapped<'a> {
                 return Err(Status::from_raw(status as i32));
             }
         };
+
         Ok(Mapped {
             disk,
             id: created.buffer,
@@ -72,11 +73,13 @@ impl<'a> Mapped<'a> {
         max: u32,
     ) -> Result<Vec<u8>, Status> {
         let count = bytes.div_ceil(u64::from(block_size));
+
         let mut done = 0;
 
         while done < count {
             let step = (count - done).min(u64::from(max));
             let offset = done * u64::from(block_size);
+
             match self
                 .disk
                 .read(self.id, offset, block + done, step as u32)
@@ -88,6 +91,7 @@ impl<'a> Mapped<'a> {
             }
             done += step;
         }
+
         // Volatile reads allow for others writing the bytes meanwhile.
         let mut copy = vec![0u8; bytes as usize];
         self.mapping.read(0, &mut copy);
@@ -123,6 +127,7 @@ pub async fn layout(disk: &BlockAsyncClient, info: &BlockInfo, process: sys::Han
     if let Some((table, partitions)) = read(disk, info, process).await {
         return Layout::Gpt(table, partitions);
     }
+
     let size = u64::from(info.block_size);
     let Some(first) = read_bytes(disk, info, process, 0, size).await else {
         return Layout::None;
@@ -146,9 +151,11 @@ pub async fn layout(disk: &BlockAsyncClient, info: &BlockInfo, process: sys::Han
             }
             partitions.extend(chain.partitions());
         }
+
         partitions.retain(|p| p.last_lba < info.block_count);
         return Layout::Mbr(mbr::signature(&first), partitions);
     }
+
     match found {
         Some(found) => Layout::Whole(found),
         None => Layout::None,
@@ -165,6 +172,7 @@ pub async fn find(
     bytes: u64,
 ) -> Option<Found> {
     let probed = bytes.min(probe::PROBE_BYTES as u64);
+
     let read = read_bytes(disk, info, process, first, probed).await?;
     probe::find(&read, bytes)
 }
@@ -178,6 +186,7 @@ pub async fn disk_guid(
     process: sys::Handle,
 ) -> Option<[u8; 16]> {
     let size = u64::from(info.block_size);
+
     let last = info.block_count.checked_sub(1)?;
     for lba in [1, last] {
         let block = read_bytes(disk, info, process, lba, size).await;
@@ -197,6 +206,7 @@ async fn read_bytes(
 ) -> Option<Vec<u8>> {
     let (size, max) = (info.block_size, info.max_transfer_blocks.max(1));
     let blocks = bytes.div_ceil(u64::from(size));
+
     if bytes == 0
         || block
             .checked_add(blocks)
@@ -220,6 +230,7 @@ async fn read(
     process: sys::Handle,
 ) -> Option<(Table, Vec<Partition>)> {
     let last = info.block_count.checked_sub(1)?;
+
     for (table, lba) in [(Table::Primary, 1), (Table::Backup, last)] {
         if let Some(partitions) = read_one(disk, info, process, lba).await {
             return Some((table, partitions));
@@ -236,6 +247,7 @@ async fn read_one(
     lba: u64,
 ) -> Option<Vec<Partition>> {
     let (size, max) = (info.block_size, info.max_transfer_blocks.max(1));
+
     let header: Header = {
         let buffer = Mapped::new(disk, process, u64::from(size)).await.ok()?;
         let block = buffer.read(lba, u64::from(size), size, max).await.ok()?;
@@ -254,6 +266,7 @@ async fn read_one(
     let buffer = Mapped::new(disk, process, blocks * u64::from(size))
         .await
         .ok()?;
+
     let entries = buffer
         .read(header.entries_lba, bytes, size, max)
         .await

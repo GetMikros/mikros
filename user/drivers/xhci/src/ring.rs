@@ -27,6 +27,7 @@ const TRB_LINK: u32 = 6;
 const TRB_NOOP: u32 = 8;
 pub const TRB_ENABLE_SLOT: u32 = 9;
 pub const TRB_DISABLE_SLOT: u32 = 10;
+
 pub const TRB_ADDRESS_DEVICE: u32 = 11;
 pub const TRB_CONFIGURE_ENDPOINT: u32 = 12;
 pub const TRB_EVALUATE_CONTEXT: u32 = 13;
@@ -111,11 +112,13 @@ impl Ring {
     /// start with cycle state 1.
     pub fn clear(&self) {
         let count = self.segments.len();
+
         for (i, segment) in self.segments.iter().enumerate() {
             segment.zero();
             let link = 16 * USABLE as u64;
             segment.write64(link, self.segments[(i + 1) % count].physical(0));
             let toggle = if i + 1 == count { TOGGLE_CYCLE } else { 0 };
+
             segment.write32(link + 12, trb_type(TRB_LINK) | toggle);
         }
         *self.state.borrow_mut() = State {
@@ -170,6 +173,7 @@ impl Ring {
             segment.write32(at + 4, trb[1]);
             segment.write32(at + 8, trb[2]);
             let control = trb[3] & !CYCLE;
+
             if i == 0 {
                 first = Some((state.segment, at, control | cycle));
                 segment.write32(at + 12, control | (cycle ^ CYCLE));
@@ -187,6 +191,7 @@ impl Ring {
                 let old = segment.read32(link + 12) & !(CYCLE | CHAIN);
                 let chain = if i + 1 < trbs.len() { CHAIN } else { 0 };
                 fence(Ordering::SeqCst);
+
                 segment.write32(link + 12, old | chain | cycle);
                 if old & TOGGLE_CYCLE != 0 {
                     state.cycle = !state.cycle;
@@ -215,6 +220,7 @@ impl Ring {
         for &address in addresses {
             for segment in &self.segments {
                 let start = segment.physical(0);
+
                 if (start..start + PAGE).contains(&address) {
                     let at = address - start;
                     let control = segment.read32(at + 12) & (CYCLE | CHAIN);
@@ -243,6 +249,7 @@ impl EventRing {
         below_4g: bool,
     ) -> Result<EventRing, Status> {
         let segment = Contiguous::new(dma, bti, process, PAGE, below_4g)?;
+
         let table = Contiguous::new(dma, bti, process, 64, below_4g)?;
         table.write64(0, segment.physical(0));
         table.write32(8, SEGMENT_TRBS as u32);
@@ -268,12 +275,14 @@ impl EventRing {
             return None;
         }
         fence(Ordering::SeqCst);
+
         let trb = [
             self.segment.read32(at),
             self.segment.read32(at + 4),
             self.segment.read32(at + 8),
             control,
         ];
+
         state.0 += 1;
         if state.0 == SEGMENT_TRBS {
             state.0 = 0;

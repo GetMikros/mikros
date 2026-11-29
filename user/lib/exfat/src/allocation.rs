@@ -50,12 +50,14 @@ impl<D: Device> Volume<D> {
     /// the chain, writing the entries of clusters in a row at once.
     fn link(&mut self, clusters: &[u32]) -> Result<(), Error> {
         let mut i = 0;
+
         while i < clusters.len() {
             let mut j = i + 1;
             while j < clusters.len() && clusters[j] == clusters[j - 1] + 1 {
                 j += 1;
             }
             let mut entries = Vec::with_capacity((j - i) * 4);
+
             for k in i..j {
                 let next = clusters.get(k + 1).copied().unwrap_or(END_OF_CHAIN);
                 entries.extend_from_slice(&next.to_le_bytes());
@@ -82,6 +84,7 @@ impl<D: Device> Volume<D> {
             .map(|&c| self.bitmap.set(c, used) / block)
             .collect();
         let size = self.layout.cluster_size as usize;
+
         for b in blocks {
             let start = b * block;
             let cluster = *self.bitmap.clusters.get(start / size).ok_or(Error::Io)?;
@@ -102,6 +105,7 @@ impl<D: Device> Volume<D> {
                     .write_direct(self.layout.cluster_start(c), &zeros)?;
             }
         }
+
         if let Some(&last) = clusters.last() {
             self.hint = last + 1;
         }
@@ -122,6 +126,7 @@ impl<D: Device> Volume<D> {
         let Some(more) = count.checked_sub(extent.count).filter(|&m| m > 0) else {
             return Ok(());
         };
+
         if more > u64::from(self.bitmap.free) {
             return Err(Error::NoSpace);
         }
@@ -138,6 +143,7 @@ impl<D: Device> Volume<D> {
                 };
                 return Ok(());
             }
+
             let chain = self.bitmap.take(self.hint, more).ok_or(Error::NoSpace)?;
             self.take(&chain, zero)?;
             self.link(&chain)?;
@@ -154,6 +160,7 @@ impl<D: Device> Volume<D> {
             let after = (end..end + u64::from(more))
                 .map(|c| u32::try_from(c).ok().filter(|&c| self.bitmap.is_free(c)))
                 .collect::<Option<Vec<u32>>>();
+
             if let Some(after) = after {
                 self.take(&after, zero)?;
                 extent.count = count;
@@ -163,6 +170,7 @@ impl<D: Device> Volume<D> {
             self.link(&row)?;
             extent.contiguous = false;
         }
+
         let chain = self.clusters(extent.first, false, Some(extent.count))?;
         let last = *chain.last().ok_or(Error::Io)?;
         let new = self.bitmap.take(last + 1, more).ok_or(Error::NoSpace)?;
@@ -181,6 +189,7 @@ impl<D: Device> Volume<D> {
             return Ok(Vec::new());
         }
         let clusters = self.clusters(extent.first, extent.contiguous, Some(extent.count))?;
+
         let (kept, freed) = clusters.split_at(count as usize);
         if let Some(&last) = kept.last()
             && !extent.contiguous

@@ -7,6 +7,7 @@ use crate::ring::{
     TRB_ADDRESS_DEVICE, TRB_CONFIGURE_ENDPOINT, TRB_DISABLE_SLOT, TRB_ENABLE_SLOT,
     TRB_EVALUATE_CONTEXT, TRB_RESET_DEVICE, trb_type,
 };
+
 use crate::transfer::{Direction, Endpoint, Request};
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
@@ -63,6 +64,7 @@ pub struct Device {
     input: Contiguous,
     /// The device context, which the controller writes.
     _output: Contiguous,
+
     pub ep0: Rc<Endpoint>,
     max_packet0: Cell<u16>,
     hub: Cell<Option<HubInfo>>,
@@ -99,6 +101,7 @@ impl Device {
             let ring = controller.ring(OTHER_SEGMENTS)?;
             Ok::<_, Status>((input, output, ring))
         })();
+
         let (input, output, ring) = match made {
             Ok(made) => made,
             Err(status) => {
@@ -114,6 +117,7 @@ impl Device {
             controller,
             slot,
             speed,
+
             place,
             input,
             _output: output,
@@ -121,6 +125,7 @@ impl Device {
             hub: Cell::new(None),
             endpoints: RefCell::new(BTreeMap::new()),
         });
+
         if let Err(status) = device.address().await {
             device.disable().await;
             return Err(status);
@@ -150,6 +155,7 @@ impl Device {
             dword1 |= u32::from(hub.ports) << 24;
             dword2 |= u32::from(hub.think_time) << 16;
         }
+
         if let Some((hub, port, multi)) = place.tt {
             dword0 |= u32::from(multi) << 25;
             dword2 |= u32::from(hub) | u32::from(port) << 8;
@@ -164,6 +170,7 @@ impl Device {
         let at = self.input_context(2);
         let position = self.ep0.ring.position();
         let max_packet = u32::from(self.max_packet0.get());
+
         self.input.write32(
             at + 4,
             ERROR_COUNT << 1 | TYPE_CONTROL << 3 | max_packet << 16,
@@ -186,6 +193,7 @@ impl Device {
         self.write_slot(0, 1 << 1, 1);
         self.write_ep0();
         let input = self.input.physical(0);
+
         let trb = [
             input as u32,
             (input >> 32) as u32,
@@ -212,6 +220,7 @@ impl Device {
         self.hub.set(Some(hub));
         self.write_slot(0, 0, self.entries());
         let input = self.input.physical(0);
+
         let trb = [
             input as u32,
             (input >> 32) as u32,
@@ -232,6 +241,7 @@ impl Device {
     /// endpoint are gone.
     pub async fn reset(&self) -> Result<(), Status> {
         self.fail_all();
+
         let trb = [
             0,
             0,
@@ -263,6 +273,7 @@ impl Device {
         deadline: i64,
     ) -> Result<Vec<u8>, Status> {
         let length = u16::from_le_bytes([setup[6], setup[7]]);
+
         let direction = match setup[0] & 0x80 {
             0 => Direction::Out,
             _ => Direction::In,
@@ -279,6 +290,7 @@ impl Device {
         }
         let request = Request::control(setup, direction, page.physical(0), u32::from(length));
         let result = self.ep0.transfer(request, deadline).await;
+
         let data = result.map(|actual| {
             let mut data = alloc::vec![0; (actual as usize).min(usize::from(length))];
             if direction == Direction::In {
@@ -298,6 +310,7 @@ impl Device {
         add: &[descriptors::Endpoint],
     ) -> Result<Vec<Rc<Endpoint>>, Status> {
         let mut rings = Vec::new();
+
         for endpoint in add {
             let segments = match endpoint.kind() {
                 BULK => BULK_SEGMENTS,
@@ -313,6 +326,7 @@ impl Device {
         ids.extend(add.iter().map(|e| e.id()));
         let entries = ids.iter().copied().max().unwrap_or(1);
         self.write_slot(drop_flags, add_flags, entries);
+
         for (endpoint, ring) in add.iter().zip(&rings) {
             let at = self.input_context(u64::from(endpoint.id()) + 1);
             let context = endpoint_context(endpoint, self.speed);
@@ -331,12 +345,14 @@ impl Device {
             0,
             trb_type(TRB_CONFIGURE_ENDPOINT) | u32::from(self.slot) << 24,
         ];
+
         self.controller.command_ok(trb).await?;
         for id in drop {
             if let Some(endpoint) = self.endpoints.borrow_mut().remove(id) {
                 endpoint.remove();
             }
         }
+
         let mut added = Vec::new();
         for (endpoint, ring) in add.iter().zip(rings) {
             let new = Endpoint::new(self.controller.clone(), self.slot, endpoint.id(), ring);
@@ -368,6 +384,7 @@ impl Device {
     pub async fn disable(&self) {
         self.fail_all();
         self.ep0.remove();
+
         let trb = [
             0,
             0,
@@ -386,6 +403,7 @@ impl Device {
 fn endpoint_context(endpoint: &descriptors::Endpoint, speed: u8) -> [u32; 3] {
     let kind = endpoint.kind();
     let max_packet = u32::from(endpoint.max_packet & 0x7FF);
+
     let burst = match speed {
         SUPER.. => u32::from(endpoint.burst),
         HIGH if kind == INTERRUPT => u32::from(endpoint.max_packet >> 11) & 3,
@@ -407,6 +425,7 @@ fn endpoint_context(endpoint: &descriptors::Endpoint, speed: u8) -> [u32; 3] {
         (INTERRUPT, _) => max_packet * (burst + 1),
         _ => 0,
     };
+
     let average = match kind {
         INTERRUPT => payload.max(1),
         _ => 3072,
@@ -428,6 +447,7 @@ pub fn interval(b_interval: u8, speed: u8) -> u32 {
             let microframes = u32::from(b_interval.max(1)) * 8;
             (31 - microframes.leading_zeros()).clamp(3, 10)
         }
+
         _ => u32::from(b_interval.clamp(1, 16)) - 1,
     }
 }

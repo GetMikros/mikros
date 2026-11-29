@@ -89,6 +89,7 @@ pub fn checked(entries: &[Entry]) -> Option<Vec<Entry>> {
     sorted.sort_by_key(|e| (e.tag, e.id));
     let count = |tag| sorted.iter().filter(|e| e.tag == tag).count();
     let named = count(Tag::User) + count(Tag::App);
+
     let valid = count(Tag::Owner) == 1
         && count(Tag::Group) == 1
         && count(Tag::Other) == 1
@@ -100,6 +101,7 @@ pub fn checked(entries: &[Entry]) -> Option<Vec<Entry>> {
         && sorted
             .windows(2)
             .all(|w| (w[0].tag, w[0].id) != (w[1].tag, w[1].id));
+
     valid.then_some(sorted)
 }
 
@@ -118,6 +120,7 @@ pub fn mode_of(entries: &[Entry], mode: u32) -> u32 {
         true => rights(entries, Tag::Mask),
         false => rights(entries, Tag::Group),
     };
+
     (mode & !0o777)
         | bits_of(rights(entries, Tag::Owner)) << 6
         | bits_of(group) << 3
@@ -131,6 +134,7 @@ pub fn mode_of(entries: &[Entry], mode: u32) -> u32 {
 pub fn allows(entries: &[Entry], owner: u32, user: u32, app: u32, wanted: u32) -> bool {
     let mask = rights(entries, Tag::Mask);
     let mut granted = rights(entries, Tag::Other);
+
     for entry in entries {
         granted |= match entry.tag {
             Tag::Owner if user == owner => entry.rights,
@@ -223,6 +227,7 @@ pub fn permits(
         (Some(s), Some(entries)) if s.user != 0 && is_extended(entries) => {
             allows(entries, owner, s.user, s.app, wanted)
         }
+
         _ => true,
     }
 }
@@ -267,6 +272,7 @@ pub fn inherit(default: Option<&[Entry]>, mode: u32, directory: bool) -> Inherit
             mode,
             default: None,
         },
+
         Some(list) => Inherited {
             access: is_extended(list).then(|| list.to_vec()),
             mode: mode_of(list, mode),
@@ -291,6 +297,7 @@ const UNDEFINED_ID: u32 = u32::MAX;
 pub fn encode(entries: &[Entry]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(4 + 8 * entries.len());
     bytes.extend_from_slice(&VERSION.to_le_bytes());
+
     for entry in entries {
         let (tag, id) = match entry.tag {
             Tag::Owner => (USER_OBJ, UNDEFINED_ID),
@@ -300,6 +307,7 @@ pub fn encode(entries: &[Entry]) -> Vec<u8> {
             Tag::Mask => (MASK, UNDEFINED_ID),
             Tag::Other => (OTHER, UNDEFINED_ID),
         };
+
         bytes.extend_from_slice(&tag.to_le_bytes());
         bytes.extend_from_slice(&(bits_of(entry.rights) as u16).to_le_bytes());
         bytes.extend_from_slice(&id.to_le_bytes());
@@ -321,6 +329,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Entry>> {
         let tag = u16::from_le_bytes([raw[0], raw[1]]);
         let bits = u16::from_le_bytes([raw[2], raw[3]]);
         let id = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
+
         let (tag, id) = match tag {
             USER_OBJ => (Tag::Owner, 0),
             USER => (Tag::User, id),
@@ -330,6 +339,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Entry>> {
             OTHER => (Tag::Other, 0),
             _ => return None,
         };
+
         entries.push(Entry::new(tag, id, rights_of(u32::from(bits))));
     }
     checked(&entries)

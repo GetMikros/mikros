@@ -16,6 +16,7 @@ const DOORBELLS: u64 = 0x1000;
 /// of two (64 and 16 bytes), and a normal shutdown. The command set and
 /// the memory page size fields stay 0: the NVM command set and 4 KiB.
 const CC_EN: u32 = 1 << 0;
+
 const CC_IOSQES: u32 = 6 << 16;
 const CC_IOCQES: u32 = 4 << 20;
 const CC_SHN_MASK: u32 = 3 << 14;
@@ -40,6 +41,7 @@ pub struct Regs {
     /// The time `CAP.TO` gives for the controller's state changes, in
     /// nanoseconds.
     pub timeout: i64,
+
     /// The distance between doorbells, from `CAP.DSTRD`.
     stride: u64,
     /// The smallest memory page size, from `CAP.MPSMIN`, in which
@@ -65,6 +67,7 @@ impl Regs {
         let cc = self.mmio.read32(CC);
         self.mmio.write32(CC, cc & !CC_EN);
         let deadline = now() + limit;
+
         loop {
             let csts = self.mmio.read32(CSTS);
             if csts != GONE && csts & CSTS_RDY == 0 {
@@ -95,6 +98,7 @@ impl Regs {
         completion: u64,
     ) -> Result<(), TimedOut> {
         let size = u32::from(entries - 1);
+
         self.mmio.write32(AQA, size << 16 | size);
         self.mmio.write64(ASQ, submission);
         self.mmio.write64(ACQ, completion);
@@ -115,6 +119,7 @@ impl Regs {
     /// Waits until `CSTS` satisfies `done`, for at most `CAP.TO`.
     async fn wait(&self, reactor: &Reactor, done: impl Fn(u32) -> bool) -> Result<(), TimedOut> {
         let deadline = now() + self.timeout;
+
         loop {
             let csts = self.mmio.read32(CSTS);
             if csts != GONE && done(csts) {

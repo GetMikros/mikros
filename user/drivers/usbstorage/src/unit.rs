@@ -30,6 +30,7 @@ const ILLEGAL_REQUEST: u8 = 0x5;
 const UNIT_ATTENTION: u8 = 0x6;
 /// How often a command goes again after a unit attention.
 const ATTENTIONS_MAX: u32 = 3;
+
 /// The peripheral device type of direct-access block devices.
 const DIRECT_ACCESS: u8 = 0;
 /// How often TEST UNIT READY is sent until the unit is ready.
@@ -77,12 +78,14 @@ async fn data_in(
 /// after sending the command again a few times for a unit attention.
 async fn run(bot: &Bot, lun: u8, command: &[u8], data: Data<'_>) -> Result<u32, Failure> {
     let mut attentions = 0;
+
     loop {
         let result = bot.command(lun, command, data).await;
         if result != Err(Failure::Failed) {
             return result;
         }
         let sense = [REQUEST_SENSE, 0, 0, 0, 18, 0];
+
         let failure = match bot.command(lun, &sense, Data::In(18)).await {
             Ok(moved) if moved >= 3 => Failure::Sense(bot.read(DATA_AT, 3)[2] & 0xF),
             _ => Failure::Failed,
@@ -111,6 +114,7 @@ impl Unit {
             return Ok(None);
         }
         let model = alloc::format!("{} {}", text(&inquiry[8..16]), text(&inquiry[16..32]));
+
         loop {
             match run(&bot, lun, &[TEST_UNIT_READY, 0, 0, 0, 0, 0], Data::None).await {
                 Ok(_) => break,
@@ -144,6 +148,7 @@ impl Unit {
             model,
             serial,
         };
+
         Ok(Some(Unit {
             bot,
             lun,
@@ -161,6 +166,7 @@ async fn capacity(bot: &Bot, lun: u8) -> Result<(u64, u32), Status> {
     command[0] = SERVICE_ACTION_IN_16;
     command[1] = READ_CAPACITY_16;
     command[13] = 32;
+
     match data_in(bot, lun, &command, 32).await {
         Ok(data) if data.len() >= 12 => {
             let last = u64::from(be32(&data, 0)) << 32 | u64::from(be32(&data, 4));
@@ -169,6 +175,7 @@ async fn capacity(bot: &Bot, lun: u8) -> Result<(u64, u32), Status> {
         Err(Failure::Transport(Status::PeerClosed)) => return Err(Status::PeerClosed),
         _ => {}
     }
+
     let command = [READ_CAPACITY_10, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let data = data_in(bot, lun, &command, 8).await?;
     if data.len() < 8 {
@@ -234,6 +241,7 @@ impl Disk for Unit {
     ) -> Result<(), Status> {
         let count = len / u64::from(self.info.block_size);
         let last = block + count - 1;
+
         let mut command = [0u8; 16];
         let size = if last > u64::from(u32::MAX) {
             command[0] = if write { WRITE_16 } else { READ_16 };
@@ -254,6 +262,7 @@ impl Disk for Unit {
             write,
         };
         let moved = run(&self.bot, self.lun, &command[..size], data).await?;
+
         if u64::from(moved) != len {
             return Err(Status::Internal);
         }

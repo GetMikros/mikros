@@ -30,6 +30,7 @@ impl Pack {
             let Some(outline) = outline(path) else {
                 continue;
             };
+
             if let Some(fill) = &path.fill
                 && let Some(paint) = paint(&fill.paint)
             {
@@ -51,6 +52,7 @@ impl Pack {
                         Cap::Round => ts::LineCap::Round,
                         Cap::Square => ts::LineCap::Square,
                     },
+
                     line_join: match stroke.join {
                         Join::Miter => ts::LineJoin::Miter,
                         Join::Round => ts::LineJoin::Round,
@@ -58,6 +60,7 @@ impl Pack {
                     },
                     dash: None,
                 };
+
                 pixmap.stroke_path(&outline, &paint, &line, transform, None);
             }
         }
@@ -72,6 +75,7 @@ impl Pack {
                 (a << 24) | (r << 16) | (g << 8) | b
             })
             .collect();
+
         let at = |v: f32| (v * scale).round() as i32;
         Some(Image {
             size,
@@ -97,6 +101,7 @@ fn outline(path: &Path) -> Option<ts::Path> {
                 let (x, y) = next();
                 builder.line_to(x, y);
             }
+
             Verb::Quad => {
                 let ((x1, y1), (x, y)) = (next(), next());
                 builder.quad_to(x1, y1, x, y);
@@ -105,6 +110,7 @@ fn outline(path: &Path) -> Option<ts::Path> {
                 let ((x1, y1), (x2, y2), (x, y)) = (next(), next(), next());
                 builder.cubic_to(x1, y1, x2, y2, x, y);
             }
+
             Verb::Close => builder.close(),
         }
     }
@@ -120,6 +126,7 @@ fn colour([r, g, b, a]: [u8; 4]) -> ts::Color {
 fn paint(paint: &Paint) -> Option<ts::Paint<'static>> {
     let shader = match paint {
         Paint::Solid(c) => ts::Shader::SolidColor(colour(*c)),
+
         Paint::Linear {
             start,
             end,
@@ -159,6 +166,7 @@ fn parts(gradient: &Gradient) -> (Vec<ts::GradientStop>, ts::SpreadMode, ts::Tra
         .iter()
         .map(|s| ts::GradientStop::new(s.offset, colour(s.colour)))
         .collect();
+
     let spread = match gradient.spread {
         Spread::Pad => ts::SpreadMode::Pad,
         Spread::Reflect => ts::SpreadMode::Reflect,
@@ -209,6 +217,7 @@ mod tests {
         path.verbs = vec![Verb::Move, Verb::Line, Verb::Line, Verb::Line, Verb::Close];
         path.points = vec![(0.0, 0.0), (24.0, 0.0), (24.0, 24.0), (0.0, 24.0)];
         path.stroke = None;
+
         path.fill = Some(Fill {
             rule: FillRule::NonZero,
             paint: Paint::Linear {
@@ -222,6 +231,7 @@ mod tests {
         pack.cursors[0].frames[0].paths = vec![path];
         let image = pack.rasterize(&pack.cursors[0], 0, 24).unwrap();
         let (left, right) = (image.pixels[12 * 24], image.pixels[12 * 24 + 23]);
+
         // Red and opaque at the start, mostly blue and half transparent at
         // the end.
         assert!(

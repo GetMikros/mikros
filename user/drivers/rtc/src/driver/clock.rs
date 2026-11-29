@@ -62,6 +62,7 @@ impl Clock {
             seconds: self.read(SECONDS),
             minutes: self.read(MINUTES),
             hours: self.read(HOURS),
+
             weekday: 0,
             day: self.read(DAY),
             month: self.read(MONTH),
@@ -75,11 +76,13 @@ impl Clock {
     pub fn get(&self) -> Result<i64, Status> {
         let format = Format::of(self.read(STATUS_B));
         let mut last: Option<Registers> = None;
+
         for _ in 0..READS_MAX {
             if !self.wait_for_update() {
                 return Err(Status::Io);
             }
             let read = self.registers();
+
             if last == Some(read) {
                 let seconds = crate::cmos::decode(&read, format).ok_or(Status::Io)?;
                 return seconds.checked_mul(NANOS_PER_SECOND).ok_or(Status::Io);
@@ -100,6 +103,7 @@ impl Clock {
         self.write(STATUS_B, status_b | SET);
         self.write(SECONDS, registers.seconds);
         self.write(MINUTES, registers.minutes);
+
         self.write(HOURS, registers.hours);
         self.write(WEEKDAY, registers.weekday);
         self.write(DAY, registers.day);

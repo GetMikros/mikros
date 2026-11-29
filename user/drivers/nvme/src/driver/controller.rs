@@ -21,6 +21,7 @@ const CREATE_IO_CQ: u8 = 0x05;
 const IDENTIFY: u8 = 0x06;
 const ABORT: u8 = 0x08;
 const SET_FEATURES: u8 = 0x09;
+
 /// Identify's CNS values, and the feature of the number of queues.
 const CNS_NAMESPACE: u32 = 0x00;
 const CNS_CONTROLLER: u32 = 0x01;
@@ -35,6 +36,7 @@ const IO_QUEUE: u16 = 1;
 /// How long a command may take before it is aborted, and how often the
 /// driver looks for such commands.
 pub const COMMAND_LIMIT: i64 = 30_000 * MS;
+
 const WATCH_PERIOD: i64 = 1000 * MS;
 /// How long the controller has to confirm that it stopped before its
 /// commands fail, after which it is reset (MIKSPEC-0080.R12).
@@ -83,6 +85,7 @@ pub struct Controller {
     pub unconfirmed: Unconfirmed,
     /// Set when a reset could not bring the I/O queues back.
     pub failed: Cell<bool>,
+
     /// The bus channel, which `Reconnect` replaces.
     pub pci: Rc<PciBus>,
     /// The device manager, once the driver has its channel, through which
@@ -113,6 +116,7 @@ fn text(bytes: &[u8]) -> String {
             }
         })
         .collect();
+
     String::from(text.trim())
 }
 
@@ -133,6 +137,7 @@ impl Controller {
         spawner: &Spawner,
     ) -> Result<Rc<Controller>, Status> {
         let device = pci.get();
+
         let bar = bus(device.get_bar(0).await)?.bar;
 
         let regs = Rc::new(Regs::new(Mmio::map(
@@ -144,6 +149,7 @@ impl Controller {
         bus(device.set_bus_master(true).await)?;
         let bti = bus(device.get_bti().await)?.bti;
         regs.disable(reactor).await.map_err(|_| Status::Internal)?;
+
         let admin = Rc::new(QueuePair::new(
             0,
             ADMIN_ENTRIES,
@@ -175,6 +181,7 @@ impl Controller {
             io_vector,
             dma,
             bti,
+
             process,
             pages: RefCell::new(alloc::vec![page]),
             resetting: Cell::new(false),
@@ -184,6 +191,7 @@ impl Controller {
             manager: RefCell::new(None),
             _interrupts: interrupts,
         });
+
         controller.create_io_queues().await?;
         spawner.spawn(watch(controller.clone(), reactor.clone(), spawner.clone()));
         Ok(controller)
@@ -209,6 +217,7 @@ impl Controller {
             ..Command::default()
         };
         self.admin.submit(cq).await?;
+
         let sq = Command {
             opcode: CREATE_IO_SQ,
             prp1: io.submission.physical(0),
@@ -225,6 +234,7 @@ impl Controller {
         let page = self.page()?;
         let mut ids = Vec::new();
         let mut after = 0;
+
         loop {
             identify(&self.admin, &page, CNS_ACTIVE_NAMESPACES, after).await?;
             let mut bytes = [0u8; PAGE as usize];
@@ -233,6 +243,7 @@ impl Controller {
                 .map(|i| le32(&bytes, 4 * i))
                 .take_while(|&nsid| nsid != 0)
                 .collect();
+
             let full = found.len() == 1024;
             ids.extend_from_slice(&found);
             match found.last() {
@@ -248,6 +259,7 @@ impl Controller {
             let flbas = page.read8(26);
             let format = u64::from(flbas & 0xF | (flbas >> 1) & 0x30);
             let lbaf = page.read32(128 + 4 * format);
+
             namespaces.push(NamespaceInfo {
                 nsid,
                 blocks,
@@ -255,6 +267,7 @@ impl Controller {
                 metadata: lbaf as u16,
             });
         }
+
         self.give_page(page);
         Ok(namespaces)
     }
@@ -304,6 +317,7 @@ impl Controller {
                 Error,
                 "nvme: the controller did not stop; asking for its reset"
             );
+
             self.unconfirmed.note();
             let manager = self.manager.borrow().clone();
             if let Some(manager) = manager {
@@ -319,6 +333,7 @@ impl Controller {
             Ok(()) => self.create_io_queues().await,
             Err(status) => Err(status),
         };
+
         self.failed.set(created.is_err());
         if created.is_ok() {
             self.io.resume();
@@ -372,6 +387,7 @@ async fn identify_controller(
         n => (page_min << n.min(9)).min(TRANSFER_MAX),
     };
     let oncs = u16::from_le_bytes([bytes[520], bytes[521]]);
+
     Ok(Identity {
         serial: text(&bytes[4..24]),
         model: text(&bytes[24..64]),
@@ -410,11 +426,13 @@ async fn interrupts(
             }
             let raw = interrupt.raw();
             let reactor = reactor.clone();
+
             spawner.spawn(async move {
                 while reactor.signals(raw, SIGNALED).await.is_ok() {
                     // Acknowledged first, so that a completion posted
                     // while the queues are read signals again.
                     let _ = mikros_rt::hardware::interrupt_ack(raw);
+
                     for queue in &mine {
                         queue.process();
                     }
@@ -428,6 +446,7 @@ async fn interrupts(
     let (pci, queues) = (pci.clone(), [admin.clone(), io.clone()]);
     let raw = event.raw();
     let reactor = reactor.clone();
+
     spawner.spawn(async move {
         while reactor.signals(raw, SIGNALED).await.is_ok() {
             for queue in &queues {
@@ -465,12 +484,14 @@ async fn watch(controller: Rc<Controller>, reactor: Reactor, spawner: Spawner) {
                         queue.set_abort(cid, Abort::Sent);
                         let (controller, queue) = (controller.clone(), queue.clone());
                         let reactor = reactor.clone();
+
                         spawner.spawn(async move {
                             let command = Command {
                                 opcode: ABORT,
                                 cdw: [u32::from(queue.id) | u32::from(cid) << 16, 0, 0, 0, 0, 0],
                                 ..Command::default()
                             };
+
                             match controller.admin.submit(command).await {
                                 Ok(dw0) if dw0 & 1 == 0 => queue.set_abort(cid, Abort::Done(now())),
                                 Err(Failure::Reset) => {}

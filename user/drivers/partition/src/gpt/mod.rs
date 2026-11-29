@@ -32,6 +32,7 @@ const NAME_UNITS: usize = 36;
 pub struct Header {
     pub disk_guid: [u8; 16],
     pub my_lba: u64,
+
     pub alternate_lba: u64,
     pub first_usable_lba: u64,
     pub last_usable_lba: u64,
@@ -47,6 +48,7 @@ pub struct Header {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Partition {
     pub index: u32,
+
     pub type_guid: [u8; 16],
     pub guid: [u8; 16],
     pub first_lba: u64,
@@ -79,6 +81,7 @@ pub fn whole_disk_guid(identifier: &str, serial: &str) -> String {
 /// 0x04C11DB7, starting at all ones and inverted at the end.
 pub fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0u32;
+
     for &byte in bytes {
         crc ^= u32::from(byte);
         for _ in 0..8 {
@@ -100,6 +103,7 @@ pub fn header(block: &[u8], lba: u64) -> Option<Header> {
     if block.len() < HEADER_MIN as usize || &block[..8] != SIGNATURE {
         return None;
     }
+
     let size = u32_at(block, 12);
     if size < HEADER_MIN || size as usize > block.len() {
         return None;
@@ -121,6 +125,7 @@ pub fn header(block: &[u8], lba: u64) -> Option<Header> {
         entry_size: u32_at(block, 84),
         entries_crc32: u32_at(block, 88),
     };
+
     let sized = header.entry_size >= ENTRY_MIN && header.entry_size % 8 == 0;
     let placed = header.my_lba == lba && header.entries_lba != lba;
     (sized && placed).then_some(header)
@@ -151,6 +156,7 @@ impl Header {
             let name = char::decode_utf16(units.take_while(|&u| u != 0))
                 .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
                 .collect();
+
             Some(Partition {
                 index: i as u32 + 1,
                 type_guid,
@@ -161,6 +167,7 @@ impl Header {
                 name,
             })
         });
+
         Some(found.collect())
     }
 }
@@ -182,6 +189,7 @@ pub fn guid_string(guid: &[u8; 16]) -> String {
             text.push('-');
         }
         let reversed = n < 3;
+
         for i in 0..field.len() {
             let byte = if reversed {
                 field[field.len() - 1 - i]

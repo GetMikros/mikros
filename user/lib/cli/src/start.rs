@@ -19,6 +19,7 @@ const COMPLETE: &str = "MSH_COMPLETE";
 /// system things that completion offers.
 pub fn start(spec: &'static Spec, list: Lister) -> Run {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+
     if std::env::var(COMPLETE).is_ok_and(|v| v == "1") {
         let mut out = std::io::stdout().lock();
         for (value, what) in candidates(spec, &arguments, list) {
@@ -42,6 +43,7 @@ pub fn start(spec: &'static Spec, list: Lister) -> Run {
             }
             std::process::exit(i32::from(SUCCESS));
         }
+
         Parsed::Invalid(why) => {
             let paint = Paint::new(
                 None,

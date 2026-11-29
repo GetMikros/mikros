@@ -29,6 +29,7 @@ pub fn candidates(spec: &'static Spec, words: &[String], list: Lister) -> Vec<Ca
         if let Some(_kind) = wanting.take() {
             continue;
         }
+
         if ended || word == "-" || !word.starts_with('-') {
             match here.subcommands.iter().find(|s| s.name == word) {
                 Some(sub) if operands == 0 && !ended => path.push(sub.name),
@@ -39,6 +40,7 @@ pub fn candidates(spec: &'static Spec, words: &[String], list: Lister) -> Vec<Ca
             }
             continue;
         }
+
         if word == "--" {
             ended = true;
             continue;
@@ -64,6 +66,7 @@ pub fn candidates(spec: &'static Spec, words: &[String], list: Lister) -> Vec<Ca
             }
             return Vec::new();
         }
+
         return options
             .iter()
             .flat_map(|o| names(o).into_iter().map(move |n| (n, o.help.to_string())))
@@ -80,6 +83,7 @@ pub fn candidates(spec: &'static Spec, words: &[String], list: Lister) -> Vec<Ca
                 .map(|s| (s.name.to_string(), first_line(s.about))),
         );
     }
+
     let operand = here
         .operands
         .get(operands)
@@ -102,6 +106,7 @@ fn takes_next(options: &[&'static Opt], word: &str) -> Option<Kind> {
             .find(|o| !o.long.is_empty() && o.long == long)?;
         return option.value.map(|(_, k)| k);
     }
+
     // In a group, the first short option that takes a value takes the
     // rest of the word, or the next word when it ends the group.
     let shorts: Vec<char> = word[1..].chars().collect();
@@ -139,6 +144,7 @@ fn values(kind: Kind, prefix: &str, list: Lister) -> Vec<Candidate> {
             .map(|n| (n, String::new()))
             .collect()
     };
+
     match kind {
         Kind::Choice(words) => plain(words.iter().map(|w| w.to_string()).collect()),
         Kind::File | Kind::Path => entries(prefix, false),
@@ -155,6 +161,7 @@ fn entries(prefix: &str, folders: bool) -> Vec<Candidate> {
         Some(at) => (&prefix[..=at], &prefix[at + 1..]),
         None => ("", prefix),
     };
+
     let read = match folder {
         "" => Path::new("."),
         folder => Path::new(folder),
@@ -170,6 +177,7 @@ fn entries(prefix: &str, folders: bool) -> Vec<Candidate> {
             if !name.starts_with(start) || (name.starts_with('.') && !start.starts_with('.')) {
                 return None;
             }
+
             let is_folder = e.metadata().is_ok_and(|m| m.is_dir());
             match (is_folder, folders) {
                 (true, _) => Some((format!("{folder}{name}/"), String::new())),
@@ -178,6 +186,7 @@ fn entries(prefix: &str, folders: bool) -> Vec<Candidate> {
             }
         })
         .collect();
+
     found.sort();
     found
 }
@@ -192,9 +201,11 @@ mod tests {
             Opt::long("json", "write JSON"),
             Opt::short('n', "how many").takes("count", Kind::Int),
         ],
+
         subcommands: &[
             Spec {
                 operands: &[Operand::one("name", Kind::Service, "the service")],
+
                 options: &[Opt::both("force", 'f', "do it anyway")],
                 ..Spec::new("stop", "Stops a service.\nMore.")
             },
@@ -221,6 +232,7 @@ mod tests {
                 .map(|n| n.to_string())
                 .collect()
         };
+
         let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         candidates(&TOOL, &words, &list)
             .into_iter()
@@ -237,6 +249,7 @@ mod tests {
             ask(&["stop", "-"]),
             ["-f", "--force", "--json", "-n", "--help", "--color"]
         );
+
         assert_eq!(ask(&["stop", "l"]), ["logsvc"]);
         assert_eq!(ask(&["stop", "-f", ""]), ["logsvc", "termsvc"]);
         assert_eq!(ask(&["kind", "ada", ""]), ["standard", "admin"]);
@@ -262,6 +275,7 @@ mod tests {
         std::fs::write(dir.join("file"), "").unwrap();
         std::fs::write(dir.join(".hidden"), "").unwrap();
         let prefix = format!("{}/", dir.display());
+
         let names = |found: Vec<Candidate>| -> Vec<String> {
             found
                 .into_iter()

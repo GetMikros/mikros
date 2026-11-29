@@ -14,6 +14,7 @@ use crate::driver::hub::{Hub, KeyboardLeds, NoLeds};
 use crate::driver::ports::ControllerPorts;
 use crate::ps2::controller::Controller;
 use crate::ps2::mouse::{self, Protocol};
+
 use crate::ps2::scancode::Decoder;
 use crate::ps2::{KEYBOARD_LEDS, keyboard_set_2};
 use alloc::rc::Rc;
@@ -27,6 +28,7 @@ use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::hardware::IoPorts;
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverReconnectResponse, DriverRequest,
     DriverStartRequest, DriverStartResponse, DriverStopResponse,
@@ -76,6 +78,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverAsyncServer::new(end, reactor.clone());
     let process = managed.header.process.raw();
@@ -95,6 +98,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         continue;
                     }
                     let channel = request.bus.take();
+
                     match start(request, process, &reactor, &spawner).await {
                         Ok(r) => {
                             running = Some(r);
@@ -104,6 +108,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
@@ -119,6 +124,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -141,6 +147,7 @@ fn enable_ports(
 ) -> Result<ControllerPorts, Status> {
     let mut enabled = Vec::new();
     let mut bases = Vec::new();
+
     for (resource, base, size) in ports {
         let (Ok(base), Ok(count)) = (u16::try_from(base), u16::try_from(size)) else {
             return Err(Status::InvalidArgs);
@@ -177,6 +184,7 @@ fn keyboard_info() -> DeviceInfo {
         bus: Bus::Ps2,
         vendor: 0,
         product: 0,
+
         version: 0,
         event_types: 1 << EV_SYN | 1 << EV_KEY | 1 << EV_LED,
         keys: Decoder::keys(),
@@ -196,12 +204,14 @@ fn mouse_info(protocol: Protocol) -> DeviceInfo {
     if protocol.has_wheel() {
         relative_axes |= 1 << REL_WHEEL;
     }
+
     DeviceInfo {
         name: "PS/2 mouse".into(),
         bus: Bus::Ps2,
         vendor: 0,
         product: 0,
         version: 0,
+
         event_types: 1 << EV_SYN | 1 << EV_KEY | 1 << EV_REL,
         keys,
         relative_axes,
@@ -219,6 +229,7 @@ async fn start(
     let mut resources = Vec::new();
     let mut ports = Vec::new();
     let mut irqs = Vec::new();
+
     for resource in request.resources {
         match mikros_rt::hardware::resource(resource.raw()) {
             Ok(r) if r.kind == KIND_IOPORT => ports.push((resource, r.base, r.size)),
@@ -229,6 +240,7 @@ async fn start(
             _ => resources.push(resource),
         }
     }
+
     let ports = enable_ports(ports, process).inspect_err(|_| {
         mikros_rt::log!(Error, "ps2: the device has no usable I/O ports");
     })?;
@@ -243,6 +255,7 @@ async fn start(
         present.first = false;
     }
     let mut protocol = Protocol::Standard;
+
     if present.second {
         match mouse::setup(&mut controller, &mut |_, _| {}) {
             Ok(p) => protocol = p,
@@ -263,6 +276,7 @@ async fn start(
         .enable_interrupts(present)
         .map_err(|_| Status::Io)?;
     let hub = Rc::new(Hub::new(controller));
+
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
     let mut keyboard = None;
     if present.first {
@@ -279,6 +293,7 @@ async fn start(
         let decoder = RefCell::new(mouse::Decoder::new(protocol));
         let _ = hub.mouse.set((decoder, Rc::downgrade(&device)));
         device.publish(&manager, spawner).await?;
+
         mikros_rt::log!(
             Info,
             "ps2: published the mouse, protocol {}",
@@ -294,6 +309,7 @@ async fn start(
     // Bytes that came before the interrupts were on.
     hub.drain();
     spawner.spawn(keep(manager));
+
     Ok(Running {
         _resources: resources,
         _interrupts: interrupts,
@@ -326,12 +342,14 @@ async fn watch(hub: Rc<Hub>, interrupts: Rc<Vec<OwnedHandle>>, at: usize, reacto
         // so the buffer is looked at again once the line is open, and
         // read, until it is empty with the line open.
         let mut rounds = 0u32;
+
         loop {
             hub.drain();
             let _ = mikros_rt::hardware::interrupt_ack(raw);
             if !hub.pending() {
                 break;
             }
+
             // A controller that always has a byte, and a line that opens
             // and fills again, must not keep the other tasks from running.
             rounds += 1;

@@ -42,6 +42,7 @@ impl Bitmap {
     pub(crate) fn set(&mut self, cluster: u32, used: bool) -> usize {
         let i = cluster - 2;
         let byte = (i / 8) as usize;
+
         if bit(&self.bytes, i) != used {
             self.bytes[byte] ^= 1 << (i % 8);
             match used {
@@ -59,6 +60,7 @@ impl Bitmap {
             return None;
         }
         let start = self.index(from);
+
         [
             (start, self.count),
             (0, start.saturating_add(len - 1).min(self.count)),
@@ -66,6 +68,7 @@ impl Bitmap {
         .into_iter()
         .find_map(|(lo, hi)| {
             let mut run = 0;
+
             for i in lo..hi {
                 run = if bit(&self.bytes, i) { 0 } else { run + 1 };
                 if run == len {
@@ -83,6 +86,7 @@ impl Bitmap {
             return None;
         }
         let start = self.index(from);
+
         let found = (start..self.count)
             .chain(0..start)
             .filter(|&i| !bit(&self.bytes, i))

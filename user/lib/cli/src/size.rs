@@ -10,6 +10,7 @@ pub fn parse(text: &str) -> Option<u64> {
         .unwrap_or(text.len());
     let (number, suffix) = text.split_at(digits);
     let number: u64 = number.parse().ok()?;
+
     let factor: u64 = match suffix {
         "" | "B" => 1,
         "K" => 1 << 10,
@@ -17,6 +18,7 @@ pub fn parse(text: &str) -> Option<u64> {
         "G" => 1 << 30,
         "T" => 1 << 40,
         "KB" => 1_000,
+
         "MB" => 1_000_000,
         "GB" => 1_000_000_000,
         "TB" => 1_000_000_000_000,
@@ -32,6 +34,7 @@ pub fn human(bytes: u64) -> String {
     if bytes < 1024 {
         return bytes.to_string();
     }
+
     let mut unit = 0;
     let mut scale: u128 = 1024;
     while unit + 1 < UNITS.len() && u128::from(bytes) >= scale * 1024 {
@@ -63,6 +66,7 @@ mod tests {
         assert_eq!(parse("2M"), Some(2 << 20));
         assert_eq!(parse("1G"), Some(1 << 30));
         assert_eq!(parse("3KB"), Some(3000));
+
         assert_eq!(parse("1MB"), Some(1_000_000));
         assert_eq!(parse("7B"), Some(7));
         assert_eq!(parse("K"), None);
@@ -78,6 +82,7 @@ mod tests {
         assert_eq!(human(1024), "1.0K");
         assert_eq!(human(1025), "1.1K");
         assert_eq!(human(4300), "4.2K");
+
         assert_eq!(human(10 * 1024), "10K");
         assert_eq!(human(10 * 1024 + 1), "11K");
         assert_eq!(human((1 << 20) - 1), "1.0M");

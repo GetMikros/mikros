@@ -94,6 +94,7 @@ impl QueuePair {
         process: sys::Handle,
     ) -> Result<QueuePair, Status> {
         let n = u64::from(entries);
+
         let submission = Contiguous::new(dma, bti, process, SQE * n, false)?;
         let completion = Contiguous::new(dma, bti, process, CQE * n, false)?;
 
@@ -103,6 +104,7 @@ impl QueuePair {
             submission,
             completion,
             regs,
+
             state: RefCell::new(State {
                 tail: 0,
                 head: 0,
@@ -120,6 +122,7 @@ impl QueuePair {
     pub async fn submit(&self, command: Command) -> Result<u32, Failure> {
         let cid = poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
+
             if !state.paused
                 && let Some(cid) = state.free.pop()
             {
@@ -137,6 +140,7 @@ impl QueuePair {
             for (i, dword) in command.entry(cid).iter().enumerate() {
                 sq.write32(at + 4 * i as u64, *dword);
             }
+
             state.in_flight.insert(
                 cid,
                 InFlight {
@@ -147,6 +151,7 @@ impl QueuePair {
                     waker: None,
                 },
             );
+
             state.tail = (state.tail + 1) % self.entries;
             fence(Ordering::SeqCst);
             self.regs.ring_submission(self.id, state.tail);
@@ -158,6 +163,7 @@ impl QueuePair {
                 .in_flight
                 .get_mut(&cid)
                 .expect("the command is in flight");
+
             match command.result {
                 Some(result) => Poll::Ready(result),
                 None => {
@@ -167,6 +173,7 @@ impl QueuePair {
             }
         })
         .await;
+
         self.release(cid);
         result
     }
@@ -213,6 +220,7 @@ impl QueuePair {
                     });
                     wakers.extend(command.waker.take());
                 }
+
                 state.head += 1;
                 if state.head == self.entries {
                     state.head = 0;
@@ -261,6 +269,7 @@ impl QueuePair {
     /// has been reset.
     pub fn restart(&self) {
         let mut wakers = Vec::new();
+
         {
             let mut state = self.state.borrow_mut();
             for command in state.in_flight.values_mut() {
@@ -273,6 +282,7 @@ impl QueuePair {
             state.head = 0;
             state.phase = true;
         }
+
         self.submission.zero();
         self.completion.zero();
         for waker in wakers {
