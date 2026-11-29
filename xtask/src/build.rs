@@ -348,8 +348,8 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let headers = crate::vulkan::headers()?.join("include");
             let components = crate::components::all()?;
             let edition = boot.edition();
-            // What only test images hold is built for them alone, and what
 
+            // What only test images hold is built for them alone, and what
             // only the desktop edition holds for it and the test images.
             let built = |runtime| -> Vec<String> {
                 components
@@ -502,9 +502,9 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // The time zones, which the root partition gets with the rest
             // of the system version.
             early.extend(crate::tzdata::members(&crate::tzdata::zoneinfo()?)?);
+
             // The services that need the root file system, and what they
             // load, are only in the whole system, so that the service
-
             // manager starts them once the root is available.
             let login = login_members(
                 kind,
@@ -521,22 +521,22 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 .chain(&stand_ins.apps)
                 .map(|(at, path)| (at.as_str(), path.as_path()))
                 .collect();
-            // The desktop system: the whole system with what the stand-ins
 
+            // The desktop system: the whole system with what the stand-ins
             // install and their account, and without the session settings
             // when a stand-in is needed for the desktop to count as
             // installed.
+            let installed = stand_ins
+                .installs
+                .iter()
+                .map(|(at, path)| (at.as_str(), path.as_path()));
+
             let desktop_members: Vec<(&str, &Path)> = if with_desktop {
                 whole
                     .iter()
                     .copied()
                     .filter(|&(at, _)| !(stand_ins.enables_desktop && at == SESSION_SETTINGS))
-                    .chain(
-                        stand_ins
-                            .installs
-                            .iter()
-                            .map(|(at, path)| (at.as_str(), path.as_path())),
-                    )
+                    .chain(installed)
                     .collect()
             } else {
                 Vec::new()
@@ -594,8 +594,8 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     let image = boot_image(kind, "dawn-tests.img", &dawn)?;
                     println!("built    {}", image.display());
                     dawn_image = Some(image);
-                    // The Dawn run's desktop system: the desktop run's
 
+                    // The Dawn run's desktop system: the desktop run's
                     // system with its shell probe's switcher part replaced
                     // by the Dawn window program.
                     if with_desktop {
@@ -830,111 +830,95 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let dynamic_linker = crate::sysroot::dir().join("libraries/ld-mikros.dlib");
             let greeting = crate::workspace_root().join("user/tests/hello-c/greeting.txt");
             // The process manager tests serve this image, in which the
-
             // probe takes the service manager's place.
-            let launcher = archive(
-                kind,
-                "launcher.img",
-                &[
-                    ("system/servicemgr", probe.as_path()),
-                    ("system/bin/probe", probe.as_path()),
-                    ("system/bin/hello", hello.as_path()),
-                    ("system/bin/hello-dynamic", hello_dynamic.as_path()),
-                    ("system/bin/raw-syscall", raw_syscall.as_path()),
-                    ("system/bin/memfd-c", memfd_c.as_path()),
-                    ("system/bin/handles-c", handles_c.as_path()),
-                    // Applications that the boot image provides.
-                    ("apps/test/bin/hello", hello.as_path()),
-                    ("apps/test/bin/hello-dynamic", hello_dynamic.as_path()),
-                    ("apps/test/bin/raw-syscall", raw_syscall.as_path()),
-                    // An app's bundle, and program manifests.
-                    ("apps/test.app/bin/hello", hello_dynamic.as_path()),
-                    ("system/programs/system.prog.yaml", prog.as_path()),
-                    ("system/programs/system.closed.yaml", closed.as_path()),
-                    ("system/programs/system.bad.yaml", bad.as_path()),
-                    // The session manager's app ID, which the probe takes
-                    // to drive Elevations.
-                    ("system/programs/system.sessionmgr.yaml", sessions.as_path()),
-                    // A command, which the probe runs as another binary.
-                    ("system/bin/probe-command", probe.as_path()),
-                    (
-                        "system/programs/system.probe-command.yaml",
-                        command.as_path(),
-                    ),
-                    ("system/bin/hello-std", hello_std.as_path()),
-                    ("system/bin/spawn-std", spawn_std.as_path()),
-                    ("system/bin/msh", msh.as_path()),
-                    ("system/bin/msh-check", msh_check.as_path()),
-                    ("system/share/msh/options.msh", msh_options.as_path()),
-                    ("system/bin/spawn-child", spawn_child.as_path()),
-                    // Scripts and a text file, which hello-c starts.
-                    ("system/bin/spawn-script", &spawn_c.join("spawn-script")),
-                    (
-                        "system/bin/script-of-script",
-                        &spawn_c.join("script-of-script"),
-                    ),
-                    (
-                        "system/bin/script-without-interpreter",
-                        &spawn_c.join("script-without-interpreter"),
-                    ),
-                    ("system/bin/not-a-program", &spawn_c.join("not-a-program")),
-                    ("system/libraries/ld-mikros.dlib", dynamic_linker.as_path()),
-                    (
-                        "system/libraries/libwayland.dlib",
-                        wayland.library.as_path(),
-                    ),
-                    ("system/bin/wayland-c", wayland_c.as_path()),
-                    ("system/bin/cxx", cxx_dynamic.as_path()),
-                    ("system/bin/cxx-static", cxx_static.as_path()),
-                    (
-                        "system/libraries/libc++.dlib",
-                        &sysroot_lib.join("libc++.dlib"),
-                    ),
-                    (
-                        "system/libraries/libc++abi.dlib",
-                        &sysroot_lib.join("libc++abi.dlib"),
-                    ),
-                    (
-                        "system/libraries/libunwind.dlib",
-                        &sysroot_lib.join("libunwind.dlib"),
-                    ),
-                    ("system/bin/library-user", library_user.as_path()),
-                    ("system/libraries/libgreet.1.dlib", greet.as_path()),
-                    ("system/share/decoy/libgreet.1.dlib", decoy.as_path()),
-                    ("system/libraries/libnonote.1.dlib", no_note.as_path()),
-                    (
-                        "system/bin/tally-cmake-user",
-                        &cmake_tree.join("bin/tally-cmake-user"),
-                    ),
-                    (
-                        "system/libraries/libtally-cmake.dlib",
-                        &cmake_tree.join("libraries/libtally-cmake.dlib"),
-                    ),
-                    (
-                        "system/libraries/libbase-cmake.dlib",
-                        &cmake_tree.join("libraries/libbase-cmake.dlib"),
-                    ),
-                    (
-                        "system/bin/tally-meson-user",
-                        &meson_tree.join("bin/tally-meson-user"),
-                    ),
-                    (
-                        "system/libraries/libtally-meson.dlib",
-                        &meson_tree.join("libraries/libtally-meson.dlib"),
-                    ),
-                    (
-                        "system/libraries/libbase-meson.dlib",
-                        &meson_tree.join("libraries/libbase-meson.dlib"),
-                    ),
-                    ("system/share/hello/greeting.txt", greeting.as_path()),
-                ],
-                &[],
-                &[
-                    ("system/share/hello/near", "greeting.txt"),
-                    ("system/share/hello/far", "/system/share/hello/greeting.txt"),
-                    ("system/bin/app-hello", "../../apps/test/bin/hello"),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let launcher_files: &[(&str, &Path)] = &[
+                ("system/servicemgr", probe.as_path()),
+                ("system/bin/probe", probe.as_path()),
+                ("system/bin/hello", hello.as_path()),
+                ("system/bin/hello-dynamic", hello_dynamic.as_path()),
+                ("system/bin/raw-syscall", raw_syscall.as_path()),
+                ("system/bin/memfd-c", memfd_c.as_path()),
+                ("system/bin/handles-c", handles_c.as_path()),
+
+                // Applications that the boot image provides.
+                ("apps/test/bin/hello", hello.as_path()),
+                ("apps/test/bin/hello-dynamic", hello_dynamic.as_path()),
+                ("apps/test/bin/raw-syscall", raw_syscall.as_path()),
+
+                // An app's bundle, and program manifests.
+                ("apps/test.app/bin/hello", hello_dynamic.as_path()),
+                ("system/programs/system.prog.yaml", prog.as_path()),
+                ("system/programs/system.closed.yaml", closed.as_path()),
+                ("system/programs/system.bad.yaml", bad.as_path()),
+
+                // The session manager's app ID, which the probe takes
+                // to drive Elevations.
+                ("system/programs/system.sessionmgr.yaml", sessions.as_path()),
+
+                // A command, which the probe runs as another binary.
+                ("system/bin/probe-command", probe.as_path()),
+                ("system/programs/system.probe-command.yaml", command.as_path()),
+
+                ("system/bin/hello-std", hello_std.as_path()),
+                ("system/bin/spawn-std", spawn_std.as_path()),
+                ("system/bin/msh", msh.as_path()),
+                ("system/bin/msh-check", msh_check.as_path()),
+                ("system/share/msh/options.msh", msh_options.as_path()),
+                ("system/bin/spawn-child", spawn_child.as_path()),
+
+                // Scripts and a text file, which hello-c starts.
+                ("system/bin/spawn-script", &spawn_c.join("spawn-script")),
+                ("system/bin/script-of-script", &spawn_c.join("script-of-script")),
+                (
+                    "system/bin/script-without-interpreter",
+                    &spawn_c.join("script-without-interpreter"),
+                ),
+                ("system/bin/not-a-program", &spawn_c.join("not-a-program")),
+
+                ("system/libraries/ld-mikros.dlib", dynamic_linker.as_path()),
+                ("system/libraries/libwayland.dlib", wayland.library.as_path()),
+                ("system/bin/wayland-c", wayland_c.as_path()),
+                ("system/bin/cxx", cxx_dynamic.as_path()),
+                ("system/bin/cxx-static", cxx_static.as_path()),
+                ("system/libraries/libc++.dlib", &sysroot_lib.join("libc++.dlib")),
+                ("system/libraries/libc++abi.dlib", &sysroot_lib.join("libc++abi.dlib")),
+                ("system/libraries/libunwind.dlib", &sysroot_lib.join("libunwind.dlib")),
+
+                ("system/bin/library-user", library_user.as_path()),
+                ("system/libraries/libgreet.1.dlib", greet.as_path()),
+                ("system/share/decoy/libgreet.1.dlib", decoy.as_path()),
+                ("system/libraries/libnonote.1.dlib", no_note.as_path()),
+
+                ("system/bin/tally-cmake-user", &cmake_tree.join("bin/tally-cmake-user")),
+                (
+                    "system/libraries/libtally-cmake.dlib",
+                    &cmake_tree.join("libraries/libtally-cmake.dlib"),
+                ),
+                (
+                    "system/libraries/libbase-cmake.dlib",
+                    &cmake_tree.join("libraries/libbase-cmake.dlib"),
+                ),
+
+                ("system/bin/tally-meson-user", &meson_tree.join("bin/tally-meson-user")),
+                (
+                    "system/libraries/libtally-meson.dlib",
+                    &meson_tree.join("libraries/libtally-meson.dlib"),
+                ),
+                (
+                    "system/libraries/libbase-meson.dlib",
+                    &meson_tree.join("libraries/libbase-meson.dlib"),
+                ),
+                ("system/share/hello/greeting.txt", greeting.as_path()),
+            ];
+
+            let launcher_links = &[
+                ("system/share/hello/near", "greeting.txt"),
+                ("system/share/hello/far", "/system/share/hello/greeting.txt"),
+                ("system/bin/app-hello", "../../apps/test/bin/hello"),
+            ];
+
+            let launcher = archive(kind, "launcher.img", launcher_files, &[], launcher_links)?;
 
             println!("built    {}", launcher.display());
             let runner = user_build("port-tests", kind)?;
@@ -960,19 +944,15 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
 
             let broker_probe = user_build("broker-probe", kind)?;
             println!("built    {}", broker_probe.display());
+
             // The broker tests serve this image, in which the broker
             // probe takes the service manager's place.
-            let broker_image = test_image(
-                kind,
-                "broker.img",
-                &[
-                    ("system/servicemgr", broker_probe.as_path()),
-                    (
-                        "system/services/system.permbroker/permbroker",
-                        broker.as_path(),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let broker_files = [
+                ("system/servicemgr", broker_probe.as_path()),
+                ("system/services/system.permbroker/permbroker", broker.as_path()),
+            ];
+            let broker_image = test_image(kind, "broker.img", &broker_files)?;
 
             println!("built    {}", broker_image.display());
             let directory_probe = user_build("directory-probe", kind)?;
@@ -991,41 +971,33 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let broker_manifest =
                 crate::workspace_root().join("user/services/permbroker/permbroker.yaml");
 
-            let services_image = test_image(
-                kind,
-                "services.img",
-                &[
-                    ("system/servicemgr", services.as_path()),
-                    (
-                        "system/services/system.permbroker/permbroker",
-                        broker.as_path(),
-                    ),
-                    (
-                        "system/services/system.permbroker/service.yaml",
-                        broker_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.directory-probe/directory-probe",
-                        directory_probe.as_path(),
-                    ),
-                    (
-                        "system/services/system.directory-probe/service.yaml",
-                        directory_probe_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.restart-probe/service.yaml",
-                        restart_probe_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.demand-probe/service.yaml",
-                        demand_probe_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.demand-dep/service.yaml",
-                        demand_dep_manifest.as_path(),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let services_files: &[(&str, &Path)] = &[
+                ("system/servicemgr", services.as_path()),
+                ("system/services/system.permbroker/permbroker", broker.as_path()),
+                ("system/services/system.permbroker/service.yaml", broker_manifest.as_path()),
+
+                (
+                    "system/services/system.directory-probe/directory-probe",
+                    directory_probe.as_path(),
+                ),
+                (
+                    "system/services/system.directory-probe/service.yaml",
+                    directory_probe_manifest.as_path(),
+                ),
+
+                (
+                    "system/services/system.restart-probe/service.yaml",
+                    restart_probe_manifest.as_path(),
+                ),
+                (
+                    "system/services/system.demand-probe/service.yaml",
+                    demand_probe_manifest.as_path(),
+                ),
+                ("system/services/system.demand-dep/service.yaml", demand_dep_manifest.as_path()),
+            ];
+
+            let services_image = test_image(kind, "services.img", services_files)?;
 
             println!("built    {}", services_image.display());
             // The temporary file system test serves this image: the
@@ -1047,47 +1019,23 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let union_probe_manifest =
                 crate::workspace_root().join("user/tests/union-probe/union-probe.yaml");
 
-            let tmpfs_image = test_image(
-                kind,
-                "tmpfs.img",
-                &[
-                    ("system/servicemgr", services.as_path()),
-                    (
-                        "system/services/system.permbroker/permbroker",
-                        broker.as_path(),
-                    ),
-                    (
-                        "system/services/system.permbroker/service.yaml",
-                        broker_manifest.as_path(),
-                    ),
-                    ("system/services/system.tmpfs/tmpfs", tmpfs.as_path()),
-                    (
-                        "system/services/system.tmpfs/service.yaml",
-                        tmpfs_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.tmpfs-probe/tmpfs-probe",
-                        tmpfs_probe.as_path(),
-                    ),
-                    (
-                        "system/services/system.tmpfs-probe/service.yaml",
-                        tmpfs_probe_manifest.as_path(),
-                    ),
-                    ("system/services/system.union/union", union.as_path()),
-                    (
-                        "system/services/system.union/service.yaml",
-                        union_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.union-probe/union-probe",
-                        union_probe.as_path(),
-                    ),
-                    (
-                        "system/services/system.union-probe/service.yaml",
-                        union_probe_manifest.as_path(),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let tmpfs_files: &[(&str, &Path)] = &[
+                ("system/servicemgr", services.as_path()),
+                ("system/services/system.permbroker/permbroker", broker.as_path()),
+                ("system/services/system.permbroker/service.yaml", broker_manifest.as_path()),
+                ("system/services/system.tmpfs/tmpfs", tmpfs.as_path()),
+                ("system/services/system.tmpfs/service.yaml", tmpfs_manifest.as_path()),
+                ("system/services/system.tmpfs-probe/tmpfs-probe", tmpfs_probe.as_path()),
+                ("system/services/system.tmpfs-probe/service.yaml", tmpfs_probe_manifest.as_path()),
+                ("system/services/system.union/union", union.as_path()),
+                ("system/services/system.union/service.yaml", union_manifest.as_path()),
+
+                ("system/services/system.union-probe/union-probe", union_probe.as_path()),
+                ("system/services/system.union-probe/service.yaml", union_probe_manifest.as_path()),
+            ];
+
+            let tmpfs_image = test_image(kind, "tmpfs.img", tmpfs_files)?;
 
             println!("built    {}", tmpfs_image.display());
             // The log service test serves this image: the service manager,
@@ -1101,37 +1049,18 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             let log_probe_manifest =
                 crate::workspace_root().join("user/tests/log-probe/log-probe.yaml");
 
-            let log_image = test_image(
-                kind,
-                "log.img",
-                &[
-                    ("system/servicemgr", services.as_path()),
-                    (
-                        "system/services/system.permbroker/permbroker",
-                        broker.as_path(),
-                    ),
-                    (
-                        "system/services/system.permbroker/service.yaml",
-                        broker_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.logsvc/logsvc",
-                        log_service.as_path(),
-                    ),
-                    (
-                        "system/services/system.logsvc/service.yaml",
-                        log_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.log-probe/log-probe",
-                        log_probe.as_path(),
-                    ),
-                    (
-                        "system/services/system.log-probe/service.yaml",
-                        log_probe_manifest.as_path(),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let log_files: &[(&str, &Path)] = &[
+                ("system/servicemgr", services.as_path()),
+                ("system/services/system.permbroker/permbroker", broker.as_path()),
+                ("system/services/system.permbroker/service.yaml", broker_manifest.as_path()),
+                ("system/services/system.logsvc/logsvc", log_service.as_path()),
+                ("system/services/system.logsvc/service.yaml", log_manifest.as_path()),
+                ("system/services/system.log-probe/log-probe", log_probe.as_path()),
+                ("system/services/system.log-probe/service.yaml", log_probe_manifest.as_path()),
+            ];
+
+            let log_image = test_image(kind, "log.img", log_files)?;
 
             println!("built    {}", log_image.display());
             // The time service test serves this image: the service manager,
@@ -1143,39 +1072,22 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
 
             let time_probe = user_build("time-probe", kind)?;
             println!("built    {}", time_probe.display());
-            let probe_dir = crate::workspace_root().join("user/tests/time-probe");
+            let time_probe_manifest =
+                crate::workspace_root().join("user/tests/time-probe/time-probe.yaml");
 
-            let time_image = test_image(
-                kind,
-                "time.img",
-                &[
-                    ("system/servicemgr", services.as_path()),
-                    (
-                        "system/services/system.permbroker/permbroker",
-                        broker.as_path(),
-                    ),
-                    (
-                        "system/services/system.permbroker/service.yaml",
-                        broker_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.timesvc/timesvc",
-                        time_service.as_path(),
-                    ),
-                    (
-                        "system/services/system.timesvc/service.yaml",
-                        time_manifest.as_path(),
-                    ),
-                    (
-                        "system/services/system.time-probe/time-probe",
-                        time_probe.as_path(),
-                    ),
-                    (
-                        "system/services/system.time-probe/service.yaml",
-                        probe_dir.join("time-probe.yaml").as_path(),
-                    ),
-                ],
-            )?;
+            #[rustfmt::skip]
+            let time_files: &[(&str, &Path)] = &[
+                ("system/servicemgr", services.as_path()),
+                ("system/services/system.permbroker/permbroker", broker.as_path()),
+                ("system/services/system.permbroker/service.yaml", broker_manifest.as_path()),
+                ("system/services/system.timesvc/timesvc", time_service.as_path()),
+                ("system/services/system.timesvc/service.yaml", time_manifest.as_path()),
+
+                ("system/services/system.time-probe/time-probe", time_probe.as_path()),
+                ("system/services/system.time-probe/service.yaml", time_probe_manifest.as_path()),
+            ];
+
+            let time_image = test_image(kind, "time.img", time_files)?;
 
             println!("built    {}", time_image.display());
             // The terminal service test serves this image: the service
