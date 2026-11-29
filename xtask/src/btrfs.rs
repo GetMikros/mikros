@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The parts of the release that the shim builds from, as prefixes of
 /// their paths.
+#[rustfmt::skip]
 const PARTS: &[&str] = &[
     "COPYING",
     "LICENSES/",
@@ -22,6 +23,7 @@ const PARTS: &[&str] = &[
     "init/",
     "kernel/",
     "mm/",
+
     "block/",
     "fs/",
     "drivers/base/map.c",
@@ -34,12 +36,14 @@ const PARTS: &[&str] = &[
 /// as they are: library code, locking, the VFS, the page cache and its
 /// reclaim, the generic block code, credentials, and the crypto API with
 /// the hashes btrfs checksums with.
+#[rustfmt::skip]
 const LINUX: &[&str] = &[
     "lib/bitmap.c",
     "lib/bitrev.c",
     "lib/bsearch.c",
     "lib/cmdline.c",
     "lib/crc/crc32-main.c",
+
     "lib/crypto/sha256.c",
     "lib/crypto/utils.c",
     "lib/ctype.c",
@@ -52,6 +56,7 @@ const LINUX: &[&str] = &[
     "lib/iov_iter.c",
     "lib/kasprintf.c",
     "lib/kobject.c",
+
     "lib/kstrtox.c",
     "lib/list_sort.c",
     "lib/lockref.c",
@@ -62,6 +67,7 @@ const LINUX: &[&str] = &[
     "lib/math/int_sqrt.c",
     "lib/parser.c",
     "lib/percpu_counter.c",
+
     "lib/radix-tree.c",
     "lib/ratelimit.c",
     "lib/rbtree.c",
@@ -72,6 +78,7 @@ const LINUX: &[&str] = &[
     "lib/string.c",
     "lib/string_helpers.c",
     "lib/strncpy_from_user.c",
+
     "lib/strnlen_user.c",
     "lib/usercopy.c",
     "lib/uuid.c",
@@ -82,6 +89,7 @@ const LINUX: &[&str] = &[
     "lib/zlib_deflate/deflate_syms.c",
     "lib/zlib_deflate/deftree.c",
     "lib/zlib_inflate/inffast.c",
+
     "lib/zlib_inflate/inflate.c",
     "lib/zlib_inflate/inflate_syms.c",
     "lib/zlib_inflate/inftrees.c",
@@ -92,6 +100,7 @@ const LINUX: &[&str] = &[
     "lib/zstd/common/fse_decompress.c",
     "lib/zstd/common/zstd_common.c",
     "lib/zstd/compress/fse_compress.c",
+
     "lib/zstd/compress/hist.c",
     "lib/zstd/compress/huf_compress.c",
     "lib/zstd/compress/zstd_compress.c",
@@ -102,6 +111,7 @@ const LINUX: &[&str] = &[
     "lib/zstd/compress/zstd_fast.c",
     "lib/zstd/compress/zstd_lazy.c",
     "lib/zstd/compress/zstd_ldm.c",
+
     "lib/zstd/compress/zstd_opt.c",
     "lib/zstd/compress/zstd_preSplit.c",
     "lib/zstd/decompress/huf_decompress.c",
@@ -112,6 +122,7 @@ const LINUX: &[&str] = &[
     "lib/zstd/zstd_compress_module.c",
     "lib/zstd/zstd_decompress_module.c",
     "kernel/capability.c",
+
     "kernel/cred.c",
     "kernel/groups.c",
     "kernel/locking/mutex.c",
@@ -122,6 +133,7 @@ const LINUX: &[&str] = &[
     "kernel/locking/spinlock.c",
     "kernel/notifier.c",
     "kernel/nscommon.c",
+
     "kernel/nsproxy.c",
     "kernel/nstree.c",
     "kernel/pid.c",
@@ -132,6 +144,7 @@ const LINUX: &[&str] = &[
     "init/init_task.c",
     "mm/backing-dev.c",
     "mm/filemap.c",
+
     "mm/folio-compat.c",
     "mm/init-mm.c",
     "mm/list_lru.c",
@@ -142,6 +155,7 @@ const LINUX: &[&str] = &[
     "mm/shrinker.c",
     "mm/swap.c",
     "mm/truncate.c",
+
     "mm/util.c",
     "mm/vmscan.c",
     "mm/vmstat.c",
@@ -152,6 +166,7 @@ const LINUX: &[&str] = &[
     "block/fops.c",
     "drivers/base/map.c",
     "fs/attr.c",
+
     "fs/bad_inode.c",
     "fs/char_dev.c",
     "fs/d_path.c",
@@ -162,6 +177,7 @@ const LINUX: &[&str] = &[
     "fs/file_table.c",
     "fs/filesystems.c",
     "fs/fs-writeback.c",
+
     "fs/fs_context.c",
     "fs/fs_parser.c",
     "fs/fs_pin.c",
@@ -172,6 +188,7 @@ const LINUX: &[&str] = &[
     "fs/ioctl.c",
     "fs/iomap/buffered-io.c",
     "fs/iomap/direct-io.c",
+
     "fs/iomap/fiemap.c",
     "fs/iomap/ioend.c",
     "fs/iomap/iter.c",
@@ -182,6 +199,7 @@ const LINUX: &[&str] = &[
     "fs/namei.c",
     "fs/namespace.c",
     "fs/nsfs.c",
+
     "fs/open.c",
     "fs/pipe.c",
     "fs/pnode.c",
@@ -192,6 +210,7 @@ const LINUX: &[&str] = &[
     "fs/remap_range.c",
     "fs/seq_file.c",
     "fs/splice.c",
+
     "fs/stack.c",
     "fs/stat.c",
     "fs/statfs.c",
@@ -202,6 +221,7 @@ const LINUX: &[&str] = &[
     "security/commoncap.c",
     "crypto/algapi.c",
     "crypto/api.c",
+
     "crypto/blake2b_generic.c",
     "crypto/crc32c.c",
     "crypto/sha256.c",
@@ -213,6 +233,7 @@ const LINUX: &[&str] = &[
 /// The sections that the shim walks, renamed from the release's to names
 /// that the linker gives start and stop symbols: the initcalls of each
 /// level, and the static per-CPU variables.
+#[rustfmt::skip]
 const RENAMES: &[(&str, &str)] = &[
     (".initcallearly.init", "mikros_initcall_early"),
     (".initcall0.init", "mikros_initcall0"),
@@ -221,6 +242,7 @@ const RENAMES: &[(&str, &str)] = &[
     (".initcall1s.init", "mikros_initcall1"),
     (".initcall2.init", "mikros_initcall2"),
     (".initcall2s.init", "mikros_initcall2"),
+
     (".initcall3.init", "mikros_initcall3"),
     (".initcall3s.init", "mikros_initcall3"),
     (".initcall4.init", "mikros_initcall4"),
@@ -232,6 +254,7 @@ const RENAMES: &[(&str, &str)] = &[
     (".initcall7.init", "mikros_initcall7"),
     (".initcall7s.init", "mikros_initcall7"),
     (".initcallrootfs.init", "mikros_initcall5"),
+
     (".data..percpu", "mikros_percpu"),
     (".data..percpu..first", "mikros_percpu"),
     (".data..percpu..page_aligned", "mikros_percpu"),
@@ -453,20 +476,13 @@ fn crc32_table(source: &Path, linux: &Path, out: &Path) -> Result<()> {
         fs::create_dir_all(tree.join(dir))?;
     }
 
-    for (from, to) in [
-        (
-            source.join("lib/crc/gen_crc32table.c"),
-            "lib/crc/gen_crc32table.c",
-        ),
-        (
-            source.join("include/linux/crc32poly.h"),
-            "include/linux/crc32poly.h",
-        ),
-        (
-            linux.join("include/generated/autoconf.h"),
-            "include/generated/autoconf.h",
-        ),
-    ] {
+    #[rustfmt::skip]
+    let inputs = [
+        (source.join("lib/crc/gen_crc32table.c"), "lib/crc/gen_crc32table.c"),
+        (source.join("include/linux/crc32poly.h"), "include/linux/crc32poly.h"),
+        (linux.join("include/generated/autoconf.h"), "include/generated/autoconf.h"),
+    ];
+    for (from, to) in inputs {
         fs::copy(&from, tree.join(to)).with_context(|| format!("copying {}", from.display()))?;
     }
 
@@ -492,18 +508,22 @@ fn flags(flavor: Flavor, source: &Path, linux: &Path, out: &Path) -> Vec<String>
     let generated = out.join("arch/include/generated");
     let mut flags: Vec<String> = flavor.target().iter().map(|s| s.to_string()).collect();
     let path = |p: &Path| p.display().to_string();
-    for dir in [
+
+    #[rustfmt::skip]
+    let includes = [
         out.join("include"),
         linux.join("include"),
         arch.clone(),
         generated.clone(),
+
         source.join("include"),
         arch.join("uapi"),
         generated.join("uapi"),
         source.join("include/uapi"),
         // Last, for the shim's files that include the tree's.
         source.to_owned(),
-    ] {
+    ];
+    for dir in includes {
         flags.push(format!("-I{}", path(&dir)));
     }
 
@@ -528,51 +548,55 @@ fn flags(flavor: Flavor, source: &Path, linux: &Path, out: &Path) -> Vec<String>
         flags.push(path(&source.join("include").join(header)));
     }
 
-    flags.extend(
-        [
-            "-fPIE",
-            "-nostdinc",
-            "-ffreestanding",
-            "-fno-stack-protector",
-            "-D__KERNEL__",
-            "-DKBUILD_MODNAME=\"btrfs\"",
-            "-DKBUILD_MODFILE=\"fs/btrfs/btrfs\"",
-            "-std=gnu11",
-            "-fshort-wchar",
-            "-funsigned-char",
-            "-fno-common",
-            "-fno-strict-aliasing",
-            "-fno-delete-null-pointer-checks",
-            "-fno-strict-overflow",
-            "-fno-builtin-wcslen",
-            "-O2",
-            "-g",
-            "-Wall",
-            "-Wundef",
-            "-Werror",
-            "-Wno-format-security",
-            "-Wno-trigraphs",
-            "-Wno-address-of-packed-member",
-            "-Wno-gnu-variable-sized-type-not-at-end",
-            "-Wno-pointer-sign",
-            "-Wno-unused-but-set-variable",
-            "-Wno-initializer-overrides",
-            "-Wno-format-zero-length",
-            // Kbuild's, for clang, from scripts/Makefile.extrawarn.
-            "-Wno-gnu",
-            "-Wno-format-overflow-non-kprintf",
-            "-Wno-format-truncation-non-kprintf",
-            "-Wno-default-const-init-unsafe",
-            "-Wno-unused-const-variable",
-            "-Wno-format-overflow",
-            "-Wno-pointer-to-enum-cast",
-            "-Wno-tautological-constant-out-of-range-compare",
-            "-Wno-unaligned-access",
-            "-Wno-enum-compare-conditional",
-            "-Wno-enum-enum-conversion",
-        ]
-        .map(String::from),
-    );
+    // The kernel's language options, and the warnings Kbuild turns off.
+    #[rustfmt::skip]
+    let options = [
+        "-fPIE",
+        "-nostdinc",
+        "-ffreestanding",
+        "-fno-stack-protector",
+        "-D__KERNEL__",
+        "-DKBUILD_MODNAME=\"btrfs\"",
+        "-DKBUILD_MODFILE=\"fs/btrfs/btrfs\"",
+        "-std=gnu11",
+        "-fshort-wchar",
+
+        "-funsigned-char",
+        "-fno-common",
+        "-fno-strict-aliasing",
+        "-fno-delete-null-pointer-checks",
+        "-fno-strict-overflow",
+        "-fno-builtin-wcslen",
+        "-O2",
+        "-g",
+        "-Wall",
+        "-Wundef",
+        "-Werror",
+
+        "-Wno-format-security",
+        "-Wno-trigraphs",
+        "-Wno-address-of-packed-member",
+        "-Wno-gnu-variable-sized-type-not-at-end",
+        "-Wno-pointer-sign",
+        "-Wno-unused-but-set-variable",
+        "-Wno-initializer-overrides",
+        "-Wno-format-zero-length",
+
+        // Kbuild's, for clang, from scripts/Makefile.extrawarn.
+        "-Wno-gnu",
+        "-Wno-format-overflow-non-kprintf",
+        "-Wno-format-truncation-non-kprintf",
+        "-Wno-default-const-init-unsafe",
+        "-Wno-unused-const-variable",
+        "-Wno-format-overflow",
+
+        "-Wno-pointer-to-enum-cast",
+        "-Wno-tautological-constant-out-of-range-compare",
+        "-Wno-unaligned-access",
+        "-Wno-enum-compare-conditional",
+        "-Wno-enum-enum-conversion",
+    ];
+    flags.extend(options.map(String::from));
 
     flags
 }

@@ -72,6 +72,16 @@ fn pace(kind: Kind) -> u32 {
         _ => 1,
     }
 }
+
+/// How many times the run's timeout the setup run of a build of the kind
+/// `kind` may take.
+fn setup_times(kind: Kind) -> u32 {
+    match kind {
+        Kind::Fuzz => SETUP_TIMES_FUZZ,
+        _ => SETUP_TIMES,
+    }
+}
+
 /// How long the console has to open the devices it was given.
 const SETTLE: Duration = Duration::from_secs(3);
 
@@ -90,45 +100,55 @@ const JOB_START: Duration = Duration::from_secs(5);
 /// authorization screen, which then says for 2 seconds that it failed.
 const ANSWER: Duration = Duration::from_secs(12);
 
-/// What the runner types in ada's msh, each with the time it then waits:
-/// first, while msh keeps up with what is typed, `yes`, which writes
-/// without end, Ctrl-C, which must reach it while the console draws its
-/// output, and Ctrl-L, which clears the screen, so that what follows
-/// does not scroll the whole screen line by line, which is slow in a
-/// debug build; then `ls /system/bin | less`, Space, which
-/// shows its next screen, `/less` and Enter, which searches, `q` and
-/// `if $status != 0 { exit 10 }`; then `power off`, Escape on the
-/// `[y/N]` question and `if $status != 1 { exit 11 }`, which records
-/// nothing, and `power restart`, `n` and `if $status != 1 { exit 12 }`,
-/// which refuse to power the machine off; then `sudo hostname` with ada's password and
-/// `if $status != 0 { exit 13 }`, and `sudo hostname` with a wrong one and
-/// `if $status != 1 { exit 14 }`; then
-/// `if ((logs -n 3 | lines | len) != 3) { exit 15 }` with ada's password,
-/// which prints the last three records of the log; then
-/// `services stop idle-service`, `services start idle-service` and
-/// `services restart idle-service`, each with ada's password and
-/// `if $status != 0 { exit 16 }`, 17 and 18: the start succeeds only when
-/// the stopped service, which always restarts, stayed stopped; then
-/// `permissions allow system.example user.camera.use` with ada's
-/// password and `if $status != 0 { exit 19 }`; then `accounts add bob`,
-/// bob's password twice and ada's on the authorization screen, and
-/// `if $status != 0 { exit 20 }`; then
-/// `spaw`, which Tab completes to `spawn-std `, and
-/// `sleep`, a job that runs until it is killed, Ctrl-Z, which stops it,
-/// `let n = (jobs | lines | len)`, `bg`, `kill %1`,
-/// `if (spawn-std hostname | lines).0 != 'box' { exit 1 }`,
-/// `if (pwd | lines).0 != '/users/ada' { exit 2 }`,
-/// `if ((history --folders | lines).0 !~ '/users/ada') { exit 3 }`,
-/// `cd /; cd ~ada; if ((pwd | lines).0 != '/users/ada') { exit 9 }`,
-/// which finds ada's home folder through the C library,
-/// `try { files-c . } catch e { exit 5 }`, which makes, changes and
-/// removes files in ada's home,
-/// `cd /; if ((print /*) !~ 'users') { exit 4 }` and
-/// `exit ($n + 6 + $status)`, which exits with 7 when msh listed the one
-/// job, the kill worked, the host name is the one setup wrote, msh
-/// started in ada's home, the history gives that home as the folder of
-/// its first entry, files-c's checks passed, and `/`, which no namespace entry covers, is a folder that
-/// lists `users`.
+// What the runner types in ada's msh, each with the time it then waits:
+// first, while msh keeps up with what is typed, `yes`, which writes
+// without end, Ctrl-C, which must reach it while the console draws its
+// output, and Ctrl-L, which clears the screen, so that what follows
+// does not scroll the whole screen line by line, which is slow in a
+// debug build; then `ls /system/bin | less`, Space, which
+// shows its next screen, `/less` and Enter, which searches, `q` and
+// `if $status != 0 { exit 10 }`.
+
+// Then `power off`, Escape on the `[y/N]` question and
+// `if $status != 1 { exit 11 }`, which records nothing, and
+// `power restart`, `n` and `if $status != 1 { exit 12 }`, which refuse to
+// power the machine off; then `sudo hostname` with ada's password and
+// `if $status != 0 { exit 13 }`, and `sudo hostname` with a wrong one and
+// `if $status != 1 { exit 14 }`.
+
+// Then `if ((logs -n 3 | lines | len) != 3) { exit 15 }` with ada's
+// password, which prints the last three records of the log; then
+// `services stop idle-service`, `services start idle-service` and
+// `services restart idle-service`, each with ada's password and
+// `if $status != 0 { exit 16 }`, 17 and 18: the start succeeds only when
+// the stopped service, which always restarts, stayed stopped.
+
+// Then `permissions allow system.example user.camera.use` with ada's
+// password and `if $status != 0 { exit 19 }`; then `accounts add bob`,
+// bob's password twice and ada's on the authorization screen, and
+// `if $status != 0 { exit 20 }`.
+
+// Then `spaw`, which Tab completes to `spawn-std `, and
+// `sleep`, a job that runs until it is killed, Ctrl-Z, which stops it,
+// `let n = (jobs | lines | len)`, `bg`, `kill %1`,
+// `if (spawn-std hostname | lines).0 != 'box' { exit 1 }`,
+// `if (pwd | lines).0 != '/users/ada' { exit 2 }`,
+// `if ((history --folders | lines).0 !~ '/users/ada') { exit 3 }`,
+// `cd /; cd ~ada; if ((pwd | lines).0 != '/users/ada') { exit 9 }`,
+// which finds ada's home folder through the C library,
+// `try { files-c . } catch e { exit 5 }`, which makes, changes and
+// removes files in ada's home,
+
+// `cd /; if ((print /*) !~ 'users') { exit 4 }` and
+// `exit ($n + 6 + $status)`, which exits with 7 when msh listed the one
+// job, the kill worked, the host name is the one setup wrote, msh
+// started in ada's home, the history gives that home as the folder of
+// its first entry, files-c's checks passed, and `/`, which no namespace
+// entry covers, is a folder that lists `users`.
+
+/// What the runner types in ada's msh, each with the time it then waits;
+/// the comments above say what the keys do, in order.
+#[rustfmt::skip]
 const MSH_KEYS: [(&str, Duration); 51] = [
     ("y e s ret", JOB_START),
     ("ctrl-c", QUESTION),
@@ -138,6 +158,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
         JOB_START,
     ),
     ("spc", QUESTION),
+
     ("slash l e s s ret", QUESTION),
     ("q", QUESTION),
     (
@@ -147,6 +168,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
     ),
     ("p o w e r spc o f f ret", JOB_START),
     ("esc", QUESTION),
+
     (
         "i f spc shift-4 s t a t u s spc shift-1 equal spc 1 spc \
          shift-bracket_left spc e x i t spc 1 1 spc shift-bracket_right ret",
@@ -159,6 +181,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
          shift-bracket_left spc e x i t spc 1 2 spc shift-bracket_right ret",
         QUESTION,
     ),
+
     ("s u d o spc h o s t n a m e ret", JOB_START),
     ("a d a minus p w ret", ANSWER),
     (
@@ -168,6 +191,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
     ),
     ("s u d o spc h o s t n a m e ret", JOB_START),
     ("w r o n g ret", ANSWER),
+
     (
         "i f spc shift-4 s t a t u s spc shift-1 equal spc 1 spc \
          shift-bracket_left spc e x i t spc 1 4 spc shift-bracket_right ret",
@@ -180,6 +204,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
         JOB_START,
     ),
     ("a d a minus p w ret", ANSWER),
+
     (
         "s e r v i c e s spc s t o p spc i d l e minus s e r v i c e ret",
         JOB_START,
@@ -190,6 +215,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
          shift-bracket_left spc e x i t spc 1 6 spc shift-bracket_right ret",
         QUESTION,
     ),
+
     (
         "s e r v i c e s spc s t a r t spc i d l e minus s e r v i c e ret",
         JOB_START,
@@ -200,6 +226,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
          shift-bracket_left spc e x i t spc 1 7 spc shift-bracket_right ret",
         QUESTION,
     ),
+
     (
         "s e r v i c e s spc r e s t a r t spc i d l e minus s e r v i c e ret",
         JOB_START,
@@ -210,6 +237,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
          shift-bracket_left spc e x i t spc 1 8 spc shift-bracket_right ret",
         QUESTION,
     ),
+
     (
         "p e r m i s s i o n s spc a l l o w spc s y s t e m dot e x a m p l e spc \
          u s e r dot c a m e r a dot u s e ret",
@@ -222,6 +250,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
         QUESTION,
     ),
     ("a c c o u n t s spc a d d spc b o b ret", JOB_START),
+
     ("b o b minus p w ret", QUESTION),
     ("b o b minus p w ret", QUESTION),
     ("a d a minus p w ret", ANSWER),
@@ -232,6 +261,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
     ),
     ("s p a w tab s l e e p ret", JOB_START),
     ("ctrl-z", QUESTION),
+
     (
         "l e t spc n spc equal spc shift-9 j o b s spc shift-backslash spc \
          l i n e s spc shift-backslash spc l e n shift-0 ret",
@@ -239,6 +269,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
     ),
     ("b g ret", QUESTION),
     ("k i l l spc shift-5 1 ret", QUESTION),
+
     (
         "i f spc shift-9 s p a w n minus s t d spc h o s t n a m e spc shift-backslash spc \
          l i n e s shift-0 dot 0 spc shift-1 equal spc apostrophe b o x apostrophe spc \
@@ -251,6 +282,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
          shift-bracket_left spc e x i t spc 2 spc shift-bracket_right ret",
         QUESTION,
     ),
+
     (
         "i f spc shift-9 shift-9 h i s t o r y spc minus minus f o l d e r s spc \
          shift-backslash spc l i n e s shift-0 dot 0 spc shift-1 shift-grave_accent spc \
@@ -258,6 +290,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
          shift-bracket_left spc e x i t spc 3 spc shift-bracket_right ret",
         QUESTION,
     ),
+
     (
         "c d spc slash semicolon spc c d spc shift-grave_accent a d a semicolon spc \
          i f spc shift-9 p w d spc shift-backslash spc l i n e s shift-0 dot 0 spc shift-1 equal spc \
@@ -270,6 +303,7 @@ const MSH_KEYS: [(&str, Duration); 51] = [
          c a t c h spc e spc shift-bracket_left spc e x i t spc 5 spc shift-bracket_right ret",
         QUESTION,
     ),
+
     (
         "c d spc slash semicolon spc i f spc shift-9 shift-9 p r i n t spc slash shift-8 shift-0 spc \
          shift-1 shift-grave_accent spc apostrophe u s e r s apostrophe shift-0 spc \
@@ -404,6 +438,10 @@ pub fn run(
     dir: &Path,
     timeout: Duration,
 ) -> Result<()> {
+    // The root partition holds the files of the image the test init
+    // serves, the test users among them.
+    let system = build::test_image_path(kind, "console.img");
+
     let steps = [
         Step::Wait(SEAT),
         Step::Sleep(SETTLE),
@@ -411,11 +449,12 @@ pub fn run(
         Step::Keys("b o b ret"),
         Step::Keys("b o b minus p a s s w o r d ret"),
     ];
+
     // Ctrl, Alt and F12 are all held from 4 to 6 seconds on, and all
     // released by 10. Then console 2 shows its own login prompt below the
     // log, cy logs in there while bob's session goes on, and console 1
-
     // shows bob's session again, whose shell then gets its line.
+    #[rustfmt::skip]
     let after = [
         Step::Hold("ctrl-alt-f12", 2000),
         Step::Sleep(Duration::from_secs(5)),
@@ -423,6 +462,7 @@ pub fn run(
         Step::Sleep(Duration::from_secs(6)),
         Step::Keys("ctrl-alt-f2"),
         Step::Sleep(SETTLE),
+
         Step::Log("console2.ppm", Shown::AbovePrompt),
         Step::Keys("c y ret"),
         Step::Keys("c y minus p a s s w o r d ret"),
@@ -433,9 +473,6 @@ pub fn run(
         Step::Keys("l s ret"),
     ];
 
-    // The root partition holds the files of the image the test init
-    // serves, the test users among them.
-    let system = build::test_image_path(kind, "console.img");
     session(
         machine,
         kind,
@@ -460,11 +497,7 @@ pub fn run_setup(
     dir: &Path,
     timeout: Duration,
 ) -> Result<()> {
-    let timeout = timeout
-        * match kind {
-            Kind::Fuzz => SETUP_TIMES_FUZZ,
-            _ => SETUP_TIMES,
-        };
+    let timeout = timeout * setup_times(kind);
 
     let mut steps = vec![
         Step::Wait(SEAT),
@@ -474,6 +507,7 @@ pub fn run_setup(
     for keys in SETUP_KEYS {
         steps.extend([Step::Keys(keys), Step::Sleep(QUESTION)]);
     }
+
     steps.extend([
         Step::Log("setup.ppm", Shown::AbovePrompt),
         Step::Wait(SETUP_DONE),
@@ -481,10 +515,11 @@ pub fn run_setup(
         Step::Keys("a d a ret"),
         Step::Keys("a d a minus p w ret"),
     ]);
+
     // global-check first, while msh waits for a line: ada's password once,
     // on the authorization screen of its first install for every user,
-
     // whose check takes up to ANSWER.
+    #[rustfmt::skip]
     let mut after = vec![
         Step::Keys(GLOBAL_CHECK),
         // ada's password for its first install for every user, and then
@@ -493,6 +528,7 @@ pub fn run_setup(
         Step::Keys("a d a minus p w ret"),
         Step::Sleep(ANSWER),
         Step::Wait(GLOBAL_GRANT),
+
         Step::Sleep(SETTLE),
         Step::Keys("a d a minus p w ret"),
         // msh reads the status line once global-check exits, so that a
@@ -514,6 +550,7 @@ pub fn run_setup(
         .first_boot_image
         .as_deref()
         .context("the test build has no first-boot archive")?;
+
     session(
         machine,
         kind,
