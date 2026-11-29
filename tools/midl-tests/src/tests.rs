@@ -30,6 +30,7 @@ pub(crate) fn everything() -> Everything {
         text: "hello".into(),
         maybe: None,
         numbers: vec![1, 2, 3],
+
         nested: vec![Inner {
             flag: true,
             value: 9,
@@ -49,6 +50,7 @@ pub(crate) fn everything() -> Everything {
         level: Level::from_raw(42),
         mode: Mode::READ | Mode::WRITE,
         loose: Loose(0x81),
+
         choice: Choice::Text("union".into()),
         absent: None,
         extra: Extra {
@@ -92,6 +94,7 @@ fn lays_out_structures_as_the_wire_format_says() {
     }
     .__encode(&mut e, rt::HEADER_SIZE)
     .unwrap();
+
     let (bytes, _) = e.finish();
     let mut expected = vec![0, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
     expected.extend([1, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0]);
@@ -102,6 +105,7 @@ fn lays_out_structures_as_the_wire_format_says() {
 fn rejects_invalid_messages() {
     let _s = serial();
     let good = encode_everything(everything());
+
     let mutate = |at: usize, value: u8| {
         let mut bytes = good.clone();
         bytes[at] = value;
@@ -120,6 +124,7 @@ fn rejects_invalid_messages() {
         Err(Error::Invalid),
         "trailing bytes"
     );
+
     assert_eq!(
         decode_everything(&good[..good.len() - 8]),
         Err(Error::Invalid),
@@ -154,6 +159,7 @@ fn refuses_to_send_values_over_their_bounds() {
         too_long.__encode(&mut e, rt::HEADER_SIZE),
         Err(Error::TooLong)
     );
+
     let mut too_many = everything();
     too_many.numbers = vec![0; 5];
     let mut e = Encoder::new(HEADER, Everything::__SIZE);
@@ -185,6 +191,7 @@ fn lays_out_vectors_of_bytes_as_other_vectors() {
         data: vec![1, 2, 3, 4, 5],
         maybe: None,
     };
+
     let bytes = encode_bytes(value()).unwrap();
     let mut expected = vec![0, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
     expected.extend(5u64.to_le_bytes());
@@ -203,6 +210,7 @@ fn lays_out_vectors_of_bytes_as_other_vectors() {
         data: vec![0; 7],
         maybe: None,
     };
+
     assert_eq!(encode_bytes(too_long), Err(Error::TooLong));
     let mut padded = bytes.clone();
     *padded.last_mut().unwrap() = 1;
@@ -221,6 +229,7 @@ fn skips_unknown_members_of_flexible_unions_and_tables() {
         first: Some(1),
         third: Some("t".into()),
     };
+
     let mut bytes = encode_everything(value);
     // `choice` is followed by `absent` and `extra`, 16 bytes each.
     // Renumber its member to an ordinal this version does not declare.
@@ -244,6 +253,7 @@ fn holder_message(event_rights: u32, event_kind_ok: bool) -> (Vec<u8>, Vec<u32>)
     } else {
         mock::channel_create().unwrap().0
     };
+
     let holder = Holder {
         any: owned(mock::event(0x1)),
         event: owned(event),
@@ -274,6 +284,7 @@ fn checks_and_reduces_handle_rights() {
         mock::handle_info(holder.event.raw()),
         Some((mock::EVENT, mock::READ | mock::WRITE))
     );
+
     assert_eq!(
         mock::handle_info(holder.any.raw()),
         Some((mock::EVENT, 0x1))
@@ -298,6 +309,7 @@ fn checks_and_reduces_handle_rights() {
         Error::Invalid,
         "wrong object type"
     );
+
     let (bytes, mut handles) = holder_message(mock::READ | mock::WRITE, true);
     handles.push(mock::event(0));
     assert_eq!(
@@ -318,6 +330,7 @@ pub(crate) fn serve(server: CalcServer) {
                     .reply(&server, CalcAddResponse { sum: r.a + r.b })
                     .unwrap();
             }
+
             Ok(CalcRequest::Divide(r, responder)) => {
                 let result = match r.b {
                     0 => Err(Status::Failed),
@@ -345,6 +358,7 @@ fn calls_methods_and_receives_events() {
     let (client_end, server_end) = rt::endpoints::<Calc>().unwrap();
     let server = std::thread::spawn(move || serve(CalcServer::new(server_end)));
     let client = CalcClient::new(client_end);
+
     assert_eq!(
         client.add(2, 3, i64::MAX).unwrap(),
         CalcAddResponse { sum: 5 }
@@ -363,6 +377,7 @@ fn calls_methods_and_receives_events() {
     let event = mock::event(0x3);
     let back = client.pass(owned(event), i64::MAX).unwrap();
     assert_eq!(mock::handle_info(back.h.raw()), Some((mock::EVENT, 0x3)));
+
     // Members named like the generated method's own variables.
     assert_eq!(
         client.later(100, 20, 3, i64::MAX).unwrap(),
@@ -378,6 +393,7 @@ fn answers_unknown_flexible_methods_and_closes_on_errors() {
     let (client_end, server_end) = rt::endpoints::<Calc>().unwrap();
     let server = std::thread::spawn(move || serve(CalcServer::new(server_end)));
     let raw = client_end.into_handle();
+
     let unknown = Encoder::new(
         Header {
             txid: 0,
@@ -395,6 +411,7 @@ fn answers_unknown_flexible_methods_and_closes_on_errors() {
         (header.ordinal, header.flags),
         (77, rt::FLAG_UNKNOWN_METHOD)
     );
+
     // A strict request with an undeclared ordinal is a protocol error,
     // after which the server closes the channel.
     let strict = Encoder::new(
@@ -405,6 +422,7 @@ fn answers_unknown_flexible_methods_and_closes_on_errors() {
         },
         0,
     );
+
     let (bytes, handles) = strict.finish();
     mock::channel_write(raw.raw(), &bytes, &handles).unwrap();
     server.join().unwrap();
@@ -418,6 +436,7 @@ fn answers_unknown_flexible_methods_and_closes_on_errors() {
 fn async_calls_overlap_on_one_channel() {
     let _s = serial();
     let (client_end, server_end) = rt::endpoints::<Calc>().unwrap();
+
     // The server takes both requests before it replies, and replies to
     // the second first.
     let server = std::thread::spawn(move || {
@@ -429,6 +448,7 @@ fn async_calls_overlap_on_one_channel() {
                 other => panic!("unexpected {other:?}"),
             }
         }
+
         for (sum, responder) in pending.into_iter().rev() {
             responder.reply(&server, CalcAddResponse { sum }).unwrap();
         }
@@ -441,6 +461,7 @@ fn async_calls_overlap_on_one_channel() {
         let mut a = std::pin::pin!(client.add(1, 2));
         let mut b = std::pin::pin!(client.add(10, 20));
         let (mut ra, mut rb) = (None, None);
+
         std::future::poll_fn(|cx| {
             if ra.is_none()
                 && let std::task::Poll::Ready(r) = a.as_mut().poll(cx)
@@ -452,6 +473,7 @@ fn async_calls_overlap_on_one_channel() {
             {
                 rb = Some(r);
             }
+
             if ra.is_some() && rb.is_some() {
                 std::task::Poll::Ready(())
             } else {
@@ -480,6 +502,7 @@ fn async_replies_and_events_outlast_a_closed_peer() {
     // Once both calls were sent, the server replies to both, sends an
     // event and closes.
     let (go, sent) = std::sync::mpsc::channel();
+
     let server = std::thread::spawn(move || {
         let server = CalcServer::new(server_end);
         let mut pending = Vec::new();
@@ -489,6 +512,7 @@ fn async_replies_and_events_outlast_a_closed_peer() {
                 other => panic!("unexpected {other:?}"),
             }
         }
+
         sent.recv().unwrap();
         for (sum, responder) in pending {
             responder.reply(&server, CalcAddResponse { sum }).unwrap();
@@ -507,6 +531,7 @@ fn async_replies_and_events_outlast_a_closed_peer() {
             std::task::Poll::Ready(())
         })
         .await;
+
         go.send(()).unwrap();
         server.join().unwrap();
         // The second call reads both replies and the event, and then
@@ -534,6 +559,7 @@ fn async_server_serves_a_client() {
         client.add(4, 5, i64::MAX).unwrap()
     });
     let server = CalcAsyncServer::new(server_end, mock::Reactor);
+
     mock::block_on(async {
         match server.next().await.unwrap() {
             CalcRequest::Add(r, responder) => responder
@@ -563,6 +589,7 @@ fn outstanding_requests_leave_room_once_fewer_than_the_most() {
         let room = std::pin::pin!(o.room());
         room.poll(cx).is_ready()
     };
+
     for _ in 0..rt::OUTSTANDING_MAX {
         assert!(has_room(&outstanding, &mut cx));
         outstanding.taken();

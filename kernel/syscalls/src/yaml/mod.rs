@@ -109,6 +109,7 @@ impl Value {
         let Node::Scalar { text, plain: true } = &self.node else {
             return Err(bad());
         };
+
         let digits = |s: &str, radix: u32| !s.is_empty() && s.chars().all(|c| c.is_digit(radix));
         let value = if let Some(hex) = text.strip_prefix("0x") {
             digits(hex, 16)
@@ -226,11 +227,13 @@ impl Builder {
         match self.stack.last_mut() {
             None => self.root = Some(value),
             Some(Frame::List(items, _)) => items.push(value),
+
             Some(Frame::Map(entries, key @ None, _)) => {
                 let at = value.at;
                 let Node::Scalar { text, .. } = &value.node else {
                     return self.fail(at, "keys must be scalars");
                 };
+
                 if entries
                     .iter()
                     .any(|(k, _)| k.as_str().is_ok_and(|k| k == text))
@@ -265,6 +268,7 @@ impl MarkedEventReceiver for Builder {
                 }
             }
             Event::Alias(_) => self.fail(at, "aliases are not allowed"),
+
             Event::Scalar(text, style, anchor, tag) => {
                 if anchor != 0 {
                     return self.fail(at, "anchors are not allowed");
@@ -272,6 +276,7 @@ impl MarkedEventReceiver for Builder {
                 if tag.is_some() {
                     return self.fail(at, "tags are not allowed");
                 }
+
                 let plain = style == TScalarStyle::Plain;
                 self.add(Value {
                     node: Node::Scalar { text, plain },
@@ -285,12 +290,14 @@ impl MarkedEventReceiver for Builder {
             Event::MappingStart(anchor, tag) => {
                 self.open(Frame::Map(Vec::new(), None, at), at, anchor, tag.is_some())
             }
+
             Event::SequenceEnd | Event::MappingEnd => {
                 let value = match self.stack.pop() {
                     Some(Frame::List(items, at)) => Value {
                         node: Node::List(items),
                         at,
                     },
+
                     Some(Frame::Map(entries, _, at)) => Value {
                         node: Node::Map(entries),
                         at,
@@ -299,6 +306,7 @@ impl MarkedEventReceiver for Builder {
                 };
                 self.add(value);
             }
+
             Event::Nothing | Event::StreamStart | Event::StreamEnd | Event::DocumentEnd => {}
         }
     }
@@ -311,6 +319,7 @@ fn position_of(text: &[u8], index: usize) -> Position {
         .iter()
         .rposition(|&b| b == b'\n')
         .map_or(0, |i| i + 1);
+
     Position {
         line: before.iter().filter(|&&b| b == b'\n').count() + 1,
         column: String::from_utf8_lossy(&before[line_start..])
@@ -326,6 +335,7 @@ pub fn parse(bytes: &[u8]) -> Result<Value, Error> {
     if bytes.len() > MAX_SIZE {
         return Err(start.error(format!("the file is larger than {MAX_SIZE} bytes")));
     }
+
     let text = std::str::from_utf8(bytes)
         .map_err(|e| position_of(bytes, e.valid_up_to()).error("the file is not UTF-8"))?;
     if let Some(i) = text.find('\0') {
@@ -337,12 +347,14 @@ pub fn parse(bytes: &[u8]) -> Result<Value, Error> {
     // The parser does not report directives or explicit keys, so the
     // tokens are checked first.
     let mut scanner = Scanner::new(text.chars());
+
     for token in scanner.by_ref() {
         let at = Position::of(token.0);
         match token.1 {
             TokenType::VersionDirective(..) | TokenType::TagDirective(..) => {
                 return Err(at.error("directives are not allowed"));
             }
+
             TokenType::Key => {
                 let i = token.0.index();
                 let explicit = chars.get(i) == Some(&'?')
@@ -354,6 +366,7 @@ pub fn parse(bytes: &[u8]) -> Result<Value, Error> {
             _ => {}
         }
     }
+
     if let Some(e) = scanner.get_error() {
         return Err(Position::of(*e.marker()).error(e.info()));
     }
@@ -365,6 +378,7 @@ pub fn parse(bytes: &[u8]) -> Result<Value, Error> {
     if let Some(e) = builder.error {
         return Err(e);
     }
+
     match builder.root {
         Some(
             root @ Value {

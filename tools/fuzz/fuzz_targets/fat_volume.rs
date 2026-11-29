@@ -29,15 +29,18 @@ fn fat(bytes: Vec<u8>) {
         let Ok((nodes, _)) = volume.list(dir, 0, 64) else {
             continue;
         };
+
         for mut node in nodes {
             visited += 1;
             if visited > NODES_MAX {
                 return;
             }
+
             match node.as_dir(root) {
                 Some(child) => dirs.push(child),
                 None => {
                     let mut offset = 0;
+
                     while offset < READ_MAX as u64 {
                         match volume.read(&mut node, offset, &mut buf) {
                             Ok(0) | Err(_) => break,
@@ -65,15 +68,18 @@ fn exfat(bytes: Vec<u8>) {
         let Ok((nodes, _)) = volume.list(dir, 0, 64) else {
             continue;
         };
+
         for mut node in nodes {
             visited += 1;
             if visited > NODES_MAX {
                 return;
             }
+
             match node.as_dir() {
                 Some(child) => dirs.push(child),
                 None => {
                     let mut offset = 0;
+
                     while offset < READ_MAX as u64 {
                         match volume.read(&mut node, offset, &mut buf) {
                             Ok(0) | Err(_) => break,

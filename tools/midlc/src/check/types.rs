@@ -16,6 +16,7 @@ impl Checker<'_> {
             }
             Ok(ty)
         };
+
         let plain = |ty: Type| {
             if opt {
                 return Err(span.error(format!("`{}` cannot be optional", t.name.text())));
@@ -32,6 +33,7 @@ impl Checker<'_> {
                 "bool" => return plain(Type::Bool),
                 "f32" => return plain(Type::F32),
                 "f64" => return plain(Type::F64),
+
                 "string" => {
                     let [max] = params.as_slice() else {
                         return Err(span.error("`string` takes a maximum length"));
@@ -50,6 +52,7 @@ impl Checker<'_> {
                     };
                     let element = Box::new(self.ty(scope, element)?);
                     let count = self.count(scope, count, span)?;
+
                     if name == "vector" {
                         return Ok(Type::Vector {
                             element,
@@ -57,6 +60,7 @@ impl Checker<'_> {
                             optional: opt,
                         });
                     }
+
                     if opt {
                         return Err(span.error("`array` cannot be optional"));
                     }
@@ -72,6 +76,7 @@ impl Checker<'_> {
                         return Err(span.error(format!("`{name}` takes a protocol")));
                     };
                     let (full, decl, _) = self.lookup(scope, &p.name)?;
+
                     if !matches!(decl.kind, ast::DeclKind::Protocol(_))
                         || !p.params.is_empty()
                         || p.optional
@@ -81,12 +86,14 @@ impl Checker<'_> {
                             .span
                             .error(format!("`{}` is not a protocol", p.name.text())));
                     }
+
                     return Ok(Type::Endpoint {
                         client: name == "client_end",
                         protocol: full,
                         optional: opt,
                     });
                 }
+
                 _ => {}
             }
         }
@@ -100,6 +107,7 @@ impl Checker<'_> {
                 if !self.expanding.borrow_mut().insert(full.clone()) {
                     return Err(span.error(format!("alias `{full}` refers to itself")));
                 }
+
                 let resolved = self.ty(decl_scope, target);
                 self.expanding.borrow_mut().remove(&full);
                 let resolved = resolved?;
@@ -114,6 +122,7 @@ impl Checker<'_> {
                 name: full,
                 optional: opt,
             }),
+
             ast::DeclKind::Enum { .. } | ast::DeclKind::Bits { .. } | ast::DeclKind::Table(_) => {
                 plain(Type::Named {
                     name: full,
@@ -140,6 +149,7 @@ impl Checker<'_> {
                     .filter(|n| n.len() == 1)
                     .ok_or_else(|| span.error("expected an object type"))?;
                 let found = OBJECT_TYPES.iter().find(|(n, _)| *n == names[0].text());
+
                 Some(
                     found
                         .ok_or_else(|| {
@@ -157,6 +167,7 @@ impl Checker<'_> {
             Some(p) => {
                 let names = name_of(p).ok_or_else(|| span.error("expected rights"))?;
                 let mut rights = 0;
+
                 for name in &names {
                     let found = RIGHTS.iter().find(|(n, _)| *n == name.text());
                     rights |= found
@@ -166,6 +177,7 @@ impl Checker<'_> {
                 Some(rights)
             }
         };
+
         if params.len() > 2 {
             return Err(span.error("`handle` takes an object type and rights"));
         }
@@ -184,6 +196,7 @@ fn make_optional(ty: Type) -> Option<Type> {
             max,
             optional: true,
         },
+
         Type::Vector { element, max, .. } => Type::Vector {
             element,
             max,
@@ -202,6 +215,7 @@ fn make_optional(ty: Type) -> Option<Type> {
             protocol,
             optional: true,
         },
+
         Type::Named { name, .. } => Type::Named {
             name,
             optional: true,

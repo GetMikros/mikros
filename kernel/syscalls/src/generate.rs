@@ -56,6 +56,7 @@ fn kernel_value(t: &str) -> &str {
 fn types_expr(check: &HandleCheck) -> String {
     match &check.types {
         None => "None".to_owned(),
+
         Some(types) => format!(
             "Some(&[{}])",
             types
@@ -97,6 +98,7 @@ fn kernel_param(arg: &Arg) -> String {
 fn arg_model(arg: &Arg) -> String {
     match (&arg.ty, &arg.handle) {
         (Type::Int(t), _) => format!("ArgModel::{}", t.to_ascii_uppercase()),
+
         (Type::Handle, Some(check)) => format!(
             "ArgModel::Checked {{ types: {}, rights: {}, allow_invalid: {} }}",
             types_expr(check),
@@ -124,6 +126,7 @@ fn arg_model(arg: &Arg) -> String {
 /// and `CALLS`, the model of every call.
 pub fn fuzz_harness(table: &Table, arch: &str) -> String {
     let mut out = String::from(HEADER);
+
     out.push_str("pub mod handlers {\n    #[allow(unused_imports)]\n    use super::*;\n");
     // The fuzz build has no calls of the diagnostic build.
     let calls = || calls_for(table, arch).filter(|c| !c.diag_only);
@@ -135,12 +138,14 @@ pub fn fuzz_harness(table: &Table, arch: &str) -> String {
             .map(|a| format!("{}: {}", a.name, kernel_param(a)))
             .collect::<Vec<_>>()
             .join(", ");
+
         let values = call
             .args
             .iter()
             .map(|a| format!("{}.record()", a.name))
             .collect::<Vec<_>>()
             .join(", ");
+
         let cfg = kernel_cfg(call).replace('\n', "\n    ");
         let _ = writeln!(
             out,
@@ -160,12 +165,14 @@ pub fn fuzz_harness(table: &Table, arch: &str) -> String {
             .map(arg_model)
             .collect::<Vec<_>>()
             .join(", ");
+
         let _ = writeln!(
             out,
             "    CallModel {{ number: {}, fuzz_only: {}, args: &[{args}] }},",
             call.number, call.fuzz_only
         );
     }
+
     out.push_str("];\n");
     out
 }
@@ -207,6 +214,7 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
          let _ = args;\n    \
          match number {\n",
     );
+
     for call in calls_for(table, arch) {
         let cfg = kernel_cfg(call).replace('\n', "\n        ");
         let _ = writeln!(
@@ -232,6 +240,7 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
             kernel_cfg(call),
             call.name
         );
+
         let mut names = Vec::new();
 
         for (i, arg) in call.args.iter().enumerate() {
@@ -247,6 +256,7 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
                 (Type::Handle, Some(check)) => {
                     let (types, rights) = (types_expr(check), rights_expr(check));
                     let checked = format!("handle({raw} as u32, {types}, {rights})");
+
                     if check.allow_invalid {
                         format!(
                             "match {raw} as u32 {{\n                \
@@ -319,6 +329,7 @@ fn user_register(arg: &crate::table::Arg) -> String {
 /// function for it.
 pub fn user_bindings_x86_64(table: &Table) -> String {
     let mut out = String::from(HEADER);
+
     out.push_str(
         "/// A handle value.\npub type Handle = u32;\n\
          /// The status a system call returns.\npub type Status = i64;\n\n",
@@ -364,6 +375,7 @@ pub fn user_bindings_x86_64(table: &Table) -> String {
                 spec = call.spec.join(", "),
             );
         }
+
         let mut registers = String::new();
 
         for (arg, reg) in call.args.iter().zip(X86_64_ARG_REGISTERS) {

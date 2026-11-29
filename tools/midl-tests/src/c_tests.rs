@@ -28,6 +28,7 @@ unsafe extern "C" {
         out: *mut u8,
         out_len: *mut u32,
     ) -> i32;
+
     fn c_decode_holder(
         bytes: *const u8,
         len: u32,
@@ -36,6 +37,7 @@ unsafe extern "C" {
         count: u32,
         out: *mut u32,
     ) -> i32;
+
     fn c_add(channel: u32, a: u32, b: u32, sum: *mut u32) -> i32;
     fn c_divide(channel: u32, a: u32, b: u32, quotient: *mut u32, error: *mut i32) -> i32;
     fn c_pass(channel: u32, h: u32, back: *mut u32) -> i32;
@@ -65,6 +67,7 @@ fn rust_decode(bytes: &[u8]) -> Result<Everything, Error> {
 fn c_reencode(bytes: &[u8]) -> (i32, Vec<u8>) {
     let mut out = vec![0u8; 65536];
     let mut len = 0;
+
     // SAFETY: the buffers have the lengths given.
     let s = unsafe {
         c_reencode_everything(
@@ -75,6 +78,7 @@ fn c_reencode(bytes: &[u8]) -> (i32, Vec<u8>) {
             &mut len,
         )
     };
+
     out.truncate(len as usize);
     (s, out)
 }
@@ -122,6 +126,7 @@ fn checks_messages_as_the_rust_bindings_do() {
             let mut bytes = good.clone();
             bytes[at] = value;
             let (status, again) = c_reencode(&bytes);
+
             match rust_decode(&bytes) {
                 Ok(v) => {
                     assert_eq!(status, OK, "byte {at} set to {value}");
@@ -134,6 +139,7 @@ fn checks_messages_as_the_rust_bindings_do() {
                     };
                     assert_eq!(again, expected, "byte {at} set to {value}");
                 }
+
                 Err(_) => {
                     assert_eq!(status, INVALID, "byte {at} set to {value}");
                     rejected += 1;
@@ -167,6 +173,7 @@ fn holder(event_rights: u32) -> (Vec<u8>, Vec<u32>) {
 
 fn c_holder((bytes, mut handles): (Vec<u8>, Vec<u32>)) -> (i32, [u32; 5]) {
     let mut out = [0u32; 5];
+
     // SAFETY: the buffers have the lengths given.
     let s = unsafe {
         c_decode_holder(
@@ -178,6 +185,7 @@ fn c_holder((bytes, mut handles): (Vec<u8>, Vec<u32>)) -> (i32, [u32; 5]) {
             out.as_mut_ptr(),
         )
     };
+
     (s, out)
 }
 
@@ -192,6 +200,7 @@ fn checks_and_narrows_the_rights_of_handles() {
         Some((mock::EVENT, mock::READ | mock::WRITE))
     );
     assert_eq!(out[2], 0, "the absent handle");
+
     assert_ne!(out[3], 0);
     assert_eq!(out[4], 0, "the vector has one handle");
     for h in [out[0], out[1], out[3]] {
@@ -223,6 +232,7 @@ fn calls_a_rust_server() {
         assert_eq!(c_divide(channel, 7, 0, &mut quotient, &mut error), ERROR);
         assert_eq!(error, -5, "Status.FAILED");
         let event = mock::event(mock::READ);
+
         let mut back = 0;
         assert_eq!(c_pass(channel, event, &mut back), OK);
         assert_eq!(mock::handle_info(back), Some((mock::EVENT, mock::READ)));

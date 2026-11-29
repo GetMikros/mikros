@@ -17,6 +17,7 @@ pub(super) struct Structure<'a> {
 impl Gen<'_> {
     pub(super) fn declarations(&self, out: &mut String) {
         let decls = &self.library.decls;
+
         for d in decls {
             match &d.kind {
                 DeclKind::Const { ty, value } => self.constant(d, ty, value, out),
@@ -25,6 +26,7 @@ impl Gen<'_> {
                     members,
                     ..
                 } => self.enumeration(d, *underlying, members, out),
+
                 DeclKind::Bits {
                     underlying,
                     members,
@@ -57,6 +59,7 @@ impl Gen<'_> {
         if !compound.is_empty() || !methods.is_empty() {
             out.push('\n');
         }
+
         for d in self.ordered(&compound) {
             out.push_str(&doc(&d.doc, ""));
             match &d.kind {
@@ -66,6 +69,7 @@ impl Gen<'_> {
                 _ => unreachable!("only compound declarations are ordered"),
             }
         }
+
         for s in &methods {
             out.push_str(&doc(s.doc, ""));
             self.struct_type(&s.name, s.fields, out);
@@ -91,6 +95,7 @@ impl Gen<'_> {
         for (c, optional) in names.clone() {
             writeln!(out, "static inline void {c}_encode(mikros_midl_encoder_t *e, uint32_t at, const {c} *v{optional});").unwrap();
         }
+
         for (c, optional) in names {
             writeln!(out, "static inline void {c}_decode(mikros_midl_decoder_t *d, uint32_t at, {c} *v{optional});").unwrap();
         }
@@ -121,6 +126,7 @@ impl Gen<'_> {
                 _ => unreachable!("only compound declarations have decoders"),
             }
         }
+
         for s in &methods {
             self.struct_decoder(&s.name, s.fields, out);
         }
@@ -137,6 +143,7 @@ impl Gen<'_> {
             (_, Value::Bool(b)) => b.to_string(),
             (_, Value::Str(s)) => string_literal(s),
             (Type::Int(int), Value::Int(v)) => int_literal(*int, *v),
+
             (Type::Named { name, .. }, Value::Int(v)) => match self.decl_of(name) {
                 DeclKind::Enum { underlying, .. } | DeclKind::Bits { underlying, .. } => {
                     format!("(({}){})", self.cname(name), int_literal(*underlying, *v))
@@ -159,6 +166,7 @@ impl Gen<'_> {
             writeln!(out, "#define {c}_{} (({c}){value})", m.name).unwrap();
             writeln!(cases, "    case {value}:").unwrap();
         }
+
         // A switch without cases would warn.
         let body = match members.is_empty() {
             true => "    (void)v;\n    return false;\n".to_string(),
@@ -166,6 +174,7 @@ impl Gen<'_> {
                 "    switch (v) {{\n{cases}        return true;\n    default:\n        return false;\n    }}\n"
             ),
         };
+
         writeln!(
             out,
             "\n/* Whether `v` is a value that this version declares. */\nstatic inline bool {c}_known({c} v)\n{{\n{body}}}\n"
@@ -178,6 +187,7 @@ impl Gen<'_> {
         out.push_str(&doc(&d.doc, ""));
         writeln!(out, "typedef {} {c};", super::int_type(int)).unwrap();
         let mut all = 0i128;
+
         for m in members {
             out.push_str(&doc(&m.doc, ""));
             writeln!(
@@ -189,6 +199,7 @@ impl Gen<'_> {
             .unwrap();
             all |= m.value;
         }
+
         writeln!(
             out,
             "\n/* Every bit that this version declares. */\nstatic inline {c} {c}_mask(void)\n{{\n    return ({c}){};\n}}\n",
@@ -216,11 +227,13 @@ impl Gen<'_> {
                     MethodKind::OneWay(fields) => vec![("Request", fields)],
                     MethodKind::Event(fields) => vec![("Event", fields)],
                 };
+
                 for (suffix, fields) in parts {
                     if !fields.is_empty() {
                         out.push(Structure {
                             name: format!("{base}_{suffix}"),
                             doc: &[],
+
                             fields,
                         });
                     }
@@ -251,6 +264,7 @@ impl Gen<'_> {
         if !done.insert(d.name.clone()) {
             return;
         }
+
         let types: Vec<&Type> = match &d.kind {
             DeclKind::Struct(fields) => fields.iter().map(|f| &f.ty).collect(),
             DeclKind::Union { members, .. } | DeclKind::Table(members) => {
@@ -265,6 +279,7 @@ impl Gen<'_> {
                 if library != self.library.name {
                     continue;
                 }
+
                 if let Some(dep) = decls.iter().find(|x| x.name == name) {
                     self.visit_decl(dep, decls, done, order);
                 }
@@ -277,6 +292,7 @@ impl Gen<'_> {
     fn held(&self, ty: &Type) -> Vec<String> {
         match ty {
             Type::Array { element, .. } => self.held(element),
+
             Type::Named { name, optional } => match self.decl_of(name) {
                 DeclKind::Struct(_) if *optional => Vec::new(),
                 DeclKind::Struct(_) | DeclKind::Union { .. } | DeclKind::Table(_) => {
@@ -300,6 +316,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         if fields.is_empty() {
             out.push_str(
                 "    /* The structure has no fields; C needs a member. */\n    uint8_t unused_;\n",
@@ -315,6 +332,7 @@ impl Gen<'_> {
             "struct {c} {{\n    /* The ordinal of the member that is set, one of the {c}_ constants;\n     * once decoded, that of a member this version does not declare; 0 in\n     * an absent optional union. */\n    uint64_t ordinal;\n    union {{"
         )
         .unwrap();
+
         for m in members {
             out.push_str(&doc(&m.doc, "        "));
             writeln!(
@@ -325,6 +343,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         out.push_str("    };\n};\n\n");
         for m in members {
             writeln!(out, "#define {c}_{} UINT64_C({})", m.name, m.ordinal).unwrap();
@@ -335,6 +354,7 @@ impl Gen<'_> {
     fn table_type(&self, name: &str, members: &[OrdinalField], out: &mut String) {
         let c = self.own(name);
         writeln!(out, "struct {c} {{").unwrap();
+
         for m in members {
             out.push_str(&doc(&m.doc, "    "));
             writeln!(
@@ -346,6 +366,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         if members.is_empty() {
             out.push_str(
                 "    /* The table has no fields; C needs a member. */\n    uint8_t unused_;\n",
@@ -361,6 +382,7 @@ impl Gen<'_> {
             let field = format!("v->{}", ident(&f.name));
             encode.push_str(&self.encode(&f.ty, &field, &format!("at + {offset}u")));
         }
+
         let body = format!(
             "static inline void {c}_encode(mikros_midl_encoder_t *e, uint32_t at, const {c} *v)\n{{\n{encode}(void)e;\n(void)at;\n(void)v;\n}}\n"
         );
@@ -373,6 +395,7 @@ impl Gen<'_> {
         let (shape, offsets) = self.layout.struct_shape(fields);
         let mut decode = String::new();
         let mut end = 0;
+
         for (f, offset) in fields.iter().zip(&offsets) {
             if *offset > end {
                 writeln!(
@@ -382,6 +405,7 @@ impl Gen<'_> {
                 )
                 .unwrap();
             }
+
             end = offset + self.size(&f.ty);
             let field = format!("v->{}", ident(&f.name));
             decode.push_str(&self.decode(&f.ty, &field, &format!("at + {offset}u")));
@@ -395,6 +419,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let body = format!(
             "static inline void {c}_decode(mikros_midl_decoder_t *d, uint32_t at, {c} *v)\n{{\nmemset(v, 0, sizeof *v);\n{decode}(void)d;\n(void)at;\n}}\n"
         );
@@ -407,6 +432,7 @@ impl Gen<'_> {
     fn union_encoder(&self, name: &str, members: &[OrdinalField], out: &mut String) {
         let c = self.own(name);
         let mut encode = String::new();
+
         for m in members {
             let (size, ordinal) = (self.size(&m.ty), m.ordinal);
             let o = self.fresh("o");
@@ -417,6 +443,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let body = format!(
             "static inline void {c}_encode(mikros_midl_encoder_t *e, uint32_t at, const {c} *v, bool optional)\n{{\nmikros_midl_mark_t start = mikros_midl_begin_envelope(e);\nswitch (v->ordinal) {{\ncase 0: {{\nif (!optional) {{\nmikros_midl_encoder_fail(e, MIKROS_MIDL_TOO_LONG);\n}}\nreturn;\n}}\n{encode}default: {{\nmikros_midl_encoder_fail(e, MIKROS_MIDL_UNKNOWN_MEMBER);\nreturn;\n}}\n}}\nmikros_midl_end_envelope(e, at + 8u, start);\n}}\n"
         );
@@ -446,6 +473,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let unknown = match strictness {
             Strictness::Flexible => "mikros_midl_skip(d, bytes, handles);\nreturn;",
             Strictness::Strict => "mikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\nreturn;",
@@ -469,11 +497,13 @@ impl Gen<'_> {
     fn table_encoder(&self, name: &str, members: &[OrdinalField], out: &mut String) {
         let c = self.own(name);
         let (mut count, mut encode) = (String::new(), String::new());
+
         for m in Self::by_ordinal(members) {
             let (size, ordinal) = (self.size(&m.ty), m.ordinal);
             let field = format!("v->{}", ident(&m.name));
             writeln!(count, "if (v->has_{}) {{\ncount = {ordinal}u;\n}}", m.name).unwrap();
             let (slot, start, o) = (self.fresh("slot"), self.fresh("start"), self.fresh("o"));
+
             writeln!(
                 encode,
                 "if (v->has_{}) {{\nuint32_t {slot} = envelopes + {}u;\nmikros_midl_mark_t {start} = mikros_midl_begin_envelope(e);\nuint32_t {o} = mikros_midl_append(e, {size}u);\n{}mikros_midl_end_envelope(e, {slot}, {start});\nmikros_midl_put_present(e, {slot} + 8u);\n}}",
@@ -496,6 +526,7 @@ impl Gen<'_> {
     fn table_decoder(&self, name: &str, members: &[OrdinalField], out: &mut String) {
         let c = self.own(name);
         let mut decode = String::new();
+
         for m in Self::by_ordinal(members) {
             let (size, ordinal) = (self.size(&m.ty), m.ordinal);
             let field = format!("v->{}", ident(&m.name));
@@ -508,6 +539,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let body = format!(
             "static inline void {c}_decode(mikros_midl_decoder_t *d, uint32_t at, {c} *v)\n{{\nmemset(v, 0, sizeof *v);\nbool present;\nuint64_t count = mikros_midl_get_vector(d, at, UINT64_MAX, &present);\nif (!present) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\nuint32_t envelopes = mikros_midl_claim(d, count * 16u);\nfor (uint64_t i = 0; i < count && d->status == MIKROS_MIDL_OK; i++) {{\nuint32_t slot = envelopes + (uint32_t)(i * 16u);\nuint32_t bytes = mikros_midl_get_u32(d, slot);\nuint32_t handles = mikros_midl_get_u32(d, slot + 4u);\nif (!mikros_midl_get_presence(d, slot + 8u)) {{\nif (bytes != 0 || handles != 0 || i + 1 == count) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\ncontinue;\n}}\nmikros_midl_mark_t start = mikros_midl_decoder_mark(d);\nswitch (i + 1) {{\n{decode}default: {{\nmikros_midl_skip(d, bytes, handles);\ncontinue;\n}}\n}}\nmikros_midl_check_envelope(d, start, bytes, handles);\n}}\n}}\n"
         );

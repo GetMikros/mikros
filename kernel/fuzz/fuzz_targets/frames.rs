@@ -47,6 +47,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     free.remove(&f);
                 }
             }
+
             Op::Alloc => match frames.alloc() {
                 Some(phys) => {
                     assert_eq!(phys % PAGE, 0);
@@ -62,6 +63,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 // The run must end at or below this frame; 255 stands for no limit.
                 let end = if limit == u8::MAX { FRAMES } else { FRAMES * u64::from(limit) / 255 };
                 let bound = if limit == u8::MAX { u64::MAX } else { end * PAGE };
+
                 match frames.alloc_contiguous(count, align, bound) {
                     Some(phys) => {
                         let first = phys / PAGE;
@@ -72,6 +74,7 @@ fuzz_target!(|ops: Vec<Op>| {
                         }
                         allocations.push((first, count));
                     }
+
                     None => {
                         let fits = (0..end)
                             .step_by(align as usize)

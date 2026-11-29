@@ -29,6 +29,7 @@ static void everything(test_wire_Everything *v)
     v->b = -2;
     v->c = 0x1234;
     v->f = 1.5;
+
     v->text.data = "hello";
     v->text.size = 5;
     v->numbers.data = numbers;
@@ -46,6 +47,7 @@ static void everything(test_wire_Everything *v)
     v->color = test_wire_Color_GREEN;
     v->level = 42;
     v->mode = test_wire_Mode_READ | test_wire_Mode_WRITE;
+
     v->loose = 0x81;
     v->choice.ordinal = test_wire_Choice_text;
     v->choice.text.data = "union";
@@ -59,6 +61,7 @@ static void everything(test_wire_Everything *v)
  * ordinal 9 into `out`, which holds a channel message; returns its
  * length, or 0 when encoding failed. */
 static uint32_t encode(const test_wire_Everything *v, uint32_t size, uint8_t *out)
+
 {
     mikros_midl_arena_t a;
     mikros_midl_arena_init(&a, encoding, sizeof encoding);
@@ -87,6 +90,7 @@ int32_t c_encode_wrong(uint32_t size, int change)
 {
     test_wire_Everything v;
     everything(&v);
+
     switch (change) {
     case 1:
         v.text.data = "seventeen letters";
@@ -94,6 +98,7 @@ int32_t c_encode_wrong(uint32_t size, int change)
         break;
     case 2:
         v.color = 3;
+
         break;
     case 3:
         v.mode = 0x4;
@@ -102,6 +107,7 @@ int32_t c_encode_wrong(uint32_t size, int change)
         v.choice.ordinal = 7;
         break;
     }
+
     mikros_midl_arena_t a = arena();
     mikros_midl_encoder_t e;
     mikros_midl_encoder_init(&e, &a, 0, 9, 0, size);
@@ -115,6 +121,7 @@ int32_t c_encode_wrong(uint32_t size, int change)
  * decoder's status. */
 int32_t c_reencode_everything(const uint8_t *in, uint32_t len, uint32_t size, uint8_t *out,
                               uint32_t *out_len)
+
 {
     mikros_midl_arena_t a = arena();
     mikros_midl_decoder_t d;
@@ -124,6 +131,7 @@ int32_t c_reencode_everything(const uint8_t *in, uint32_t len, uint32_t size, ui
     mikros_midl_header(&d, &txid, &ordinal, &flags);
     test_wire_Everything v;
     test_wire_Everything_decode(&d, mikros_midl_claim(&d, size), &v);
+
     mikros_midl_status_t s = mikros_midl_decoder_finish(&d);
     *out_len = 0;
     if (s != MIKROS_MIDL_OK)
@@ -150,6 +158,7 @@ int32_t c_decode_holder(const uint8_t *in, uint32_t len, uint32_t size, mikros_h
     test_wire_Holder v;
     test_wire_Holder_decode(&d, mikros_midl_claim(&d, size), &v);
     mikros_midl_status_t s = mikros_midl_decoder_finish(&d);
+
     if (s != MIKROS_MIDL_OK)
         return s;
     const mikros_handle_t *events = (const mikros_handle_t *)v.events.data;
@@ -194,6 +203,7 @@ int32_t c_pass(mikros_handle_t channel, mikros_handle_t h, mikros_handle_t *back
 /* Sends Note with `text` and waits for the Noted event, copying its text
  * into `out`, which has room for 17 bytes. */
 int32_t c_note(mikros_handle_t channel, const char *text, char *out)
+
 {
     mikros_midl_arena_t ar = arena();
     mikros_midl_string_t t = {text, strlen(text)};
@@ -201,6 +211,7 @@ int32_t c_note(mikros_handle_t channel, const char *text, char *out)
     if (s != MIKROS_MIDL_OK)
         return s;
     test_wire_Calc_Event event;
+
     s = test_wire_Calc_ReadEvent(channel, &event, INT64_MAX, &ar);
     if (s != MIKROS_MIDL_OK)
         return s;

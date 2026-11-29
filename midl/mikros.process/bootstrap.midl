@@ -22,6 +22,7 @@ type StartupHeader = struct {
     namespace_count u32;
     process handle<Process>;
     thread handle<Thread>;
+
     launcher client_end<Launcher>;
     directory client_end<mikros.service.Directory>;
     time_page handle<MemoryObject, READ | MAP>?;

@@ -57,6 +57,7 @@ enum Op {
     DropPort(u8),
     Signal(u8, u32, u32),
     Raise(u8, u64),
+
     WaitAsync {
         port: u8,
         object: u8,
@@ -76,6 +77,7 @@ enum Op {
         key: u8,
         value: u64,
     },
+
     QueueUser(u8, u8, bool),
     Take(u8),
     HandleClosed(u8, Option<u8>),
@@ -116,6 +118,7 @@ impl World {
         let mut removed = Vec::with_capacity(self.registrations.iter().count());
         self.registrations
             .take(matches, &mut removed, |_| unreachable!("room for all"));
+
         for r in &removed {
             if !r.is_done() && r.wait.threshold.is_none() {
                 self.watches[r.wait.koid as usize - 1] -= 1;
@@ -144,6 +147,7 @@ impl World {
             true => Err(Error::NoResources),
             false => Ok(()),
         };
+
         queue.borrow_mut().as_mut()?.add_registration(charge).ok()?;
         self.next_id += 1;
         let wait = Wait {
@@ -162,6 +166,7 @@ impl World {
             return;
         };
         let word = |at: usize| u64::from_le_bytes(p.bytes[at..at + 8].try_into().unwrap());
+
         let kind = word(8) as u32;
         let Some(origin) = p.origin else {
             assert_eq!(kind, USER);
@@ -178,11 +183,13 @@ impl World {
             (word(0), origin.process, origin.handle),
             (w.key, w.process, w.handle)
         );
+
         match w.threshold {
             Some(threshold) => {
                 assert_eq!(kind, TIMELINE);
                 assert!(word(16) >= threshold);
             }
+
             None => {
                 assert_eq!(kind, SIGNAL);
                 let (mask, signals) = (word(16) as u32, (word(16) >> 32) as u32);
@@ -198,6 +205,7 @@ impl World {
                 self.ports.push(Rc::new(RefCell::new(Some(Queue::new()))));
                 self.users.push(VecDeque::new());
             }
+
             Op::NewPort => {}
             Op::DropPort(i) => {
                 if let Some((index, queue)) = self.port(i) {
@@ -214,6 +222,7 @@ impl World {
                     .signals_changed(i as u64 + 1, self.signals[i]);
                 self.watches[i] -= ended;
             }
+
             Op::Raise(timeline, by) => {
                 let i = usize::from(timeline) % TIMELINES;
                 self.values[i] = self.values[i].saturating_add(by % 8);
@@ -243,6 +252,7 @@ impl World {
                     handle: u32::from(handle % 4),
                     threshold: None,
                 };
+
                 let Some(r) = self.reserve(port, wait, refuse_charge) else {
                     return;
                 };
@@ -264,6 +274,7 @@ impl World {
             } => {
                 let i = usize::from(timeline) % TIMELINES;
                 let threshold = self.values[i].saturating_add(value % 8).saturating_sub(2);
+
                 let wait = Wait {
                     id: 0,
                     koid: FIRST_TIMELINE + i as u64,
@@ -296,6 +307,7 @@ impl World {
                     true => Err(Error::NoResources),
                     false => Ok(token),
                 };
+
                 let bytes = packet(u64::from(key), 0x77, 5, &[]);
                 let queued = queue
                     .borrow_mut()
@@ -325,6 +337,7 @@ impl World {
                     u32::from(handle % 4),
                     u64::from(key % 4),
                 );
+
                 self.remove(|r| {
                     let w = &r.wait;
                     r.extra.index == index
@@ -332,6 +345,7 @@ impl World {
                         && w.handle == handle
                         && w.key == key
                 });
+
                 queue
                     .borrow_mut()
                     .as_mut()
@@ -348,6 +362,7 @@ impl World {
             let Some(queue) = port.as_ref() else {
                 continue;
             };
+
             let ours: Vec<_> = self
                 .registrations
                 .iter()
@@ -370,6 +385,7 @@ impl World {
                     .count();
                 assert_eq!(packets, usize::from(r.is_queued()));
             }
+
             let users: Vec<u64> = queue
                 .packets()
                 .filter(|p| p.origin.is_none())
@@ -383,11 +399,13 @@ impl World {
         let mut watches = [0; OBJECTS];
         for r in self.registrations.iter().filter(|r| !r.is_done()) {
             let w = &r.wait;
+
             match w.threshold {
                 Some(threshold) => {
                     let value = self.values[(w.koid - FIRST_TIMELINE) as usize];
                     assert!(value < threshold, "a timeline wait missed its value");
                 }
+
                 None => {
                     let signals = self.signals[w.koid as usize - 1] & w.mask;
                     watches[w.koid as usize - 1] += 1;
@@ -399,6 +417,7 @@ impl World {
                 }
             }
         }
+
         assert_eq!(watches, self.watches);
     }
 }
@@ -414,6 +433,7 @@ fuzz_target!(|ops: Vec<Op>| {
         token: Rc::new(()),
         users: Vec::new(),
     };
+
     for op in ops.iter().take(256) {
         world.apply(op);
         world.check();

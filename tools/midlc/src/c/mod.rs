@@ -22,6 +22,7 @@ const RUNTIME: &str = include_str!("runtime.h.in");
 /// file name and contents.
 pub fn generate(model: &Model) -> Vec<(String, String)> {
     let mut files = vec![("runtime.h".to_string(), RUNTIME.to_string())];
+
     for library in &model.libraries {
         let g = Gen {
             model,
@@ -53,11 +54,13 @@ impl Gen<'_> {
         for line in &self.library.doc {
             writeln!(out, " * {}", comment(line)).unwrap();
         }
+
         writeln!(
             out,
             " */\n\n#ifndef {guard}\n#define {guard}\n\n#include <mikros/midl/runtime.h>"
         )
         .unwrap();
+
         for used in self.used_libraries() {
             writeln!(out, "#include <mikros/midl/{used}.h>").unwrap();
         }
@@ -70,6 +73,7 @@ impl Gen<'_> {
     /// The other libraries whose declarations this one's types name.
     fn used_libraries(&self) -> BTreeSet<String> {
         let mut used = BTreeSet::new();
+
         let mut note = |ty: &Type| {
             visit(ty, &mut |t| match t {
                 Type::Named { name, .. } => {
@@ -96,6 +100,7 @@ impl Gen<'_> {
                             MethodKind::TwoWay {
                                 request,
                                 response,
+
                                 error,
                             } => {
                                 request.iter().chain(response).for_each(|f| note(&f.ty));
@@ -103,12 +108,14 @@ impl Gen<'_> {
                                     note(e);
                                 }
                             }
+
                             MethodKind::OneWay(fields) | MethodKind::Event(fields) => {
                                 fields.iter().for_each(|f| note(&f.ty))
                             }
                         }
                     }
                 }
+
                 DeclKind::Enum { .. } | DeclKind::Bits { .. } => {}
             }
         }
@@ -150,6 +157,7 @@ impl Gen<'_> {
             Type::F32 => "float".into(),
             Type::F64 => "double".into(),
             Type::String { .. } => "mikros_midl_string_t".into(),
+
             Type::Vector { .. } => "mikros_midl_vector_t".into(),
             Type::Handle { .. } | Type::Endpoint { .. } => "mikros_handle_t".into(),
             Type::Named { name, optional } => match self.decl_of(name) {
@@ -165,6 +173,7 @@ impl Gen<'_> {
     fn cdecl(&self, ty: &Type, name: &str) -> String {
         match ty {
             Type::Array { element, len } => self.cdecl(element, &format!("{name}[{len}]")),
+
             _ => {
                 let t = self.ctype(ty);
                 match t.ends_with('*') || name.is_empty() {
@@ -248,6 +257,7 @@ pub(crate) fn ident(name: &str) -> String {
     reinterpret_cast requires restrict return short signed sizeof static static_assert \
     static_cast stderr stdin stdout struct switch template this thread_local throw true try \
     typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq";
+
     match RESERVED.split_whitespace().any(|w| w == name) {
         true => format!("{name}_"),
         false => name.to_string(),
@@ -264,6 +274,7 @@ pub(crate) fn doc(doc: &[String], indent: &str) -> String {
     match doc {
         [] => String::new(),
         [line] => format!("{indent}/* {} */\n", comment(line)),
+
         lines => {
             let mut out = format!("{indent}/* {}\n", comment(&lines[0]));
             for line in &lines[1..] {
@@ -278,6 +289,7 @@ pub(crate) fn doc(doc: &[String], indent: &str) -> String {
 /// `s` as a C string literal.
 fn string_literal(s: &str) -> String {
     let mut out = String::from("\"");
+
     for b in s.bytes() {
         match b {
             b'"' => out.push_str("\\\""),
@@ -296,6 +308,7 @@ fn string_literal(s: &str) -> String {
 fn indented(code: &str) -> String {
     let mut out = String::new();
     let mut depth = 0usize;
+
     for line in code.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -306,6 +319,7 @@ fn indented(code: &str) -> String {
         if closing {
             depth = depth.saturating_sub(1);
         }
+
         // The lines of a comment after its first line.
         let lead = if line.starts_with('*') { " " } else { "" };
         writeln!(out, "{}{lead}{line}", "    ".repeat(depth)).unwrap();

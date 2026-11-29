@@ -45,6 +45,7 @@ impl Model {
     fn check(&self, client: &Identity<'_>, permission: &str) -> Result<(Decision, bool), Failure> {
         let scope = scope(permission).ok_or(Failure::NotFound)?;
         let build = client.checksum == BUILD;
+
         let grant = if build && self.holds(client, permission) {
             Decision::Allowed
         } else if build {
@@ -56,6 +57,7 @@ impl Model {
                 client.checksum.to_owned(),
                 permission.to_owned(),
             );
+
             self.grants
                 .get(&key)
                 .copied()
@@ -74,6 +76,7 @@ impl Model {
             Scope::Default if grant == Decision::Denied => Decision::Denied,
             Scope::Default => Decision::Allowed,
         };
+
         let elevated = client.admin != 0 && matches!(scope, Scope::Admin | Scope::User);
         Ok(match decision {
             Decision::Allowed => (decision, false),
@@ -89,6 +92,7 @@ impl Model {
     ) -> Result<(Requested, bool), Failure> {
         let (decision, elevated) = self.check(client, permission)?;
         let undetermined = decision == Decision::Undetermined;
+
         Ok(match scope(permission) {
             Some(Scope::User) if undetermined => (Requested::Ask, false),
             Some(Scope::Admin) if undetermined && client.koid != 0 => (Requested::Authorize, false),
@@ -113,6 +117,7 @@ fuzz_target!(|data: &[u8]| {
             koid: KOIDS[usize::from(who >> 4) % KOIDS.len()],
             checksum: CHECKSUMS[usize::from(who >> 6) % CHECKSUMS.len()],
         };
+
         let decision = match how % 3 {
             0 => Decision::Undetermined,
             1 => Decision::Allowed,
@@ -148,12 +153,14 @@ fuzz_target!(|data: &[u8]| {
                         Err(Failure::InvalidArgs)
                     }
                     (Some(_), _) if registered => Err(Failure::InvalidArgs),
+
                     (Some(scope), _) => {
                         let key = (client.user, app_id.into(), String::new(), permission.into());
                         let before = model
                             .grants
                             .insert(key, decision)
                             .unwrap_or(Decision::Undetermined);
+
                         // A grant that takes the permission away is a
                         // revocation, and only such a grant.
                         let taken = (before == Decision::Allowed && decision != Decision::Allowed)
@@ -163,6 +170,7 @@ fuzz_target!(|data: &[u8]| {
                         Ok(taken)
                     }
                 };
+
                 let set = store.set_grant(&grant).map(|revoked| revoked.is_some());
                 assert_eq!(set, expected, "SetGrant {grant:?}");
             }
@@ -175,6 +183,7 @@ fuzz_target!(|data: &[u8]| {
                 } else {
                     Decision::Denied
                 };
+
                 if client.checksum == BUILD {
                     if allowed && client.koid != 0 {
                         model.held.insert((client.koid, permission.into()));
@@ -186,6 +195,7 @@ fuzz_target!(|data: &[u8]| {
                         client.checksum.into(),
                         permission.into(),
                     );
+
                     model.grants.insert(key, answer);
                 }
                 assert_eq!(store.record(client, permission, allowed), answer);
@@ -198,6 +208,7 @@ fuzz_target!(|data: &[u8]| {
                 }
                 store.hold(client, permission);
             }
+
             _ => {
                 let all = [permission.to_owned()];
                 let expected = match scope(permission) {
@@ -208,6 +219,7 @@ fuzz_target!(|data: &[u8]| {
                     }
                     Some(Scope::Default) => Err(Failure::InvalidArgs),
                 };
+
                 assert_eq!(store.grant_system(app_id, &all), expected, "GrantSystem");
             }
         }

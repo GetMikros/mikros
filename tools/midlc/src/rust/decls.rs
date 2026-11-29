@@ -18,6 +18,7 @@ impl Gen<'_> {
                 };
                 writeln!(out, "pub const {name}: {t} = {v};\n").unwrap();
             }
+
             DeclKind::Alias(ty) => {
                 writeln!(out, "pub type {name} = {};\n", self.rust_type(ty)).unwrap()
             }
@@ -33,6 +34,7 @@ impl Gen<'_> {
                 underlying,
                 members,
             } => self.bits(name, *strictness, *underlying, members, out),
+
             DeclKind::Union {
                 strictness,
                 members,
@@ -50,6 +52,7 @@ impl Gen<'_> {
         let carries = fields.iter().any(|f| self.layout.carries_handles(&f.ty));
         let derives = derives(carries, "Debug, PartialEq");
         writeln!(out, "#[derive({derives})]\npub struct {name} {{").unwrap();
+
         for f in fields {
             out.push_str(&doc(&f.doc, "    "));
             writeln!(
@@ -60,6 +63,7 @@ impl Gen<'_> {
             )
             .unwrap();
         }
+
         let names: Vec<String> = fields.iter().map(|f| ident(&f.name)).collect();
         let mut encode = String::new();
         let mut checks = String::new();
@@ -72,6 +76,7 @@ impl Gen<'_> {
             }
             end = offset + self.size(&f.ty);
             encode.push_str(&self.encode(&f.ty, &ident(&f.name), &format!("at + {offset}")));
+
             writeln!(
                 decode,
                 "{}: {},",
@@ -102,6 +107,7 @@ impl Gen<'_> {
         out: &mut String,
     ) {
         let rt = self.rt();
+
         let raw = int.name();
         let flexible = strictness == Strictness::Flexible;
         let unknown = if members.iter().any(|m| camel(&m.name) == "Unknown") {
@@ -116,11 +122,13 @@ impl Gen<'_> {
         )
         .unwrap();
         let (mut from, mut into) = (String::new(), String::new());
+
         for m in members {
             out.push_str(&doc(&m.doc, "    "));
             let variant = camel(&m.name);
             writeln!(out, "    {variant},").unwrap();
             let value = m.value;
+
             let wrap = if flexible {
                 format!("{name}::{variant}")
             } else {
@@ -141,6 +149,7 @@ impl Gen<'_> {
         } else {
             from.push_str("_ => None,\n");
         }
+
         let (ret, wire) = match flexible {
             true => (name.to_string(), format!("Ok({name}::from_raw(raw))")),
             false => (
@@ -148,6 +157,7 @@ impl Gen<'_> {
                 format!("{name}::from_raw(raw).ok_or({rt}::Error::Invalid)"),
             ),
         };
+
         writeln!(
             out,
             "}}\n\nimpl {name} {{\npub fn from_raw(raw: {raw}) -> {ret} {{\nmatch raw {{\n{from}}}\n}}\n\npub fn into_raw(self) -> {raw} {{\nmatch self {{\n{into}}}\n}}\n\n#[doc(hidden)]\npub fn __from_wire(raw: {raw}) -> Result<{name}, {rt}::Error> {{\n{wire}\n}}\n}}\n"
@@ -178,6 +188,7 @@ impl Gen<'_> {
             }
             Strictness::Flexible => String::new(),
         };
+
         writeln!(
             out,
             "\n/// Whether every bit of `other` is set.\npub fn contains(self, other: {name}) -> bool {{\nself.0 & other.0 == other.0\n}}\n\n#[doc(hidden)]\npub fn __from_wire(raw: {raw}) -> Result<{name}, {rt}::Error> {{\n{check}Ok({name}(raw))\n}}\n}}\n\nimpl core::ops::BitOr for {name} {{\ntype Output = {name};\nfn bitor(self, other: {name}) -> {name} {{\n{name}(self.0 | other.0)\n}}\n}}\n"
@@ -193,6 +204,7 @@ impl Gen<'_> {
         out: &mut String,
     ) {
         let rt = self.rt();
+
         let flexible = strictness == Strictness::Flexible;
         let carries = members.iter().any(|m| self.layout.carries_handles(&m.ty));
         let derives = derives(carries, "Debug, PartialEq");
@@ -207,6 +219,7 @@ impl Gen<'_> {
             let ordinal = m.ordinal;
             let enc = self.encode(&m.ty, "v", "o");
             let dec = self.decode(&m.ty, "o");
+
             writeln!(
                 encode,
                 "{name}::{variant}(v) => {{\ne.put(at, &{ordinal}u64.to_le_bytes());\nlet o = e.alloc({size});\n{enc}}}"
@@ -225,6 +238,7 @@ impl Gen<'_> {
                 "    /// A member this version does not declare, by its ordinal.\n    Unknown(u64),"
             )
             .unwrap();
+
             writeln!(
                 encode,
                 "{name}::Unknown(_) => return Err({rt}::Error::UnknownMember),"
@@ -236,6 +250,7 @@ impl Gen<'_> {
         } else {
             format!("_ => return Err({rt}::Error::Invalid),")
         };
+
         writeln!(
             out,
             "}}\n\nimpl {name} {{\n#[doc(hidden)]\npub fn __encode(self, e: &mut {rt}::Encoder, at: usize) -> Result<(), {rt}::Error> {{\nlet start = e.begin_envelope();\nmatch self {{\n{encode}}}\ne.end_envelope(at + 8, start);\nOk(())\n}}\n\n#[doc(hidden)]\npub fn __decode(d: &mut {rt}::Decoder<'_>, at: usize) -> Result<Option<{name}>, {rt}::Error> {{\nlet ordinal = d.u64(at)?;\nlet bytes = d.u32(at + 8)?;\nlet handles = d.u32(at + 12)?;\nif ordinal == 0 {{\nif bytes != 0 || handles != 0 {{\nreturn Err({rt}::Error::Invalid);\n}}\nreturn Ok(None);\n}}\nlet start = d.begin_envelope();\nlet value = match ordinal {{\n{decode}{unknown}\n}};\nd.end_envelope(start, bytes, handles)?;\nOk(Some(value))\n}}\n}}\n"
@@ -257,12 +272,14 @@ impl Gen<'_> {
             let (ordinal, size) = (m.ordinal, self.size(&m.ty));
             writeln!(count, "if {field}.is_some() {{\ncount = {ordinal};\n}}").unwrap();
             let enc = self.encode(&m.ty, "v", "o");
+
             writeln!(
                 encode,
                 "if let Some(v) = {field} {{\nlet slot = envelopes + {};\nlet start = e.begin_envelope();\nlet o = e.alloc({size});\n{enc}e.end_envelope(slot, start);\ne.present(slot + 8);\n}}",
                 (ordinal - 1) * 16
             )
             .unwrap();
+
             let dec = self.decode(&m.ty, "o");
             writeln!(
                 decode,

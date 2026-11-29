@@ -71,6 +71,7 @@ impl Model {
     /// The free ranges, lowest first, as start and end.
     fn runs(&self) -> Vec<(u64, u64)> {
         let mut out: Vec<(u64, u64)> = Vec::new();
+
         for (i, &f) in self.free.iter().enumerate() {
             let a = self.start + i as u64;
             match out.last_mut() {
@@ -103,6 +104,7 @@ impl Model {
             if at.checked_add(size).is_none_or(|e| e > end) {
                 continue;
             }
+
             if at > start && at + size < end && runs.len() == self.room {
                 if NO_MEMORY.load(Ordering::Relaxed) {
                     continue;
@@ -121,6 +123,7 @@ impl Model {
         let Some(stop) = start.checked_add(size) else {
             return bad;
         };
+
         if size == 0 || start < self.start || stop > end {
             return bad;
         }
@@ -139,6 +142,7 @@ impl Model {
             }
             self.room *= 2;
         }
+
         Ok(())
     }
 }
@@ -165,6 +169,7 @@ fuzz_target!(|input: Input| {
                 };
                 assert_eq!(ranges.alloc(size, align), model.alloc(size, align));
             }
+
             Op::Free { offset, size } => {
                 let at = start.saturating_add(u64::from(offset) % (SPACE + 2));
                 let size = u64::from(size) % (SPACE + 2);
@@ -175,6 +180,7 @@ fuzz_target!(|input: Input| {
             }
             Op::NoMemory(none) => NO_MEMORY.store(none, Ordering::Relaxed),
         }
+
         assert_eq!(ranges.count(), model.runs().len());
     }
 });

@@ -36,12 +36,14 @@ enum Op {
         /// No budget, the unlimited one or the limited one.
         budget: u8,
     },
+
     /// Queues `count` copies of a real-time signal, to reach the limit.
     AddMany {
         set: u8,
         signo: u8,
         count: u16,
     },
+
     Take {
         set: u8,
         allowed: u64,
@@ -87,6 +89,7 @@ impl Model {
         if self.queued >= RT_QUEUE_MAX {
             return Err(Error::ShouldWait);
         }
+
         if budget == Some(1) && self.charged[1] == self.room {
             return Err(Error::NoResources);
         }
@@ -106,6 +109,7 @@ impl Model {
         }
         let queue = set.realtime.get_mut(&signo).unwrap();
         let (info, budget) = queue.pop_front().unwrap();
+
         if queue.is_empty() {
             set.realtime.remove(&signo);
         }
@@ -158,6 +162,7 @@ fuzz_target!(|input: Input| {
     let budgets = [root.clone(), limited.clone()];
     let mut sets: Vec<Pending> = (0..SETS).map(|_| Pending::default()).collect();
     let mut queued = 0usize;
+
     let mut m = Model {
         sets: (0..SETS).map(|_| Set::default()).collect(),
         queued: 0,
@@ -172,6 +177,7 @@ fuzz_target!(|input: Input| {
                 set,
                 signo: n,
                 fields,
+
                 budget,
             } => {
                 let s = usize::from(set) % SETS;
@@ -190,6 +196,7 @@ fuzz_target!(|input: Input| {
                     address: 0,
                     exception_type: 0,
                 });
+
                 for _ in 0..usize::from(count) % (RT_QUEUE_MAX + 2) {
                     let result = sets[s].add(i, &mut queued, None);
                     assert_eq!(result, m.add(s, i, None));
@@ -208,6 +215,7 @@ fuzz_target!(|input: Input| {
                     check_bytes(&i);
                 }
             }
+
             Op::Discard { set, signals } => {
                 let s = usize::from(set) % SETS;
                 sets[s].discard(signals, &mut queued);

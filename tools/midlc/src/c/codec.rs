@@ -10,6 +10,7 @@ impl Gen<'_> {
     pub(super) fn encode(&self, ty: &Type, v: &str, at: &str) -> String {
         match ty {
             Type::Bool => format!("mikros_midl_put_u8(e, {at}, (uint8_t)(({v}) != 0));\n"),
+
             Type::Int(int) => {
                 let (t, n) = wire_int(*int);
                 format!("mikros_midl_put_{n}(e, {at}, ({t})({v}));\n")
@@ -23,6 +24,7 @@ impl Gen<'_> {
                 );
                 self.present_or_absent(v, *optional, "size", &put)
             }
+
             Type::Vector {
                 element,
                 max,
@@ -39,6 +41,7 @@ impl Gen<'_> {
                 optional,
             } => {
                 let (base, i) = (self.fresh("base"), self.fresh("i"));
+
                 let size = self.size(element);
                 let item = format!("(({})({v}).data)[{i}]", self.pointer(element, true));
                 let inner = self.encode(
@@ -46,6 +49,7 @@ impl Gen<'_> {
                     &item,
                     &format!("{base} + (uint32_t)({i} * {size}u)"),
                 );
+
                 // A vector whose elements carry no handles is not walked
                 // once the encoder has failed.
                 let more = match self.layout.carries_handles(element) {
@@ -84,6 +88,7 @@ impl Gen<'_> {
                 match self.decl_of(name) {
                     DeclKind::Struct(_) if *optional => {
                         let o = self.fresh("o");
+
                         let size = self.size(&Type::Named {
                             name: name.clone(),
                             optional: false,
@@ -97,12 +102,14 @@ impl Gen<'_> {
                     DeclKind::Struct(_) | DeclKind::Table(_) => {
                         format!("{c}_encode(e, {at}, &({v}));\n")
                     }
+
                     DeclKind::Enum {
                         strictness,
                         underlying,
                         ..
                     } => {
                         let (t, n) = wire_int(*underlying);
+
                         let check = match strictness {
                             Strictness::Strict => format!(
                                 "if (!{c}_known({v})) {{\nmikros_midl_encoder_fail(e, MIKROS_MIDL_TOO_LONG);\n}}\n"
@@ -118,6 +125,7 @@ impl Gen<'_> {
                         ..
                     } => {
                         let (t, n) = wire_int(*underlying);
+
                         let check = match strictness {
                             Strictness::Strict => format!(
                                 "if ((({v}) & ~{c}_mask()) != 0) {{\nmikros_midl_encoder_fail(e, MIKROS_MIDL_TOO_LONG);\n}}\n"
@@ -126,6 +134,7 @@ impl Gen<'_> {
                         };
                         format!("{check}mikros_midl_put_{n}(e, {at}, ({t})({v}));\n")
                     }
+
                     _ => unreachable!("only data types are named as types"),
                 }
             }
@@ -156,6 +165,7 @@ impl Gen<'_> {
                     super::int_type(*int)
                 )
             }
+
             Type::F32 => format!("{out} = mikros_midl_get_f32(d, {at});\n"),
             Type::F64 => format!("{out} = mikros_midl_get_f64(d, {at});\n"),
             Type::String { max, optional } => {
@@ -172,6 +182,7 @@ impl Gen<'_> {
             Type::Vector {
                 element,
                 max,
+
                 optional,
             } => {
                 let (present, n, base, items, i) = (
@@ -194,6 +205,7 @@ impl Gen<'_> {
                         "if (!{present}) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\n"
                     ),
                 };
+
                 format!(
                     "{{\nbool {present};\nuint64_t {n} = mikros_midl_get_vector(d, {at}, {max}u, &{present});\n({out}).data = NULL;\n({out}).count = 0;\n{required}if ({present}) {{\nuint32_t {base} = mikros_midl_claim(d, {n} * {size}u);\n{} = ({})mikros_midl_room(d, {n} ? {n} : 1, sizeof({}));\nfor (uint64_t {i} = 0; {i} < {n} && d->status == MIKROS_MIDL_OK; {i}++) {{\n{inner}}}\nif (d->status == MIKROS_MIDL_OK) {{\n({out}).data = {items};\n({out}).count = {n};\n}}\n}}\n}}\n",
                     self.cdecl(element, &format!("(*{items})")),
@@ -220,12 +232,14 @@ impl Gen<'_> {
             } => {
                 let any =
                     |v: &Option<u32>| v.map_or("MIKROS_MIDL_ANY".into(), |v| format!("{v:#x}u"));
+
                 format!(
                     "{out} = mikros_midl_get_handle(d, {at}, {}, {}, {optional});\n",
                     any(object),
                     any(rights)
                 )
             }
+
             // Endpoints are channels.
             Type::Endpoint { optional, .. } => {
                 format!(
@@ -238,6 +252,7 @@ impl Gen<'_> {
                 match self.decl_of(name) {
                     DeclKind::Struct(_) if *optional => {
                         let (o, s) = (self.fresh("o"), self.fresh("s"));
+
                         let size = self.size(&Type::Named {
                             name: name.clone(),
                             optional: false,
@@ -246,6 +261,7 @@ impl Gen<'_> {
                             "{out} = NULL;\nif (mikros_midl_get_presence(d, {at})) {{\nuint32_t {o} = mikros_midl_claim(d, {size}u);\n{c} *{s} = ({c} *)mikros_midl_room(d, 1, sizeof({c}));\nif ({s} != NULL) {{\n{c}_decode(d, {o}, {s});\n{out} = {s};\n}}\n}}\n"
                         )
                     }
+
                     DeclKind::Union { .. } => {
                         format!("{c}_decode(d, {at}, &({out}), {optional});\n")
                     }
@@ -259,6 +275,7 @@ impl Gen<'_> {
                         ..
                     } => {
                         let n = wire_int(*underlying).1;
+
                         let check = match strictness {
                             Strictness::Strict => format!(
                                 "if (!{c}_known({out})) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\n"
@@ -274,6 +291,7 @@ impl Gen<'_> {
                         ..
                     } => {
                         let n = wire_int(*underlying).1;
+
                         let check = match strictness {
                             Strictness::Strict => format!(
                                 "if ((({out}) & ~{c}_mask()) != 0) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\n"
@@ -282,6 +300,7 @@ impl Gen<'_> {
                         };
                         format!("{out} = ({c})mikros_midl_get_{n}(d, {at});\n{check}")
                     }
+
                     _ => unreachable!("only data types are named as types"),
                 }
             }

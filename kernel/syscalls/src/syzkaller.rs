@@ -48,6 +48,7 @@ fn arg_type(call: &Call, i: usize) -> String {
             Some([object]) => resource(object),
             _ => "handle".into(),
         },
+
         Type::Int(ty) => {
             let before = i.checked_sub(1).map(|j| &call.args[j]);
             match before {
@@ -64,6 +65,7 @@ fn arg_type(call: &Call, i: usize) -> String {
                 "Handle" => arg.returns.as_deref().map_or("handle".into(), resource),
                 other => int(other).into(),
             };
+
             if followed_by_length {
                 format!("ptr[{direction}, array[{element}]]")
             } else {
@@ -85,6 +87,7 @@ pub fn descriptions(table: &Table, arch: &str) -> String {
         let _ = writeln!(out, "resource {}[handle]", resource(object));
     }
     out.push('\n');
+
     for call in table
         .calls
         .iter()
@@ -103,6 +106,7 @@ pub fn constants(table: &Table, arch: &str) -> String {
     let mut out = String::from(HEADER);
     let syz_arch = if arch == "x86_64" { "amd64" } else { arch };
     let _ = writeln!(out, "arches = {syz_arch}");
+
     for call in table
         .calls
         .iter()
@@ -145,6 +149,7 @@ mod tests {
              \x20     - {name: any, type: '*mut Handle', dir: out}\n",
         );
         let d = descriptions(&t, "x86_64");
+
         assert!(d.contains("resource handle[int32]: 0\n"));
         assert!(d.contains("resource h_memory_object[handle]\n"));
         assert!(d.contains(

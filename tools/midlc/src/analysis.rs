@@ -11,6 +11,7 @@ pub struct Analysis {
     pub model: Model,
     /// The errors, those of parsing each file first, in file order.
     pub diagnostics: Vec<Error>,
+
     /// The libraries, declarations and members that parsed, including
     /// those that failed to check.
     pub declarations: Vec<Declaration>,
@@ -27,6 +28,7 @@ pub enum Kind {
     Struct,
     Enum,
     Bits,
+
     Union,
     Table,
     Protocol,
@@ -44,6 +46,7 @@ pub struct Declaration {
     /// and parameter names, joined by dots. A library is declared in
     /// each of its files.
     pub name: String,
+
     pub kind: Kind,
     /// Where the declared identifier starts and ends.
     pub span: Span,
@@ -67,6 +70,7 @@ pub struct Reference {
 pub fn analyze(sources: &[(&str, &str)], version: Option<u64>) -> Analysis {
     let mut diagnostics = Vec::new();
     let mut files = Vec::new();
+
     for (name, text) in sources {
         let (file, found) = parse_all(name, text);
         files.extend(file);
@@ -86,6 +90,7 @@ pub fn analyze(sources: &[(&str, &str)], version: Option<u64>) -> Analysis {
             end: file.library.end.clone(),
             doc: file.attrs.doc.clone(),
         });
+
         for using in &file.usings {
             if files.iter().any(|f| f.library.text() == using.text()) {
                 references.push(Reference {
@@ -95,6 +100,7 @@ pub fn analyze(sources: &[(&str, &str)], version: Option<u64>) -> Analysis {
                 });
             }
         }
+
         for decl in &file.decls {
             declare(&mut declarations, &library, decl);
         }
@@ -121,6 +127,7 @@ fn declare(out: &mut Vec<Declaration>, library: &str, decl: &ast::Decl) {
         A::Table(_) => Kind::Table,
         A::Protocol(_) => Kind::Protocol,
     };
+
     let full = format!("{library}.{}", decl.name);
     let mut add = |name: &str, kind, span: &Span, attrs: &Attributes| {
         out.push(Declaration {
@@ -141,6 +148,7 @@ fn declare(out: &mut Vec<Declaration>, library: &str, decl: &ast::Decl) {
                 add(&member(&m.name), Kind::Member, &m.span, &m.attrs);
             }
         }
+
         A::Enum { members, .. } | A::Bits { members, .. } => {
             for m in members {
                 add(&member(&m.name), Kind::Member, &m.span, &m.attrs);
@@ -162,6 +170,7 @@ fn declare(out: &mut Vec<Declaration>, library: &str, decl: &ast::Decl) {
                     } => request.iter().chain(response).collect(),
                     MethodKind::OneWay(p) | MethodKind::Event(p) => p.iter().collect(),
                 };
+
                 for p in params {
                     let param = format!("{name}.{}", p.name);
                     add(&param, Kind::Parameter, &p.span, &p.attrs);

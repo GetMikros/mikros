@@ -21,6 +21,7 @@ impl Gen<'_> {
             self.library.name, d.name
         )
         .unwrap();
+
         out.push_str(&doc(&d.doc, ""));
         for m in methods {
             writeln!(
@@ -43,6 +44,7 @@ impl Gen<'_> {
                 MethodKind::Event(_) => {}
             }
         }
+
         let events: Vec<&Method> = methods
             .iter()
             .filter(|m| matches!(m.kind, MethodKind::Event(_)))
@@ -83,6 +85,7 @@ impl Gen<'_> {
                             writeln!(fill, "if ({param} != NULL) {{\n{target} = *{param};\n}}")
                                 .unwrap();
                         }
+
                         DeclKind::Struct(_) | DeclKind::Union { .. } | DeclKind::Table(_) => {
                             write!(params, "const {c} *{param}, ").unwrap();
                             writeln!(fill, "{target} = *{param};").unwrap();
@@ -114,6 +117,7 @@ impl Gen<'_> {
         let mut s = format!(
             "mikros_midl_encoder_t midl_e;\nmikros_midl_encoder_init(&midl_e, arena, 0, {base}_ORDINAL, {flags}, {size}u);\n"
         );
+
         if !fields.is_empty() {
             let (_, fill) = self.params(fields);
             write!(
@@ -137,6 +141,7 @@ impl Gen<'_> {
         let base = format!("{p}_{}", m.name);
         let (params, _) = self.params(request);
         let resp_size = self.layout.struct_shape(response).0.size;
+
         let (resp_param, resp_arg, resp_decode) = match response.is_empty() {
             true => (String::new(), "", String::new()),
             false => (
@@ -161,6 +166,7 @@ impl Gen<'_> {
                 )
             }
         };
+
         let reply = format!(
             "/* Decodes the reply to {base} that `d` holds into `response`; on a\n * failure, the values are not valid and their handles are closed. */\nstatic inline mikros_midl_status_t {base}_reply(mikros_midl_decoder_t *d{resp_param}{err_param})\n{{\nuint32_t txid;\nuint32_t ordinal;\nuint16_t flags;\nmikros_midl_header(d, &txid, &ordinal, &flags);\n(void)txid;\nif (ordinal != {base}_ORDINAL || (flags & MIKROS_MIDL_FLAG_FLEXIBLE) != 0) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\nif (d->status == MIKROS_MIDL_OK && (flags & MIKROS_MIDL_FLAG_UNKNOWN_METHOD) != 0) {{\nmikros_midl_status_t s = mikros_midl_decoder_finish(d);\nreturn s == MIKROS_MIDL_OK ? MIKROS_MIDL_UNKNOWN_METHOD : s;\n}}\n{body}}}\n"
         );
@@ -168,6 +174,7 @@ impl Gen<'_> {
         out.push_str(&indented(&reply));
         out.push('\n');
         out.push_str(&doc(&m.doc, ""));
+
         let call = format!(
             "static inline mikros_midl_status_t {base}(mikros_handle_t channel, {params}{}{}int64_t deadline, mikros_midl_arena_t *arena)\n{{\n{}mikros_midl_decoder_t midl_d;\nmikros_midl_status_t midl_s = mikros_midl_call(channel, &midl_e, deadline, arena, &midl_d);\nif (midl_s != MIKROS_MIDL_OK) {{\nreturn midl_s;\n}}\nreturn {base}_reply(&midl_d{resp_arg}{err_arg});\n}}\n",
             resp_param.trim_start_matches(", ").to_string()
@@ -195,6 +202,7 @@ impl Gen<'_> {
     fn events(&self, p: &str, events: &[&Method], out: &mut String) {
         let mut members = String::new();
         let mut arms = String::new();
+
         for m in events {
             let MethodKind::Event(fields) = &m.kind else {
                 unreachable!("only events are passed");
@@ -202,6 +210,7 @@ impl Gen<'_> {
             let base = format!("{p}_{}", m.name);
             let flexible = m.strictness == Strictness::Flexible;
             let size = self.layout.struct_shape(fields).0.size;
+
             let decode = match fields.is_empty() {
                 true => String::new(),
                 false => {
@@ -209,6 +218,7 @@ impl Gen<'_> {
                     format!("{base}_Event_decode(d, at, &event->{});\n", ident(&m.name))
                 }
             };
+
             writeln!(
                 arms,
                 "case {base}_ORDINAL: {{\nif (flexible != {flexible}) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\nuint32_t at = mikros_midl_claim(d, {size}u);\n{decode}(void)at;\nbreak;\n}}"
@@ -225,6 +235,7 @@ impl Gen<'_> {
             "/* An event of the protocol: `ordinal` is that of its method, and the\n * member of the method's name holds its arguments. */\ntypedef struct {{\n    uint32_t ordinal;\n{union}}} {p}_Event;\n"
         )
         .unwrap();
+
         let decode = format!(
             "/* Decodes the event in the message of `len` bytes and `count` handles,\n * taking the handles. MIKROS_MIDL_UNKNOWN_METHOD for a flexible event\n * this version does not declare, which it discards. */\nstatic inline mikros_midl_status_t {p}_DecodeEvent(const uint8_t *bytes, uint32_t len, mikros_handle_t *handles, uint32_t count, {p}_Event *event, mikros_midl_arena_t *arena)\n{{\nmikros_midl_decoder_t midl_d;\nmikros_midl_decoder_t *d = &midl_d;\nmikros_midl_decoder_init(d, bytes, len, handles, count, arena);\nuint32_t txid;\nuint32_t ordinal;\nuint16_t flags;\nmikros_midl_header(d, &txid, &ordinal, &flags);\nif (txid != 0 || (flags & MIKROS_MIDL_FLAG_UNKNOWN_METHOD) != 0) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\n}}\nmemset(event, 0, sizeof *event);\nevent->ordinal = ordinal;\nbool flexible = (flags & MIKROS_MIDL_FLAG_FLEXIBLE) != 0;\nif (d->status == MIKROS_MIDL_OK) {{\nswitch (ordinal) {{\n{arms}default: {{\nif (!flexible) {{\nmikros_midl_decoder_fail(d, MIKROS_MIDL_INVALID);\nbreak;\n}}\nfor (uint32_t i = 0; i < count; i++) {{\nmikros_handle_close(handles[i]);\n}}\nreturn MIKROS_MIDL_UNKNOWN_METHOD;\n}}\n}}\n}}\nreturn mikros_midl_decoder_finish(d);\n}}\n\n/* The next event on `channel`, waiting for one until `deadline`. Events\n * this version does not declare are discarded when they are flexible. */\nstatic inline mikros_midl_status_t {p}_ReadEvent(mikros_handle_t channel, {p}_Event *event, int64_t deadline, mikros_midl_arena_t *arena)\n{{\nfor (;;) {{\nsize_t used = arena->used;\nuint8_t *bytes = NULL;\nuint32_t len = 0;\nmikros_handle_t *handles = NULL;\nuint32_t count = 0;\nmikros_midl_status_t s = mikros_midl_read(channel, deadline, arena, &bytes, &len, &handles, &count);\nif (s != MIKROS_MIDL_OK) {{\nreturn s;\n}}\ns = {p}_DecodeEvent(bytes, len, handles, count, event, arena);\nif (s != MIKROS_MIDL_UNKNOWN_METHOD) {{\nreturn s;\n}}\narena->used = used;\n}}\n}}\n"
         );
