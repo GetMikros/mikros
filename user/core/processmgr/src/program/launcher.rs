@@ -41,6 +41,7 @@ const DEVICE_MANAGER: &str = "system.devicemgr";
 /// The permission broker's app ID, the one that may ask for the reasons of
 /// questions (MIKSPEC-0094.R9).
 const PERMISSION_BROKER: &str = "system.permbroker";
+
 /// The session manager's app ID, the one that may open `Elevations`.
 const SESSION_MANAGER: &str = "system.sessionmgr";
 const SERVICE_MANAGER: &str = "system.servicemgr";
@@ -62,6 +63,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
     use LauncherRequest as R;
     let server = Rc::new(LauncherAsyncServer::new(end, shared.reactor.clone()));
     let no = Status::NotSupported;
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -73,6 +75,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
                 });
                 Ok(())
             }
+
             R::Wait(request, r) => {
                 let (shared, server) = (shared.clone(), server.clone());
                 shared.clone().spawner.spawn(async move {
@@ -96,6 +99,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
                 });
                 Ok(())
             }
+
             R::KillChecked(request, r) => {
                 let (shared, server) = (shared.clone(), server.clone());
                 shared.clone().spawner.spawn(async move {
@@ -108,6 +112,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
                 });
                 Ok(())
             }
+
             R::GetReason(request, r) => {
                 let (shared, server) = (shared.clone(), server.clone());
                 shared.clone().spawner.spawn(async move {
@@ -126,6 +131,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
                 });
                 Ok(())
             }
+
             R::GetInfo(request, r) => {
                 let (shared, server) = (shared.clone(), server.clone());
                 shared.clone().spawner.spawn(async move {
@@ -139,6 +145,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
                 s,
                 set_process_group(&shared, pid, request.pid, request.process_group),
             ),
+
             R::KillGroup(request, r) => {
                 let (shared, server) = (shared.clone(), server.clone());
                 shared.clone().spawner.spawn(async move {
@@ -159,6 +166,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
                 });
                 Ok(())
             }
+
             R::OpenElevations(request, r) => {
                 // Only the session manager marks processes as elevated.
                 let app_id = shared.records.borrow().get(pid).map(|r| r.app_id.clone());
@@ -173,6 +181,7 @@ pub async fn serve(end: ServerEnd<Launcher>, pid: u32, shared: Rc<Shared>) {
                 };
                 r.reply(s, result)
             }
+
             R::KillLoginSession(request, r) => {
                 let (shared, server) = (shared.clone(), server.clone());
                 shared.clone().spawner.spawn(async move {
@@ -210,6 +219,7 @@ async fn new_process(
     spawning: bool,
 ) -> Result<(NewProcess, bool), Status> {
     // The path is resolved in the caller's namespace when the process is
+
     // loaded; binding an app ID looks at where it lies.
     let program = request.path.strip_prefix('/').ok_or(Status::InvalidArgs)?;
     let changes = request.user != CALLER_USER || request.login_session;
@@ -226,6 +236,7 @@ async fn new_process(
         Some(_) => None,
         None => command(shared, caller, &request).await?,
     };
+
     // A package file or a program of a build starts as a portable app,
     // unless something before decides (MIKSPEC-0101.R46,
     // MIKSPEC-0101.R47).
@@ -240,6 +251,7 @@ async fn new_process(
     if commands.has_app(&from.app_id) {
         return Err(Status::AccessDenied);
     }
+
     if spawning
         && shared
             .killed_sessions
@@ -257,6 +269,7 @@ async fn new_process(
         Some((app_id, entry)) => (Some(app_id), entry),
         None => (None, None),
     };
+
     let portable_id = portable_start.as_ref().map(|(p, _)| p.id.clone());
     let (app_id, namespace_of) = match named.or(command).or(portable_id) {
         Some(app_id) => (app_id.clone(), app_id),
@@ -273,6 +286,7 @@ async fn new_process(
         user => user,
     };
     let same = app_id == from.app_id && user == from.user;
+
     let inherits_app = app_id == from.app_id;
     // A process that keeps a portable app's app ID runs as it does.
     let (portable, path) = match portable_start {
@@ -289,6 +303,7 @@ async fn new_process(
         true => shared.namespaces.root_programs().map(Rc::new),
         false => None,
     };
+
     let new = NewProcess {
         path,
         programs: from.programs.clone(),
@@ -305,6 +320,7 @@ async fn new_process(
         // caller's own.
         admin: from.admin,
         arguments: duplicate(request.arguments.raw(), SAME_RIGHTS)?,
+
         handles: request.handles,
         service_manager: false,
         by_service_manager: from.app_id == SERVICE_MANAGER,
@@ -338,6 +354,7 @@ async fn spawn(
         .borrow_mut()
         .reserve()
         .ok_or(Status::NoResources)?;
+
     if login_session {
         new_app.login_session = pid;
     }
@@ -391,6 +408,7 @@ async fn command(
         let from = records.get(caller).ok_or(Status::BadState)?;
         (from.programs.clone(), from.user)
     };
+
     let Some(name) = programs.command_of(&request.path) else {
         return Ok(None);
     };
@@ -421,6 +439,7 @@ async fn portable_start(
         let from = records.get(caller).ok_or(Status::BadState)?;
         (from.programs.clone(), from.user)
     };
+
     if programs.package_of(&request.path).is_some() {
         return Ok(None);
     }
@@ -464,6 +483,7 @@ async fn named_app(
 ) -> Result<String, Status> {
     let client = {
         let records = shared.records.borrow();
+
         let from = records.get(caller).ok_or(Status::BadState)?;
         ClientIdentity {
             pid: caller,
@@ -474,6 +494,7 @@ async fn named_app(
             portable_checksum: from.checksum(),
         }
     };
+
     let bootstrap = shared.identity_setter.get() == Some(caller);
     let holds = |permission| {
         shared
@@ -486,6 +507,7 @@ async fn named_app(
     if !holds(SET_IDENTITY).await {
         return Err(Status::AccessDenied);
     }
+
     let Some(name) = app_id.strip_prefix(SYSTEM_PREFIX) else {
         // The app's package: on the boot file system, or installed for
         // every user or for one (MIKSPEC-0034.R43).
@@ -508,6 +530,7 @@ async fn named_app(
     // The app ID is a service's when its service manifest exists, and a
     // program manifest of it is then not valid, as none.
     let service = format!("services/system.{name}/service.yaml");
+
     if namespaces.system_file(shared, &service).await.is_some() {
         mikros_rt::log!(
             Error,
@@ -524,6 +547,7 @@ async fn named_app(
             return Ok(app_id.into());
         }
     };
+
     let program_manifest = manifest.program;
     let binary = program_manifest.binary.trim_start_matches('/');
     // On the root file system the program must be the binary by its path.
@@ -551,6 +575,7 @@ async fn wait(
 ) -> Result<LauncherWaitResponse, Status> {
     let stops = options.contains(WaitOptions::STOPPED);
     let continues = options.contains(WaitOptions::CONTINUED);
+
     loop {
         let found = {
             let records = shared.records.borrow();
@@ -586,6 +611,7 @@ fn report(shared: &Shared, pid: u32, stops: bool) -> Result<LauncherWaitResponse
             stop_signal,
         },
     };
+
     let mut records = shared.records.borrow_mut();
     let record = records.get_mut(pid).ok_or(Status::BadState)?;
     if record.exit.is_some() {
@@ -639,6 +665,7 @@ async fn get_info(
     if !same_user && !holds(shared, caller, LIST_ALL).await {
         return Err(Status::NotFound);
     }
+
     // The target may have been collected while the broker answered.
     let records = shared.records.borrow();
     let record = records.get(target).ok_or(Status::NotFound)?;
@@ -714,6 +741,7 @@ async fn get_reason(
 ) -> Result<LauncherGetReasonResponse, Status> {
     let (app_id, user) = {
         let records = shared.records.borrow();
+
         let from = records.get(caller).ok_or(Status::BadState)?;
         if from.app_id != PERMISSION_BROKER {
             return Err(Status::AccessDenied);
@@ -724,6 +752,7 @@ async fn get_reason(
             .ok_or(Status::NotFound)?;
         (record.app_id.clone(), record.user)
     };
+
     let entry = shared.namespaces.app_entry(shared, &app_id, user).await;
     let reason = entry
         .and_then(|bytes| mikros_mika::entry::reason(&bytes, &request.permission))
@@ -745,6 +774,7 @@ async fn kill(
             .ok_or(Status::NotFound)
             .map(|_| ())
     };
+
     let client = {
         let records = shared.records.borrow();
         let from = records.get(caller).ok_or(Status::BadState)?;
@@ -762,6 +792,7 @@ async fn kill(
             portable_checksum: from.checksum(),
         }
     };
+
     let bootstrap = shared.identity_setter.get() == Some(caller);
     if !shared
         .permissions
@@ -794,6 +825,7 @@ async fn kill_group(
     let left_out = {
         let records = shared.records.borrow();
         records.get(caller).ok_or(Status::BadState)?;
+
         let members: Vec<u32> = records
             .iter()
             .filter(|(_, r)| r.process_group == group && r.exit.is_none())
@@ -810,6 +842,7 @@ async fn kill_group(
             .iter()
             .any(|&pid| !may_signal(&records, caller, pid))
     };
+
     let any = left_out && holds(shared, caller, SIGNAL_ANY).await;
     // The group may have changed while the broker answered.
     let records = shared.records.borrow();
@@ -842,6 +875,7 @@ async fn kill_login_session(
     if !holds(shared, caller, SET_USER).await {
         return Err(Status::AccessDenied);
     }
+
     if session == 0 {
         return Err(Status::InvalidArgs);
     }
@@ -886,6 +920,7 @@ fn set_process_group(
 ) -> Result<LauncherSetProcessGroupResponse, Status> {
     let mut records = shared.records.borrow_mut();
     let session = records.get(caller).ok_or(Status::BadState)?.session;
+
     let moved = records
         .get(target)
         .filter(|r| target == caller || (r.parent == caller && r.exit.is_none()))

@@ -20,6 +20,7 @@ impl Gen<'_> {
         let mut async_client = String::new();
         let (mut request_arms, mut event_arms, mut event_variants) =
             (String::new(), String::new(), String::new());
+
         for m in methods {
             let variant = camel(&m.name);
             let func = snake(&m.name);
@@ -30,6 +31,7 @@ impl Gen<'_> {
                 "0".into()
             };
             let flexible = m.strictness == Strictness::Flexible;
+
             match &m.kind {
                 MethodKind::TwoWay {
                     request,
@@ -54,6 +56,7 @@ impl Gen<'_> {
                     )
                     .unwrap();
                     async_client.push_str(&doc(&m.doc, ""));
+
                     writeln!(
                         async_client,
                         "pub async fn {func}(&self, {params}) -> Result<{result}, {rt}::Error> {{\nlet mut __message = {rt}::Encoder::new({rt}::Header {{ txid: 0, ordinal: {ordinal}, flags: {flags} }}, {req}::__SIZE);\n{build}.__encode(&mut __message, {rt}::HEADER_SIZE)?;\nlet (bytes, handles) = self.channel.call(__message).await?;\nself.channel.checked({name}Client::__{func}_reply(&bytes, handles))\n}}\n"
@@ -78,6 +81,7 @@ impl Gen<'_> {
                     )
                     .unwrap();
                 }
+
                 MethodKind::OneWay(args) => {
                     let req = format!("{name}{variant}Request");
                     self.structure(&req, args, out);
@@ -101,6 +105,7 @@ impl Gen<'_> {
                     )
                     .unwrap();
                 }
+
                 MethodKind::Event(args) => {
                     let ev = format!("{name}{variant}Event");
                     self.structure(&ev, args, out);
@@ -125,6 +130,7 @@ impl Gen<'_> {
                 }
             }
         }
+
         let has_events = !event_variants.is_empty();
         if has_events {
             writeln!(
@@ -139,6 +145,7 @@ impl Gen<'_> {
             .unwrap();
             writeln!(out, "/// The events a `{name}` client receives.\n#[derive(Debug, PartialEq)]\npub enum {name}Event {{\n{event_variants}}}\n").unwrap();
         }
+
         writeln!(
             out,
             "/// The requests a `{name}` server receives.\n#[derive(Debug, PartialEq)]\npub enum {name}Request {{\n{requests}}}\n\n/// The client side of a `{name}` channel.\npub struct {name}Client {{\nchannel: {rt}::Channel,\n}}\n\nimpl {name}Client {{\npub fn new(end: {rt}::ClientEnd<{name}>) -> {name}Client {{\n{name}Client {{ channel: {rt}::Channel::new(end.into_handle()) }}\n}}\n\n/// The channel, unless a protocol error closed it.\npub fn channel(&self) -> Result<{rt}::RawHandle, {rt}::Error> {{\nself.channel.raw()\n}}\n\n{client}}}\n\n/// The server side of a `{name}` channel.\npub struct {name}Server {{\nchannel: {rt}::Channel,\noutstanding: {rt}::Outstanding,\n}}\n\nimpl {name}Server {{\npub fn new(end: {rt}::ServerEnd<{name}>) -> {name}Server {{\n{name}Server {{ channel: {rt}::Channel::new(end.into_handle()), outstanding: {rt}::Outstanding::default() }}\n}}\n\n/// The channel, unless a protocol error closed it.\npub fn channel(&self) -> Result<{rt}::RawHandle, {rt}::Error> {{\nself.channel.raw()\n}}\n\n/// The next request, waiting for one until `deadline`.\npub fn next(&self, deadline: i64) -> Result<{name}Request, {rt}::Error> {{\nloop {{\nlet (bytes, handles) = self.channel.receive(deadline)?;\nif let Some(request) = self.channel.checked(self.__request(&bytes, handles))? {{\nreturn Ok(request);\n}}\n}}\n}}\n\n/// The next request, if one is queued.\npub fn try_next(&self) -> Result<Option<{name}Request>, {rt}::Error> {{\nwhile let Some((bytes, handles)) = self.channel.try_receive()? {{\nif let Some(request) = self.channel.checked(self.__request(&bytes, handles))? {{\nreturn Ok(Some(request));\n}}\n}}\nOk(None)\n}}\n\n/// A request decoded, or `None` for one this version does not declare,\n/// which is discarded or answered as unknown when it is flexible.\nfn __request(&self, bytes: &[u8], handles: ::alloc::vec::Vec<{rt}::RawHandle>) -> Result<Option<{name}Request>, {rt}::Error> {{\nlet mut decoder = {rt}::Decoder::new(bytes, handles);\nlet d = &mut decoder;\nlet header = d.header()?;\nif header.flags & {rt}::FLAG_UNKNOWN_METHOD != 0 {{\nreturn Err({rt}::Error::Invalid);\n}}\nmatch header.ordinal {{\n{request_arms}_ if header.flags & {rt}::FLAG_FLEXIBLE != 0 && !{name}::__declares(header.ordinal) => {{\ndrop(decoder);\nif header.txid != 0 {{\nlet reply = {rt}::Encoder::new({rt}::Header {{ txid: header.txid, ordinal: header.ordinal, flags: {rt}::FLAG_UNKNOWN_METHOD }}, 0);\nself.channel.send(reply)?;\n}}\nOk(None)\n}}\n_ => Err({rt}::Error::Invalid),\n}}\n}}\n\n{server}}}\n\nimpl {name} {{\n#[doc(hidden)]\npub fn __declares(ordinal: u32) -> bool {{\nmatches!(ordinal, {})\n}}\n}}\n",
@@ -167,6 +174,7 @@ impl Gen<'_> {
                 field
             }
         };
+
         let params: String = fields
             .iter()
             .map(|f| format!("{}: {}, ", param(f), self.rust_type(&f.ty)))

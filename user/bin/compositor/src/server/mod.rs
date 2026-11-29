@@ -22,6 +22,7 @@ mod grabs;
 mod inhibit;
 mod keyboard;
 mod layer;
+
 mod material;
 mod panel;
 mod popup;
@@ -86,6 +87,7 @@ pub enum Resource {
     WmBase,
     Positioner,
     XdgSurface(SurfaceId),
+
     Toplevel(SurfaceId),
     BufferFactory,
     Buffer(BufferId),
@@ -99,6 +101,7 @@ pub enum Resource {
     Panel(SurfaceId),
     Seat,
     Pointer,
+
     Keyboard,
     CursorShapes,
     CursorShape,
@@ -111,6 +114,7 @@ pub enum Resource {
     DataDevice,
     DataOffer,
     FractionalManager,
+
     FractionalScale(SurfaceId),
     Viewporter,
     Viewport(SurfaceId),
@@ -218,6 +222,7 @@ impl Client {
                 id.0, interface.name
             )));
         }
+
         if self.objects.len() >= OBJECTS_MAX {
             return Err(ProtocolError::new(
                 DISPLAY,
@@ -308,6 +313,7 @@ pub struct Server {
     toplevels: toplevels::Lists,
     /// The clipboard.
     data: data::Data,
+
     /// The fractional scale objects of surfaces.
     fractional: fractional::Fractional,
     /// The viewports of surfaces.
@@ -324,6 +330,7 @@ pub struct Server {
     presentation: presentation::Presentation,
     /// The windows in order of last focus, and the window switcher.
     switching: switcher::Switching,
+
     /// The rectangles of each client's regions, added or, when false,
     /// taken away, in order.
     regions: BTreeMap<(ClientId, ObjectId), Vec<(bool, Rect)>>,
@@ -340,6 +347,7 @@ pub struct Server {
     imported_buffers: BTreeSet<BufferId>,
     /// The width and height of each imported buffer.
     buffer_sizes: BTreeMap<BufferId, (u32, u32)>,
+
     /// The seat's pointer and keyboard.
     pub pointer: seat::Pointer,
     keyboard: keyboard::Keyboard,
@@ -372,6 +380,7 @@ impl Server {
         server.add_global(&mikros_shell_v1::INTERFACE, 1, Resource::Shell);
         server.add_global(&mikros_material_v1::INTERFACE, 1, Resource::Materials);
         server.add_global(&mikros_theme_v1::INTERFACE, 1, Resource::Theme);
+
         server.add_global(&wl_seat::INTERFACE, seat::SEAT_VERSION, Resource::Seat);
         server.add_global(
             &wp_cursor_shape_manager_v1::INTERFACE,
@@ -388,6 +397,7 @@ impl Server {
             presentation::VERSION,
             Resource::Presentation,
         );
+
         server.add_global(
             &zwp_keyboard_shortcuts_inhibit_manager_v1::INTERFACE,
             inhibit::VERSION,
@@ -403,6 +413,7 @@ impl Server {
             fractional::VERSION,
             Resource::FractionalManager,
         );
+
         server.add_global(
             &xdg_activation_v1::INTERFACE,
             activation::VERSION,
@@ -514,6 +525,7 @@ impl Server {
     ) {
         let mut fds = VecDeque::from(handles);
         let mut rest = bytes;
+
         while !rest.is_empty() {
             if self.clients.get(&client).is_none_or(|c| c.error.is_some()) {
                 return;
@@ -559,6 +571,7 @@ impl Server {
         };
         let (interface, version, resource) = (object.interface, object.version, object.resource);
         let name = interface.name;
+
         let message = interface
             .requests
             .get(usize::from(header.opcode))
@@ -582,6 +595,7 @@ impl Server {
             opcode: header.opcode,
         };
         let decoded = |e| ProtocolError::invalid_method(header.sender, format!("{e:?}"));
+
         match resource {
             Resource::Display => self.display(
                 request,
@@ -599,6 +613,7 @@ impl Server {
             | Resource::Buffer(_)
             | Resource::Timeline(_)
             | Resource::SurfaceSync(_) => self.buffer_request(imports, request, resource, args)?,
+
             Resource::WmBase
             | Resource::Positioner
             | Resource::XdgSurface(_)
@@ -619,6 +634,7 @@ impl Server {
             | Resource::DataSource
             | Resource::DataDevice
             | Resource::DataOffer => self.data_request(request, resource, args)?,
+
             Resource::Popup(surface) => self.popup_request(request, surface, args)?,
             Resource::LayerShell | Resource::LayerSurface(_) => {
                 self.layer_request(request, resource, args)?
@@ -639,6 +655,7 @@ impl Server {
             Resource::Viewporter | Resource::Viewport(_) => {
                 self.viewport_request(request, resource, args)?
             }
+
             Resource::FractionalManager | Resource::FractionalScale(_) => {
                 self.fractional_request(request, resource, args)?
             }
@@ -668,12 +685,14 @@ impl Server {
             .clients
             .get_mut(&request.client)
             .expect("a dispatched client");
+
         match decoded {
             wl_display::Request::Sync { callback } => {
                 c.create(callback, &wl_callback::INTERFACE, 1, Resource::Callback)?;
                 wl_callback::send_done(&mut c.out, callback.0, serial);
                 c.destroy(callback.0);
             }
+
             wl_display::Request::GetRegistry { registry } => {
                 c.create(registry, &wl_registry::INTERFACE, 1, Resource::Registry)?;
                 let component = c.roles.is_some();
@@ -711,6 +730,7 @@ impl Server {
             .clients
             .get(&request.client)
             .is_some_and(|c| c.roles.is_some());
+
         let global = self
             .globals
             .iter()
@@ -724,6 +744,7 @@ impl Server {
                 "invalid version {id_version} of {id_interface}"
             )));
         }
+
         let (interface, resource) = (global.interface, global.resource);
         let c = self
             .clients
@@ -738,6 +759,7 @@ impl Server {
             }
             mikros_buffer_v1::send_done(&mut c.out, id.0);
         }
+
         if resource == Resource::Output {
             self.describe_output(request.client, id.0, id_version);
         }
@@ -845,6 +867,7 @@ pub(crate) mod tests {
         ) -> Vec<(ObjectId, u16, Vec<Arg>)> {
             let c = server.client(self.id).unwrap();
             let mut all = Vec::new();
+
             while let Some((bytes, fds)) = c.out.take() {
                 let mut fds = VecDeque::from(fds);
                 let mut rest = bytes.as_slice();
@@ -933,6 +956,7 @@ pub(crate) mod tests {
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         let events = client.events(&mut server, &|_| &wl_registry::EVENTS);
         let names: Vec<&Arg> = events.iter().map(|e| &e.2[1]).collect();
+
         assert_eq!(
             names,
             [
@@ -954,6 +978,7 @@ pub(crate) mod tests {
                 &Arg::String(Some("zwlr_layer_shell_v1".into()))
             ]
         );
+
         client.bind(&mut server, 2, &wl_compositor::INTERFACE, 3);
         assert_eq!(client.error(&mut server), None);
         let object = server.client(client.id).unwrap().object(3).unwrap();
@@ -973,6 +998,7 @@ pub(crate) mod tests {
         let events = client.events(&mut server, &|_| &wl_display::EVENTS);
         assert_eq!(events[0].0, 1);
         assert_eq!(events[0].2[0], Arg::Object(Some(1)));
+
         // An opcode that the interface lacks.
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 7, vec![]);
@@ -988,6 +1014,7 @@ pub(crate) mod tests {
             client.error(&mut server),
             Some(wl_display::error::INVALID_OBJECT)
         );
+
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         let bind = |name, version| {
@@ -1001,6 +1028,7 @@ pub(crate) mod tests {
             ]
         };
         client.send(&mut server, 2, 0, bind(9, 1));
+
         assert_eq!(
             client.error(&mut server),
             Some(wl_display::error::INVALID_OBJECT)

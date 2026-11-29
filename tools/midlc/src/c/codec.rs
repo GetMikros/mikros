@@ -16,6 +16,7 @@ impl Gen<'_> {
             }
             Type::F32 => format!("mikros_midl_put_f32(e, {at}, {v});\n"),
             Type::F64 => format!("mikros_midl_put_f64(e, {at}, {v});\n"),
+
             Type::String { max, optional } => {
                 let put = format!(
                     "if (({v}).size > {max}u || !mikros_midl_utf8((const uint8_t *)({v}).data, ({v}).size)) {{\nmikros_midl_encoder_fail(e, MIKROS_MIDL_TOO_LONG);\n}} else {{\nmikros_midl_put_bytes(e, {at}, ({v}).data, ({v}).size, {max}u);\n}}\n"
@@ -31,6 +32,7 @@ impl Gen<'_> {
                     format!("mikros_midl_put_bytes(e, {at}, ({v}).data, ({v}).count, {max}u);\n");
                 self.present_or_absent(v, *optional, "count", &put)
             }
+
             Type::Vector {
                 element,
                 max,
@@ -55,6 +57,7 @@ impl Gen<'_> {
                 );
                 self.present_or_absent(v, *optional, "count", &format!("{{\n{put}}}\n"))
             }
+
             Type::Array { element, len } => {
                 let i = self.fresh("i");
                 let size = self.size(element);
@@ -65,6 +68,7 @@ impl Gen<'_> {
                 );
                 format!("for (uint32_t {i} = 0; {i} < {len}u; {i}++) {{\n{inner}}}\n")
             }
+
             Type::Handle { optional, .. } | Type::Endpoint { optional, .. } => {
                 let absent = match optional {
                     true => String::new(),
@@ -74,6 +78,7 @@ impl Gen<'_> {
                 };
                 format!("if (({v}) != 0) {{\nmikros_midl_put_handle(e, {at}, {v});\n}}{absent}\n")
             }
+
             Type::Named { name, optional } => {
                 let c = self.cname(name);
                 match self.decl_of(name) {
@@ -88,6 +93,7 @@ impl Gen<'_> {
                         )
                     }
                     DeclKind::Union { .. } => format!("{c}_encode(e, {at}, &({v}), {optional});\n"),
+
                     DeclKind::Struct(_) | DeclKind::Table(_) => {
                         format!("{c}_encode(e, {at}, &({v}));\n")
                     }
@@ -105,6 +111,7 @@ impl Gen<'_> {
                         };
                         format!("{check}mikros_midl_put_{n}(e, {at}, ({t})({v}));\n")
                     }
+
                     DeclKind::Bits {
                         strictness,
                         underlying,
@@ -161,6 +168,7 @@ impl Gen<'_> {
             } if is_byte(element) => {
                 format!("{out} = mikros_midl_get_bytes(d, {at}, {max}u, {optional});\n")
             }
+
             Type::Vector {
                 element,
                 max,
@@ -174,6 +182,7 @@ impl Gen<'_> {
                     self.fresh("i"),
                 );
                 let size = self.size(element);
+
                 let inner = self.decode(
                     element,
                     &format!("{items}[{i}]"),
@@ -192,6 +201,7 @@ impl Gen<'_> {
                     self.cdecl(element, ""),
                 )
             }
+
             Type::Array { element, len } => {
                 let i = self.fresh("i");
                 let size = self.size(element);
@@ -202,6 +212,7 @@ impl Gen<'_> {
                 );
                 format!("for (uint32_t {i} = 0; {i} < {len}u; {i}++) {{\n{inner}}}\n")
             }
+
             Type::Handle {
                 object,
                 rights,
@@ -221,6 +232,7 @@ impl Gen<'_> {
                     "{out} = mikros_midl_get_handle(d, {at}, 4u, MIKROS_MIDL_ANY, {optional});\n"
                 )
             }
+
             Type::Named { name, optional } => {
                 let c = self.cname(name);
                 match self.decl_of(name) {
@@ -240,6 +252,7 @@ impl Gen<'_> {
                     DeclKind::Struct(_) | DeclKind::Table(_) => {
                         format!("{c}_decode(d, {at}, &({out}));\n")
                     }
+
                     DeclKind::Enum {
                         strictness,
                         underlying,
@@ -254,6 +267,7 @@ impl Gen<'_> {
                         };
                         format!("{out} = ({c})mikros_midl_get_{n}(d, {at});\n{check}")
                     }
+
                     DeclKind::Bits {
                         strictness,
                         underlying,

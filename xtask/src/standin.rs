@@ -248,6 +248,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
     if sources.is_empty() {
         bail!("{what} has no sources");
     }
+
     for source in &sources {
         if !source.ends_with(".c") || source.contains("..") || source.starts_with('/') {
             bail!("{what}: `{source}` is not a C source in the folder");
@@ -269,6 +270,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
         bail!("{what}: `{bad}` is not a header folder that cargo xtask resolves");
     }
     let mut link = Vec::new();
+
     for t in tables(table, &what, "link")? {
         only(t, &what, &["port", "file", "linking"])?;
         let port = string(t, &what, "port")?;
@@ -281,6 +283,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
             "static" => Linking::Static,
             other => bail!("{what}: `{other}` is neither dynamic nor static"),
         };
+
         let suffix = match linking {
             Linking::Dynamic => ".dlib",
             Linking::Static => ".slib",
@@ -294,6 +297,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
             linking,
         });
     }
+
     let mut protocols: Vec<Protocol> = Vec::new();
     for t in tables(table, &what, "protocols")? {
         let protocol = string(t, &what, "name")?;
@@ -307,6 +311,7 @@ fn parse_build(table: &toml::Table, dir: &Path, name: &str) -> Result<Build> {
             origin,
         });
     }
+
     if !protocols.is_empty() && !includes.iter().any(|i| i == "generated-protocols") {
         bail!("{what} generates protocol code but does not include its folder");
     }
@@ -339,6 +344,7 @@ fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
             "files",
         ],
     )?;
+
     let id = string(table, &what, "id")?;
     if !id.starts_with("system.mikros.") || !mikros_mika::id::is_valid(&id) {
         bail!("{id}, a system app of {name}, is not an ID of a system app");
@@ -358,6 +364,7 @@ fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
     if parts.iter().any(|p| p.roles.is_empty()) {
         bail!("{id} has a shell part without a role");
     }
+
     let mut files = Vec::new();
     for t in tables(table, &id, "files")? {
         only(t, &id, &["name", "from", "executable"])?;
@@ -374,6 +381,7 @@ fn parse_app(table: &toml::Table, name: &str) -> Result<App> {
     if !files.iter().any(|f| f.name == executable) {
         bail!("{id} does not hold its executable {executable}");
     }
+
     for part in &parts {
         if !files.iter().any(|f| f.name == part.executable) {
             bail!(
@@ -408,6 +416,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
         .get("stand-in")
         .and_then(|t| t.as_table())
         .context("no [stand-in] table")?;
+
     only(
         head,
         "[stand-in]",
@@ -423,6 +432,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
     if !boolean(head, "[stand-in]", "stand_in")? {
         bail!("[stand-in] says that this is not a stand-in");
     }
+
     let name = string(head, "[stand-in]", "name")?;
     if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         bail!("`{name}` is not a name of a stand-in");
@@ -438,6 +448,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
     if editions.is_empty() {
         bail!("{name} has no editions");
     }
+
     let uses = strings(head, "[stand-in]", "uses")?;
     let enables_desktop = boolean(head, "[stand-in]", "enables_desktop")?;
     let build = match table.get("build") {
@@ -452,6 +463,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
         .into_iter()
         .map(|t| parse_app(t, &name))
         .collect::<Result<Vec<_>>>()?;
+
     for app in &apps {
         for file in &app.files {
             let known = file.from == "self" && build.is_some() || uses.contains(&file.from);
@@ -466,6 +478,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
         }
     }
     let mut installs = Vec::new();
+
     for t in tables(&table, &name, "installs")? {
         only(t, &name, &["path", "file"])?;
         let install = Install {
@@ -483,6 +496,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
         }
         installs.push(install);
     }
+
     let account = match table.get("account") {
         None => None,
         Some(t) => {
@@ -503,6 +517,7 @@ pub fn parse(text: &str, dir: &Path) -> Result<StandIn> {
             Some(account)
         }
     };
+
     Ok(StandIn {
         dir: dir.to_owned(),
         name,
@@ -559,6 +574,7 @@ pub fn find(root: &Path) -> Result<Vec<StandIn>> {
         }
         standins.push(standin);
     }
+
     for standin in &standins {
         for used in &standin.uses {
             if !standins.iter().any(|s| &s.name == used) {
@@ -671,6 +687,7 @@ login = "console"
         assert_eq!(build.output, "greeter-probe");
         assert_eq!(build.includes, ["vulkan-headers", "generated-protocols"]);
         assert_eq!(build.link[1].linking, Linking::Static);
+
         assert_eq!(build.protocols[0].origin, Origin::Staged);
         assert_eq!(
             build.protocols[1].origin,
@@ -690,6 +707,7 @@ login = "console"
     #[test]
     fn refuses_what_a_stand_in_cannot_be() {
         let dir = folder("refuse");
+
         for (from, to, reason) in [
             ("stand_in = true", "stand_in = false", "not a stand-in"),
             ("MIKSPEC-0075.R14", "the greeter", "not a requirement ID"),
@@ -739,6 +757,7 @@ login = "console"
             ),
         ] {
             let text = EXAMPLE.replacen(from, to, 1);
+
             assert!(error(&text, &dir).contains(reason), "{from} -> {to}");
         }
     }
@@ -796,6 +815,7 @@ login = "console"
             fs::create_dir_all(at.parent().unwrap()).unwrap();
             fs::write(at, text).unwrap();
         }
+
         let found = find(&root).unwrap();
         let names: Vec<&str> = found.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["a", "b"]);

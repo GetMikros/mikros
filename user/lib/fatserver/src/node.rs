@@ -59,6 +59,7 @@ pub async fn serve<F: Format>(
         owner,
         closed: closed.clone(),
     };
+
     while let Ok(request) = server.next().await {
         match request {
             // A lock that waits does not hold up the connection's other
@@ -81,6 +82,7 @@ pub async fn serve<F: Format>(
                     let _ = r.reply(server.server(), locked.map(|()| NodeLockResponse {}));
                 });
             }
+
             NodeRequest::Lock(q, r) => {
                 let locked = connection.lock(q).await;
                 let _ = r.reply(server.server(), locked.map(|()| NodeLockResponse {}));
@@ -88,6 +90,7 @@ pub async fn serve<F: Format>(
             request => connection.handle(request, server.server()),
         }
     }
+
     // Before the locks go, which wakes the waiting ones.
     closed.set(true);
     connection.fs.close(connection.target, owner);
@@ -97,6 +100,7 @@ impl<F: Format> Connection<F> {
     fn handle(&mut self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
         // A reply that cannot be sent means that the client went away,
+
         // which the next read finds.
         let _ = match request {
             R::GetAttributes(_, r) => {
@@ -111,6 +115,7 @@ impl<F: Format> Connection<F> {
                 r.reply(s, fs.change(|| self.set_attributes(q)))
             }
             R::Clone(q, r) => r.reply(s, self.clone(q)),
+
             R::Sync(_, r) => {
                 let synced = self.fs.volume.borrow_mut().sync().map_err(fs::error);
                 r.reply(s, synced.map(|()| NodeSyncResponse {}))
@@ -127,6 +132,7 @@ impl<F: Format> Connection<F> {
                     .map(|data| NodeReadResponse { data }),
             ),
             R::ReadNext(q, r) => r.reply(s, self.read_next(q.count)),
+
             R::Write(q, r) => {
                 let fs = self.fs.clone();
                 let written = fs.change(|| {
@@ -144,6 +150,7 @@ impl<F: Format> Connection<F> {
                 let fs = self.fs.clone();
                 r.reply(s, fs.change(|| self.write_next(&q.data)))
             }
+
             R::Truncate(q, r) => {
                 let fs = self.fs.clone();
                 let truncated = fs.change(|| self.truncate(q.size));
@@ -159,6 +166,7 @@ impl<F: Format> Connection<F> {
                     false => r.reply(s, self.open(q)),
                 }
             }
+
             R::ReadDirectory(q, r) => r.reply(s, self.read_directory(q.cookie, q.attributes)),
             R::Unlink(q, r) => {
                 let fs = self.fs.clone();
@@ -183,6 +191,7 @@ impl<F: Format> Connection<F> {
             R::SetOwner(_, r) => {
                 r.reply(s, self.require(Rights::WRITE).and(Err(Error::NotSupported)))
             }
+
             // Without lists, the connection's rights alone decide.
             R::Access(_, r) => r.reply(
                 s,
@@ -199,6 +208,7 @@ impl<F: Format> Connection<F> {
             R::SetAcl(_, r) => {
                 r.reply(s, self.require(Rights::WRITE).and(Err(Error::NotSupported)))
             }
+
             R::Restrict(q, r) => r.reply(s, self.restrict(q)),
             R::Exchange(_, r) => r.reply(s, self.require_write().and(Err(Error::NotSupported))),
             R::Lock(_, r) => r.reply(s, Err(Error::Invalid)),
@@ -265,6 +275,7 @@ impl<F: Format> Connection<F> {
             return Err(Error::NotSupported);
         };
         let local = self.fs.clock.local();
+
         let accessed = q
             .mask
             .contains(AttributeMask::ACCESSED)
@@ -384,6 +395,7 @@ impl<F: Format> Connection<F> {
         if execute && !may_execute {
             return Err(Error::AccessDenied);
         }
+
         let write = flags.contains(MemoryFlags::WRITE);
         if write {
             self.require(Rights::WRITE)?;
@@ -416,6 +428,7 @@ impl<F: Format> Connection<F> {
         } else {
             Rights::READ
         })?;
+
         let range = range(q.start, q.length)?;
         poll_fn(|cx| {
             if self.closed.get() {
@@ -459,6 +472,7 @@ impl<F: Format> Connection<F> {
             let node = volume.find(dir, part).map_err(fs::error)?;
             dir = volume.as_dir(&node).ok_or(Error::NotDirectory)?;
         }
+
         let want_dir = q.flags.contains(OpenFlags::DIRECTORY) || trailing;
         let found = self.fs.volume.borrow_mut().find(dir, last);
         let node = match found {
@@ -479,6 +493,7 @@ impl<F: Format> Connection<F> {
             }
             Err(e) => return Err(fs::error(e)),
         };
+
         let r#type = if F::is_directory(&node) {
             NodeType::Directory
         } else {
@@ -498,6 +513,7 @@ impl<F: Format> Connection<F> {
             self.fs.changed(id);
             truncated?;
         }
+
         let append = q.flags.contains(OpenFlags::APPEND);
         self.fs.serve(q.node, target, q.rights, append, self.bound);
         Ok(NodeOpenResponse {
@@ -521,6 +537,7 @@ impl<F: Format> Connection<F> {
         };
         let local = self.fs.clock.local();
         let mut volume = self.fs.volume.borrow_mut();
+
         let (nodes, next) = volume.list(dir, from, ENTRIES_MAX).map_err(fs::error)?;
         let mut entries = Vec::with_capacity(nodes.len());
         for node in nodes {
@@ -566,6 +583,7 @@ impl<F: Format> Connection<F> {
         let mut volume = self.fs.volume.borrow_mut();
         let node = volume.find(from, &q.name).map_err(fs::error)?;
         // An entry that the rename replaces is gone; its slots may take
+
         // the moved entry.
         if let Ok(existing) = volume.find(to, &q.new_name)
             && F::place(&existing) != F::place(&node)

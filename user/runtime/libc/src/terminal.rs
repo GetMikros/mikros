@@ -34,6 +34,7 @@ const TCSETSF: u64 = 0x5404;
 const TCSBRK: u64 = 0x5409;
 const TCFLSH: u64 = 0x540B;
 const TIOCSCTTY: u64 = 0x540E;
+
 const TIOCGPGRP: u64 = 0x540F;
 const TIOCSPGRP: u64 = 0x5410;
 const TIOCGWINSZ: u64 = 0x5413;
@@ -156,6 +157,7 @@ impl Terminal {
     pub fn write(&self, buf: *const u8, len: u64) -> i64 {
         let deadline = self.deadline();
         let mut done = 0u64;
+
         while done < len {
             let n = (len - done).min(TRANSFER_MAX);
             // SAFETY: musl passes a buffer of `len` bytes.
@@ -165,6 +167,7 @@ impl Terminal {
                 return -EBADF;
             };
             let written = self.with(|a| a.client.write(token, data, deadline, FOREVER));
+
             let error = match written {
                 Ok(Ok(Ok(r))) => {
                     done += u64::from(r.written);
@@ -241,6 +244,7 @@ fn control(
         Err(_) => Err(EIO),
     };
     let ptr = arg as *mut u8;
+
     match request {
         TCGETS => {
             let a = match client.get_attributes(token, FOREVER) {
@@ -249,6 +253,7 @@ fn control(
                 Err(_) => return Err(EIO),
             };
             let mut bytes = [0u8; TERMIOS_SIZE];
+
             for (i, word) in [
                 a.input_flags,
                 a.output_flags,
@@ -268,6 +273,7 @@ fn control(
             unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, TERMIOS_SIZE) };
             Ok(0)
         }
+
         TCSETS | TCSETSW | TCSETSF => {
             let mut bytes = [0u8; TERMIOS_SIZE];
             // SAFETY: musl passes a `struct termios`.
@@ -285,6 +291,7 @@ fn control(
                 input_speed: word(TERMIOS_ISPEED),
                 output_speed: word(TERMIOS_OSPEED),
             };
+
             let when = match request {
                 TCSETS => When::Now,
                 TCSETSW => When::Drain,
@@ -296,6 +303,7 @@ fn control(
                     .map(|r| r.map(|_| ())),
             )
         }
+
         // musl's tcdrain passes 1; 0 sends a break.
         TCSBRK if arg != 0 => done(client.drain(token, FOREVER).map(|r| r.map(|_| ()))),
         TCSBRK => done(client.send_break(token, FOREVER).map(|r| r.map(|_| ()))),
@@ -308,6 +316,7 @@ fn control(
             };
             done(client.flush(token, queues, FOREVER).map(|r| r.map(|_| ())))
         }
+
         TIOCSCTTY => done(
             client
                 .make_controlling(token, FOREVER)
@@ -322,6 +331,7 @@ fn control(
             Ok(Err(status)) => Err(errno(status)),
             Err(_) => Err(EIO),
         },
+
         TIOCSPGRP => {
             // SAFETY: musl passes a `pid_t`.
             let pgid = unsafe { (ptr as *const i32).read_unaligned() };
@@ -343,6 +353,7 @@ fn control(
             Ok(Err(status)) => Err(errno(status)),
             Err(_) => Err(EIO),
         },
+
         TIOCGPTN => match client.get_number(token, FOREVER) {
             Ok(Ok(r)) => {
                 // SAFETY: musl passes an `unsigned int`.
@@ -352,6 +363,7 @@ fn control(
             Ok(Err(status)) => Err(errno(status)),
             Err(_) => Err(EIO),
         },
+
         TIOCSWINSZ => {
             let mut words = [0u16; 4];
             // SAFETY: musl passes a `struct winsize` of four shorts.

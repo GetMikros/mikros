@@ -54,6 +54,7 @@ const LOG_MANAGE_ID: u32 = 2;
 /// The `id` of the `platform_info` boot handle, and where its header
 /// gives the command line.
 const PLATFORM_INFO_ID: u32 = 5;
+
 const CMDLINE_OFFSET: u64 = 0x48;
 const CMDLINE_LEN: u64 = 0x4C;
 const CMDLINE_MAX: usize = 4096;
@@ -86,6 +87,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let platform_info = take(&mut managed.handles, |h| {
         h.role == HandleRole::User && h.id == PLATFORM_INFO_ID
     });
+
     let live = platform_info
         .as_ref()
         .is_some_and(|info| command_line(info).split_whitespace().any(|w| w == LIVE));
@@ -103,6 +105,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         }
         None => mikros_rt::log!(Error, "log: there is no log_manage handle"),
     }
+
     // `TERM` stays pending for `stop` instead of ending the process.
     // SAFETY: the call takes no pointers but `old`, which is null.
     unsafe { sys::signal_set_mask(0, TERM, core::ptr::null_mut()) };
@@ -118,6 +121,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             &mut raw,
         )
     };
+
     let own_directory = (duplicated == mikros_rt::OK).then(|| {
         // SAFETY: the kernel just made the handle for us.
         let handle = unsafe { OwnedHandle::from_raw(raw) };
@@ -134,6 +138,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         spawner.clone(),
         live,
     ));
+
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
@@ -142,6 +147,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             if c.instance.is_some() {
                 continue;
             }
+
             if c.protocol == WRITER {
                 let end = ServerEnd::new(c.server);
                 spawner.spawn(crate::service::writer::serve(
@@ -158,6 +164,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     reactor.clone(),
                     spawner.clone(),
                 );
+
                 spawner.spawn(task);
             } else if c.protocol == OWN_READER
                 && let Some(directory) = own_directory.clone()
@@ -170,6 +177,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     c.client,
                     directory,
                 );
+
                 spawner.spawn(task);
             } else if c.protocol == SOURCES {
                 let end = ServerEnd::new(c.server);
@@ -193,6 +201,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         }
     });
+
     // The kernel log's handle stays open while the program runs.
     drop(kernel_log);
     PANIC_EXIT_CODE

@@ -67,6 +67,7 @@ enum Op {
         edge: bool,
         refuse_charge: bool,
     },
+
     WaitTimeline {
         port: u8,
         timeline: u8,
@@ -171,6 +172,7 @@ impl World {
         let Some(r) = self.registrations.iter().find(|r| r.wait.id == origin.id) else {
             return;
         };
+
         let w = &r.wait;
         assert_eq!(
             (word(0), origin.process, origin.handle),
@@ -203,6 +205,7 @@ impl World {
                     self.users[index].clear();
                 }
             }
+
             Op::Signal(object, clear, set) => {
                 let i = usize::from(object) % OBJECTS;
                 self.signals[i] = self.signals[i] & !clear | set;
@@ -217,6 +220,7 @@ impl World {
                 let koid = FIRST_TIMELINE + i as u64;
                 self.registrations.timeline_raised(koid, self.values[i]);
             }
+
             Op::WaitAsync {
                 port,
                 object,
@@ -228,6 +232,7 @@ impl World {
                 refuse_charge,
             } => {
                 let i = usize::from(object) % OBJECTS;
+
                 let wait = Wait {
                     id: 0,
                     koid: i as u64 + 1,
@@ -248,6 +253,7 @@ impl World {
                     release(&ended);
                 }
             }
+
             Op::WaitTimeline {
                 port,
                 timeline,
@@ -268,6 +274,7 @@ impl World {
                     handle: u32::from(handle % 4),
                     threshold: Some(threshold),
                 };
+
                 let Some(mut r) = self.reserve(port, wait, false) else {
                     return;
                 };
@@ -279,6 +286,7 @@ impl World {
                     self.registrations.push(r);
                 }
             }
+
             Op::QueueUser(port, key, refuse) => {
                 let Some((index, queue)) = self.port(port) else {
                     return;
@@ -298,6 +306,7 @@ impl World {
                     self.users[index].push_back(u64::from(key));
                 }
             }
+
             Op::Take(port) => self.take(port),
             Op::HandleClosed(process, handle) => {
                 let process = usize::from(process % 3);
@@ -306,6 +315,7 @@ impl World {
                     r.wait.process == process && handle.is_none_or(|h| h == r.wait.handle)
                 });
             }
+
             Op::Cancel(port, process, handle, key) => {
                 let Some((index, queue)) = self.port(port) else {
                     return;
@@ -348,6 +358,7 @@ impl World {
                 .iter()
                 .filter(|r| !r.is_done() && !r.is_queued())
                 .count();
+
             assert!(
                 queue.spare() >= waiting,
                 "no room for a waiting registration's packet"
@@ -367,6 +378,7 @@ impl World {
             assert!(users.iter().eq(self.users[index].iter()));
             charged += users.len();
         }
+
         assert_eq!(Rc::strong_count(&self.token) - 1, charged);
         let mut watches = [0; OBJECTS];
         for r in self.registrations.iter().filter(|r| !r.is_done()) {

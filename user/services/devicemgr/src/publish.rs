@@ -29,6 +29,7 @@ const CLASSES: [(&str, &str); 8] = [
     ("hid", "user.raw_hid.use"),
     ("subvolumes", "system.subvolumes.manage"),
 ];
+
 /// The class of file systems, and that of the management of a file
 /// system's subvolumes, whose instance is named after the file system's.
 const FILESYSTEM: &str = "filesystem";
@@ -106,6 +107,7 @@ pub async fn publish(
     provider: ClientEnd<Provider>,
 ) -> Result<u64, Status> {
     let permission = CLASSES.iter().find(|(c, _)| *c == class);
+
     let (_, permission) = permission.ok_or(Status::InvalidArgs)?;
     if class != INSTALLED_CLASS && installed(m, caller) {
         return Err(Status::AccessDenied);
@@ -115,6 +117,7 @@ pub async fn publish(
         SUBVOLUMES => Some(published.filesystem.get().ok_or(Status::BadState)?),
         _ => None,
     };
+
     let nth = {
         let mut counts = published.counts.borrow_mut();
         let count = counts.entry(class.clone()).or_default();
@@ -128,6 +131,7 @@ pub async fn publish(
     let instance = format!("{}", named.unwrap_or(id));
     let protocol = format!("device.{class}");
     let permission = Some(String::from(*permission));
+
     let aliases = match class.as_str() {
         FILESYSTEM => aliases(m, caller),
         // The subvolumes of a partition's file system go by its
@@ -150,6 +154,7 @@ pub async fn publish(
         let kept = duplicate(&provider).map_err(|_| Status::NoResources)?;
         m.volumes.keep_provider(caller, kept);
     }
+
     let registered = registrar
         .register(
             protocol.clone(),
@@ -163,6 +168,7 @@ pub async fn publish(
         Ok(Err(status)) => return Err(status),
         Err(_) => return Err(Status::PeerClosed),
     }
+
     keep(
         m,
         published,
@@ -180,6 +186,7 @@ pub async fn publish(
             ClientEnd::new(for_name),
         )
         .await;
+
     match registered {
         Ok(Ok(_)) => {
             m.names.add(&class, &name, caller);
@@ -191,6 +198,7 @@ pub async fn publish(
             failed.map(|r| r.err())
         ),
     }
+
     for (alias, copy) in aliases.into_iter().zip(copies) {
         let registered = registrar
             .register(
@@ -232,6 +240,7 @@ fn aliases(m: &Manager, caller: u64) -> Vec<String> {
     let guid = guid.to_ascii_lowercase();
     let mut aliases = alloc::vec![format!("{PARTUUID}{guid}")];
     let root = m.profiles.is_root(device.id);
+
     if root {
         aliases.push(String::from(ROOT));
     }

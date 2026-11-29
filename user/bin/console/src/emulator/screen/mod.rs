@@ -290,6 +290,7 @@ impl Screen {
             self.cursor.col = 0;
             self.line_feed();
         }
+
         // A wide character that does not fit in the line wraps whole.
         if width == 2 && self.cursor.col + 1 >= self.cols {
             if !self.modes.autowrap || self.cols < 2 {
@@ -305,6 +306,7 @@ impl Screen {
         if self.modes.insert {
             self.insert_cells(width);
         }
+
         self.clear_wide_at(row, col);
         let pen = self.cursor.pen;
         *self.at(row, col) = Cell {
@@ -316,6 +318,7 @@ impl Screen {
             },
             ..pen
         };
+
         if width == 2 {
             self.clear_wide_at(row, col + 1);
             *self.at(row, col + 1) = Cell {
@@ -537,6 +540,7 @@ impl Screen {
         let n = |i: usize| params.get(i).copied().flatten().unwrap_or(0).max(1) as usize;
         let p = |i: usize| params.get(i).copied().flatten().unwrap_or(0);
         let (row, col) = (self.cursor.row, self.cursor.col);
+
         match (intermediates, last) {
             (b"", b'@') => self.insert_cells(n(0)),
             (b"", b'A') => {
@@ -553,6 +557,7 @@ impl Screen {
                 self.cursor.row = (row + n(0)).min(bottom);
                 self.cursor.pending_wrap = false;
             }
+
             (b"", b'C' | b'a') => {
                 self.cursor.col = (col + n(0)).min(self.cols - 1);
                 self.cursor.pending_wrap = false;
@@ -566,6 +571,7 @@ impl Screen {
                 self.cursor.col = 0;
                 self.cursor.pending_wrap = false;
             }
+
             (b"", b'F') => {
                 self.cursor.row =
                     row.saturating_sub(n(0))
@@ -580,6 +586,7 @@ impl Screen {
             (b"", b'H' | b'f') => self.go_to(n(0) - 1, n(1) - 1),
             (b"", b'I') => self.tab_forward(n(0)),
             (b"", b'J') => self.erase_display(p(0)),
+
             (b"", b'K') => self.erase_line(p(0)),
             (b"", b'L') => self.insert_lines(n(0), true),
             (b"", b'M') => self.insert_lines(n(0), false),
@@ -595,6 +602,7 @@ impl Screen {
                     }
                 }
             }
+
             (b"", b'c') if p(0) == 0 => self.responses.extend_from_slice(b"\x1b[?62;22c"),
             (b">", b'c') => self.responses.extend_from_slice(b"\x1b[>0;10;0c"),
             (b"", b'd') => {
@@ -607,6 +615,7 @@ impl Screen {
                 3 => self.tabs.fill(false),
                 _ => {}
             },
+
             (b"" | b"?", b'h' | b'l') => {
                 let private = intermediates == b"?";
                 for &mode in params.iter().flatten() {
@@ -623,6 +632,7 @@ impl Screen {
                 }
                 _ => {}
             },
+
             (b"", b'r') => {
                 let top = n(0) - 1;
                 let bottom = params
@@ -637,6 +647,7 @@ impl Screen {
                     self.go_to(0, 0);
                 }
             }
+
             (b"", b's') => self.save_cursor(),
             (b"", b'u') => self.restore_cursor(),
             // DECSTR, a soft reset.

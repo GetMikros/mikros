@@ -69,6 +69,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let header = managed.header;
+
     if header.app_id == STUB {
         let Some(at) = managed
             .handles
@@ -90,6 +91,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         });
         return PANIC_EXIT_CODE;
     }
+
     let directory = DirectoryClient::new(header.directory);
     let Some(accounts) = connect(&directory) else {
         return 1;
@@ -199,6 +201,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         matches!(authenticate(a, "ann", "ann-password"), Ok(Ok(1000))),
         13,
     )?;
+
     expect(
         fails(authenticate(a, "ann", "bob-password"), Status::AccessDenied),
         14,
@@ -214,6 +217,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
     expect(fails(create("Dan", "Dan", "pw"), Status::InvalidArgs), 16)?;
     expect(fails(create("dan", "", "pw"), Status::InvalidArgs), 17)?;
     expect(fails(create("dan", "Dan", ""), Status::InvalidArgs), 18)?;
+
     expect(fails(create("ann", "Ann", "pw"), Status::AlreadyExists), 19)?;
     expect(ok(create("dan", "Dan", "pw")), 20)?;
     // Full names.
@@ -229,6 +233,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         ),
         23,
     )?;
+
     expect(
         fails(a.set_full_name(5000, "X".into(), FOREVER), Status::NotFound),
         24,
@@ -247,6 +252,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         (1003, Standard),
     ];
     expect(kinds(a) == Some(changed), 28)?;
+
     expect(
         fails(a.set_kind(5000, Admin, FOREVER), Status::NotFound),
         29,
@@ -261,6 +267,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         fails(authenticate(a, "cy", "cy-password"), Status::AccessDenied),
         32,
     )?;
+
     expect(
         fails(
             a.set_password(1002, "".into(), "".into(), FOREVER),
@@ -280,6 +287,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         fails(a.delete_user(1002, false, FOREVER), Status::NotFound),
         37,
     )?;
+
     expect(
         fails(a.delete_user(1001, false, FOREVER), Status::BadState),
         38,
@@ -297,6 +305,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         fails(authenticate(a, "nobody", "x"), Status::AccessDenied),
         40,
     )?;
+
     expect(now() - start >= SECOND, 41)?;
     // Login modes: the desktop for the users that xtask made, and
     // another user's changed with admin.accounts.manage.
@@ -326,10 +335,12 @@ fn race(executor: &mut Executor, directory: &DirectoryClient) -> Result<(), i64>
         matches!(connected, Ok(Ok(_))).then(|| AccountsAsyncClient::new(client, reactor.clone()))
     };
     let (delayed, other) = (open().ok_or(42)?, open().ok_or(42)?);
+
     let (nobody, ann, order) = executor.block_on(async {
         let mut nobody_call = pin!(delayed.authenticate("nobody".into(), "x".into()));
         let mut ann_call = pin!(other.authenticate("ann".into(), "ann-password".into()));
         let (mut nobody, mut ann, mut order) = (None, None, Vec::new());
+
         poll_fn(|cx| {
             if nobody.is_none()
                 && let Poll::Ready(r) = nobody_call.as_mut().poll(cx)
@@ -351,6 +362,7 @@ fn race(executor: &mut Executor, directory: &DirectoryClient) -> Result<(), i64>
         .await;
         (nobody, ann, order)
     });
+
     expect(matches!(ann, Some(Ok(Ok(1000)))), 43)?;
     expect(matches!(nobody, Some(Ok(Err(Status::AccessDenied)))), 44)?;
     expect(order == ["ann", "nobody"], 45)
@@ -377,6 +389,7 @@ fn guest(a: &AccountsClient) -> Result<(), i64> {
         fails(a.set_kind(1001, UserKind::Admin, FOREVER), denied),
         14,
     )?;
+
     expect(
         fails(a.set_password(1001, "".into(), "x".into(), FOREVER), denied),
         15,

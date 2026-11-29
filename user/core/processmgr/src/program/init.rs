@@ -77,6 +77,7 @@ impl Manager {
         } = startup;
         let fs = Fs::new(process.raw(), &boot_image, reactor.clone(), spawner.clone())?;
         let namespaces = Rc::new(Namespaces::new(&command_line));
+
         let selftest = command_line
             .split_whitespace()
             .find(|w| *w == "selftest" || w.starts_with("selftest="))
@@ -144,6 +145,7 @@ impl Manager {
             stopped: None,
             continued: false,
         };
+
         if !self.shared.records.borrow_mut().insert(INIT_PID, record) {
             return Err(Status::BadState);
         }
@@ -165,6 +167,7 @@ impl Manager {
         if !init_handles.iter().all(boot_handle) {
             return Err(Status::InvalidArgs);
         }
+
         let pid = self
             .shared
             .records
@@ -181,6 +184,7 @@ impl Manager {
             handle: control_end.into_handle(),
         }];
         handles.extend(init_handles);
+
         let new = NewProcess {
             path: SERVICE_MANAGER_PATH.into(),
             // As init's programs, it comes from the boot file system.
@@ -194,6 +198,7 @@ impl Manager {
             inherits_app: false,
             working_entry: None,
             portable: None,
+
             user: 0,
             login_session: 0,
             admin: 0,
@@ -207,6 +212,7 @@ impl Manager {
             working_directory: "/".into(),
             umask: start::UMASK,
         };
+
         // The service manager may spawn as soon as its transfer is
         // complete, and its children are bound over the same endpoint.
         let control = Rc::new(control);
@@ -218,6 +224,7 @@ impl Manager {
                 .map(|own| (process, own)),
             Err(status) => Err(status),
         };
+
         let (process, own) = match started {
             Ok(started) => started,
             Err(status) => {
@@ -233,6 +240,7 @@ impl Manager {
         // Namespaces come from profiles once the root file system is
         // published, through a directory of the process manager's own.
         let shared = self.shared.clone();
+
         if let Ok(directory) = bind_own_directory(&self.shared, &control).await {
             self.shared.spawner.spawn(async move {
                 let reactor = shared.reactor.clone();
@@ -253,6 +261,7 @@ impl Manager {
             });
         }
         // `/volumes` follows the instances of volumes through another
+
         // directory of the process manager's own.
         if let Ok(directory) = bind_own_directory(&self.shared, &control).await {
             let shared = self.shared.clone();
@@ -274,6 +283,7 @@ impl Manager {
                 }
             });
         }
+
         // The output and error that processes are given go to the log
         // service once the process manager can connect to it.
         let connect = crate::program::output::connect(self.shared.clone(), control.clone());

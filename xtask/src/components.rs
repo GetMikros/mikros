@@ -17,6 +17,7 @@
 //!   its package. A `<stem>.diag.yaml` beside it replaces it in the
 //!   diagnostic build.
 //! - `runtime`: `rt` for a program built on `mikros-rt` without the
+
 //!   standard library, whose programs are the default; `std` for a
 //!   library that needs the standard library, which only programs with
 //!   it use.
@@ -126,6 +127,7 @@ impl Component {
             (None, Role::Program) => format!("system/bin/{name}"),
         };
         let mut members = vec![(at, program.to_path_buf())];
+
         let manifest = match (self.role, &self.manifest) {
             (Role::Driver, _) => Some((
                 format!("{}/driver.yaml", driver_dir(name)),
@@ -143,6 +145,7 @@ impl Component {
             (Role::Core | Role::Program | Role::Test, None) => None,
             (Role::Core | Role::Test, Some(_)) => bail!("{name} cannot have a manifest"),
         };
+
         members.extend(manifest);
         if let Some(file) = &self.completions {
             members.push((
@@ -267,6 +270,7 @@ pub(crate) fn metadata() -> Result<Value> {
 fn parse(metadata: &Value) -> Result<Vec<Component>> {
     let mut components = Vec::new();
     let packages = metadata["packages"].as_array().context("no packages")?;
+
     for package in packages {
         let name = package["name"]
             .as_str()
@@ -286,6 +290,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
                 Some(_) => bail!("{name}: `{key}` is not a string"),
             }
         };
+
         for key in table.keys() {
             let keys = [
                 "kind",
@@ -305,6 +310,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
                 bail!("{name}: unknown key `{key}` in [package.metadata.mikros]");
             }
         }
+
         let runtime = runtime(package)?;
         let role = match text("kind")?.as_deref() {
             None => continue,
@@ -322,6 +328,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
             Some(other) => bail!("{name}: unknown image `{other}`"),
             None => bail!("{name}: a component names its image"),
         };
+
         if role == Role::Test && image != Image::Tests {
             bail!("{name}: a test is in test images only, `image = \"tests\"`");
         }
@@ -336,6 +343,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
             ),
             Some(_) => bail!("{name}: `kinds` is not a list"),
         };
+
         let editions = match table.get("editions") {
             None => None,
             Some(Value::Array(editions)) => {
@@ -353,6 +361,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
             }
             Some(_) => bail!("{name}: `editions` is not a list"),
         };
+
         let stand_in = match table.get("stand_in") {
             None => false,
             Some(Value::Bool(stand_in)) => *stand_in,
@@ -369,10 +378,12 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
                 Some(_) => bail!("{name}: `{key}` is not a list"),
             }
         };
+
         let (config, share, cursors) = (list("config")?, list("share")?, list("cursors")?);
         let manifest_path = package["manifest_path"]
             .as_str()
             .context("a package without a manifest path")?;
+
         components.push(Component {
             name: name.to_owned(),
             dir: Path::new(manifest_path)
@@ -422,6 +433,7 @@ mod tests {
         ]});
         let components = parse(&metadata).unwrap();
         assert_eq!(components.len(), 7);
+
         let members = |i: usize| -> Vec<String> {
             components[i]
                 .members(Kind::Debug, Path::new("/bin"))
@@ -437,6 +449,7 @@ mod tests {
                 "system/drivers/system.driver.nvme/driver.yaml"
             ]
         );
+
         assert_eq!(
             members(1),
             [
@@ -453,6 +466,7 @@ mod tests {
                 "system/share/msh/completions/devices.msh"
             ]
         );
+
         assert_eq!(
             members(5),
             [

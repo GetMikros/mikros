@@ -30,6 +30,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
 use core::task::{Poll, Waker};
@@ -195,9 +196,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let mut started = false;
     let children = Rc::new(Children::default());
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(_, responder) if started => {
                     responder.reply(s, Err(Status::BadState))
@@ -220,6 +223,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     // Requests that wait for a new channel fail, and
                     // their replies go out before the driver ends.
@@ -235,6 +239,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(request, responder) => {
                     let link = children
                         .disk
@@ -254,6 +259,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         }
                     }
                 }
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -263,6 +269,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::ConnectChild(_, responder) if !started => {
                     responder.reply(s, Err(Status::BadState))
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let (children, server) = (children.clone(), server.clone());
                     let (reactor, spawner2) = (reactor.clone(), spawner.clone());
@@ -287,10 +294,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         )
                         .await;
                     });
+
                     Ok(())
                 }
             };
         }
+
         0
     })
 }
@@ -312,6 +321,7 @@ async fn start(
     let info = block.get_info().await.map_err(|_| Status::PeerClosed)?.info;
     let name = &request.device.name;
     let mut disk_guid = None;
+
     let mut slots: Vec<Slot> = match crate::driver::table::layout(&block, &info, process).await {
         Layout::Gpt(table, partitions) => {
             disk_guid = crate::driver::table::disk_guid(&block, &info, process).await;
@@ -333,6 +343,7 @@ async fn start(
             mikros_rt::log!(Info, "partition: {name} has {count} partitions in its MBR");
             partitions.iter().map(|p| Slot::mbr(p, signature)).collect()
         }
+
         Layout::Whole(found) => {
             mikros_rt::log!(
                 Info,
@@ -355,6 +366,7 @@ async fn start(
             Vec::new()
         }
     };
+
     let block_size = u64::from(info.block_size);
     for slot in slots.iter_mut().filter(|s| s.fs.is_none()) {
         let bytes = (slot.last_lba - slot.first_lba + 1).saturating_mul(block_size);
@@ -376,6 +388,7 @@ async fn start(
             (slot, Rc::new(partition))
         })
         .collect();
+
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
     let identity = crate::driver::link::Identity {
         block_size: info.block_size,
@@ -426,6 +439,7 @@ async fn serve_partitions(
         let Ok((client, server)) = endpoints::<Provider>() else {
             continue;
         };
+
         if let Ok(Ok(_)) = manager.publish_service(SERVICE_CLASS.into(), client).await {
             spawner.spawn(crate::driver::service::serve_provider(
                 disk.link.clone(),
@@ -437,6 +451,7 @@ async fn serve_partitions(
             ));
         }
     }
+
     core::future::pending::<()>().await;
     drop(manager);
 }

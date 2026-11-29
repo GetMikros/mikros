@@ -57,6 +57,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
         v.resize(size, i as u8 + 1);
         blocks.push(v);
     }
+
     for (i, v) in blocks.iter().enumerate() {
         ensure(
             "keeping block contents",
@@ -68,6 +69,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
         "aligning blocks",
         (&*aligned as *const Aligned as usize).is_multiple_of(256),
     )?;
+
     ensure(
         "keeping aligned contents",
         aligned.0.iter().all(|&b| b == 7),
@@ -79,6 +81,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
     let at = &*first as *const [u8; 64] as usize;
     drop(first);
     let again = core::hint::black_box(Box::new([1u8; 64]));
+
     ensure(
         "reusing a freed block",
         &*again as *const [u8; 64] as usize == at,
@@ -94,10 +97,12 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
     ensure("clearing a reused block", zeros.iter().all(|&b| b == 0))?;
     // Blocks around the limits of the size classes keep their contents
     // and can be freed and asked for again, as can one that is aligned to
+
     // a page and one that no mapping can be aligned for.
     {
         use alloc::alloc::{alloc, dealloc};
         use core::alloc::Layout;
+
         for (size, align) in [
             (2048, 8),
             (2049, 8),
@@ -113,6 +118,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
                     what: "making a layout",
                     status: 0,
                 })?;
+
             for _ in 0..2 {
                 // SAFETY: the layout has a size above zero.
                 let block = unsafe { alloc(layout) };
@@ -127,6 +133,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
                 unsafe { dealloc(block, layout) };
             }
         }
+
         let layout = Layout::from_size_align(64, 8192).map_err(|_| mikros_test::Failure {
             what: "making a layout",
             status: 0,
@@ -142,6 +149,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
             what: "making a layout",
             status: 0,
         })?;
+
         let mut held = Vec::new();
         for _ in 0..32 {
             // SAFETY: the layout has a size above zero.
@@ -154,6 +162,7 @@ fn heap_allocates_and_frees(_: &Own) -> Result {
             unsafe { dealloc(block, layout) };
         }
     }
+
     // Far more than the static arena, in blocks that are each freed.
     for round in 0..64 {
         let big: Vec<u64> = (0..64 * 1024).map(|n| n ^ round).collect();
@@ -199,6 +208,7 @@ fn midl_bindings_on_channels(s: &Own) -> Result {
         text: "over a channel".into(),
         memory,
     };
+
     ensure("sending a note", client.send(note).is_ok())?;
     let request = server.try_next();
     let Ok(Some(EchoRequest::Send(r))) = request else {
@@ -214,6 +224,7 @@ fn midl_bindings_on_channels(s: &Own) -> Result {
     })?;
     // SAFETY: the pointers describe `byte`.
     let status = unsafe { sys::mem_write(raw, 0, byte.as_ptr(), 1) };
+
     ensure("reducing the rights to READ", status == ACCESS_DENIED)?;
     ensure(
         "dropping INSPECT",
@@ -231,6 +242,7 @@ fn midl_bindings_on_channels(s: &Own) -> Result {
         what: "creating endpoints",
         status: 0,
     })?;
+
     let client = EchoClient::new(client_end);
     let raw = server_end.into_handle().into_raw();
     let thread = spawn(s, echo_server, u64::from(raw))?;
@@ -260,6 +272,7 @@ fn channel_read_takes_every_size(_: &Own) -> Result {
         sys::channel_create(0, &mut a, &mut b)
     })?;
     let pattern = |len: usize| (0..len).map(|i| (i % 251) as u8).collect::<Vec<u8>>();
+
     for (len, handles) in [(0usize, 0usize), (1, 0), (2049, 3), (65536, 64)] {
         let bytes = pattern(len);
         let mut sent = Vec::new();
@@ -271,6 +284,7 @@ fn channel_read_takes_every_size(_: &Own) -> Result {
             })?;
             sent.push(event);
         }
+
         // SAFETY: the pointers and lengths describe the vectors.
         check("writing", unsafe {
             sys::channel_write(a, bytes.as_ptr(), len as u64, sent.as_ptr(), handles as u64)
@@ -285,6 +299,7 @@ fn channel_read_takes_every_size(_: &Own) -> Result {
             unsafe { sys::handle_close(handle) };
         }
     }
+
     ensure(
         "reading an empty queue",
         mikros_rt::midl::channel_read(b) == Err(SHOULD_WAIT),
