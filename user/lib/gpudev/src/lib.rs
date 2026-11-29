@@ -24,6 +24,7 @@ use log::Log;
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+use mikros_rt::objects::now;
 
 use mikros_rt::interfaces::mikros::driver::DeviceManagerAsyncClient;
 use mikros_rt::interfaces::mikros::gpu::{
@@ -44,6 +45,9 @@ const BROKER: &str = "mikros.permissions.Broker";
 const GPU_DISPLAY: &str = "system.display.control";
 /// The signal of the revocation event.
 const SIGNALED: u32 = 1 << 3;
+/// How long after the display's connection closed the log is drawn again,
+/// when no connection was opened since, in nanoseconds (MIKSPEC-0029.R30).
+const LOG_DELAY: i64 = 1_000_000_000;
 
 /// What a driver does for its device beyond what the library does.
 pub trait Backend {
@@ -98,6 +102,11 @@ pub struct GpuDevice<B> {
     /// to wake.
     stale: Cell<bool>,
     drawer: RefCell<Option<Waker>>,
+    /// The number of closes of the display's connection so far, and
+    /// whether the log waits to be drawn after the last one, so that the
+    /// last frame of the owner stays on the screen meanwhile.
+    closes: Cell<u64>,
+    held: Cell<bool>,
     reactor: Reactor,
     spawner: Spawner,
 }
@@ -121,6 +130,8 @@ impl<B: Backend + 'static> GpuDevice<B> {
             log: Log::new(),
             stale: Cell::new(false),
             drawer: RefCell::new(None),
+            closes: Cell::new(0),
+            held: Cell::new(false),
             reactor,
             spawner,
         });
@@ -175,7 +186,7 @@ impl<B: Backend + 'static> GpuDevice<B> {
             .await;
 
             loop {
-                if self.owner.borrow().is_some() {
+                if self.owner.borrow().is_some() || self.held.get() {
                     break;
                 }
                 let mut done = true;
@@ -259,8 +270,9 @@ impl<B: Backend + 'static> GpuDevice<B> {
     }
 
     /// Serves the display owner until it closes its connection or
-    /// `revoke` is signaled, then frees what the connection had and
-    /// draws the whole log.
+    /// `revoke` is signaled, then frees what the connection had, keeps
+    /// what it showed on the screen, and draws the whole log when no
+    /// connection has been opened a second after the close.
     async fn own(self: Rc<Self>, owner: Rc<DisplayAsyncServer>, revoke: Option<OwnedHandle>) {
         let serving = self.backend.clone().serve(owner);
 
@@ -270,8 +282,24 @@ impl<B: Backend + 'static> GpuDevice<B> {
         }
         *self.owner.borrow_mut() = None;
         self.backend.closed();
-        self.log.forget();
-        self.draw_log();
+
+        let close = self.closes.get().wrapping_add(1);
+        self.closes.set(close);
+        self.held.set(true);
+        self.spawner.spawn(self.clone().draw_after(close));
+    }
+
+    /// Draws the log again once `LOG_DELAY` has passed since the close
+    /// number `close`, unless a connection was opened since, which has
+    /// closed again, or is open (MIKSPEC-0029.R30).
+    async fn draw_after(self: Rc<Self>, close: u64) {
+        let _ = self.reactor.sleep_until(now() + LOG_DELAY).await;
+
+        if self.closes.get() == close && self.owner.borrow().is_none() {
+            self.held.set(false);
+            self.log.forget();
+            self.draw_log();
+        }
     }
 }
 
