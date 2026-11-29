@@ -86,38 +86,23 @@ pub type PackageFiles = Vec<(String, PathBuf, bool)>;
 pub struct BuiltApp {
     pub app: App,
     pub files: PackageFiles,
+    /// The password of the account of the stand-in that the app's shell
+    /// parts log in with, if it has one.
+    pub password: Option<String>,
 }
 
-/// The accounts that an image holds and their password.
+/// The accounts that an image holds, in the order of their stand-ins'
+/// folders.
 #[derive(Clone)]
 pub struct Account {
     pub names: Vec<String>,
-    pub password: String,
-    /// The file that holds the password, a secret of development.
-    pub file: PathBuf,
 }
 
-/// The characters of a password.
-const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-/// A password of 24 random characters.
-fn generate_password() -> Result<String> {
-    let mut password = String::new();
-
-    while password.len() < 24 {
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|e| anyhow!("no random numbers: {e}"))?;
-        // Bytes at or above a multiple of the alphabet's size are skipped,
-        // so that every character is as likely as another.
-        let limit = 256 - 256 % ALPHABET.len();
-
-        for b in bytes {
-            if (b as usize) < limit && password.len() < 24 {
-                password.push(ALPHABET[b as usize % ALPHABET.len()] as char);
-            }
-        }
-    }
-    Ok(password)
+/// The password of the account `name` of a stand-in: its name and
+/// `-password`, which is in the repository, as an image that holds the
+/// account is for development only (MIKSPEC-0023.R66).
+pub fn password_of(name: &str) -> String {
+    format!("{name}-password")
 }
 
 /// `text` as a YAML scalar of a flow list: bare when it needs no quotes.
@@ -322,9 +307,9 @@ fn needed(all: &[StandIn], held: &[&StandIn]) -> Result<Vec<String>> {
         .collect())
 }
 
-/// The account store with the accounts of `held`, whose password is
-/// `password`, and the file that holds the password, in `target/boot/<kind>`.
-fn write_accounts(held: &[&StandIn], password: &str, kind: Kind) -> Result<(PathBuf, Account)> {
+/// The account store with the accounts of `held`, each with its password
+/// (MIKSPEC-0023.R66), in `target/boot/<kind>`.
+fn write_accounts(held: &[&StandIn], kind: Kind) -> Result<(PathBuf, Account)> {
     use mikros_userdb::{Kind as UserKind, LoginMode, Users, encode, hash};
     let mut users = Users::new();
     let mut names = Vec::new();
@@ -332,6 +317,7 @@ fn write_accounts(held: &[&StandIn], password: &str, kind: Kind) -> Result<(Path
 
     for account in held.iter().filter_map(|s| s.account.as_ref()) {
         getrandom::fill(&mut salt).map_err(|e| anyhow!("no random numbers: {e}"))?;
+        let password = password_of(&account.name);
         let phc = hash::hash(password.as_bytes(), &salt).context("hashing a password")?;
         let user_kind = if account.kind == "admin" {
             UserKind::Admin
@@ -359,45 +345,8 @@ fn write_accounts(held: &[&StandIn], password: &str, kind: Kind) -> Result<(Path
     fs::create_dir_all(&dir)?;
     let store = dir.join("stand-in-users");
     fs::write(&store, encode(&users)).with_context(|| format!("writing {}", store.display()))?;
-    let file = dir.join("stand-in-password");
-    let lines: String = names.iter().map(|n| format!("{n} {password}\n")).collect();
-    write_secret(&file, &lines)?;
 
-    Ok((
-        store,
-        Account {
-            names,
-            password: password.to_owned(),
-            file,
-        },
-    ))
-}
-
-/// Writes `text` to `path`, readable by its owner only on Unix systems. The
-/// file is written beside it and renamed, so that a file that another user of
-/// a shared checkout made earlier, which this user cannot write to, is
-/// replaced, and so is a link at `path`, which is not written through. A
-/// process that is killed in between leaves the file `<stem>.tmp<pid>`.
-pub(crate) fn write_secret(path: &Path, text: &str) -> Result<()> {
-    use std::io::Write;
-    let temp = path.with_extension(format!("tmp{}", std::process::id()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-
-    let result = options
-        .open(&temp)
-        .and_then(|mut file| file.write_all(text.as_bytes()))
-        .and_then(|()| fs::rename(&temp, path));
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result.with_context(|| format!("writing {}", path.display()))
+    Ok((store, Account { names }))
 }
 
 /// Builds the stand-ins `held` of an image of the build kind `kind`, and the
@@ -417,14 +366,13 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
     }
 
     let mut made = Held::default();
-    let password = if held.iter().any(|s| s.account.is_some()) {
-        Some(generate_password()?)
-    } else {
-        None
-    };
+    let any_account = held.iter().any(|s| s.account.is_some());
 
     for stand_in in held {
         made.enables_desktop |= stand_in.enables_desktop;
+        // The shell parts of a stand-in log in as its own account.
+        let password = stand_in.account.as_ref().map(|a| password_of(&a.name));
+
         for app in &stand_in.apps {
             let mut files = Vec::new();
 
@@ -450,6 +398,7 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
             made.app_files.push(BuiltApp {
                 app: app.clone(),
                 files,
+                password: password.clone(),
             });
         }
 
@@ -459,8 +408,8 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
         }
     }
 
-    if let Some(password) = &password {
-        let (store, account) = write_accounts(held, password, kind)?;
+    if any_account {
+        let (store, account) = write_accounts(held, kind)?;
         made.installs.push(("state/accounts/users".into(), store));
         made.account = Some(account);
     }
@@ -477,26 +426,6 @@ mod tests {
             executable: executable.into(),
             arguments: arguments.iter().map(|s| s.to_string()).collect(),
         }
-    }
-
-    #[test]
-    fn a_secret_is_replaced_and_readable_by_its_owner_only() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("secret-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("password");
-        write_secret(&file, "first\n").unwrap();
-        // A file that cannot be written to, as another user's would be.
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o400)).unwrap();
-
-        write_secret(&file, "second\n").unwrap();
-        assert_eq!(fs::read_to_string(&file).unwrap(), "second\n");
-        assert_eq!(
-            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -529,12 +458,9 @@ mod tests {
     }
 
     #[test]
-    fn a_password_has_24_characters_of_the_alphabet_and_differs() {
-        let a = generate_password().unwrap();
-        let b = generate_password().unwrap();
-        assert_eq!(a.len(), 24);
-        assert!(a.bytes().all(|c| ALPHABET.contains(&c)));
-        assert_ne!(a, b);
+    fn a_password_is_the_name_and_password() {
+        assert_eq!(password_of("dee"), "dee-password");
+        assert_eq!(password_of("eve"), "eve-password");
     }
 
     #[test]

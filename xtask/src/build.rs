@@ -628,7 +628,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                         let folder = format!("system/apps/{SHELL_APP}/");
                         let (app, files) = dawn_shell_app(shell, dawn_test.window)?;
                         let dir = c_dir(DAWN_SWITCHER).join("app");
-                        let password = stand_ins.account.as_ref().map(|a| a.password.as_str());
+                        let password = shell.password.as_deref();
                         let members =
                             crate::standin_build::app_members(&app, &files, password, &dir)?;
 

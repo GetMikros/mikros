@@ -249,24 +249,28 @@ pub fn run(args: &Args) -> Result<()> {
     if args.kind != Kind::Production && (args.tests || args.edition == Edition::Desktop) {
         match (&built.stand_in_account, args.tests) {
             (Some(account), false) => {
-                let copy = out.with_extension("password");
-                let text = fs::read_to_string(&account.file)
-                    .with_context(|| format!("reading {}", account.file.display()))?;
-                crate::standin_build::write_secret(&copy, &text)?;
+                let accounts: Vec<String> = account
+                    .names
+                    .iter()
+                    .map(|n| {
+                        format!(
+                            "{n}, whose password is {}",
+                            crate::standin_build::password_of(n)
+                        )
+                    })
+                    .collect();
 
                 println!(
-                    "stand-ins: this image holds a stand-in for the shell, and the \
-                     account {}, whose password is {}, which is also in {}, a secret of \
-                     development (MIKSPEC-0023.R59)",
-                    account.names.join(", "),
-                    account.password,
-                    copy.display()
+                    "stand-ins: this image holds a stand-in for the shell, for \
+                     development only, and the accounts {}; do not publish it \
+                     (MIKSPEC-0023.R66)",
+                    accounts.join("; ")
                 );
             }
 
             _ => println!(
                 "stand-ins: this image holds a stand-in for the shell, for \
-                 development only (MIKSPEC-0023.R59)"
+                 development only (MIKSPEC-0023.R66)"
             ),
         }
     }

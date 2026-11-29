@@ -181,7 +181,8 @@ const GONE: f64 = 0.1;
 const ARROW_AREA: (isize, isize, isize, isize) = (-2, -2, 15, 20);
 
 /// The keys, as the monitor's `sendkey` names them, that type `text`, which
-/// holds letters and digits, such as the password of the stand-in account.
+/// holds letters, digits and hyphens, such as the password of a stand-in
+/// account.
 fn keys_of(text: &str) -> Result<String> {
     let mut keys = Vec::new();
 
@@ -189,6 +190,7 @@ fn keys_of(text: &str) -> Result<String> {
         match c {
             'a'..='z' | '0'..='9' => keys.push(c.to_string()),
             'A'..='Z' => keys.push(format!("shift-{}", c.to_ascii_lowercase())),
+            '-' => keys.push("minus".to_owned()),
             _ => bail!("the key for {c:?} is not known"),
         }
     }
@@ -605,11 +607,14 @@ pub fn run_with(
     let ended = (|| -> Result<()> {
         scenario::wait_for_line(&log, STARTED, &mut qemu, deadline)?;
         scenario::wait_for_line(&log, GREETER, &mut qemu, deadline)?;
-        let password = &built
-            .stand_in_account
-            .as_ref()
-            .context("the system has no stand-in account to log in")?
-            .password;
+        // The greeter lists the users in order, and the first is dee.
+        let password = crate::standin_build::password_of(
+            built
+                .stand_in_account
+                .as_ref()
+                .and_then(|a| a.names.first())
+                .context("the system has no stand-in account to log in")?,
+        );
 
         let dump = dir.join("desktop.ppm");
         let mut screen = Screen {
@@ -637,7 +642,7 @@ pub fn run_with(
             "the greeter listed the users",
         )?;
 
-        crate::console::type_keys(&socket, &keys_of(password)?)?;
+        crate::console::type_keys(&socket, &keys_of(&password)?)?;
         crate::console::type_keys(&socket, "ret")?;
         scenario::wait_for_line(&log, LOGGED_IN, &mut qemu, deadline)?;
         screen.until(
@@ -873,7 +878,8 @@ pub fn run_with(
         )?;
 
         crate::console::type_keys(&socket, "down")?;
-        crate::console::type_keys(&socket, &keys_of(password)?)?;
+        let eves = crate::standin_build::password_of("eve");
+        crate::console::type_keys(&socket, &keys_of(&eves)?)?;
         crate::console::type_keys(&socket, "ret")?;
         scenario::wait_for_line(&log, EVE_STARTED, &mut qemu, deadline)?;
         wait_for_lines(&log, GREETER_ENDED, 3, &mut qemu, deadline)?;
@@ -975,7 +981,11 @@ mod tests {
     fn types_letters_and_digits_with_shift_for_capitals() {
         assert_eq!(keys_of("aB3").unwrap(), "a shift-b 3");
         assert_eq!(keys_of("").unwrap(), "");
-        assert!(keys_of("a-b").is_err());
+        assert_eq!(
+            keys_of("dee-password").unwrap().split(' ').nth(3),
+            Some("minus")
+        );
+        assert!(keys_of("a_b").is_err());
     }
 
     #[test]
