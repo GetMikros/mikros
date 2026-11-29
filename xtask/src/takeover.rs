@@ -27,6 +27,7 @@ const RELEASED: &str = "device-manager: released the kernel console";
 ///   in that order.
 fn handed_over(serial: &str) -> Result<(), String> {
     let lines: Vec<&str> = serial.lines().collect();
+
     let find = |text: &str| lines.iter().position(|l| l.contains(text));
     let bound = lines
         .iter()
@@ -49,6 +50,7 @@ fn handed_over(serial: &str) -> Result<(), String> {
             "the kernel console was released after {name} was added"
         ));
     }
+
     let steps = [
         format!("started driver basicgraphics for device {id} as pid"),
         format!("driver test-takeover takes over device {id}, {name}, from driver basicgraphics"),
@@ -77,6 +79,7 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     let system = built
         .takeover_image
         .as_deref()
@@ -86,6 +89,7 @@ pub fn run(
     let log = dir.join("serial.log");
     let mut qemu = scenario::start(machine, dir, false)?;
     let deadline = Instant::now() + timeout;
+
     let status = loop {
         if let Some(status) = qemu.try_wait()? {
             break Some(status);
@@ -105,12 +109,14 @@ pub fn run(
         );
     };
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+
     let checked = crate::test::verdict(status.code(), &serial)
         .and_then(|()| match serial.contains(PASSED) {
             true => Ok(()),
             false => Err(format!("{PASSED:?} is missing")),
         })
         .and_then(|()| handed_over(&serial));
+
     if let Err(why) = checked {
         bail!(
             "the takeover run failed: {why}; serial output in {}",
@@ -144,6 +150,7 @@ mod tests {
             lines.insert(2, released);
             lines.join("\n")
         };
+
         assert!(handed_over(&late_release).is_err());
         let swapped = LOG.replace("started driver test-takeover", "started driver test-x");
         assert!(handed_over(&swapped).is_err());

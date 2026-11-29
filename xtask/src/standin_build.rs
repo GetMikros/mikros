@@ -32,11 +32,13 @@ impl Ports<'_> {
                 .parent()
                 .context("the Wayland library has no folder")?
                 .join(file),
+
             "vulkan-loader" => self.vulkan_loader.join("libraries").join(file),
             "sdl3" => self.sdl.join("libraries").join(file),
             "xkbcommon" => self.xkbcommon.install.join("libraries").join(file),
             other => bail!("{other} is not a port whose libraries are linked"),
         };
+
         if !path.is_file() {
             bail!(
                 "the port {port} has no {file}: {} is missing",
@@ -66,6 +68,7 @@ pub struct Held {
     /// The members of the files to install as they are, and of the account
     /// store when a stand-in has an account.
     pub installs: Vec<(String, PathBuf)>,
+
     /// Whether one of the stand-ins is needed for the desktop to count as
     /// installed.
     pub enables_desktop: bool,
@@ -100,12 +103,14 @@ const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ234567
 /// A password of 24 random characters.
 fn generate_password() -> Result<String> {
     let mut password = String::new();
+
     while password.len() < 24 {
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|e| anyhow!("no random numbers: {e}"))?;
         // Bytes at or above a multiple of the alphabet's size are skipped,
         // so that every character is as likely as another.
         let limit = 256 - 256 % ALPHABET.len();
+
         for b in bytes {
             if (b as usize) < limit && password.len() < 24 {
                 password.push(ALPHABET[b as usize % ALPHABET.len()] as char);
@@ -122,6 +127,7 @@ fn scalar(text: &str) -> String {
         && text
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b));
+
     if bare {
         text.to_owned()
     } else {
@@ -158,6 +164,7 @@ pub fn shell_parts(parts: &[Part], password: Option<&str>) -> Result<String> {
             arguments.join(", ")
         ));
     }
+
     Ok(text)
 }
 
@@ -170,6 +177,7 @@ pub fn app_members(
     dir: &Path,
 ) -> Result<Vec<(String, PathBuf)>> {
     let parts = shell_parts(&app.parts, password)?;
+
     crate::system_apps::members(
         &crate::system_apps::SystemApp {
             id: &app.id,
@@ -177,6 +185,7 @@ pub fn app_members(
             name: &app.name,
             description: &app.description,
             executable: &app.executable,
+
             portable: app.portable,
             installable: app.installable,
             shell_parts: &parts,
@@ -189,6 +198,7 @@ pub fn app_members(
 /// The XML file of the protocol `protocol`.
 fn protocol_xml(protocol: &Protocol) -> Result<PathBuf> {
     let name = &protocol.name;
+
     Ok(match &protocol.origin {
         Origin::Staged => crate::wayland::protocols()?.join(format!("{name}.xml")),
         Origin::Component(component) => crate::components::all()?
@@ -213,6 +223,7 @@ fn generate_protocols(
     if protocols.is_empty() {
         return Ok(Vec::new());
     }
+
     crate::wayland::install_protocols()?;
     let mut code = Vec::new();
 
@@ -220,6 +231,7 @@ fn generate_protocols(
         let xml = protocol_xml(protocol)?;
         let stem = &protocol.name;
         let source = dir.join(format!("{stem}-protocol.c"));
+
         for (mode, out) in [
             (
                 "client-header",
@@ -230,6 +242,7 @@ fn generate_protocols(
             crate::port::run(Command::new(scanner).arg(mode).arg(&xml).arg(out))
                 .with_context(|| format!("generating the {stem} code of {}", stand_in.name))?;
         }
+
         code.push(source.display().to_string());
     }
     Ok(code)
@@ -243,12 +256,14 @@ fn compile(stand_in: &StandIn, ports: &Ports) -> Result<PathBuf> {
         .with_context(|| format!("{} builds no program", stand_in.name))?;
     let dir = c_dir(&build.output);
     fs::create_dir_all(&dir)?;
+
     let code = generate_protocols(
         stand_in,
         &build.protocols,
         &ports.wayland.scanner_program(),
         &dir,
     )?;
+
     let mut args: Vec<String> = build.warnings.clone();
     for include in &build.includes {
         args.push(format!("-I{}", ports.include(include, &dir)?.display()));
@@ -267,6 +282,7 @@ fn compile(stand_in: &StandIn, ports: &Ports) -> Result<PathBuf> {
         .map(|s| folder.join(s).display().to_string())
         .collect();
     sources.extend(code);
+
     let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
     let program = c_build_with(
         &build.output,
@@ -284,12 +300,14 @@ fn compile(stand_in: &StandIn, ports: &Ports) -> Result<PathBuf> {
 fn needed(all: &[StandIn], held: &[&StandIn]) -> Result<Vec<String>> {
     let mut wanted: Vec<String> = held.iter().map(|s| s.name.clone()).collect();
     let mut i = 0;
+
     while i < wanted.len() {
         let uses = all
             .iter()
             .find(|s| s.name == wanted[i])
             .map(|s| s.uses.clone())
             .unwrap_or_default();
+
         for used in uses {
             if !wanted.contains(&used) {
                 wanted.push(used);
@@ -297,6 +315,7 @@ fn needed(all: &[StandIn], held: &[&StandIn]) -> Result<Vec<String>> {
         }
         i += 1;
     }
+
     Ok(standin::order(all)?
         .into_iter()
         .filter(|n| wanted.contains(n))
@@ -322,6 +341,7 @@ fn write_accounts(held: &[&StandIn], password: &str, kind: Kind) -> Result<(Path
         let id = users
             .create(&account.name, &account.full_name, user_kind, phc)
             .map_err(|r| anyhow!("adding {}: {r:?}", account.name))?;
+
         let login = if account.login == "console" {
             LoginMode::Console
         } else {
@@ -342,6 +362,7 @@ fn write_accounts(held: &[&StandIn], password: &str, kind: Kind) -> Result<(Path
     let file = dir.join("stand-in-password");
     let lines: String = names.iter().map(|n| format!("{n} {password}\n")).collect();
     write_secret(&file, &lines)?;
+
     Ok((
         store,
         Account {
@@ -362,11 +383,13 @@ pub(crate) fn write_secret(path: &Path, text: &str) -> Result<()> {
     let temp = path.with_extension(format!("tmp{}", std::process::id()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
+
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
+
     let result = options
         .open(&temp)
         .and_then(|mut file| file.write_all(text.as_bytes()))
@@ -382,6 +405,7 @@ pub(crate) fn write_secret(path: &Path, text: &str) -> Result<()> {
 /// to the image.
 pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> Result<Held> {
     let mut programs: BTreeMap<String, PathBuf> = BTreeMap::new();
+
     for name in needed(all, held)? {
         let stand_in = all
             .iter()
@@ -391,6 +415,7 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
             programs.insert(name, compile(stand_in, ports)?);
         }
     }
+
     let mut made = Held::default();
     let password = if held.iter().any(|s| s.account.is_some()) {
         Some(generate_password()?)
@@ -402,12 +427,14 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
         made.enables_desktop |= stand_in.enables_desktop;
         for app in &stand_in.apps {
             let mut files = Vec::new();
+
             for file in &app.files {
                 let from = if file.from == "self" {
                     &stand_in.name
                 } else {
                     &file.from
                 };
+
                 let program = programs.get(from).with_context(|| {
                     format!(
                         "{} takes {} from {from}, which builds no program",
@@ -461,6 +488,7 @@ mod tests {
         write_secret(&file, "first\n").unwrap();
         // A file that cannot be written to, as another user's would be.
         fs::set_permissions(&file, fs::Permissions::from_mode(0o400)).unwrap();
+
         write_secret(&file, "second\n").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "second\n");
         assert_eq!(
@@ -481,6 +509,7 @@ mod tests {
             ),
             part(&["start-menu", "x"], "sdl-probe", &[]),
         ];
+
         assert_eq!(
             shell_parts(&parts, Some("Secret42")).unwrap(),
             "  - roles: [greeter]\n    executable: greeter-probe\n    \
@@ -515,6 +544,7 @@ mod tests {
             name: name.into(),
             reason: "MIKSPEC-0075.R14".into(),
             editions: vec![crate::build::Edition::Desktop],
+
             uses: uses.iter().map(|s| s.to_string()).collect(),
             enables_desktop: false,
             build: None,
@@ -522,6 +552,7 @@ mod tests {
             installs: Vec::new(),
             account: None,
         };
+
         let all = [simple("a", &["b"]), simple("b", &[]), simple("c", &[])];
         let held = [&all[0]];
         assert_eq!(needed(&all, &held).unwrap(), ["b", "a"]);

@@ -19,6 +19,7 @@ pub struct Args {
     /// Seconds an integration test may run before it fails.
     #[arg(long, default_value_t = 240)]
     pub timeout: u64,
+
     /// Skip the host unit tests and the replay of the fuzz corpora.
     #[arg(long)]
     pub no_host: bool,
@@ -33,6 +34,7 @@ pub struct Args {
     /// and slow paths that KVM hides.
     #[arg(long, conflicts_with = "host")]
     pub emulated_isolation: bool,
+
     /// How many lanes of QEMU boots run at once, each a few boots one
     /// after another. With 1 every boot runs on its own, in order, as
     /// when the host is busy.
@@ -71,6 +73,7 @@ const INTERRUPT_FUNCTIONS: [&str; 6] = [
 fn system_tests(args: &Args, dir: &Path) -> Result<()> {
     let processor = qemu::Processor::available();
     let timeout = Duration::from_secs(args.timeout);
+
     let passed = crate::system_tests::run(
         &args.machine,
         processor,
@@ -98,6 +101,7 @@ fn system_tests(args: &Args, dir: &Path) -> Result<()> {
         } else {
             qemu::Processor::isolating()
         };
+
         let timeout = match (processor, isolating) {
             (qemu::Processor::Host, qemu::Processor::EmulatedIntel) => timeout * 5,
             _ => timeout,
@@ -123,6 +127,7 @@ fn code_ranges(symbols: &str, names: &[&'static str]) -> Result<Vec<(u64, u64)>,
     for &name in names {
         let closure = format!("{name}::{{closure");
         let found = ranges.len();
+
         for line in symbols.lines() {
             let mut fields = line.splitn(4, ' ');
             let (Some(value), Some(size), Some(_), Some(symbol)) =
@@ -130,6 +135,7 @@ fn code_ranges(symbols: &str, names: &[&'static str]) -> Result<Vec<(u64, u64)>,
             else {
                 continue;
             };
+
             if symbol != name && !symbol.starts_with(&closure) {
                 continue;
             }
@@ -138,6 +144,7 @@ fn code_ranges(symbols: &str, names: &[&'static str]) -> Result<Vec<(u64, u64)>,
                 ranges.push((start, start + size));
             }
         }
+
         if ranges.len() == found {
             return Err(name);
         }
@@ -171,6 +178,7 @@ fn test_cmdline(kind: Kind, kernel: &Path) -> Result<String> {
     if kind != Kind::Fuzz {
         return Ok(String::new());
     }
+
     let symbols = Command::new(crate::debuginfo::llvm_tool("llvm-nm")?)
         .args(["-S", "-C", "--defined-only"])
         .arg(kernel)
@@ -188,6 +196,7 @@ fn test_cmdline(kind: Kind, kernel: &Path) -> Result<String> {
             Err(name) => bail!("{} has no function {name}", kernel.display()),
         }
     }
+
     args.push(SKIP_PORTED.to_owned());
     Ok(args.join(" "))
 }
@@ -274,6 +283,7 @@ pub fn scratch_disks(log: &Path) -> Result<()> {
             first_lba: SCRATCH_FIRST_LBA,
             last_lba: SCRATCH_SECTORS - 34,
         };
+
         let disk_guid = uuid::Uuid::parse_str(disk_guid)?;
         gpt::write(&mut image, SCRATCH_SECTORS, disk_guid, &[partition])?;
         let path = dir.join(name);
@@ -345,6 +355,7 @@ pub fn test_args(mut args: Vec<String>, log: &Path, logged: bool) -> Vec<String>
     args.extend(device("edu,dma_mask=0xffffffff"));
     args.extend(drive("scratch-nvme", SCRATCH_DISKS[0].0));
     args.extend(device("nvme,drive=scratch-nvme,serial=mikros"));
+
     args.extend(drive("scratch-ahci", SCRATCH_DISKS[1].0));
     args.extend(device("ide-hd,drive=scratch-ahci,bus=ide.2,serial=mikros"));
     args.extend(device("qemu-xhci,id=usb,addr=0x1d"));
@@ -357,6 +368,7 @@ pub fn test_args(mut args: Vec<String>, log: &Path, logged: bool) -> Vec<String>
     args.extend(device("usb-kbd,id=usbkbd,bus=usb.0,port=2.1"));
     // A watchdog whose memory BAR is smaller than a page.
     args.extend(device("i6300esb"));
+
     if logged {
         args.extend(drive("scratch-virtio", SCRATCH_DISKS[3].0));
         args.extend(device(
@@ -379,6 +391,7 @@ fn timeout_report(serial: &str) -> String {
         report.push_str(line);
         report.push('\n');
     }
+
     let lines: Vec<&str> = serial.lines().collect();
     let tail = &lines[lines.len().saturating_sub(TAIL_LINES)..];
     report.push_str(&format!("last {} serial lines:\n", tail.len()));
@@ -399,6 +412,7 @@ fn boot(
     log: &Path,
 ) -> Result<Option<i32>> {
     let firmware = firmware::paths();
+
     if !firmware.code.exists() {
         bail!("the firmware is missing; fetch it with `cargo xtask setup`");
     }
@@ -417,10 +431,12 @@ fn boot(
         .spawn()
         .with_context(|| format!("failed to start {}", qemu::QEMU))?;
     let deadline = Instant::now() + Duration::from_secs(timeout);
+
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status.code());
         }
+
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
@@ -431,6 +447,7 @@ fn boot(
                 log.display()
             );
         }
+
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -465,6 +482,7 @@ fn integration(
         {
             println!("{line}");
         }
+
         bail!(
             "integration tests{what} failed: {why}; serial output in {}",
             log.display()
@@ -498,6 +516,7 @@ pub fn run(args: &Args) -> Result<()> {
         crate::btrfs::build(crate::btrfs::Flavor::Host)?;
         crate::wayland::protocols()?;
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+
         // The root workspace, and the user workspace's packages with
         // tests that run on the host, its default members.
         for (dir, args) in [("", &["test", "--workspace"][..]), ("user", &["test"])] {
@@ -506,12 +525,14 @@ pub fn run(args: &Args) -> Result<()> {
                 .args(args)
                 .status()
                 .context("failed to run cargo")?;
+
             if !status.success() {
                 bail!("the host unit tests failed");
             }
         }
         crate::fuzz::replay_corpora()?;
     }
+
     if args.host {
         return Ok(());
     }
@@ -521,6 +542,7 @@ pub fn run(args: &Args) -> Result<()> {
     let dir = test_dir(args.kind);
     fs::create_dir_all(&dir)?;
     let disk = dir.join("disk.img");
+
     let cmdline = [
         test_cmdline(args.kind, &built.kernel)?.as_str(),
         UEFI_SELFTEST,
@@ -548,6 +570,7 @@ pub fn run(args: &Args) -> Result<()> {
                 if !args.machine.no_iommu {
                     let mut amd = args.clone();
                     amd.machine.amd_iommu = true;
+
                     let amd_disk = dir.join("amd-iommu-disk.img");
                     let amd_cmdline = [cmdline.as_str(), SKIP_PORTED].join(" ");
                     image::create_for_tests(args.kind, &built, &amd_disk, amd_cmdline.trim())?;
@@ -555,6 +578,7 @@ pub fn run(args: &Args) -> Result<()> {
                         qemu::Processor::Host => args.timeout,
                         _ => args.timeout * 3,
                     };
+
                     let amd_log = dir.join("amd-iommu-serial.log");
                     integration(
                         &amd,
@@ -574,6 +598,7 @@ pub fn run(args: &Args) -> Result<()> {
                 if args.kind != Kind::Fuzz {
                     let isolation_disk = dir.join("isolation-disk.img");
                     let isolation_cmdline = [cmdline.as_str(), SKIP_PORTED].join(" ");
+
                     let isolation_cmdline = isolation_cmdline.trim();
                     image::create_for_tests(args.kind, &built, &isolation_disk, isolation_cmdline)?;
                     let isolating = if args.emulated_isolation {
@@ -587,6 +612,7 @@ pub fn run(args: &Args) -> Result<()> {
                         _ => args.timeout,
                     };
                     let isolation_log = dir.join("isolation-serial.log");
+
                     integration(
                         args,
                         isolating,
@@ -614,6 +640,7 @@ pub fn run(args: &Args) -> Result<()> {
                     timeout,
                 )?;
                 println!("kernel debugger scripts passed");
+
                 let entry_log = dir.join("entry-serial.log");
                 crate::entry_state::check(
                     &args.machine,
@@ -634,6 +661,7 @@ pub fn run(args: &Args) -> Result<()> {
                 println!("machine state checked");
                 let scenarios = dir.join("scenarios");
                 crate::scenario::run(&args.machine, args.kind, &built, &scenarios, timeout)?;
+
                 println!("panic scenarios passed");
                 let boot_menu = dir.join("boot-menu");
                 crate::boot_menu::run(&args.machine, args.kind, &built, &boot_menu, timeout)?;
@@ -654,6 +682,7 @@ pub fn run(args: &Args) -> Result<()> {
             "system",
             Box::new(|| {
                 let timeout = Duration::from_secs(args.timeout);
+
                 crate::power::run(
                     &args.machine,
                     args.kind,
@@ -673,6 +702,7 @@ pub fn run(args: &Args) -> Result<()> {
                     crate::desktop::run(&args.machine, args.kind, &dir.join("desktop"), timeout)?;
                     println!("desktop run passed");
                 }
+
                 crate::volumes::run(
                     &args.machine,
                     args.kind,
@@ -692,6 +722,7 @@ pub fn run(args: &Args) -> Result<()> {
                     "",
                 )?;
                 println!("namespaces run passed");
+
                 // Each Argon2id hash of the accounts probe takes seconds when
                 // emulated, and it makes about a dozen.
                 crate::own_root::run(
@@ -712,6 +743,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("live"),
                     timeout,
                 )?;
+
                 println!("live run passed");
                 crate::boot_attempts::run(
                     &args.machine,
@@ -729,6 +761,7 @@ pub fn run(args: &Args) -> Result<()> {
             "disks",
             Box::new(|| {
                 let timeout = Duration::from_secs(args.timeout);
+
                 crate::root_disk::run(
                     &args.machine,
                     args.kind,
@@ -736,6 +769,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("root-disk"),
                     timeout,
                 )?;
+
                 println!("root disk runs passed");
                 crate::root_disk::run_fresh_guids(
                     &args.machine,
@@ -753,6 +787,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("dirty-esp"),
                     timeout,
                 )?;
+
                 println!("dirty ESP run passed");
                 crate::root_disk::run_boot_disk_missing(
                     &args.machine,
@@ -770,6 +805,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("bus-restart"),
                     timeout,
                 )?;
+
                 println!("bus restart runs passed");
                 crate::root_disk::run_acpi_restart(
                     &args.machine,
@@ -787,6 +823,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("input"),
                     timeout,
                 )?;
+
                 println!("input run passed");
                 crate::console::run(
                     &args.machine,
@@ -804,6 +841,7 @@ pub fn run(args: &Args) -> Result<()> {
             "setup",
             Box::new(|| {
                 let timeout = Duration::from_secs(args.timeout);
+
                 crate::console::run_setup(
                     &args.machine,
                     args.kind,
@@ -821,6 +859,7 @@ pub fn run(args: &Args) -> Result<()> {
                     timeout,
                 )?;
                 println!("takeover run passed");
+
                 crate::durability::run(
                     &args.machine,
                     args.kind,
@@ -828,6 +867,7 @@ pub fn run(args: &Args) -> Result<()> {
                     &dir.join("durability"),
                     timeout,
                 )?;
+
                 println!("durability run passed");
                 Ok(())
             }),
@@ -846,6 +886,7 @@ type Lane<'a> = (&'static str, Box<dyn FnOnce() -> Result<()> + Send + 'a>);
 fn run_lanes(lanes: Vec<Lane<'_>>, jobs: usize) -> Result<()> {
     let waiting = std::sync::Mutex::new(std::collections::VecDeque::from(lanes));
     let failed = std::sync::Mutex::new(Vec::new());
+
     std::thread::scope(|scope| {
         for _ in 0..jobs.max(1) {
             scope.spawn(|| {
@@ -854,6 +895,7 @@ fn run_lanes(lanes: Vec<Lane<'_>>, jobs: usize) -> Result<()> {
                     let Ok(Some((name, lane))) = next else {
                         break;
                     };
+
                     if let Err(why) = lane() {
                         println!("the {name} lane failed: {why:#}");
                         if let Ok(mut failed) = failed.lock() {
@@ -924,6 +966,7 @@ mod tests {
         }
         let report = timeout_report(&serial);
         let lines: Vec<&str> = report.lines().collect();
+
         assert_eq!(lines[0], "TEST a PASSED");
         assert_eq!(lines[1], format!("last {TAIL_LINES} serial lines:"));
         assert_eq!(lines[2], "line 5");
@@ -966,6 +1009,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
             "interrupt_code=ffffffff8006b040-ffffffff8006b259,ffffffff800929f0-ffffffff80092a05"
         );
         let without = symbols.replace("kernel::time::maintain", "kernel::time::other");
+
         assert_eq!(
             code_ranges(&without, &INTERRUPT_FUNCTIONS),
             Err("kernel::time::maintain")
@@ -992,6 +1036,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
             // The primary header's last usable LBA, and the one entry.
             assert_eq!(u64_at(512 + 48), 2014);
             let entry = &d[1024..1024 + 128];
+
             let guid = uuid::Uuid::from_bytes_le(entry[16..32].try_into().unwrap());
             assert_eq!(guid.to_string(), partition_guid);
             let ty = uuid::Uuid::from_bytes_le(entry[0..16].try_into().unwrap());
@@ -1014,6 +1059,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
         assert!(args.contains(&"nvme,drive=scratch-nvme,serial=mikros".to_string()));
         assert!(args.contains(&"if=none,id=scratch-ahci,format=raw,file=/t/ahci.img".to_string()));
         assert!(args.contains(&"ide-hd,drive=scratch-ahci,bus=ide.2,serial=mikros".to_string()));
+
         assert!(args.contains(&"qemu-xhci,id=usb,addr=0x1d".to_string()));
         assert!(args.contains(&"if=none,id=scratch-usb,format=raw,file=/t/usb.img".to_string()));
         assert!(args.contains(
@@ -1039,6 +1085,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
             ("scratch-virtio", "virtio"),
         ] {
             let file = format!("driver=file,node-name={id}-file,filename=/t/{name}.img");
+
             let log = format!("driver=file,node-name={id}-log,filename=/t/{name}.writes");
             let logged = format!(
                 "driver=blklogwrites,node-name={id},file={id}-file,log={id}-log,log-sector-size=512"
@@ -1047,6 +1094,7 @@ ffffffff800ccff0 000000000000008b t <kernel_core::ktimer::Armed>::fire
                 assert!(args.contains(&arg), "{arg}");
             }
         }
+
         let virtio = "virtio-blk-pci,drive=scratch-virtio,disable-legacy=on,serial=mikros";
         assert!(args.contains(&virtio.to_string()));
         assert_eq!(args.last().map(String::as_str), Some("-no-reboot"));

@@ -23,6 +23,7 @@ pub fn entries(port: &Port, archive: &Path) -> Result<Vec<String>> {
         .arg(archive)
         .output()
         .context("running tar")?;
+
     if !output.status.success() {
         bail!(
             "{}: listing {} failed: {}",
@@ -43,6 +44,7 @@ fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
         // `-rw-r--r-- 0/0 1234 1970-01-01 00:00 libraries/libx.dlib`
         let kind = line.chars().next().unwrap_or(' ');
         let mut rest = line;
+
         for _ in 0..5 {
             rest = rest
                 .trim_start()
@@ -52,6 +54,7 @@ fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
                     format!("{}: cannot read the archive entry {line:?}", port.name)
                 })?;
         }
+
         let name = rest.trim().to_owned();
         // The root folder of an archive made from inside its tree.
         if kind == 'd' && name.trim_end_matches('/') == "." {
@@ -69,6 +72,7 @@ fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
                 _ => None,
             })
             .unwrap_or("");
+
         if !plain || !FOLDERS.contains(&first) {
             bail!(
                 "{}: the entry {name} is outside include/, libraries/ and share/",
@@ -85,6 +89,7 @@ fn check_entries(port: &Port, listing: &str) -> Result<Vec<String>> {
                 }
                 files.push(file);
             }
+
             _ => bail!(
                 "{}: the entry {name} is neither a file nor a folder",
                 port.name
@@ -103,6 +108,7 @@ pub fn unpack(port: &Port, archive: &Path, dest: &Path) -> Result<()> {
         fs::remove_dir_all(dest).with_context(|| format!("removing {}", dest.display()))?;
     }
     fs::create_dir_all(dest)?;
+
     let status = Command::new("tar")
         .arg("-xf")
         .arg(archive)
@@ -124,6 +130,7 @@ fn libraries_in(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
     let Ok(read) = fs::read_dir(&dir) else {
         return Ok(found);
     };
+
     for entry in read {
         let path = entry?.path();
         if path.extension().and_then(|e| e.to_str()) != Some("dlib") || !path.is_file() {
@@ -162,6 +169,7 @@ pub fn check_tree(
     taken: &BTreeSet<String>,
 ) -> Result<()> {
     let name = &port.name;
+
     for file in files {
         if taken.contains(file) {
             bail!("{name}: the file {file} would replace a file of the system or of another port");
@@ -178,6 +186,7 @@ pub fn check_tree(
             continue;
         }
         let found = elf::soname(&tree.join(file)).with_context(|| format!("{name}: {file}"))?;
+
         if found.as_deref() != Some(base) {
             bail!("{name}: the soname of {file} is {found:?}, not {base}");
         }
@@ -198,11 +207,13 @@ pub fn check_tree(
         // libraries that those need.
         let mut closure: BTreeMap<String, &Path> = BTreeMap::new();
         let mut queue = VecDeque::from([(soname.clone(), path.as_path())]);
+
         while let Some((current, at)) = queue.pop_front() {
             if closure.insert(current.clone(), at).is_some() {
                 continue;
             }
             let data = fs::read(at)?;
+
             for needed in elf::dynamic(&data)
                 .with_context(|| format!("{name}: {current}"))?
                 .needed
@@ -222,6 +233,7 @@ pub fn check_tree(
             defined.extend(elf::dynamic_symbols(&data)?.defined);
         }
         let data = fs::read(path)?;
+
         for symbol in elf::dynamic_symbols(&data)?.undefined {
             if !defined.contains(&symbol) {
                 bail!(
@@ -250,6 +262,7 @@ pub fn prepare(port: Port) -> Result<Prepared> {
     let base = crate::workspace_root()
         .join("target/prebuilt")
         .join(&port.name);
+
     let tree = base.join("tree");
     let marker = base.join("unpacked");
     if fs::read_to_string(&marker).ok().as_deref() != Some(port.sha256.as_str()) {
@@ -302,6 +315,7 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
 /// port is not a replacement; `record` keeps the names of those files.
 pub fn install_in(sysroot: &Path, record: &Path, prepared: &[Prepared]) -> Result<()> {
     let mut owner: BTreeMap<&str, &str> = BTreeMap::new();
+
     for item in prepared {
         for file in &item.files {
             if let Some(other) = owner.insert(file, &item.port.name) {
@@ -316,6 +330,7 @@ pub fn install_in(sysroot: &Path, record: &Path, prepared: &[Prepared]) -> Resul
     for item in prepared {
         let own = recorded(record, &item.port.name);
         let mut taken = BTreeSet::new();
+
         for file in item.files.iter().filter(|f| for_sysroot(f)) {
             let at = sysroot.join(file);
             // A file with the archive's own bytes is no replacement, so a
@@ -338,6 +353,7 @@ pub fn install_in(sysroot: &Path, record: &Path, prepared: &[Prepared]) -> Resul
             installed.push_str(file);
             installed.push('\n');
         }
+
         fs::write(record.join(format!("{}.files", item.port.name)), installed)?;
     }
     Ok(())
@@ -400,6 +416,7 @@ fn image_members_in(
             sysroot,
             &BTreeSet::new(),
         )?;
+
         let files: Vec<&str> = item
             .files
             .iter()
@@ -413,6 +430,7 @@ fn image_members_in(
                 continue;
             }
             let at = format!("system/{file}");
+
             if existing.iter().chain(&members).any(|(have, _)| *have == at) {
                 bail!(
                     "{}: the file {file} would replace a file of the system or of another port",
@@ -430,6 +448,7 @@ fn image_members_in(
 /// (MIKSPEC-0062.R19).
 pub fn held(edition: crate::build::Edition) -> Result<Vec<(String, String)>> {
     let mut held = Vec::new();
+
     for item in prepare_all()? {
         let holds = item
             .files
@@ -464,6 +483,7 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         for (path, data) in files {
@@ -511,6 +531,7 @@ mod tests {
             ],
             Some((1, 2)),
         );
+
         let files = [
             ("libraries/libx.dlib", lib),
             ("include/x.h", b"#define X".to_vec()),
@@ -560,6 +581,7 @@ mod tests {
         let y = dynamic_elf(Some("liby.dlib"), &["libc.dlib"], &[], Some((1, 1)));
         let both = [("libraries/libx.dlib", x), ("libraries/liby.dlib", y)];
         assert_eq!(reason(&both, &sysroot(), &[]), Ok(()));
+
         let z = dynamic_elf(Some("liby.dlib"), &["libmissing.dlib"], &[], Some((1, 1)));
         let x = dynamic_elf(Some("libx.dlib"), &["liby.dlib"], &[], Some((1, 1)));
         let error = reason(
@@ -579,6 +601,7 @@ mod tests {
             &[Symbol("nowhere", false, false)],
             Some((1, 1)),
         );
+
         let error = reason(&[("libraries/libx.dlib", lib)], &sysroot(), &[]).unwrap_err();
         assert!(error.contains("nowhere"), "{error}");
         // A library that it does not need does not count.
@@ -595,6 +618,7 @@ mod tests {
             &[Symbol("def", false, false)],
             Some((1, 1)),
         );
+
         let error = reason(
             &[("libraries/libx.dlib", x), ("libraries/liby.dlib", other)],
             &sysroot(),
@@ -611,6 +635,7 @@ mod tests {
             ("include/x.h", b"h".to_vec()),
         ]);
         let archive = tree.with_extension("tar.gz");
+
         let made = Command::new("tar")
             .arg("-czf")
             .arg(&archive)
@@ -619,6 +644,7 @@ mod tests {
             .args(["include", "libraries"])
             .status()
             .unwrap();
+
         assert!(made.success());
         let files = entries(&port(), &archive).unwrap();
         assert_eq!(files, ["include/x.h", "libraries/libx.dlib"]);
@@ -637,6 +663,7 @@ mod tests {
             .args(["include", "loose"])
             .status()
             .unwrap();
+
         assert!(made.success());
         assert!(entries(&port(), &loose).is_err());
         for path in [&tree, &dest] {
@@ -655,6 +682,7 @@ mod tests {
         assert_eq!(files, ["include/x.h", "libraries/libx.dlib"]);
         let root = format!("drwxr-xr-x 0/0 0 1970-01-01 00:00 ./\n{listing}");
         assert_eq!(check_entries(&port(), &root).unwrap(), files);
+
         for bad in [
             "-rw-r--r-- 0/0 5 1970-01-01 00:00 bin/x\n",
             "-rw-r--r-- 0/0 5 1970-01-01 00:00 /libraries/x\n",
@@ -675,6 +703,7 @@ mod tests {
              commit = \"0123456789abcdef0123456789abcdef01234567\"\n\
              workflow = \"w\"\nsysroot = \"s\"\ntoolchain = \"t\"\n{extra}"
         );
+
         let tree = make(files);
         Prepared {
             port: crate::ports::parse_for_tests(name, &text),
@@ -696,6 +725,7 @@ mod tests {
     fn installs_include_libraries_and_the_cmake_files_in_the_sysroot_again_and_again() {
         let sysroot = sysroot();
         let record = make(&[]);
+
         let one = prepared(
             "elegance",
             "",
@@ -706,6 +736,7 @@ mod tests {
                 ("share/x/data", b"d".to_vec()),
             ],
         );
+
         install_in(&sysroot, &record, std::slice::from_ref(&one)).unwrap();
         assert!(sysroot.join("libraries/libx.dlib").is_file());
         assert_eq!(fs::read(sysroot.join("include/x.h")).unwrap(), b"h");
@@ -728,6 +759,7 @@ mod tests {
                 ("include/x.h", b"h".to_vec()),
             ],
         );
+
         install_in(&sysroot, &record, std::slice::from_ref(&one)).unwrap();
         // The cache holds the sysroot, not the record.
         fs::remove_dir_all(&record).unwrap();
@@ -745,6 +777,7 @@ mod tests {
         let sysroot = sysroot();
         let record = make(&[]);
         let good = prepared("good", "", &[("include/g.h", b"g".to_vec())]);
+
         let bad = prepared(
             "bad",
             "",
@@ -765,6 +798,7 @@ mod tests {
         let theirs = prepared("theirs", "", &[("include/own.h", b"2".to_vec())]);
         // The sysroot has libc.dlib too; the tree is checked against it.
         fs::create_dir_all(sysroot.join("libraries")).unwrap();
+
         fs::write(
             sysroot.join("libraries/libc.dlib"),
             dynamic_elf(Some("libc.dlib"), &[], &[], Some((1, 2))),
@@ -782,6 +816,7 @@ mod tests {
     fn images_get_the_files_of_the_editions_that_hold_them() {
         use crate::build::Edition;
         let editions = "[editions]\n\"libraries/libx.dlib\" = [\"desktop\"]\n";
+
         let item = prepared(
             "elegance",
             editions,
@@ -800,6 +835,7 @@ mod tests {
                 .map(|(at, _)| at)
                 .collect()
         };
+
         assert_eq!(
             names(Edition::Desktop),
             ["system/libraries/libx.dlib", "system/share/x/data"]
@@ -831,6 +867,7 @@ mod tests {
             )],
         );
         let error = image_members_in(&[bad], Edition::Desktop, &[], &sysroot).unwrap_err();
+
         assert!(format!("{error:#}").contains("bad"), "{error:#}");
         // A table that names a file that the archive lacks fails.
         let wrong = prepared(

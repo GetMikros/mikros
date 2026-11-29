@@ -16,6 +16,7 @@ use std::path::Path;
 pub fn problems() -> Result<Vec<String>> {
     let root = crate::workspace_root();
     let mut files = Vec::new();
+
     for library in std::fs::read_dir(root.join("midl")).context("reading midl/")? {
         let library = library?.path();
         if !library.is_dir() {
@@ -37,6 +38,7 @@ pub fn problems() -> Result<Vec<String>> {
             .unwrap_or(&file)
             .display()
             .to_string();
+
         let text = std::fs::read_to_string(&file).with_context(|| format!("reading {name}"))?;
         let policy = std::fs::read_to_string(file.with_extension("policy")).ok();
         problems.extend(check(&name, &text, policy.as_deref()));
@@ -49,6 +51,7 @@ pub fn problems() -> Result<Vec<String>> {
 fn methods(name: &str, text: &str) -> Result<Vec<String>, String> {
     let file = midlc::parse(name, text).map_err(|e| format!("{name}: {e}"))?;
     let mut methods = Vec::new();
+
     for decl in &file.decls {
         if let midlc::ast::DeclKind::Protocol(protocol) = &decl.kind {
             methods.extend(
@@ -67,6 +70,7 @@ fn valid_access(access: &str) -> bool {
     if access == "public" {
         return true;
     }
+
     if let Some(permission) = access.strip_prefix("permission:") {
         let parts: Vec<&str> = permission.split('.').collect();
         return parts.len() == 3
@@ -76,6 +80,7 @@ fn valid_access(access: &str) -> bool {
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
             });
     }
+
     if let Some(function) = access.strip_prefix("data-dependent:") {
         return !function.is_empty()
             && function
@@ -95,6 +100,7 @@ fn check(name: &str, text: &str, policy: Option<&str>) -> Vec<String> {
     if methods.is_empty() {
         return Vec::new();
     }
+
     let policy_name = Path::new(name)
         .with_extension("policy")
         .display()
@@ -116,6 +122,7 @@ fn check(name: &str, text: &str, policy: Option<&str>) -> Vec<String> {
             continue;
         };
         let (method, access) = (method.trim(), access.trim());
+
         if !methods.iter().any(|m| m == method) {
             problems.push(format!("{at}: {name} defines no method {method}"));
         }
@@ -125,6 +132,7 @@ fn check(name: &str, text: &str, policy: Option<&str>) -> Vec<String> {
                  data-dependent:<function> or public"
             ));
         }
+
         if !named.insert(method.to_owned()) {
             problems.push(format!("{at}: {method} has a second entry"));
         }
@@ -168,6 +176,7 @@ mod tests {
         assert_eq!(check("x.midl", MIDL, Some(unknown)).len(), 1);
         let event = "Thing.Get: public\nThing.Set: public\nThing.OnChanged: public\n";
         assert_eq!(check("x.midl", MIDL, Some(event)).len(), 1);
+
         for access in [
             "anyone",
             "permission:things",

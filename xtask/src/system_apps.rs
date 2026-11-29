@@ -18,6 +18,7 @@ pub struct SystemApp<'a> {
     pub description: &'a str,
     /// The path, in the package, of the program that runs the app.
     pub executable: &'a str,
+
     pub portable: bool,
     pub installable: bool,
     /// The manifest's `shell_parts`: the lines of its list, indented.
@@ -34,6 +35,7 @@ fn manifest(app: &SystemApp, checksum: &str) -> Result<String> {
             bail!("the name or description of {} needs escaping", app.id);
         }
     }
+
     let text = format!(
         "id: {}\nkind: app\nversion: {}\nname: \"{}\"\ndescription: \"{}\"\n\
          checksum: {checksum}\nexecutable: {}\nportable: {}\ninstallable: {}\n\
@@ -47,6 +49,7 @@ fn manifest(app: &SystemApp, checksum: &str) -> Result<String> {
         app.installable,
         app.shell_parts
     );
+
     mikros_mika::manifest::Manifest::parse(text.as_bytes())
         .map_err(|e| anyhow!("the manifest of {} is invalid: {e:?}", app.id))?;
     Ok(text)
@@ -64,6 +67,7 @@ fn check_grant_list(app: &SystemApp) -> Result<()> {
     else {
         return Ok(());
     };
+
     let bytes = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
     let parts = format!("shell_parts:\n{}", app.shell_parts);
     let greeter = mikros_manifest::names_role(parts.as_bytes(), "greeter");
@@ -83,6 +87,7 @@ pub fn members(app: &SystemApp, dir: &Path) -> Result<Vec<(String, PathBuf)>> {
         bail!("{} is not the ID of a system app", app.id);
     }
     check_grant_list(app)?;
+
     let mut package = mikros_mika::format::Builder::default();
     for (path, file, executable) in &app.files {
         let data = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
@@ -97,6 +102,7 @@ pub fn members(app: &SystemApp, dir: &Path) -> Result<Vec<(String, PathBuf)>> {
         fs::write(&at, &text).with_context(|| format!("writing {}", at.display()))?;
     }
     let folder = format!("system/apps/{}", app.id);
+
     let mut members: Vec<(String, PathBuf)> = app
         .files
         .iter()
@@ -116,6 +122,7 @@ mod tests {
             version: "1.0.0",
             name: "Probe",
             description: "A probe",
+
             executable: "probe",
             portable: false,
             installable: false,
@@ -131,6 +138,7 @@ mod tests {
         let program = dir.join("probe");
         fs::write(&program, b"program").unwrap();
         let members = members(&app(vec![("probe".into(), program.clone(), true)]), &dir).unwrap();
+
         let names: Vec<&str> = members.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
             names,
@@ -139,6 +147,7 @@ mod tests {
                 "system/apps/system.mikros.probe/manifest.yaml"
             ]
         );
+
         let text = fs::read(&members[1].1).unwrap();
         let parsed = mikros_mika::manifest::Manifest::parse(&text).unwrap();
         let mut package = mikros_mika::format::Builder::default();
@@ -158,6 +167,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let list = dir.join("permissions.yaml");
         fs::write(&list, text).unwrap();
+
         let program = dir.join("probe");
         fs::write(&program, b"program").unwrap();
         let files = vec![

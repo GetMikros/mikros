@@ -113,6 +113,7 @@ pub struct MachineArgs {
     /// The disk controller.
     #[arg(long, value_enum, default_value_t = Disk::Virtio)]
     pub disk: Disk,
+
     /// Leave out the IOMMU.
     #[arg(long)]
     pub no_iommu: bool,
@@ -138,6 +139,7 @@ pub enum Processor {
     Host,
     /// QEMU's emulated `max` processor.
     Emulated,
+
     /// The emulated processor with the vendor `GenuineIntel` and without
     /// `RDCL_NO`, for which the kernel isolates its page tables.
     EmulatedIntel,
@@ -201,6 +203,7 @@ pub fn args(
         ",kernel-irqchip=split"
     };
     let venus = machine.gpu == Gpu::Venus;
+
     let memory_backend = if venus { ",memory-backend=ram" } else { "" };
     // The Secure Boot firmware keeps its variables in System Management
     // Mode, where only it can write the flash.
@@ -224,6 +227,7 @@ pub fn args(
     ]);
     let memory = machine.memory.as_deref().unwrap_or(DEFAULT_MEMORY);
     push(&["-smp", &machine.cpus.to_string(), "-m", memory]);
+
     if venus {
         // Blob resources need guest memory that can be shared with the host.
         let backend = format!("memory-backend-memfd,id=ram,size={},share=on", memory);
@@ -245,6 +249,7 @@ pub fn args(
     push(&["-drive", &code, "-drive", &vars]);
     let disk = format!("if=none,id=disk,format=raw,file={}", image.display());
     push(&["-drive", &disk]);
+
     push(&[
         "-device",
         match machine.disk {
@@ -280,6 +285,7 @@ mod tests {
     fn run_gets_the_tablet_and_the_gtk_display_with_the_cursor() {
         let mut args = words(&["-m", "3G"]);
         interactive_args(&mut args, false, false, true);
+
         assert_eq!(
             args,
             words(&[
@@ -364,6 +370,7 @@ mod tests {
             image,
         );
         assert_eq!(after(&with_kvm, "-cpu"), ["host,migratable=no,+invtsc"]);
+
         assert_eq!(
             after(&with_kvm, "-machine"),
             ["q35,accel=kvm,kernel-irqchip=split"]
@@ -397,6 +404,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&hidden, "-cpu"),
             ["host,migratable=no,+invtsc,-rdctl-no"]
@@ -429,6 +437,7 @@ mod tests {
                 "virtio-gpu-pci"
             ]
         );
+
         let mut m = machine();
         m.no_iommu = true;
         let a = args(
@@ -446,6 +455,7 @@ mod tests {
         );
         assert_eq!(after(&a, "-machine"), ["q35,accel=tcg"]);
         m.no_iommu = false;
+
         m.amd_iommu = true;
         let a = args(
             &m,
@@ -454,6 +464,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&a, "-device")[0],
             "amd-iommu,intremap=on,xtsup=on,dma-remap=on"
@@ -470,6 +481,7 @@ mod tests {
         let mut m = machine();
         m.disk = Disk::Nvme;
         m.gpu = Gpu::Basic;
+
         let a = args(
             &m,
             Processor::Emulated,
@@ -477,6 +489,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&a, "-device")[1..],
             ["nvme,drive=disk,serial=mikros", "VGA"]
@@ -491,6 +504,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&a, "-device")[1..],
             [
@@ -498,6 +512,7 @@ mod tests {
                 "virtio-gpu-gl-pci,venus=on,blob=on,hostmem=2G"
             ]
         );
+
         assert_eq!(
             after(&a, "-machine"),
             ["q35,accel=tcg,kernel-irqchip=split,memory-backend=ram"]
@@ -511,6 +526,7 @@ mod tests {
             secure_boot: true,
             ..firmware()
         };
+
         let a = args(
             &machine(),
             Processor::Host,
@@ -518,6 +534,7 @@ mod tests {
             Path::new("v.fd"),
             Path::new("disk.img"),
         );
+
         assert_eq!(
             after(&a, "-machine"),
             ["q35,accel=kvm,kernel-irqchip=split,smm=on"]

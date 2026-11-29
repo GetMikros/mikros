@@ -7,6 +7,7 @@
 //! - `[build]`: the `options` that a Meson project is configured with;
 //! - `[tests]`: `data`, the directories of its source that its tests read;
 //! - `[editions]`: for a library or file of the port that only some editions
+
 //!   of the system install, its path in `/system` and the names of those
 //!   editions (MIKSPEC-0023.R53). What is not named is in every edition.
 //!
@@ -33,6 +34,7 @@ pub const EDITION_PORTS: [&str; 4] = ["wayland", "vulkan-loader", "mesa", "llvm"
 pub struct Prebuilt {
     pub url: String,
     pub sha256: String,
+
     pub repository: String,
     /// The commit that the library was built from, 40 lowercase hexadecimal
     /// digits.
@@ -49,12 +51,14 @@ pub struct Port {
     pub name: String,
     /// Its directory in `user/ports`.
     pub dir: PathBuf,
+
     pub url: String,
     /// SHA-256 of the archive at `url`.
     pub sha256: String,
     /// The directory that holds the source once it is unpacked; empty for a
     /// prebuilt library.
     pub source: String,
+
     /// The pin of a prebuilt library, which has no source.
     pub prebuilt: Option<Prebuilt>,
     /// The options it is configured with.
@@ -77,6 +81,7 @@ impl Port {
                 "the [editions] table of {} names {path}, which is not a file of the port",
                 self.name
             ),
+
             None => Ok(()),
         }
     }
@@ -118,6 +123,7 @@ fn parse_prebuilt(table: &toml::Table) -> Result<Prebuilt> {
         "sysroot",
         "toolchain",
     ];
+
     only(table, "[prebuilt]", &keys)?;
     let mut values = Vec::new();
     for key in keys {
@@ -140,6 +146,7 @@ fn parse_prebuilt(table: &toml::Table) -> Result<Prebuilt> {
     if !is_commit(&commit) {
         bail!("the `commit` of [prebuilt] is not 40 lowercase hexadecimal digits");
     }
+
     Ok(Prebuilt {
         url,
         sha256,
@@ -168,6 +175,7 @@ fn parse(name: &str, dir: PathBuf, text: &str) -> Result<Port> {
             }
         }
         let prebuilt = parse_prebuilt(prebuilt.as_table().context("[prebuilt] is not a table")?)?;
+
         return Ok(Port {
             name: name.to_owned(),
             dir,
@@ -186,6 +194,7 @@ fn parse(name: &str, dir: PathBuf, text: &str) -> Result<Port> {
         .and_then(|s| s.as_table())
         .context("no [source] table")?;
     only(source, "[source]", &["url", "sha256", "dir"])?;
+
     let section = |key: &str, keys: &[&str]| -> Result<Vec<String>> {
         match table.get(key) {
             None => Ok(Vec::new()),
@@ -215,6 +224,7 @@ fn parse(name: &str, dir: PathBuf, text: &str) -> Result<Port> {
 /// The table `[editions]`: for each path, the editions that install it.
 fn parse_editions(table: &toml::Table) -> Result<std::collections::BTreeMap<String, Vec<String>>> {
     let mut editions = std::collections::BTreeMap::new();
+
     if let Some(t) = table.get("editions") {
         let t = t.as_table().context("[editions] is not a table")?;
         for key in t.keys() {
@@ -225,6 +235,7 @@ fn parse_editions(table: &toml::Table) -> Result<std::collections::BTreeMap<Stri
             {
                 bail!("[editions] names the unknown edition `{unknown}` for {key}");
             }
+
             editions.insert(key.clone(), names);
         }
     }
@@ -305,6 +316,7 @@ fn prebuilt_in(dir: &std::path::Path) -> Result<Vec<Port>> {
         .collect();
     names.sort();
     let mut found = Vec::new();
+
     for name in names {
         let port_dir = dir.join(&name);
         let path = port_dir.join("port.toml");
@@ -312,6 +324,7 @@ fn prebuilt_in(dir: &std::path::Path) -> Result<Vec<Port>> {
             fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
         let port =
             parse(&name, port_dir, &text).with_context(|| format!("in {}", path.display()))?;
+
         if port.prebuilt.is_some() {
             found.push(port);
         }
@@ -334,6 +347,7 @@ pub fn prebuilt_archive(port: &Port) -> Result<PathBuf> {
         .and_then(|u| u.rsplit('/').next())
         .filter(|f| !f.is_empty() && !f.starts_with('.'))
         .with_context(|| format!("the url of {} names no file", port.name))?;
+
     Ok(crate::workspace_root()
         .join("target/sources")
         .join(&port.name)
@@ -359,6 +373,7 @@ pub fn source(port: &Port) -> Result<PathBuf> {
         bail!("{} is a prebuilt library, which has no source", port.name);
     }
     let root = crate::workspace_root();
+
     let dir = root.join("target/sources").join(&port.name);
     let archive = dir.join(format!("{}.tar.gz", port.source));
     let what = format!("{} source", port.name);
@@ -418,6 +433,7 @@ mod tests {
     #[test]
     fn the_desktop_libraries_are_only_in_the_desktop_edition() {
         use crate::build::Edition;
+
         for (port, path) in [
             ("wayland", "libraries/libwayland.dlib"),
             ("vulkan-loader", "libraries/libvulkan.dlib"),
@@ -434,6 +450,7 @@ mod tests {
     #[test]
     fn only_the_ports_that_the_build_reads_have_an_editions_table() {
         let dir = crate::workspace_root().join("user/ports");
+
         for entry in fs::read_dir(dir).unwrap() {
             let name = entry.unwrap().file_name().into_string().unwrap();
             let port = load(&name).unwrap();
@@ -473,6 +490,7 @@ mod tests {
         assert_eq!(port.url, "https://example.org/x.tar.zst");
         assert_eq!(port.sha256, "abc");
         assert_eq!(prebuilt.commit, "0123456789abcdef0123456789abcdef01234567");
+
         assert_eq!(prebuilt.sysroot, "sysroot-1");
         assert!(port.source.is_empty() && port.options.is_empty());
         // The editions that hold a file of a prebuilt library are named too.
@@ -507,6 +525,7 @@ mod tests {
                     .unwrap(),
                 &format!("{key} = \"\""),
             );
+
             let error = parse("x", PathBuf::new(), &empty).unwrap_err();
             assert!(format!("{error:#}").contains(key), "{key}");
         }
@@ -515,6 +534,7 @@ mod tests {
     #[test]
     fn refuses_a_commit_that_is_not_40_lowercase_hex_digits() {
         let good = "0123456789abcdef0123456789abcdef01234567";
+
         for bad in [
             "0123456789abcdef0123456789abcdef0123456",
             "0123456789abcdef0123456789abcdef012345678",
@@ -535,11 +555,13 @@ mod tests {
             "[tests]\ndata = []\n",
         ] {
             let error = parse("x", PathBuf::new(), &prebuilt_text(other)).unwrap_err();
+
             assert!(
                 format!("{error:#}").contains("a prebuilt library has no"),
                 "{other}"
             );
         }
+
         let port = parse("x", PathBuf::new(), &prebuilt_text("")).unwrap();
         assert!(source(&port).is_err());
     }
@@ -547,6 +569,7 @@ mod tests {
     #[test]
     fn finds_the_prebuilt_libraries_among_the_ports() {
         let dir = std::env::temp_dir().join(format!("xtask-ports-{}", std::process::id()));
+
         for (name, text) in [
             (
                 "a-source",
@@ -556,10 +579,12 @@ mod tests {
             ("c-folder-without-port", String::new()),
         ] {
             fs::create_dir_all(dir.join(name)).unwrap();
+
             if name != "c-folder-without-port" {
                 fs::write(dir.join(name).join("port.toml"), text).unwrap();
             }
         }
+
         let found = prebuilt_in(&dir).unwrap();
         let names: Vec<&str> = found.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["b-prebuilt"]);
@@ -578,6 +603,7 @@ mod tests {
             "{archive:?}"
         );
         let mut other = parse("x", PathBuf::new(), &prebuilt_text("")).unwrap();
+
         other.url = "https://example.org/a/b.tar.gz?download=1#top".to_owned();
         assert!(
             prebuilt_archive(&other)

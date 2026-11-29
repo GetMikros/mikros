@@ -76,6 +76,7 @@ fn subvolumes(versions: &[&str], folders: &[String]) -> Vec<String> {
 /// by their paths from the top, sorted.
 fn folders(dir: &Path) -> Result<Vec<String>> {
     let mut all = Vec::new();
+
     for top in PER_FOLDER {
         for entry in fs::read_dir(dir.join(top))? {
             let entry = entry?;
@@ -86,6 +87,7 @@ fn folders(dir: &Path) -> Result<Vec<String>> {
             }
         }
     }
+
     all.sort();
     Ok(all)
 }
@@ -134,6 +136,7 @@ fn version_path(path: &Path) -> Option<PathBuf> {
     if let Ok(rest) = path.strip_prefix("system") {
         return Some(rest.to_owned());
     }
+
     match path.components().next() {
         Some(top) if SHARED_DIRS.iter().any(|d| top.as_os_str() == *d) => None,
         _ => Some(path.to_owned()),
@@ -168,6 +171,7 @@ fn copy_boot_image(dir: &Path, version: &str, boot_image: &Path) -> Result<()> {
                     .unpack(&target)
                     .with_context(|| format!("writing {}", target.display()))?;
             }
+
             tar::EntryType::Symlink => {
                 let link = entry.link_name()?.context("a link without a target")?;
                 symlink_to(&link, &target)?;
@@ -195,6 +199,7 @@ fn boot_list(boot_image: &Path) -> Result<String> {
         File::open(boot_image).with_context(|| format!("opening {}", boot_image.display()))?;
     let mut archive = tar::Archive::new(file);
     let mut list = String::new();
+
     for entry in archive.entries().context("reading the boot image")? {
         let entry = entry.context("reading the boot image")?;
         let kind = entry.header().entry_type();
@@ -202,6 +207,7 @@ fn boot_list(boot_image: &Path) -> Result<String> {
             continue;
         }
         let path = entry.path()?.into_owned();
+
         if let Some(path) = version_path(&path) {
             let path = path.to_str().context("a member path is not UTF-8")?;
             list.push_str(path);
@@ -215,10 +221,12 @@ fn boot_list(boot_image: &Path) -> Result<String> {
 /// its symbolic links as they are.
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir(to)?;
+
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let (source, target) = (entry.path(), to.join(entry.file_name()));
         let kind = entry.file_type()?;
+
         if kind.is_dir() {
             copy_tree(&source, &target)?;
         } else if kind.is_symlink() {
@@ -239,6 +247,7 @@ fn install_demos(root: &Path, demos: &[(String, PathBuf)]) -> Result<()> {
         if target.symlink_metadata().is_ok() {
             bail!("{at} is in the system already, and a demo cannot replace it");
         }
+
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -296,6 +305,7 @@ pub fn create(
     copy_boot_image(&tree, &version, system)?;
     let root = tree.join("@system").join(&version);
     install_demos(&root, demos)?;
+
     fs::copy(kernel, root.join("mikros"))
         .with_context(|| format!("copying {}", kernel.display()))?;
     fs::create_dir_all(root.join("boot"))?;
@@ -315,6 +325,7 @@ pub fn create(
         .args(mkfs_args(&tree, &image, &versions, &folders(&tree)?))
         .status()
         .context("failed to run mkfs.btrfs")?;
+
     if !status.success() {
         bail!("mkfs.btrfs failed with {status}");
     }
@@ -334,6 +345,7 @@ mod tests {
         fs::create_dir_all(dir.join("root/bin")).unwrap();
         fs::write(dir.join("root/bin/msh"), b"shell").unwrap();
         fs::write(dir.join("demo"), b"demo").unwrap();
+
         let demos = vec![
             ("bin/demo".to_owned(), dir.join("demo")),
             ("share/a/b".to_owned(), dir.join("demo")),
@@ -351,6 +363,7 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o755);
         }
+
         let replacing = vec![("bin/msh".to_owned(), dir.join("demo"))];
         let error = install_demos(&dir.join("root"), &replacing).unwrap_err();
         assert!(error.to_string().contains("bin/msh"));
@@ -417,6 +430,7 @@ mod tests {
         let tree = dir.join("tree");
         fs::create_dir_all(&dir).unwrap();
         let image = dir.join("boot.img");
+
         let mut archive = tar::Builder::new(File::create(&image).unwrap());
         let mut add = |name: &str, data: &[u8]| {
             let mut header = tar::Header::new_ustar();
@@ -425,6 +439,7 @@ mod tests {
             header.set_entry_type(tar::EntryType::Regular);
             archive.append_data(&mut header, name, data).unwrap();
         };
+
         add("init", b"init");
         add("system/bin/tool", b"tool");
         add("system/services/system.s/service.yaml", b"name: s");
@@ -455,6 +470,7 @@ mod tests {
         assert_eq!(fs::read(tree.join("config/hostname")).unwrap(), b"config");
         assert_eq!(folders(&tree).unwrap(), ["users/ada"]);
         assert_eq!(fs::read(tree.join("@system/v1/init")).unwrap(), b"init");
+
         assert_eq!(
             fs::read(tree.join("@system/v1/tests/data")).unwrap(),
             b"data"
@@ -474,6 +490,7 @@ mod tests {
         ] {
             assert!(dir.join("@system/v1").join(sub).is_dir(), "{sub}");
         }
+
         assert_eq!(
             fs::read_link(dir.join("@system/current")).unwrap(),
             Path::new("v1")

@@ -24,6 +24,7 @@ struct Scenario {
     /// The monitor command that raises the panic, once the test init
     /// logs `WAITING`.
     raise: Option<&'static str>,
+
     /// The title the panic report must have.
     title: &'static str,
     /// Whether the panic report must replace the framebuffer's contents.
@@ -39,6 +40,7 @@ const SCENARIOS: [Scenario; 3] = [
         raise: None,
         title: "init terminated with exit code 7",
         screen: true,
+
         console: false,
     },
     Scenario {
@@ -53,6 +55,7 @@ const SCENARIOS: [Scenario; 3] = [
     Scenario {
         name: "machine-check",
         cmdline: "test=wait",
+
         // An uncorrected error in bank 0, with the valid, uncorrected and
         // enabled bits, and a machine check in progress with the return
         // address valid, which QEMU raises as a machine check.
@@ -90,10 +93,12 @@ pub fn monitor(socket: &Path, command: &str) -> Result<()> {
 fn read_to_prompt(stream: &mut UnixStream, deadline: Instant) -> Result<String> {
     let mut read = Vec::new();
     let mut buf = [0u8; 65536];
+
     while !read.ends_with(b"(qemu) ") {
         if Instant::now() > deadline {
             bail!("the monitor did not answer");
         }
+
         match stream.read(&mut buf) {
             Ok(0) => bail!("the monitor closed the connection"),
             Ok(n) => read.extend_from_slice(&buf[..n]),
@@ -113,6 +118,7 @@ pub fn monitor_output(socket: &Path, command: &str) -> Result<String> {
     stream.set_read_timeout(Some(Duration::from_millis(200)))?;
     let deadline = Instant::now() + Duration::from_secs(30);
     read_to_prompt(&mut stream, deadline)?;
+
     stream.write_all(format!("{command}\n").as_bytes())?;
     let answer = read_to_prompt(&mut stream, deadline)?;
     Ok(answer
@@ -127,11 +133,13 @@ pub fn monitor_output(socket: &Path, command: &str) -> Result<String> {
 fn strip_escapes(line: &str) -> String {
     let mut out = String::new();
     let mut chars = line.chars();
+
     while let Some(c) = chars.next() {
         if c != '\x1b' {
             out.push(c);
             continue;
         }
+
         // CSI sequences end with a letter.
         if chars.next() == Some('[') {
             for c in chars.by_ref() {
@@ -165,6 +173,7 @@ pub fn console_problem(ppm: &[u8]) -> Option<&'static str> {
 pub fn ppm_pixels(ppm: &[u8]) -> Option<Vec<[u8; 3]>> {
     let mut fields = Vec::new();
     let mut at = 0;
+
     while fields.len() < 4 {
         while ppm.get(at)?.is_ascii_whitespace() {
             at += 1;
@@ -175,6 +184,7 @@ pub fn ppm_pixels(ppm: &[u8]) -> Option<Vec<[u8; 3]>> {
         }
         fields.push(std::str::from_utf8(&ppm[start..at]).ok()?);
     }
+
     let [magic, width, height, max] = fields[..] else {
         return None;
     };
@@ -192,6 +202,7 @@ fn screen_problem(ppm: &[u8]) -> Option<&'static str> {
     let Some(pixels) = ppm_pixels(ppm) else {
         return Some("the screen dump is not a PPM image");
     };
+
     if pixels.contains(&PAINT) {
         return Some("the paint is left on the screen");
     }
@@ -211,6 +222,7 @@ fn verdict(scenario: &Scenario, serial: &str, screen: Option<&str>) -> Result<()
         let line = report.lines().next().unwrap_or("");
         return Err(format!("the kernel panicked with {line:?}"));
     }
+
     if !report.contains(PANIC_END) {
         return Err("the panic report is cut short".into());
     }
@@ -230,6 +242,7 @@ pub fn wait_for_line(
 ) -> Result<String> {
     loop {
         let serial = String::from_utf8_lossy(&fs::read(log).unwrap_or_default()).into_owned();
+
         if serial.contains(line) {
             return Ok(serial);
         }
@@ -274,6 +287,7 @@ pub fn start_with(
     logged: bool,
 ) -> Result<Child> {
     let processor = qemu::Processor::available();
+
     start_on(machine, processor, dir, reboot, prepare, extra, logged)
 }
 
@@ -288,6 +302,7 @@ pub fn start_on(
     logged: bool,
 ) -> Result<Child> {
     let disk = dir.join("disk.img");
+
     for name in ["serial.log", "screen.ppm", "console.ppm"] {
         let _ = fs::remove_file(dir.join(name));
     }
@@ -309,6 +324,7 @@ pub fn start_on(
     if reboot {
         args.retain(|a| a != "-no-reboot");
     }
+
     args.extend([
         "-monitor".into(),
         format!("unix:{},server=on,wait=off", socket.display()),
@@ -329,6 +345,7 @@ fn boot(
     timeout: Duration,
 ) -> Result<(String, Option<&'static str>)> {
     let log = dir.join("serial.log");
+
     let socket = monitor_socket(dir);
     let screen = dir.join("screen.ppm");
     let mut qemu = start(machine, dir, false)?;
@@ -350,9 +367,11 @@ fn boot(
             // an emulated machine may draw seconds later, so the screen is
             // looked at until it shows no problem or `SETTLE` has passed.
             let settled = (Instant::now() + SETTLE).min(deadline);
+
             loop {
                 std::thread::sleep(Duration::from_millis(500));
                 problem = screen_problem(&screen_dump(&socket, &screen)?);
+
                 if problem.is_none() || Instant::now() >= settled {
                     break;
                 }
@@ -382,6 +401,7 @@ pub fn run(
 ) -> Result<()> {
     for scenario in &SCENARIOS {
         let dir = dir.join(scenario.name);
+
         fs::create_dir_all(&dir)?;
         image::create_with(kind, built, &dir.join("disk.img"), scenario.cmdline, &[])?;
 
@@ -392,6 +412,7 @@ pub fn run(
                 dir.display()
             )
         })?;
+
         if let Err(why) = verdict(scenario, &serial, screen) {
             bail!(
                 "scenario {} failed: {why}; serial output in {}",
@@ -421,6 +442,7 @@ mod tests {
             screen_problem(&ppm(&[[0; 3], PAINT])),
             Some("the paint is left on the screen")
         );
+
         assert_eq!(
             screen_problem(&ppm(&[[0; 3], [0; 3]])),
             Some("the screen is blank")

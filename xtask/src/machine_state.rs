@@ -18,6 +18,7 @@ const PAGE: u64 = 4096;
 const LARGE: u64 = 2 << 20;
 const HUGE: u64 = 1 << 30;
 const DIRECT_MAP: u64 = 0xFFFF_8000_0000_0000;
+
 /// The ranges a mapped address may lie in, from the user range up.
 const LAYOUT: [(u64, u64); 4] = [
     (0x0000_0000_0001_0000, 0x0000_7FFF_FFFF_F000),
@@ -60,6 +61,7 @@ fn translations(tlb: &str) -> BTreeMap<u64, Translation> {
         .lines()
         .filter_map(|line| {
             let (virt, rest) = line.split_once(':')?;
+
             let mut words = rest.split_whitespace();
             let phys = hex(words.next()?)?;
             let flags = words.next()?.to_string();
@@ -102,6 +104,7 @@ fn image(symbols: &str) -> Option<Image> {
             (words.nth(1)? == name).then(|| hex(value)).flatten()
         })
     };
+
     Some(Image {
         text: (address("__kernel_start")?, address("__text_end")?),
         rodata: (address("__rodata_start")?, address("__rodata_end")?),
@@ -113,6 +116,7 @@ fn image(symbols: &str) -> Option<Image> {
 fn page_table_problems(tlb: &str, image: &Image) -> Vec<String> {
     let map = translations(tlb);
     let mut problems = Vec::new();
+
     for (&virt, t) in &map {
         if !LAYOUT
             .iter()
@@ -120,6 +124,7 @@ fn page_table_problems(tlb: &str, image: &Image) -> Vec<String> {
         {
             problems.push(format!("{virt:#x} lies outside the layout"));
         }
+
         // The bootloader's mappings there were supervisor ones.
         if virt < DIRECT_MAP && t.flags.chars().nth(7) != Some('U') {
             problems.push(format!("{virt:#x} is a kernel mapping in the lower half"));
@@ -128,6 +133,7 @@ fn page_table_problems(tlb: &str, image: &Image) -> Vec<String> {
             problems.push(format!("{virt:#x} is writable and executable"));
         }
     }
+
     let sections = [
         ("code", image.text, false, false),
         ("read-only data", image.rodata, true, false),
@@ -144,6 +150,7 @@ fn page_table_problems(tlb: &str, image: &Image) -> Vec<String> {
                 problems.push(format!("the kernel's {name} at {page:#x} is {}", t.flags));
                 break;
             }
+
             let phys = t.phys + (page - at);
             if covering(&map, DIRECT_MAP + phys).is_some_and(|(_, d)| d.writable()) {
                 problems.push(format!(
@@ -183,6 +190,7 @@ fn ist_problems(tops: [u64; 3], tlb: &str) -> Vec<String> {
         if !mapped {
             problems.push(format!("IST stack {n} is not 16 KiB of writable data"));
         }
+
         if covering(&map, bottom - PAGE).is_some() {
             problems.push(format!("IST stack {n} has no unmapped page below it"));
         }
@@ -213,6 +221,7 @@ fn tss_base(registers: &str) -> Option<u64> {
 /// `info pic` and `info lapic`.
 fn interrupt_controller_problems(pic: &str, lapic: &str) -> Vec<String> {
     let mut problems = Vec::new();
+
     for (name, base) in [("pic0:", "irq_base=20"), ("pic1:", "irq_base=28")] {
         let ok = pic
             .lines()
@@ -222,6 +231,7 @@ fn interrupt_controller_problems(pic: &str, lapic: &str) -> Vec<String> {
             problems.push(format!("{name} is not masked at {base}"));
         }
     }
+
     let pins: Vec<&str> = pic
         .lines()
         .filter(|l| l.trim_start().starts_with("pin "))
@@ -240,6 +250,7 @@ fn interrupt_controller_problems(pic: &str, lapic: &str) -> Vec<String> {
             problems.push(format!("{name} is neither masked nor an NMI source"));
         }
     }
+
     if !entry("LVTT").is_some_and(|l| l.contains("(vec 240)")) {
         problems.push("the timer does not use vector 240".into());
     }
@@ -268,12 +279,14 @@ fn inspect(
             &mut qemu,
             Instant::now() + timeout,
         )?;
+
         let tlb = monitor_output(&socket, "info tlb")?;
         fs::write(dir.join("tlb.txt"), &tlb)?;
         let registers = monitor_output(&socket, "info registers")?;
         let Some(base) = tss_base(&registers) else {
             bail!("info registers shows no TR");
         };
+
         let tss = dumped_bytes(&monitor_output(&socket, &format!("x /104bx {base:#x}"))?);
         let Some(tops) = ist_tops(&tss) else {
             bail!("the TSS dump is short");
@@ -301,6 +314,7 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     let symbols = Command::new(crate::debuginfo::llvm_tool("llvm-nm")?)
         .arg(&built.kernel)
         .output()
@@ -312,6 +326,7 @@ pub fn run(
     // As for the debugger, the kernel runs at its linked addresses.
     let cmdline = ["test=wait", image::KASLR_OFF].join(" ");
     image::create_with(kind, built, &dir.join("disk.img"), &cmdline, &[])?;
+
     let problems = inspect(machine, dir, &image, timeout)
         .with_context(|| format!("inspecting the machine failed; output in {}", dir.display()))?;
     if !problems.is_empty() {
@@ -347,6 +362,7 @@ ffffffff80002000: 0000000000402000 XG-DA---W
     fn accepts_a_kernel_laid_out_as_it_must_be() {
         assert!(page_table_problems(TLB, &IMAGE).is_empty());
         assert!(ist_problems([0xffffc00000015000; 3], TLB).len() == 3);
+
         assert!(
             ist_problems(
                 [0xffffc00000015000, 0xffffc00000035000, 0xffffc00000055000],
@@ -363,6 +379,7 @@ ffffffff80002000: 0000000000402000 XG-DA---W
             "ffffffff80000000: 0000000000400000 -G--A----",
             "ffffffff80000000: 0000000000400000 -G--A---W",
         );
+
         assert_eq!(
             page_table_problems(&tlb, &IMAGE),
             [
@@ -386,6 +403,7 @@ ffffffff80002000: 0000000000402000 XG-DA---W
             page_table_problems(&tlb, &IMAGE),
             ["0x100000 is a kernel mapping in the lower half"]
         );
+
         // The large page maps the image's frames writable.
         let tlb = TLB.replace("0000000000400000 -G", "0000000000200000 -G");
         assert_eq!(
@@ -415,6 +433,7 @@ ffff800080000000: 0000000080000000 XGP-----W
             "IST stack 1 has no unmapped page below it"
         );
         let mut tss = vec![0u8; 0x68];
+
         tss[0x24..0x2C].copy_from_slice(&7u64.to_le_bytes());
         tss[0x34..0x3C].copy_from_slice(&9u64.to_le_bytes());
         assert_eq!(ist_tops(&tss), Some([23, 16, 25]));
@@ -434,6 +453,7 @@ ffff800080000000: 0000000080000000 XGP-----W
                      SPIV\t 0x000001ff APIC enabled, focus=off, spurious vec 255";
         assert!(interrupt_controller_problems(pic, lapic).is_empty());
         let unmasked = pic.replace("masked fixed", "fixed");
+
         assert_eq!(
             interrupt_controller_problems(&unmasked, lapic),
             ["an I/O APIC entry is not masked"]

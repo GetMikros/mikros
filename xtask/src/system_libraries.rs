@@ -5,6 +5,7 @@
 //! with its cursor and EGL window libraries, and the protocol files of
 //! wayland-protocols come from `crate::wayland`; xkbcommon and the Vulkan
 //! headers and loader, with `vulkan_mikros.h`, from their ports.
+
 //! Libraries lie in `libraries/`, their pkg-config files in
 //! `libraries/pkgconfig/` with an empty prefix, and the Mikros protocol
 //! files in `share/wayland-protocols/mikros/`. The CMake packages that
@@ -26,6 +27,7 @@ pub(crate) fn write_if_changed(path: &Path, contents: &[u8]) -> Result<()> {
     }
     let dir = path.parent().context("a path without a directory")?;
     fs::create_dir_all(dir)?;
+
     // Written beside the file and renamed, so that a run that stops half
     // way leaves no partial file.
     let mut part = path.as_os_str().to_owned();
@@ -38,6 +40,7 @@ pub(crate) fn write_if_changed(path: &Path, contents: &[u8]) -> Result<()> {
 /// Copies the files below `from` to `to`, keeping their layout.
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     let entries = fs::read_dir(from).with_context(|| format!("reading {}", from.display()))?;
+
     for entry in entries {
         let path = entry?.path();
         let name = path.file_name().context("a file without a name")?;
@@ -61,6 +64,7 @@ fn sysroot_pc(pc: &Path) -> Result<String> {
 /// any.
 fn cmake_packages(install: &Path) -> Result<()> {
     let sysroot = crate::sysroot::dir();
+
     for dir in ["libraries/cmake", "share/cmake"] {
         let packages = install.join(dir);
         if packages.is_dir() {
@@ -88,6 +92,7 @@ fn mikros_protocols() -> Result<()> {
     let from = crate::workspace_root().join("user/bin/compositor/protocols");
     let to = crate::sysroot::dir().join("share/wayland-protocols/mikros");
     let entries = fs::read_dir(&from).with_context(|| format!("reading {}", from.display()))?;
+
     for entry in entries {
         let path = entry?.path();
         let name = path.file_name().context("a file without a name")?;
@@ -109,6 +114,7 @@ pub fn xkbcommon() -> Result<()> {
         &sysroot.join("libraries/libxkbcommon.dlib"),
         &fs::read(&library).with_context(|| format!("reading {}", library.display()))?,
     )?;
+
     copy_tree(
         &built.install.join("include/xkbcommon"),
         &sysroot.join("include/xkbcommon"),
@@ -133,6 +139,7 @@ fn vulkan() -> Result<()> {
     }
     let install = crate::vulkan::loader()?;
     cmake_packages(&install)?;
+
     let loader = install.join("libraries");
     let library = loader.join(crate::vulkan::LOADER);
     write_if_changed(
@@ -159,6 +166,7 @@ mod tests {
                     includedir=${prefix}/include\nLibs: -L${libdir} -lvulkan\n";
         fs::write(&pc, text).unwrap();
         let moved = sysroot_pc(&pc).unwrap();
+
         fs::remove_dir_all(&dir).unwrap();
         assert!(moved.starts_with("prefix=\n"), "{moved}");
         assert!(
