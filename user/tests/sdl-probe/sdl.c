@@ -50,6 +50,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 	uint32_t index;
 	if (vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE,
 				  &index) != VK_SUCCESS)
+
 		return 51;
 	VkCommandPoolCreateInfo pool_info = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -70,6 +71,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 		return 53;
 	VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 	vkBeginCommandBuffer(commands, &begin);
+
 	VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 	VkImageMemoryBarrier barrier = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
@@ -93,6 +95,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 	vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
 			     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &barrier);
 	if (vkEndCommandBuffer(commands) != VK_SUCCESS)
+
 		return 54;
 	VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
 	VkSubmitInfo submit = {
@@ -116,6 +119,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 		.pSwapchains = &swapchain,
 		.pImageIndices = &index,
 	};
+
 	if (vkQueuePresentKHR(queue, &present_info) != VK_SUCCESS)
 		return 56;
 	return 0;
@@ -124,6 +128,7 @@ static int present(VkDevice device, VkQueue queue, uint32_t family, VkSwapchainK
 /* Vulkan on the window `window`, with SDL's extensions and surface, and
  * one frame presented. */
 static int draw(SDL_Window *window)
+
 {
 	Uint32 extension_count = 0;
 	const char *const *extensions = SDL_Vulkan_GetInstanceExtensions(&extension_count);
@@ -147,6 +152,7 @@ static int draw(SDL_Window *window)
 		.ppEnabledExtensionNames = extensions,
 	};
 	VkInstance instance;
+
 	if (vkCreateInstance(&instance_info, NULL, &instance) != VK_SUCCESS)
 		return 30;
 	VkSurfaceKHR target;
@@ -179,6 +185,7 @@ static int draw(SDL_Window *window)
 		.pQueuePriorities = &priority,
 	};
 	const char *device_extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+
 	VkDeviceCreateInfo device_info = {
 		.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
 		.queueCreateInfoCount = 1,
@@ -199,6 +206,7 @@ static int draw(SDL_Window *window)
 	VkSurfaceFormatKHR formats[16];
 	uint32_t format_count = 16;
 	VkResult got = vkGetPhysicalDeviceSurfaceFormatsKHR(physical, target, &format_count, formats);
+
 	if (got != VK_SUCCESS && got != VK_INCOMPLETE)
 		return 36;
 	int unorm = 0;
@@ -219,6 +227,7 @@ static int draw(SDL_Window *window)
 		.imageFormat = VK_FORMAT_B8G8R8A8_UNORM,
 		.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
 		.imageExtent = {(uint32_t)width, (uint32_t)height},
+
 		.imageArrayLayers = 1,
 		.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
 		.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -259,6 +268,7 @@ int main(void)
 	int failed = draw(window);
 	if (failed)
 		return failed;
+
 	/* The window stays until the compositor closes the connection. */
 	for (;;) {
 		SDL_Event event;

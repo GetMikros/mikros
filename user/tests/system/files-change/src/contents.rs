@@ -33,6 +33,7 @@ fn cat_copies_files_and_input() -> Result<(), Failure> {
     let b = dir.write("b", "two")?;
     let cat = utility("cat");
     let files = run(&cat, &[&a, &b])?;
+
     ensure(
         &files,
         "succeeding",
@@ -58,6 +59,7 @@ fn cat_numbers_and_shows() -> Result<(), Failure> {
         numbered.out == "     1\tx\n     2\t\n     3\t\n     4\ty\tz\n",
     )?;
     let squeezed = run(&cat, &["-sb", &file])?;
+
     ensure(
         &squeezed,
         "squeezing and numbering lines that are not empty",
@@ -80,6 +82,7 @@ fn cat_names_what_is_missing() -> Result<(), Failure> {
     let folder = dir.at("");
     let run = run(&utility("cat"), &[&missing, &folder, &file])?;
     ensure(&run, "failing", run.status == 1)?;
+
     let named = format!("cat: cannot open {missing}: ");
     ensure(&run, "naming the missing file", run.err.starts_with(&named))?;
     let lines: Vec<&str> = run.err.lines().collect();
@@ -104,6 +107,7 @@ fn touch_creates_files() -> Result<(), Failure> {
     let touch = utility("touch");
     let new = dir.at("new");
     let kept = dir.write("kept", "contents")?;
+
     let made = run(&touch, &[&new, &kept])?;
     ensure(&made, "succeeding", made.status == 0 && made.err.is_empty())?;
     ensure(
@@ -132,11 +136,13 @@ fn touch_sets_times() -> Result<(), Failure> {
     let f = dir.write("f", "")?;
     let g = dir.write("g", "")?;
     let utc = run(&touch, &["-d", "2001-02-03T04:05:06Z", &f])?;
+
     ensure(
         &utc,
         "succeeding with -d",
         utc.status == 0 && utc.err.is_empty(),
     )?;
+
     holds(
         "setting both times with -d",
         times(&f)? == (FEBRUARY, FEBRUARY),
@@ -156,11 +162,13 @@ fn touch_sets_times() -> Result<(), Failure> {
     holds("setting only the access time", access == 1_000_000_000)?;
     holds("keeping the modified time", modified == times(&g)?.0)?;
     let only_modified = run(&touch, &["-m", "-d", "@2000000000", &g])?;
+
     ensure(
         &only_modified,
         "succeeding with -m",
         only_modified.status == 0,
     )?;
+
     holds(
         "setting only the modified time",
         times(&g)?.0 == 2_000_000_000,
@@ -176,6 +184,7 @@ fn touch_names_what_fails() -> Result<(), Failure> {
     let dir = scratch("touch-fails")?;
     let touch = utility("touch");
     let lost = dir.at("no/file");
+
     let made = dir.at("made");
     let partly = run(&touch, &[&lost, &made])?;
     ensure(&partly, "failing", partly.status == 1)?;
@@ -190,6 +199,7 @@ fn touch_names_what_fails() -> Result<(), Failure> {
         "failing on a missing reference",
         reference.status == 1,
     )?;
+
     let named = format!("touch: cannot access {missing}: ");
     ensure(
         &reference,
@@ -210,6 +220,7 @@ fn touch_bad_arguments() -> Result<(), Failure> {
         &["-d", "now", "-t", "200102030405", &f],
         &["--nope", &f],
     ];
+
     for arguments in refused {
         let run = run(&utility("touch"), arguments)?;
         ensure(&run, "refusing the arguments", run.status == 2)?;

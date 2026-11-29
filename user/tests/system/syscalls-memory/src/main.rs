@@ -48,6 +48,7 @@ fn memory_objects(s: &Own) -> Result {
     // SAFETY: the pointer and length describe `back`.
     let status = unsafe { sys::mem_read(mem, PAGE_SIZE + 8, back.as_mut_ptr(), 8) };
     check("reading the object", status)?;
+
     ensure(
         "comparing the bytes",
         u64::from_le_bytes(back) == 0x1234_5678_9ABC,
@@ -67,6 +68,7 @@ fn shared_mappings(s: &Own) -> Result {
     let mem = create_memory(PAGE_SIZE)?;
     let a = map(s.process, mem, PAGE_SIZE)? as *mut u64;
     let b = map(s.process, mem, PAGE_SIZE)? as *mut u64;
+
     // SAFETY: both mappings are a readable and writable page of `mem`.
     unsafe {
         ensure("reading zeros through the first", a.read_volatile() == 0)?;
@@ -85,6 +87,7 @@ fn shared_mappings(s: &Own) -> Result {
         ensure("reading zeros through both", b.read_volatile() == 0)?;
     }
     mem_write_at(mem, 0, &7u64.to_le_bytes())?;
+
     // SAFETY: as above.
     unsafe {
         ensure(
@@ -92,6 +95,7 @@ fn shared_mappings(s: &Own) -> Result {
             a.read_volatile() == 7 && b.read_volatile() == 7,
         )?;
     }
+
     for at in [a, b] {
         // SAFETY: the call takes no pointers.
         check("unmapping", unsafe {
@@ -123,6 +127,7 @@ fn seals(s: &Own) -> Result {
     })?;
     check("sealing writes", seal(mem, 8))?;
     let byte = [1u8];
+
     // SAFETY: the pointer and length describe `byte`.
     ensure(
         "refusing mem_write",
@@ -156,6 +161,7 @@ fn seals(s: &Own) -> Result {
         "refusing to make it writable",
         protect(s, PERM_READ | PERM_WRITE, out, PAGE_SIZE) == -13,
     )?;
+
     let record = info::<0x18>(mem, 4)?;
     ensure("reporting the seals", u32_at(&record, 0x10) == 2 | 4 | 8)?;
     check("sealing sealing", seal(mem, 1))?;
@@ -168,6 +174,7 @@ fn clones(_: &Own) -> Result {
     let source = create_memory(3 * PAGE_SIZE)?;
     mem_write_at(source, PAGE_SIZE - 3, b"across pages")?;
     let mut clone = 0;
+
     // SAFETY: the pointer is valid for the call.
     let status = unsafe { sys::mem_clone(source, 0, 0, 2 * PAGE_SIZE, &mut clone) };
     check("cloning", status)?;
@@ -181,6 +188,7 @@ fn clones(_: &Own) -> Result {
         mem_read_at::<8>(clone, 200)? == [0; 8],
     )?;
     mem_write_at(source, PAGE_SIZE - 3, b"AC")?;
+
     ensure(
         "keeping the clone",
         mem_read_at::<4>(clone, PAGE_SIZE - 3)? == *b"acro",
@@ -199,6 +207,7 @@ fn clones(_: &Own) -> Result {
     ensure("refusing an unaligned offset", status == -10)?;
     // SAFETY: the pointer is valid for the call.
     let status = unsafe { sys::mem_clone(source, 0, 0, PAGE_SIZE + 100, &mut unaligned) };
+
     ensure("refusing an unaligned length", status == -10)?;
     // A whole page whose bytes never repeat with a period of the kernel's
     // copy chunk, so every chunk of the clone is checked.
@@ -212,6 +221,7 @@ fn clones(_: &Own) -> Result {
     // SAFETY: the pointer is valid for the call.
     let status = unsafe { sys::mem_clone(source, 0, PAGE_SIZE, PAGE_SIZE, &mut whole) };
     check("cloning a page", status)?;
+
     ensure(
         "copying every chunk",
         mem_read_at::<{ PAGE_SIZE as usize }>(whole, 0)? == page,
@@ -232,6 +242,7 @@ fn clones_that_may_be_written(_: &Own) -> Result {
     check("duplicating without WRITE", unsafe {
         sys::handle_duplicate(source, (1 << 2) | (1 << 5), &mut read_only)
     })?;
+
     let mut plain = 0;
     // SAFETY: the pointer is valid for the call.
     check("cloning without the option", unsafe {
@@ -252,6 +263,7 @@ fn clones_that_may_be_written(_: &Own) -> Result {
         "reading the change",
         mem_read_at::<8>(writable, 0)? == *b"changed!",
     )?;
+
     ensure(
         "keeping the source",
         mem_read_at::<8>(source, 0)? == *b"original",
@@ -270,6 +282,7 @@ fn clones_that_may_be_written(_: &Own) -> Result {
 fn clones_share_what_neither_writes(_: &Own) -> Result {
     let pages = 6u64;
     let source = create_memory(pages * PAGE_SIZE)?;
+
     // Pages 0, 2 and 4 hold their number; 1, 3 and 5 stay without frames.
     for page in [0u64, 2, 4] {
         mem_write_at(source, page * PAGE_SIZE + 5, &[page as u8 + 1; 11])?;
@@ -287,6 +300,7 @@ fn clones_share_what_neither_writes(_: &Own) -> Result {
     })?;
     // The source and the first clone change; the second does not.
     mem_write_at(source, 5, b"source")?;
+
     mem_write_at(source, PAGE_SIZE + 5, b"later")?;
     mem_write_at(first, 2 * PAGE_SIZE + 5, b"first")?;
     // SAFETY: closing takes no pointers.
@@ -302,6 +316,7 @@ fn clones_share_what_neither_writes(_: &Own) -> Result {
             mem_read_at::<11>(second, page * PAGE_SIZE + 5)? == [page as u8 + 1; 11],
         )?;
     }
+
     for page in [1u64, 3, 5] {
         ensure(
             "reading zero where there was no frame",
@@ -329,6 +344,7 @@ fn clones_keep_their_own_mappings(s: &Own) -> Result {
     let len = 2 * PAGE_SIZE;
     let source = create_memory(len)?;
     let at = map(s.process, source, len)?;
+
     // SAFETY: the mapping is two pages long, readable and writable.
     unsafe { (at as *mut u64).write_volatile(0x1111) };
     unsafe { ((at + PAGE_SIZE) as *mut u64).write_volatile(0x2222) };
@@ -345,6 +361,7 @@ fn clones_keep_their_own_mappings(s: &Own) -> Result {
         "keeping the clone from the source's mapping",
         u64::from_le_bytes(mem_read_at::<8>(clone, 0)?) == 0x1111,
     )?;
+
     let there = map(s.process, clone, len)?;
     // SAFETY: the mapping is two pages long, readable and writable.
     unsafe { ((there + PAGE_SIZE) as *mut u64).write_volatile(0x4444) };
@@ -362,6 +379,7 @@ fn clones_keep_their_own_mappings(s: &Own) -> Result {
     // into a page that the clone still shares with no one but itself.
     let other = create_memory(PAGE_SIZE)?;
     mem_write_at(other, 0, &0x5555u64.to_le_bytes())?;
+
     // SAFETY: the pointer and length are the mapping's own.
     check("reading into the clone's mapping", unsafe {
         sys::mem_read(other, 0, there as *mut u8, 8)
@@ -377,6 +395,7 @@ fn clones_keep_their_own_mappings(s: &Own) -> Result {
         // SAFETY: the mapping is readable.
         unsafe { (at as *const u64).read_volatile() } == 0x3333,
     )?;
+
     // SAFETY: unmapping takes no pointers.
     check("unmapping the clone", unsafe {
         sys::vm_unmap(s.process, there, len)
@@ -405,11 +424,13 @@ fn mem_read_into_its_source(s: &Own) -> Result {
         check("reading into the source", unsafe {
             sys::mem_read(mem, from, (at + to) as *mut u8, len)
         })?;
+
         let intact = (0..len).all(|i| {
             // SAFETY: as above.
             unsafe { *((at + to + i) as *const u8) == pattern(from + i) }
         });
         ensure("reading the bytes as they were", intact)?;
+
         // SAFETY: the call takes no pointers.
         check("unmapping", unsafe {
             sys::vm_unmap(s.process, at, 3 * PAGE_SIZE)
@@ -438,6 +459,7 @@ fn write_process_memory(s: &Own) -> Result {
     const SPECIFIC: u32 = 1 << 8;
     let mem = create_memory(2 * PAGE_SIZE)?;
     let at = map(s.process, mem, 2 * PAGE_SIZE)?;
+
     check(
         "making the mapping read-only",
         protect(s, PERM_READ, at + PAGE_SIZE, PAGE_SIZE),
@@ -460,6 +482,7 @@ fn write_process_memory(s: &Own) -> Result {
         "writing code",
         write_memory(s.process, entry, &[0xB8, 42, 0, 0, 0, 0xC3]),
     )?;
+
     ensure("running the code", run() == 42)?;
     check(
         "changing the code",
@@ -485,6 +508,7 @@ fn write_process_memory(s: &Own) -> Result {
         read_only,
         PAGE_SIZE,
     )?;
+
     ensure(
         "refusing a mapping without WRITE",
         write_memory(s.process, at + PAGE_SIZE - 3, b"xyzxyz") == ACCESS_DENIED,
@@ -506,6 +530,7 @@ fn write_process_memory(s: &Own) -> Result {
         "making the source's end unreadable",
         protect(s, 0, src + PAGE_SIZE, PAGE_SIZE),
     )?;
+
     ensure(
         "refusing a source that cannot be read",
         // SAFETY: the kernel only reads the 512 bytes from the pointer.
@@ -538,6 +563,7 @@ fn write_process_memory(s: &Own) -> Result {
         count == 1 && ranges[..2] == [PAGE_SIZE, PAGE_SIZE],
     )?;
     let mut got = [0u8; 6];
+
     check(
         "reading back",
         read_memory(s.process, pat + PAGE_SIZE, &mut got),
@@ -563,6 +589,7 @@ fn mappings_outlive_handles(s: &Own) -> Result {
         (at as *mut u64).write_volatile(0x5A5A_A5A5);
         (at as *const u64).read_volatile()
     };
+
     ensure("using the mapping", back == 0x5A5A_A5A5)?;
     ensure(
         "reading the object through the mapping",
@@ -575,6 +602,7 @@ fn mappings_outlive_handles(s: &Own) -> Result {
 
     let mem = create_memory(PAGE_SIZE)?;
     let mut addr = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe {
         sys::vm_map(
@@ -587,6 +615,7 @@ fn mappings_outlive_handles(s: &Own) -> Result {
             &mut addr,
         )
     };
+
     ensure("refusing the low 64 KiB", status == OUT_OF_RANGE)?;
     ensure(
         "mapping nothing there",

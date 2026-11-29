@@ -38,6 +38,7 @@ fn devices(s: &Own) -> Result<DevicesClient> {
         what: "making a channel",
         status: 0,
     })?;
+
     let connected = s.services().connect(
         "mikros.driver.Devices".into(),
         None,
@@ -58,6 +59,7 @@ fn list(
     after: Option<&str>,
 ) -> Result<(Vec<DeviceEntry>, bool)> {
     let listed = devices.list(class.map(String::from), after.map(String::from), FOREVER);
+
     let Ok(response) = listed else {
         return Err(Failure {
             what: "listing devices",
@@ -78,6 +80,7 @@ fn key(entry: &DeviceEntry) -> String {
 fn names_and_order(s: &Own) -> Result {
     let (entries, _) = list(&devices(s)?, None, None)?;
     ensure("listing some device", !entries.is_empty())?;
+
     for entry in &entries {
         let mut chars = entry.name.chars();
         let well_formed = chars.next().is_some_and(|c| c.is_ascii_lowercase())
@@ -89,6 +92,7 @@ fn names_and_order(s: &Own) -> Result {
         )?;
         ensure("a description", !entry.description.is_empty())?;
     }
+
     let keys: Vec<String> = entries.iter().map(key).collect();
     ensure("sorted names", keys.windows(2).all(|w| w[0] < w[1]))?;
     ensure("a disk", entries.iter().any(|e| e.class == "storage"))
@@ -104,6 +108,7 @@ fn class_and_pages(s: &Own) -> Result {
         .filter(|e| e.class == "storage")
         .map(key)
         .collect();
+
     let got: Vec<String> = storage.iter().map(key).collect();
     ensure("the disks of the class", got == expected)?;
     let first = key(&all[0]);
@@ -122,12 +127,14 @@ fn names_registered(s: &Own) -> Result {
             what: "making a channel",
             status: 0,
         })?;
+
         let connected = s.services().connect(
             protocol.into(),
             Some(instance.into()),
             server.into_handle(),
             FOREVER,
         );
+
         match connected {
             Ok(Ok(_)) => Ok(Status::Ok),
             Ok(Err(status)) => Ok(status),

@@ -6652,6 +6652,7 @@ mod bootfs {
         rights: Rights,
     ) -> Result<core::result::Result<(NodeOpenResponse, NodeAsyncClient), Error>> {
         let (client, server) = endpoints::<Node>().map_err(|_| failed("creating a channel"))?;
+
         let r = dir.open(path.into(), flags, 0, rights, server).await;
         Ok(reply("opening", r)?
             .map(|response| (response, NodeAsyncClient::new(client, reactor.clone()))))
@@ -6665,6 +6666,7 @@ mod bootfs {
     fn copy_of_boot_image(s: &Startup) -> Result<OwnedHandle> {
         let size = s.boot_image_size.next_multiple_of(super::PAGE_SIZE);
         let mut at = 0;
+
         // SAFETY: the out pointer is valid for the call.
         check("mapping the boot image", unsafe {
             sys::vm_map(
@@ -6677,6 +6679,7 @@ mod bootfs {
                 &mut at,
             )
         })?;
+
         let mut mem = 0;
 
         // SAFETY: the out pointer is valid for the call.
@@ -6690,6 +6693,7 @@ mod bootfs {
                 sys::mem_write(mem, 0, at as *const u8, size)
             })
         });
+
         // SAFETY: the call takes no pointers.
         let unmapped = check("unmapping the boot image", unsafe {
             sys::vm_unmap(s.process, at, size)
@@ -6707,6 +6711,7 @@ mod bootfs {
             status,
         })?;
         let reactor = ex.reactor().clone();
+
         // Fs maps its image into this process for good, which would keep
         // the boot image object alive past the close in
         // boot_image_object, so it is given a copy.
@@ -6722,6 +6727,7 @@ mod bootfs {
         fs.serve_root(server, Rights::READ | Rights::EXECUTE);
         let root = NodeAsyncClient::new(client, reactor.clone());
         let none = OpenFlags(0);
+
         ex.block_on(async {
             let attrs = reply("reading attributes", root.get_attributes().await)?;
             ensure(
@@ -6742,6 +6748,7 @@ mod bootfs {
             };
             ensure("opening a file", response.r#type == NodeType::File)?;
             let head = reply("reading", file.read(0, 8).await)?;
+
             ensure(
                 "reading the start",
                 head.as_ref().is_ok_and(|r| r.data.starts_with(b"\x7fELF")),
@@ -6762,6 +6769,7 @@ mod bootfs {
                 "seeking from the end",
                 end.is_ok_and(|e| e.position == size - 4),
             )?;
+
             let tail = reply("reading", file.read(size - 2, 100).await)?;
             ensure("reading to the end", tail.is_ok_and(|t| t.data.len() == 2))?;
             let write = reply("writing", file.write(0, Vec::from(*b"x")).await)?;
@@ -6779,6 +6787,7 @@ mod bootfs {
             // which this connection lacks.
             let writable = MemoryFlags::PRIVATE | MemoryFlags::WRITE;
             let writable = reply("getting memory", file.get_memory_object(writable).await)?;
+
             ensure(
                 "refusing a writable copy",
                 writable.err() == Some(Error::AccessDenied),
@@ -6799,6 +6808,7 @@ mod bootfs {
             let paged = reply("getting memory", file.get_memory_object(flags).await)?
                 .map_err(|_| failed("getting a paged memory object"))?;
             let mut head = [0u8; 4];
+
             // SAFETY: the pointer describes `head`.
             check("reading paged memory", unsafe {
                 sys::mem_read(paged.memory.raw(), 0, head.as_mut_ptr(), 4)
@@ -6838,12 +6848,14 @@ mod bootfs {
             };
             let mut names: Vec<String> = Vec::new();
             let mut cookie = 0;
+
             loop {
                 let listed = reply("listing", tests.read_directory(cookie, true).await)?
                     .map_err(|_| failed("listing a directory"))?;
                 if listed.entries.is_empty() {
                     break;
                 }
+
                 ensure(
                     "listing attributes",
                     listed.entries.iter().all(|e| e.attributes.is_some()),
@@ -7012,6 +7024,7 @@ fn exit_after_painting(s: &Startup) -> i64 {
     };
     let len = fb.size.next_multiple_of(PAGE_SIZE);
     let mut at = 0;
+
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe {
         sys::vm_map(
@@ -7033,6 +7046,7 @@ fn exit_after_painting(s: &Startup) -> i64 {
         .iter()
         .zip(PAINT)
         .fold(0u32, |p, (&mask, c)| p | (c << mask.trailing_zeros()));
+
     let pixels = (u64::from(fb.stride) * u64::from(fb.height)) as usize;
     for i in 0..pixels {
         // SAFETY: the framebuffer holds `stride` × `height` pixels of 4
@@ -7061,6 +7075,7 @@ fn scenario(s: &Startup) -> Option<i64> {
         "usb-volumes" => manager::usb_volumes_scenario(s),
         // The runner puts the boot disk on an NVMe or an AHCI controller.
         "root-disk" => manager::root_disk_scenario(s),
+
         // The runner puts the boot disk on an NVMe controller and a copy
         // of it behind the AHCI controller.
         "root-clone" => manager::root_clone_scenario(s),
@@ -7080,6 +7095,7 @@ fn scenario(s: &Startup) -> Option<i64> {
         "durability" => manager::durability_scenario(s),
         // The runner lets the machine restart, and checks each boot's line.
         "boot-attempts" => boot_attempts_scenario(s),
+
         // The runner raises an NMI or a machine check once this is logged.
         "wait" => {
             log!(Info, "SCENARIO waiting");
@@ -7087,6 +7103,7 @@ fn scenario(s: &Startup) -> Option<i64> {
                 sleep_ms(1000);
             }
         }
+
         _ => {
             log!(Error, "SCENARIO {name} unknown");
             1
@@ -7114,6 +7131,7 @@ fn main(s: &Startup) -> i64 {
         return 1;
     }
     let known = |name: &&str| TESTS.iter().chain(HOOK_TESTS).any(|(n, _)| n == name);
+
     if let Some(name) = skipped(s).find(|name| !known(name)) {
         log!(Error, "TEST setup FAILED: there is no test {name} to skip");
         return 1;
@@ -7131,6 +7149,7 @@ fn main(s: &Startup) -> i64 {
             log!(Info, "TEST {name} SKIPPED");
             continue;
         }
+
         match test(s) {
             Ok(()) => log!(Info, "TEST {name} PASSED"),
             Err(f) => {

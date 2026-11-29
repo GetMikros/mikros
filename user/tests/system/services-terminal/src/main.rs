@@ -18,6 +18,7 @@ use alloc::vec::Vec;
 use mikros_rt::Managed;
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::process::{
     HandleRole, LauncherClient, SpawnRequest, StartupHandle, StatusKind, WaitOptions,
 };
@@ -36,6 +37,7 @@ const BINARY: &str = "/system/bin/tests/services-terminal";
 const FOREVER: i64 = i64::MAX;
 const MS: i64 = 1_000_000;
 const SECOND: i64 = 1000 * MS;
+
 const CALLER_USER: u32 = u32::MAX;
 const SAME_RIGHTS: u32 = 1 << 31;
 const READABLE: u32 = 1 << 0;
@@ -56,6 +58,7 @@ fn main(m: &Managed) -> i64 {
         Some("read") => return read_in_background(m),
         _ => {}
     }
+
     mikros_test::run(
         m,
         &[
@@ -77,6 +80,7 @@ fn read_in_background(m: &Managed) -> i64 {
         .find(|h| h.role == HandleRole::User && h.id == TOKEN_ID)
         .and_then(|h| duplicate(&h.handle));
     let own = Own::of(m);
+
     let (Some(token), Ok(terminal)) = (token, connect::<Terminal>(&own, TERMINAL)) else {
         return 3;
     };
@@ -114,6 +118,7 @@ fn connect<P>(s: &Own, protocol: &str) -> Result<ClientEnd<P>> {
     let connected = s
         .services()
         .connect(protocol.into(), None, server.into_handle(), FOREVER);
+
     ensure(
         "connecting to the terminal service",
         matches!(connected, Ok(Ok(_))),
@@ -176,6 +181,7 @@ fn type_in(master: &OwnedHandle, bytes: &[u8]) -> Result {
             &mut actual,
         )
     };
+
     ensure(
         "typing on the master stream",
         status == mikros_rt::OK && actual as usize == bytes.len(),
@@ -187,6 +193,7 @@ fn type_in(master: &OwnedHandle, bytes: &[u8]) -> Result {
 fn shown(master: &OwnedHandle, len: usize) -> Vec<u8> {
     let deadline = now() + SECOND;
     let mut got = Vec::new();
+
     while got.len() < len && signals(master, READABLE, deadline) != 0 {
         let mut buffer = [0u8; 256];
         let mut actual = 0;
@@ -199,6 +206,7 @@ fn shown(master: &OwnedHandle, len: usize) -> Vec<u8> {
                 &mut actual,
             )
         };
+
         got.extend_from_slice(&buffer[..actual as usize]);
     }
     got
@@ -215,6 +223,7 @@ fn argument_memory(arguments: &[&str]) -> Option<OwnedHandle> {
         bytes.push(0);
     }
     let mut mem = 0;
+
     let size = (bytes.len() as u64).next_multiple_of(4096);
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::mem_create(size, 0, &mut mem) } != mikros_rt::OK {
@@ -235,6 +244,7 @@ fn arguments(mem: &OwnedHandle) -> Vec<String> {
     {
         return Vec::new();
     }
+
     let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
     bytes[8..]
         .split(|&b| b == 0)
@@ -252,6 +262,7 @@ fn child(launcher: &LauncherClient, mode: &str, handles: Vec<StartupHandle>) -> 
             what: "writing the arguments",
             status: -1,
         })?,
+
         handles,
         app_id: None,
         user: CALLER_USER,
@@ -260,6 +271,7 @@ fn child(launcher: &LauncherClient, mode: &str, handles: Vec<StartupHandle>) -> 
         working_directory: None,
         umask: u32::MAX,
     };
+
     let pid = reply("starting a copy", launcher.spawn(request, FOREVER))?.pid;
     reply(
         "SetProcessGroup",
@@ -279,6 +291,7 @@ fn lines(s: &Own) -> Result {
         terminal.get_attributes(copy(&token)?, FOREVER),
     )?
     .attributes;
+
     ensure(
         "the default attributes",
         a.local_flags == 0o105073 && a.input_flags == 0o2400,
@@ -300,6 +313,7 @@ fn lines(s: &Own) -> Result {
         signals(&readiness, USER0 | USER1, 0) == USER1,
     )?;
     type_in(&master, b"hi\r")?;
+
     ensure("the echo", shown(&master, 4) == b"hi\r\n")?;
     ensure(
         "being readable",
@@ -321,6 +335,7 @@ fn limits(s: &Own) -> Result {
         Ok(r) => Ok(r),
         Err(_) => failed("Read"),
     };
+
     ensure(
         "a read that may not wait",
         read(10, 0)? == Err(Status::ShouldWait),
@@ -339,6 +354,7 @@ fn limits(s: &Own) -> Result {
         read(0, FOREVER)?.is_ok_and(|r| r.data.is_empty()),
     )?;
     let mut other = 0;
+
     // SAFETY: the out pointer is valid for the call.
     unsafe { sys::event_create(0, &mut other) };
     // SAFETY: the kernel just created the handle for us.
@@ -362,6 +378,7 @@ fn job_control(s: &Own) -> Result {
         "MakeControlling",
         terminal.make_controlling(copy(&token)?, FOREVER),
     )?;
+
     let again = terminal.make_controlling(copy(&token)?, FOREVER);
     ensure(
         "refusing a second controlling terminal",
@@ -380,6 +397,7 @@ fn job_control(s: &Own) -> Result {
     )?;
     type_in(&master, b"\x03")?;
     let waited = launcher.wait(sleeper as i32, WaitOptions(0), now() + 5 * SECOND, FOREVER);
+
     ensure(
         "interrupting the foreground group",
         reply("Wait", waited)?.status.term_signal == SIGINT,
@@ -401,6 +419,7 @@ fn job_control(s: &Own) -> Result {
         now() + 5 * SECOND,
         FOREVER,
     );
+
     let status = reply("Wait", waited)?.status;
     let stopped = status.kind == StatusKind::Stopped && status.stop_signal == SIGTTIN;
     let _ = launcher.kill(reader, SIGKILL, FOREVER);
@@ -420,6 +439,7 @@ fn closing_the_master(s: &Own) -> Result {
     let number = |token: &OwnedHandle| -> Result<u32> {
         Ok(reply("GetNumber", terminal.get_number(copy(token)?, FOREVER))?.number)
     };
+
     let (_first_master, first) = open(&factory, 1, 1)?;
     let (master, second) = open(&factory, 1, 1)?;
     let second_number = number(&second)?;
@@ -437,6 +457,7 @@ fn closing_the_master(s: &Own) -> Result {
         "the end of input after the master closed",
         read("Read at the end")?.is_empty(),
     )?;
+
     let (_third_master, third) = open(&factory, 1, 1)?;
     ensure(
         "reusing a closed terminal's number",

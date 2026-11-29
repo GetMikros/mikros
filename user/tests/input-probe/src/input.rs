@@ -22,6 +22,7 @@ const DEVICES: usize = 3;
 const EV_KEY: u16 = 1;
 const EV_REL: u16 = 2;
 const KEY_A: u16 = 30;
+
 const KEY_B: u16 = 48;
 const BTN_LEFT: u16 = 0x110;
 const REL_X: u16 = 0;
@@ -85,6 +86,7 @@ impl Watched {
     /// Waits for a press of B on a keyboard.
     pub async fn pressed_b(&self, reactor: &Reactor) -> Option<()> {
         let deadline = now() + EVENTS_LIMIT;
+
         while !self.seen.borrow().iter().any(|s| s.key_b) {
             if now() >= deadline {
                 return failed("receiving B");
@@ -116,6 +118,7 @@ pub async fn works(
             Ok(device) => device,
             Err(_) => return failed("Open"),
         };
+
         if !matches!(
             open(&input, reactor, None).await,
             Err(Status::AlreadyExists)
@@ -124,6 +127,7 @@ pub async fn works(
         }
         // SAFETY: the call takes no pointers.
         unsafe { sys::object_signal(revoke.raw(), 0, SIGNALED) };
+
         if first.next_event().await.is_ok() {
             return failed("closing the revoked reader");
         }
@@ -137,6 +141,7 @@ pub async fn works(
         };
         let info = info.info;
         let keyboard = info.keys[usize::from(KEY_A / 8)] & (1 << (KEY_A % 8)) != 0;
+
         if keyboard {
             let lit = device.set_leds(1 << LED_CAPSL).await;
             let state = device.get_state().await;
@@ -181,6 +186,7 @@ pub async fn works(
         if done {
             return Some(Watched { seen });
         }
+
         if now() >= deadline {
             for (s, o) in seen.borrow().iter().zip(&opened) {
                 if !(s.key_a || s.moved) {
@@ -214,6 +220,7 @@ async fn watch(
                     s.key_b = true;
                     mikros_rt::log!(Info, "input-probe: B pressed on {name}");
                 }
+
                 (EV_KEY, BTN_LEFT, 1) if !s.clicked => {
                     s.clicked = true;
                     mikros_rt::log!(Info, "input-probe: left button on {name}");
@@ -222,6 +229,7 @@ async fn watch(
                     s.moved = true;
                     mikros_rt::log!(Info, "input-probe: moved on {name}");
                 }
+
                 _ => {}
             }
         }

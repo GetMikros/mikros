@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 use mikros_rt::exec::Executor;
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::__midl::endpoints;
+
 use mikros_rt::interfaces::mikros::log::{
     Reader, ReaderClient, ReaderEvent, Record, Severity, Writer, WriterClient,
 };
@@ -66,6 +67,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     // The child writes a line to the standard output and error that the
     // process manager gave it.
     if arguments(&managed.header.arguments)
@@ -113,6 +115,7 @@ fn streams(
 ) -> Result<(), i64> {
     say(handles, HandleRole::Stdout, OUTPUT).ok_or(11)?;
     say(handles, HandleRole::Stderr, ERROR).ok_or(12)?;
+
     let (reader, server) = endpoints::<Reader>().map_err(|_| 13)?;
     match directory.connect(
         "mikros.log.Reader".into(),
@@ -132,6 +135,7 @@ fn streams(
     };
     let deadline = now() + WAIT;
     let mut records: Vec<Record> = Vec::new();
+
     loop {
         if found(&records, OUTPUT, Severity::Info) && found(&records, ERROR, Severity::Error) {
             return Ok(());
@@ -139,6 +143,7 @@ fn streams(
         if now() > deadline {
             return Err(14);
         }
+
         let after = records.last().map_or(0, |r| r.sequence);
         let read = reader.read(after, 32, FOREVER).map_err(|_| 14)?;
         if read.records.is_empty() {
@@ -156,6 +161,7 @@ fn arguments(memory: &OwnedHandle) -> Vec<String> {
     if read != mikros_rt::OK {
         return Vec::new();
     }
+
     let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
     bytes[8..]
         .split(|&b| b == 0)
@@ -175,6 +181,7 @@ fn argument_memory(arguments: &[&str]) -> Option<OwnedHandle> {
         bytes.push(0);
     }
     let mut memory = 0;
+
     let size = (bytes.len() as u64).next_multiple_of(4096);
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::mem_create(size, 0, &mut memory) } != mikros_rt::OK {
@@ -197,6 +204,7 @@ fn argument_memory(arguments: &[&str]) -> Option<OwnedHandle> {
 fn given(directory: &DirectoryClient, launcher: &LauncherClient, program: &str) -> Result<(), i64> {
     let request = SpawnRequest {
         path: program.into(),
+
         arguments: argument_memory(&[program, CHILD]).ok_or(20)?,
         handles: Vec::new(),
         app_id: None,
@@ -212,6 +220,7 @@ fn given(directory: &DirectoryClient, launcher: &LauncherClient, program: &str) 
         _ => return Err(21),
     };
     let child = spawned.pid;
+
     match launcher.wait(child as i32, WaitOptions(0), FOREVER, FOREVER) {
         Ok(Ok(ended))
             if ended.pid == child
@@ -230,6 +239,7 @@ fn given(directory: &DirectoryClient, launcher: &LauncherClient, program: &str) 
         Ok(Ok(_)) => {}
         _ => return Err(23),
     }
+
     let reader = ReaderClient::new(reader);
     let found = |records: &[Record], line: &str, severity: Severity| {
         records.iter().any(|r| {
@@ -249,6 +259,7 @@ fn given(directory: &DirectoryClient, launcher: &LauncherClient, program: &str) 
         if now() > deadline {
             return Err(24);
         }
+
         let after = records.last().map_or(0, |r| r.sequence);
         let read = reader.read(after, 32, FOREVER).map_err(|_| 24)?;
         if read.records.is_empty() {
@@ -279,6 +290,7 @@ fn check(directory: &DirectoryClient, me: &(u32, String)) -> Result<(), i64> {
         _ => return Err(1),
     }
     let writer = WriterClient::new(writer);
+
     writer.write(Severity::Info, FIRST.into()).map_err(|_| 2)?;
     let (reader, server) = endpoints::<Reader>().map_err(|_| 3)?;
     match directory.connect(
@@ -295,12 +307,14 @@ fn check(directory: &DirectoryClient, me: &(u32, String)) -> Result<(), i64> {
     // Every record from the first, until the probe's own shows up.
     let deadline = now() + WAIT;
     let mut records: Vec<Record> = Vec::new();
+
     while !records.iter().any(|r| ours(r, me, FIRST)) {
         if now() > deadline {
             return Err(4);
         }
         let after = records.last().map_or(0, |r| r.sequence);
         let read = reader.read(after, 32, FOREVER).map_err(|_| 4)?;
+
         if read.records.len() > 32 {
             return Err(5);
         }
@@ -318,6 +332,7 @@ fn check(directory: &DirectoryClient, me: &(u32, String)) -> Result<(), i64> {
     if !numbered {
         return Err(6);
     }
+
     // The kernel log's records, such as the service manager's, come with
     // the app ID `kernel` and no pid.
     let kernel = records.iter().any(|r| {
@@ -336,6 +351,7 @@ fn check(directory: &DirectoryClient, me: &(u32, String)) -> Result<(), i64> {
         .write(Severity::Info, FOLLOWED.into())
         .map_err(|_| 9)?;
     let deadline = now() + WAIT;
+
     loop {
         let Ok(ReaderEvent::OnRecords(event)) = reader.next_event(deadline) else {
             return Err(10);
