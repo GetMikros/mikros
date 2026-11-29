@@ -1629,116 +1629,98 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // The power-off run serves this image, with the ACPI server, the
             // log service and the power probe, a boot service that the
             // service manager stops when the power button shuts the
-            // machine down, and the PCI bus driver with the drivers of the
-            // disk controllers, of the xHCI controller, of USB mass storage
-            // and of partitions, whose devices the device manager removes
-            // when it stops.
+            // machine down.
+            #[rustfmt::skip]
             let mut power_files: Vec<(String, PathBuf)> = vec![
-                (
-                    "system/drivers/system.driver.acpi/acpi".to_owned(),
-                    acpi.clone(),
-                ),
+                ("system/drivers/system.driver.acpi/acpi".to_owned(), acpi.clone()),
                 (
                     "system/drivers/system.driver.acpi/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/acpi/driver.yaml"),
                 ),
             ];
 
-            for (name, binary) in [
+            // It also holds the PCI bus driver with the drivers of the
+            // disk controllers, of the xHCI controller, of USB mass storage
+            // and of partitions, whose devices the device manager removes
+            // when it stops.
+            #[rustfmt::skip]
+            let power_drivers = [
                 ("pcibus", &pci_bus),
                 ("virtioblk", &virtio_blk),
                 ("nvme", &nvme),
                 ("ahci", &ahci),
+
                 ("xhci", &xhci),
                 ("usbstorage", &usb_storage),
                 ("partition", &partition),
-            ] {
-                let manifest = format!("user/drivers/{name}/driver.yaml");
-                power_files.extend([
-                    (
-                        format!("system/drivers/system.driver.{name}/{name}"),
-                        binary.clone(),
-                    ),
-                    (
-                        format!("system/drivers/system.driver.{name}/driver.yaml"),
-                        crate::workspace_root().join(manifest),
-                    ),
-                ]);
+            ];
+
+            for (name, binary) in power_drivers {
+                let manifest =
+                    crate::workspace_root().join(format!("user/drivers/{name}/driver.yaml"));
+                let at = format!("system/drivers/system.driver.{name}");
+
+                power_files.push((format!("{at}/{name}"), binary.clone()));
+                power_files.push((format!("{at}/driver.yaml"), manifest));
             }
 
-            power_files.extend([
+            #[rustfmt::skip]
+            let power_more = [
                 // The log service, through which the server's messages
                 // reach the kernel log.
-                (
-                    "system/services/system.logsvc/logsvc".to_owned(),
-                    log_service.clone(),
-                ),
-                (
-                    "system/services/system.logsvc/service.yaml".to_owned(),
-                    log_manifest.clone(),
-                ),
-                (
-                    "system/services/system.power-probe/power-probe".to_owned(),
-                    power_probe.clone(),
-                ),
+                ("system/services/system.logsvc/logsvc".to_owned(), log_service.clone()),
+                ("system/services/system.logsvc/service.yaml".to_owned(), log_manifest.clone()),
+                ("system/services/system.power-probe/power-probe".to_owned(), power_probe.clone()),
                 (
                     "system/services/system.power-probe/service.yaml".to_owned(),
                     crate::workspace_root().join("user/tests/power-probe/power-probe.yaml"),
                 ),
-            ]);
+            ];
+
+            power_files.extend(power_more);
 
             let power_image = device_image("power.img", &[], &power_files)?;
             println!("built    {}", power_image.display());
+
             // The PCI bus driver tests serve this image, with the bus
             // driver and test drivers for the host bridge's function, for
-            // QEMU's edu device and for the e1000e function, the
-            // storage drivers, the xHCI driver and the USB mass storage
-            // driver, with the partition driver, the FAT server for
-            // the EFI system partition, a test driver for the root partition
-            // that checks it, and one for each scratch partition, and
+            // QEMU's edu device and for the e1000e function.
 
-            // tmpfs.
+            // It also holds the storage drivers, the xHCI driver and the
+            // USB mass storage driver, with the partition driver, the FAT
+            // server for the EFI system partition, a test driver for the
+            // root partition that checks it, and one for each scratch
+            // partition, and tmpfs.
+            #[rustfmt::skip]
             let pci_bus_files = [
-                (
-                    "system/drivers/system.driver.pcibus/pcibus".to_owned(),
-                    pci_bus.clone(),
-                ),
+                ("system/drivers/system.driver.pcibus/pcibus".to_owned(), pci_bus.clone()),
                 (
                     "system/drivers/system.driver.pcibus/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/pcibus/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.virtioblk/virtioblk".to_owned(),
-                    virtio_blk.clone(),
-                ),
+
+                ("system/drivers/system.driver.virtioblk/virtioblk".to_owned(), virtio_blk.clone()),
                 (
                     "system/drivers/system.driver.virtioblk/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/virtioblk/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.nvme/nvme".to_owned(),
-                    nvme.clone(),
-                ),
+                ("system/drivers/system.driver.nvme/nvme".to_owned(), nvme.clone()),
                 (
                     "system/drivers/system.driver.nvme/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/nvme/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.ahci/ahci".to_owned(),
-                    ahci.clone(),
-                ),
+
+                ("system/drivers/system.driver.ahci/ahci".to_owned(), ahci.clone()),
                 (
                     "system/drivers/system.driver.ahci/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/ahci/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.xhci/xhci".to_owned(),
-                    xhci.clone(),
-                ),
+                ("system/drivers/system.driver.xhci/xhci".to_owned(), xhci.clone()),
                 (
                     "system/drivers/system.driver.xhci/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/xhci/driver.yaml"),
                 ),
+
                 (
                     "system/drivers/system.driver.usbstorage/usbstorage".to_owned(),
                     usb_storage.clone(),
@@ -1747,74 +1729,50 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     "system/drivers/system.driver.usbstorage/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/usbstorage/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.partition/partition".to_owned(),
-                    partition.clone(),
-                ),
+
+                ("system/drivers/system.driver.partition/partition".to_owned(), partition.clone()),
                 (
                     "system/drivers/system.driver.partition/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/partition/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.fat/fat".to_owned(),
-                    fat.clone(),
-                ),
+                ("system/drivers/system.driver.fat/fat".to_owned(), fat.clone()),
                 (
                     "system/drivers/system.driver.fat/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/fat/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.exfat/exfat".to_owned(),
-                    exfat.clone(),
-                ),
+
+                ("system/drivers/system.driver.exfat/exfat".to_owned(), exfat.clone()),
                 (
                     "system/drivers/system.driver.exfat/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/exfat/driver.yaml"),
                 ),
-                (
-                    "system/drivers/system.driver.btrfs/btrfs".to_owned(),
-                    btrfs.clone(),
-                ),
+                ("system/drivers/system.driver.btrfs/btrfs".to_owned(), btrfs.clone()),
                 (
                     "system/drivers/system.driver.btrfs/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/btrfs/driver.yaml"),
                 ),
+
                 // The log service, which keeps the log in files on the
                 // root file system and the EFI system partition.
-                (
-                    "system/services/system.logsvc/logsvc".to_owned(),
-                    log_service.clone(),
-                ),
-                (
-                    "system/services/system.logsvc/service.yaml".to_owned(),
-                    log_manifest.clone(),
-                ),
+                ("system/services/system.logsvc/logsvc".to_owned(), log_service.clone()),
+                ("system/services/system.logsvc/service.yaml".to_owned(), log_manifest.clone()),
+
                 // The time service, which takes the time zone from the
                 // root file system.
-                (
-                    "system/services/system.timesvc/timesvc".to_owned(),
-                    time_service.clone(),
-                ),
-                (
-                    "system/services/system.timesvc/service.yaml".to_owned(),
-                    time_manifest.clone(),
-                ),
+                ("system/services/system.timesvc/timesvc".to_owned(), time_service.clone()),
+                ("system/services/system.timesvc/service.yaml".to_owned(), time_manifest.clone()),
+
                 // The temporary file system, in which the drivers that
                 // start once the root file system is available get their
                 // folders.
-                (
-                    "system/services/system.tmpfs/tmpfs".to_owned(),
-                    tmpfs.to_path_buf(),
-                ),
+                ("system/services/system.tmpfs/tmpfs".to_owned(), tmpfs.to_path_buf()),
                 (
                     "system/services/system.tmpfs/service.yaml".to_owned(),
                     tmpfs_manifest.to_path_buf(),
                 ),
+
                 // The USB HID driver, for the keyboard behind the hub.
-                (
-                    "system/drivers/system.driver.usbhid/usbhid".to_owned(),
-                    usb_hid.clone(),
-                ),
+                ("system/drivers/system.driver.usbhid/usbhid".to_owned(), usb_hid.clone()),
                 (
                     "system/drivers/system.driver.usbhid/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/usbhid/driver.yaml"),
@@ -1824,26 +1782,24 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // The time zones, for the FAT and exFAT servers' local times.
             let mut pci_bus_files = pci_bus_files.to_vec();
             pci_bus_files.extend(crate::tzdata::members(&crate::tzdata::zoneinfo()?)?);
-            let pci_image = device_image(
-                "pci.img",
-                &[
-                    ("test-pci", true),
-                    ("test-edu", true),
-                    ("test-small-bar", true),
-                    ("test-reset", true),
-                    ("test-disk", true),
-                    ("test-fat", true),
-                    ("test-btrfs", true),
-                ],
-                &pci_bus_files,
-            )?;
+
+            let pci_drivers = [
+                ("test-pci", true),
+                ("test-edu", true),
+                ("test-small-bar", true),
+                ("test-reset", true),
+                ("test-disk", true),
+                ("test-fat", true),
+                ("test-btrfs", true),
+            ];
+            let pci_image = device_image("pci.img", &pci_drivers, &pci_bus_files)?;
             println!("built    {}", pci_image.display());
+
             // The USB volumes run's root partition holds these files: the
             // PCI bus, xHCI, USB mass storage, partition, FAT, exFAT and
             // btrfs drivers, the time zones and the log service, through
             // which the drivers' messages reach the serial output, from the
             // PCI test's files, the temporary file system, and the volumes
-
             // probe.
             let volumes_probe = user_build("volumes-probe", kind)?;
             println!("built    {}", volumes_probe.display());
@@ -1880,44 +1836,32 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 .cloned()
                 .collect();
 
-            volumes_files.extend([
-                (
-                    "system/services/system.tmpfs/tmpfs".to_owned(),
-                    tmpfs.clone(),
-                ),
-                (
-                    "system/services/system.tmpfs/service.yaml".to_owned(),
-                    tmpfs_manifest.clone(),
-                ),
+            #[rustfmt::skip]
+            let volumes_more = [
+                ("system/services/system.tmpfs/tmpfs".to_owned(), tmpfs.clone()),
+                ("system/services/system.tmpfs/service.yaml".to_owned(), tmpfs_manifest.clone()),
                 (
                     "system/services/system.volumes-probe/volumes-probe".to_owned(),
                     volumes_probe.clone(),
                 ),
                 ("system/bin/volumes".to_owned(), volumes_utility),
                 ("system/bin/volume-path".to_owned(), volume_path),
-                (
-                    "system/libraries/ld-mikros.dlib".to_owned(),
-                    dynamic_linker.clone(),
-                ),
+                ("system/libraries/ld-mikros.dlib".to_owned(), dynamic_linker.clone()),
+
                 (
                     "system/services/system.volumes-probe/service.yaml".to_owned(),
                     crate::workspace_root().join("user/tests/volumes-probe/volumes-probe.yaml"),
                 ),
-            ]);
+            ];
+
+            volumes_files.extend(volumes_more);
 
             // The root disk runs serve this image: the PCI bus driver, the
             // drivers of the disk controllers, the partition, FAT and btrfs
             // drivers, the time zones, the log service and tmpfs, from the
             // PCI test's files, without test drivers.
-            let root_drivers = [
-                "pcibus",
-                "virtioblk",
-                "nvme",
-                "ahci",
-                "partition",
-                "fat",
-                "btrfs",
-            ];
+            #[rustfmt::skip]
+            let root_drivers = ["pcibus", "virtioblk", "nvme", "ahci", "partition", "fat", "btrfs"];
 
             let root_files: Vec<(String, PathBuf)> = pci_bus_files
                 .iter()
@@ -1953,19 +1897,15 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             println!("built    {}", live_probe.display());
             let live_dir = crate::workspace_root().join("user/tests/live-probe");
             let live_conf = live_dir.join("live-probe.conf");
+
+            #[rustfmt::skip]
             let live_files: Vec<(String, PathBuf)> = vec![
-                (
-                    "system/services/system.live-probe/live-probe".to_owned(),
-                    live_probe,
-                ),
+                ("system/services/system.live-probe/live-probe".to_owned(), live_probe),
                 (
                     "system/services/system.live-probe/service.yaml".to_owned(),
                     live_dir.join("live-probe.yaml"),
                 ),
-                (
-                    "system/share/live-probe/live-probe.conf".to_owned(),
-                    live_conf.clone(),
-                ),
+                ("system/share/live-probe/live-probe.conf".to_owned(), live_conf.clone()),
                 ("config/live-probe.conf".to_owned(), live_conf),
             ];
 
@@ -1998,32 +1938,20 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     .collect::<Vec<_>>(),
             );
 
-            setup_files.extend([
-                (
-                    "system/services/system.timesvc/timesvc".to_owned(),
-                    time_service.clone(),
-                ),
-                (
-                    "system/services/system.timesvc/service.yaml".to_owned(),
-                    time_manifest.clone(),
-                ),
-                (
-                    "system/drivers/system.driver.rtc/rtc".to_owned(),
-                    rtc.clone(),
-                ),
+            #[rustfmt::skip]
+            let setup_more = [
+                ("system/services/system.timesvc/timesvc".to_owned(), time_service.clone()),
+                ("system/services/system.timesvc/service.yaml".to_owned(), time_manifest.clone()),
+                ("system/drivers/system.driver.rtc/rtc".to_owned(), rtc.clone()),
                 (
                     "system/drivers/system.driver.rtc/driver.yaml".to_owned(),
                     crate::workspace_root().join("user/drivers/rtc/driver.yaml"),
                 ),
-                (
-                    "system/services/system.union/union".to_owned(),
-                    union.clone(),
-                ),
-                (
-                    "system/services/system.union/service.yaml".to_owned(),
-                    union_manifest.clone(),
-                ),
-            ]);
+                ("system/services/system.union/union".to_owned(), union.clone()),
+                ("system/services/system.union/service.yaml".to_owned(), union_manifest.clone()),
+            ];
+
+            setup_files.extend(setup_more);
 
             let setup_image = device_image("setup.img", &[], &setup_files)?;
             println!("built    {}", setup_image.display());
@@ -2042,20 +1970,16 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             ]);
             let bus_image = device_image("bus.img", &[], &bus_files)?;
             println!("built    {}", bus_image.display());
+
             // The durability run serves this image: the PCI bus driver, the
             // drivers of the disk controllers, of USB mass storage and of
             // partitions, the log service and tmpfs, from the PCI test's
-
             // files, with the durability test driver.
+            #[rustfmt::skip]
             let durable_drivers = [
-                "pcibus",
-                "virtioblk",
-                "nvme",
-                "ahci",
-                "xhci",
-                "usbstorage",
-                "partition",
+                "pcibus", "virtioblk", "nvme", "ahci", "xhci", "usbstorage", "partition",
             ];
+
             let durable_files: Vec<(String, PathBuf)> = pci_bus_files
                 .iter()
                 .filter(|(at, _)| {
@@ -2067,10 +1991,12 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 })
                 .cloned()
                 .collect();
+
             let durable_image =
                 device_image("durable.img", &[("test-durable", true)], &durable_files)?;
             println!("built    {}", durable_image.display());
 
+            #[rustfmt::skip]
             let members = [
                 ("tests/broker.img", broker_image.as_path()),
                 ("tests/services.img", services_image.as_path()),
@@ -2081,6 +2007,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 ("tests/devices.img", devices_image.as_path()),
                 ("tests/failing.img", failing_image.as_path()),
                 ("tests/restart.img", restart_image.as_path()),
+
                 ("tests/acpi.img", acpi_image.as_path()),
                 ("tests/power.img", power_image.as_path()),
                 ("tests/pci.img", pci_image.as_path()),
@@ -2091,6 +2018,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 ("tests/input.img", input_image.as_path()),
                 ("tests/setup.img", setup_image.as_path()),
                 ("init", init.as_path()),
+
                 ("tests/launcher.img", launcher.as_path()),
                 ("tests/ports.img", ports_image.as_path()),
                 ("tests/channel-echo", echo.as_path()),
@@ -2100,6 +2028,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 ("tests/managed", managed.as_path()),
                 ("system/processmgr", manager.as_path()),
                 ("system/servicemgr", services.as_path()),
+
                 // A dynamically linked program with its libraries and the
                 // dynamic linker, which the test machine's root partition
                 // gets with the rest of the system version, and the nested systems' boot
@@ -2118,10 +2047,10 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 .chain(zones.iter().map(|(at, path)| (at.as_str(), path.as_path())))
                 .collect();
             let image = boot_image(kind, "test-boot.img", &members)?;
+
             // The root partition of the setup run gets this archive: the
             // test boot image with the services that need the root file
             // system and what they load, msh among them, the session
-
             // manager's manifest with the kernel log handle,
             // spawn-std, which runs as the job that the runner stops in
             // msh, files-c, which ada's msh runs in her home, and the idle
@@ -2141,6 +2070,25 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 &ported_members(boot.edition(), &wayland.library, &vulkan, &mesa, &llvm)?,
             )?;
 
+            #[rustfmt::skip]
+            let first_boot_more = [
+                (sessions_manifest, test_sessions_manifest.as_path()),
+                ("system/bin/spawn-std", spawn_std.as_path()),
+                ("system/bin/files-c", files_c.as_path()),
+                ("system/bin/global-check", global_check.as_path()),
+                ("system/bin/forge-probe", forge_probe.as_path()),
+                ("system/programs/system.forge-probe.yaml", forge_manifest.as_path()),
+
+                ("system/share/package-c/package-user", package_user.as_path()),
+                ("system/share/package-c/librunpath.dlib", runpath_library.as_path()),
+                ("system/share/package-c/libown.dlib", own_library.as_path()),
+                ("system/share/package-c/greet.dlib", greet_library.as_path()),
+                ("system/services/system.idle-service/idle-service", idle_service.as_path()),
+                ("system/services/system.idle-service/service.yaml", idle_manifest.as_path()),
+                ("system/share/fonts/dejavu/DejaVuSansMono.ttf", console_fonts[0].as_path()),
+                ("system/share/fonts/dejavu/DejaVuSansMono-Bold.ttf", console_fonts[1].as_path()),
+            ];
+
             let first_boot: Vec<(&str, &Path)> = members
                 .iter()
                 .copied()
@@ -2151,68 +2099,30 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                         .filter(|(at, _)| !members.iter().any(|(m, _)| m == at))
                         .map(|(at, path)| (at.as_str(), path.as_path())),
                 )
-                .chain([
-                    (sessions_manifest, test_sessions_manifest.as_path()),
-                    ("system/bin/spawn-std", spawn_std.as_path()),
-                    ("system/bin/files-c", files_c.as_path()),
-                    ("system/bin/global-check", global_check.as_path()),
-                    ("system/bin/forge-probe", forge_probe.as_path()),
-                    (
-                        "system/programs/system.forge-probe.yaml",
-                        forge_manifest.as_path(),
-                    ),
-                    (
-                        "system/share/package-c/package-user",
-                        package_user.as_path(),
-                    ),
-                    (
-                        "system/share/package-c/librunpath.dlib",
-                        runpath_library.as_path(),
-                    ),
-                    ("system/share/package-c/libown.dlib", own_library.as_path()),
-                    ("system/share/package-c/greet.dlib", greet_library.as_path()),
-                    (
-                        "system/services/system.idle-service/idle-service",
-                        idle_service.as_path(),
-                    ),
-                    (
-                        "system/services/system.idle-service/service.yaml",
-                        idle_manifest.as_path(),
-                    ),
-                    (
-                        "system/share/fonts/dejavu/DejaVuSansMono.ttf",
-                        console_fonts[0].as_path(),
-                    ),
-                    (
-                        "system/share/fonts/dejavu/DejaVuSansMono-Bold.ttf",
-                        console_fonts[1].as_path(),
-                    ),
-                ])
+                .chain(first_boot_more)
                 .collect();
 
             let first_boot = boot_image(kind, "first-boot.img", &first_boot)?;
             println!("built    {}", first_boot.display());
             first_boot_image = Some(first_boot);
+
             // The takeover run's root partition: the test boot image with
             // a normal driver for QEMU's VGA function, which the root alone
             // holds.
             let takeover_manifest =
                 crate::workspace_root().join("user/tests/drivers/test-takeover/driver.yaml");
 
-            let takeover: Vec<(&str, &Path)> = members
-                .iter()
-                .copied()
-                .chain([
-                    (
-                        "system/drivers/system.driver.test-takeover/driver.yaml",
-                        takeover_manifest.as_path(),
-                    ),
-                    (
-                        "system/drivers/system.driver.test-takeover/test-takeover",
-                        test_driver.as_path(),
-                    ),
-                ])
-                .collect();
+            #[rustfmt::skip]
+            let takeover_more = [
+                (
+                    "system/drivers/system.driver.test-takeover/driver.yaml",
+                    takeover_manifest.as_path(),
+                ),
+                ("system/drivers/system.driver.test-takeover/test-takeover", test_driver.as_path()),
+            ];
+
+            let takeover: Vec<(&str, &Path)> =
+                members.iter().copied().chain(takeover_more).collect();
             let takeover = boot_image(kind, "takeover.img", &takeover)?;
             println!("built    {}", takeover.display());
             takeover_image = Some(takeover);
@@ -2267,13 +2177,15 @@ fn accounts_users(kind: Kind) -> Result<PathBuf> {
     Ok(path)
 }
 
+// The ports' files are the Wayland client library `wayland`; the Vulkan
+// loader `loader`; lavapipe, the CPU driver, from `mesa`, with its
+// manifest where drivers' manifests go; and LLVM's library from `llvm`,
+// which it needs, with the C++ runtimes of the same port.
+
 /// The libraries and files of ports that the system image of the edition
 /// `edition` holds, among those that only some editions install, which each
-/// port's `port.toml` names (MIKSPEC-0023.R53): the Wayland client library
-/// `wayland`; the Vulkan loader `loader`; lavapipe, the CPU driver, from
-/// `mesa`, with its manifest where drivers' manifests go; and LLVM's library
-/// from `llvm`, which it needs, with the C++ runtimes of the same port. A port
-/// whose `[editions]` table names another path fails.
+/// port's `port.toml` names (MIKSPEC-0023.R53). A port whose `[editions]`
+/// table names another path fails.
 fn ported_members(
     edition: Edition,
     wayland: &Path,
@@ -2283,32 +2195,17 @@ fn ported_members(
 ) -> Result<Vec<(String, PathBuf)>> {
     let libraries = |name: &str| format!("libraries/{name}");
 
+    #[rustfmt::skip]
     let all = [
-        (
-            "wayland",
-            libraries(crate::wayland::LIBRARY),
-            wayland.to_path_buf(),
-        ),
+        ("wayland", libraries(crate::wayland::LIBRARY), wayland.to_path_buf()),
         (
             "vulkan-loader",
             libraries(crate::vulkan::LOADER),
             loader.join("libraries").join(crate::vulkan::LOADER),
         ),
-        (
-            "mesa",
-            libraries(crate::mesa::DRIVER),
-            mesa.join("libraries").join(crate::mesa::DRIVER),
-        ),
-        (
-            "mesa",
-            crate::mesa::MANIFEST.to_owned(),
-            mesa.join(crate::mesa::MANIFEST),
-        ),
-        (
-            "llvm",
-            libraries("libLLVM.dlib"),
-            llvm.join("lib/libLLVM.dlib"),
-        ),
+        ("mesa", libraries(crate::mesa::DRIVER), mesa.join("libraries").join(crate::mesa::DRIVER)),
+        ("mesa", crate::mesa::MANIFEST.to_owned(), mesa.join(crate::mesa::MANIFEST)),
+        ("llvm", libraries("libLLVM.dlib"), llvm.join("lib/libLLVM.dlib")),
     ];
 
     // The C++ runtimes, shared.
@@ -2338,14 +2235,17 @@ fn ported_members(
     Ok(members)
 }
 
+// The members are the components that only the system image holds, among
+// them the accounts, terminal and session services, the text console, the
+// setup program and the user's shell msh, then the command-line
+// utilities, the dynamic linker, libraries and keymaps they load, and the
+// Wayland client library.
+
+// The fonts and the basic display driver, which the device manager
+// must find in the boot image, are among the other members.
+
 /// The members of the system image that logging in on the text console
-/// needs: the components that only the system image holds, among them
-/// the accounts, terminal and session services, the text console, the
-/// setup program and the user's shell msh, then the command-line
-/// utilities, the dynamic linker, libraries and keymaps they load, and the
-/// Wayland client library.
-/// The fonts and the basic display driver, which the device manager
-/// must find in the boot image, are among the other members.
+/// needs.
 fn login_members(
     kind: Kind,
     edition: Edition,
@@ -2375,7 +2275,8 @@ fn login_members(
         }
     }
 
-    members.extend([
+    #[rustfmt::skip]
+    let libraries: [(String, PathBuf); 3] = [
         (
             "system/libraries/ld-mikros.dlib".into(),
             crate::sysroot::dir().join("libraries/ld-mikros.dlib"),
@@ -2384,11 +2285,14 @@ fn login_members(
             "system/libraries/libfreetype.dlib".into(),
             freetype.install.join("libraries/libfreetype.dlib"),
         ),
+
         (
             "system/libraries/libxkbcommon.dlib".into(),
             xkbcommon.install.join("libraries/libxkbcommon.dlib"),
         ),
-    ]);
+    ];
+
+    members.extend(libraries);
 
     // The libraries of the compositor and of the programs that draw, which
     // only some editions install.
@@ -2883,15 +2787,8 @@ fn cargo_build(package: &str, bin: &str, target: &str, kind: Kind) -> Result<Pat
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let status = Command::new(cargo)
         .current_dir(crate::workspace_root())
-        .args([
-            "build",
-            "--package",
-            package,
-            "--bin",
-            bin,
-            "--target",
-            target,
-        ])
+        .args(["build", "--package", package])
+        .args(["--bin", bin, "--target", target])
         .args(["--profile", kind.profile()])
         .args(kernel_args(package, kind))
         .status()
