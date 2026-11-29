@@ -13,6 +13,7 @@ pub(super) fn decompress(compression: u8, data: &[u8], size: u64) -> Result<Vec<
     if compression != COMPRESS_ZSTD {
         return Err(Error::Compression(compression));
     }
+
     if size > COMPRESSED_MAX {
         return Err(Error::Corrupt("a compressed extent is too large"));
     }
@@ -29,6 +30,7 @@ pub(super) fn decompress(compression: u8, data: &[u8], size: u64) -> Result<Vec<
         if let Some(bytes) = decoder.collect() {
             out.extend_from_slice(&bytes);
         }
+
         if out.len() as u64 > size {
             return Err(Error::Corrupt("a zstd frame holds too much"));
         }
@@ -36,6 +38,7 @@ pub(super) fn decompress(compression: u8, data: &[u8], size: u64) -> Result<Vec<
             break;
         }
     }
+
     if let Some(bytes) = decoder.collect() {
         out.extend_from_slice(&bytes);
     }

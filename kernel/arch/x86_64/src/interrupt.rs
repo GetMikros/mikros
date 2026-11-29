@@ -73,6 +73,7 @@ impl Interrupt {
         budget.charge_kernel(Self::COST)?;
         let interrupt =
             Self::claim(budget, gsi).inspect_err(|_| budget.release_kernel(Self::COST))?;
+
         // From here on, dropping the object releases the charge and the
         // vector.
         let source = apic::route(
@@ -95,6 +96,7 @@ impl Interrupt {
             .iter()
             .position(Option::is_none)
             .ok_or(Error::NoResources)?;
+
         let interrupt = Self::make(budget, Some(gsi), index)?;
         slots[index] = Some(Slot {
             gsi: Some(gsi),
@@ -130,6 +132,7 @@ impl Interrupt {
         count: usize,
     ) -> Result<Vec<(Arc<Interrupt>, Message)>, Error> {
         debug_assert!((1..=MSI_MAX).contains(&count));
+
         let remapping = crate::iommu::remapping();
         let id = apic::boot_id();
         if remapping == Remapping::Off && id > 0xFF {
@@ -163,6 +166,7 @@ impl Interrupt {
                         });
                         objects.push(interrupt);
                     }
+
                     Err(e) => {
                         // The objects made release their own charges.
                         drop(slots);
@@ -199,6 +203,7 @@ impl Interrupt {
                         crate::iommu::remap(interrupt.vector, source, Some(false))?;
                         interrupt.set_source(Some(source));
                     }
+
                     // Fixed delivery and edge triggering to the boot
                     // processor.
                     Message {
@@ -235,6 +240,7 @@ impl Drop for Interrupt {
         // When the unit does not confirm, the entry stays, but its vector
         // reaches no object until it is given out again.
         let source = self.source.load(Ordering::Relaxed);
+
         if source != NO_SOURCE {
             let _ = crate::iommu::remap(self.vector, source, None);
         }
@@ -257,6 +263,7 @@ pub fn deliver(vector: u8) {
     let slot = SLOTS.lock()[usize::from(vector - DEVICE_VECTORS.start)]
         .as_ref()
         .map(|s| (s.gsi, s.object.clone()));
+
     if let Some((Some(gsi), _)) = slot {
         apic::mask_line(gsi, true);
     }

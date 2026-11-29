@@ -6,6 +6,7 @@
 //! diagnostic service read it:
 //!
 //! - `U uptime_ns`
+
 //! - `O type live`, for each object type
 //! - `B kernel_bytes pages`, charged to the root budget and below
 //! - `C cpu thread idle_ns`, for each processor; thread 0 is the idle loop
@@ -64,6 +65,7 @@ impl Write for Text {
 /// `text` with tabs, line ends and other control characters as spaces.
 fn field(text: &str) -> impl fmt::Display + '_ {
     struct Field<'a>(&'a str);
+
     impl fmt::Display for Field<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             for c in self.0.chars() {
@@ -82,12 +84,14 @@ pub fn summary(out: &mut dyn Write) -> fmt::Result {
         let live = LIVE[kind as usize].load(Ordering::Relaxed);
         writeln!(out, "O\t{kind:?}\t{live}")?;
     }
+
     let root = ROOT.load(Ordering::Acquire);
     // SAFETY: `set_root_budget` keeps a reference to the budget forever.
     if let Some(root) = unsafe { root.as_ref() } {
         let (kernel, pages) = root.usage();
         writeln!(out, "B\t{kernel}\t{pages}")?;
     }
+
     for index in 0..crate::cpu::count() {
         let Some(cpu) = crate::cpu::of(index) else {
             continue;
@@ -107,6 +111,7 @@ pub fn tasks(out: &mut dyn Write) -> fmt::Result {
         let threads = process
             .live_threads(&mut Scratch::new(None))
             .map_err(|_| fmt::Error)?;
+
         writeln!(
             out,
             "P\t{}\t{}\t{}\t{}\t{}",
@@ -126,6 +131,7 @@ pub fn tasks(out: &mut dyn Write) -> fmt::Result {
                 state_name(t.state()),
                 match t.waits_on() {
                     FUTEX => "futex".into(),
+
                     koid => alloc::format!("{koid}"),
                 },
                 t.owner_cpu(),

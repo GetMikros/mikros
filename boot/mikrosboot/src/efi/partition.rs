@@ -9,6 +9,7 @@ use mikrosboot::attempts::{self, Attempts};
 use mikrosboot::bootlist::{self, Module};
 use mikrosboot::btrfs::{Node, Volume};
 use mikrosboot::disk::{Disk, IoError, Slice};
+
 use mikrosboot::{cmdline, gpt, version};
 use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams, ScopedProtocol};
 use uefi::proto::ProtocolPointer;
@@ -100,6 +101,7 @@ pub fn renew_guids(
 ) -> Result<Vec<gpt::renew::Renamed>, String> {
     let (mut disk, block_size, last_lba, handle, _) =
         open_disk(device).map_err(|f| alloc::format!("{f}"))?;
+
     let old = gpt::renew::read(&mut disk, block_size, last_lba)
         .map_err(|e| alloc::format!("reading the partition tables: {e}"))?
         .ok_or("the disk does not have two valid partition tables that match")?;
@@ -115,6 +117,7 @@ pub fn renew_guids(
         let _ = disk.write_all(&gpt::renew::writes(&old));
         flush();
     };
+
     if let Err(e) = disk.write_all(&gpt::renew::writes(&new)) {
         restore(&mut disk);
         return Err(alloc::format!("writing the partition tables: {e}"));
@@ -138,6 +141,7 @@ fn location(handle: Handle, nodes: &[(u8, u8, Vec<u8>)]) -> Option<String> {
         ));
         return None;
     };
+
     match mikrosboot::location::location(pci, nodes) {
         Ok(location) => Some(location),
         Err(e) => {
@@ -165,6 +169,7 @@ fn boot_disk(device: Handle) -> Result<(BootDisk, u32, u64, Option<String>), Fai
 /// device path.
 fn open_disk(device: Handle) -> Result<OpenDisk, Failure> {
     let step = "finding the boot disk";
+
     let path = protocol::<DevicePath>(device)
         .ok_or_else(|| Failure::new(step, "the boot device has no device path"))?;
     let mut wanted = nodes(&path);
@@ -182,6 +187,7 @@ fn open_disk(device: Handle) -> Result<OpenDisk, Failure> {
         else {
             return Err(Failure::new(step, "the boot disk has no disk I/O"));
         };
+
         let media = block.media();
         let disk = BootDisk {
             io,
@@ -206,6 +212,7 @@ fn count(current: &str, previous: Option<&str>) -> String {
         Err(e) if e.status() == Status::NOT_FOUND => Ok(None),
         Err(_) => Err(()),
     };
+
     let choice = attempts::choose(current, previous, read);
     if let Some(write) = choice.write {
         let attributes = VariableAttributes::from_bits_retain(attempts::ATTRIBUTES);
@@ -234,6 +241,7 @@ pub fn find(device: Handle, cmdline: String) -> Result<Found, Failure> {
     let step = "finding the system partition";
     let partitions =
         gpt::partitions(&mut disk, block_size, last_lba).map_err(|e| Failure::new(step, e))?;
+
     let wanted = match cmdline::root_partition(&cmdline) {
         Some(Ok(guid)) => Some(guid),
         Some(Err(_)) => {
@@ -262,6 +270,7 @@ pub fn find(device: Handle, cmdline: String) -> Result<Found, Failure> {
         fell_back = name != current;
         name
     };
+
     let version = version::choose(&mut volume, &cmdline, counted)
         .map_err(|e| Failure::new("choosing the system version", e))?;
     let cmdline = cmdline::with_system(&cmdline, &version.name);
@@ -280,6 +289,7 @@ pub fn find(device: Handle, cmdline: String) -> Result<Found, Failure> {
             .map_err(|e| Failure::new("following drivers/boot-modules", e))?;
         modules.extend(drivers);
     }
+
     Ok(Found {
         volume,
         kernel,

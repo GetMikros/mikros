@@ -26,6 +26,7 @@ pub fn zoneinfo() -> Result<PathBuf> {
     let dir = crate::workspace_root().join("target/tzdata");
     let port = crate::ports::load("tzdata")?;
     let release = port.source.as_str();
+
     let archive = dir.join(format!("{release}.tar.gz"));
     crate::fetch::cached(
         &format!("{release} database"),
@@ -33,6 +34,7 @@ pub fn zoneinfo() -> Result<PathBuf> {
         &port.sha256,
         &archive,
     )?;
+
     let out = dir.join(release).join("zoneinfo");
     let stamp = dir.join(release).join(".mikros-compiled");
     if stamp.exists() {
@@ -51,6 +53,7 @@ pub fn zoneinfo() -> Result<PathBuf> {
     tar::Archive::new(gz)
         .unpack(&source)
         .with_context(|| format!("extracting {}", archive.display()))?;
+
     // Every transition up to 2037 is written out, and the footer's rule
     // covers the time after.
     let status = Command::new("zic")
@@ -60,6 +63,7 @@ pub fn zoneinfo() -> Result<PathBuf> {
         .current_dir(&source)
         .status()
         .context("failed to run zic, which comes with the C library's tools (libc-bin)")?;
+
     if !status.success() {
         bail!("zic failed to compile {release}");
     }
@@ -72,6 +76,7 @@ pub fn zoneinfo() -> Result<PathBuf> {
 pub fn members(zoneinfo: &Path) -> Result<Vec<(String, PathBuf)>> {
     let mut members = Vec::new();
     let mut pending = vec![zoneinfo.to_path_buf()];
+
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
             let path = entry?.path();
@@ -83,6 +88,7 @@ pub fn members(zoneinfo: &Path) -> Result<Vec<(String, PathBuf)>> {
             members.push((format!("system/share/zoneinfo/{inside}"), path));
         }
     }
+
     members.sort();
     Ok(members)
 }

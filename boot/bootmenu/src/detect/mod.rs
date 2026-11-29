@@ -14,6 +14,7 @@ pub const KNOWN_IMAGES: [(&str, &str); 3] = [
     ("\\EFI\\systemd\\systemd-bootx64.efi", "Linux"),
     ("\\EFI\\refind\\refind_x64.efi", "rEFInd"),
 ];
+
 #[cfg(target_arch = "aarch64")]
 pub const KNOWN_IMAGES: [(&str, &str); 3] = [
     ("\\EFI\\Microsoft\\Boot\\bootmgfw.efi", "Windows"),
@@ -86,6 +87,7 @@ fn ucs2(data: &[u8]) -> String {
 pub(crate) fn nodes(device_path: &[u8]) -> Option<Vec<(u8, u8, &[u8])>> {
     let mut out = Vec::new();
     let mut offset = 0;
+
     loop {
         let kind = *device_path.get(offset)?;
         let sub = *device_path.get(offset + 1)?;
@@ -93,6 +95,7 @@ pub(crate) fn nodes(device_path: &[u8]) -> Option<Vec<(u8, u8, &[u8])>> {
         if len < 4 {
             return None;
         }
+
         let data = device_path.get(offset + 4..offset + len)?;
         if kind == END {
             return Some(out);
@@ -113,6 +116,7 @@ pub fn parse_load_option(data: &[u8]) -> Option<LoadOption> {
         .iter()
         .position(|c| c == &[0, 0])?
         * 2;
+
     let description = ucs2(&data[description_start..description_start + description_len]);
     let list_start = description_start + description_len + 2;
     let list = data.get(list_start..list_start + list_len)?;
@@ -135,10 +139,12 @@ pub fn file_path(device_path: &[u8]) -> Option<String> {
         .rev()
         .take_while(|&&(kind, sub, _)| kind == MEDIA && sub == MEDIA_FILE_PATH)
         .count();
+
     if files == 0 {
         return None;
     }
     let mut path = String::new();
+
     for &(_, _, data) in &nodes[nodes.len() - files..] {
         let part = ucs2(data);
         if !path.is_empty() && !path.ends_with(['\\', '/']) && !part.starts_with(['\\', '/']) {
@@ -169,6 +175,7 @@ pub fn has_pe_section(image: &[u8], name: &[u8; 8]) -> bool {
             return Some(false);
         }
         let pe = u32_at(image, 0x3c)? as usize;
+
         if image.get(pe..pe + 4)? != b"PE\0\0" {
             return Some(false);
         }
@@ -187,6 +194,7 @@ pub struct Detected<P> {
     /// entries file.
     pub id: String,
     pub name: String,
+
     /// The path of the image on its volume, used to name it in notices.
     pub path: String,
     /// Whether the image is on a volume other than the boot volume.
@@ -252,6 +260,7 @@ pub trait Disks {
     /// the file it ends in is on when that volume is present. Returns
     /// `None` when `device_path` is not a valid device path.
     fn locate(&mut self, device_path: &[u8]) -> Option<(Self::DevicePath, Option<Self::Volume>)>;
+
     /// The contents of the file at `path` on `volume`.
     fn read(&mut self, volume: Self::Volume, path: &str) -> Option<Vec<u8>>;
     /// Whether the file at `path` on `volume` exists.
@@ -284,6 +293,7 @@ pub fn find<D: Disks>(
     boot_volume: D::Volume,
 ) -> Vec<Detected<D::DevicePath>> {
     let mut started = Started::new();
+
     for entry in &config.entries {
         started.insert(boot_volume, &entry.path);
     }
@@ -299,6 +309,7 @@ pub fn find<D: Disks>(
         let Some(path) = file_path(&option.device_path) else {
             continue;
         };
+
         let Some((full, volume)) = disks.locate(&option.device_path) else {
             continue;
         };
@@ -317,6 +328,7 @@ pub fn find<D: Disks>(
                 false
             }
         };
+
         if duplicate {
             continue;
         }
@@ -330,6 +342,7 @@ pub fn find<D: Disks>(
         let Some(full) = disks.file_device_path(path) else {
             continue;
         };
+
         started.insert(boot_volume, path);
         found.push((
             String::from(name),
@@ -342,6 +355,7 @@ pub fn find<D: Disks>(
     let mut folders = disks.folders(boot_volume, "\\EFI");
     folders.retain(|f| !NOT_SEARCHED.contains(&f.to_lowercase().as_str()));
     folders.sort_by_key(|f| f.to_lowercase());
+
     for folder in folders {
         let image = LOADERS
             .iter()
@@ -350,6 +364,7 @@ pub fn find<D: Disks>(
         let Some(path) = image else {
             continue;
         };
+
         if started.contains(&boot_volume, &path) {
             continue;
         }

@@ -26,6 +26,7 @@ const RUNTIME_SERVICES: u64 = 0x58;
 /// The offsets of `GetVariable`, `GetNextVariableName` and `SetVariable`
 /// in the runtime services table.
 const GET_VARIABLE: u64 = 0x48;
+
 const GET_NEXT_VARIABLE_NAME: u64 = 0x50;
 const SET_VARIABLE: u64 = 0x58;
 /// The size of the buffer for a variable name, in UCS-2 characters.
@@ -123,6 +124,7 @@ fn in_window(info: &BootInfo, kinds: &[Kind], phys: u64, len: u64) -> Option<u64
     if end > RUNTIME_WINDOW_SIZE {
         return None;
     }
+
     memory::memory_map(info)
         .any(|e| {
             let range_end = e.phys_start + e.page_count * PAGE_SIZE;
@@ -146,6 +148,7 @@ fn service(info: &BootInfo, offset: u64) -> Option<u64> {
         Kind::FirmwareRuntimeCode,
         Kind::FirmwareRuntimeMixed,
     ];
+
     let table = in_window(
         info,
         &data,
@@ -158,6 +161,7 @@ fn service(info: &BootInfo, offset: u64) -> Option<u64> {
     let services = in_window(info, &data, window_phys(services)?, offset + 8)?;
     // SAFETY: the window maps the runtime services table's range readable.
     let function = unsafe { ((services + offset) as *const u64).read_unaligned() };
+
     in_window(
         info,
         &[Kind::FirmwareRuntimeCode, Kind::FirmwareRuntimeMixed],
@@ -175,6 +179,7 @@ pub fn init(info: &BootInfo) {
         return;
     }
     let mut variables = CALLS.lock();
+
     variables.get = service(info, GET_VARIABLE);
     variables.set = service(info, SET_VARIABLE);
     if variables.get.is_none() || variables.set.is_none() {
@@ -239,6 +244,7 @@ unsafe fn call(
 pub fn recover(frame: &mut Frame) -> bool {
     let vector = frame.vector as u8;
     let resume = RESUME.load(Ordering::Relaxed);
+
     if !matches!(vector, PAGE_FAULT | GENERAL_PROTECTION)
         || frame.cs & 3 != 0
         || resume == 0
@@ -256,6 +262,7 @@ pub fn recover(frame: &mut Frame) -> bool {
     for (slot, value) in FAULT.iter().zip(fault) {
         slot.store(value, Ordering::Relaxed);
     }
+
     RESUME.store(0, Ordering::Relaxed);
     frame.rip = (&raw const firmware_resume) as u64;
     frame.rsp = resume;
@@ -272,6 +279,7 @@ pub fn recover(frame: &mut Frame) -> bool {
 /// call reaches the window meanwhile.
 fn end(service: &str) {
     space::unmap_runtime_window();
+
     let [vector, error, rip, address] = FAULT.each_ref().map(|v| v.load(Ordering::Relaxed));
     log!(
         Error,
@@ -288,6 +296,7 @@ pub fn get_variable(name: &[u16], data: &mut [u8]) -> Result<(usize, usize, u32)
     let mut variables = CALLS.lock();
     let get = variables.get.ok_or(Error::NotSupported)?;
     let vendor = VENDOR;
+
     let mut size = data.len();
     let mut attributes = 0u32;
     let args = [
@@ -303,6 +312,7 @@ pub fn get_variable(name: &[u16], data: &mut [u8]) -> Result<(usize, usize, u32)
     // to the kernel's own memory.
     let status = unsafe { call(&mut variables, get, args) }?;
     drop(variables);
+
     match status {
         Some(status) => Ok((status, size, attributes)),
         None => {
@@ -319,6 +329,7 @@ pub fn set_variable(name: &[u16], attributes: u32, data: &[u8]) -> Result<usize,
     let mut variables = CALLS.lock();
     let set = variables.set.ok_or(Error::NotSupported)?;
     let vendor = VENDOR;
+
     let args = [
         name.as_ptr() as u64,
         (&raw const vendor) as u64,
@@ -326,6 +337,7 @@ pub fn set_variable(name: &[u16], attributes: u32, data: &[u8]) -> Result<usize,
         data.len() as u64,
         data.as_ptr() as u64,
     ];
+
     // SAFETY: `set` is `SetVariable` in the window; as for
     // `get_variable`, and `data` holds `data.len()` bytes.
     let status = unsafe { call(&mut variables, set, args) }?;
@@ -345,6 +357,7 @@ pub fn selftest(info: &BootInfo) {
         let cmdline = space::CMDLINE.lock();
         kernel_core::cmdline::has_word(&cmdline.0[..cmdline.1], SELFTEST)
     };
+
     if !asked || info.flags & flags::RUNTIME_SERVICES_MAPPED == 0 {
         return;
     }
@@ -367,6 +380,7 @@ pub fn selftest(info: &BootInfo) {
         0,
     ];
     let mut variables = CALLS.lock();
+
     // SAFETY: `function` is `GetNextVariableName` in the window; the
     // pointers are to this stack frame, with `size` bytes for the name,
     // which starts as the empty name to ask for the first variable.

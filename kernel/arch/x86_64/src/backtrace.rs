@@ -11,6 +11,7 @@ pub const MAX_FRAMES: usize = 64;
 /// point's frame holds, also ends it.
 pub fn frames(rbp: u64, stack: (u64, u64), read: impl Fn(u64) -> u64) -> impl Iterator<Item = u64> {
     let mut next = rbp;
+
     core::iter::from_fn(move || {
         let rbp = next;
         let inside = rbp % 8 == 0 && rbp >= stack.0 && rbp.checked_add(16)? <= stack.1;
@@ -18,6 +19,7 @@ pub fn frames(rbp: u64, stack: (u64, u64), read: impl Fn(u64) -> u64) -> impl It
             return None;
         }
         let saved = read(rbp);
+
         // A frame further out is at a higher address; anything else ends
         // the walk after this frame.
         next = if saved > rbp { saved } else { 0 };
@@ -85,6 +87,7 @@ mod tests {
                 [(at, at + 16), (at + 8, i + 1)]
             })
             .collect();
+
         let memory: HashMap<u64, u64> = memory.into_iter().collect();
         let n = frames(0x1000, (0x1000, 0x2000), |a| memory[&a]).count();
         assert_eq!(n, MAX_FRAMES);

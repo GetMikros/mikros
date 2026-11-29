@@ -19,6 +19,7 @@ pub const PIC_BASE: u8 = 32;
 pub const DEVICE_VECTORS: core::ops::Range<u8> = 48..240;
 /// The local APIC timer vector.
 pub const TIMER_VECTOR: u8 = 240;
+
 /// The vector of the interrupt that makes a processor look at its run
 /// queue again.
 pub const RESCHEDULE_VECTOR: u8 = 241;
@@ -54,6 +55,7 @@ const ICR_LOW: u32 = 0x300;
 const ICR_HIGH: u32 = 0x310;
 /// The ICR's delivery status bit, set while an interrupt is being sent.
 const ICR_PENDING: u32 = 1 << 12;
+
 /// ICR commands: INIT, level asserted, and a startup interrupt, whose
 /// vector is the page its code starts at.
 /// An ICR command for a fixed interrupt, to be combined with its
@@ -115,6 +117,7 @@ pub fn send_ipi(dest: u32, command: u32) {
         unsafe { write_msr(0x830, u64::from(dest) << 32 | u64::from(command)) };
     } else {
         write(ICR_HIGH, dest << 24);
+
         write(ICR_LOW, command);
         while read(ICR_LOW) & ICR_PENDING != 0 {
             core::hint::spin_loop();
@@ -144,6 +147,7 @@ fn mask_pics() {
     // only to wait between PIC writes.
     unsafe {
         let wait = || out8(0x80, 0);
+
         for (command, data, vector, wiring) in [
             (0x20, 0x21, PIC_BASE, 1 << 2),
             (0xA0, 0xA1, PIC_BASE + 8, 2),
@@ -152,6 +156,7 @@ fn mask_pics() {
             wait();
             out8(data, vector);
             wait();
+
             out8(data, wiring);
             wait();
             out8(data, 0x01);
@@ -176,6 +181,7 @@ impl IoApic {
     /// system interrupts from `gsi_base` on.
     fn map(id: u8, phys: u64, gsi_base: u32) -> IoApic {
         crate::reserved::reserve_mmio(phys, 0x20);
+
         let mut apic = IoApic {
             id,
             gsi_base,
@@ -237,6 +243,7 @@ pub fn route(gsi: u32, vector: u8, level: bool, active_low: bool) -> Result<Opti
             .ok_or(Error::NotFound)?;
         apic.id
     };
+
     let remapping = crate::iommu::remapping();
     let source = if remapping == Remapping::Off {
         None
@@ -270,6 +277,7 @@ pub fn route(gsi: u32, vector: u8, level: bool, active_low: bool) -> Result<Opti
         // top byte.
         boot_id() << 24
     };
+
     // The entry stays masked until its destination is set.
     apic.write(entry, LVT_MASKED);
     apic.write(entry + 1, high);
@@ -284,6 +292,7 @@ pub fn mask_line(gsi: u32, masked: bool) {
         return;
     };
     let low = apic.read(index);
+
     let low = if masked {
         low | LVT_MASKED
     } else {
@@ -301,12 +310,14 @@ pub fn has_x2apic() -> bool {
 /// NMI inputs the MADT names.
 fn init_local(madt: &[u8]) {
     let x2apic = has_x2apic();
+
     // SAFETY: IA32_APIC_BASE exists on every processor with an APIC,
     // which the feature check requires. The enable bit is set before the
     // x2APIC bit, as the processor requires.
     unsafe {
         let base = read_msr(IA32_APIC_BASE);
         write_msr(IA32_APIC_BASE, base | APIC_ENABLE);
+
         if x2apic {
             write_msr(IA32_APIC_BASE, base | APIC_ENABLE | APIC_X2);
         } else {
@@ -317,6 +328,7 @@ fn init_local(madt: &[u8]) {
             );
         }
     }
+
     X2APIC.store(x2apic, Ordering::Relaxed);
     init_lvts(madt);
 }
@@ -328,6 +340,7 @@ pub fn init_secondary(madt: &[u8]) {
     // boot processor uses one, which the caller checked.
     unsafe {
         let base = read_msr(IA32_APIC_BASE);
+
         write_msr(IA32_APIC_BASE, base | APIC_ENABLE);
         if x2apic() {
             write_msr(IA32_APIC_BASE, base | APIC_ENABLE | APIC_X2);
@@ -346,6 +359,7 @@ fn init_lvts(madt: &[u8]) {
         .into_iter()
         .filter(|&(needed, _)| max_lvt >= needed)
         .map(|(_, lvt)| lvt);
+
     for lvt in [LVT_TIMER, LVT_LINT0, LVT_LINT1, LVT_ERROR]
         .into_iter()
         .chain(optional)
@@ -364,6 +378,7 @@ fn init_lvts(madt: &[u8]) {
             1 => LVT_LINT1,
             _ => continue,
         };
+
         let polarity = if madt::active_low(flags) {
             LVT_ACTIVE_LOW
         } else {
@@ -393,6 +408,7 @@ pub fn init(info: &BootInfo) {
         } = e
         {
             let apic = IoApic::map(id, u64::from(address), gsi_base);
+
             for n in 0..apic.entries {
                 let index = 0x10 + 2 * n;
                 apic.write(index, apic.read(index) | LVT_MASKED);
@@ -410,6 +426,7 @@ pub fn init(info: &BootInfo) {
     BOOT_ID.store(id(), Ordering::Relaxed);
     crate::percpu::this().apic_id.store(id(), Ordering::Relaxed);
     crate::smp::find(madt, id());
+
     let mode = if X2APIC.load(Ordering::Relaxed) {
         "x2APIC"
     } else {

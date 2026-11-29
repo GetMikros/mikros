@@ -35,6 +35,7 @@ classes! {
     RESOURCE_LIVE,
     PROCESS_THREADS,
     PROCESS_HANDLES,
+
     PROCESS_EXCEPTION,
     PROCESS_STOPPED,
     PROCESS_SIGNALS,
@@ -55,6 +56,7 @@ classes! {
     CHANNEL_TRANSIT,
     CHANNEL_DYING,
     CHANNEL_NEXT,
+
     CHANNEL_HOLDER,
     CHANNEL_OUTER,
     CHANNEL_OBSERVER,
@@ -75,6 +77,7 @@ classes! {
     BTI_PIN,
     IOMMU,
     IOMMU_LOGGED,
+
     INTERRUPT_SLOTS,
     IO_APICS,
     RESERVED_RANGES,
@@ -95,6 +98,7 @@ classes! {
     TLB_SENDER,
     SPACE_DYNAMIC,
     FRAMES,
+
     PCIDS,
     SMP_APIC_IDS,
     SMP_BOOT_FEATURES,
@@ -124,6 +128,7 @@ pub(crate) fn acquire(class: Class, check: Check) {
     use core::sync::atomic::Ordering;
     let cpu = crate::cpu::this();
     let count = cpu.held_count.load(Ordering::Relaxed);
+
     for slot in cpu.held.iter().take(count) {
         let held = Class(slot.load(Ordering::Relaxed));
         let against = match check {
@@ -135,6 +140,7 @@ pub(crate) fn acquire(class: Class, check: Check) {
             violation(held, class);
         }
     }
+
     if let Some(slot) = cpu.held.get(count) {
         slot.store(class.0, Ordering::Relaxed);
     }
@@ -148,6 +154,7 @@ pub(crate) fn release(class: Class) {
     let cpu = crate::cpu::this();
     let count = cpu.held_count.load(Ordering::Relaxed);
     let tracked = count.min(cpu.held.len());
+
     if let Some(i) = (0..tracked)
         .rev()
         .find(|&i| cpu.held[i].load(Ordering::Relaxed) == class.0)
@@ -179,6 +186,7 @@ fn violation(held: Class, taking: Class) {
     static SEEN: [AtomicU64; 128] = [const { AtomicU64::new(0) }; 128];
     let pair = usize::from(held.0) * NAMES.len() + usize::from(taking.0);
     let bit = 1 << (pair % 64);
+
     if SEEN[pair / 64 % 128].fetch_or(bit, Ordering::Relaxed) & bit != 0 {
         return;
     }

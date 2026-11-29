@@ -9,6 +9,7 @@ pub const VENDOR: [u8; 16] = [
 ];
 /// The name of the variable.
 pub const NAME: &str = "MikrosBoot";
+
 /// `EFI_VARIABLE_NON_VOLATILE`, `EFI_VARIABLE_BOOTSERVICE_ACCESS` and
 /// `EFI_VARIABLE_RUNTIME_ACCESS`.
 pub const ATTRIBUTES: u32 = 7;
@@ -38,12 +39,14 @@ impl Attempts {
         if attributes != ATTRIBUTES || data.len() != SIZE {
             return None;
         }
+
         let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().expect("4 bytes"));
         let good = match word(4) {
             TRYING => false,
             GOOD => true,
             _ => return None,
         };
+
         let len = word(12) as usize;
         if word(0) != VERSION || len == 0 || len > NAME_MAX {
             return None;
@@ -84,6 +87,7 @@ pub fn choose(current: &str, previous: Option<&str>, read: Result<Option<Attempt
         version: String::from(version),
         write,
     };
+
     if current.len() > NAME_MAX {
         return boot(current, None);
     }
@@ -100,10 +104,12 @@ pub fn choose(current: &str, previous: Option<&str>, read: Result<Option<Attempt
             };
             boot(current, Some(write))
         }
+
         Some(a) if a.version == current.as_bytes() => match previous {
             Some(previous) if previous != current => boot(previous, None),
             _ => boot(current, None),
         },
+
         _ => {
             let write = Attempts {
                 good: false,
@@ -139,6 +145,7 @@ mod tests {
         assert_eq!(data[..16], [1, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 9, 0, 0, 0]);
         assert_eq!(&data[16..25], b"1.2-debug");
         assert!(data[25..].iter().all(|&b| b == 0));
+
         assert_eq!(
             Attempts::decode(7, &data),
             Some(attempts(true, 3, "1.2-debug"))
@@ -156,6 +163,7 @@ mod tests {
         let mut longer = data.to_vec();
         longer.push(0);
         assert_eq!(Attempts::decode(7, &longer), None, "size");
+
         let patched = |at: usize, value: u32| {
             let mut d = data;
             d[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -177,6 +185,7 @@ mod tests {
         assert_eq!(second.write, Some(attempts(false, 1, "2")));
         let third = choose("2", Some("1"), Ok(second.write));
         assert_eq!(third.version, "2");
+
         assert_eq!(third.write, Some(attempts(false, 0, "2")));
         let fallen = choose("2", Some("1"), Ok(third.write));
         assert_eq!(
@@ -212,6 +221,7 @@ mod tests {
     #[test]
     fn keeps_a_failed_version_without_a_previous_one() {
         let failed = Some(attempts(false, 0, "2"));
+
         for previous in [None, Some("2")] {
             let choice = choose("2", previous, Ok(failed.clone()));
             assert_eq!(
@@ -234,6 +244,7 @@ mod tests {
                 write: None
             }
         );
+
         let long = "x".repeat(65);
         let choice = choose(&long, Some("1"), Ok(None));
         assert_eq!(

@@ -30,6 +30,7 @@ fn write_table(disk: &mut [u8], lba: u64, entries: u64, parts: &[[u8; 128]]) {
     h[..8].copy_from_slice(SIGNATURE);
     h[8..12].copy_from_slice(&0x10000u32.to_le_bytes());
     h[12..16].copy_from_slice(&92u32.to_le_bytes());
+
     h[24..32].copy_from_slice(&lba.to_le_bytes());
     h[72..80].copy_from_slice(&entries.to_le_bytes());
     h[80..84].copy_from_slice(&16u32.to_le_bytes());
@@ -79,6 +80,7 @@ fn falls_back_to_the_backup_table() {
     // invalid primary table too.
     let mut d = disk(&two_roots());
     write_table(&mut d, 1, 2, &[entry(ROOT_TYPE, guid(9), 20, 39)]);
+
     d[2 * BLOCK + 16] ^= 1;
     let found = partitions(&mut d, BLOCK as u32, BLOCKS - 1).unwrap();
     assert_eq!(found[0].guid, guid(1));
@@ -100,6 +102,7 @@ fn chooses_the_partition_the_command_line_names() {
         guid(3)
     );
     let missing = system_partition(&found, Some(guid(7))).unwrap_err();
+
     assert_eq!(
         missing,
         Error::NotOne {
@@ -107,6 +110,7 @@ fn chooses_the_partition_the_command_line_names() {
             candidates: vec![guid(2), guid(3)],
         }
     );
+
     assert_eq!(
         missing.to_string(),
         "no partition 07070707-0707-0707-0707-070707070707 on the boot disk; \
@@ -136,6 +140,7 @@ fn needs_exactly_one_root_partition_without_the_option() {
         many.to_string()
             .starts_with("the boot disk has more than one")
     );
+
     let one = &found[..2];
     assert_eq!(system_partition(one, None).unwrap().guid, guid(2));
     let none = system_partition(&found[..1], None).unwrap_err();

@@ -39,6 +39,7 @@ impl Frames for Pool {
 /// The physical address, page size and entry bits that map `virt`.
 fn translate(pool: &mut Pool, root: u64, virt: u64) -> Option<(u64, u64, u64)> {
     let mut table = root;
+
     for level in (0..=3).rev() {
         let entry = pool.table(table)[index(virt, level)];
         if entry & PRESENT == 0 {
@@ -46,6 +47,7 @@ fn translate(pool: &mut Pool, root: u64, virt: u64) -> Option<(u64, u64, u64)> {
         }
         assert_eq!(entry & USER, 0, "user bit set");
         let page = 1u64 << (12 + 9 * level);
+
         if level == 0 || entry & HUGE != 0 {
             let phys = (entry & ADDR_MASK & !(page - 1)) + virt % page;
             return Some((phys, page, entry & !ADDR_MASK));
@@ -79,6 +81,7 @@ fn picks_the_largest_page_alignment_allows() {
     let mut mapper = Mapper::new(&mut pool, true).unwrap();
     let virt = DIRECT_MAP_BASE + GIB_1 - MIB_2 - PAGE_SIZE;
     let phys = GIB_1 - MIB_2 - PAGE_SIZE;
+
     mapper
         .map(
             virt,
@@ -93,6 +96,7 @@ fn picks_the_largest_page_alignment_allows() {
     assert_eq!(page_at(&mut pool, 0), Some(PAGE_SIZE));
     assert_eq!(page_at(&mut pool, PAGE_SIZE), Some(MIB_2));
     assert_eq!(page_at(&mut pool, PAGE_SIZE + MIB_2), Some(GIB_1));
+
     assert_eq!(
         page_at(&mut pool, PAGE_SIZE + MIB_2 + GIB_1),
         Some(PAGE_SIZE)
@@ -124,6 +128,7 @@ fn refuses_double_mappings_and_reports_exhaustion() {
         mapper.map(0x20_1000, 0, PAGE_SIZE, RX),
         Err(Error::AlreadyMapped(0x20_1000))
     );
+
     assert_eq!(
         mapper.map(0x20_0000, 0, MIB_2, RX),
         Err(Error::AlreadyMapped(0x20_0000))
@@ -159,6 +164,7 @@ fn builds_the_entry_tables() {
             Segment {
                 vaddr: KERNEL_RANGE_START + 0x4000,
                 mem_size: 0x1000,
+
                 offset: 0x3000,
                 file_size: 0x1000,
                 flags: 0,
@@ -187,6 +193,7 @@ fn builds_the_entry_tables() {
         entry(0x40_1000, 0x1ff, Kind::AcpiNvs),
         entry(0x60_0000, 0x200, Kind::Framebuffer),
     ];
+
     let placement = Placement {
         kernel: &kernel,
         layout,
@@ -208,6 +215,7 @@ fn builds_the_entry_tables() {
             (0x40_1000, 0x60_0000)
         ]
     );
+
     let bound = table_bound(&kernel, 0x2000, runs);
     assert!(
         pool.tables.len() as u64 <= bound,

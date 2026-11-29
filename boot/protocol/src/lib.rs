@@ -59,6 +59,7 @@ pub struct BootInfo {
     pub arch: u32,
     pub flags: u32,
     pub memory_map_phys: u64,
+
     pub memory_map_count: u64,
     pub memory_map_entry_size: u64,
     pub kernel_phys_base: u64,
@@ -80,12 +81,14 @@ pub struct BootInfo {
     /// Added in version 1.1: `boot_time` in nanoseconds, or zero when
     /// `BOOT_TIME_VALID` is clear.
     pub boot_time_ns: i64,
+
     /// Added in version 1.3: the PCI segment, bus, and device times 8
     /// plus function, of the function that provides the framebuffer,
     /// valid when `framebuffer_pci_valid` is 1.
     pub framebuffer_pci_segment: u16,
     pub framebuffer_pci_bus: u8,
     pub framebuffer_pci_devfn: u8,
+
     pub framebuffer_pci_valid: u8,
     pub reserved: [u8; 3],
     /// Added in version 1.4: the array of `modules_count` boot modules,
@@ -124,6 +127,7 @@ pub struct Framebuffer {
     pub size: u64,
     pub width: u32,
     pub height: u32,
+
     /// Pixels per line in memory.
     pub stride: u32,
     pub format: u32,
@@ -140,6 +144,7 @@ pub struct BootModule {
     /// The page-aligned address of the module's contents, zero when it
     /// has none.
     pub phys: u64,
+
     pub size: u64,
     /// The address and length of the module's UTF-8 path.
     pub path_phys: u64,
@@ -163,6 +168,7 @@ pub struct MemoryMapEntry {
 pub enum Kind {
     Usable = 1,
     BootloaderReclaimable = 2,
+
     KernelImage = 3,
     KernelStack = 4,
     BootImage = 5,
@@ -178,6 +184,7 @@ pub enum Kind {
     Bad = 14,
     /// Added in version 1.2, before which such code is `FirmwareRuntime`.
     FirmwareRuntimeCode = 15,
+
     /// Added in version 1.2, before which such I/O memory is `Mmio`.
     FirmwareRuntimeMmio = 16,
     /// Added in version 1.5: runtime services code whose pages may also
@@ -197,6 +204,7 @@ impl Kind {
             6 => Kind::PageTables,
             7 => Kind::AcpiReclaimable,
             8 => Kind::AcpiNvs,
+
             9 => Kind::FirmwareRuntime,
             10 => Kind::Mmio,
             11 => Kind::Framebuffer,
@@ -237,6 +245,7 @@ pub mod x86_64 {
     /// Ranges covered by the direct map must end at or below this physical
     /// address.
     pub const DIRECT_MAP_LIMIT: u64 = 64 << 40;
+
     /// The lowest and highest-plus-one physical addresses of the AP
     /// trampoline page.
     pub const AP_TRAMPOLINE_MIN: u64 = 0x1000;
@@ -336,6 +345,7 @@ mod tests {
         assert_eq!(offset_of!(Framebuffer, width), 0x10);
         assert_eq!(offset_of!(Framebuffer, format), 0x1C);
         assert_eq!(offset_of!(Framebuffer, reserved_mask), 0x2C);
+
         assert_eq!(size_of::<MemoryMapEntry>(), 24);
         assert_eq!(align_of::<MemoryMapEntry>(), 8);
         assert_eq!(offset_of!(MemoryMapEntry, kind), 0x10);
@@ -353,6 +363,7 @@ mod tests {
         assert_eq!(Kind::from_u32(18), None);
         assert!(Kind::FirmwareRuntimeMixed.in_direct_map());
         assert!(Kind::Usable.in_direct_map() && Kind::FirmwareRuntime.in_direct_map());
+
         assert!(Kind::ApTrampoline.in_direct_map() && Kind::FirmwareRuntimeCode.in_direct_map());
         for kind in [
             Kind::Mmio,
@@ -370,6 +381,7 @@ mod tests {
             Kind::FirmwareRuntimeMmio,
             Kind::FirmwareRuntimeMixed,
         ];
+
         for value in 1..=17 {
             let kind = Kind::from_u32(value).unwrap();
             assert_eq!(

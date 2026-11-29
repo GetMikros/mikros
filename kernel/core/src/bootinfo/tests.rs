@@ -12,6 +12,7 @@ fn sample() -> BootInfo {
         flags: 0b101,
         memory_map_phys: 0x1000,
         memory_map_count: 3,
+
         memory_map_entry_size: 24,
         kernel_phys_base: 0x20_0000,
         kernel_virt_base: 0xffff_ffff_8000_0000,
@@ -30,6 +31,7 @@ fn sample() -> BootInfo {
             width: 1280,
             height: 800,
             stride: 1280,
+
             format: 2,
             red_mask: 0xff_0000,
             green_mask: 0xff00,
@@ -44,6 +46,7 @@ fn sample() -> BootInfo {
         boot_time_ns: 1_793_577_600_000_000_000,
         framebuffer_pci_segment: 0,
         framebuffer_pci_bus: 3,
+
         framebuffer_pci_devfn: 2 * 8,
         framebuffer_pci_valid: 1,
         reserved: [0; 3],
@@ -98,6 +101,7 @@ fn reads_the_framebuffer_pci_function_only_from_version_1_3() {
     assert_eq!(decode(&data), Ok(without_modules(without_pci(info))));
     // Version 1.4 with the function marked not valid.
     let mut info = sample();
+
     info.framebuffer_pci_valid = 0;
     assert_eq!(decode(&encode(&info)), Ok(without_pci(info)));
     // A version 1.2 structure of the new size still counts as without.
@@ -117,6 +121,7 @@ fn reads_boot_modules_only_from_version_1_4() {
     data.truncate(0xF8);
     assert_eq!(decode(&data), Ok(without_modules(info)));
     let mut info = sample();
+
     info.version_minor = 3;
     assert_eq!(decode(&encode(&info)), Ok(without_modules(info)));
     let mut info = sample();
@@ -152,6 +157,7 @@ fn reads_boot_time_ns_only_with_version_and_size() {
     data[0x0A] = 1;
     info.version_minor = 1;
     assert_eq!(decode(&data), Ok(info));
+
     let mut info = sample();
     info.version_minor = 0;
     let given = info.boot_time_ns;
@@ -173,6 +179,7 @@ fn derives_no_boot_time_ns_that_does_not_fit() {
 fn takes_mapped_runtime_services_only_from_version_1_2() {
     let mut info = sample();
     info.flags |= flags::RUNTIME_SERVICES_MAPPED;
+
     for (minor, mapped) in [(0, false), (1, false), (2, true), (3, true)] {
         info.version_minor = minor;
         let decoded = decode(&encode(&info)).unwrap();
@@ -220,6 +227,7 @@ fn refuses_bad_headers() {
 #[test]
 fn decodes_memory_map_entries() {
     let mut data = Vec::new();
+
     for (start, pages, kind) in [
         (0u64, 159u64, Kind::Usable),
         (0x10_0000, 16, Kind::KernelImage),
@@ -230,6 +238,7 @@ fn decodes_memory_map_entries() {
         data.extend_from_slice(&[0; 4]);
         data.extend_from_slice(&[0xee; 8]);
     }
+
     assert_eq!(memory_map_size(2, 32), Ok(Some(64)));
     let entries: Vec<_> = memory_map(&data, 32).unwrap().collect();
     assert_eq!(entries.len(), 2);
@@ -256,6 +265,7 @@ fn checks_framebuffer_geometry() {
     // Framebuffer ranges listed out of order.
     let fb = Framebuffer {
         phys_base: 0x8000_0000,
+
         size: 832 * 600 * 4,
         width: 800,
         height: 600,
@@ -271,6 +281,7 @@ fn checks_framebuffer_geometry() {
     ];
     let check =
         |fb: &Framebuffer, map: &[MemoryMapEntry]| check_framebuffer(fb, map.iter().copied());
+
     assert_eq!(check(&fb, &map), Ok(()));
     let with = |change: fn(&mut Framebuffer)| {
         let mut f = fb;
@@ -289,6 +300,7 @@ fn checks_framebuffer_geometry() {
         with(|f| (f.stride, f.height) = (u32::MAX, u32::MAX)),
         Err(FramebufferError::TooSmall)
     );
+
     assert_eq!(
         with(|f| f.phys_base = u64::MAX - 4096),
         Err(FramebufferError::RangeOverflow)

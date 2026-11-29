@@ -30,6 +30,7 @@ pub fn content_lines(text: &str) -> Result<Vec<Line<'_>>, Error> {
             }
             return Err(error(number, ErrorKind::Tab));
         }
+
         if rest.trim_end().is_empty() || rest.starts_with('#') {
             continue;
         }
@@ -65,6 +66,7 @@ pub fn pair(text: &str, line: usize) -> Result<Pair<'_>, Error> {
     let Some((colon, _)) = split else {
         return Err(syntax("expected `key: value`"));
     };
+
     let key = &text[..colon];
     let first = key.chars().next().unwrap_or(' ');
     if key.is_empty() || key.ends_with(' ') || "-?:,[]{}#&*!|>'\"%@`".contains(first) {
@@ -93,9 +95,11 @@ fn before_comment(text: &str) -> &str {
 /// neither blank nor a comment.
 pub fn value(text: &str, line: usize) -> Result<String, Error> {
     let syntax = |what| error(line, ErrorKind::Syntax(what));
+
     let (value, rest) = match text.as_bytes()[0] {
         b'"' => double_quoted(&text[1..]).ok_or_else(|| syntax("invalid double-quoted string"))?,
         b'\'' => single_quoted(&text[1..]).ok_or_else(|| syntax("unterminated quoted string"))?,
+
         _ => {
             let plain = before_comment(text).trim_end_matches(is_blank);
             let first = plain.as_bytes()[0];
@@ -107,6 +111,7 @@ pub fn value(text: &str, line: usize) -> Result<String, Error> {
             return Ok(plain.to_string());
         }
     };
+
     if !before_comment(rest).trim_start_matches(is_blank).is_empty() {
         return Err(syntax("unexpected text after quoted string"));
     }
@@ -118,6 +123,7 @@ pub fn value(text: &str, line: usize) -> Result<String, Error> {
 fn double_quoted(text: &str) -> Option<(String, &str)> {
     let mut out = String::new();
     let mut chars = text.char_indices();
+
     while let Some((i, c)) = chars.next() {
         match c {
             '"' => return Some((out, &text[i + 1..])),
@@ -129,6 +135,7 @@ fn double_quoted(text: &str) -> Option<(String, &str)> {
                 '/' => '/',
                 _ => return None,
             }),
+
             c => out.push(c),
         }
     }
@@ -139,10 +146,12 @@ fn double_quoted(text: &str) -> Option<(String, &str)> {
 fn single_quoted(text: &str) -> Option<(String, &str)> {
     let mut out = String::new();
     let mut rest = text;
+
     loop {
         let quote = rest.find('\'')?;
         out.push_str(&rest[..quote]);
         rest = &rest[quote + 1..];
+
         match rest.strip_prefix('\'') {
             Some(after) => {
                 out.push('\'');

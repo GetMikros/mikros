@@ -72,6 +72,7 @@ impl Distro {
                 .unwrap_or_default()
         };
         let id = field("ID");
+
         let id_like = field("ID_LIKE");
         let words = id.split_whitespace().chain(id_like.split_whitespace());
         words
@@ -98,6 +99,7 @@ impl Distro {
             Distro::Debian | Distro::Ubuntu => &["sudo", "apt-get", "install"],
             Distro::Fedora => &["sudo", "dnf", "install"],
         };
+
         prefix
             .iter()
             .copied()
@@ -118,6 +120,7 @@ pub enum Source {
         debian: &'static str,
         fedora: &'static str,
     },
+
     /// With `cargo install` of this crate, which needs no privileges.
     Crate(&'static str),
     /// GDB with support for x86_64: `gdb-multiarch` on Debian and Ubuntu
@@ -163,6 +166,7 @@ pub const TOOLS: [Tool; 12] = [
     Tool {
         name: "QEMU",
         program: "qemu-system-x86_64",
+
         min_version: Version(8, 2, 0),
         source: Source::Package("qemu-system-x86"),
         probe: Probe::Version,
@@ -177,6 +181,7 @@ pub const TOOLS: [Tool; 12] = [
     },
     Tool {
         name: "mkfs.btrfs",
+
         program: "mkfs.btrfs",
         min_version: Version(6, 12, 0),
         source: Source::Package("btrfs-progs"),
@@ -192,6 +197,7 @@ pub const TOOLS: [Tool; 12] = [
     },
     Tool {
         name: "cargo-fuzz",
+
         program: "cargo-fuzz",
         min_version: Version(0, 13, 0),
         source: Source::Crate("cargo-fuzz"),
@@ -207,6 +213,7 @@ pub const TOOLS: [Tool; 12] = [
             debian: "python3-mako",
             fedora: "python3-mako",
         },
+
         probe: Probe::Python,
     },
     Tool {
@@ -235,6 +242,7 @@ pub const TOOLS: [Tool; 12] = [
     },
     Tool {
         name: "flex",
+
         program: "flex",
         min_version: Version(0, 0, 0),
         source: Source::Package("flex"),
@@ -250,6 +258,7 @@ pub const TOOLS: [Tool; 12] = [
     },
     Tool {
         name: "pkg-config",
+
         program: "pkg-config",
         min_version: Version(0, 0, 0),
         source: Source::Packages {
@@ -264,6 +273,7 @@ pub const TOOLS: [Tool; 12] = [
         name: "expat",
         program: "expat",
         min_version: Version(0, 0, 0),
+
         source: Source::Packages {
             arch: "expat",
             debian: "libexpat1-dev",
@@ -288,6 +298,7 @@ impl Tool {
             Source::Gdb => crate::debug::gdb(),
             _ => self.program,
         };
+
         let output = match self.probe {
             Probe::Version => Command::new(program).arg("--version").output(),
             Probe::Python => {
@@ -309,6 +320,7 @@ impl Tool {
         if matches!(self.source, Source::Gdb) && !debugs_x86_64(program) {
             return Status::Missing;
         }
+
         let text = String::from_utf8_lossy(&output.stdout);
         let first_line = text.lines().next().unwrap_or_default();
         match Version::find_in(first_line) {
@@ -322,6 +334,7 @@ impl Tool {
     pub fn install_command(&self, distro: Distro) -> Vec<String> {
         match self.source {
             Source::Package(package) => distro.install_command(package),
+
             Source::Packages {
                 arch,
                 debian,
@@ -331,6 +344,7 @@ impl Tool {
                 Distro::Debian | Distro::Ubuntu => debian,
                 Distro::Fedora => fedora,
             }),
+
             Source::Crate(name) => ["cargo", "install", name, "--locked"]
                 .map(String::from)
                 .to_vec(),
@@ -360,6 +374,7 @@ mod tests {
         assert_eq!(package(Distro::Arch), "python-mako");
         assert_eq!(package(Distro::Ubuntu), "python3-mako");
         let expat = TOOLS.iter().find(|t| t.name == "expat").unwrap();
+
         assert_eq!(
             expat.install_command(Distro::Fedora).last().unwrap(),
             "expat-devel"
@@ -394,6 +409,7 @@ mod tests {
             ),
             ("mkfs.btrfs, part of btrfs-progs v6.10.1", Version(6, 10, 1)),
         ];
+
         for (text, expected) in cases {
             assert_eq!(Version::find_in(text), Some(expected), "{text}");
         }
@@ -413,6 +429,7 @@ mod tests {
         let endeavour = "ID=endeavouros\nID_LIKE=arch\n";
         let fedora = "ID=fedora\n";
         let alpine = "ID=alpine\n";
+
         assert_eq!(Distro::from_os_release(ubuntu), Some(Distro::Ubuntu));
         assert_eq!(Distro::from_os_release(mint), Some(Distro::Ubuntu));
         assert_eq!(Distro::from_os_release(endeavour), Some(Distro::Arch));

@@ -33,6 +33,7 @@ const TILE_LETTER: Style = Style {
     weight: Weight::SemiBold,
     size: 26.447,
 };
+
 const NAME: Style = Style {
     weight: Weight::SemiBold,
     size: 13.224,
@@ -55,6 +56,7 @@ const ROW_SPACING: i32 = 212;
 /// and from the last row to the buttons' centers.
 const HEADING_Y: i32 = -167;
 const HEADING_TO_CARDS: i32 = 46;
+
 const CARDS_TO_BUTTONS: i32 = 255;
 /// The space the menu leaves free: above the heading, for the notice, and
 /// below the buttons' labels, for the hint at the bottom.
@@ -130,6 +132,7 @@ pub type Rect = (i32, i32, i32, i32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grid {
     pub per_row: usize,
+
     pub rows: usize,
     pub first: usize,
     pub shown: usize,
@@ -153,6 +156,7 @@ impl Menu {
     /// last rows are shown.
     pub fn grid(&self, width: i32, height: i32) -> Grid {
         let fit = (width - 2 * SIDE_MARGIN + CARD_SPACING - CARD_SIZE) / CARD_SPACING;
+
         let per_row = fit.max(1) as usize;
         let rows = self.cards.len().div_ceil(per_row).max(1);
         // The block from the heading to the buttons' labels, for one row.
@@ -169,6 +173,7 @@ impl Menu {
         let heading_y = height / 2 + HEADING_Y - (shown as i32 - 1) * ROW_SPACING / 2;
         let cards_y = heading_y + HEADING_TO_CARDS;
         let buttons_y = cards_y + (shown as i32 - 1) * ROW_SPACING + CARDS_TO_BUTTONS;
+
         Grid {
             per_row,
             rows,
@@ -190,6 +195,7 @@ impl Menu {
     fn place(&self, item: Item, width: i32, height: i32) -> (Rect, bool) {
         let grid = self.grid(width, height);
         let cx = width / 2;
+
         match item {
             Item::Card(index) => {
                 let (row, column) = (index / grid.per_row, index % grid.per_row);
@@ -200,6 +206,7 @@ impl Menu {
                 let shown = (grid.first..grid.first + grid.shown).contains(&row);
                 ((x, y, CARD_SIZE, CARD_SIZE), shown)
             }
+
             Item::Button(power) => {
                 let index = self.buttons.iter().position(|&b| b == power).unwrap_or(0);
                 let x = row_center(cx, index, self.buttons.len(), BUTTON_SPACING);
@@ -227,6 +234,7 @@ impl Menu {
         let cx = width / 2;
         let grid = self.grid(width, height);
         canvas.clear(BACKGROUND);
+
         text.draw_centered(
             canvas,
             "Choose a system to boot",
@@ -279,6 +287,7 @@ impl Menu {
             canvas.height() as i32,
         );
         let center = x + w / 2;
+
         let rect = |inset: f32| {
             (
                 x as f32 - inset,
@@ -307,6 +316,7 @@ impl Menu {
         } else {
             let size = ICON_SIZE as f32;
             let tile = (tile_x as f32, tile_y as f32, size, size);
+
             shape::fill_rounded_rect(canvas, tile, 15.0, card.color);
             let mut letter = [0; 4];
             let letter = card
@@ -333,6 +343,7 @@ impl Menu {
             .as_deref()
             .unwrap_or("Add boot entries to \\EFI\\Mikros\\entries.yaml");
         let width = (text.width(message, BODY) + 80).max(559) as f32;
+
         let rect = (
             cx as f32 - width / 2.0,
             (cy - 110) as f32 + 0.5,
@@ -353,6 +364,7 @@ impl Menu {
         );
         let center = ((x + w / 2) as f32, (y + h / 2) as f32);
         let focus = self.focus_of(Item::Button(power));
+
         let (fill, icon) = match focus {
             Some(FocusSource::Keyboard) => (SURFACE_FOCUSED, ICON_FOCUSED),
             _ => (SURFACE, ICON),
@@ -369,6 +381,7 @@ impl Menu {
         draw_power_icon(canvas, power, center, icon, fill);
         if focus.is_some() {
             let label_y = y + h / 2 + BUTTON_LABEL;
+
             text.draw_centered(
                 canvas,
                 power.label(),
@@ -450,6 +463,7 @@ fn draw_power_icon(
                 STROKE,
                 color,
             );
+
             let head = [at(1.57, -8.54), at(-3.85, -10.54), at(-1.28, -3.51)];
             shape::fill_polygon(canvas, &head, color);
         }
@@ -465,6 +479,7 @@ fn draw_power_icon(
             );
             shape::stroke_line(canvas, at(0.0, -9.68), at(0.0, -1.32), STROKE, color);
         }
+
         Power::FirmwareSettings => {
             let gear: Vec<(f32, f32)> = GEAR.iter().map(|&(dx, dy)| at(dx, dy)).collect();
             shape::fill_polygon(canvas, &gear, color);

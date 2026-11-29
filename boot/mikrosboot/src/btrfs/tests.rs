@@ -29,6 +29,7 @@ pub(crate) fn mkfs(name: &str, args: &[&str], fill: impl FnOnce(&Path)) -> Vec<u
         .arg(&image)
         .status()
         .expect("mkfs.btrfs is needed for these tests");
+
     assert!(status.success(), "mkfs.btrfs failed");
     let bytes = std::fs::read(&image).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -78,6 +79,7 @@ fn finds_entries_and_inodes() {
     let small = walk(&mut v, "small");
     assert_eq!(v.inode(small).unwrap().kind, Kind::File);
     assert_eq!(v.inode(small).unwrap().size, 6);
+
     let big = walk(&mut v, "big");
     assert_eq!(v.inode(big).unwrap().size, 300 * 1024 + 17);
     let file = walk(&mut v, "dir/sub/file");
@@ -95,6 +97,7 @@ fn finds_entries_and_inodes() {
         .into_iter()
         .map(|(name, _)| String::from_utf8(name).unwrap())
         .collect();
+
     names.sort();
     assert_eq!(names, ["big", "dir", "empty", "link", "small"]);
     assert!(v.is_subvolume_root(top).unwrap());
@@ -118,6 +121,7 @@ fn follows_entries_into_subvolumes() {
     assert_ne!(outer.subvolume, top.subvolume);
     assert_ne!(inner.subvolume, outer.subvolume);
     assert!(v.is_subvolume_root(inner).unwrap());
+
     let file = walk(&mut v, "outer/inner/file");
     assert_eq!(file.subvolume, inner.subvolume);
     assert_eq!(v.inode(file).unwrap().size, 7);
@@ -140,6 +144,7 @@ fn checks_tree_block_checksums() {
         offset: if kind == 0 { 0 } else { u64::MAX },
     };
     let mut items = Vec::new();
+
     v.search(root, all(0), all(u8::MAX), &mut items).unwrap();
     assert!(items.len() > 10);
     let physical = v.map(root.bytenr, 1).unwrap() as usize;
@@ -170,6 +175,7 @@ fn checks_the_superblock() {
     assert_eq!(Volume::open(bad).err(), Some(Error::SuperblockChecksum));
     let mut bad = image.clone();
     patch_superblock(&mut bad, |sb| sb[0x88] = 2);
+
     assert_eq!(Volume::open(bad).err(), Some(Error::Devices(2)));
     let mut bad = image.clone();
     patch_superblock(&mut bad, |sb| sb[0xbc] |= 0x80);
@@ -186,6 +192,7 @@ fn checks_the_superblock() {
 #[test]
 fn maps_only_single_and_dup_chunks() {
     let mut v = Volume::open(plain()).unwrap();
+
     v.chunks = vec![
         Chunk {
             logical: 0x10000,
@@ -196,6 +203,7 @@ fn maps_only_single_and_dup_chunks() {
         Chunk {
             logical: 0x20000,
             length: 0x1000,
+
             kind: 4 | DUP,
             physical: 0x60000,
         },
@@ -232,6 +240,7 @@ fn reads_files_and_links() {
         let node = walk(&mut v, path);
         assert_eq!(contents(&mut v, node), expected, "{path}");
     }
+
     let link = walk(&mut v, "link");
     assert_eq!(v.read_link(link).unwrap(), b"dir/sub/file");
     let file = walk(&mut v, "small");
@@ -256,6 +265,7 @@ fn checks_data_checksums() {
     let disk_bytenr = u64_at(&item, 21);
     let physical = v.map(disk_bytenr, 1).unwrap() as usize;
     let mut bad = image;
+
     bad[physical + 4096 + 5] ^= 1;
     let mut v = Volume::open(bad).unwrap();
     let big = walk(&mut v, "big");
@@ -280,6 +290,7 @@ fn decompresses_zstd_extents() {
         write(t, "noise", &noise(200 * 1024));
     });
     let mut v = Volume::open(image).unwrap();
+
     for (path, expected) in [
         ("inline", text(1500)),
         ("big", text(700 * 1024 + 3)),
@@ -288,6 +299,7 @@ fn decompresses_zstd_extents() {
         let node = walk(&mut v, path);
         assert_eq!(contents(&mut v, node), expected, "{path}");
     }
+
     // The large file is stored compressed.
     let big = walk(&mut v, "big");
     let extents = v.items(big, EXTENT_DATA).unwrap();
