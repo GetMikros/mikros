@@ -26,6 +26,7 @@ pub struct Window {
     /// Where the window lay before it was maximized or made fullscreen,
     /// which it goes back to.
     pub(super) restore: Option<Rect>,
+
     /// Whether the window demands attention: it was mapped below the
     /// focused window, and has not had the keyboard focus since.
     pub attention: bool,
@@ -68,12 +69,14 @@ impl Server {
                 continue;
             };
             let zone = panel.place(screen);
+
             match panel.edge {
                 Edge::Top => {
                     area.y = area.y.saturating_add(zone.height.max(0));
                     area.height = area.height.saturating_sub(zone.height.max(0));
                 }
                 Edge::Bottom => area.height = area.height.saturating_sub(zone.height.max(0)),
+
                 Edge::Left => {
                     area.x = area.x.saturating_add(zone.width.max(0));
                     area.width = area.width.saturating_sub(zone.width.max(0));
@@ -95,6 +98,7 @@ impl Server {
     pub fn windows(&self) -> Vec<Window> {
         let mut stack = self.windows.stack.borrow_mut();
         let area = self.work_area();
+
         let mapped: Vec<(SurfaceId, (i32, i32), bool)> = self
             .surfaces
             .iter()
@@ -117,6 +121,7 @@ impl Server {
                 }
                 let (width, height) = w.target.unwrap_or((width, height));
                 w.frame.width = width;
+
                 w.frame.height = height;
                 w.minimized = minimized;
                 // A fullscreen window lies at its output's corner and a
@@ -141,6 +146,7 @@ impl Server {
                         w.frame.width = width;
                         w.frame.height = height;
                     }
+
                     None => {
                         // A snapped window keeps the frame it had before.
                         if w.snapped.is_none()
@@ -150,6 +156,7 @@ impl Server {
                         }
                     }
                 }
+
                 true
             }
             None => false,
@@ -164,6 +171,7 @@ impl Server {
                 .and_then(|p| stack.iter().find(|w| w.surface == p))
                 .map(|w| w.frame);
             let frame = self.place(&stack, width, height, parent);
+
             // A new window gets the focus and the top when it was
             // activated with a token, when it is a child of the focused
             // window or when no window has the focus; otherwise it goes
@@ -186,12 +194,14 @@ impl Server {
                 target: None,
                 snapped: None,
             };
+
             if focus {
                 stack.push(window);
                 self.windows.to_focus.borrow_mut().push(id);
             } else {
                 let focused_at = stack.iter().position(|w| Some(w.surface) == focused);
                 let parent_at = parent_id.and_then(|p| stack.iter().position(|w| w.surface == p));
+
                 let at = focused_at
                     .unwrap_or(stack.len())
                     .max(parent_at.map_or(0, |p| p + 1));
@@ -209,6 +219,7 @@ impl Server {
         for id in &fresh {
             self.activation.waiting.remove(id);
         }
+
         let surfaces = &self.surfaces;
         self.activation.waiting.retain(|s| surfaces.contains_key(s));
         if let Some(&id) = fresh.last() {
@@ -238,6 +249,7 @@ impl Server {
     /// their order, to the top of the stack (MIKSPEC-0074.R5).
     pub fn raise(&mut self, surface: SurfaceId) {
         self.windows();
+
         let descends = |mut id: SurfaceId| {
             while let Some(parent) = self.parent_of(id) {
                 if parent == surface {
@@ -256,6 +268,7 @@ impl Server {
             .drain(..)
             .partition(|w| w.surface == surface || descends(w.surface));
         let frames: Vec<Rect> = raised.iter().map(|w| w.frame).collect();
+
         let mut stack = self.windows.stack.borrow_mut();
         *stack = kept;
         stack.extend(raised);
@@ -272,6 +285,7 @@ impl Server {
         change: impl FnOnce(&mut Window) -> R,
     ) -> Option<R> {
         self.windows();
+
         self.windows
             .stack
             .borrow_mut()
@@ -297,6 +311,7 @@ impl Server {
     /// while its buffer is of another size.
     pub(super) fn set_frame(&self, surface: SurfaceId, frame: Rect) {
         self.windows();
+
         if let Some(w) = self
             .windows
             .stack
@@ -313,6 +328,7 @@ impl Server {
     /// at `x`, `y`, when it is mapped.
     pub fn move_window(&self, surface: SurfaceId, x: i32, y: i32) {
         self.windows();
+
         if let Some(w) = self
             .windows
             .stack
@@ -331,6 +347,7 @@ impl Server {
     /// corner and stay inside the work area (MIKSPEC-0074.R4).
     fn place(&self, windows: &[Window], width: i32, height: i32, parent: Option<Rect>) -> Rect {
         let area = self.work_area();
+
         // In 64 bits, so that sizes of clients cannot overflow.
         let (ax, ay, aw, ah) = (
             i64::from(area.x),
@@ -361,6 +378,7 @@ impl Server {
             })
         };
         let step = i64::from(CASCADE);
+
         while near(x, y) && x + step + w <= ax + aw && y + step + h <= ay + ah {
             x += step;
             y += step;
@@ -399,12 +417,14 @@ pub(super) mod tests {
                 pending: SurfaceState::default(),
                 attached: false,
                 sync: None,
+
                 current: SurfaceState {
                     buffer: Some(buffer),
                     ..SurfaceState::default()
                 },
                 waiting: Vec::new(),
                 pending_frames: Vec::new(),
+
                 frames: Vec::new(),
                 xdg: None,
                 panel: None,
@@ -421,6 +441,7 @@ pub(super) mod tests {
         exclusive: bool,
     ) {
         let mut state = PanelState::new(7, edge);
+
         state.thickness = thickness;
         state.exclusive = exclusive;
         state.configured = true;
@@ -442,6 +463,7 @@ pub(super) mod tests {
     fn the_work_area_leaves_out_exclusive_panels_only() {
         let mut server = Server::new();
         server.set_screen((1280, 800));
+
         assert_eq!(
             server.work_area(),
             Rect {
@@ -455,6 +477,7 @@ pub(super) mod tests {
         panel(&mut server, 1, Edge::Top, 32, true);
         panel(&mut server, 2, Edge::Bottom, 48, true);
         panel(&mut server, 3, Edge::Left, 100, false);
+
         assert_eq!(
             server.work_area(),
             Rect {
@@ -490,6 +513,7 @@ pub(super) mod tests {
         toplevel(&mut server, 1, 10, (400, 300));
         toplevel(&mut server, 2, 11, (400, 300));
         toplevel(&mut server, 3, 12, (400, 300));
+
         assert_eq!(frames(&server), [(440, 250), (472, 282), (504, 314)]);
         let mut small = Server::new();
         small.set_screen((410, 310));
@@ -507,6 +531,7 @@ pub(super) mod tests {
         server.buffer_sizes.insert(11, (500, 320));
         server.surfaces.get_mut(&1).expect("made").current.buffer = Some(11);
         let windows = server.windows();
+
         assert_eq!(
             windows[0].frame,
             Rect {
@@ -526,6 +551,7 @@ pub(super) mod tests {
         toplevel(&mut server, 2, 11, (200, 100));
         assert_eq!(server.windows().len(), 2);
         server.surfaces.get_mut(&1).expect("made").current.buffer = None;
+
         assert_eq!(
             server
                 .windows()
@@ -563,6 +589,7 @@ pub(super) mod tests {
         toplevel(&mut server, 2, 11, (200, 100));
         toplevel(&mut server, 3, 12, (300, 200));
         child(&mut server, 2, 1);
+
         assert_eq!(order(&server), [1, 2, 3]);
         server.raise(1);
         assert_eq!(order(&server), [3, 1, 2]);
@@ -579,6 +606,7 @@ pub(super) mod tests {
         toplevel(&mut server, 1, 10, (400, 300));
         server.move_window(1, 0, 0);
         toplevel(&mut server, 2, 11, (200, 100));
+
         child(&mut server, 2, 1);
         toplevel(&mut server, 3, 12, (300, 400));
         child(&mut server, 3, 1);
@@ -595,6 +623,7 @@ pub(super) mod tests {
         toplevel(&mut server, 2, 11, (200, 100));
         server.surfaces.get_mut(&2).expect("made").xdg = Some(XdgState::windowed(None, true));
         let windows = server.windows();
+
         assert_eq!(
             windows.iter().map(|w| w.minimized).collect::<Vec<_>>(),
             [false, true]
@@ -612,6 +641,7 @@ pub(super) mod tests {
         toplevel(&mut server, 1, 10, (400, 300));
         toplevel(&mut server, 2, 11, (400, 300));
         let first = server.windows()[0].frame;
+
         server.take_damage();
         assert!(server.take_damage().is_empty());
         server.raise(2);
@@ -631,6 +661,7 @@ pub(super) mod tests {
         let mut state = XdgState::windowed(None, false);
         state.maximized = true;
         server.surfaces.get_mut(&2).expect("made").xdg = Some(state);
+
         server.buffer_sizes.insert(11, (1280, 768));
         server.surfaces.get_mut(&2).expect("made").current.buffer = Some(11);
         assert_eq!(frames(&server), [(0, 32)]);
@@ -648,6 +679,7 @@ pub(super) mod tests {
         server.set_screen((1280, 800));
         toplevel(&mut server, 1, 10, (400, 300));
         assert_eq!(frames(&server), [(440, 250)]);
+
         let mut state = XdgState::windowed(None, false);
         state.maximized = true;
         server.surfaces.get_mut(&1).expect("made").xdg = Some(state);
@@ -682,6 +714,7 @@ pub(super) mod tests {
         toplevel(&mut server, 1, 10, (400, 300));
         server.focus_new_windows();
         assert_eq!(server.keyboard_focus(), Some(1));
+
         toplevel(&mut server, 2, 11, (400, 300));
         toplevel(&mut server, 3, 12, (400, 300));
         server.focus_new_windows();
@@ -699,6 +732,7 @@ pub(super) mod tests {
         server.activation.waiting.insert(2);
         toplevel(&mut server, 2, 11, (400, 300));
         server.focus_new_windows();
+
         assert_eq!(server.keyboard_focus(), Some(2));
         assert!(server.activation.waiting.is_empty());
         toplevel(&mut server, 3, 12, (200, 100));
@@ -717,6 +751,7 @@ pub(super) mod tests {
         toplevel(&mut server, 2, 11, (400, 300));
         server.focus_new_windows();
         server.focus_keyboard(Some(2));
+
         assert_eq!(order(&server), [1, 2]);
         // A child of window 1 while window 2 has the focus.
         toplevel(&mut server, 3, 12, (200, 100));
@@ -745,6 +780,7 @@ pub(super) mod tests {
         let mut server = Server::new();
         server.set_screen((1280, 800));
         toplevel(&mut server, 1, 10, (400, 300));
+
         server.set_frame(
             1,
             Rect {
@@ -754,6 +790,7 @@ pub(super) mod tests {
                 height: 450,
             },
         );
+
         let shown = server.shown();
         assert_eq!(
             (shown[0].x, shown[0].y, shown[0].width, shown[0].height),
@@ -770,6 +807,7 @@ pub(super) mod tests {
         // A buffer of the frame's size: drawn as it is, and the frame follows
         // the buffer from then on.
         server.buffer_sizes.insert(12, (600, 450));
+
         server.surfaces.get_mut(&1).expect("made").current.buffer = Some(12);
         assert_eq!(server.windows()[0].target, None);
         server.buffer_sizes.insert(13, (640, 480));

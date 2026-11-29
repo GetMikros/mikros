@@ -9,6 +9,7 @@ pub enum Given {
     Now,
     /// Seconds since 1970, and nanoseconds after them.
     Epoch(i64, u32),
+
     /// A local time: today when it has no date, and in the zone of the
     /// run when it has no offset.
     Civil {
@@ -30,6 +31,7 @@ pub fn given(text: &str) -> Option<Given> {
         return epoch_of(epoch);
     }
     let (rest, offset) = zone(text)?;
+
     let (date, time) = match rest.split_once(['T', 't', ' ']) {
         Some((date, time)) => (Some(date_of(date)?), Some(time_of(time.trim_start())?)),
         None if rest.contains(':') => (None, Some(time_of(rest)?)),
@@ -52,6 +54,7 @@ fn epoch_of(text: &str) -> Option<Given> {
     if digits.is_empty() || !all_digits(digits) {
         return None;
     }
+
     let seconds: i64 = digits.parse().ok()?;
     let nanos = nanos_of(fraction)?;
     Some(match (negative, nanos) {
@@ -71,6 +74,7 @@ fn nanos_of(fraction: &str) -> Option<u32> {
         return None;
     }
     let mut nanos = 0;
+
     let mut scale = 1_000_000_000;
     for b in fraction.bytes().take(9) {
         scale /= 10;
@@ -85,6 +89,7 @@ fn zone(text: &str) -> Option<(&str, Option<i32>)> {
     for name in ["Z", "UTC", "GMT"] {
         if text.len() > name.len() && text.is_char_boundary(text.len() - name.len()) {
             let (rest, end) = text.split_at(text.len() - name.len());
+
             // A `Z` takes no space before it; the names may.
             if end.eq_ignore_ascii_case(name)
                 && (name == "Z"
@@ -95,6 +100,7 @@ fn zone(text: &str) -> Option<(&str, Option<i32>)> {
             }
         }
     }
+
     // An offset follows a time, after its last colon or digit.
     let Some(at) = text.rfind(['+', '-']) else {
         return Some((text, None));
@@ -110,12 +116,14 @@ fn zone(text: &str) -> Option<(&str, Option<i32>)> {
         1
     };
     let offset = &sign_and_offset[1..];
+
     let (hours, minutes) = match (offset.len(), offset.split_once(':')) {
         (_, Some((h, m))) if h.len() == 2 && m.len() == 2 => (h, m),
         (2, None) => (offset, "00"),
         (4, None) => offset.split_at(2),
         _ => return None,
     };
+
     if !all_digits(hours) || !all_digits(minutes) {
         return None;
     }
@@ -136,6 +144,7 @@ fn date_of(text: &str) -> Option<(i64, u32, u32)> {
     if !all_digits(year) || !all_digits(month) || !all_digits(day) {
         return None;
     }
+
     let (year, month, day): (i64, u32, u32) =
         (year.parse().ok()?, month.parse().ok()?, day.parse().ok()?);
     let length = match month {
@@ -155,6 +164,7 @@ fn time_of(text: &str) -> Option<(u32, u32, u32, u32)> {
     if !(2..=3).contains(&parts.len()) || parts.iter().any(|p| p.len() != 2 || !all_digits(p)) {
         return None;
     }
+
     if parts.len() == 2 && !fraction.is_empty() {
         return None;
     }
@@ -195,6 +205,7 @@ mod tests {
             given("@1794733687.5"),
             Some(Given::Epoch(1_794_733_687, 500_000_000))
         );
+
         assert_eq!(given("@-1.25"), Some(Given::Epoch(-2, 750_000_000)));
         assert_eq!(given("@-3"), Some(Given::Epoch(-3, 0)));
         for bad in ["@", "@x", "@1.x", "@--1"] {
@@ -211,6 +222,7 @@ mod tests {
             given("2026-11-15T10:08:07"),
             civil(day, (10, 8, 7, 0), None)
         );
+
         assert_eq!(
             given("2026-11-15 10:08:07.25"),
             civil(day, (10, 8, 7, 250_000_000), None)
@@ -232,6 +244,7 @@ mod tests {
             given("2026-11-15 10:08:07+01:00"),
             civil(day, time, Some(3600))
         );
+
         assert_eq!(
             given("2026-11-15 10:08:07 -0530"),
             civil(day, time, Some(-19_800))

@@ -26,6 +26,7 @@ pub struct Modes {
     pub app_cursor: bool,
     /// DECKPAM: the keypad sends application sequences.
     pub app_keypad: bool,
+
     /// IRM: printing inserts rather than replaces.
     pub insert: bool,
     /// DECOM: cursor positions are relative to the scroll region.
@@ -45,6 +46,7 @@ impl Default for Modes {
             cursor_visible: true,
             app_cursor: false,
             app_keypad: false,
+
             insert: false,
             origin: false,
             reverse: false,
@@ -76,6 +78,7 @@ pub struct Screen {
     cursor: Cursor,
     /// The cursor saved by DECSC on each screen.
     saved: [Cursor; 2],
+
     /// The scroll region, from `top` to `bottom`, both included.
     top: usize,
     bottom: usize,
@@ -91,6 +94,7 @@ pub struct Screen {
 impl Screen {
     pub fn new(cols: usize, rows: usize) -> Screen {
         let (cols, rows) = (cols.max(1), rows.max(1));
+
         Screen {
             cols,
             rows,
@@ -100,6 +104,7 @@ impl Screen {
             cursor: Cursor::default(),
             saved: [Cursor::default(); 2],
             top: 0,
+
             bottom: rows - 1,
             tabs: (0..cols).map(|c| c % TAB_WIDTH == 0).collect(),
             modes: Modes::default(),
@@ -158,6 +163,7 @@ impl Screen {
         }
         let (cursor, region) = (self.cursor, (self.top, self.bottom));
         self.on_alternate = false;
+
         self.cursor = self.saved[0];
         (self.top, self.bottom) = (0, self.rows - 1);
         self.write(bytes);
@@ -225,6 +231,7 @@ impl Screen {
             }
             new
         };
+
         self.primary = copy(&self.primary);
         self.alternate = copy(&self.alternate);
         self.cols = cols;
@@ -267,6 +274,7 @@ impl Screen {
                 sub,
                 last,
             } => self.csi(&intermediates, &params, &sub, last),
+
             Action::Esc {
                 intermediates,
                 last,
@@ -282,6 +290,7 @@ impl Screen {
             false => c,
         };
         let width = columns(c);
+
         if width == 0 {
             return;
         }
@@ -302,6 +311,7 @@ impl Screen {
             self.cursor.col = 0;
             self.line_feed();
         }
+
         let (row, col) = (self.cursor.row, self.cursor.col);
         if self.modes.insert {
             self.insert_cells(width);
@@ -327,6 +337,7 @@ impl Screen {
                 ..pen
             };
         }
+
         self.dirty[row] = true;
         self.last = Some(c);
         if col + width >= self.cols {
@@ -355,6 +366,7 @@ impl Screen {
                 self.cursor.pending_wrap = false;
                 self.cursor.col = self.cursor.col.saturating_sub(1);
             }
+
             0x09 => self.tab_forward(1),
             0x0A..=0x0C => {
                 self.line_feed();
@@ -362,6 +374,7 @@ impl Screen {
                     self.cursor.col = 0;
                 }
             }
+
             0x0D => {
                 self.cursor.pending_wrap = false;
                 self.cursor.col = 0;
@@ -408,6 +421,7 @@ impl Screen {
         let blank = Cell::blank(&self.cursor.pen);
         let grid = self.grid_mut();
         let region = &mut grid[top * cols..(bottom + 1) * cols];
+
         if up {
             region.rotate_left(n * cols);
             region[(span - n) * cols..].fill(blank);
@@ -453,6 +467,7 @@ impl Screen {
         if from >= to {
             return;
         }
+
         self.clear_wide_at(row, from);
         self.clear_wide_at(row, to - 1);
         let cols = self.cols;
@@ -469,12 +484,14 @@ impl Screen {
                     self.erase(r, 0, self.cols);
                 }
             }
+
             1 => {
                 for r in 0..row {
                     self.erase(r, 0, self.cols);
                 }
                 self.erase(row, 0, col + 1);
             }
+
             // 3 also clears the scrollback, which there is none of.
             2 | 3 => {
                 for r in 0..self.rows {
@@ -548,6 +565,7 @@ impl Screen {
                 self.cursor.row = row.saturating_sub(n(0)).max(top);
                 self.cursor.pending_wrap = false;
             }
+
             (b"", b'B' | b'e') => {
                 let bottom = if row <= self.bottom {
                     self.bottom
@@ -566,6 +584,7 @@ impl Screen {
                 self.cursor.col = col.saturating_sub(n(0));
                 self.cursor.pending_wrap = false;
             }
+
             (b"", b'E') => {
                 self.cursor.row = (row + n(0)).min(self.bottom.max(row));
                 self.cursor.col = 0;
@@ -579,6 +598,7 @@ impl Screen {
                 self.cursor.col = 0;
                 self.cursor.pending_wrap = false;
             }
+
             (b"", b'G' | b'`') => {
                 self.cursor.col = (n(0) - 1).min(self.cols - 1);
                 self.cursor.pending_wrap = false;
@@ -594,6 +614,7 @@ impl Screen {
             (b"", b'S') => self.scroll_up(n(0)),
             (b"", b'T') if params.len() <= 1 => self.scroll_down(n(0)),
             (b"", b'X') => self.erase(row, col, col + n(0)),
+
             (b"", b'Z') => self.tab_back(n(0)),
             (b"", b'b') => {
                 if let Some(c) = self.last {
@@ -623,6 +644,7 @@ impl Screen {
                 }
             }
             (b"", b'm') => crate::emulator::sgr::sgr(&mut self.cursor.pen, params, sub),
+
             (b"", b'n') => match p(0) {
                 5 => self.responses.extend_from_slice(b"\x1b[0n"),
                 6 => {
@@ -640,6 +662,7 @@ impl Screen {
                     .copied()
                     .flatten()
                     .map_or(self.rows, |b| b as usize);
+
                 let bottom = bottom.min(self.rows).max(1) - 1;
                 if top < bottom {
                     self.top = top;
@@ -658,6 +681,7 @@ impl Screen {
                 self.top = 0;
                 self.bottom = self.rows - 1;
             }
+
             _ => {}
         }
     }

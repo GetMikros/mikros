@@ -27,6 +27,7 @@ pub enum Role {
     Panel,
     /// The cursor of its client's pointer.
     Cursor,
+
     /// A surface within a parent (`wl_subsurface`).
     Subsurface,
     /// A layer surface (`zwlr_layer_surface_v1`).
@@ -40,6 +41,7 @@ pub enum Role {
 pub struct SurfaceState {
     /// The buffer, or None for no buffer.
     pub buffer: Option<BufferId>,
+
     /// The points on kernel timelines of the buffer, which its client
     /// reaches once the buffer holds what it drew, and which the
     /// compositor reaches once it no longer reads the buffer.
@@ -55,6 +57,7 @@ pub struct SurfaceState {
     pub input: Option<Vec<(bool, Rect)>>,
     pub scale: i32,
     pub transform: u32,
+
     /// How far the buffer moves from the last one, which the next commit
     /// applies.
     pub offset: (i32, i32),
@@ -73,6 +76,7 @@ impl Default for SurfaceState {
             damage: Vec::new(),
             buffer_damage: Vec::new(),
             opaque: Vec::new(),
+
             input: None,
             scale: 1,
             transform: wl_output_transform::NORMAL,
@@ -91,6 +95,7 @@ pub struct Surface {
     pub client: super::ClientId,
     pub object: ObjectId,
     pub role: Role,
+
     pub pending: SurfaceState,
     /// Whether a buffer was attached, or none, since the last commit.
     pub(super) attached: bool,
@@ -106,6 +111,7 @@ pub struct Surface {
     /// committed state, which the next frame answers.
     pub(super) pending_frames: Vec<ObjectId>,
     pub frames: Vec<ObjectId>,
+
     /// The state of its xdg_surface, once it has one.
     pub xdg: Option<super::xdg::XdgState>,
     /// The state of its panel, while it has one.
@@ -121,6 +127,7 @@ pub struct Surface {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Waiting {
     pub buffer: BufferId,
+
     pub acquire: Point,
     pub release: Option<Point>,
     pub damage: Vec<Rect>,
@@ -162,6 +169,7 @@ fn bounds(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
         .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
         .map(|(x0, y0, x1, y1)| Rect {
             x: x0,
+
             y: y0,
             width: x1.saturating_sub(x0),
             height: y1.saturating_sub(y0),
@@ -176,6 +184,7 @@ impl SurfaceState {
         if self.damage.len() + self.buffer_damage.len() <= DAMAGE_MAX {
             return;
         }
+
         let all: Vec<Rect> = self
             .damage
             .drain(..)
@@ -215,6 +224,7 @@ impl Server {
                 id,
                 wl_surface::Request::decode(request.opcode, args).map_err(decoded)?,
             ),
+
             Resource::Region => self.region(
                 request,
                 wl_region::Request::decode(request.opcode, args).map_err(decoded)?,
@@ -253,6 +263,7 @@ impl Server {
                         pending: SurfaceState::default(),
                         attached: false,
                         sync: None,
+
                         current: SurfaceState::default(),
                         waiting: Vec::new(),
                         pending_frames: Vec::new(),
@@ -289,10 +300,12 @@ impl Server {
                 c.destroy(request.object);
                 return Ok(());
             }
+
             wl_region::Request::Add {
                 x,
                 y,
                 width,
+
                 height,
             } => (
                 true,
@@ -308,6 +321,7 @@ impl Server {
                 x,
                 y,
                 width,
+
                 height,
             } => (
                 false,
@@ -341,6 +355,7 @@ impl Server {
         let Some(region) = region else {
             return Ok(None);
         };
+
         let c = self
             .clients
             .get(&request.client)
@@ -370,6 +385,7 @@ impl Server {
                 }
                 self.forget_surface_subsurfaces(imports, id);
                 self.layers.surfaces.remove(&id);
+
                 self.dismiss_popups_of(id);
                 self.popups.popups.remove(&id);
                 self.update_layer_focus();
@@ -385,6 +401,7 @@ impl Server {
                         "attach with an offset",
                     ));
                 }
+
                 let buffer = match buffer {
                     None => None,
                     Some(object) => {
@@ -395,6 +412,7 @@ impl Server {
                         }
                     }
                 };
+
                 let surface = self.surface_mut(id)?;
                 surface.pending.buffer = buffer;
                 surface.pending.offset = (x, y);
@@ -408,6 +426,7 @@ impl Server {
                 height,
             } => {
                 let pending = &mut self.surface_mut(id)?.pending;
+
                 pending.damage.push(Rect {
                     x,
                     y,
@@ -424,6 +443,7 @@ impl Server {
                 height,
             } => {
                 let pending = &mut self.surface_mut(id)?.pending;
+
                 pending.buffer_damage.push(Rect {
                     x,
                     y,
@@ -441,6 +461,7 @@ impl Server {
                 c.create(callback, &wl_callback::INTERFACE, 1, Resource::Callback)?;
                 self.surface_mut(id)?.pending_frames.push(callback.0);
             }
+
             wl_surface::Request::SetOpaqueRegion { region } => {
                 let rects = self.region_of(request, region)?.unwrap_or_default();
                 self.surface_mut(id)?.pending.opaque = rects;
@@ -457,6 +478,7 @@ impl Server {
                         "an unknown transform",
                     ));
                 };
+
                 if transform > wl_output_transform::FLIPPED_270 {
                     return Err(error(
                         wl_surface::error::INVALID_TRANSFORM,
@@ -472,6 +494,7 @@ impl Server {
                 }
                 self.surface_mut(id)?.pending.scale = scale;
             }
+
             wl_surface::Request::Offset { x, y } => {
                 self.surface_mut(id)?.pending.offset = (x, y);
             }
@@ -499,6 +522,7 @@ impl Server {
         self.check_commit(request, id)?;
         self.check_panel_commit(id)?;
         self.check_layer_commit(id)?;
+
         self.check_points(id)?;
         self.check_viewport(id)?;
         let staged = self.stage(id);
@@ -528,6 +552,7 @@ impl Server {
             damage: std::mem::take(&mut pending.damage),
             buffer_damage: std::mem::take(&mut pending.buffer_damage),
             offset: std::mem::take(&mut pending.offset),
+
             opaque: pending.opaque.clone(),
             input: pending.input.clone(),
             scale: pending.scale,
@@ -535,6 +560,7 @@ impl Server {
             materials: pending.materials.clone(),
             viewport: pending.viewport,
         };
+
         Staged {
             state,
             attached,
@@ -553,6 +579,7 @@ impl Server {
         staged: Staged,
     ) {
         self.apply_state(client, id, staged);
+
         self.cascade(client, id);
         self.collect(imports);
     }
@@ -568,6 +595,7 @@ impl Server {
         // The feedback of content that this commit gives up.
         let mut discarded = Vec::new();
         let mut replaced = false;
+
         let surface = self.surfaces.get_mut(&id).expect("a checked surface");
         let current = &mut surface.current;
         // A new buffer, or new areas of its materials, change what the
@@ -590,6 +618,7 @@ impl Server {
                         surface.waiting[0].damage.extend(oldest.damage);
                         discarded.extend(oldest.feedback);
                     }
+
                     surface.waiting.push(Waiting {
                         buffer,
                         acquire,
@@ -606,6 +635,7 @@ impl Server {
                         self.releases.extend(w.release);
                         discarded.extend(w.feedback);
                     }
+
                     replaced = true;
                     current.buffer = buffer;
                     current.acquire = None;
@@ -622,6 +652,7 @@ impl Server {
         current.transform = staged_state.transform;
         current.offset = staged_state.offset;
         current.materials = staged_state.materials;
+
         current.viewport = staged_state.viewport;
         surface.frames.extend(frames);
         self.committed(client, id);
@@ -651,6 +682,7 @@ impl Server {
                 damage.extend(&w.damage);
                 discarded.extend(std::mem::take(&mut w.feedback));
             }
+
             let shown = &mut settled[newest];
             damage.extend(&shown.damage);
             s.current.buffer = Some(shown.buffer);
@@ -674,6 +706,7 @@ impl Server {
             let Some(c) = self.clients.get_mut(&surface.client) else {
                 continue;
             };
+
             for callback in surface.frames.drain(..) {
                 wl_callback::send_done(&mut c.out, callback, time);
                 c.destroy(callback);
@@ -718,6 +751,7 @@ pub(super) mod tests {
             client.send(&mut server, 3, 1, vec![Arg::NewId(NewId(id))]);
         }
         assert_eq!(client.error(&mut server), None);
+
         client.send(
             &mut server,
             3,
@@ -739,6 +773,7 @@ pub(super) mod tests {
             let opcode = if i % 2 == 0 { 1 } else { 2 };
             client.send(&mut server, 5, opcode, rect_args(i, 0, 1, 1));
         }
+
         assert_eq!(client.error(&mut server), None);
         client.send(&mut server, 5, 1, rect_args(0, 0, 1, 1));
         assert_eq!(
@@ -758,6 +793,7 @@ pub(super) mod tests {
         assert_eq!(surface(&server).pending.damage.len(), DAMAGE_MAX / 2);
         client.send(&mut server, 4, 2, rect_args(300, 300, 10, 10));
         assert_eq!(client.error(&mut server), None);
+
         let pending = &surface(&server).pending;
         assert_eq!(
             pending.damage,
@@ -781,6 +817,7 @@ pub(super) mod tests {
         assert_eq!(surface(&server).current, SurfaceState::default());
         client.send(&mut server, 4, 6, vec![]);
         let current = &surface(&server).current;
+
         let rect = Rect {
             x: 1,
             y: 2,
@@ -803,6 +840,7 @@ pub(super) mod tests {
             1,
             vec![Arg::Int(0), Arg::Int(0), Arg::Int(10), Arg::Int(10)],
         );
+
         client.send(
             &mut server,
             5,
@@ -820,6 +858,7 @@ pub(super) mod tests {
         client.send(&mut server, 4, 6, vec![]);
         assert_eq!(surface(&server).current.opaque.len(), 2);
         assert!(!surface(&server).current.opaque[1].0);
+
         server.frames_done(16);
         let events = client.events(&mut server, &|id| match id {
             1 => &wl_display::EVENTS,
@@ -839,6 +878,7 @@ pub(super) mod tests {
             client.error(&mut server),
             Some(wl_surface::error::INVALID_SCALE)
         );
+
         let client = with_surface(&mut server);
         client.send(
             &mut server,
@@ -858,6 +898,7 @@ pub(super) mod tests {
             1,
             vec![Arg::Object(Some(3)), Arg::Int(0), Arg::Int(0)],
         );
+
         assert_eq!(
             client.error(&mut server),
             Some(wl_display::error::INVALID_OBJECT)

@@ -23,6 +23,7 @@ impl Server {
         if !changed {
             return;
         }
+
         let objects: Vec<(ClientId, ObjectId)> = self
             .clients
             .iter()
@@ -33,6 +34,7 @@ impl Server {
                     .map(move |(&id, _)| (client, id))
             })
             .collect();
+
         for (client, object) in objects {
             self.send_theme(client, object);
         }
@@ -47,6 +49,7 @@ impl Server {
         let theme = &self.theme;
         let [red, green, blue] = theme.accent.map(u32::from);
         mikros_theme_v1::send_accent(&mut c.out, object, red, green, blue);
+
         let scheme = match theme.scheme {
             Scheme::Light => 1,
             Scheme::Dark => 2,
@@ -78,6 +81,7 @@ mod tests {
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         client.bind(&mut server, 2, &mikros_theme_v1::INTERFACE, 3);
+
         let sent: Vec<_> = events(&mut server, &client)
             .into_iter()
             .filter(|e| e.0 == 3)
@@ -97,6 +101,7 @@ mod tests {
         assert_eq!(sent.len(), 4);
         assert_eq!(sent[1].2, [Arg::Uint(2)]);
         server.set_theme(theme.clone());
+
         assert!(events(&mut server, &client).is_empty());
         // Nor does the cursor theme, which clients do not get.
         server.set_theme(Theme {

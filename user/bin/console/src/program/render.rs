@@ -35,6 +35,7 @@ pub struct Renderer {
     pixels: *mut u32,
     /// Pixels per line of the buffer.
     stride: usize,
+
     regular: Font,
     bold: Font,
     glyphs: HashMap<(char, bool), Option<Glyph>>,
@@ -65,6 +66,7 @@ impl Renderer {
             .get_resources()
             .await
             .map_err(|e| format!("GetResources: {e:?}"))?;
+
         let connector = resources
             .resources
             .connectors
@@ -82,6 +84,7 @@ impl Renderer {
             .or(connector.modes.first())
             .map(copy)
             .ok_or("no mode")?;
+
         let buffer = match display
             .create_dumb_buffer(mode.width, mode.height, XRGB8888)
             .await
@@ -103,6 +106,7 @@ impl Renderer {
                 &mut address,
             )
         };
+
         if status != mikros_rt::OK {
             return Err(format!("mapping the buffer: {status}"));
         }
@@ -119,6 +123,7 @@ impl Renderer {
                 fitting.push((s, regular.cell.1));
             }
         }
+
         let size = fitting
             .iter()
             .min_by_key(|&&(s, row)| (row.abs_diff(ROW_TARGET), std::cmp::Reverse(s)))
@@ -132,6 +137,7 @@ impl Renderer {
             mode,
             buffer,
             pixels: address as *mut u32,
+
             stride,
             regular,
             bold,
@@ -162,6 +168,7 @@ impl Renderer {
         let (cw, ch) = self.regular.cell;
         let mut fg = pixel(cell.fg, FOREGROUND);
         let mut bg = pixel(cell.bg, BACKGROUND);
+
         if (cell.attrs & REVERSE != 0) != invert {
             std::mem::swap(&mut fg, &mut bg);
         }
@@ -169,6 +176,7 @@ impl Renderer {
             // Dim text is drawn halfway to the background.
             fg = blend(fg, bg, 128);
         }
+
         let width = if cell.width == Width::Wide {
             2 * cw
         } else {
@@ -193,11 +201,13 @@ impl Renderer {
                 let baseline = self.regular.baseline as i32;
                 let (w, rows, left, top) = (glyph.width, glyph.rows, glyph.left, glyph.top);
                 let coverage = glyph.coverage.clone();
+
                 for gy in 0..rows {
                     for gx in 0..w {
                         let a = coverage[gy * w + gx];
                         let x = x0 as i32 + left + gx as i32;
                         let y = y0 as i32 + baseline - top + gy as i32;
+
                         if a > 0
                             && x >= x0 as i32
                             && y >= y0 as i32
@@ -225,10 +235,12 @@ impl Renderer {
         let (cols, grid_rows) = self.grid();
         let reverse = screen.modes.reverse;
         let cursor = screen.cursor();
+
         for &row in rows {
             if row >= screen.rows() || top + row >= grid_rows {
                 continue;
             }
+
             for col in 0..cols.min(screen.cols()) {
                 let cell = *screen.cell(row, col);
                 if cell.width == Width::Continuation {
@@ -249,6 +261,7 @@ impl Renderer {
             true => damage(rows, ch, w, h),
             false => Vec::new(),
         };
+
         let whole = Rect {
             x: 0,
             y: 0,
@@ -268,6 +281,7 @@ impl Renderer {
                 colorspace: Colorspace::Default,
                 hdr: None,
             }],
+
             planes: vec![PlaneState {
                 plane: 1,
                 crtc: 1,
@@ -285,6 +299,7 @@ impl Renderer {
             Ok(Err(status)) => return Err(status),
             Err(_) => return Err(Status::PeerClosed),
         };
+
         loop {
             match self.display.next_event().await {
                 Ok(DisplayEvent::OnCommitComplete(c)) if c.commit_id == id => break,
@@ -306,6 +321,7 @@ const DAMAGE_MAX: usize = 16;
 /// commit takes.
 fn damage(rows: &[usize], ch: u32, width: u32, height: u32) -> Vec<Rect> {
     let mut runs: Vec<(u32, u32)> = Vec::new();
+
     for &row in rows {
         let row = row as u32;
         match runs.last_mut() {
@@ -317,10 +333,12 @@ fn damage(rows: &[usize], ch: u32, width: u32, height: u32) -> Vec<Rect> {
     if runs.len() > DAMAGE_MAX {
         runs = vec![(runs[0].0, runs[runs.len() - 1].1)];
     }
+
     runs.into_iter()
         .filter_map(|(first, end)| {
             let y = first * ch;
             let bottom = (end * ch).min(height);
+
             (bottom > y).then(|| Rect {
                 x: 0,
                 y: y as i32,

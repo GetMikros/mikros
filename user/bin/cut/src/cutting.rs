@@ -56,6 +56,7 @@ impl List {
     pub fn parse(text: &str) -> Result<List, String> {
         let invalid = |why: &str| Err(format!("invalid list {text}: {why}"));
         let mut ranges = Vec::new();
+
         for item in text.split(',') {
             let number = |n: &str| n.parse::<usize>().ok().filter(|n| *n > 0);
             let range = match item.split_once('-') {
@@ -65,6 +66,7 @@ impl List {
                 Some((start, "")) => number(start).map(|s| (s, usize::MAX)),
                 Some((start, end)) => number(start).zip(number(end)),
             };
+
             match range {
                 Some((start, end)) if start <= end => ranges.push((start, end)),
                 Some(_) => return invalid("a range ends before it starts"),
@@ -123,6 +125,7 @@ impl Cut {
         .into_iter()
         .filter_map(|(unit, option)| run.value(option).map(|list| (unit, list)))
         .collect();
+
         let (unit, list) = match lists.as_slice() {
             [] => return Err("give a list of bytes, characters or fields".into()),
             [one] => *one,
@@ -137,6 +140,7 @@ impl Cut {
             Some(d) if d.chars().count() == 1 => d.as_bytes().to_vec(),
             Some(d) => return Err(format!("the delimiter must be one character, not {d}")),
         };
+
         Ok(Cut {
             unit,
             list: List::parse(list)?,
@@ -175,6 +179,7 @@ impl Cut {
                 }
                 let between = self.output.as_deref().unwrap_or(&self.delimiter);
                 let mut first = true;
+
                 for (i, field) in fields.iter().enumerate() {
                     if self.selects(i + 1) {
                         if !first {
@@ -184,6 +189,7 @@ impl Cut {
                         first = false;
                     }
                 }
+
                 out.push(b'\n');
             }
         }
@@ -194,6 +200,7 @@ impl Cut {
     fn items(&self, items: &[&[u8]], out: &mut Vec<u8>) {
         let mut written = false;
         let mut previous = false;
+
         for (i, item) in items.iter().enumerate() {
             let selected = self.selects(i + 1);
             if selected {
@@ -203,11 +210,13 @@ impl Cut {
                 {
                     out.extend_from_slice(between);
                 }
+
                 out.extend_from_slice(item);
                 written = true;
             }
             previous = selected;
         }
+
         out.push(b'\n');
     }
 }
@@ -217,6 +226,7 @@ impl Cut {
 fn characters(line: &[u8]) -> Vec<&[u8]> {
     let mut items = Vec::new();
     let mut at = 0;
+
     for chunk in line.utf8_chunks() {
         for c in chunk.valid().chars() {
             items.push(&line[at..at + c.len_utf8()]);
@@ -235,6 +245,7 @@ fn split<'a>(line: &'a [u8], delimiter: &[u8]) -> Vec<&'a [u8]> {
     let mut parts = Vec::new();
     let mut start = 0;
     let mut i = 0;
+
     while i + delimiter.len() <= line.len() {
         if &line[i..i + delimiter.len()] == delimiter {
             parts.push(&line[start..i]);
@@ -271,6 +282,7 @@ mod tests {
             List::parse("5-,-2,2-3").unwrap(),
             List(vec![(1, 3), (5, usize::MAX)])
         );
+
         assert_eq!(List::parse("4-,-3").unwrap(), List(vec![(1, usize::MAX)]));
         assert!(List::parse("0").is_err());
         assert!(List::parse("3-1").is_err());
@@ -285,6 +297,7 @@ mod tests {
         assert_eq!(cut(&["-b", "-2"], "äb").unwrap(), "ä\n");
         assert_eq!(cut(&["-c", "2-3"], "äöüx").unwrap(), "öü\n");
         assert_eq!(cut(&["-c", "2", "--complement"], "äöü").unwrap(), "äü\n");
+
         assert_eq!(
             cut(&["-c", "1-2,4-", "--output-delimiter", ":"], "abcdef").unwrap(),
             "ab:def\n"
@@ -304,6 +317,7 @@ mod tests {
             cut(&["-d:", "-f2-", "--output-delimiter", " "], "a:b:c").unwrap(),
             "b c\n"
         );
+
         assert_eq!(
             cut(&["-d", ":", "-f", "1", "--complement"], "a:b:c").unwrap(),
             "b:c\n"

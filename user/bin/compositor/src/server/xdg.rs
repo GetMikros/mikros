@@ -18,6 +18,7 @@ pub struct XdgState {
     /// The serials of the configure events that the client has not yet
     /// acknowledged, oldest first.
     pub(super) sent: Vec<u32>,
+
     /// Whether the client acknowledged a configure event, and so may
     /// commit a buffer.
     pub configured: bool,
@@ -36,6 +37,7 @@ pub struct XdgState {
     /// whether the toplevel is minimized.
     pub parent: Option<SurfaceId>,
     pub minimized: bool,
+
     /// Whether the pointer resizes the window, the size that a resize
     /// asks of the client, the serial of the configure with a size that the
     /// client has not answered with a commit yet and whether it
@@ -80,6 +82,7 @@ impl Server {
                 id,
                 xdg_surface::Request::decode(request.opcode, args).map_err(decoded)?,
             ),
+
             Resource::Toplevel(id) => self.toplevel(
                 request,
                 id,
@@ -96,6 +99,7 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         match decoded {
             xdg_wm_base::Request::Destroy => self.client_mut(request).destroy(request.object),
+
             xdg_wm_base::Request::CreatePositioner { id } => {
                 let c = self.client_mut(request);
                 c.create(
@@ -114,6 +118,7 @@ impl Server {
                 else {
                     unreachable!("surfaces are wl_surface objects");
                 };
+
                 let role_error = |message: &str| {
                     ProtocolError::new(request.object, xdg_wm_base::error::ROLE, message)
                 };
@@ -134,6 +139,7 @@ impl Server {
                     object: id.0,
                     ..XdgState::default()
                 });
+
                 let c = self.client_mut(request);
                 c.create(
                     id,
@@ -177,6 +183,7 @@ impl Server {
                     ));
                 }
                 xdg.toplevel = Some(toplevel.0);
+
                 self.surface_mut(id)?.role = Role::Toplevel;
                 let c = self.client_mut(request);
                 c.create(
@@ -190,6 +197,7 @@ impl Server {
             xdg_surface::Request::GetPopup {
                 id: popup,
                 parent,
+
                 positioner,
             } => {
                 if xdg.toplevel.is_some() || self.popups.popups.contains_key(&id) {
@@ -210,6 +218,7 @@ impl Server {
                 if width <= 0 || height <= 0 {
                     return Err(error(xdg_surface::error::INVALID_SIZE, "an empty geometry"));
                 }
+
                 xdg.geometry = Some(super::Rect {
                     x,
                     y,
@@ -226,6 +235,7 @@ impl Server {
                     ));
                 };
                 xdg.sent.drain(..=at);
+
                 xdg.configured = true;
                 if xdg.outstanding.is_some_and(|o| serial >= o) {
                     xdg.acked = true;
@@ -258,6 +268,7 @@ impl Server {
         if let xdg_toplevel::Request::SetParent { parent } = decoded {
             let parent = match parent {
                 None => None,
+
                 Some(object) => {
                     match self
                         .client_mut(request)
@@ -297,6 +308,7 @@ impl Server {
                     "an edge that xdg_toplevel does not name",
                 ));
             }
+
             self.request_resize(request.client, id, serial, edges);
             return Ok(());
         }
@@ -310,6 +322,7 @@ impl Server {
                 return Ok(());
             }
             xdg_toplevel::Request::SetTitle { title } => xdg.title = title,
+
             xdg_toplevel::Request::SetAppId { app_id } => xdg.app_id = app_id,
             xdg_toplevel::Request::SetMaxSize { width, height } => {
                 if width < 0 || height < 0 {
@@ -326,6 +339,7 @@ impl Server {
             }
             xdg_toplevel::Request::SetMaximized => (xdg.maximized, changed) = (true, true),
             xdg_toplevel::Request::UnsetMaximized => (xdg.maximized, changed) = (false, true),
+
             xdg_toplevel::Request::SetFullscreen { .. } => (xdg.fullscreen, changed) = (true, true),
             xdg_toplevel::Request::UnsetFullscreen => (xdg.fullscreen, changed) = (false, true),
             xdg_toplevel::Request::SetMinimized => xdg.minimized = true,
@@ -353,6 +367,7 @@ impl Server {
             .popups
             .get(&id)
             .is_some_and(|p| p.parent.is_none());
+
         let s = self.surface_mut(id)?;
         let Some(xdg) = &s.xdg else {
             return Ok(());
@@ -371,6 +386,7 @@ impl Server {
                 "a popup without a parent at its first commit",
             ));
         }
+
         if s.pending.buffer.is_some() && !xdg.configured {
             return Err(error(
                 xdg_surface::error::UNCONFIGURED_BUFFER,
@@ -387,6 +403,7 @@ impl Server {
         let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
             return;
         };
+
         if xdg.toplevel.is_some() && !xdg.initialized {
             xdg.initialized = true;
             self.configure(client, id);
@@ -413,6 +430,7 @@ impl Server {
         size: Option<(i32, i32)>,
     ) -> Option<u32> {
         let serial = self.next_serial();
+
         let screen = self.screen;
         let area = self.work_area();
         let xdg = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut())?;
@@ -432,6 +450,7 @@ impl Server {
         if xdg.resizing {
             states.push(xdg_toplevel::state::RESIZING);
         }
+
         xdg.sent.push(serial);
         let object = xdg.object;
         let states: Vec<u8> = states.iter().flat_map(|s| s.to_ne_bytes()).collect();
@@ -459,6 +478,7 @@ mod tests {
     fn with_toplevel(server: &mut Server) -> TestClient {
         let client = with_surface(server);
         client.bind(server, 2, &xdg_wm_base::INTERFACE, 5);
+
         client.send(
             server,
             5,
@@ -497,6 +517,7 @@ mod tests {
                 vec![Arg::Int(1280), Arg::Int(800), Arg::Array(states)]
             )
         );
+
         let Arg::Uint(serial) = sent[1].2[0] else {
             panic!("{sent:?}")
         };
@@ -532,6 +553,7 @@ mod tests {
             2,
             vec![Arg::NewId(NewId(9)), Arg::Object(Some(8))],
         );
+
         client.send(&mut server, 9, 1, vec![Arg::NewId(NewId(10))]);
         client.send(&mut server, 10, 1, vec![Arg::Object(Some(7))]);
         assert_eq!(client.error(&mut server), None);
@@ -548,6 +570,7 @@ mod tests {
         let client = with_toplevel(&mut server);
         client.send(&mut server, 7, 9, vec![]);
         events(&client, &mut server);
+
         client.send(&mut server, 4, 6, vec![]);
         let sent = events(&client, &mut server);
         let states: Vec<u8> = [4u32, 1].iter().flat_map(|s| s.to_ne_bytes()).collect();
@@ -561,6 +584,7 @@ mod tests {
     fn configures(events: &[(ObjectId, u16, Vec<Arg>)]) -> Vec<((i32, i32), u32)> {
         let mut found = Vec::new();
         let mut size = (0, 0);
+
         for (object, opcode, args) in events {
             match (*object, *opcode, &args[..]) {
                 (7, 0, [Arg::Int(w), Arg::Int(h), _]) => size = (*w, *h),
@@ -577,6 +601,7 @@ mod tests {
         server.screen = Some((1280, 800));
         let client = with_toplevel(&mut server);
         client.send(&mut server, 4, 6, vec![]);
+
         let first = configures(&events(&client, &mut server));
         client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
         let surface = *server.surfaces().next().unwrap().0;
@@ -592,6 +617,7 @@ mod tests {
         assert!(events(&client, &mut server).is_empty());
         // An acknowledgement alone is not an answer.
         client.send(&mut server, 6, 4, vec![Arg::Uint(sent[0].1)]);
+
         assert!(configures(&events(&client, &mut server)).is_empty());
         // After a commit, the latest size goes out, and none between.
         client.send(&mut server, 4, 6, vec![]);
@@ -610,6 +636,7 @@ mod tests {
         client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
         let surface = *server.surfaces().next().unwrap().0;
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+
         let outstanding =
             |server: &Server| server.surfaces[&surface].xdg.as_ref().unwrap().outstanding;
         server.ask_size(surface, (300, 200));
@@ -630,6 +657,7 @@ mod tests {
         client.send(&mut server, 4, 6, vec![]);
         assert!(configures(&events(&client, &mut server)).is_empty());
         assert_eq!(outstanding(&server), Some(last[0].1));
+
         // The answer to the last one ends the wait, and nothing else is sent.
         client.send(&mut server, 6, 4, vec![Arg::Uint(last[0].1)]);
         client.send(&mut server, 4, 6, vec![]);
@@ -650,6 +678,7 @@ mod tests {
         let first = configures(&events(&client, &mut server));
         client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
         let surface = *server.surfaces().next().unwrap().0;
+
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
         server.ask_size(surface, (300, 200));
         assert_eq!(configures(&events(&client, &mut server)).len(), 1);
@@ -670,6 +699,7 @@ mod tests {
         client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
         let surface = *server.surfaces().next().unwrap().0;
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+
         server.ask_size(surface, (300, 200));
         let older = configures(&events(&client, &mut server));
         assert_eq!(older.len(), 1);
@@ -692,6 +722,7 @@ mod tests {
         client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
         let surface = *server.surfaces().next().unwrap().0;
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+
         server.buffer_sizes.insert(99, (100, 50));
         server.move_window(surface, 100, 100);
         let frame = server.windows().into_iter().next().unwrap().frame;
@@ -724,6 +755,7 @@ mod tests {
         let Some((_, _, args)) = all.iter().find(|e| (e.0, e.1) == (7, 0)) else {
             panic!("a configure: {all:?}");
         };
+
         let Arg::Array(states) = &args[2] else {
             panic!("states");
         };
@@ -743,6 +775,7 @@ mod tests {
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
         server.buffer_sizes.insert(99, (100, 50));
         server.move_window(surface, 100, 100);
+
         server.pointer_device_added("a");
         server.pointer_motion(150.0, 0.0, 1);
         server.pointer_button_of("a", 0x110, true, 2);
@@ -765,6 +798,7 @@ mod tests {
         let first = configures(&events(&client, &mut server));
         client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
         let surface = *server.surfaces().next().unwrap().0;
+
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
         server
             .surfaces
@@ -798,6 +832,7 @@ mod tests {
             vec![Arg::NewId(NewId(8)), Arg::Object(Some(4))],
         );
         assert_eq!(client.error(&mut server), Some(xdg_wm_base::error::ROLE));
+
         let client = with_toplevel(&mut server);
         client.send(&mut server, 6, 1, vec![Arg::NewId(NewId(8))]);
         assert_eq!(
@@ -820,12 +855,14 @@ mod tests {
         // A commit of an xdg_surface without a role.
         let client = with_surface(&mut server);
         client.bind(&mut server, 2, &xdg_wm_base::INTERFACE, 5);
+
         client.send(
             &mut server,
             5,
             2,
             vec![Arg::NewId(NewId(6)), Arg::Object(Some(4))],
         );
+
         client.send(&mut server, 4, 6, vec![]);
         assert_eq!(
             client.error(&mut server),
