@@ -34,6 +34,9 @@ struct Ui {
     /// to time.
     ticks: Cell<u32>,
     service: Option<Service>,
+    /// The window, which the welcome screen asks whether its frame was
+    /// presented.
+    window: RefCell<Option<WindowHandle>>,
 }
 
 thread_local! {
@@ -79,6 +82,7 @@ impl Ui {
             time: State::new(String::new()),
             ticks: Cell::new(0),
             service,
+            window: RefCell::new(None),
         });
 
         ui.tick();
@@ -165,6 +169,17 @@ fn deliver(event: Event) {
     match event {
         Event::Authenticated(full_name) => {
             ui.welcome.set(format!("Welcome back, {full_name}"));
+
+            // Asked in the turn that changed the screen, so that it is
+            // about the frame that shows the welcome (ELGSPEC-0045.R6).
+            if let Some(window) = ui.window.borrow().as_ref() {
+                window.on_presented(|_| {
+                    let ui = UI.with(|slot| slot.borrow().clone());
+                    if let Some(service) = ui.as_ref().and_then(|ui| ui.service.as_ref()) {
+                        service.welcome_presented();
+                    }
+                });
+            }
         }
 
         Event::Users(Ok(users)) => {
@@ -224,6 +239,7 @@ fn Chip(index: usize, user: User, selected: State<usize>) -> impl IntoView {
 #[component]
 fn Screen() -> impl IntoView {
     let ui = Ui::new();
+    *ui.window.borrow_mut() = Some(EnvironmentValues::current().window());
     let (users, selected, message) = (ui.users, ui.selected, ui.message);
     // The field's edits go through a setter that overwrites the value that
     // they replace; the value that the field hands over is kept as it is.

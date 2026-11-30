@@ -51,6 +51,7 @@ pub enum Event {
 pub struct Service {
     requests: mpsc::Sender<Request>,
     deliver: Arc<dyn Fn(Event) + Send + Sync>,
+    presented: mpsc::Sender<()>,
 }
 
 impl Service {
@@ -59,6 +60,7 @@ impl Service {
     pub fn start(deliver: impl Fn(Event) + Send + Sync + 'static) -> Option<Service> {
         let deliver: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(deliver);
         let handle = startup::take_handle(USER, LOGIN)?;
+
         // SAFETY: the handle is ours, and is handed over once.
         let handle = unsafe { OwnedHandle::from_raw(handle.into_raw_handle()) };
         // The thread that reads the events has a client of its own on a copy
@@ -82,11 +84,17 @@ impl Service {
         // since a login call that waits for the desktop is outstanding
         // when the welcome screen is asked for.
         let announced = deliver.clone();
+        let (presented, presentations) = mpsc::channel();
         thread::Builder::new()
             .name("welcome".to_owned())
-            .spawn(move || welcome(&events, &*announced))
+            .spawn(move || welcome(&events, &*announced, &presentations))
             .ok()?;
-        Some(Service { requests, deliver })
+
+        Some(Service {
+            requests,
+            deliver,
+            presented,
+        })
     }
 
     /// Starts the restart or the shutdown that `power` is, on a thread of
@@ -99,25 +107,38 @@ impl Service {
             .is_ok()
     }
 
+    /// Tells the thread that reads the events that the welcome screen was
+    /// presented, so that the service manager is told.
+    pub fn welcome_presented(&self) {
+        let _ = self.presented.send(());
+    }
+
     /// Queues `request`; false when the thread is gone.
     pub fn send(&self, request: Request) -> bool {
         self.requests.send(request).is_ok()
     }
 }
 
-/// How long the welcome screen is given to be drawn before the service
-/// manager is told that it shows: a few frames of the display.
-const SHOWN_AFTER: Duration = Duration::from_millis(120);
+/// How long the service manager is kept waiting for the welcome screen to
+/// be presented before it is told anyway, less than the wait that it gives
+/// the greeter.
+const SHOWN_WITHIN: Duration = Duration::from_millis(1500);
 
 /// Reads the events of the channel: when the credentials are right, the
-/// screen is asked to show the welcome, and once it has had time to draw it
-/// the service manager is told with `WelcomeShown` (MIKSPEC-0075.R40).
-fn welcome(client: &LoginClient, deliver: &(dyn Fn(Event) + Send + Sync)) {
+/// screen is asked to show the welcome, and when it was presented the
+/// service manager is told with `WelcomeShown` (MIKSPEC-0075.R40).
+fn welcome(
+    client: &LoginClient,
+    deliver: &(dyn Fn(Event) + Send + Sync),
+    presentations: &mpsc::Receiver<()>,
+) {
     while let Ok(event) = client.next_event(NO_DEADLINE) {
         let LoginEvent::OnAuthenticated(authenticated) = event;
 
+        // A presentation of an earlier screen does not count.
+        while presentations.try_recv().is_ok() {}
         deliver(Event::Authenticated(authenticated.full_name));
-        thread::sleep(SHOWN_AFTER);
+        let _ = presentations.recv_timeout(SHOWN_WITHIN);
         let _ = client.welcome_shown(NO_DEADLINE);
     }
 }
