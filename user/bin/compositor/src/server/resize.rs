@@ -42,19 +42,21 @@ impl Server {
     /// which resizes it until `button` is released. Its client gets `leave`.
     pub(super) fn start_resize(&mut self, surface: SurfaceId, edges: u32, button: u32) {
         self.end_grabs();
+        let state = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref());
+
+        // Fullscreen windows are not resized by hand.
+        if edges == 0 || state.is_some_and(|x| x.fullscreen) {
+            return;
+        }
+
+        // A maximized window is restored first, and the resize goes on from
+        // the frame it had before (MIKSPEC-0074.R32).
+        if state.is_some_and(|x| x.maximized) && !self.restore_window(surface) {
+            return;
+        }
         let Some(window) = self.windows().into_iter().find(|w| w.surface == surface) else {
             return;
         };
-
-        // Fullscreen and maximized windows are not resized by hand.
-        let fixed = self
-            .surfaces
-            .get(&surface)
-            .and_then(|s| s.xdg.as_ref())
-            .is_some_and(|x| x.fullscreen || x.maximized);
-        if edges == 0 || fixed {
-            return;
-        }
 
         // Resizing ends a snap, which the frame before it is not kept for.
         self.with_window(surface, |w| {

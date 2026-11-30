@@ -8,13 +8,16 @@
 
 use super::panel::Edge;
 use super::{Rect, Role, Server, SurfaceId};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// A new window moves right and down by this much while its top-left
 /// corner is within `NEAR` of another window's.
 /// How long a fullscreen toplevel waits for a buffer of the size that it was
 /// configured with, in milliseconds.
 const SIZE_WAIT: u64 = 2_000;
+/// The gap between a maximized window and the edges of the work area, in
+/// logical pixels (MIKSPEC-0074.R32).
+const MAXIMIZED_GAP: i32 = 6;
 const CASCADE: i32 = 32;
 const NEAR: i32 = 8;
 
@@ -46,6 +49,9 @@ pub struct Window {
 #[derive(Debug, Default)]
 pub(super) struct Windows {
     stack: RefCell<Vec<Window>>,
+    /// The work area that the maximized windows were last given their
+    /// frames for (MIKSPEC-0074.R32).
+    maximized_for: Cell<Option<Rect>>,
     /// The windows that were mapped and are to get the keyboard focus.
     to_focus: RefCell<Vec<SurfaceId>>,
 }
@@ -94,6 +100,49 @@ impl Server {
         area.width = area.width.max(0);
         area.height = area.height.max(0);
         area
+    }
+
+    /// The frame that maximizing gives a window whose client asked for
+    /// at least `min` as its size, in the work area `area`.
+    pub(super) fn maximized_frame(area: Rect, min: (i32, i32)) -> Rect {
+        let gap = |length: i32, min: i32| {
+            // No gap where the work area is 12 pixels or less, and one that
+            // shrinks, down to none, until the minimum size fits.
+            if length <= 12 {
+                return 0;
+            }
+            MAXIMIZED_GAP.min((length.saturating_sub(min.max(0)) / 2).max(0))
+        };
+        let (gap_x, gap_y) = (gap(area.width, min.0), gap(area.height, min.1));
+
+        Rect {
+            x: area.x.saturating_add(gap_x),
+            y: area.y.saturating_add(gap_y),
+            width: area.width.saturating_sub(2 * gap_x),
+            height: area.height.saturating_sub(2 * gap_y),
+        }
+    }
+
+    /// Gives the maximized windows their frames again when the work area is
+    /// not the one that they were given them for, as when a panel appears or
+    /// changes its exclusive zone (MIKSPEC-0074.R32).
+    pub fn sync_maximized(&mut self) {
+        let area = self.work_area();
+        let before = self.windows.maximized_for.replace(Some(area));
+
+        if before.is_none() || before == Some(area) {
+            return;
+        }
+        let ids: Vec<SurfaceId> = self
+            .surfaces
+            .iter()
+            .filter(|(_, s)| s.xdg.as_ref().is_some_and(|x| x.maximized && !x.fullscreen))
+            .map(|(&id, _)| id)
+            .collect();
+
+        for id in ids {
+            self.configure_now(id, None);
+        }
     }
 
     /// Whether the fullscreen toplevel `id`, which is not shown yet, waits
@@ -190,10 +239,12 @@ impl Server {
                 // A fullscreen window lies at its output's corner and a
                 // maximized one at its work area's.
                 let state = self.surfaces.get(&w.surface).and_then(|s| s.xdg.as_ref());
+
                 let corner = if state.is_some_and(|x| x.fullscreen) {
                     Some((0, 0))
-                } else if state.is_some_and(|x| x.maximized) {
-                    Some((area.x, area.y))
+                } else if let Some(x) = state.filter(|x| x.maximized) {
+                    let frame = Server::maximized_frame(area, x.min_size);
+                    Some((frame.x, frame.y))
                 } else {
                     None
                 };
@@ -733,7 +784,7 @@ pub(super) mod tests {
 
         server.buffer_sizes.insert(11, (1280, 768));
         server.surfaces.get_mut(&2).expect("made").current.buffer = Some(11);
-        assert_eq!(frames(&server), [(0, 32)]);
+        assert_eq!(frames(&server), [(6, 38)]);
         let mut state = XdgState::windowed(None, false);
         state.fullscreen = true;
         server.surfaces.get_mut(&2).expect("made").xdg = Some(state);
@@ -752,9 +803,68 @@ pub(super) mod tests {
         let mut state = XdgState::windowed(None, false);
         state.maximized = true;
         server.surfaces.get_mut(&1).expect("made").xdg = Some(state);
-        assert_eq!(frames(&server), [(0, 0)]);
+        assert_eq!(frames(&server), [(6, 6)]);
         server.surfaces.get_mut(&1).expect("made").xdg = Some(XdgState::windowed(None, false));
         assert_eq!(frames(&server), [(440, 250)]);
+    }
+
+    fn area(width: i32, height: i32) -> Rect {
+        Rect {
+            x: 0,
+            y: 36,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn maximizing_leaves_a_gap_of_six_pixels_on_each_side() {
+        let frame = Server::maximized_frame(area(1920, 1000), (0, 0));
+        assert_eq!(
+            (frame.x, frame.y, frame.width, frame.height),
+            (6, 42, 1908, 988)
+        );
+    }
+
+    #[test]
+    fn a_dimension_of_twelve_pixels_or_less_has_no_gap() {
+        let frame = Server::maximized_frame(area(12, 1000), (0, 0));
+        assert_eq!(
+            (frame.x, frame.width, frame.y, frame.height),
+            (0, 12, 42, 988)
+        );
+        let frame = Server::maximized_frame(area(13, 1000), (0, 0));
+        assert_eq!((frame.x, frame.width), (6, 1));
+    }
+
+    #[test]
+    fn the_gap_shrinks_until_the_minimum_size_of_the_client_fits() {
+        // 1000 wide, at least 995: room for a gap of 2 on each side.
+        let frame = Server::maximized_frame(area(1000, 600), (995, 0));
+        assert_eq!((frame.x, frame.width), (2, 996));
+        // A minimum size that does not fit leaves no gap.
+        let frame = Server::maximized_frame(area(1000, 600), (1200, 0));
+        assert_eq!((frame.x, frame.width), (0, 1000));
+    }
+
+    #[test]
+    fn the_frames_of_maximized_windows_follow_a_new_work_area() {
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        toplevel(&mut server, 1, 10, (400, 300));
+        assert_eq!(frames(&server), [(440, 250)]);
+        let mut state = XdgState::windowed(None, false);
+        state.maximized = true;
+        server.surfaces.get_mut(&1).expect("made").xdg = Some(state);
+
+        server.sync_maximized();
+        assert_eq!(server.windows.maximized_for.get(), Some(server.work_area()));
+        assert_eq!(frames(&server), [(6, 6)]);
+
+        // A panel that reserves space moves the corner at the next sync.
+        panel(&mut server, 3, Edge::Top, 32, true);
+        server.sync_maximized();
+        assert_eq!(frames(&server), [(6, 38)]);
     }
 
     #[test]

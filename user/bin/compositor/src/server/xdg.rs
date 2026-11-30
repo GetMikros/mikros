@@ -459,7 +459,8 @@ impl Server {
             xdg.fullscreen_size = (width > 0 && height > 0).then_some((width, height));
         } else if xdg.maximized {
             states.push(xdg_toplevel::state::MAXIMIZED);
-            (width, height) = (area.width, area.height);
+            let frame = Server::maximized_frame(area, xdg.min_size);
+            (width, height) = (frame.width, frame.height);
         } else if let Some(size) = size {
             (width, height) = size;
         }
@@ -593,7 +594,7 @@ mod tests {
         let states: Vec<u8> = [4u32, 1].iter().flat_map(|s| s.to_ne_bytes()).collect();
         assert!(matches!(
             &sent[0].2[..],
-            [Arg::Int(1280), Arg::Int(752), Arg::Array(a)] if *a == states
+            [Arg::Int(1268), Arg::Int(740), Arg::Array(a)] if *a == states
         ));
     }
 

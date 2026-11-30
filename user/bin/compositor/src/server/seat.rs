@@ -934,8 +934,8 @@ mod tests {
         chord(&mut server, &[125, 103]);
 
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
-        assert_eq!(frame(&server).0, 0);
-        assert_eq!(frame(&server).1, 0);
+        assert_eq!(frame(&server).0, 6);
+        assert_eq!(frame(&server).1, 6);
         chord(&mut server, &[125, 108]);
         assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(frame(&server), (200, 100, 100, 50));
@@ -1093,7 +1093,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .maximized = true;
-        assert_eq!(frame(&server), (0, 0, 1280, 800));
+        assert_eq!(frame(&server), (6, 6, 1280, 800));
 
         pointer_events(&mut server, &client);
         server.pointer_motion(640.0, 10.0, 1);
@@ -1101,9 +1101,9 @@ mod tests {
         server.pointer_button(0x110, true, 3);
         // The window is 100 by 50 again, the pointer half way along it.
         assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
-        assert_eq!(frame(&server), (590, 0, 100, 50));
+        assert_eq!(frame(&server), (591, 6, 100, 50));
         server.pointer_motion(700.0, 60.0, 4);
-        assert_eq!(frame(&server), (650, 50, 100, 50));
+        assert_eq!(frame(&server), (651, 56, 100, 50));
     }
 
     /// The states, in the order of the button events in `events`.
@@ -1235,6 +1235,26 @@ mod tests {
         server.surfaces.get_mut(&surface).unwrap().current.buffer = None;
         server.pointer_motion(60.0, 125.0, 3);
         assert!(server.pointer.resizing.is_none());
+    }
+
+    #[test]
+    fn resizing_a_maximized_window_restores_it_and_goes_on_from_its_old_frame() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        server.move_window(surface, 200, 100);
+        chord(&mut server, &[125, 103]);
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+
+        server.start_resize(surface, super::super::grabs::RIGHT, 0x110);
+        assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+        assert_eq!(frame(&server), (200, 100, 100, 50));
+        assert_eq!(
+            server
+                .pointer
+                .resizing
+                .map(|r| (r.surface, r.frame.x, r.frame.width)),
+            Some((surface, 200, 100))
+        );
     }
 
     #[test]

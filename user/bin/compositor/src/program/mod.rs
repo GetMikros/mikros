@@ -630,6 +630,8 @@ impl Compositor {
                     None => true,
                 };
                 self.server.borrow_mut().settle(reached);
+                // The maximized windows follow a change of the work area.
+                self.server.borrow_mut().sync_maximized();
             }
 
             self.watch_acquires();

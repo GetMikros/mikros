@@ -81,6 +81,8 @@ const LIST_ACTIVATED: &str = "greeter-probe: activated the window of system.mikr
 /// then, while Super is held, drags the window to the right by this much.
 const MOVE_INTO_WINDOW: &str = "mouse_move -100 -377";
 const DRAG: i32 = 100;
+/// The gap between a maximized window and the edges of the work area.
+const MAXIMIZED_GAP: usize = 6;
 /// An ordinary client's window, which the run starts in the user's text
 /// session, a rectangle of one colour that the compositor places in the
 /// middle of the work area, and then resizes with the pointer at its
@@ -718,10 +720,11 @@ pub fn run_with(
         std::thread::sleep(Duration::from_secs(4));
 
         // Super and Up maximize the window, which goes to the corner of the
-        // work area, and Super and Down give it back where it was dragged.
+        // work area, a gap from its edges, and Super and Down give it back
+        // where it was dragged.
         scenario::monitor(&socket, "sendkey meta_l-up")?;
         let what = "the window was maximized with Super and Up";
-        screen.until_colour_at(&mut qemu, colour, size, 0, what)?;
+        screen.until_colour_at(&mut qemu, colour, size, MAXIMIZED_GAP, what)?;
         scenario::monitor(&socket, "sendkey meta_l-down")?;
         let what = "the window was restored with Super and Down";
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
