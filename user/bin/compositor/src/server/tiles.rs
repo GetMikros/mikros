@@ -37,7 +37,7 @@ pub(super) struct Tiles {
 
 impl Tiles {
     /// A new group of `layout`, whose slots are all empty.
-    fn create(&self, layout: Layout) -> u32 {
+    pub(super) fn create(&self, layout: Layout) -> u32 {
         let id = self.next.get() + 1;
         self.next.set(id);
         let slots = vec![None; layout.slots()];
@@ -52,7 +52,7 @@ impl Tiles {
         self.groups.borrow().len()
     }
 
-    fn put(&self, slot: Slot, surface: SurfaceId) {
+    pub(super) fn put(&self, slot: Slot, surface: SurfaceId) {
         let mut groups = self.groups.borrow_mut();
         if let Some(entry) = groups
             .iter_mut()
@@ -72,6 +72,13 @@ impl Tiles {
             *entry = None;
         }
         groups.retain(|g| g.slots.iter().any(Option::is_some));
+    }
+
+    /// The windows in the slots of the group `group`.
+    fn members(&self, group: u32) -> Vec<SurfaceId> {
+        let groups = self.groups.borrow();
+        let found = groups.iter().find(|g| g.id == group);
+        found.map_or_else(Vec::new, |g| g.slots.iter().flatten().copied().collect())
     }
 
     /// The rectangle of `slot` for a work area of `area`.
@@ -167,6 +174,30 @@ impl Server {
     pub(super) fn unsnap(&self, surface: SurfaceId) {
         if let Some(slot) = self.with_window(surface, |w| w.snapped.take()).flatten() {
             self.windows.tiles.vacate(slot);
+        }
+    }
+
+    /// The other windows of the tile group of the window of `surface`
+    /// (MIKSPEC-0074.R39).
+    pub(super) fn group_mates(&self, surface: SurfaceId) -> Vec<SurfaceId> {
+        let Some(slot) = self.with_window(surface, |w| w.snapped).flatten() else {
+            return Vec::new();
+        };
+        let mut members = self.windows.tiles.members(slot.group);
+        members.retain(|&m| m != surface);
+        members
+    }
+
+    /// Minimizes or restores the window of `surface` and every window of its
+    /// tile group (MIKSPEC-0074.R39).
+    pub fn set_minimized(&mut self, surface: SurfaceId, minimized: bool) {
+        let mut all = self.group_mates(surface);
+        all.push(surface);
+
+        for id in all {
+            if let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) {
+                xdg.minimized = minimized;
+            }
         }
     }
 
@@ -383,5 +414,74 @@ mod tests {
         assert_eq!(tiles.rect(b, area), Some(rect(643, 6, 631, 740)));
         tiles.vacate(b);
         assert_eq!(tiles.rect(b, area), None);
+    }
+
+    /// A server with the windows 1, 2 and 3, the first and the last in the
+    /// two slots of one group.
+    fn grouped() -> Server {
+        use super::super::windows::tests::toplevel;
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for (id, buffer) in [(1, 10), (2, 11), (3, 12)] {
+            toplevel(&mut server, id, buffer, (400, 300));
+            let xdg = super::super::xdg::XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        let area = server.work_area();
+        let group = server
+            .windows
+            .tiles
+            .create(Layout::new(super::super::layout::Preset::Halves, area));
+        for (id, index) in [(1, 0), (3, 1)] {
+            let slot = Slot { group, index };
+            server.windows.tiles.put(slot, id);
+            server.with_window(id, |w| w.snapped = Some(slot));
+        }
+        server
+    }
+
+    fn order(server: &Server) -> Vec<SurfaceId> {
+        server.windows().iter().map(|w| w.surface).collect()
+    }
+
+    #[test]
+    fn the_windows_of_a_group_go_up_together_with_the_one_that_was_raised() {
+        let mut server = grouped();
+        assert_eq!(order(&server), [1, 2, 3]);
+        server.raise(1);
+        assert_eq!(order(&server), [2, 3, 1]);
+
+        // A window that is not of a group goes up alone.
+        server.raise(2);
+        assert_eq!(order(&server), [3, 1, 2]);
+        server.raise(3);
+        assert_eq!(order(&server), [2, 1, 3]);
+    }
+
+    #[test]
+    fn the_windows_of_a_group_are_minimized_and_restored_together() {
+        let mut server = grouped();
+        server.set_minimized(1, true);
+        let minimized = |server: &Server, id| server.surfaces[&id].xdg.as_ref().unwrap().minimized;
+        assert!([1, 3].iter().all(|&id| minimized(&server, id)));
+        assert!(!minimized(&server, 2));
+
+        server.set_minimized(3, false);
+        assert!([1, 2, 3].iter().all(|&id| !minimized(&server, id)));
+        // A window of no group is minimized alone.
+        server.set_minimized(2, true);
+        assert!(!minimized(&server, 1));
+    }
+
+    #[test]
+    fn a_group_is_one_entry_of_the_switcher_at_its_window_focused_last() {
+        let mut server = grouped();
+        for id in [1, 2, 3] {
+            server.remember_focus(id);
+        }
+        // Last focus 3, 2, 1: the group is at the place of 3.
+        assert_eq!(server.switch_order(), [3, 2]);
+        server.remember_focus(1);
+        assert_eq!(server.switch_order(), [1, 2]);
     }
 }

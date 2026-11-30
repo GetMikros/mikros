@@ -372,6 +372,17 @@ impl Server {
         }
     }
 
+    /// Whether `id` is a descendant of `ancestor`.
+    fn is_descendant(&self, mut id: SurfaceId, ancestor: SurfaceId) -> bool {
+        while let Some(parent) = self.parent_of(id) {
+            if parent == ancestor {
+                return true;
+            }
+            id = parent;
+        }
+        false
+    }
+
     fn parent_of(&self, surface: SurfaceId) -> Option<SurfaceId> {
         self.surfaces.get(&surface)?.xdg.as_ref()?.parent
     }
@@ -392,16 +403,25 @@ impl Server {
         };
         let before: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
 
-        let (raised, kept): (Vec<Window>, Vec<Window>) = self
+        // The windows of its tile group go up with it, below it, in the order
+        // they had (MIKSPEC-0074.R39).
+        let mates = self.group_mates(surface);
+        let in_group = |w: &Window| {
+            mates.contains(&w.surface) || mates.iter().any(|&m| self.is_descendant(w.surface, m))
+        };
+
+        let (raised, rest): (Vec<Window>, Vec<Window>) = self
             .windows
             .stack
             .borrow_mut()
             .drain(..)
             .partition(|w| w.surface == surface || descends(w.surface));
-        let frames: Vec<Rect> = raised.iter().map(|w| w.frame).collect();
+        let (group, kept): (Vec<Window>, Vec<Window>) = rest.into_iter().partition(in_group);
+        let frames: Vec<Rect> = group.iter().chain(&raised).map(|w| w.frame).collect();
 
         let mut stack = self.windows.stack.borrow_mut();
         *stack = kept;
+        stack.extend(group);
         stack.extend(raised);
         // Windows that now overlap in another order are drawn again.
         if stack.iter().map(|w| w.surface).ne(before) {

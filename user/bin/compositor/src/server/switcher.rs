@@ -50,8 +50,9 @@ impl Server {
     }
 
     /// The windows in order of last focus, then the others from the top of
-    /// the stack down.
-    fn switch_order(&self) -> Vec<SurfaceId> {
+    /// the stack down, a tile group being one entry at the place of its
+    /// window that was focused last (MIKSPEC-0074.R36).
+    pub(super) fn switch_order(&self) -> Vec<SurfaceId> {
         let windows: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
         let mut order: Vec<SurfaceId> = self
             .switching
@@ -68,6 +69,14 @@ impl Server {
             .filter(|s| !order.contains(s))
             .collect();
         order.extend(rest);
+
+        let mut seen = Vec::new();
+        order.retain(|&s| {
+            let mates = self.group_mates(s);
+            let new = !mates.iter().any(|m| seen.contains(m));
+            seen.push(s);
+            new
+        });
         order
     }
 
@@ -180,9 +189,7 @@ impl Server {
             return;
         };
         if choose {
-            if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
-                xdg.minimized = false;
-            }
+            self.set_minimized(surface, false);
             self.raise(surface);
         }
         self.focus_keyboard(Some(surface));

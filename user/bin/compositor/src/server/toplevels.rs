@@ -125,20 +125,12 @@ impl Server {
                             &wl_seat::INTERFACE,
                         )?;
 
-                        if let Some(xdg) =
-                            self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut())
-                        {
-                            xdg.minimized = false;
-                        }
+                        self.set_minimized(surface, false);
                         self.activate(surface);
                     }
 
                     mikros_toplevel_handle_v1::Request::Minimize => {
-                        if let Some(xdg) =
-                            self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut())
-                        {
-                            xdg.minimized = true;
-                        }
+                        self.set_minimized(surface, true);
                     }
                     mikros_toplevel_handle_v1::Request::Close => self.close_window(surface),
 

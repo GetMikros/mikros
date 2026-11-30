@@ -82,9 +82,7 @@ impl Server {
 
     /// Minimizes the window of `surface`.
     pub fn minimize_window(&mut self, surface: SurfaceId) {
-        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
-            xdg.minimized = true;
-        }
+        self.set_minimized(surface, true);
         // The keyboard moves on at once, not with the next pointer event.
         self.keep_keyboard_focus();
     }

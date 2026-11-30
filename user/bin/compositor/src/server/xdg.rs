@@ -321,6 +321,10 @@ impl Server {
             self.request_resize(request.client, id, serial, edges);
             return Ok(());
         }
+        if let xdg_toplevel::Request::SetMinimized = decoded {
+            self.set_minimized(id, true);
+            return Ok(());
+        }
         let xdg = self.xdg_mut(id)?;
         let mut changed = false;
 
@@ -356,7 +360,7 @@ impl Server {
             }
             xdg_toplevel::Request::UnsetFullscreen => (xdg.fullscreen, changed) = (false, true),
 
-            xdg_toplevel::Request::SetMinimized => xdg.minimized = true,
+            xdg_toplevel::Request::SetMinimized => unreachable!("handled before"),
             xdg_toplevel::Request::SetParent { .. } => unreachable!("handled before"),
             // Menus and resizes come with the rest of window management.
             xdg_toplevel::Request::Move { .. } => unreachable!("handled before"),
