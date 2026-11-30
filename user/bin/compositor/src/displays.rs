@@ -27,6 +27,15 @@ pub struct Setting {
     pub scale: Option<u32>,
 }
 
+/// Whether a failed commit with the mode that is shown moves on to the next
+/// mode to try: only while no commit with that mode has succeeded. A mode
+/// that was shown works, and a later failure has another cause, such as a
+/// buffer that is gone or a mode list that changed, which must not lower
+/// the refresh rate or the size for good (MIKSPEC-0066.R36).
+pub fn falls_back(shown_before: bool) -> bool {
+    !shown_before
+}
+
 /// The settings of the file `text`, or why it is invalid, with the line
 /// and column of the first error (MIKSPEC-0082.R5).
 pub fn parse(text: &[u8]) -> Result<Vec<Setting>, String> {
@@ -299,6 +308,12 @@ mod tests {
         let gone = order(&modes, Some((1024, 768, 60_000)));
         assert_eq!(gone.modes, [0]);
         assert!(gone.named_gone);
+    }
+
+    #[test]
+    fn a_mode_that_was_shown_does_not_fall_back() {
+        assert!(falls_back(false));
+        assert!(!falls_back(true));
     }
 
     #[test]

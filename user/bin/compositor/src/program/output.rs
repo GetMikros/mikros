@@ -149,6 +149,11 @@ pub struct Output {
     order: Vec<Mode>,
 
     tried: usize,
+    /// Whether a commit with the mode that is shown succeeded, after which
+    /// a failure does not move to the next mode.
+    shown_ok: bool,
+    /// The key of the display in `displays.yaml`.
+    key: String,
     /// The mode that the settings name for the display, if one.
     named: Option<(u32, u32, u32)>,
     /// The size of the preferred mode of the connector when the mode was
@@ -329,6 +334,9 @@ impl Output {
             events,
             order: choice.order,
             tried: 0,
+            shown_ok: false,
+
+            key,
             named,
             preferred,
             connector: connector.id,
@@ -590,6 +598,14 @@ impl Output {
         };
 
         let choice = choose(connector, self.named)?;
+        if choice.named_gone {
+            mikros_rt::log!(
+                Error,
+                "compositor: the display {} does not report the mode that {CONFIG} names",
+                self.key
+            );
+        }
+
         let reported = connector.modes.iter().any(|m| {
             (m.width, m.height, m.refresh_millihertz)
                 == (
@@ -626,6 +642,7 @@ impl Output {
         }
 
         self.mode = mode;
+        self.shown_ok = false;
         self.lost = true;
         Ok(())
     }
@@ -635,6 +652,9 @@ impl Output {
     /// then the preferred mode (MIKSPEC-0066.R36). Returns whether there
     /// was one.
     pub async fn next_mode(&mut self, renderer: &Renderer) -> Result<bool, String> {
+        if !displays::falls_back(self.shown_ok) {
+            return Ok(false);
+        }
         let Some(next) = self.order.get(self.tried + 1) else {
             return Ok(false);
         };
@@ -761,6 +781,7 @@ impl Output {
             return Err(status);
         }
         self.lost = false;
+        self.shown_ok = true;
 
         if let Some(cursor) = &mut self.cursor {
             cursor.shown = cursor.want;
