@@ -38,6 +38,7 @@ mod subsurface;
 mod surface;
 mod switcher;
 mod theme;
+mod tiles;
 mod toplevels;
 mod viewport;
 mod windows;

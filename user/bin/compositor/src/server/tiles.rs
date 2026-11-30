@@ -1,0 +1,387 @@
+//! The slots of tile groups (MIKSPEC-0074.R34, MIKSPEC-0074.R39): which window
+//! holds which slot of which layout, and the snapping of a window to a slot
+//! by the shortcuts of Super and an arrow and by a drag to an edge or a
+//! corner of the output.
+
+use super::layout::{Layout, Place};
+use super::{Rect, Server, SurfaceId};
+use std::cell::{Cell, RefCell};
+
+/// The squares at the corners of an output, and the zones along its edges,
+/// to which a released window snaps, in logical pixels (MIKSPEC-0074.R34).
+const CORNER: i32 = 32;
+const ZONE: i32 = 8;
+
+/// A slot of a group: the number of the group and of the slot in the order
+/// of the layout's slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub group: u32,
+    pub index: usize,
+}
+
+/// A layout and the windows in its slots.
+#[derive(Debug)]
+struct Group {
+    id: u32,
+    layout: Layout,
+    slots: Vec<Option<SurfaceId>>,
+}
+
+/// The tile groups of an output.
+#[derive(Debug, Default)]
+pub(super) struct Tiles {
+    groups: RefCell<Vec<Group>>,
+    next: Cell<u32>,
+}
+
+impl Tiles {
+    /// A new group of `layout`, whose slots are all empty.
+    fn create(&self, layout: Layout) -> u32 {
+        let id = self.next.get() + 1;
+        self.next.set(id);
+        let slots = vec![None; layout.slots()];
+
+        self.groups.borrow_mut().push(Group { id, layout, slots });
+        id
+    }
+
+    /// The number of groups that exist.
+    #[cfg(test)]
+    pub(super) fn count(&self) -> usize {
+        self.groups.borrow().len()
+    }
+
+    fn put(&self, slot: Slot, surface: SurfaceId) {
+        let mut groups = self.groups.borrow_mut();
+        if let Some(entry) = groups
+            .iter_mut()
+            .find(|g| g.id == slot.group)
+            .and_then(|g| g.slots.get_mut(slot.index))
+        {
+            *entry = Some(surface);
+        }
+    }
+
+    /// Empties `slot`; a group without a window ends (MIKSPEC-0074.R39).
+    pub(super) fn vacate(&self, slot: Slot) {
+        let mut groups = self.groups.borrow_mut();
+        if let Some(group) = groups.iter_mut().find(|g| g.id == slot.group)
+            && let Some(entry) = group.slots.get_mut(slot.index)
+        {
+            *entry = None;
+        }
+        groups.retain(|g| g.slots.iter().any(Option::is_some));
+    }
+
+    /// The rectangle of `slot` for a work area of `area`.
+    fn rect(&self, slot: Slot, area: Rect) -> Option<Rect> {
+        let groups = self.groups.borrow();
+        let group = groups.iter().find(|g| g.id == slot.group)?;
+        Some(group.layout.rects(area).get(slot.index)?.rect)
+    }
+
+    fn place(&self, slot: Slot, area: Rect) -> Option<Place> {
+        let groups = self.groups.borrow();
+        let group = groups.iter().find(|g| g.id == slot.group)?;
+        group.layout.place_of(slot.index, area)
+    }
+}
+
+/// The frame of a window in the slot `slot`: the slot itself, or, when the
+/// minimum size that the client set is larger, as large as that in each
+/// dimension in which it is, with the slot's upper left corner, moved toward
+/// the upper left as far as it needs so that it stays in `area`
+/// (MIKSPEC-0074.R34).
+pub(super) fn frame_in(slot: Rect, min: (i32, i32), area: Rect) -> Rect {
+    let mut frame = Rect {
+        width: slot.width.max(min.0),
+        height: slot.height.max(min.1),
+        ..slot
+    };
+    let over_x = frame.x + frame.width - (area.x + area.width);
+    if over_x > 0 {
+        frame.x = (frame.x - over_x).max(area.x);
+    }
+    let over_y = frame.y + frame.height - (area.y + area.height);
+    if over_y > 0 {
+        frame.y = (frame.y - over_y).max(area.y);
+    }
+    frame
+}
+
+/// What a window released at a place of an output snaps to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Place(Place),
+    /// The top edge away from the corners.
+    Top,
+}
+
+/// The snap target at `point` of an output of `screen` size: the squares at
+/// its corners, which belong to the zones that they touch, and the zones
+/// along its left, right and top edges (MIKSPEC-0074.R34).
+pub fn target_at(point: (i32, i32), screen: (i32, i32)) -> Option<Target> {
+    let (x, y) = point;
+    let (width, height) = screen;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+
+    let (left, right) = (x < ZONE, x >= width - ZONE);
+    let top = y < ZONE;
+    let (near_left, near_right) = (x < CORNER, x >= width - CORNER);
+    let (near_top, near_bottom) = (y < CORNER, y >= height - CORNER);
+
+    // A corner square is a target of its own, and part of the zones that it
+    // touches.
+    let corner = |near_x: bool, near_y: bool| near_x && near_y;
+
+    if corner(near_left, near_top) {
+        return Some(Target::Place(Place::UpperLeft));
+    }
+    if corner(near_right, near_top) {
+        return Some(Target::Place(Place::UpperRight));
+    }
+    if corner(near_left, near_bottom) {
+        return Some(Target::Place(Place::LowerLeft));
+    }
+    if corner(near_right, near_bottom) {
+        return Some(Target::Place(Place::LowerRight));
+    }
+
+    if left {
+        Some(Target::Place(Place::Left))
+    } else if right {
+        Some(Target::Place(Place::Right))
+    } else if top {
+        Some(Target::Top)
+    } else {
+        None
+    }
+}
+
+impl Server {
+    /// Takes the window of `surface` out of its slot, so that it is no longer
+    /// snapped (MIKSPEC-0074.R34).
+    pub(super) fn unsnap(&self, surface: SurfaceId) {
+        if let Some(slot) = self.with_window(surface, |w| w.snapped.take()).flatten() {
+            self.windows.tiles.vacate(slot);
+        }
+    }
+
+    /// The frame that the slot `slot` gives a window that its client asked to
+    /// be at least `min` large.
+    pub(super) fn slot_frame(&self, slot: Slot, min: (i32, i32)) -> Option<Rect> {
+        let area = self.work_area();
+        let rect = self.windows.tiles.rect(slot, area)?;
+        Some(frame_in(rect, min, area))
+    }
+
+    /// Where the window of `surface` lies in its layout, when it holds a
+    /// slot.
+    pub(super) fn place_of(&self, surface: SurfaceId) -> Option<Place> {
+        let slot = self.with_window(surface, |w| w.snapped).flatten()?;
+        self.windows.tiles.place(slot, self.work_area())
+    }
+
+    /// Snaps the window of `surface` to `place`, a slot of a new layout of
+    /// two columns or of four quarters, which keeps the frame it had to
+    /// restore (MIKSPEC-0074.R34, MIKSPEC-0074.R36). It leaves the group it
+    /// was in.
+    pub fn snap_window(&mut self, surface: SurfaceId, place: Place) {
+        let (preset, index) = place.slot();
+        let area = self.work_area();
+        let layout = Layout::new(preset, area);
+
+        let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
+            return;
+        };
+        let min = xdg.min_size;
+        if xdg.fullscreen {
+            return;
+        }
+        let Some(rect) = layout.rects(area).get(index).map(|p| p.rect) else {
+            return;
+        };
+
+        if rect.width < 1 || rect.height < 1 {
+            return;
+        }
+        let was_maximized = std::mem::replace(&mut xdg.maximized, false);
+
+        // What it had before it was maximized or snapped is what it goes
+        // back to.
+        let kept = self.with_window(surface, |w| {
+            if was_maximized || w.snapped.is_some() {
+                w.restore
+            } else {
+                Some(w.frame)
+            }
+        });
+        let Some(kept) = kept.flatten() else {
+            return;
+        };
+
+        self.unsnap(surface);
+        let slot = Slot {
+            group: self.windows.tiles.create(layout),
+            index,
+        };
+        self.windows.tiles.put(slot, surface);
+        self.with_window(surface, |w| {
+            w.restore = Some(kept);
+            w.snapped = Some(slot);
+        });
+
+        let frame = frame_in(rect, min, area);
+        self.set_frame(surface, frame);
+        // A configure that drops the maximized state goes out at once
+        // (MIKSPEC-0074.R30).
+        if was_maximized {
+            self.configure_now(surface, Some((frame.width, frame.height)));
+        } else {
+            self.ask_size(surface, (frame.width, frame.height));
+        }
+    }
+
+    /// Gives the windows that hold slots their frames again, as for a
+    /// maximized window, when the work area changed.
+    pub(super) fn sync_slots(&mut self) {
+        let snapped: Vec<(SurfaceId, Slot)> = self
+            .windows()
+            .into_iter()
+            .filter_map(|w| Some((w.surface, w.snapped?)))
+            .collect();
+
+        for (surface, slot) in snapped {
+            let min = self
+                .surfaces
+                .get(&surface)
+                .and_then(|s| s.xdg.as_ref())
+                .map_or((0, 0), |x| x.min_size);
+
+            if let Some(frame) = self.slot_frame(slot, min) {
+                self.set_frame(surface, frame);
+                self.configure_now(surface, Some((frame.width, frame.height)));
+            }
+        }
+    }
+
+    /// The effect of Super and Up on the window of `surface`: its upper
+    /// quarter for a window in a half, the half for a window in a lower
+    /// quarter, and the maximizing of it otherwise (MIKSPEC-0074.R36).
+    pub(super) fn super_up(&mut self, surface: SurfaceId) {
+        match self.place_of(surface) {
+            Some(Place::Left) => self.snap_window(surface, Place::UpperLeft),
+            Some(Place::Right) => self.snap_window(surface, Place::UpperRight),
+            Some(p @ (Place::LowerLeft | Place::LowerRight)) => {
+                self.snap_window(surface, p.half());
+            }
+            _ => self.maximize_window(surface),
+        }
+    }
+
+    /// The effect of Super and Down: the lower quarter for a window in a
+    /// half, the half for a window in an upper quarter, and else the
+    /// restoring of a maximized or snapped window and the minimizing of
+    /// another (MIKSPEC-0074.R36).
+    pub(super) fn super_down(&mut self, surface: SurfaceId) {
+        match self.place_of(surface) {
+            Some(Place::Left) => self.snap_window(surface, Place::LowerLeft),
+            Some(Place::Right) => self.snap_window(surface, Place::LowerRight),
+            Some(p @ (Place::UpperLeft | Place::UpperRight)) => {
+                self.snap_window(surface, p.half());
+            }
+            _ => {
+                if !self.restore_window(surface) {
+                    self.minimize_window(surface);
+                }
+            }
+        }
+    }
+
+    /// The effect of Super and Left or Right: the window snaps to that
+    /// half, unless it is in it already (MIKSPEC-0074.R36).
+    pub(super) fn super_side(&mut self, surface: SurfaceId, place: Place) {
+        if self.place_of(surface) != Some(place) {
+            self.snap_window(surface, place);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: (i32, i32) = (1280, 800);
+
+    fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn snap_targets_are_the_zones_and_the_corner_squares() {
+        let place = |p| Some(Target::Place(p));
+        assert_eq!(target_at((0, 400), SCREEN), place(Place::Left));
+        assert_eq!(target_at((7, 400), SCREEN), place(Place::Left));
+        assert_eq!(target_at((8, 400), SCREEN), None);
+        assert_eq!(target_at((1279, 400), SCREEN), place(Place::Right));
+        assert_eq!(target_at((1272, 400), SCREEN), place(Place::Right));
+        assert_eq!(target_at((640, 0), SCREEN), Some(Target::Top));
+        assert_eq!(target_at((640, 8), SCREEN), None);
+        assert_eq!(target_at((640, 799), SCREEN), None);
+    }
+
+    #[test]
+    fn a_corner_square_is_part_of_the_zones_that_it_touches() {
+        let place = |p| Some(Target::Place(p));
+        assert_eq!(target_at((0, 0), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((31, 3), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((3, 31), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((1279, 0), SCREEN), place(Place::UpperRight));
+        assert_eq!(target_at((2, 799), SCREEN), place(Place::LowerLeft));
+        assert_eq!(target_at((1279, 799), SCREEN), place(Place::LowerRight));
+        assert_eq!(target_at((1250, 799), SCREEN), place(Place::LowerRight));
+        // Inside a square but not at an edge zone.
+        assert_eq!(target_at((20, 20), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((20, 790), SCREEN), place(Place::LowerLeft));
+        // Away from the corner squares the top edge is the top target.
+        assert_eq!(target_at((33, 3), SCREEN), Some(Target::Top));
+        assert_eq!(target_at((33, 799), SCREEN), None);
+    }
+
+    #[test]
+    fn a_frame_keeps_the_slot_unless_the_minimum_size_is_larger() {
+        let area = rect(0, 0, 1280, 752);
+        let slot = rect(6, 6, 631, 740);
+        assert_eq!(frame_in(slot, (100, 100), area), slot);
+        // Larger in one dimension only: that one grows.
+        assert_eq!(frame_in(slot, (700, 100), area), rect(6, 6, 700, 740));
+        // It stays in the work area by moving toward the upper left.
+        let right = rect(643, 6, 631, 740);
+        assert_eq!(frame_in(right, (800, 100), area), rect(480, 6, 800, 740));
+        assert_eq!(frame_in(right, (2000, 100), area), rect(0, 6, 2000, 740));
+    }
+
+    #[test]
+    fn a_group_ends_when_its_last_window_leaves() {
+        let tiles = Tiles::default();
+        let area = rect(0, 0, 1280, 752);
+        let group = tiles.create(Layout::new(super::super::layout::Preset::Halves, area));
+        let (a, b) = (Slot { group, index: 0 }, Slot { group, index: 1 });
+        tiles.put(a, 4);
+        tiles.put(b, 5);
+        assert_eq!(tiles.rect(b, area), Some(rect(643, 6, 631, 740)));
+
+        tiles.vacate(a);
+        assert_eq!(tiles.rect(b, area), Some(rect(643, 6, 631, 740)));
+        tiles.vacate(b);
+        assert_eq!(tiles.rect(b, area), None);
+    }
+}

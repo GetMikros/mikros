@@ -4,7 +4,8 @@
 //! output use them. A maximized or snapped window gives back the frame it had
 //! before when it is restored.
 
-use super::{Rect, Server, SurfaceId};
+use super::layout::Place;
+use super::{Server, SurfaceId};
 
 /// The evdev codes of the keys of the shortcuts (MIKSPEC-0074.R13).
 const KEY_ESC: u32 = 1;
@@ -24,13 +25,6 @@ const KEY_RIGHTCTRL: u32 = 97;
 const KEY_LEFTALT: u32 = 56;
 const KEY_RIGHTALT: u32 = 100;
 
-/// The half of the work area that a window is snapped to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Snap {
-    Left,
-    Right,
-}
-
 impl Server {
     /// Maximizes the window of `surface`: its client is asked for the work
     /// area's size, and the frame it had is kept to restore. A fullscreen
@@ -47,7 +41,7 @@ impl Server {
         // A snap is over; the frame to restore is the one before it, or, when
         // the window was not snapped, the one that the window layer keeps
         // when it sees the window maximized.
-        self.with_window(surface, |w| w.snapped = None);
+        self.unsnap(surface);
         self.configure_now(surface, None);
     }
 
@@ -73,7 +67,7 @@ impl Server {
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.maximized = false;
         }
-        self.with_window(surface, |w| w.snapped = None);
+        self.unsnap(surface);
         self.set_frame(surface, before);
 
         // The configure drops the maximized state: it goes out at once
@@ -84,65 +78,6 @@ impl Server {
             self.ask_size(surface, (before.width, before.height));
         }
         true
-    }
-
-    /// Snaps the window of `surface` to the left or right half of the work
-    /// area, which keeps the frame it had to restore.
-    pub fn snap_window(&mut self, surface: SurfaceId, side: Snap) {
-        let area = self.work_area();
-        let half = area.width / 2;
-
-        let frame = match side {
-            Snap::Left => Rect {
-                x: area.x,
-                y: area.y,
-                width: half,
-                height: area.height,
-            },
-
-            Snap::Right => Rect {
-                x: area.x + half,
-                y: area.y,
-                width: area.width - half,
-                height: area.height,
-            },
-        };
-
-        let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
-            return;
-        };
-        if xdg.fullscreen || frame.width < 1 || frame.height < 1 {
-            return;
-        }
-
-        let was_maximized = std::mem::replace(&mut xdg.maximized, false);
-        // What it had before it was maximized or snapped is what it goes
-        // back to.
-        let kept = self.with_window(surface, |w| {
-            if was_maximized || w.snapped.is_some() {
-                w.restore
-            } else {
-                Some(w.frame)
-            }
-        });
-
-        let Some(kept) = kept.flatten() else {
-            return;
-        };
-
-        self.with_window(surface, |w| {
-            w.restore = Some(kept);
-            w.snapped = Some(side);
-        });
-        self.set_frame(surface, frame);
-
-        // A configure that drops the maximized state goes out at once
-        // (MIKSPEC-0074.R30).
-        if was_maximized {
-            self.configure_now(surface, Some((frame.width, frame.height)));
-        } else {
-            self.ask_size(surface, (frame.width, frame.height));
-        }
     }
 
     /// Minimizes the window of `surface`.
@@ -220,15 +155,10 @@ impl Server {
             KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT if super_keys => {
                 if let Some(surface) = window {
                     match key {
-                        KEY_UP => self.maximize_window(surface),
-                        KEY_DOWN => {
-                            if !self.restore_window(surface) {
-                                self.minimize_window(surface);
-                            }
-                        }
-
-                        KEY_LEFT => self.snap_window(surface, Snap::Left),
-                        _ => self.snap_window(surface, Snap::Right),
+                        KEY_UP => self.super_up(surface),
+                        KEY_DOWN => self.super_down(surface),
+                        KEY_LEFT => self.super_side(surface, Place::Left),
+                        _ => self.super_side(surface, Place::Right),
                     }
                 }
                 true

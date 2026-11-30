@@ -4,6 +4,7 @@
 //! events, and the compositor keeps at least 32 pixels of the window's top
 //! edge inside the work area.
 
+use super::tiles::{Target, target_at};
 use super::{ClientId, Role, Server, SurfaceId};
 use crate::server::Rect;
 
@@ -100,7 +101,7 @@ impl Server {
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             maximized = std::mem::replace(&mut xdg.maximized, false);
         }
-        self.with_window(surface, |w| w.snapped = None);
+        self.unsnap(surface);
         let from = window.frame;
         let along = i64::from(self.pointer.x as i32) - i64::from(from.x);
 
@@ -179,17 +180,14 @@ impl Server {
             return false;
         };
         self.pointer.moving = None;
-        // A window dragged to the top edge of the output is maximized, to
-        // the left or right edge snapped to that half (MIKSPEC-0074.R11).
-        let width = self.screen.map_or(0, |(w, _)| w);
+        // A window released at a snap target of the output is snapped or
+        // maximized (MIKSPEC-0074.R34).
+        let screen = self.screen.unwrap_or((0, 0));
 
-        let (x, y) = (self.pointer.x as i32, self.pointer.y as i32);
-        if y <= 0 {
-            self.maximize_window(moving.surface);
-        } else if x <= 0 {
-            self.snap_window(moving.surface, super::arrange::Snap::Left);
-        } else if width > 0 && x >= width - 1 {
-            self.snap_window(moving.surface, super::arrange::Snap::Right);
+        match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
+            Some(Target::Place(place)) => self.snap_window(moving.surface, place),
+            Some(Target::Top) => self.maximize_window(moving.surface),
+            None => {}
         }
         true
     }

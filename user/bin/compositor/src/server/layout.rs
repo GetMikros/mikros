@@ -47,6 +47,44 @@ impl Preset {
     ];
 }
 
+/// Where a slot lies in a layout, in the terms of MIKSPEC-0074.R34: the left
+/// or right half, which is the first or the second part of a vertical split
+/// at the root when that part is a slot, or a quarter, which touches a
+/// corner of the rectangle that the root divides and spans neither its width
+/// nor its height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Left,
+    Right,
+    UpperLeft,
+    LowerLeft,
+    UpperRight,
+    LowerRight,
+}
+
+impl Place {
+    /// The preset that a window snapped to this place gets a new layout of,
+    /// and the number of its slot there (MIKSPEC-0074.R36).
+    pub fn slot(self) -> (Preset, usize) {
+        match self {
+            Place::Left => (Preset::Halves, 0),
+            Place::Right => (Preset::Halves, 1),
+            Place::UpperLeft => (Preset::Quarters, 0),
+            Place::LowerLeft => (Preset::Quarters, 1),
+            Place::UpperRight => (Preset::Quarters, 2),
+            Place::LowerRight => (Preset::Quarters, 3),
+        }
+    }
+
+    /// The half on the side of this place.
+    pub fn half(self) -> Place {
+        match self {
+            Place::Left | Place::UpperLeft | Place::LowerLeft => Place::Left,
+            _ => Place::Right,
+        }
+    }
+}
+
 /// The direction of a split: the parts of a vertical one are side by side
 /// and those of a horizontal one one above the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +219,44 @@ impl Layout {
             },
         );
         out
+    }
+
+    /// Where the slot number `index` lies for a work area of `area`.
+    pub fn place_of(&self, index: usize, area: Rect) -> Option<Place> {
+        let placed = self.rects(area);
+        let rect = placed.get(index)?.rect;
+        if let Node::Split {
+            direction: Direction::Vertical,
+            first,
+            second,
+            ..
+        } = &self.root
+        {
+            let path = &placed[index].path;
+            if path.len() == 1 && matches!(**if path[0] { second } else { first }, Node::Slot) {
+                return Some(if path[0] { Place::Right } else { Place::Left });
+            }
+        }
+
+        // The rectangle that the root divides.
+        let (gx, gy) = (gap_in(area.width), gap_in(area.height));
+        let (left, top) = (area.x + gx, area.y + gy);
+        let (right, bottom) = (area.x + area.width - gx, area.y + area.height - gy);
+        let (edge_x, edge_y) = (rect.x == left, rect.y == top);
+        let (far_x, far_y) = (rect.x + rect.width == right, rect.y + rect.height == bottom);
+
+        let spans_width = edge_x && far_x;
+        let spans_height = edge_y && far_y;
+        if spans_width || spans_height {
+            return None;
+        }
+        match (edge_x, far_x, edge_y, far_y) {
+            (true, _, true, _) => Some(Place::UpperLeft),
+            (true, _, _, true) => Some(Place::LowerLeft),
+            (_, true, true, _) => Some(Place::UpperRight),
+            (_, true, _, true) => Some(Place::LowerRight),
+            _ => None,
+        }
     }
 
     /// The gaps between the parts of the splits, for a work area of `area`.
@@ -418,6 +494,31 @@ mod tests {
         assert_eq!(gaps[1].rect, at(643, 373, 631, 6));
         assert_eq!(gaps[1].direction, Direction::Horizontal);
         assert_eq!(gaps[1].path, [true]);
+    }
+
+    #[test]
+    fn tells_where_a_slot_lies() {
+        let at = |preset, index| Layout::new(preset, AREA).place_of(index, AREA);
+        assert_eq!(at(Preset::Halves, 0), Some(Place::Left));
+        assert_eq!(at(Preset::Halves, 1), Some(Place::Right));
+        assert_eq!(at(Preset::WideNarrow, 1), Some(Place::Right));
+        assert_eq!(at(Preset::BigLeft, 0), Some(Place::Left));
+        assert_eq!(at(Preset::BigLeft, 1), Some(Place::UpperRight));
+        assert_eq!(at(Preset::BigLeft, 2), Some(Place::LowerRight));
+        assert_eq!(at(Preset::BigRight, 2), Some(Place::Right));
+        assert_eq!(at(Preset::Quarters, 1), Some(Place::LowerLeft));
+        assert_eq!(at(Preset::Quarters, 2), Some(Place::UpperRight));
+        // The middle of three columns is neither.
+        assert_eq!(at(Preset::Thirds, 1), None);
+        assert_eq!(at(Preset::Halves, 2), None);
+    }
+
+    #[test]
+    fn places_give_their_slots_and_halves() {
+        assert_eq!(Place::LowerRight.slot(), (Preset::Quarters, 3));
+        assert_eq!(Place::Right.slot(), (Preset::Halves, 1));
+        assert_eq!(Place::UpperLeft.half(), Place::Left);
+        assert_eq!(Place::LowerRight.half(), Place::Right);
     }
 
     #[test]

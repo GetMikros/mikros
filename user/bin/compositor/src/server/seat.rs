@@ -947,11 +947,14 @@ mod tests {
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 105]);
-        assert_eq!(frame(&server), (0, 0, 640, 800));
+        assert_eq!(frame(&server), (6, 6, 631, 788));
         chord(&mut server, &[125, 106]);
 
-        assert_eq!(frame(&server), (640, 0, 640, 800));
-        // Down puts it back where it was before the first snap.
+        assert_eq!(frame(&server), (643, 6, 631, 788));
+        // Down on a half gives the lower quarter, and Down on that puts the
+        // window back where it was before the first snap.
+        chord(&mut server, &[125, 108]);
+        assert_eq!(frame(&server), (643, 403, 631, 391));
         chord(&mut server, &[125, 108]);
         assert_eq!(frame(&server), (200, 100, 100, 50));
         // And on a window that is neither, Down minimizes it.
@@ -965,7 +968,11 @@ mod tests {
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 105]);
+        // Up on a half gives its upper quarter, and Up on that maximizes.
         chord(&mut server, &[125, 103]);
+        assert_eq!(frame(&server), (6, 6, 631, 391));
+        chord(&mut server, &[125, 103]);
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         chord(&mut server, &[125, 108]);
         assert_eq!(frame(&server), (200, 100, 100, 50));
     }
@@ -981,7 +988,7 @@ mod tests {
         server.pointer_motion(0.0, 300.0, 4);
 
         server.pointer_button(0x110, false, 5);
-        assert_eq!(frame(&server), (0, 0, 640, 800));
+        assert_eq!(frame(&server), (6, 6, 631, 788));
         // Dragged again to the top edge: maximized.
         server.pointer_motion(100.0, 300.0, 6);
         server.pointer_button(0x110, true, 7);
@@ -991,18 +998,65 @@ mod tests {
     }
 
     #[test]
+    fn a_window_dragged_to_a_corner_takes_a_quarter() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        server.move_window(surface, 200, 100);
+        server.pointer_motion(250.0, 120.0, 1);
+        server.keyboard_key(125, true, 2, Default::default());
+        server.pointer_button(0x110, true, 3);
+        server.pointer_motion(1279.0, 799.0, 4);
+
+        server.pointer_button(0x110, false, 5);
+        assert_eq!(frame(&server), (643, 403, 631, 391));
+        assert_eq!(
+            server.place_of(surface),
+            Some(super::super::layout::Place::LowerRight)
+        );
+    }
+
+    #[test]
+    fn snapping_to_the_half_that_the_window_is_in_changes_nothing() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        chord(&mut server, &[125, 105]);
+        let slot = server.with_window(surface, |w| w.snapped).flatten();
+        assert!(slot.is_some());
+
+        chord(&mut server, &[125, 105]);
+        assert_eq!(server.with_window(surface, |w| w.snapped).flatten(), slot);
+        assert_eq!(frame(&server), (6, 6, 631, 788));
+    }
+
+    #[test]
+    fn a_group_lasts_while_a_window_holds_a_slot_of_it() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        chord(&mut server, &[125, 105]);
+        assert_eq!(server.windows.tiles.count(), 1);
+
+        // Another snap gives a new layout and leaves the group, which ends.
+        chord(&mut server, &[125, 106]);
+        assert_eq!(server.windows.tiles.count(), 1);
+        chord(&mut server, &[125, 103]);
+        chord(&mut server, &[125, 103]);
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+        assert_eq!(server.windows.tiles.count(), 0);
+    }
+
+    #[test]
     fn moving_a_snapped_window_restores_its_size_under_the_pointer() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 106]);
-        assert_eq!(frame(&server), (640, 0, 640, 800));
+        assert_eq!(frame(&server), (643, 6, 631, 788));
         server.pointer_motion(960.0, 400.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
 
         server.pointer_button(0x110, true, 3);
         // The window is 100 by 50 again, the pointer half way along it.
-        assert_eq!(frame(&server), (910, 0, 100, 50));
+        assert_eq!(frame(&server), (910, 6, 100, 50));
         server.pointer_motion(500.0, 300.0, 4);
         server.pointer_button(0x110, false, 5);
         assert_eq!(frame(&server), (450, 0, 100, 50));
@@ -1017,13 +1071,13 @@ mod tests {
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 105]);
-        // The snapped frame is (0, 0, 640, 800): its right band is at 640.
-        server.pointer_motion(644.0, 400.0, 1);
+        // The snapped frame is (6, 6, 631, 788): its right band is at 637.
+        server.pointer_motion(641.0, 400.0, 1);
 
         server.pointer_button(0x110, true, 2);
         server.pointer_motion(700.0, 400.0, 3);
         server.pointer_button(0x110, false, 4);
-        assert_eq!(frame(&server), (0, 0, 696, 800));
+        assert_eq!(frame(&server), (6, 6, 690, 788));
         chord(&mut server, &[125, 108]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
     }

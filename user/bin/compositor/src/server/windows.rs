@@ -40,9 +40,9 @@ pub struct Window {
     /// the window's buffer is of another size, until a buffer of that size
     /// comes (MIKSPEC-0074.R15). The buffer's size gives it otherwise.
     pub target: Option<(i32, i32)>,
-    /// The half of the work area that the window was snapped to, until it
-    /// is moved, resized, maximized or restored (MIKSPEC-0074.R11).
-    pub snapped: Option<super::arrange::Snap>,
+    /// The slot of a layout that the window holds, until it is moved,
+    /// resized, maximized or restored (MIKSPEC-0074.R34).
+    pub snapped: Option<super::tiles::Slot>,
 }
 
 /// The windows, bottom first.
@@ -52,6 +52,8 @@ pub(super) struct Windows {
     /// The work area that the maximized windows were last given their
     /// frames for (MIKSPEC-0074.R32).
     maximized_for: Cell<Option<Rect>>,
+    /// The tile groups.
+    pub(super) tiles: super::tiles::Tiles,
     /// The windows that were mapped and are to get the keyboard focus.
     to_focus: RefCell<Vec<SurfaceId>>,
 }
@@ -143,6 +145,7 @@ impl Server {
         for id in ids {
             self.configure_now(id, None);
         }
+        self.sync_slots();
     }
 
     /// Whether the fullscreen toplevel `id`, which is not shown yet, waits
@@ -251,7 +254,9 @@ impl Server {
 
                 match corner {
                     Some(corner) => {
-                        w.snapped = None;
+                        if let Some(slot) = w.snapped.take() {
+                            self.windows.tiles.vacate(slot);
+                        }
                         w.restore.get_or_insert(before);
                         (w.frame.x, w.frame.y) = corner;
                         // The size is the buffer's, which the client draws
@@ -273,7 +278,13 @@ impl Server {
 
                 true
             }
-            None => false,
+            None => {
+                // A closed window leaves its slot empty (MIKSPEC-0074.R39).
+                if let Some(slot) = w.snapped {
+                    self.windows.tiles.vacate(slot);
+                }
+                false
+            }
         });
 
         for &(id, (width, height), minimized) in &mapped {
