@@ -31,7 +31,9 @@ pub struct Setting {
 /// mode to try: only while no commit with that mode has succeeded. A mode
 /// that was shown works, and a later failure has another cause, such as a
 /// buffer that is gone or a mode list that changed, which must not lower
-/// the refresh rate or the size for good (MIKSPEC-0066.R36).
+/// the refresh rate or the size for good. This is an interpretation of
+/// MIKSPEC-0066.R36, whose text does not name the cases in which the next
+/// mode is tried.
 pub fn falls_back(shown_before: bool) -> bool {
     !shown_before
 }
