@@ -3,7 +3,7 @@
 //! that the build script generates for each interface from the protocol
 //! files. `server` holds its side of the clients' connections, `theme`
 //! the desktop's theme from its files, `keyboard` the keyboard layout
-//! from its file, `haze` the blurred copy of a
+//! from its file, `displays` the modes of the displays from theirs, `haze` the blurred copy of a
 //! wallpaper, and `program`, which only runs on Mikros, shows their
 //! surfaces on the display and serves their channels.
 
@@ -14,6 +14,7 @@
 
 mod accessibility;
 mod connections;
+mod displays;
 mod haze;
 mod keyboard;
 #[cfg(target_os = "mikros")]
