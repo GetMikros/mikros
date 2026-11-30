@@ -96,6 +96,11 @@ const EXPOSURE: (f32, f32) = (0.6, 1.4);
 const CONTRAST: (f32, f32) = (0.8, 1.2);
 const SATURATION: (f32, f32) = (0.7, 1.3);
 
+/// The strength that the tint starts at before the contrast of text raises
+/// it: between the weakest that the limits allow, which is too thin to
+/// read as a material, and the 79% of the design's fills, which is too thick.
+const START: f32 = 0.5;
+
 /// The contrast that text and icons need to the colour of a material, with a
 /// small margin over 4.5 for the rounding of the pixels and the noise
 /// (MIKSPEC-0066.R47).
@@ -204,12 +209,12 @@ fn averages(small: &[[f32; 3]]) -> ([f32; 3], f32, f32) {
     (sum.map(|s| s / n), light / n, vivid / n)
 }
 
-/// The weakest strength of the tint, within its limits, with which the
-/// colour of text keeps its contrast with `average`, the average colour of
-/// the adapted copy, or none when the limits do not allow any. The haze is
-/// as see-through as the contrast allows.
+/// The weakest strength of the tint from `START` up, within its limits,
+/// with which the colour of text keeps its contrast with `average`, the
+/// average colour of the adapted copy, or none when the limits do not allow
+/// any.
 fn strength_for(scheme: Scheme, tint: f32, average: [f32; 3]) -> Option<f32> {
-    let mut strength = STRENGTH.0;
+    let mut strength = START;
     loop {
         let mixed = average.map(|c| c * (1.0 - strength) + tint * strength);
         if contrast_to_text(scheme, mixed) >= NEEDED {
@@ -409,9 +414,9 @@ mod tests {
         assert!(contrast_to_text(Scheme::Light, average) >= NEEDED);
         // It is more see-through than a tint of 70% and 30% of white.
         assert!(first >> 16 & 0xff < 0xd2, "{first:x}");
-        // White text keeps its contrast on it with the weakest tint.
+        // White text keeps its contrast on it with the tint that it starts at.
         let dark = haze(&wallpaper, 37, 21, 37, plain(Scheme::Dark));
-        assert!(dark.iter().all(|&p| p == 0x0020_4880), "{:x}", dark[0]);
+        assert!(dark.iter().all(|&p| p == 0x0014_2d50), "{:x}", dark[0]);
     }
 
     #[test]
@@ -421,7 +426,7 @@ mod tests {
             row[..12].fill(COLOUR);
         }
         let hazed = haze(&wallpaper, 12, 8, 16, plain(Scheme::Dark));
-        assert!(hazed.iter().all(|&p| p == 0x0020_4880));
+        assert!(hazed.iter().all(|&p| p == 0x0014_2d50));
     }
 
     #[test]
@@ -441,14 +446,14 @@ mod tests {
 
         let row: Vec<u32> = hazed[..width].iter().map(|p| p & 0xff).collect();
         assert_eq!(row[0], 0);
-        assert_eq!(row[width - 1], 204);
+        assert_eq!(row[width - 1], 127);
         assert!(row.windows(2).all(|w| w[0] <= w[1]));
         // The blur spreads the edge over far more than one pixel.
-        let between = row.iter().filter(|&&c| c > 2 && c < 200).count();
+        let between = row.iter().filter(|&&c| c > 2 && c < 125).count();
 
         assert!(between > 100, "{between}");
         assert!(
-            (row[width / 2] as i32 - 102).abs() <= 2,
+            (row[width / 2] as i32 - 64).abs() <= 2,
             "{}",
             row[width / 2]
         );
