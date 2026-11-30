@@ -307,9 +307,19 @@ fn needed(all: &[StandIn], held: &[&StandIn]) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Whether an account whose stand-in file declares the login mode `login`
+/// logs in on the text console: the test images keep what the file
+/// declares, since their runs log in on the console on purpose, and every
+/// other image gives its stand-in accounts the desktop, so that a login at
+/// the greeter shows the desktop (the default login mode of
+/// MIKSPEC-0056.R17). This is an interpretation of MIKSPEC-0023.R66.
+fn declares_console(login: &str, tests: bool) -> bool {
+    tests && login == "console"
+}
+
 /// The account store with the accounts of `held`, each with its password
 /// (MIKSPEC-0023.R66), in `target/boot/<kind>`.
-fn write_accounts(held: &[&StandIn], kind: Kind) -> Result<(PathBuf, Account)> {
+fn write_accounts(held: &[&StandIn], kind: Kind, tests: bool) -> Result<(PathBuf, Account)> {
     use mikros_userdb::{Kind as UserKind, LoginMode, Users, encode, hash};
     let mut users = Users::new();
     let mut names = Vec::new();
@@ -328,7 +338,7 @@ fn write_accounts(held: &[&StandIn], kind: Kind) -> Result<(PathBuf, Account)> {
             .create(&account.name, &account.full_name, user_kind, phc)
             .map_err(|r| anyhow!("adding {}: {r:?}", account.name))?;
 
-        let login = if account.login == "console" {
+        let login = if declares_console(&account.login, tests) {
             LoginMode::Console
         } else {
             LoginMode::Desktop
@@ -352,7 +362,12 @@ fn write_accounts(held: &[&StandIn], kind: Kind) -> Result<(PathBuf, Account)> {
 /// Builds the stand-ins `held` of an image of the build kind `kind`, and the
 /// stand-ins that they use, of the stand-ins `all`, and returns what they add
 /// to the image.
-pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> Result<Held> {
+pub fn build(
+    all: &[StandIn],
+    held: &[&StandIn],
+    ports: &Ports,
+    (kind, tests): (Kind, bool),
+) -> Result<Held> {
     let mut programs: BTreeMap<String, PathBuf> = BTreeMap::new();
 
     for name in needed(all, held)? {
@@ -409,7 +424,7 @@ pub fn build(all: &[StandIn], held: &[&StandIn], ports: &Ports, kind: Kind) -> R
     }
 
     if any_account {
-        let (store, account) = write_accounts(held, kind)?;
+        let (store, account) = write_accounts(held, kind, tests)?;
         made.installs.push(("state/accounts/users".into(), store));
         made.account = Some(account);
     }
@@ -455,6 +470,14 @@ mod tests {
         assert_eq!(scalar(""), "\"\"");
         assert_eq!(scalar("a b"), "\"a b\"");
         assert_eq!(scalar("a\"b\\"), "\"a\\\"b\\\\\"");
+    }
+
+    #[test]
+    fn only_test_images_log_in_on_the_console_as_their_files_say() {
+        assert!(declares_console("console", true));
+        assert!(!declares_console("console", false));
+        assert!(!declares_console("desktop", true));
+        assert!(!declares_console("desktop", false));
     }
 
     #[test]

@@ -488,7 +488,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                         sdl: &sdl,
                         xkbcommon: &xkbcommon,
                     },
-                    kind,
+                    (kind, tests),
                 )?
             } else {
                 crate::standin_build::Held::default()

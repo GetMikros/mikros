@@ -104,11 +104,12 @@ production optimization with checks and diagnostic records), `staging`
 Editions (`--edition`, for `image` and `run`):
 
 - `desktop` (the default) has the compositor. Every kind except `production`
-  also has a stand-in greeter and shell and the administrator `dee`, whom the
-  greeter logs in on text console 1; the password of each of these accounts
-  is its name and `-password`, such as `dee-password`, so no image of such a
-  kind may be published. Type `desktop` there to start the desktop, and switch with Ctrl-Alt-F1 (desktop) and
-  Ctrl-Alt-F2 (console). The `production` kind has no stand-ins and keeps the
+  also has a stand-in greeter and shell and the accounts `dee`, an
+  administrator, and `eve`, which the greeter logs in to the desktop; the
+  password of each of these accounts is its name and `-password`, such as
+  `dee-password`, so no image of such a kind may be published. Switch with
+  Ctrl-Alt-F1 (desktop) and Ctrl-Alt-F2 (console). Only the test images
+  log `dee` in on text console 1. The `production` kind has no stand-ins and keeps the
   desktop off. A desktop run gets 3 GiB of memory by default.
 - `server` has no compositor; users log in on the text console.
 
