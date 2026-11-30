@@ -100,7 +100,7 @@ const SATURATION: (f32, f32) = (0.7, 1.3);
 /// The strength that the tint starts at before the contrast of text raises
 /// it: between the weakest that the limits allow, which is too thin to
 /// read as a material, and the 79% of the design's fills, which is too thick.
-const START: f32 = 0.58;
+const START: f32 = 0.7;
 
 /// The contrast that text and icons need to the colour of a material, with a
 /// small margin over 4.5 for the rounding of the pixels and the noise
@@ -417,7 +417,7 @@ mod tests {
         assert!(first >> 16 & 0xff < 0xd2, "{first:x}");
         // White text keeps its contrast on it with the tint that it starts at.
         let dark = haze(&wallpaper, 37, 21, 37, plain(Scheme::Dark));
-        assert!(dark.iter().all(|&p| p == 0x0011_2643), "{:x}", dark[0]);
+        assert!(dark.iter().all(|&p| p == 0x000c_1b30), "{:x}", dark[0]);
     }
 
     #[test]
@@ -427,7 +427,7 @@ mod tests {
             row[..12].fill(COLOUR);
         }
         let hazed = haze(&wallpaper, 12, 8, 16, plain(Scheme::Dark));
-        assert!(hazed.iter().all(|&p| p == 0x0011_2643));
+        assert!(hazed.iter().all(|&p| p == 0x000c_1b30));
     }
 
     #[test]
@@ -447,14 +447,14 @@ mod tests {
 
         let row: Vec<u32> = hazed[..width].iter().map(|p| p & 0xff).collect();
         assert_eq!(row[0], 0);
-        assert_eq!(row[width - 1], 107);
+        assert_eq!(row[width - 1], 76);
         assert!(row.windows(2).all(|w| w[0] <= w[1]));
         // The blur spreads the edge over far more than one pixel.
-        let between = row.iter().filter(|&&c| c > 2 && c < 105).count();
+        let between = row.iter().filter(|&&c| c > 2 && c < 74).count();
 
         assert!(between > 100, "{between}");
         assert!(
-            (row[width / 2] as i32 - 54).abs() <= 2,
+            (row[width / 2] as i32 - 38).abs() <= 2,
             "{}",
             row[width / 2]
         );
