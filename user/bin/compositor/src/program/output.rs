@@ -8,6 +8,7 @@
 //! (MIKSPEC-0074.R20) and moved without drawing a frame.
 
 use super::render::{Renderer, Target};
+use crate::displays::{self, Setting};
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::gpu::{
@@ -15,6 +16,7 @@ use mikros_rt::interfaces::mikros::gpu::{
     ModeFlags, PlaneState, PlaneType, Rect,
 };
 
+use crate::displays::CONFIG;
 use mikros_rt::sys;
 use std::cell::{Cell, RefCell};
 use std::future::{Future, poll_fn};
@@ -141,6 +143,14 @@ pub struct Output {
     display: Rc<DisplayAsyncClient>,
     events: Rc<Events>,
     mode: Mode,
+    /// The modes to try, the one that is shown first, and how far in the
+    /// list the output has gone after commits that failed
+    /// (MIKSPEC-0066.R36).
+    order: Vec<Mode>,
+
+    tried: usize,
+    /// The mode that the settings name for the display, if one.
+    named: Option<(u32, u32, u32)>,
     /// The size of the preferred mode of the connector when the mode was
     /// chosen.
     preferred: (u32, u32),
@@ -170,26 +180,50 @@ const DAMAGE_MAX: usize = 16;
 /// less (measured), so a rectangle of 256 by 256 more is worth an area.
 const COALESCE_EXTRA: i64 = 65_536;
 
-/// The mode that an output with `connector` shows, and the size of the
-/// connector's preferred mode: the preferred mode, or the first one
-/// (MIKSPEC-0066.R36).
-fn choose_mode(connector: &Connector) -> Result<(Mode, (u32, u32)), &'static str> {
-    let mode = connector
+/// How an output with `connector` is shown: the modes to try in order and
+/// the size of the preferred mode (MIKSPEC-0066.R36).
+struct Choice {
+    order: Vec<Mode>,
+    preferred: (u32, u32),
+    named_gone: bool,
+}
+
+fn choose(connector: &Connector, named: Option<(u32, u32, u32)>) -> Result<Choice, &'static str> {
+    let modes: Vec<displays::Mode> = connector
         .modes
         .iter()
-        .find(|m| m.flags.contains(ModeFlags::PREFERRED))
-        .or(connector.modes.first())
-        .ok_or("no mode")?;
+        .map(|m| displays::Mode {
+            width: m.width,
+            height: m.height,
+            refresh: m.refresh_millihertz,
+            preferred: m.flags.contains(ModeFlags::PREFERRED),
+        })
+        .collect();
 
-    Ok((
-        Mode {
-            width: mode.width,
-            height: mode.height,
-            refresh_millihertz: mode.refresh_millihertz,
-            flags: mode.flags,
-        },
-        (mode.width, mode.height),
-    ))
+    let order = displays::order(&modes, named);
+    if order.modes.is_empty() {
+        return Err("no mode");
+    }
+
+    Ok(Choice {
+        order: order
+            .modes
+            .iter()
+            .map(|&i| copy(&connector.modes[i]))
+            .collect(),
+        preferred: order.size,
+        named_gone: order.named_gone,
+    })
+}
+
+/// A copy of `mode`.
+fn copy(mode: &Mode) -> Mode {
+    Mode {
+        width: mode.width,
+        height: mode.height,
+        refresh_millihertz: mode.refresh_millihertz,
+        flags: mode.flags,
+    }
 }
 
 /// The two output images of the size of `mode`, imported into `display`.
@@ -240,6 +274,7 @@ impl Output {
         events: Rc<Events>,
         renderer: &Renderer,
         process: sys::Handle,
+        (settings, instance): (&[Setting], &str),
     ) -> Result<Output, String> {
         let resources = display
             .get_resources()
@@ -253,7 +288,26 @@ impl Output {
             .find(|c| c.connected)
             .ok_or("no connected connector")?;
 
-        let (mode, preferred) = choose_mode(connector)?;
+        let key = displays::display_key(&connector.edid, instance, connector.id);
+        let (setting, duplicate) = displays::setting_for(settings, &key);
+        if duplicate {
+            mikros_rt::log!(
+                Error,
+                "compositor: {CONFIG} names the display {key} more than once"
+            );
+        }
+
+        let named = setting.and_then(|s| s.mode);
+        let choice = choose(connector, named)?;
+        if choice.named_gone {
+            mikros_rt::log!(
+                Error,
+                "compositor: the display {key} does not report the mode that {CONFIG} names"
+            );
+        }
+        let mode = copy(choice.order.first().ok_or("no mode")?);
+        let preferred = choice.preferred;
+
         let (index, crtc) = resources
             .crtcs
             .iter()
@@ -273,6 +327,9 @@ impl Output {
         Ok(Output {
             display,
             events,
+            order: choice.order,
+            tried: 0,
+            named,
             preferred,
             connector: connector.id,
             crtc: *crtc,
@@ -532,7 +589,7 @@ impl Output {
             return Ok(false);
         };
 
-        let (mode, preferred) = choose_mode(connector)?;
+        let choice = choose(connector, self.named)?;
         let reported = connector.modes.iter().any(|m| {
             (m.width, m.height, m.refresh_millihertz)
                 == (
@@ -541,23 +598,61 @@ impl Output {
                     self.mode.refresh_millihertz,
                 )
         });
-        if reported && preferred == self.preferred {
+        if reported && choice.preferred == self.preferred {
             return Ok(false);
         }
 
-        let targets = make_targets(&self.display, renderer, &mode).await?;
-        for (_, buffer) in std::mem::replace(&mut self.targets, targets) {
-            // The display may already have lost the buffer; the images go
-            // either way.
-            let _ = self.display.destroy_buffer(buffer);
+        let mode = copy(choice.order.first().ok_or("no mode")?);
+        self.remake(renderer, mode).await?;
+        self.order = choice.order;
+        self.tried = 0;
+        self.preferred = choice.preferred;
+        Ok(true)
+    }
+
+    /// Shows `mode` from now on, with output images made again at its
+    /// size when that differs, and the whole output named as damaged.
+    async fn remake(&mut self, renderer: &Renderer, mode: Mode) -> Result<(), String> {
+        if (mode.width, mode.height) != self.size() {
+            let targets = make_targets(&self.display, renderer, &mode).await?;
+
+            for (_, buffer) in std::mem::replace(&mut self.targets, targets) {
+                // The display may already have lost the buffer; the images
+                // go either way.
+                let _ = self.display.destroy_buffer(buffer);
+            }
+            self.damage = vec![None; self.targets.len()];
+            self.back = 0;
         }
 
         self.mode = mode;
-        self.preferred = preferred;
-        self.damage = vec![None; self.targets.len()];
-        self.back = 0;
         self.lost = true;
+        Ok(())
+    }
+
+    /// Goes on to the next mode to try after a commit with the mode that
+    /// is shown failed: the modes of its size with lower refresh rates, and
+    /// then the preferred mode (MIKSPEC-0066.R36). Returns whether there
+    /// was one.
+    pub async fn next_mode(&mut self, renderer: &Renderer) -> Result<bool, String> {
+        let Some(next) = self.order.get(self.tried + 1) else {
+            return Ok(false);
+        };
+
+        let mode = copy(next);
+        self.remake(renderer, mode).await?;
+        self.tried += 1;
         Ok(true)
+    }
+
+    /// The mode that is shown, as width, height and refresh rate in
+    /// millihertz.
+    pub fn mode_shown(&self) -> (u32, u32, u32) {
+        (
+            self.mode.width,
+            self.mode.height,
+            self.mode.refresh_millihertz,
+        )
     }
 
     pub fn size(&self) -> (u32, u32) {

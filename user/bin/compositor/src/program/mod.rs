@@ -191,6 +191,25 @@ fn duplicate(raw: u32) -> Option<OwnedHandle> {
 }
 
 /// Milliseconds of the monotonic clock, for frame callbacks.
+/// The settings of the displays that `displays.yaml` holds, none when the
+/// file is absent or invalid, which is logged with the line and column of
+/// the first error (MIKSPEC-0082.R5).
+fn display_settings() -> Vec<crate::displays::Setting> {
+    use crate::displays::{CONFIG, parse};
+
+    match std::fs::read(CONFIG) {
+        Ok(text) => parse(&text).unwrap_or_else(|e| {
+            mikros_rt::log!(Error, "compositor: {CONFIG}: {e}");
+            Vec::new()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            mikros_rt::log!(Error, "compositor: reading {CONFIG}: {e}");
+            Vec::new()
+        }
+    }
+}
+
 fn milliseconds() -> u32 {
     (mikros_rt::objects::now() / 1_000_000) as u32
 }
@@ -252,11 +271,14 @@ impl Compositor {
 
                     let pumped = events.clone();
 
+                    let settings = display_settings();
+
                     match Output::new(
                         display,
                         events,
                         &self.renderer,
                         std::os::mikros::process::current().as_raw_handle(),
+                        (&settings, &added.instance),
                     )
                     .await
                     {
@@ -908,8 +930,31 @@ impl Compositor {
                 Some(changed) => match output.show(changed.as_deref()).await {
                     Ok(()) => presented = true,
                     Err(e) => {
-                        mikros_rt::log!(Error, "compositor: showing a frame: {e:?}");
+                        let (w, h, r) = output.mode_shown();
+                        mikros_rt::log!(
+                            Error,
+                            "compositor: showing a frame in {w}x{h} at {r} mHz: {e:?}"
+                        );
                         self.display_lost(&e);
+
+                        // The next mode to try, unless the display is gone
+                        // (MIKSPEC-0066.R36).
+                        if !matches!(e, mikros_rt::interfaces::mikros::base::Status::PeerClosed) {
+                            match output.next_mode(&self.renderer).await {
+                                Ok(true) => {
+                                    let (width, height) = output.size();
+                                    self.server
+                                        .borrow_mut()
+                                        .set_screen((width as i32, height as i32));
+                                    self.changed.notify();
+                                }
+
+                                Ok(false) => {}
+                                Err(e) => {
+                                    mikros_rt::log!(Error, "compositor: the next mode: {e}")
+                                }
+                            }
+                        }
                     }
                 },
 
