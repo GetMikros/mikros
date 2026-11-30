@@ -1,14 +1,16 @@
-//! The haze of an output (MIKSPEC-0066.R18): a copy of its wallpaper,
-//! blurred and tinted with the theme's scheme, made on the CPU only when
-//! the wallpaper or the scheme changes. The copy is made at a quarter of
+//! The haze of an output (MIKSPEC-0066.R47): a copy of its wallpaper,
+//! blurred, adapted to the wallpaper, tinted with the theme's scheme and
+//! given a noise, made on the CPU only when the wallpaper or the theme
+//! changes. The copy is made at a quarter of
 //! the output's size, blurred there with three box blurs, which together
 //! come close to a Gaussian, tinted, and scaled back up to the output's
 //! size with bilinear filtering, so that the renderer takes the pixel at
 //! an output position as it is. Its values follow the shell's designs: a
 //! background blur of 96 pixels, and white at 70% and then at 30% over it
-//! in the light scheme, black at 65% and then at 32% in the dark one.
+//! in the light scheme, black at 65% and then at 32% in the dark one, which
+//! the adaptation then changes within its limits.
 
-use crate::theme::Scheme;
+use crate::theme::{Scheme, Theme};
 use std::time::Duration;
 
 /// How long a new haze takes to replace the old one.
@@ -52,15 +54,188 @@ pub fn translucent(scheme: Scheme) -> u32 {
     }
 }
 
+/// What the haze depends on besides the wallpaper: the keys of the theme
+/// that make it (MIKSPEC-0066.R48).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub scheme: Scheme,
+    /// The amplitude of the noise in percent of the full range of a colour.
+    pub noise: u32,
+    /// How much of the colour correction applies, from 0 to 100.
+    pub vibrancy: u32,
+    /// How see-through the tint is, from 0 to 100.
+    pub transparency: u32,
+}
+
+impl Look {
+    /// The look that the theme asks for.
+    pub fn of(theme: &Theme) -> Look {
+        Look {
+            scheme: theme.scheme,
+            noise: theme.noise,
+            vibrancy: theme.vibrancy,
+            transparency: theme.material_transparency,
+        }
+    }
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            scheme: Scheme::default(),
+            noise: 2,
+            vibrancy: 50,
+            transparency: 50,
+        }
+    }
+}
+
+/// The limits of the values that the adaptation gives
+/// (MIKSPEC-0066.R47).
+const STRENGTH: (f32, f32) = (0.2, 0.9);
+const EXPOSURE: (f32, f32) = (0.6, 1.4);
+const CONTRAST: (f32, f32) = (0.8, 1.2);
+const SATURATION: (f32, f32) = (0.7, 1.3);
+
+/// The contrast that text and icons need to the colour of a material.
+const NEEDED: f32 = 4.5;
+
+/// The factors that the adaptation gives, which the copy is corrected
+/// with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Factors {
+    exposure: f32,
+    contrast: f32,
+    saturation: f32,
+}
+
+impl Factors {
+    /// The factors of a wallpaper whose copy has the average luminance
+    /// `luminance` and the average saturation `saturation`: a dark one is
+    /// lifted and a bright one lowered, a flat one gets more contrast and a
+    /// vivid one less, a dull one more saturation and a vivid one less.
+    fn adapted(luminance: f32, saturation: f32) -> Factors {
+        let clamp = |v: f32, (low, high): (f32, f32)| v.clamp(low, high);
+        Factors {
+            exposure: clamp(1.0 + (0.5 - luminance.sqrt()) * 0.8, EXPOSURE),
+            contrast: clamp(1.2 - 0.4 * saturation, CONTRAST),
+            saturation: clamp(1.3 - 0.6 * saturation, SATURATION),
+        }
+    }
+
+    /// The factors with the correction scaled by `vibrancy`, from 0 to 100
+    /// (MIKSPEC-0066.R47): 0 applies none, 50 all and 100 twice as much.
+    fn scaled(self, vibrancy: u32) -> Factors {
+        let scale = |f: f32| 1.0 + (f - 1.0) * vibrancy as f32 / 50.0;
+        Factors {
+            exposure: scale(self.exposure),
+            contrast: scale(self.contrast),
+            saturation: scale(self.saturation),
+        }
+    }
+
+    /// `c`, in the range of a colour, corrected: its exposure, its contrast
+    /// about the middle and its saturation about its grey.
+    fn apply(&self, c: [f32; 3]) -> [f32; 3] {
+        let c = c.map(|v| v * self.exposure);
+        let c = c.map(|v| (v - 127.5) * self.contrast + 127.5);
+        let grey = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        c.map(|v| (grey + (v - grey) * self.saturation).clamp(0.0, 255.0))
+    }
+}
+
+/// The relative luminance of WCAG 2 of a colour in the range of a colour.
+fn luminance(c: [f32; 3]) -> f32 {
+    let [r, g, b] = c.map(|v| {
+        let v = v / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// The saturation of a colour, from 0 to 1, as the one of HSV.
+fn saturation(c: [f32; 3]) -> f32 {
+    let (high, low) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+    if high <= 0.0 {
+        0.0
+    } else {
+        (high - low) / high
+    }
+}
+
+/// The contrast ratio of WCAG 2 between the colour of text and icons of the
+/// scheme, black for the light one and white for the dark one, and `c`.
+fn contrast_to_text(scheme: Scheme, c: [f32; 3]) -> f32 {
+    let text: f32 = match scheme {
+        Scheme::Light => 0.0,
+        Scheme::Dark => 1.0,
+    };
+    let other = luminance(c);
+    (text.max(other) + 0.05) / (text.min(other) + 0.05)
+}
+
+/// The strength of the tint after `transparency`, from 0 to 100, which 0
+/// makes the tint alone, 50 leaves as it is and 100 removes
+/// (MIKSPEC-0066.R47).
+fn with_transparency(strength: f32, transparency: u32) -> f32 {
+    let t = transparency as f32;
+    if t <= 50.0 {
+        strength + (1.0 - strength) * (50.0 - t) / 50.0
+    } else {
+        strength * (100.0 - t) / 50.0
+    }
+}
+
+/// The averages of the colours of `small`, as a colour, and the average
+/// luminance and saturation of its pixels.
+fn averages(small: &[[f32; 3]]) -> ([f32; 3], f32, f32) {
+    let n = small.len().max(1) as f32;
+    let (mut sum, mut light, mut vivid) = ([0.0; 3], 0.0, 0.0);
+    for &c in small {
+        (0..3).for_each(|k| sum[k] += c[k]);
+        light += luminance(c);
+        vivid += saturation(c);
+    }
+    (sum.map(|s| s / n), light / n, vivid / n)
+}
+
+/// The strength of the tint, from the design's `base`, that the colour of
+/// text keeps its contrast with for `average`, the average colour of the
+/// adapted copy, within the limits of the strength, or none when the
+/// limits do not allow it.
+fn strength_for(scheme: Scheme, base: f32, tint: f32, average: [f32; 3]) -> Option<f32> {
+    let mut strength = base.clamp(STRENGTH.0, STRENGTH.1);
+    loop {
+        let mixed = average.map(|c| c * (1.0 - strength) + tint * strength);
+        if contrast_to_text(scheme, mixed) >= NEEDED {
+            return Some(strength);
+        }
+        if strength >= STRENGTH.1 {
+            return None;
+        }
+        strength = (strength + 0.01).min(STRENGTH.1);
+    }
+}
+
+/// A value of the noise, from -1 to 1, at a pixel: one fixed pattern, which
+/// is the same in every frame and every copy.
+fn pattern(x: usize, y: usize) -> f32 {
+    let mut h = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^= h >> 15;
+    (h >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+}
+
 /// The haze of a wallpaper of `width` by `height` XRGB8888 pixels with
 /// `stride` pixels a row, as `width * height` XRGB8888 pixels.
-pub fn haze(
-    pixels: &[u32],
-    width: usize,
-    height: usize,
-    stride: usize,
-    scheme: Scheme,
-) -> Vec<u32> {
+pub fn haze(pixels: &[u32], width: usize, height: usize, stride: usize, look: Look) -> Vec<u32> {
     if width == 0 || height == 0 {
         return Vec::new();
     }
@@ -72,14 +247,43 @@ pub fn haze(
         small = blur(&small, w, h, 1, w);
         small = blur(&small, h, w, w, 1);
     }
-    let (colour, share) = tint(scheme);
+    let (colour, base) = tint(look.scheme);
+    let (_, light, vivid) = averages(&small);
+    let adapted = Factors::adapted(light, vivid);
 
+    // The strength is chosen with a vibrancy of at most 50 and without the
+    // transparency, which are applied to what it gives.
+    let chosen = adapted.scaled(look.vibrancy.min(50));
+    let corrected: Vec<_> = small.iter().map(|&c| chosen.apply(c)).collect();
+    let (average, _, _) = averages(&corrected);
+    let Some(strength) = strength_for(look.scheme, base, colour, average) else {
+        let flat = flat(look.scheme);
+        return vec![flat; width * height];
+    };
+
+    let factors = adapted.scaled(look.vibrancy);
+    let share = with_transparency(strength, look.transparency);
     for pixel in &mut small {
-        for c in pixel.iter_mut() {
-            *c = *c * (1.0 - share) + colour * share;
-        }
+        *pixel = factors
+            .apply(*pixel)
+            .map(|c| c * (1.0 - share) + colour * share);
     }
-    enlarge(&small, w, h, width, height)
+    let mut out = enlarge(&small, w, h, width, height);
+    add_noise(&mut out, width, look.noise);
+    out
+}
+
+/// Adds the noise of an amplitude of `percent` of the full range of a
+/// colour, the same in the three channels.
+fn add_noise(pixels: &mut [u32], width: usize, percent: u32) {
+    if percent == 0 {
+        return;
+    }
+    let amplitude = 255.0 * percent as f32 / 100.0;
+    for (i, p) in pixels.iter_mut().enumerate() {
+        let n = pattern(i % width, i / width) * amplitude;
+        *p = pixel(channels(*p).map(|c| c + n));
+    }
 }
 
 /// How much of the new haze a frame shows `elapsed` after it was made.
@@ -180,13 +384,24 @@ mod tests {
 
     const COLOUR: u32 = 0x0028_5aa0;
 
+    /// The look without a correction and without noise, whose haze is the
+    /// design's tint and the blur only.
+    fn plain(scheme: Scheme) -> Look {
+        Look {
+            scheme,
+            noise: 0,
+            vibrancy: 0,
+            transparency: 50,
+        }
+    }
+
     #[test]
     fn tints_a_flat_wallpaper_evenly() {
         let wallpaper = vec![COLOUR; 37 * 21];
-        let light = haze(&wallpaper, 37, 21, 37, Scheme::Light);
+        let light = haze(&wallpaper, 37, 21, 37, plain(Scheme::Light));
         assert_eq!(light.len(), 37 * 21);
         assert!(light.iter().all(|&p| p == 0x00d2_dceb), "{:x}", light[0]);
-        let dark = haze(&wallpaper, 37, 21, 37, Scheme::Dark);
+        let dark = haze(&wallpaper, 37, 21, 37, plain(Scheme::Dark));
         assert!(dark.iter().all(|&p| p == 0x000a_1526), "{:x}", dark[0]);
     }
 
@@ -196,7 +411,7 @@ mod tests {
         for row in wallpaper.chunks_mut(16) {
             row[..12].fill(COLOUR);
         }
-        let hazed = haze(&wallpaper, 12, 8, 16, Scheme::Dark);
+        let hazed = haze(&wallpaper, 12, 8, 16, plain(Scheme::Dark));
         assert!(hazed.iter().all(|&p| p == 0x000a_1526));
     }
 
@@ -213,7 +428,7 @@ mod tests {
                 }
             })
             .collect();
-        let hazed = haze(&wallpaper, width, height, width, Scheme::Dark);
+        let hazed = haze(&wallpaper, width, height, width, plain(Scheme::Dark));
 
         let row: Vec<u32> = hazed[..width].iter().map(|p| p & 0xff).collect();
         assert_eq!(row[0], 0);
@@ -235,5 +450,142 @@ mod tests {
         assert_eq!(faded_in(Duration::ZERO), 0.0);
         assert_eq!(faded_in(Duration::from_millis(125)), 0.5);
         assert_eq!(faded_in(Duration::from_secs(1)), 1.0);
+    }
+
+    #[test]
+    fn lifts_dark_wallpapers_and_lowers_bright_ones_within_the_limits() {
+        let dark = Factors::adapted(luminance([0.0; 3]), 0.0);
+        let bright = Factors::adapted(luminance([255.0; 3]), 0.0);
+        assert_eq!(dark.exposure, 1.4);
+        assert_eq!(bright.exposure, 0.6);
+        let vivid = Factors::adapted(0.25, 1.0);
+        assert!((vivid.contrast - 0.8).abs() < 1e-6);
+        assert!((vivid.saturation - 0.7).abs() < 1e-6);
+        let dull = Factors::adapted(0.25, 0.0);
+        assert_eq!(dull.contrast, 1.2);
+        assert_eq!(dull.saturation, 1.3);
+        assert!((dull.exposure - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scales_the_correction_by_the_vibrancy() {
+        let f = Factors {
+            exposure: 1.2,
+            contrast: 0.9,
+            saturation: 1.1,
+        };
+        assert_eq!(f.scaled(0).exposure, 1.0);
+        assert_eq!(f.scaled(50), f);
+        assert!((f.scaled(100).exposure - 1.4).abs() < 1e-6);
+        assert!((f.scaled(100).contrast - 0.8).abs() < 1e-6);
+        assert!((f.scaled(100).saturation - 1.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn makes_the_tint_more_or_less_see_through() {
+        assert_eq!(with_transparency(0.8, 0), 1.0);
+        assert_eq!(with_transparency(0.8, 50), 0.8);
+        assert_eq!(with_transparency(0.8, 100), 0.0);
+        assert!((with_transparency(0.8, 25) - 0.9).abs() < 1e-6);
+        assert!((with_transparency(0.8, 75) - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn measures_luminance_and_saturation() {
+        assert_eq!(luminance([0.0; 3]), 0.0);
+        assert!((luminance([255.0; 3]) - 1.0).abs() < 1e-6);
+        assert_eq!(saturation([128.0; 3]), 0.0);
+        assert_eq!(saturation([255.0, 0.0, 0.0]), 1.0);
+        assert_eq!(saturation([0.0; 3]), 0.0);
+        let ratio = contrast_to_text(Scheme::Light, [255.0; 3]);
+        assert!((ratio - 21.0).abs() < 1e-3, "{ratio}");
+        let ratio = contrast_to_text(Scheme::Dark, [0.0; 3]);
+        assert!((ratio - 21.0).abs() < 1e-3, "{ratio}");
+    }
+
+    #[test]
+    fn raises_the_strength_until_the_text_has_its_contrast() {
+        // Black text on a mid-grey needs more white over it than the design
+        // gives of a light wallpaper that is darker than the tint.
+        let strength = strength_for(Scheme::Light, 0.2, 255.0, [60.0; 3]).unwrap();
+        assert!(strength > 0.2 && strength <= 0.9, "{strength}");
+        let mixed = [60.0 * (1.0 - strength) + 255.0 * strength; 3];
+        assert!(contrast_to_text(Scheme::Light, mixed) >= NEEDED);
+        // A colour that no strength within the limits helps has none.
+        assert_eq!(strength_for(Scheme::Light, 0.2, 0.0, [0.0; 3]), None);
+    }
+
+    #[test]
+    fn keeps_the_contrast_of_text_over_any_wallpaper_at_the_default_look() {
+        for scheme in [Scheme::Light, Scheme::Dark] {
+            for colour in [0x0000_0000, 0x00ff_ffff, COLOUR, 0x00ff_0000, 0x0080_8080] {
+                let wallpaper = vec![colour; 24 * 24];
+                let hazed = haze(
+                    &wallpaper,
+                    24,
+                    24,
+                    24,
+                    Look {
+                        scheme,
+                        ..Look::default()
+                    },
+                );
+                let average = averages(&hazed.iter().map(|&p| channels(p)).collect::<Vec<_>>()).0;
+                // The noise moves a pixel by up to 2%, 6 of 255.
+                let ratio = contrast_to_text(scheme, average);
+                assert!(ratio >= NEEDED, "{scheme:?} {colour:x}: {ratio}");
+            }
+        }
+    }
+
+    #[test]
+    fn adds_a_fixed_zero_mean_noise_of_the_amplitude_of_the_theme() {
+        let wallpaper = vec![0x0080_8080; 64 * 64];
+        let plain_copy = haze(&wallpaper, 64, 64, 64, plain(Scheme::Light));
+        let look = Look {
+            noise: 5,
+            ..plain(Scheme::Light)
+        };
+        let noisy = haze(&wallpaper, 64, 64, 64, look);
+        assert_eq!(noisy, haze(&wallpaper, 64, 64, 64, look));
+
+        let base = (plain_copy[0] & 0xff) as i32;
+        let (mut sum, mut most) = (0, 0);
+        for (&a, &b) in plain_copy.iter().zip(&noisy) {
+            // Equal in the three channels.
+            let d = (b & 0xff) as i32 - (a & 0xff) as i32;
+            assert_eq!(d, ((b >> 8) & 0xff) as i32 - ((a >> 8) & 0xff) as i32);
+            assert_eq!(d, ((b >> 16) & 0xff) as i32 - ((a >> 16) & 0xff) as i32);
+            sum += d;
+            most = most.max(d.abs());
+        }
+        // 5% of 255 is 13, and the mean over 4096 pixels is near 0.
+        assert!((10..=13).contains(&most), "{most} on {base}");
+        assert!((sum / 4096).abs() <= 1, "{sum}");
+        assert_eq!(
+            haze(&wallpaper, 64, 64, 64, plain(Scheme::Light)),
+            plain_copy
+        );
+    }
+
+    #[test]
+    fn corrects_more_with_more_vibrancy_and_tints_less_with_more_transparency() {
+        let wallpaper = vec![0x0030_3030; 16 * 16];
+        let at = |vibrancy, transparency| {
+            let look = Look {
+                vibrancy,
+                transparency,
+                ..plain(Scheme::Light)
+            };
+            haze(&wallpaper, 16, 16, 16, look)[0] & 0xff
+        };
+        // The correction changes the colour, and more of it changes it
+        // more, and a more see-through tint lets the wallpaper's own colour
+        // through.
+        let (none, design, twice) = (at(0, 50), at(50, 50), at(100, 50));
+        assert!(none != design && design != twice, "{none} {design} {twice}");
+        assert!(at(0, 100) < at(0, 50));
+        assert_eq!(at(0, 100), 0x30);
+        assert_eq!(at(0, 0), 0xff);
     }
 }

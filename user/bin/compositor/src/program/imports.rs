@@ -8,8 +8,8 @@
 
 use super::host::HostBuffer;
 use super::render::{ClientBuffer, Renderer};
+use crate::haze::Look;
 use crate::server::{BufferId, Imports, Layout, Memory, Point, TimelineId};
-use crate::theme::Scheme;
 use crate::wayland::wire::Fd;
 use std::collections::BTreeMap;
 
@@ -30,8 +30,8 @@ pub struct Store {
     pub wallpaper: Option<Wallpaper>,
     pub haze: Option<Haze>,
 
-    /// The theme's scheme, which tints the haze.
-    pub scheme: Scheme,
+    /// The keys of the theme that make the haze.
+    pub look: Look,
     /// Whether the haze changed, which changes all of the output.
     pub damaged_all: bool,
     timelines: BTreeMap<TimelineId, Fd>,
@@ -71,7 +71,7 @@ impl Store {
         let (width, height) = (wallpaper.buffer.width, wallpaper.buffer.height);
         let (w, h) = (width as usize, height as usize);
 
-        let pixels = crate::haze::haze(&wallpaper.pixels, w, h, w, self.scheme);
+        let pixels = crate::haze::haze(&wallpaper.pixels, w, h, w, self.look);
         let new = match renderer.host_pixels(&pixels, width, height) {
             Ok(new) => new,
             Err(e) => {

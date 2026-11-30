@@ -10,6 +10,7 @@
 
 use super::Compositor;
 use crate::accessibility;
+use crate::haze::Look;
 use crate::keyboard::{self, Layout, Repeat};
 use crate::theme::{self, Theme};
 use std::rc::Rc;
@@ -132,10 +133,12 @@ impl Compositor {
 
             self.relayout(&layout);
             if *self.server.borrow().theme() != theme {
-                // The haze is tinted with the scheme.
+                // The haze is made with the scheme, the noise, the vibrancy
+                // and the transparency.
                 let mut store = self.store.borrow_mut();
-                if store.scheme != theme.scheme {
-                    store.scheme = theme.scheme;
+                let look = Look::of(&theme);
+                if store.look != look {
+                    store.look = look;
                     store.remake_haze(&self.renderer);
                 }
 

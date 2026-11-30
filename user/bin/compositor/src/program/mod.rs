@@ -879,8 +879,8 @@ impl Compositor {
                 }
 
                 let look = Look {
-                    flat: haze::flat(store.scheme),
-                    translucent: haze::translucent(store.scheme),
+                    flat: haze::flat(store.look.scheme),
+                    translucent: haze::translucent(store.look.scheme),
                 };
                 let fading = haze.as_ref().is_some_and(|h| h.fade < 1.0);
 
