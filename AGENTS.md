@@ -132,3 +132,36 @@ components where it says.
     manifest, comes from its `[package.metadata.mikros]`. Do not add
     hard-coded install lists. The test images' lists in xtask/src/build.rs
     are the exception until the tests are reorganised.
+
+## Licensing
+
+15. Do not copy, translate, adapt or closely imitate code under the GPL, LGPL,
+    AGPL or any other copyleft or source-available license, nor code whose
+    license you cannot establish. This covers code you recall from memory
+    as well as code you can read: the Linux kernel, GNU software (coreutils,
+    GRUB, binutils and the like), BusyBox, QEMU, U-Boot, and similar. It
+    also covers their comments, help and error strings, tables, data layouts
+    and file structure, and code carried over from a copyleft source in
+    another language. Running such programs as tools is allowed; this rule
+    covers code and data in the repository and in the image.
+16. Write from the specifications, from the documentation of the hardware or
+    protocol, and from the code already in this repository. Do not read
+    copyleft source in order to implement the same thing. If you recognise
+    what you have written as taken from a copyleft source, delete it, say so
+    to the human operating you, and stop and ask before going on.
+17. Third-party code and data may be added only under a permissive license
+    (MIT, Apache-2.0, BSD, ISC, Zlib or equivalent), or under MPL-2.0 or
+    Unicode-3.0 when used unmodified, and only by the route this file
+    gives it: user-space sources through `user/ports/<name>/port.toml`,
+    host tools as rule 13 says, and crates through Cargo. This covers
+    dependencies, vendored files, fonts, keymaps, data tables and generated
+    files. If a license is unclear or not on this list, stop and ask a
+    maintainer.
+18. The `user/ports/linux` port and the `user/drivers/btrfs` driver that runs
+    on it are copyleft code that the maintainers accepted. Do not extend
+    them to other Linux code, and do not add other copyleft code, unless a
+    maintainer has said so in the issue or task you are working on.
+19. Facts are not code: register offsets, bit layouts, constants, protocol
+    numbers and file format fields may be taken from the hardware or protocol
+    documentation. Their names, comments and arrangement in a copyleft
+    source may not.
