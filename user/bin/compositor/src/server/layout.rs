@@ -259,6 +259,29 @@ impl Layout {
         }
     }
 
+    /// Divides the slot number `index` in two at the ratio 1/2, side by side
+    /// or one above the other, which makes the slots `index` and `index + 1`
+    /// of it (MIKSPEC-0074.R39). It says whether a slot was divided.
+    pub fn split_slot(&mut self, index: usize, direction: Direction) -> bool {
+        fn find(node: &mut Node, index: &mut usize, direction: Direction) -> bool {
+            match node {
+                Node::Slot if *index == 0 => {
+                    *node = split(direction, 0.5, Node::Slot, Node::Slot);
+                    true
+                }
+                Node::Slot => {
+                    *index -= 1;
+                    false
+                }
+                Node::Split { first, second, .. } => {
+                    find(first, index, direction) || find(second, index, direction)
+                }
+            }
+        }
+        let mut left = index;
+        self.slots() < MAX_SLOTS && find(&mut self.root, &mut left, direction)
+    }
+
     /// The gaps between the parts of the splits, for a work area of `area`.
     pub fn gaps(&self, area: Rect) -> Vec<Gap> {
         let (gx, gy) = (gap_in(area.width), gap_in(area.height));
@@ -494,6 +517,22 @@ mod tests {
         assert_eq!(gaps[1].rect, at(643, 373, 631, 6));
         assert_eq!(gaps[1].direction, Direction::Horizontal);
         assert_eq!(gaps[1].path, [true]);
+    }
+
+    #[test]
+    fn divides_a_slot_into_two_that_follow_each_other() {
+        let mut layout = Layout::new(Preset::Halves, AREA);
+        assert!(layout.split_slot(1, Direction::Horizontal));
+        let rects: Vec<Rect> = layout.rects(AREA).into_iter().map(|p| p.rect).collect();
+        assert_eq!(rects.len(), 3);
+        assert_eq!(rects[0], at(6, 6, 631, 740));
+        assert_eq!(rects[1], at(643, 6, 631, 367));
+        assert_eq!(rects[2], at(643, 379, 631, 367));
+        assert!(layout.split_slot(0, Direction::Vertical));
+        assert_eq!(layout.slots(), 4);
+        // A layout has at most four slots.
+        assert!(!layout.split_slot(0, Direction::Vertical));
+        assert!(!Layout::new(Preset::Halves, AREA).split_slot(2, Direction::Vertical));
     }
 
     #[test]

@@ -74,8 +74,75 @@ impl Tiles {
         groups.retain(|g| g.slots.iter().any(Option::is_some));
     }
 
+    /// The window in `slot`, if there is one.
+    pub(super) fn occupant(&self, slot: Slot) -> Option<SurfaceId> {
+        let groups = self.groups.borrow();
+        let group = groups.iter().find(|g| g.id == slot.group)?;
+        (*group.slots.get(slot.index)?)?.into()
+    }
+
+    /// The slots of every group, with their rectangles for a work area of
+    /// `area`, those of the group most recently made last.
+    pub(super) fn all(&self, area: Rect) -> Vec<(Slot, Rect)> {
+        let groups = self.groups.borrow();
+        let mut out = Vec::new();
+        for group in groups.iter() {
+            for (index, placed) in group.layout.rects(area).into_iter().enumerate() {
+                out.push((
+                    Slot {
+                        group: group.id,
+                        index,
+                    },
+                    placed.rect,
+                ));
+            }
+        }
+        out
+    }
+
+    /// How many slots the group `group` has.
+    pub(super) fn slot_count(&self, group: u32) -> usize {
+        let groups = self.groups.borrow();
+        groups
+            .iter()
+            .find(|g| g.id == group)
+            .map_or(0, |g| g.slots.len())
+    }
+
+    /// Divides the slot `slot` in two (`Layout::split_slot`), which makes the
+    /// slots `index` and `index + 1`, and moves the windows of the later
+    /// slots on by one. It returns the windows with their new slots.
+    pub(super) fn split(
+        &self,
+        slot: Slot,
+        direction: super::layout::Direction,
+    ) -> Option<Vec<(SurfaceId, Slot)>> {
+        let mut groups = self.groups.borrow_mut();
+        let group = groups.iter_mut().find(|g| g.id == slot.group)?;
+        if !group.layout.split_slot(slot.index, direction) {
+            return None;
+        }
+        group.slots.insert(slot.index + 1, None);
+        Some(
+            group
+                .slots
+                .iter()
+                .enumerate()
+                .filter_map(|(index, s)| {
+                    Some((
+                        (*s)?,
+                        Slot {
+                            group: slot.group,
+                            index,
+                        },
+                    ))
+                })
+                .collect(),
+        )
+    }
+
     /// The windows in the slots of the group `group`.
-    fn members(&self, group: u32) -> Vec<SurfaceId> {
+    pub(super) fn members(&self, group: u32) -> Vec<SurfaceId> {
         let groups = self.groups.borrow();
         let found = groups.iter().find(|g| g.id == group);
         found.map_or_else(Vec::new, |g| g.slots.iter().flatten().copied().collect())

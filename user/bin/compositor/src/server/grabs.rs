@@ -94,14 +94,30 @@ impl Server {
             return;
         };
 
-        let Some(before) = self.take_restore(surface) else {
+        let maximized = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.maximized);
+        // A window of a tile group keeps its slot and its group while it is
+        // moved, and the frame to restore with it (MIKSPEC-0074.R39).
+        let held = self
+            .with_window(surface, |w| w.snapped.is_some())
+            .unwrap_or(false);
+        let before = if held && !maximized {
+            self.with_window(surface, |w| w.restore).flatten()
+        } else {
+            self.take_restore(surface)
+        };
+        let Some(before) = before else {
             return;
         };
-        let mut maximized = false;
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
-            maximized = std::mem::replace(&mut xdg.maximized, false);
+            xdg.maximized = false;
         }
-        self.unsnap(surface);
+        if maximized {
+            self.unsnap(surface);
+        }
         let from = window.frame;
         let along = i64::from(self.pointer.x as i32) - i64::from(from.x);
 
@@ -187,7 +203,10 @@ impl Server {
         match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
             Some(Target::Place(place)) => self.snap_window(moving.surface, place),
             Some(Target::Top) => self.maximize_window(moving.surface),
-            None => {}
+            None => {
+                let point = (self.pointer.x as i32, self.pointer.y as i32);
+                self.drop_on_slots(moving.surface, point);
+            }
         }
         true
     }

@@ -12,6 +12,7 @@ mod arrange;
 mod buffer;
 mod cursor_shape;
 mod damage;
+mod drops;
 #[cfg(target_os = "mikros")]
 pub use damage::coalesce as coalesce_damage;
 

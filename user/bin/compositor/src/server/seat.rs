@@ -1057,12 +1057,35 @@ mod tests {
         server.pointer_button(0x110, true, 3);
         // The window is 100 by 50 again, the pointer half way along it.
         assert_eq!(frame(&server), (910, 6, 100, 50));
-        server.pointer_motion(500.0, 300.0, 4);
+        // It is released in the gap between the slots, so that it leaves its
+        // group and is a free window of the size it had.
+        server.pointer_motion(640.0, 300.0, 4);
         server.pointer_button(0x110, false, 5);
-        assert_eq!(frame(&server), (450, 0, 100, 50));
+        assert_eq!(frame(&server), (590, 0, 100, 50));
         // It is no longer snapped: Down minimizes it.
         chord(&mut server, &[125, 108]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
+    }
+
+    #[test]
+    fn a_window_released_over_an_empty_slot_takes_it_and_joins_the_group() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        chord(&mut server, &[125, 106]);
+        assert_eq!(frame(&server), (643, 6, 631, 788));
+        // The left slot of its group is empty: a move there takes it.
+        server.pointer_motion(900.0, 400.0, 1);
+        server.keyboard_key(125, true, 2, Default::default());
+        server.pointer_button(0x110, true, 3);
+        server.pointer_motion(300.0, 400.0, 4);
+        server.pointer_button(0x110, false, 5);
+
+        assert_eq!(frame(&server), (6, 6, 631, 788));
+        assert_eq!(
+            server.place_of(surface),
+            Some(super::super::layout::Place::Left)
+        );
+        assert_eq!(server.windows.tiles.count(), 1);
     }
 
     #[test]
