@@ -20,10 +20,11 @@ pub const FADE: Duration = Duration::from_millis(250);
 /// blurred.
 const SCALE: usize = 4;
 
-/// The radius of each box blur at the reduced size. Three boxes 25 pixels
-/// wide come close to a Gaussian of a standard deviation of 12 pixels
-/// there, 48 at the output's size, which a blur of 96 means.
-const RADIUS: usize = 12;
+/// The radius of each box blur at the reduced size. Three boxes 37 pixels
+/// wide come close to a Gaussian of a standard deviation of 18 pixels
+/// there, 74 at the output's size: stronger than the design's blur of 96,
+/// which read as too weak over a wallpaper.
+const RADIUS: usize = 18;
 
 /// The colour of the tint: white in the light scheme and black in the dark
 /// one (MIKSPEC-0066.R47).
