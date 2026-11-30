@@ -23,6 +23,7 @@ mod grabs;
 mod inhibit;
 mod keyboard;
 mod layer;
+mod layout;
 
 mod material;
 mod panel;
