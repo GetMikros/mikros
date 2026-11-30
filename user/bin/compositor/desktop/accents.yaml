@@ -1,0 +1,28 @@
+# The colours of the names of accents, installed as
+# system/share/desktop/accents.yaml (MIKSPEC-0066.R48): the key `accent` of
+# theme.yaml may be one of these names, and stands for the colour of the
+# scheme in force.
+blue:
+  light: "#0066FF"
+  dark: "#2279FB"
+purple:
+  light: "#AF52DE"
+  dark: "#BF5AF2"
+pink:
+  light: "#FF2D55"
+  dark: "#FF375F"
+red:
+  light: "#FF3B30"
+  dark: "#FF453A"
+orange:
+  light: "#FF9500"
+  dark: "#FF9F0A"
+yellow:
+  light: "#FFCC00"
+  dark: "#FFD60A"
+green:
+  light: "#34C759"
+  dark: "#30D158"
+graphite:
+  light: "#8E8E93"
+  dark: "#98989D"

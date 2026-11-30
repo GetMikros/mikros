@@ -82,10 +82,19 @@ fn read() -> (Theme, Vec<String>) {
     let user = std::env::var("HOME")
         .ok()
         .and_then(|home| values(&format!("{home}/{}", theme::USER)));
+    let accents = match std::fs::read(theme::ACCENTS) {
+        Ok(text) => theme::Accents::parse(&text).unwrap_or_else(|e| {
+            problems.push(format!("{}: {e}", theme::ACCENTS));
+            theme::Accents::default()
+        }),
+        Err(_) => theme::Accents::default(),
+    };
+
     let theme = [base, user]
         .iter()
         .flatten()
-        .fold(Theme::default(), |theme, values| theme.with(values));
+        .fold(Theme::default(), |theme, values| theme.with(values))
+        .resolve(&accents);
     (theme, problems)
 }
 

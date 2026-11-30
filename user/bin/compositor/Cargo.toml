@@ -25,7 +25,7 @@ kind = "program"
 image = "system"
 editions = ["desktop"]
 manifest = "system.compositor.yaml"
-share = ["desktop/shell.yaml", "desktop/theme.yaml"]
+share = ["desktop/accents.yaml", "desktop/shell.yaml", "desktop/theme.yaml"]
 cursors = ["cursors/default"]
 
 # The parts that only run on Mikros are left out of the host's tests.
