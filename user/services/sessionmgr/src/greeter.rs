@@ -9,7 +9,7 @@
 use crate::authorize::Requests;
 use crate::seat::Seats;
 use crate::spawn::block;
-use crate::wait::{Waiters, select};
+use crate::wait::{Either, Waiters, select};
 use crate::{SECOND, now};
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
@@ -363,7 +363,17 @@ impl Welcome {
     pub async fn wait(&self) {
         let shown = self.waiters.until(|| self.shown.get());
         let late = self.reactor.sleep_until(self.sent.get() + WELCOME_WAIT);
-        select(shown, late).await;
+        let ended = select(shown, late).await;
+
+        let by = match ended {
+            Either::Left(()) => "WelcomeShown",
+            Either::Right(_) => "the time limit",
+        };
+        let waited = (now() - self.sent.get()) / (SECOND / 1000);
+        mikros_rt::log!(
+            Info,
+            "sessionmgr: the welcome wait ended after {waited} ms, by {by}"
+        );
     }
 }
 
