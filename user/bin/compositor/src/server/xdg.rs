@@ -8,6 +8,7 @@ use crate::wayland::protocols::{
     wl_surface, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
 use crate::wayland::wire::{Arg, DecodeError, ObjectId};
+use std::cell::Cell;
 
 /// The state of a surface's xdg_surface and of its toplevel.
 #[derive(Debug, Default)]
@@ -30,6 +31,14 @@ pub struct XdgState {
 
     pub fullscreen: bool,
     pub maximized: bool,
+    /// The size that the last configure of a fullscreen toplevel gave, and
+    /// whether a buffer of that size has come, or the wait for one has
+    /// ended, and since when a buffer of another size is there: the
+    /// toplevel is not shown before (MIKSPEC-0074.R27).
+    pub(super) fullscreen_size: Option<(i32, i32)>,
+    pub(super) sized: Cell<bool>,
+
+    pub(super) mismatch_since: Cell<Option<u64>>,
     pub min_size: (i32, i32),
     pub max_size: (i32, i32),
     pub geometry: Option<super::Rect>,
@@ -340,8 +349,13 @@ impl Server {
             xdg_toplevel::Request::SetMaximized => (xdg.maximized, changed) = (true, true),
             xdg_toplevel::Request::UnsetMaximized => (xdg.maximized, changed) = (false, true),
 
-            xdg_toplevel::Request::SetFullscreen { .. } => (xdg.fullscreen, changed) = (true, true),
+            xdg_toplevel::Request::SetFullscreen { .. } => {
+                (xdg.fullscreen, changed) = (true, true);
+                xdg.sized.set(false);
+                xdg.mismatch_since.set(None);
+            }
             xdg_toplevel::Request::UnsetFullscreen => (xdg.fullscreen, changed) = (false, true),
+
             xdg_toplevel::Request::SetMinimized => xdg.minimized = true,
             xdg_toplevel::Request::SetParent { .. } => unreachable!("handled before"),
             // Menus and resizes come with the rest of window management.
@@ -438,15 +452,18 @@ impl Server {
         let mut states = vec![xdg_toplevel::state::ACTIVATED];
         let (mut width, mut height) = (0, 0);
 
+        xdg.fullscreen_size = None;
         if xdg.fullscreen {
             states.push(xdg_toplevel::state::FULLSCREEN);
             (width, height) = screen.unwrap_or((0, 0));
+            xdg.fullscreen_size = (width > 0 && height > 0).then_some((width, height));
         } else if xdg.maximized {
             states.push(xdg_toplevel::state::MAXIMIZED);
             (width, height) = (area.width, area.height);
         } else if let Some(size) = size {
             (width, height) = size;
         }
+
         if xdg.resizing {
             states.push(xdg_toplevel::state::RESIZING);
         }
@@ -596,6 +613,70 @@ mod tests {
         let sent = configures(&events(&client, &mut server));
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, (1600, 900));
+    }
+
+    /// A fullscreen toplevel of a 1280 by 800 screen, configured and
+    /// acknowledged, with a buffer of `size` committed.
+    fn fullscreen_with_buffer(server: &mut Server, size: (u32, u32)) {
+        server.screen = Some((1280, 800));
+        let client = with_toplevel(server);
+        client.send(server, 7, 11, vec![Arg::Object(None)]);
+        events(&client, server);
+        client.send(server, 4, 6, vec![]);
+        let first = configures(&events(&client, server));
+        client.send(server, 6, 4, vec![Arg::Uint(first[0].1)]);
+
+        let surface = *server.surfaces().next().unwrap().0;
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+        server.buffer_sizes.insert(99, size);
+    }
+
+    #[test]
+    fn a_fullscreen_toplevel_waits_for_a_buffer_of_the_size_it_was_configured_with() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        fullscreen_with_buffer(&mut server, (1000, 600));
+
+        // Its first buffer has another size: it is not shown yet.
+        assert!(server.windows().is_empty());
+        assert_eq!(server.next_size_wait_end(), Some(3_000));
+
+        // A buffer of the configured size shows it at once.
+        server.set_clock(1_500);
+        server.buffer_sizes.insert(99, (1280, 800));
+        assert_eq!(server.windows().len(), 1);
+        assert_eq!(server.next_size_wait_end(), None);
+    }
+
+    #[test]
+    fn a_fullscreen_toplevel_is_shown_when_the_wait_for_its_size_ends() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        fullscreen_with_buffer(&mut server, (1000, 600));
+        assert!(server.windows().is_empty());
+
+        server.set_clock(2_999);
+        assert!(server.windows().is_empty());
+        server.set_clock(3_000);
+        assert_eq!(server.windows().len(), 1);
+        // It stays, and a buffer of another size is shown stretched later.
+        server.buffer_sizes.insert(99, (800, 500));
+        assert_eq!(server.windows().len(), 1);
+    }
+
+    #[test]
+    fn a_toplevel_that_is_not_fullscreen_is_shown_at_once() {
+        let mut server = Server::new();
+        server.screen = Some((1280, 800));
+        let client = with_toplevel(&mut server);
+        client.send(&mut server, 4, 6, vec![]);
+        let first = configures(&events(&client, &mut server));
+        client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
+        let surface = *server.surfaces().next().unwrap().0;
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+        server.buffer_sizes.insert(99, (300, 200));
+
+        assert_eq!(server.windows().len(), 1);
     }
 
     /// The `configure` events in `events`, as the size and the serial.

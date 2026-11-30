@@ -12,6 +12,9 @@ use std::cell::RefCell;
 
 /// A new window moves right and down by this much while its top-left
 /// corner is within `NEAR` of another window's.
+/// How long a fullscreen toplevel waits for a buffer of the size that it was
+/// configured with, in milliseconds.
+const SIZE_WAIT: u64 = 2_000;
 const CASCADE: i32 = 32;
 const NEAR: i32 = 8;
 
@@ -93,6 +96,66 @@ impl Server {
         area
     }
 
+    /// Whether the fullscreen toplevel `id`, which is not shown yet, waits
+    /// for a buffer of the size that its last configure gave: its client
+    /// drew before it learned the size, and showing that buffer would
+    /// stretch it over the screen. The wait ends with a buffer of that
+    /// size, or `SIZE_WAIT` milliseconds after the first one of another
+    /// size (MIKSPEC-0074.R27).
+    fn waits_for_its_size(&self, id: SurfaceId) -> bool {
+        let Some(surface) = self.surfaces.get(&id) else {
+            return false;
+        };
+
+        let Some(xdg) = surface.xdg.as_ref() else {
+            return false;
+        };
+
+        let (true, false, Some(asked)) = (xdg.fullscreen, xdg.sized.get(), xdg.fullscreen_size)
+        else {
+            return false;
+        };
+        let Some(&(width, height)) = surface
+            .current
+            .buffer
+            .and_then(|buffer| self.buffer_sizes.get(&buffer))
+        else {
+            return false;
+        };
+
+        let scale = surface.current.scale.max(1) as i64;
+        let own = (
+            (i64::from(width) / scale) as i32,
+            (i64::from(height) / scale) as i32,
+        );
+        if own == asked {
+            xdg.sized.set(true);
+            return false;
+        }
+
+        let now = self.clock();
+        let since = xdg.mismatch_since.get().unwrap_or(now);
+        xdg.mismatch_since.set(Some(since));
+
+        if now.saturating_sub(since) >= SIZE_WAIT {
+            xdg.sized.set(true);
+            return false;
+        }
+        true
+    }
+
+    /// When, in milliseconds of the monotonic clock, the first wait for a
+    /// buffer of the configured size ends, if one goes on.
+    pub fn next_size_wait_end(&self) -> Option<u64> {
+        self.surfaces
+            .values()
+            .filter_map(|s| s.xdg.as_ref())
+            .filter(|x| x.fullscreen && !x.sized.get())
+            .filter_map(|x| x.mismatch_since.get())
+            .map(|since| since + SIZE_WAIT)
+            .min()
+    }
+
     /// The windows, bottom first, after mapping the toplevels that have a
     /// buffer now and forgetting those that have none or are gone.
     pub fn windows(&self) -> Vec<Window> {
@@ -166,6 +229,12 @@ impl Server {
             if stack.iter().any(|w| w.surface == id) {
                 continue;
             }
+            // A fullscreen toplevel whose buffer has not the size that it
+            // was configured with waits for one that has, for a while.
+            if self.waits_for_its_size(id) {
+                continue;
+            }
+
             let parent_id = self.parent_of(id);
             let parent = parent_id
                 .and_then(|p| stack.iter().find(|w| w.surface == p))

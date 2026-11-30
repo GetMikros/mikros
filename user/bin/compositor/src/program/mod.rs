@@ -84,6 +84,7 @@ impl Notify {
                 return Poll::Ready(());
             }
             let mut waiters = self.waiters.borrow_mut();
+
             // A task that polls again before a notice keeps one waker.
             if !waiters.iter().any(|w| w.will_wake(cx.waker())) {
                 waiters.push(cx.waker().clone());
@@ -233,6 +234,7 @@ impl Compositor {
             match request {
                 SeatRequest::AddDisplay(added) => {
                     let shown_on = self.display_instance.borrow().clone();
+
                     if shown_on.is_some_and(|shown_on| shown_on != added.instance) {
                         continue;
                     }
@@ -939,6 +941,16 @@ impl Compositor {
                 (true, _) => Some(FADE_FRAME),
                 (false, Some(ms)) => Some(ms as i64 * 1_000_000),
                 (false, None) => None,
+            };
+
+            // A fullscreen toplevel that waits for a buffer of its size is
+            // shown when the wait ends (MIKSPEC-0074.R27).
+            let due = self.server.borrow().next_size_wait_end();
+            let now_ms = mikros_rt::objects::now().max(0) as u64 / 1_000_000;
+            let sized = due.map(|at| at.saturating_sub(now_ms) as i64 * 1_000_000);
+            let wait = match (wait, sized) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
             };
 
             if let Some(wait) = wait {

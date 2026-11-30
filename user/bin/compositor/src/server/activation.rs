@@ -106,6 +106,12 @@ impl Server {
         self.activation.clock = milliseconds;
     }
 
+    /// The time of the monotonic clock, in milliseconds, as `set_clock` set
+    /// it last.
+    pub(super) fn clock(&self) -> u64 {
+        self.activation.clock
+    }
+
     /// Seeds the values of tokens, which other clients must not guess.
     pub fn seed_tokens(&mut self, seed: u64) {
         self.activation.random = seed;
