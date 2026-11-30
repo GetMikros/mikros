@@ -25,13 +25,12 @@ const SCALE: usize = 4;
 /// there, 48 at the output's size, which a blur of 96 means.
 const RADIUS: usize = 12;
 
-/// The colour of the tint and how much of each pixel it covers.
-fn tint(scheme: Scheme) -> (f32, f32) {
+/// The colour of the tint: white in the light scheme and black in the dark
+/// one (MIKSPEC-0066.R47).
+fn tint(scheme: Scheme) -> f32 {
     match scheme {
-        // 1 - (1 - 0.70) * (1 - 0.30)
-        Scheme::Light => (255.0, 0.79),
-        // 1 - (1 - 0.65) * (1 - 0.32)
-        Scheme::Dark => (0.0, 0.762),
+        Scheme::Light => 255.0,
+        Scheme::Dark => 0.0,
     }
 }
 
@@ -97,8 +96,10 @@ const EXPOSURE: (f32, f32) = (0.6, 1.4);
 const CONTRAST: (f32, f32) = (0.8, 1.2);
 const SATURATION: (f32, f32) = (0.7, 1.3);
 
-/// The contrast that text and icons need to the colour of a material.
-const NEEDED: f32 = 4.5;
+/// The contrast that text and icons need to the colour of a material, with a
+/// small margin over 4.5 for the rounding of the pixels and the noise
+/// (MIKSPEC-0066.R47).
+const NEEDED: f32 = 4.5 * 1.03;
 
 /// The factors that the adaptation gives, which the copy is corrected
 /// with.
@@ -119,7 +120,7 @@ impl Factors {
         Factors {
             exposure: clamp(1.0 + (0.5 - luminance.sqrt()) * 0.8, EXPOSURE),
             contrast: clamp(1.2 - 0.4 * saturation, CONTRAST),
-            saturation: clamp(1.3 - 0.6 * saturation, SATURATION),
+            saturation: clamp(1.3 - 0.3 * saturation, SATURATION),
         }
     }
 
@@ -203,12 +204,12 @@ fn averages(small: &[[f32; 3]]) -> ([f32; 3], f32, f32) {
     (sum.map(|s| s / n), light / n, vivid / n)
 }
 
-/// The strength of the tint, from the design's `base`, that the colour of
-/// text keeps its contrast with for `average`, the average colour of the
-/// adapted copy, within the limits of the strength, or none when the
-/// limits do not allow it.
-fn strength_for(scheme: Scheme, base: f32, tint: f32, average: [f32; 3]) -> Option<f32> {
-    let mut strength = base.clamp(STRENGTH.0, STRENGTH.1);
+/// The weakest strength of the tint, within its limits, with which the
+/// colour of text keeps its contrast with `average`, the average colour of
+/// the adapted copy, or none when the limits do not allow any. The haze is
+/// as see-through as the contrast allows.
+fn strength_for(scheme: Scheme, tint: f32, average: [f32; 3]) -> Option<f32> {
+    let mut strength = STRENGTH.0;
     loop {
         let mixed = average.map(|c| c * (1.0 - strength) + tint * strength);
         if contrast_to_text(scheme, mixed) >= NEEDED {
@@ -247,7 +248,7 @@ pub fn haze(pixels: &[u32], width: usize, height: usize, stride: usize, look: Lo
         small = blur(&small, w, h, 1, w);
         small = blur(&small, h, w, w, 1);
     }
-    let (colour, base) = tint(look.scheme);
+    let colour = tint(look.scheme);
     let (_, light, vivid) = averages(&small);
     let adapted = Factors::adapted(light, vivid);
 
@@ -256,7 +257,7 @@ pub fn haze(pixels: &[u32], width: usize, height: usize, stride: usize, look: Lo
     let chosen = adapted.scaled(look.vibrancy.min(50));
     let corrected: Vec<_> = small.iter().map(|&c| chosen.apply(c)).collect();
     let (average, _, _) = averages(&corrected);
-    let Some(strength) = strength_for(look.scheme, base, colour, average) else {
+    let Some(strength) = strength_for(look.scheme, colour, average) else {
         let flat = flat(look.scheme);
         return vec![flat; width * height];
     };
@@ -400,9 +401,17 @@ mod tests {
         let wallpaper = vec![COLOUR; 37 * 21];
         let light = haze(&wallpaper, 37, 21, 37, plain(Scheme::Light));
         assert_eq!(light.len(), 37 * 21);
-        assert!(light.iter().all(|&p| p == 0x00d2_dceb), "{:x}", light[0]);
+        // Black text on this blue needs a good deal of white over it, and no
+        // more than that.
+        let first = light[0];
+        assert!(light.iter().all(|&p| p == first), "{first:x}");
+        let average = channels(first);
+        assert!(contrast_to_text(Scheme::Light, average) >= NEEDED);
+        // It is more see-through than a tint of 70% and 30% of white.
+        assert!(first >> 16 & 0xff < 0xd2, "{first:x}");
+        // White text keeps its contrast on it with the weakest tint.
         let dark = haze(&wallpaper, 37, 21, 37, plain(Scheme::Dark));
-        assert!(dark.iter().all(|&p| p == 0x000a_1526), "{:x}", dark[0]);
+        assert!(dark.iter().all(|&p| p == 0x0020_4880), "{:x}", dark[0]);
     }
 
     #[test]
@@ -412,7 +421,7 @@ mod tests {
             row[..12].fill(COLOUR);
         }
         let hazed = haze(&wallpaper, 12, 8, 16, plain(Scheme::Dark));
-        assert!(hazed.iter().all(|&p| p == 0x000a_1526));
+        assert!(hazed.iter().all(|&p| p == 0x0020_4880));
     }
 
     #[test]
@@ -432,14 +441,14 @@ mod tests {
 
         let row: Vec<u32> = hazed[..width].iter().map(|p| p & 0xff).collect();
         assert_eq!(row[0], 0);
-        assert_eq!(row[width - 1], 61);
+        assert_eq!(row[width - 1], 204);
         assert!(row.windows(2).all(|w| w[0] <= w[1]));
         // The blur spreads the edge over far more than one pixel.
-        let between = row.iter().filter(|&&c| c > 2 && c < 59).count();
+        let between = row.iter().filter(|&&c| c > 2 && c < 200).count();
 
         assert!(between > 100, "{between}");
         assert!(
-            (row[width / 2] as i32 - 30).abs() <= 2,
+            (row[width / 2] as i32 - 102).abs() <= 2,
             "{}",
             row[width / 2]
         );
@@ -460,7 +469,7 @@ mod tests {
         assert_eq!(bright.exposure, 0.6);
         let vivid = Factors::adapted(0.25, 1.0);
         assert!((vivid.contrast - 0.8).abs() < 1e-6);
-        assert!((vivid.saturation - 0.7).abs() < 1e-6);
+        assert!((vivid.saturation - 1.0).abs() < 1e-6);
         let dull = Factors::adapted(0.25, 0.0);
         assert_eq!(dull.contrast, 1.2);
         assert_eq!(dull.saturation, 1.3);
@@ -507,12 +516,12 @@ mod tests {
     fn raises_the_strength_until_the_text_has_its_contrast() {
         // Black text on a mid-grey needs more white over it than the design
         // gives of a light wallpaper that is darker than the tint.
-        let strength = strength_for(Scheme::Light, 0.2, 255.0, [60.0; 3]).unwrap();
+        let strength = strength_for(Scheme::Light, 255.0, [60.0; 3]).unwrap();
         assert!(strength > 0.2 && strength <= 0.9, "{strength}");
         let mixed = [60.0 * (1.0 - strength) + 255.0 * strength; 3];
         assert!(contrast_to_text(Scheme::Light, mixed) >= NEEDED);
         // A colour that no strength within the limits helps has none.
-        assert_eq!(strength_for(Scheme::Light, 0.2, 0.0, [0.0; 3]), None);
+        assert_eq!(strength_for(Scheme::Light, 0.0, [0.0; 3]), None);
     }
 
     #[test]
