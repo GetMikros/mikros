@@ -892,6 +892,7 @@ pub fn run_with(
             },
             what,
         )?;
+
         // The gap between the slots shows the wallpaper until the pointer has
         // rested at it for 200 ms, and then a fill of the haze over it, which
         // goes again when the pointer leaves (MIKSPEC-0074.R39).
@@ -936,6 +937,7 @@ pub fn run_with(
             std::thread::sleep(Duration::from_secs(1));
         }
         let what = "the client's window was restored after the slots";
+
         screen.until_colour_at(
             &mut qemu,
             APP_COLOUR,
