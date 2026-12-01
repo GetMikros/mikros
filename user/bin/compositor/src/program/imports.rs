@@ -115,8 +115,8 @@ impl Store {
                 renderer.forget_host(old);
             }
         }
-        let pixels = super::fills::pixels(width, height, vertical);
-        let side = 2 * super::fills::MARGIN;
+        let pixels = crate::fills::pixels(width, height, vertical);
+        let side = 2 * crate::fills::MARGIN;
         match renderer.host_picture(&pixels, (width + side) as u32, (height + side) as u32, true) {
             Ok(picture) => {
                 self.fills.insert(key, picture);

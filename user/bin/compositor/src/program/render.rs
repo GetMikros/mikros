@@ -178,6 +178,9 @@ pub struct Layer<'a> {
     pub blur: &'a [Rect],
     /// How much of the layer shows, from 0 to 1.
     pub opacity: f32,
+    /// The rectangle, in output pixels, and the radius of the corners that
+    /// clip the layer (MIKSPEC-0066.R50), or none.
+    pub clip: Option<(Rect, i32)>,
 }
 
 impl Layer<'_> {
@@ -225,10 +228,15 @@ struct LayerValues {
     /// The part of the image that the layer shows, in texels: x, y, width
     /// and height, with a width of 0 for all of it.
     source: [f32; 4],
+    /// The rounded rectangle that clips the layer: x, y, width and height in
+    /// output pixels, and its radius, 0 for no clip.
+    clip: [f32; 4],
+    radius: f32,
+    _padding: [f32; 3],
 }
 
-// The shaders' `Layer` is 80 bytes, a multiple of its alignment.
-const _: () = assert!(std::mem::size_of::<LayerValues>() == 80);
+// The shaders' `Layer` is 112 bytes, a multiple of its alignment.
+const _: () = assert!(std::mem::size_of::<LayerValues>() == 112);
 
 pub struct Renderer {
     _entry: ash::Entry,
@@ -1201,6 +1209,11 @@ impl Renderer {
                 source: layer
                     .source
                     .map_or([0.0; 4], |r| r.map(|v| v as f32 / 256.0)),
+                clip: layer.clip.map_or([0.0; 4], |(r, _)| {
+                    [r.x, r.y, r.width, r.height].map(|v| v as f32)
+                }),
+                radius: layer.clip.map_or(0.0, |(_, radius)| radius as f32),
+                _padding: [0.0; 3],
             });
         }
 

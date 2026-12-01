@@ -6,6 +6,10 @@
 /// How far the shadow reaches beyond the fill, in pixels.
 pub const MARGIN: i32 = 12;
 
+/// The radius of the corners of a fill, whose shadow follows them
+/// (MIKSPEC-0074.R38).
+pub const RADIUS: i32 = 12;
+
 /// The strength of the shadow at the edge of the fill.
 const SHADOW: f32 = 0.22;
 
@@ -34,6 +38,7 @@ pub fn pixels(width: i32, height: i32, vertical: bool) -> Vec<u32> {
         for x in 0..w {
             let inside =
                 (MARGIN..MARGIN + width).contains(&x) && (MARGIN..MARGIN + height).contains(&y);
+
             let alpha = if inside {
                 // The distance from the centre of the pixel to the segment.
                 let (px, py) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
@@ -43,9 +48,16 @@ pub fn pixels(width: i32, height: i32, vertical: bool) -> Vec<u32> {
                 let cover = (WIDTH / 2.0 + 0.5 - d).clamp(0.0, 1.0);
                 (cover * INDICATOR, true)
             } else {
-                let dx = (MARGIN - x).max(x - (MARGIN + width - 1)).max(0) as f32;
-                let dy = (MARGIN - y).max(y - (MARGIN + height - 1)).max(0) as f32;
-                let d = (dx * dx + dy * dy).sqrt();
+                // The distance from the centre of the pixel to the rounded
+                // rectangle of the fill.
+                let radius = (RADIUS as f32).min(width.min(height) as f32 / 2.0);
+                let half = (width as f32 / 2.0, height as f32 / 2.0);
+                let q = (
+                    (x as f32 + 0.5 - cx).abs() - (half.0 - radius),
+                    (y as f32 + 0.5 - cy).abs() - (half.1 - radius),
+                );
+                let d =
+                    (q.0.max(0.0).hypot(q.1.max(0.0)) + q.0.max(q.1).min(0.0) - radius).max(0.0);
                 let falloff = (1.0 - d / MARGIN as f32).clamp(0.0, 1.0);
                 (SHADOW * falloff * falloff, false)
             };

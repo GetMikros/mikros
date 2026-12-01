@@ -10,7 +10,6 @@
 //! into an output image, the release points of buffers that no surface
 //! shows any more are reached, and the image is shown.
 
-mod fills;
 mod host;
 mod imports;
 mod keys;
@@ -25,6 +24,7 @@ mod session;
 mod themes;
 
 use crate::connections;
+use crate::fills;
 use crate::haze;
 use crate::restarts::{LIMIT, Restarts};
 use crate::server::{BufferId, ClientId, Cursor, Point, Rect, Server, SurfaceId, shape_name};
@@ -864,6 +864,7 @@ impl Compositor {
                         haze: &[],
                         blur: &[],
                         opacity: 1.0,
+                        clip: None,
                     })
                 });
 
@@ -886,6 +887,7 @@ impl Compositor {
                                 haze: &s.haze,
                                 blur: &s.blur,
                                 opacity: 1.0,
+                                clip: s.clip,
                             },
                         ))
                     })
@@ -906,12 +908,15 @@ impl Compositor {
                     })
                     .collect();
 
-                let fill_layer = |i: usize| {
+                // Each fill is two layers of one picture: the shadow and the
+                // handle's indicator, and over them the haze, whose corners
+                // are rounded (MIKSPEC-0074.R38).
+                let fill_layers = |i: usize| {
                     let f = &gap_fills[i];
                     let key = (f.rect.width, f.rect.height, f.vertical);
                     let pixels = store.fills.get(&key)?.pixels()?;
                     let size = (f.rect.width + 2 * margin, f.rect.height + 2 * margin);
-                    Some(Layer {
+                    let layer = |haze, clip| Layer {
                         pixels,
                         x: f.rect.x - margin,
                         y: f.rect.y - margin,
@@ -919,10 +924,13 @@ impl Compositor {
                         extent: size,
                         source: None,
                         under: Under::Haze,
-                        haze: &fill_areas[i],
+                        haze,
                         blur: &[],
                         opacity: f.opacity,
-                    })
+                        clip,
+                    };
+                    let round = Some((f.rect, fills::RADIUS));
+                    Some([layer(&[], None), layer(&fill_areas[i], round)])
                 };
 
                 let mut layers: Vec<Layer> = wallpaper.into_iter().collect();
@@ -934,9 +942,9 @@ impl Compositor {
                     layers.push(layer);
                     for (n, at) in placed.iter().enumerate() {
                         if *at == Some(i)
-                            && let Some(fill) = fill_layer(n)
+                            && let Some(fill) = fill_layers(n)
                         {
-                            layers.push(fill);
+                            layers.extend(fill);
                         }
                     }
                 }
@@ -953,6 +961,7 @@ impl Compositor {
                         haze: &[],
                         blur: &[],
                         opacity: 1.0,
+                        clip: None,
                     });
                 }
 

@@ -30,6 +30,10 @@ struct Layer {
     // The part of the image that the layer shows, in texels: x, y, width
     // and height; a width of 0 is all of it.
     source: vec4<f32>,
+    // The rounded rectangle that clips the layer, in output pixels: x, y,
+    // width and height, and its radius; 0 for no clip.
+    clip: vec4<f32>,
+    radius: f32,
 }
 
 @group(0) @binding(0) var pixels: texture_2d<f32>;
@@ -72,9 +76,23 @@ fn inside(first: u32, count: u32, at: vec2<i32>) -> bool {
     return false;
 }
 
+// How much of the pixel at `at`, whose centre it is, the rounded rectangle of
+// the layer covers: the clamp to 0 to 1 of 0.5 minus the distance of the
+// centre from the shape, negative inside it (MIKSPEC-0066.R50).
+fn coverage(l: Layer, at: vec2<f32>) -> f32 {
+    if l.radius <= 0.0 {
+        return 1.0;
+    }
+    let half = l.clip.zw / 2.0;
+    let q = abs(at - (l.clip.xy + half)) - (half - vec2<f32>(l.radius));
+    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - l.radius;
+    return clamp(0.5 - d, 0.0, 1.0);
+}
+
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
-    return compose(corner) * layers[corner.layer].opacity;
+    let l = layers[corner.layer];
+    return compose(corner) * l.opacity * coverage(l, corner.at.xy);
 }
 
 fn compose(corner: Corner) -> vec4<f32> {

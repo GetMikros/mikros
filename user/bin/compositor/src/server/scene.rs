@@ -26,6 +26,11 @@ pub struct Shown {
     pub source: Option<[i32; 4]>,
     pub haze: Vec<Rect>,
     pub blur: Vec<Rect>,
+    /// The frame of the window that it belongs to and the radius of its
+    /// rounded corners, which clip what it draws (MIKSPEC-0074.R38); none for
+    /// a panel, a layer surface and a popup, and for a window with the
+    /// radius 0.
+    pub clip: Option<(Rect, i32)>,
 }
 
 /// How to make the entry of a surface that lies at a place.
@@ -108,10 +113,21 @@ impl Server {
     /// The windows, bottom first, then the configured panels.
     pub fn shown(&self) -> Vec<Shown> {
         let screen = self.screen.unwrap_or((0, 0));
+        // The shapes of the windows, which clip their trees.
+        let clips: std::collections::BTreeMap<SurfaceId, (Rect, i32)> = self
+            .windows()
+            .iter()
+            .map(|w| {
+                let shape = self.shape_of(w);
+                (w.surface, (shape.rect, shape.radius.round() as i32))
+            })
+            .filter(|(_, (_, radius))| *radius > 0)
+            .collect();
 
         let shown = |id, root, buffer, x, y, dest: Option<(i32, i32)>, s: &super::Surface| {
             let extent = self.extent(s);
             let (width, height) = dest.unwrap_or(extent);
+            let clip = clips.get(&root).copied().filter(|_| s.role != Role::Popup);
 
             Shown {
                 surface: id,
@@ -126,6 +142,7 @@ impl Server {
                 source: s.current.viewport.source,
                 haze: s.current.materials.haze.rects().to_vec(),
                 blur: s.current.materials.blur.rects().to_vec(),
+                clip,
             }
         };
 
