@@ -224,6 +224,21 @@ impl Tiles {
         found.map_or_else(Vec::new, |g| g.slots.iter().flatten().copied().collect())
     }
 
+    /// The slots of the group `group` for a work area of `area`: the window
+    /// in each, if any, and its rectangle.
+    pub(super) fn slots_of(&self, group: u32, area: Rect) -> Vec<(Option<SurfaceId>, Rect)> {
+        let groups = self.groups.borrow();
+        let Some(group) = groups.iter().find(|g| g.id == group) else {
+            return Vec::new();
+        };
+        let placed = group.layout.rects(area);
+        placed
+            .into_iter()
+            .enumerate()
+            .map(|(i, p)| (group.slots.get(i).copied().flatten(), p.rect))
+            .collect()
+    }
+
     /// The rectangle of `slot` for a work area of `area`.
     fn rect(&self, slot: Slot, area: Rect) -> Option<Rect> {
         let groups = self.groups.borrow();
@@ -258,6 +273,38 @@ pub(super) fn frame_in(slot: Rect, min: (i32, i32), area: Rect) -> Rect {
         frame.y = (frame.y - over_y).max(area.y);
     }
     frame
+}
+
+/// The smallest rectangle that holds all of `rects`.
+pub(super) fn bounds_of(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
+    let mut rects = rects.into_iter();
+    let first = rects.next()?;
+    let (mut left, mut top) = (first.x, first.y);
+    let (mut right, mut bottom) = (first.x + first.width, first.y + first.height);
+
+    for r in rects {
+        left = left.min(r.x);
+        top = top.min(r.y);
+        right = right.max(r.x + r.width);
+        bottom = bottom.max(r.y + r.height);
+    }
+    Some(Rect {
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top,
+    })
+}
+
+/// `rect`, in thousandths of `area`, as x, y, width and height.
+fn thousandths(rect: Rect, area: Rect) -> [u32; 4] {
+    let of = |v: i32, total: i32| (i64::from(v) * 1000 / i64::from(total.max(1))).max(0) as u32;
+    [
+        of(rect.x - area.x, area.width),
+        of(rect.y - area.y, area.height),
+        of(rect.width, area.width),
+        of(rect.height, area.height),
+    ]
 }
 
 /// What a window released at a place of an output snaps to.
@@ -318,6 +365,16 @@ impl Server {
         if let Some(slot) = self.with_window(surface, |w| w.snapped.take()).flatten() {
             self.windows.tiles.vacate(slot);
         }
+    }
+
+    /// The rectangle of `slot`, in thousandths of the work area: x, y, width
+    /// and height (MIKSPEC-0076.R27).
+    pub(super) fn slot_in_thousandths(&self, slot: Slot) -> [u32; 4] {
+        let area = self.work_area();
+        let Some(rect) = self.windows.tiles.rect(slot, area) else {
+            return [0; 4];
+        };
+        thousandths(rect, area)
     }
 
     /// The other windows of the tile group of the window of `surface`
@@ -626,5 +683,21 @@ pub(super) mod tests {
         assert_eq!(server.switch_order(), [3, 2]);
         server.remember_focus(1);
         assert_eq!(server.switch_order(), [1, 2]);
+    }
+
+    #[test]
+    fn the_members_of_a_group_have_their_slots_in_thousandths_of_the_group() {
+        let server = fitted_group();
+        let members = server.switcher_members(&[1, 2]);
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0].0, 0);
+        assert_eq!(members[0].3, [0, 0, 497, 1000]);
+        assert_eq!(members[1].3, [502, 0, 497, 1000]);
+        // A window of no group has no members.
+        assert!(server.switcher_members(&[2]).is_empty());
+    }
+
+    fn fitted_group() -> Server {
+        grouped()
     }
 }

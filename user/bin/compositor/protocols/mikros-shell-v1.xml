@@ -80,6 +80,15 @@
       <arg name="state" type="array"/>
     </event>
 
+    <event name="group">
+      <description summary="MIKSPEC-0076.R27"/>
+      <arg name="group" type="uint"/>
+      <arg name="x" type="uint"/>
+      <arg name="y" type="uint"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+
     <event name="output">
       <arg name="output" type="object" interface="wl_output"/>
     </event>
@@ -245,11 +254,27 @@
       <arg name="output" type="object" interface="wl_output"/>
     </event>
 
+    <event name="taskbar_form">
+      <description summary="MIKSPEC-0076.R28"/>
+      <arg name="form" type="uint"/>
+    </event>
+
     <event name="switcher_show"/>
 
     <event name="switcher_item">
       <arg name="app_id" type="string"/>
       <arg name="title" type="string"/>
+    </event>
+
+    <event name="switcher_member">
+      <description summary="MIKSPEC-0076.R28"/>
+      <arg name="index" type="uint"/>
+      <arg name="app_id" type="string"/>
+      <arg name="title" type="string"/>
+      <arg name="x" type="uint"/>
+      <arg name="y" type="uint"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
     </event>
 
     <event name="switcher_select">

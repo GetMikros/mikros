@@ -12,6 +12,7 @@ use super::Compositor;
 use crate::accessibility;
 use crate::haze::Look;
 use crate::keyboard::{self, Layout, Repeat};
+use crate::taskbar;
 use crate::theme::{self, Theme};
 use std::rc::Rc;
 
@@ -67,6 +68,25 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
     (size, repeat, keyboard.layout)
 }
 
+/// The form of the taskbar that the user's file chose, 1 for auto when it
+/// chose none (MIKSPEC-0075.R42).
+fn taskbar_form(problems: &mut Vec<String>) -> u32 {
+    let Ok(home) = std::env::var("HOME") else {
+        return 1;
+    };
+    let path = format!("{home}/{}", taskbar::USER);
+    let Ok(text) = std::fs::read(&path) else {
+        return 1;
+    };
+    match taskbar::form(&text) {
+        Ok(form) => form.unwrap_or(1),
+        Err(e) => {
+            problems.push(format!("{path}: {e}"));
+            1
+        }
+    }
+}
+
 /// The theme of the files, and what was wrong with them.
 fn read() -> (Theme, Vec<String>) {
     let mut problems = Vec::new();
@@ -107,6 +127,7 @@ impl Compositor {
         loop {
             let (theme, mut problems) = read();
             let (size, repeat, layout) = settings(&mut problems);
+            let form = taskbar_form(&mut problems);
             if problems != reported {
                 for problem in &problems {
                     mikros_rt::log!(Error, "compositor: the settings file {problem}");
@@ -131,6 +152,8 @@ impl Compositor {
                 self.flush_all();
             }
 
+            self.server.borrow_mut().set_taskbar_form(form);
+            self.flush_all();
             self.relayout(&layout);
             if *self.server.borrow().theme() != theme {
                 // The haze is made with the scheme, the noise, the vibrancy

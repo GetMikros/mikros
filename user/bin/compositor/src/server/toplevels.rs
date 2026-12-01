@@ -28,6 +28,10 @@ struct Info {
     title: String,
     app_id: String,
     state: Vec<u32>,
+    /// The number of the tile group and the slot, in thousandths of the work
+    /// area: x, y, width, height; all 0 for a window in no group
+    /// (MIKSPEC-0076.R27).
+    group: (u32, [u32; 4]),
     parent: Option<SurfaceId>,
     output: Option<ObjectId>,
 }
@@ -200,7 +204,13 @@ impl Server {
             state.push(ATTENTION);
         }
 
+        let group = window
+            .and_then(|w| w.snapped)
+            .map(|slot| (slot.group, self.slot_in_thousandths(slot)))
+            .unwrap_or_default();
+
         Info {
+            group,
             title: xdg.map(|x| x.title.clone()).unwrap_or_default(),
             app_id: self
                 .clients
@@ -292,6 +302,13 @@ impl Server {
                 if handle.told.is_none() || told.state != info.state {
                     let state: Vec<u8> = info.state.iter().flat_map(|v| v.to_ne_bytes()).collect();
                     mikros_toplevel_handle_v1::send_state(&mut c.out, o, &state);
+                }
+
+                if handle.told.is_none() || told.group != info.group {
+                    let (group, [x, y, width, height]) = info.group;
+                    mikros_toplevel_handle_v1::send_group(
+                        &mut c.out, o, group, x, y, width, height,
+                    );
                 }
 
                 if let (true, Some(out)) = (
@@ -386,11 +403,13 @@ mod tests {
 
         for events in handles.values() {
             let opcodes: Vec<u16> = events.iter().map(|e| e.0).collect();
-            // title, app_id, state, output, parent, done.
-            assert_eq!(opcodes, [0, 1, 2, 3, 4, 5]);
+            // title, app_id, state, group, output, parent, done.
+            assert_eq!(opcodes, [0, 1, 2, 3, 4, 5, 6]);
             assert_eq!(*events[1].1, [Arg::String(Some("test.taskbar".into()))]);
-            assert_eq!(*events[3].1, [Arg::Object(Some(4))]);
-            assert_eq!(*events[4].1, [Arg::Object(None)]);
+            // No group: 0 and an empty slot.
+            assert_eq!(*events[3].1, [0, 0, 0, 0, 0].map(Arg::Uint));
+            assert_eq!(*events[4].1, [Arg::Object(Some(4))]);
+            assert_eq!(*events[5].1, [Arg::Object(None)]);
         }
         // Nothing changed: nothing is sent.
         server.update_toplevel_lists();
@@ -410,8 +429,32 @@ mod tests {
         assert_eq!(handles.len(), 1);
         let (_, sent) = handles.iter().next().unwrap();
         let state: Vec<u8> = [FOCUSED].iter().flat_map(|v| v.to_ne_bytes()).collect();
-        assert_eq!(sent.iter().map(|e| e.0).collect::<Vec<_>>(), [2, 5]);
+        assert_eq!(sent.iter().map(|e| e.0).collect::<Vec<_>>(), [2, 6]);
         assert_eq!(*sent[0].1, [Arg::Array(state)]);
+    }
+
+    #[test]
+    fn tells_the_slot_of_a_window_in_a_tile_group() {
+        let (mut server, client) = setup();
+        server.update_toplevel_lists();
+        events(&mut server, &client);
+        server.snap_window(1, super::super::layout::Place::Left);
+        server.update_toplevel_lists();
+
+        let all = events(&mut server, &client);
+        let handles = of_handles(&all);
+        let group = handles
+            .values()
+            .flat_map(|events| events.iter())
+            .find(|e| e.0 == 3)
+            .expect("a group event");
+        let Arg::Uint(number) = group.1[0] else {
+            panic!("a group number");
+        };
+        assert!(number > 0);
+        // The left half of the work area: 6, 6, 631 by 788 of 1280 by 800.
+        assert_eq!(group.1[1..], [4, 7, 492, 985].map(Arg::Uint));
+        assert_eq!(handles.len(), 1);
     }
 
     #[test]
@@ -424,7 +467,7 @@ mod tests {
         let all = events(&mut server, &client);
         let handles = of_handles(&all);
         assert_eq!(handles.len(), 1);
-        assert_eq!(handles.values().next().unwrap()[0].0, 6);
+        assert_eq!(handles.values().next().unwrap()[0].0, 7);
     }
 
     #[test]

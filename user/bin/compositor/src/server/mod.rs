@@ -325,6 +325,9 @@ pub struct Server {
     activation: activation::Activation,
     /// The window lists of the shell's components.
     toplevels: toplevels::Lists,
+    /// The form of the taskbar that the user chose: 1 for auto, 2 for
+    /// filled (MIKSPEC-0075.R42).
+    taskbar_form: u32,
     /// The clipboard.
     data: data::Data,
 
@@ -385,7 +388,10 @@ pub struct Server {
 impl Server {
     /// A server with the globals that every client gets.
     pub fn new() -> Server {
-        let mut server = Server::default();
+        let mut server = Server {
+            taskbar_form: 1,
+            ..Server::default()
+        };
         server.add_global(
             &wl_compositor::INTERFACE,
             wl_compositor::VERSION,
@@ -809,6 +815,9 @@ impl Server {
         }
         if resource == Resource::Theme {
             self.send_theme(request.client, id.0);
+        }
+        if resource == Resource::Shell && self.client_mut(request).has_role("taskbar") {
+            self.send_taskbar_form(request.client, id.0);
         }
         Ok(())
     }

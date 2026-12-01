@@ -21,6 +21,7 @@ mod keyboard;
 mod program;
 mod restarts;
 mod server;
+mod taskbar;
 mod theme;
 mod wayland;
 

@@ -82,7 +82,11 @@ impl Server {
 
     /// Sends the events made by `send` to the components of `role`, to
     /// each object of their shell global, with the client's `wl_output`.
-    fn tell_role(&mut self, role: &str, send: &dyn Fn(&mut Outgoing, ObjectId, Option<ObjectId>)) {
+    pub(super) fn tell_role(
+        &mut self,
+        role: &str,
+        send: &dyn Fn(&mut Outgoing, ObjectId, Option<ObjectId>),
+    ) {
         let clients: Vec<_> = self
             .clients
             .iter()
@@ -120,6 +124,46 @@ impl Server {
         (app_id, title)
     }
 
+    /// The windows of the tile groups among the entries `items`: the index of
+    /// the entry, the app ID and title of the window, and its slot in
+    /// thousandths of the smallest rectangle that holds the slots of the group
+    /// (MIKSPEC-0076.R28).
+    pub(super) fn switcher_members(
+        &self,
+        items: &[SurfaceId],
+    ) -> Vec<(usize, String, String, [u32; 4])> {
+        let area = self.work_area();
+        let mut out = Vec::new();
+
+        for (index, &surface) in items.iter().enumerate() {
+            let Some(slot) = self.with_window(surface, |w| w.snapped).flatten() else {
+                continue;
+            };
+            let slots = self.windows.tiles.slots_of(slot.group, area);
+            let Some(bounds) = super::tiles::bounds_of(slots.iter().map(|(_, r)| *r)) else {
+                continue;
+            };
+
+            for (window, rect) in slots {
+                let Some(window) = window else {
+                    continue;
+                };
+                let (app_id, title) = self.switcher_item(window);
+                // In thousandths of the group's rectangle, not of the work area.
+                let of =
+                    |v: i32, total: i32| (i64::from(v) * 1000 / i64::from(total.max(1))) as u32;
+                let place = [
+                    of(rect.x - bounds.x, bounds.width),
+                    of(rect.y - bounds.y, bounds.height),
+                    of(rect.width, bounds.width),
+                    of(rect.height, bounds.height),
+                ];
+                out.push((index, app_id, title, place));
+            }
+        }
+        out
+    }
+
     /// Starts the switcher, or moves its selection when it is open, to the
     /// next window or, `backwards`, the previous.
     pub(super) fn switch_windows(&mut self, backwards: bool) {
@@ -152,6 +196,7 @@ impl Server {
         // The compositor keeps the keyboard while Alt is held.
         self.focus_keyboard(None);
         let shown: Vec<(String, String)> = items.iter().map(|&s| self.switcher_item(s)).collect();
+        let members = self.switcher_members(&items);
 
         self.switching.open = Some(Open {
             items,
@@ -161,8 +206,24 @@ impl Server {
 
         self.tell_role("switcher", &|out, shell, _| {
             mikros_shell_v1::send_switcher_show(out, shell);
-            for (app_id, title) in &shown {
+            for (index, (app_id, title)) in shown.iter().enumerate() {
                 mikros_shell_v1::send_switcher_item(out, shell, app_id, title);
+                // A tile group lists its windows with their slots.
+                for (at, member_app, member_title, [x, y, w, h]) in &members {
+                    if *at == index {
+                        mikros_shell_v1::send_switcher_member(
+                            out,
+                            shell,
+                            index as u32,
+                            member_app,
+                            member_title,
+                            *x,
+                            *y,
+                            *w,
+                            *h,
+                        );
+                    }
+                }
             }
             mikros_shell_v1::send_switcher_select(out, shell, selected as u32);
         });
@@ -315,7 +376,7 @@ mod tests {
         let sent = events(&mut server, &client);
         let kinds: Vec<u16> = sent.iter().map(|e| e.0).collect();
         // show, three items, the selection of the next window.
-        assert_eq!(kinds, [1, 2, 2, 2, 3]);
+        assert_eq!(kinds, [2, 3, 3, 3, 5]);
         assert_eq!(sent[1].1[1], Arg::String(Some("window 1".into())));
         assert_eq!(sent[4].1, [Arg::Uint(1)]);
 
@@ -331,7 +392,7 @@ mod tests {
         assert_eq!(events(&mut server, &client)[0].1, [Arg::Uint(1)]);
         // Alt let go: window 2, the selection, gets the keyboard, on top.
         release(&mut server, &[ALT]);
-        assert_eq!(events(&mut server, &client)[0].0, 4);
+        assert_eq!(events(&mut server, &client)[0].0, 6);
         assert_eq!(server.keyboard_focus(), Some(2));
         assert_eq!(server.windows().last().unwrap().surface, 2);
     }
@@ -350,7 +411,7 @@ mod tests {
         release(&mut server, &[ESC, ALT]);
         let sent = events(&mut server, &client);
         // Hidden once, without a second hide when Alt is let go.
-        assert_eq!(sent.iter().filter(|e| e.0 == 4).count(), 1);
+        assert_eq!(sent.iter().filter(|e| e.0 == 6).count(), 1);
         assert_eq!(server.keyboard_focus(), Some(2));
     }
 

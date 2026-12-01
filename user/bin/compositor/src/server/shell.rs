@@ -9,13 +9,34 @@
 //! wl_display's `implementation` error until they are served. The shell's
 //! own errors are those of MIKSPEC-0076.R19.
 
-use super::{Imports, ProtocolError, Request, Resource, Server};
+use super::{ClientId, Imports, ProtocolError, Request, Resource, Server};
 use crate::wayland::protocols::{
     mikros_panel_v1, mikros_shell_v1, wl_buffer, wl_display, wl_output, wl_surface,
 };
-use crate::wayland::wire::{Arg, DecodeError};
+use crate::wayland::wire::{Arg, DecodeError, ObjectId};
 
 impl Server {
+    /// Tells the shell object `object` of the taskbar `client` the form of
+    /// the taskbar that the user chose (MIKSPEC-0076.R28).
+    pub(super) fn send_taskbar_form(&mut self, client: ClientId, object: ObjectId) {
+        let form = self.taskbar_form;
+        if let Some(c) = self.clients.get_mut(&client) {
+            mikros_shell_v1::send_taskbar_form(&mut c.out, object, form);
+        }
+    }
+
+    /// Sets the form of the taskbar that the user chose, 1 for auto and 2 for
+    /// filled, and tells the taskbars when it changed (MIKSPEC-0075.R42).
+    pub fn set_taskbar_form(&mut self, form: u32) {
+        if form == self.taskbar_form || !(1..=2).contains(&form) {
+            return;
+        }
+        self.taskbar_form = form;
+        self.tell_role("taskbar", &|out, shell, _| {
+            mikros_shell_v1::send_taskbar_form(out, shell, form);
+        });
+    }
+
     /// Sends the description of the output to `output`, a new object of
     /// `version`, of `client`.
     pub(super) fn describe_output(&mut self, client: super::ClientId, output: u32, version: u32) {
@@ -240,5 +261,42 @@ mod tests {
             Some(mikros_shell_v1::error::FORBIDDEN)
         );
         assert!(taskbar.imports.borrow().wallpapers.is_empty());
+    }
+
+    #[test]
+    fn tells_the_taskbar_its_form_when_it_binds_and_when_it_changes() {
+        let mut server = Server::new();
+        let taskbar = component(&mut server, &["taskbar"]);
+        let menubar = component(&mut server, &["menubar"]);
+        for client in [&taskbar, &menubar] {
+            globals(&mut server, client);
+            client.bind(&mut server, 2, &mikros_shell_v1::INTERFACE, 3);
+        }
+
+        let form = |server: &mut Server, client: &TestClient| -> Vec<u32> {
+            client
+                .events(server, &|id| match id {
+                    3 => &mikros_shell_v1::EVENTS,
+                    _ => &wl_registry::EVENTS,
+                })
+                .iter()
+                .filter(|e| e.0 == 3 && e.1 == 1)
+                .map(|e| match e.2[0] {
+                    Arg::Uint(v) => v,
+                    _ => 0,
+                })
+                .collect()
+        };
+        // The default is auto, which only the taskbar is told.
+        assert_eq!(form(&mut server, &taskbar), [1]);
+        assert!(form(&mut server, &menubar).is_empty());
+
+        server.set_taskbar_form(2);
+        assert_eq!(form(&mut server, &taskbar), [2]);
+        assert!(form(&mut server, &menubar).is_empty());
+        // The same form again, and one that does not exist, tell nothing.
+        server.set_taskbar_form(2);
+        server.set_taskbar_form(7);
+        assert!(form(&mut server, &taskbar).is_empty());
     }
 }
