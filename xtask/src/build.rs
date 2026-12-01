@@ -548,10 +548,18 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
             // install and their account, and without the session settings
             // when a stand-in is needed for the desktop to count as
             // installed.
-            let installed = stand_ins
-                .installs
-                .iter()
-                .map(|(at, path)| (at.as_str(), path.as_path()));
+            // The test images keep the shell probe as the shell. An image
+            // that people run shows the real shell: it holds the shell
+            // settings of the real shell's run instead, which name the
+            // Files app, whose `desktop` part shows the wallpaper that the
+            // system ships, and the greeter app.
+            let real_settings = real_shell_settings()?;
+            let installed = stand_ins.installs.iter().map(|(at, path)| {
+                match !tests && at == STAND_IN_SHELL_SETTINGS {
+                    true => (at.as_str(), real_settings.as_path()),
+                    false => (at.as_str(), path.as_path()),
+                }
+            });
 
             let desktop_members: Vec<(&str, &Path)> = if with_desktop {
                 whole
@@ -590,7 +598,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     // The real shell's system: the settings that the
                     // stand-in installs name the shell probe, and these
                     // name the Files app.
-                    let settings = real_shell_settings()?;
+                    let settings = real_settings.clone();
                     let real: Vec<(&str, &Path)> = desktop_members
                         .iter()
                         .map(|&(at, path)| match at == STAND_IN_SHELL_SETTINGS {
