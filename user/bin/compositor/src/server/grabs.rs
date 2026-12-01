@@ -145,6 +145,7 @@ impl Server {
     /// (MIKSPEC-0074.R30).
     pub(super) fn end_grabs(&mut self) {
         self.pointer.moving = None;
+        self.pointer.handle = None;
         let Some(resize) = self.pointer.resizing.take() else {
             return;
         };
@@ -161,7 +162,9 @@ impl Server {
 
     /// Whether a window is moved or resized.
     pub(super) fn grabbing(&self) -> bool {
-        self.pointer.moving.is_some() || self.pointer.resizing.is_some()
+        self.pointer.moving.is_some()
+            || self.pointer.resizing.is_some()
+            || self.pointer.handle.is_some()
     }
 
     /// Puts the window that moves where the pointer holds it, kept in the

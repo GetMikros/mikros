@@ -84,6 +84,8 @@ pub struct Pointer {
     pub(super) moving: Option<super::grabs::Move>,
     /// The window that the pointer resizes, if one is.
     pub(super) resizing: Option<super::resize::Resize>,
+    /// The handle of a tile group that the pointer drags, if one is.
+    pub(super) handle: Option<super::handles::Handle>,
 }
 
 impl Pointer {
@@ -434,7 +436,7 @@ impl Server {
         self.pointer.x = x.clamp(0.0, f64::from(width.max(1) - 1));
         self.pointer.y = y.clamp(0.0, f64::from(height.max(1) - 1));
         // A window that is moved follows the pointer, which no client sees.
-        if self.move_with_pointer() || self.resize_with_pointer() {
+        if self.move_with_pointer() || self.resize_with_pointer() || self.handle_with_pointer() {
             return;
         }
         self.refocus();
@@ -566,12 +568,13 @@ impl Server {
         }
 
         // The release of the button that moves a window ends the move.
-        if !pressed && (self.end_move(button) || self.end_resize(button)) {
+        if !pressed && (self.end_move(button) || self.end_resize(button) || self.end_handle(button))
+        {
             self.refocus();
             return;
         }
         // A press that starts a resize is not the client's.
-        if pressed && self.press_resizes(button) {
+        if pressed && (self.press_handle(button) || self.press_resizes(button)) {
             return;
         }
 
@@ -1094,13 +1097,13 @@ mod tests {
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 105]);
-        // The snapped frame is (6, 6, 631, 788): its right band is at 637.
-        server.pointer_motion(641.0, 400.0, 1);
+        // The snapped frame is (6, 6, 631, 788): its bottom band is at 794.
+        server.pointer_motion(300.0, 796.0, 1);
 
         server.pointer_button(0x110, true, 2);
-        server.pointer_motion(700.0, 400.0, 3);
+        server.pointer_motion(300.0, 700.0, 3);
         server.pointer_button(0x110, false, 4);
-        assert_eq!(frame(&server), (6, 6, 690, 788));
+        assert_eq!(frame(&server), (6, 6, 631, 692));
         chord(&mut server, &[125, 108]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
     }

@@ -21,6 +21,7 @@ pub use damage::join as join_damage;
 mod data;
 mod fractional;
 mod grabs;
+mod handles;
 mod inhibit;
 mod keyboard;
 mod layer;

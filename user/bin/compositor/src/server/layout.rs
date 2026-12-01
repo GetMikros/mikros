@@ -282,6 +282,106 @@ impl Layout {
         self.slots() < MAX_SLOTS && find(&mut self.root, &mut left, direction)
     }
 
+    /// The extent of the node at `path`, in logical pixels, and the gap
+    /// of the two dimensions, for a work area of `area`.
+    fn extent_at(&self, path: &[bool], area: Rect) -> Option<Extent> {
+        let (gx, gy) = (gap_in(area.width), gap_in(area.height));
+        let start = (f64::from(area.x + gx), f64::from(area.y + gy));
+        let size = (
+            f64::from(area.width - 2 * gx),
+            f64::from(area.height - 2 * gy),
+        );
+        let mut found = None;
+
+        walk(
+            &self.root,
+            (start, size),
+            (f64::from(gx), f64::from(gy)),
+            &mut Vec::new(),
+            &mut |_, extent, at| {
+                if at == path {
+                    found = Some(extent);
+                }
+            },
+        );
+        found
+    }
+
+    /// Moves the gap of the split at `path` so that the middle of it is at
+    /// `to`, along the axis of the split, as far as every window keeps the
+    /// minimum size that `min` gives for the slot at a path
+    /// (MIKSPEC-0074.R39). It says whether the ratio changed.
+    pub fn drag_split(
+        &mut self,
+        path: &[bool],
+        to: f64,
+        area: Rect,
+        min: &dyn Fn(&[bool]) -> (i32, i32),
+    ) -> bool {
+        let Some(((x, y), (w, h))) = self.extent_at(path, area) else {
+            return false;
+        };
+        let (gx, gy) = (
+            f64::from(gap_in(area.width)),
+            f64::from(gap_in(area.height)),
+        );
+        let Some(Node::Split {
+            direction,
+            first,
+            second,
+            ..
+        }) = self.node_at(path)
+        else {
+            return false;
+        };
+
+        let (start, length, gap) = match direction {
+            Direction::Vertical => (x, w, gx),
+            Direction::Horizontal => (y, h, gy),
+        };
+        let total = length - gap;
+        let (mut first_path, mut second_path) = (path.to_vec(), path.to_vec());
+        first_path.push(false);
+        second_path.push(true);
+
+        let low = min_extent(first, *direction, &mut first_path, gx, gy, min);
+        let high = total - min_extent(second, *direction, &mut second_path, gx, gy, min);
+        if total <= 0.0 || low > high {
+            return false;
+        }
+
+        let size = (to - gap / 2.0 - start).clamp(low, high);
+        let ratio = size / total;
+        let Some(Node::Split { ratio: r, .. }) = self.node_at_mut(path) else {
+            return false;
+        };
+        let changed = (*r - ratio).abs() > f64::EPSILON;
+        *r = ratio;
+        changed
+    }
+
+    fn node_at(&self, path: &[bool]) -> Option<&Node> {
+        let mut node = &self.root;
+        for &side in path {
+            match node {
+                Node::Split { first, second, .. } => node = if side { second } else { first },
+                Node::Slot => return None,
+            }
+        }
+        Some(node)
+    }
+
+    fn node_at_mut(&mut self, path: &[bool]) -> Option<&mut Node> {
+        let mut node = &mut self.root;
+        for &side in path {
+            match node {
+                Node::Split { first, second, .. } => node = if side { second } else { first },
+                Node::Slot => return None,
+            }
+        }
+        Some(node)
+    }
+
     /// The gaps between the parts of the splits, for a work area of `area`.
     pub fn gaps(&self, area: Rect) -> Vec<Gap> {
         let (gx, gy) = (gap_in(area.width), gap_in(area.height));
@@ -330,6 +430,50 @@ impl Layout {
 }
 
 type Extent = ((f64, f64), (f64, f64));
+
+/// The least extent along `direction` that the part `node`, at `path`,
+/// needs for every window in it to keep its minimum size.
+fn min_extent(
+    node: &Node,
+    direction: Direction,
+    path: &mut Path,
+    gx: f64,
+    gy: f64,
+    min: &dyn Fn(&[bool]) -> (i32, i32),
+) -> f64 {
+    match node {
+        Node::Slot => {
+            let (w, h) = min(path);
+            f64::from(match direction {
+                Direction::Vertical => w,
+                Direction::Horizontal => h,
+            })
+        }
+        Node::Split {
+            direction: own,
+            first,
+            second,
+            ..
+        } => {
+            path.push(false);
+            let a = min_extent(first, direction, path, gx, gy, min);
+            path.pop();
+            path.push(true);
+            let b = min_extent(second, direction, path, gx, gy, min);
+            path.pop();
+            if *own == direction {
+                let gap = if direction == Direction::Vertical {
+                    gx
+                } else {
+                    gy
+                };
+                a + gap + b
+            } else {
+                a.max(b)
+            }
+        }
+    }
+}
 
 /// The rectangle of a logical position and size, with each edge at the
 /// pixel nearest to it (MIKSPEC-0074.R34).
@@ -533,6 +677,41 @@ mod tests {
         // A layout has at most four slots.
         assert!(!layout.split_slot(0, Direction::Vertical));
         assert!(!Layout::new(Preset::Halves, AREA).split_slot(2, Direction::Vertical));
+    }
+
+    #[test]
+    fn dragging_a_gap_moves_the_split_as_far_as_the_minimum_sizes_allow() {
+        let none = |_: &[bool]| (0, 0);
+        let mut layout = Layout::new(Preset::Halves, AREA);
+        // The middle of the gap goes to x = 400: the first slot is 400 - 3 - 6.
+        assert!(layout.drag_split(&[], 400.0, AREA, &none));
+        let rects: Vec<Rect> = layout.rects(AREA).into_iter().map(|p| p.rect).collect();
+        assert_eq!(rects[0], at(6, 6, 391, 740));
+        assert_eq!(rects[1], at(403, 6, 871, 740));
+
+        // A window that asks for 300 pixels keeps them.
+        let min = |path: &[bool]| if path == [true] { (300, 0) } else { (0, 0) };
+        assert!(layout.drag_split(&[], 1270.0, AREA, &min));
+        let rects: Vec<Rect> = layout.rects(AREA).into_iter().map(|p| p.rect).collect();
+        assert_eq!(rects[1].width, 300);
+        assert_eq!(rects[0].width, 1268 - 6 - 300);
+        // Minimum sizes that do not fit leave the layout as it is.
+        let big = |_: &[bool]| (900, 0);
+        let before = layout.clone();
+        assert!(!layout.drag_split(&[], 500.0, AREA, &big));
+        assert_eq!(layout, before);
+    }
+
+    #[test]
+    fn dragging_an_inner_gap_changes_only_its_own_split() {
+        let none = |_: &[bool]| (0, 0);
+        let mut layout = Layout::new(Preset::BigLeft, AREA);
+        assert!(layout.drag_split(&[true], 200.0, AREA, &none));
+        let rects: Vec<Rect> = layout.rects(AREA).into_iter().map(|p| p.rect).collect();
+        assert_eq!(rects[0], at(6, 6, 631, 740));
+        assert_eq!(rects[1].height, 200 - 3 - 6);
+        assert_eq!(rects[2].y, 200 + 3);
+        assert!(!layout.drag_split(&[false], 200.0, AREA, &none));
     }
 
     #[test]

@@ -74,6 +74,44 @@ impl Tiles {
         groups.retain(|g| g.slots.iter().any(Option::is_some));
     }
 
+    /// The gaps of every group, with the number of the group.
+    pub(super) fn gaps(&self, area: Rect) -> Vec<(u32, super::layout::Gap)> {
+        let groups = self.groups.borrow();
+        let mut out = Vec::new();
+        for group in groups.iter() {
+            out.extend(group.layout.gaps(area).into_iter().map(|g| (group.id, g)));
+        }
+        out
+    }
+
+    /// Drags the gap of the split at `path` of the group `group` to `to`,
+    /// as far as every window keeps the minimum size that `min` gives for it
+    /// (MIKSPEC-0074.R39). It says whether the layout changed.
+    pub(super) fn drag(
+        &self,
+        group: u32,
+        path: &[bool],
+        to: f64,
+        area: Rect,
+        min: &dyn Fn(SurfaceId) -> (i32, i32),
+    ) -> bool {
+        let mut groups = self.groups.borrow_mut();
+        let Some(group) = groups.iter_mut().find(|g| g.id == group) else {
+            return false;
+        };
+        let placed = group.layout.rects(area);
+        let of_slot = |at: &[bool]| {
+            let index = placed.iter().position(|p| p.path == at);
+            let window = index.and_then(|i| group.slots.get(i).copied().flatten());
+            window.map_or((0, 0), min)
+        };
+
+        let mut layout = group.layout.clone();
+        let changed = layout.drag_split(path, to, area, &of_slot);
+        group.layout = layout;
+        changed
+    }
+
     /// The window in `slot`, if there is one.
     pub(super) fn occupant(&self, slot: Slot) -> Option<SurfaceId> {
         let groups = self.groups.borrow();
@@ -409,7 +447,7 @@ impl Server {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     const SCREEN: (i32, i32) = (1280, 800);
@@ -485,7 +523,7 @@ mod tests {
 
     /// A server with the windows 1, 2 and 3, the first and the last in the
     /// two slots of one group.
-    fn grouped() -> Server {
+    pub(in super::super) fn grouped() -> Server {
         use super::super::windows::tests::toplevel;
         let mut server = Server::new();
         server.set_screen((1280, 800));
