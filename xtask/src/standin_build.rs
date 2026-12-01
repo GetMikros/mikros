@@ -312,7 +312,7 @@ fn needed(all: &[StandIn], held: &[&StandIn]) -> Result<Vec<String>> {
 /// declares, since their runs log in on the console on purpose, and every
 /// other image gives its stand-in accounts the desktop, so that a login at
 /// the greeter shows the desktop (the default login mode of
-/// MIKSPEC-0056.R17). This is an interpretation of MIKSPEC-0023.R66.
+/// MIKSPEC-0056.R17), as MIKSPEC-0023.R67 says.
 fn declares_console(login: &str, tests: bool) -> bool {
     tests && login == "console"
 }
