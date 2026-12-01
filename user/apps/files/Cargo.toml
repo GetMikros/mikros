@@ -1,0 +1,23 @@
+[package]
+name = "files"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+png = "0.17"
+
+[target.'cfg(target_os = "mikros")'.dependencies]
+mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
+
+[package.metadata.mikros]
+kind = "app"
+name = "Files"
+description = "The default shell, and later the file manager"
+editions = ["desktop"]
+shell_parts = [{ roles = ["desktop"], executable = "files", arguments = ["--desktop"] }]
+
+# The part that only runs on Mikros is left out of the host's tests.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mikros"))'] }
