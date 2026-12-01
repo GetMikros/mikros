@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 mikros-wlwire = { path = "../../lib/wlwire" }
+mikros-yaml = { path = "../../lib/yaml" }
 
 [package.metadata.mikros]
 kind = "app"
