@@ -9,6 +9,7 @@
 //! (MIKSPEC-0102.R14).
 
 use super::Compositor;
+use super::files::{self, Files};
 use crate::accessibility;
 use crate::haze::Look;
 use crate::keyboard::{self, Layout, Repeat};
@@ -21,16 +22,16 @@ use std::rc::Rc;
 /// milliseconds.
 const SLOW_RELOAD_MS: i64 = 5;
 
-/// How often the files are read, in nanoseconds.
-const PERIOD: i64 = 1_000_000_000;
+/// How often what the reading thread read is taken, in nanoseconds.
+const TAKE_EVERY: i64 = 100_000_000;
 
 /// The pointer size of the accessibility settings, the key repeat and the
 /// keyboard layout, read as the theme is, and what was wrong with their
 /// files.
-fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
+fn settings(files: &Files, problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
     let mut values = |path: &str, user: bool| {
-        let text = std::fs::read(path).ok()?;
-        accessibility::parse(&text, user)
+        let text = files.get(path)?;
+        accessibility::parse(text, user)
             .map_err(|e| problems.push(format!("{path}: {e}")))
             .ok()
     };
@@ -47,8 +48,8 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
         .or(base.pointer_size)
         .unwrap_or(accessibility::POINTER_SIZE);
 
-    let keyboard = match std::fs::read(keyboard::PATH) {
-        Ok(text) => match keyboard::parse(&text) {
+    let keyboard = match files.get(keyboard::PATH) {
+        Some(text) => match keyboard::parse(text) {
             Ok((settings, ignored)) => {
                 let notes = ignored
                     .into_iter()
@@ -62,7 +63,7 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
                 keyboard::Settings::default()
             }
         },
-        Err(_) => keyboard::Settings::default(),
+        None => keyboard::Settings::default(),
     };
 
     let system = keyboard.repeat;
@@ -77,10 +78,10 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
 /// and while one is, 1 for auto when they chose none (MIKSPEC-0075.R46), and the name of the wallpaper that the
 /// files give, the user's key first, then the configuration's file or else
 /// the system's, empty for none (MIKSPEC-0075.R44).
-fn shell_settings(problems: &mut Vec<String>) -> ((u32, u32), String) {
+fn shell_settings(files: &Files, problems: &mut Vec<String>) -> ((u32, u32), String) {
     let mut read = |path: &str| {
-        let text = std::fs::read(path).ok()?;
-        shellconf::parse(&text)
+        let text = files.get(path)?;
+        shellconf::parse(text)
             .map_err(|e| problems.push(format!("{path}: {e}")))
             .ok()
     };
@@ -106,11 +107,11 @@ fn shell_settings(problems: &mut Vec<String>) -> ((u32, u32), String) {
 }
 
 /// The theme of the files, and what was wrong with them.
-fn read() -> (Theme, theme::Accents, Vec<String>) {
+fn read(files: &Files) -> (Theme, theme::Accents, Vec<String>) {
     let mut problems = Vec::new();
     let mut values = |path: &str| {
-        let text = std::fs::read(path).ok()?;
-        let (values, ignored) = theme::parse(&text)
+        let text = files.get(path)?;
+        let (values, ignored) = theme::parse(text)
             .map_err(|e| problems.push(format!("{path}: {e}")))
             .ok()?;
         problems.extend(ignored.into_iter().map(|note| format!("{path}: {note}")));
@@ -121,12 +122,12 @@ fn read() -> (Theme, theme::Accents, Vec<String>) {
     let user = std::env::var("HOME")
         .ok()
         .and_then(|home| values(&format!("{home}/{}", theme::USER)));
-    let accents = match std::fs::read(theme::ACCENTS) {
-        Ok(text) => theme::Accents::parse(&text).unwrap_or_else(|e| {
+    let accents = match files.get(theme::ACCENTS) {
+        Some(text) => theme::Accents::parse(text).unwrap_or_else(|e| {
             problems.push(format!("{}: {e}", theme::ACCENTS));
             theme::Accents::default()
         }),
-        Err(_) => theme::Accents::default(),
+        None => theme::Accents::default(),
     };
 
     let theme = [base, user]
@@ -141,18 +142,19 @@ fn read() -> (Theme, theme::Accents, Vec<String>) {
 /// of its keys does, as the files give it: None when there is none, and
 /// Err when it is not valid.
 fn layer(
+    files: &Files,
     path: &str,
     file: File,
     parses: impl Fn(&[u8]) -> Result<(), String>,
 ) -> Option<Result<Values, String>> {
-    let text = std::fs::read(path).ok()?;
-    Some(parses(&text).and_then(|()| settings::parse(file, &text)))
+    let text = files.get(path)?;
+    Some(parses(text).and_then(|()| settings::parse(file, text)))
 }
 
 /// What the files of the settings give: the system's, the configuration's
 /// file instead of it when it is valid, the user's, and the key repeat of
 /// the keyboard settings (MIKSPEC-0076.R34).
-fn layers(problems: &mut Vec<String>) -> Layers {
+fn layers(files: &Files, problems: &mut Vec<String>) -> Layers {
     let mut layers = Layers::default();
     let home = std::env::var("HOME").ok();
 
@@ -172,7 +174,7 @@ fn layers(problems: &mut Vec<String>) -> Layers {
             File::Accessibility => accessibility::parse(text, true).map(drop),
         };
 
-        let mut base = |path: &str| match layer(path, file, parses)? {
+        let mut base = |path: &str| match layer(files, path, file, parses)? {
             Ok(values) => Some(values),
             Err(e) => {
                 problems.push(format!("{path}: {e}"));
@@ -183,7 +185,8 @@ fn layers(problems: &mut Vec<String>) -> Layers {
         layers.base[file as usize] = values;
 
         let user = home.as_ref().map(|home| format!("{home}/{user}"));
-        if let Some(Some(user_file)) = user.as_deref().map(|path| layer(path, file, parses)) {
+        if let Some(Some(user_file)) = user.as_deref().map(|path| layer(files, path, file, parses))
+        {
             layers.user[file as usize] = match user_file {
                 Ok(values) => User::Present(values),
                 Err(_) => User::Invalid,
@@ -191,8 +194,8 @@ fn layers(problems: &mut Vec<String>) -> Layers {
         }
     }
 
-    if let Ok(text) = std::fs::read(keyboard::PATH)
-        && let Ok(values) = settings::parse(File::Accessibility, &text)
+    if let Some(text) = files.get(keyboard::PATH)
+        && let Ok(values) = settings::parse(File::Accessibility, text)
     {
         layers.repeat = values
             .into_iter()
@@ -203,15 +206,15 @@ fn layers(problems: &mut Vec<String>) -> Layers {
 }
 
 impl Compositor {
-    /// Reads the files and applies what they say: the pointer, the key
-    /// repeat, the layout, the shell's settings and the theme, and tells
-    /// the Settings app what changed.
-    pub(super) fn reload_settings(&self) {
+    /// Applies what the files say: the pointer, the key repeat, the layout,
+    /// the shell's settings and the theme, and tells the Settings app what
+    /// changed.
+    fn reload_settings(&self, files: &Files) {
         let mut reported = self.reported.borrow_mut();
-        let (theme, accents, mut problems) = read();
-        let (size, repeat, layout) = settings(&mut problems);
-        let (form, wallpaper) = shell_settings(&mut problems);
-        let layers = layers(&mut problems);
+        let (theme, accents, mut problems) = read(files);
+        let (size, repeat, layout) = settings(files, &mut problems);
+        let (form, wallpaper) = shell_settings(files, &mut problems);
+        let layers = layers(files, &mut problems);
         if problems != *reported {
             for problem in &problems {
                 mikros_rt::log!(Error, "compositor: the settings file {problem}");
@@ -261,21 +264,34 @@ impl Compositor {
         }
     }
 
-    /// Gives the server the theme whenever the files change it.
+    /// Gives the server the theme whenever the files change it. The files
+    /// are read by a thread of their own, so that a slow read delays no
+    /// frame, and what it read is taken every tenth of a second; a write of
+    /// the Settings app asks for a reading at once.
     pub(super) async fn themes(self: Rc<Self>) {
-        loop {
-            // The reading blocks the compositor, whose frames wait for it.
-            let started = mikros_rt::objects::now();
-            self.reload_settings();
-            let took = (mikros_rt::objects::now() - started) / 1_000_000;
-            if took >= SLOW_RELOAD_MS {
-                mikros_rt::log!(Info, "compositor: reading the settings took {took} ms");
-            }
+        // The first frame has the settings, so the first reading is made here.
+        self.reload_settings(&files::read_all());
+        let reader = files::Reader::start();
+        let (mut seen, mut not_before) = (0, 0);
 
-            let next = mikros_rt::objects::now() + PERIOD;
+        loop {
+            let next = mikros_rt::objects::now() + TAKE_EVERY;
             if self.reactor.sleep_until(next).await.is_err() {
                 mikros_rt::log!(Error, "compositor: no timer for reading the theme");
                 return;
+            }
+
+            if self.settings_written.take() {
+                not_before = reader.request();
+            }
+            if let Some((sequence, files)) = reader.take(seen, not_before) {
+                seen = sequence;
+                let started = mikros_rt::objects::now();
+                self.reload_settings(&files);
+                let took = (mikros_rt::objects::now() - started) / 1_000_000;
+                if took >= SLOW_RELOAD_MS {
+                    mikros_rt::log!(Info, "compositor: applying the settings took {took} ms");
+                }
             }
         }
     }

@@ -10,6 +10,7 @@
 //! into an output image, the release points of buffers that no surface
 //! shows any more are reached, and the image is shown.
 
+mod files;
 mod host;
 mod imports;
 mod keys;
@@ -136,6 +137,9 @@ pub struct Compositor {
     /// Whether the next frame changes all of the output, and the cursor
     /// that the last frame drew, with where (MIKSPEC-0066.R17).
     damaged_all: Cell<bool>,
+    /// Whether a request of the Settings app wrote a file, which the next
+    /// reading of the files takes into account.
+    settings_written: Cell<bool>,
     /// The problems of the settings files that the log has told.
     reported: RefCell<Vec<String>>,
     drawn_cursor: Cell<Option<(Cursor, Rect)>>,
@@ -435,7 +439,7 @@ impl Compositor {
             // A change that the Settings app made applies at once.
             let written = self.server.borrow_mut().take_settings_written();
             if written {
-                self.reload_settings();
+                self.settings_written.set(true);
             }
 
             self.changed.notify();
@@ -1393,6 +1397,7 @@ pub fn main() {
         changed: Notify::default(),
         pointer: RefCell::new(pointer::Pointer::new()),
         damaged_all: Cell::new(false),
+        settings_written: Cell::new(false),
         reported: RefCell::default(),
         drawn_cursor: Cell::new(None),
         plane_surface: RefCell::new(None),
