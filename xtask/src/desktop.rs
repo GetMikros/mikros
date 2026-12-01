@@ -85,8 +85,6 @@ const DRAG: i32 = 100;
 /// between the slots of a layout and the edges (MIKSPEC-0074.R32,
 /// MIKSPEC-0074.R34).
 const MAXIMIZED_GAP: usize = 6;
-/// The pointer goes to the top left corner of the screen from anywhere.
-const TO_CORNER: &str = "mouse_move -3000 -3000";
 /// An ordinary client's window, which the run starts in the user's text
 /// session, a rectangle of one colour that the compositor places in the
 /// middle of the work area, and then resizes with the pointer at its
@@ -432,6 +430,28 @@ fn screen_width_of(ppm: &[u8]) -> Option<usize> {
         .nth(1)?
         .parse()
         .ok()
+}
+
+/// Puts the pointer at `(x, y)` of the screen: it goes to the corner, which
+/// stops it, and then to the place, in steps that one report of the mouse can
+/// carry, each given time to be reported.
+fn pointer_to(socket: &Path, x: usize, y: usize) -> Result<()> {
+    const STEP: i64 = 60;
+    for _ in 0..(3000 / STEP) {
+        scenario::monitor(socket, &format!("mouse_move -{STEP} -{STEP}"))?;
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+
+    let (mut dx, mut dy) = (x as i64, y as i64);
+    while dx > 0 || dy > 0 {
+        let (sx, sy) = (dx.min(STEP), dy.min(STEP));
+        scenario::monitor(socket, &format!("mouse_move {sx} {sy}"))?;
+        (dx, dy) = (dx - sx, dy - sy);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
 }
 
 /// Whether the colour `a` is within `tolerance` of `b` in every channel.
@@ -829,15 +849,9 @@ pub fn run_with(
             "the client's window showed",
         )?;
         // The pointer drags the band at its bottom right corner.
-        scenario::monitor(&socket, TO_CORNER)?;
-        scenario::monitor(
-            &socket,
-            &format!(
-                "mouse_move {} {}",
-                app_left + APP_ARC.0,
-                app_top + APP_ARC.1
-            ),
-        )?;
+        pointer_to(&socket, app_left + APP_ARC.0, app_top + APP_ARC.1)?;
+        // Where the pointer is, which `arc.ppm` keeps for a failure.
+        fs::write(dir.join("arc.ppm"), scenario::screen_dump(&socket, &dump)?)?;
         scenario::monitor(&socket, "mouse_button 1")?;
 
         scenario::monitor(&socket, &format!("mouse_move {} {}", GROW.0, GROW.1))?;
@@ -855,11 +869,7 @@ pub fn run_with(
         // Right snap it to the right slot of a layout of two columns, a gap
         // of 6 pixels from the edges and the other slot (MIKSPEC-0074.R34,
         // MIKSPEC-0074.R36).
-        scenario::monitor(&socket, TO_CORNER)?;
-        scenario::monitor(
-            &socket,
-            &format!("mouse_move {} {}", app_left + 50, app_top + 50),
-        )?;
+        pointer_to(&socket, app_left + 50, app_top + 50)?;
         scenario::monitor(&socket, "mouse_button 1")?;
         scenario::monitor(&socket, "mouse_button 0")?;
         scenario::monitor(&socket, "sendkey meta_l-right")?;
@@ -887,8 +897,7 @@ pub fn run_with(
         if !shown.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
             bail!("the gap between the slots does not show the wallpaper: {shown:?}");
         }
-        scenario::monitor(&socket, TO_CORNER)?;
-        scenario::monitor(&socket, &format!("mouse_move {} {}", gap.0, gap.1))?;
+        pointer_to(&socket, gap.0, gap.1)?;
         std::thread::sleep(Duration::from_millis(1500));
 
         let hovered = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
@@ -897,7 +906,7 @@ pub fn run_with(
             bail!("the gap between the slots shows no haze fill at the pointer: {hovered:?}");
         }
         fs::write(dir.join("tiled.ppm"), fs::read(&dump)?)?;
-        scenario::monitor(&socket, TO_CORNER)?;
+        pointer_to(&socket, 300, 300)?;
         std::thread::sleep(Duration::from_millis(1000));
 
         let left_again = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
