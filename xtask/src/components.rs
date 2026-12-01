@@ -98,7 +98,7 @@ pub struct Component {
 }
 
 /// The folder of the desktop's wallpapers in `share`, and the file with their
-/// licence, which the images are installed with (MIKSPEC-0075.R43).
+/// licence, which the images are installed with (MIKSPEC-0075.R44).
 const WALLPAPERS: &str = "desktop/wallpapers/";
 const WALLPAPERS_LICENCE: &str = "desktop/wallpapers/LICENSE.txt";
 
@@ -111,7 +111,7 @@ fn wallpapers_have_their_licence(name: &str, share: &[String]) -> Result<()> {
     if let Some(image) = image
         && !share.iter().any(|p| p == WALLPAPERS_LICENCE)
     {
-        bail!("{name}: installs {image} without {WALLPAPERS_LICENCE} (MIKSPEC-0075.R43)");
+        bail!("{name}: installs {image} without {WALLPAPERS_LICENCE} (MIKSPEC-0075.R44)");
     }
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! The program of the `desktop` part on Mikros: it reads the compositor's
 //! messages from the channel that the session gave it as its startup handle,
 //! lets `Desktop` decide, and sends what follows, with the wallpapers in
-//! memory objects (MIKSPEC-0075.R22, MIKSPEC-0075.R43).
+//! memory objects (MIKSPEC-0075.R22, MIKSPEC-0075.R44).
 
 use crate::desktop::{self, Desktop, Wallpaper};
 use crate::protocol;

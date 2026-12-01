@@ -72,7 +72,7 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
 /// The form of the taskbar that the user's file chose, 1 for auto when it
 /// chose none (MIKSPEC-0075.R42), and the name of the wallpaper that the
 /// files give, the user's key first, then the configuration's file or else
-/// the system's, empty for none (MIKSPEC-0075.R43).
+/// the system's, empty for none (MIKSPEC-0075.R44).
 fn shell_settings(problems: &mut Vec<String>) -> (u32, String) {
     let mut read = |path: &str| {
         let text = std::fs::read(path).ok()?;

@@ -342,7 +342,7 @@ pub struct Server {
     /// filled (MIKSPEC-0075.R42).
     taskbar_form: u32,
     /// The file name of the wallpaper that the settings name, empty for
-    /// none (MIKSPEC-0075.R43).
+    /// none (MIKSPEC-0075.R44).
     wallpaper: String,
     /// The clipboard.
     data: data::Data,

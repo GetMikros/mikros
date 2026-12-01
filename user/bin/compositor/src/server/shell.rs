@@ -35,7 +35,7 @@ impl Server {
     }
 
     /// Sets the file name of the wallpaper that the settings name, empty
-    /// for none, and tells the desktops when it changed (MIKSPEC-0075.R43).
+    /// for none, and tells the desktops when it changed (MIKSPEC-0075.R44).
     pub fn set_wallpaper_name(&mut self, name: &str) {
         if name == self.wallpaper {
             return;

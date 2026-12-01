@@ -1,4 +1,4 @@
-//! The wallpaper image (MIKSPEC-0075.R43): a PNG of the colour type 2 or 6
+//! The wallpaper image (MIKSPEC-0075.R44): a PNG of the colour type 2 or 6
 //! with 8 bits for each channel, not interlaced, which is decoded, drawn
 //! over the colour of the surface of the theme where it has alpha, and scaled
 //! to cover an output, keeping its proportions and cropping what lies beyond

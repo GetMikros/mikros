@@ -1,4 +1,4 @@
-//! What the `desktop` part does (MIKSPEC-0075.R22, MIKSPEC-0075.R43): it binds
+//! What the `desktop` part does (MIKSPEC-0075.R22, MIKSPEC-0075.R44): it binds
 //! the globals that it needs, learns the size of each output, the scheme of the
 //! theme and the name of the wallpaper, and gives the compositor the wallpaper
 //! of each output whenever one of them changes. It reads and writes nothing
@@ -159,7 +159,7 @@ impl Desktop {
 
     /// Reads the image that the settings name, when it is a file name of the
     /// folder and a valid image, and logs why not otherwise, leaving the
-    /// wallpaper as it is (MIKSPEC-0075.R43).
+    /// wallpaper as it is (MIKSPEC-0075.R44).
     fn read_image(&mut self, name: &str, read: Read<'_>) {
         if name.is_empty() || name.contains('/') || name == "." || name == ".." {
             self.log

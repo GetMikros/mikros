@@ -1,6 +1,6 @@
 //! Files, the default shell (MIKSPEC-0077.R9). For now it has one part, the
 //! `desktop` (MIKSPEC-0075.R22), which shows the wallpaper
-//! (MIKSPEC-0075.R43); started with `--desktop`.
+//! (MIKSPEC-0075.R44); started with `--desktop`.
 
 #![cfg_attr(target_os = "mikros", feature(mikros_handles))]
 #![cfg_attr(not(target_os = "mikros"), allow(dead_code))]

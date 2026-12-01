@@ -6,5 +6,5 @@ file-picker: system.mikros.files.picker
 greeter: system.mikros.greeter
 prompts: system.mikros.prompts
 # The image of the desktop: a file of /system/share/desktop/wallpapers
-# (MIKSPEC-0075.R43). A user may override it in their own shell.yaml.
+# (MIKSPEC-0075.R44). A user may override it in their own shell.yaml.
 wallpaper: default.png

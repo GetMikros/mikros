@@ -2830,7 +2830,7 @@ const STAND_IN_SHELL_SETTINGS: &str = "config/desktop/shell.yaml";
 
 /// Writes the shell settings of the real shell's run and returns the path:
 /// the Files app as the shell, the greeter app, and the wallpaper that the
-/// system ships (MIKSPEC-0075.R19, MIKSPEC-0075.R43).
+/// system ships (MIKSPEC-0075.R19, MIKSPEC-0075.R44).
 fn real_shell_settings() -> Result<PathBuf> {
     let dir = c_dir("real-shell");
     fs::create_dir_all(&dir)?;

@@ -1,7 +1,7 @@
 //! The keys of `shell.yaml` that the compositor reads itself (MIKSPEC-0075.R19):
 //! `taskbar_form`, `auto`, which is the default, or `filled`
 //! (MIKSPEC-0075.R42), and `wallpaper`, the name of an image file
-//! (MIKSPEC-0075.R43). The other keys of the file belong to others.
+//! (MIKSPEC-0075.R44). The other keys of the file belong to others.
 
 /// The system's file, the configuration's file that overrides it as a whole,
 /// and the user's, below the home folder.
@@ -57,7 +57,7 @@ pub fn parse(text: &[u8]) -> Result<Values, String> {
 
 /// The name that the compositor tells the `desktop`: the empty name when the
 /// value is empty or holds `/`, or is `.` or `..`, which name no file
-/// (MIKSPEC-0075.R43).
+/// (MIKSPEC-0075.R44).
 pub fn wallpaper_name(value: Option<&str>) -> String {
     match value {
         Some(name) if !name.is_empty() && !name.contains('/') && name != "." && name != ".." => {
