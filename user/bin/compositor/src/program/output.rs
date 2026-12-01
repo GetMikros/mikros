@@ -184,6 +184,9 @@ const DAMAGE_MAX: usize = 16;
 /// costs about 0.8 ms of drawing for each layer over it, and a pixel far
 /// less (measured), so a rectangle of 256 by 256 more is worth an area.
 const COALESCE_EXTRA: i64 = 65_536;
+/// How many rectangles an image may lack before it counts as lacking all of
+/// the output.
+const LACK_MAX: usize = 256;
 
 /// How an output with `connector` is shown: the modes to try in order and
 /// the size of the preferred mode (MIKSPEC-0066.R36).
@@ -632,10 +635,11 @@ impl Output {
         if (mode.width, mode.height) != self.size() {
             let targets = make_targets(&self.display, renderer, &mode).await?;
 
-            for (_, buffer) in std::mem::replace(&mut self.targets, targets) {
+            for (target, buffer) in std::mem::replace(&mut self.targets, targets) {
                 // The display may already have lost the buffer; the images
                 // go either way.
                 let _ = self.display.destroy_buffer(buffer);
+                target.destroy(renderer);
             }
             self.damage = vec![None; self.targets.len()];
             self.back = 0;
@@ -696,10 +700,18 @@ impl Output {
 
     pub fn add_damage(&mut self, rects: &[crate::server::Rect], whole: bool) {
         for damage in &mut self.damage {
-            match (damage, whole) {
-                (d, true) => *d = None,
-                (Some(d), false) => d.extend_from_slice(rects),
-                (None, false) => {}
+            if whole {
+                *damage = None;
+                continue;
+            }
+            // An image that is not shown for long lacks so many rectangles
+            // that drawing all of it is cheaper.
+            let too_many = damage.as_mut().is_some_and(|d| {
+                d.extend_from_slice(rects);
+                d.len() > LACK_MAX
+            });
+            if too_many {
+                *damage = None;
             }
         }
     }
