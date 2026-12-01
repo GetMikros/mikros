@@ -939,6 +939,17 @@ pub fn run_with(
             app_left,
             what,
         )?;
+        // The click gave the client's window the keyboard, which the rest of
+        // the run expects another window to have: Super and Down minimize it,
+        // and the keyboard goes to the window below it.
+        scenario::monitor(&socket, "sendkey meta_l-down")?;
+        let what = "the client's window was minimized";
+        screen.until(&mut qemu, APP_COLOUR, &|share| share < 0.0005, what)?;
+        // A click in the window that showed before gives it the keyboard back.
+        let (width, height) = (screen_width_of(&fs::read(&dump)?).unwrap_or(1280), 800);
+        pointer_to(&socket, width / 2 + 40, height / 2)?;
+        scenario::monitor(&socket, "mouse_button 1")?;
+        scenario::monitor(&socket, "mouse_button 0")?;
 
         scenario::wait_for_line(&log, CANCELLED, &mut qemu, deadline)?;
         let serial = scenario::wait_for_line(&log, SHELL_EXITED, &mut qemu, deadline)?;
