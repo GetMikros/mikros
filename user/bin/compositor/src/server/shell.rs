@@ -25,6 +25,28 @@ impl Server {
         }
     }
 
+    /// Tells the shell object `object` of the desktop `client` the file name
+    /// of the wallpaper that the settings name (MIKSPEC-0076.R33).
+    pub(super) fn send_wallpaper_name(&mut self, client: ClientId, object: ObjectId) {
+        let name = self.wallpaper.clone();
+        if let Some(c) = self.clients.get_mut(&client) {
+            mikros_shell_v1::send_wallpaper(&mut c.out, object, &name);
+        }
+    }
+
+    /// Sets the file name of the wallpaper that the settings name, empty
+    /// for none, and tells the desktops when it changed (MIKSPEC-0075.R43).
+    pub fn set_wallpaper_name(&mut self, name: &str) {
+        if name == self.wallpaper {
+            return;
+        }
+        self.wallpaper = name.to_owned();
+        let name = name.to_owned();
+        self.tell_role("desktop", &|out, shell, _| {
+            mikros_shell_v1::send_wallpaper(out, shell, &name);
+        });
+    }
+
     /// Sets the form of the taskbar that the user chose, 1 for auto and 2 for
     /// filled, and tells the taskbars when it changed (MIKSPEC-0075.R42).
     pub fn set_taskbar_form(&mut self, form: u32) {
@@ -227,6 +249,7 @@ mod tests {
         let events = desktop.events(&mut server, &|id| match id {
             3 => &wl_output::EVENTS,
             4 => &mikros_buffer_v1::EVENTS,
+            6 => &mikros_shell_v1::EVENTS,
             _ => &wl_buffer::EVENTS,
         });
         let mode = events.iter().find(|e| e.0 == 3 && e.1 == 1).unwrap();
@@ -298,5 +321,43 @@ mod tests {
         server.set_taskbar_form(2);
         server.set_taskbar_form(7);
         assert!(form(&mut server, &taskbar).is_empty());
+    }
+
+    #[test]
+    fn tells_the_desktop_the_wallpaper_when_it_binds_and_when_it_changes() {
+        let mut server = Server::new();
+        server.set_wallpaper_name("default.png");
+        let desktop = component(&mut server, &["desktop"]);
+        let taskbar = component(&mut server, &["taskbar"]);
+        for client in [&desktop, &taskbar] {
+            globals(&mut server, client);
+            client.bind(&mut server, 2, &mikros_shell_v1::INTERFACE, 3);
+        }
+
+        let names = |server: &mut Server, client: &TestClient| -> Vec<String> {
+            client
+                .events(server, &|id| match id {
+                    3 => &mikros_shell_v1::EVENTS,
+                    _ => &wl_registry::EVENTS,
+                })
+                .iter()
+                .filter(|e| e.0 == 3 && e.1 == 2)
+                .filter_map(|e| match &e.2[0] {
+                    Arg::String(Some(name)) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(names(&mut server, &desktop), ["default.png"]);
+        assert!(names(&mut server, &taskbar).is_empty());
+
+        server.set_wallpaper_name("blue.png");
+        assert_eq!(names(&mut server, &desktop), ["blue.png"]);
+        server.set_wallpaper_name("blue.png");
+        assert!(names(&mut server, &desktop).is_empty());
+        // None names a file: the empty name.
+        server.set_wallpaper_name("");
+        assert_eq!(names(&mut server, &desktop), [""]);
+        assert!(names(&mut server, &taskbar).is_empty());
     }
 }

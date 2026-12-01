@@ -376,7 +376,7 @@ mod tests {
         let sent = events(&mut server, &client);
         let kinds: Vec<u16> = sent.iter().map(|e| e.0).collect();
         // show, three items, the selection of the next window.
-        assert_eq!(kinds, [2, 3, 3, 3, 5]);
+        assert_eq!(kinds, [3, 4, 4, 4, 6]);
         assert_eq!(sent[1].1[1], Arg::String(Some("window 1".into())));
         assert_eq!(sent[4].1, [Arg::Uint(1)]);
 
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(events(&mut server, &client)[0].1, [Arg::Uint(1)]);
         // Alt let go: window 2, the selection, gets the keyboard, on top.
         release(&mut server, &[ALT]);
-        assert_eq!(events(&mut server, &client)[0].0, 6);
+        assert_eq!(events(&mut server, &client)[0].0, 7);
         assert_eq!(server.keyboard_focus(), Some(2));
         assert_eq!(server.windows().last().unwrap().surface, 2);
     }
@@ -411,7 +411,7 @@ mod tests {
         release(&mut server, &[ESC, ALT]);
         let sent = events(&mut server, &client);
         // Hidden once, without a second hide when Alt is let go.
-        assert_eq!(sent.iter().filter(|e| e.0 == 6).count(), 1);
+        assert_eq!(sent.iter().filter(|e| e.0 == 7).count(), 1);
         assert_eq!(server.keyboard_focus(), Some(2));
     }
 

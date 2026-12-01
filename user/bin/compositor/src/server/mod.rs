@@ -329,6 +329,9 @@ pub struct Server {
     /// The form of the taskbar that the user chose: 1 for auto, 2 for
     /// filled (MIKSPEC-0075.R42).
     taskbar_form: u32,
+    /// The file name of the wallpaper that the settings name, empty for
+    /// none (MIKSPEC-0075.R43).
+    wallpaper: String,
     /// The clipboard.
     data: data::Data,
 
@@ -819,6 +822,9 @@ impl Server {
         }
         if resource == Resource::Shell && self.client_mut(request).has_role("taskbar") {
             self.send_taskbar_form(request.client, id.0);
+        }
+        if resource == Resource::Shell && self.client_mut(request).has_role("desktop") {
+            self.send_wallpaper_name(request.client, id.0);
         }
         Ok(())
     }

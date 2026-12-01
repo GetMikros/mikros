@@ -12,7 +12,7 @@ use super::Compositor;
 use crate::accessibility;
 use crate::haze::Look;
 use crate::keyboard::{self, Layout, Repeat};
-use crate::taskbar;
+use crate::shellconf;
 use crate::theme::{self, Theme};
 use std::rc::Rc;
 
@@ -69,22 +69,30 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
 }
 
 /// The form of the taskbar that the user's file chose, 1 for auto when it
-/// chose none (MIKSPEC-0075.R42).
-fn taskbar_form(problems: &mut Vec<String>) -> u32 {
-    let Ok(home) = std::env::var("HOME") else {
-        return 1;
+/// chose none (MIKSPEC-0075.R42), and the name of the wallpaper that the
+/// files give, the user's key first, then the configuration's file or else
+/// the system's, empty for none (MIKSPEC-0075.R43).
+fn shell_settings(problems: &mut Vec<String>) -> (u32, String) {
+    let mut read = |path: &str| {
+        let text = std::fs::read(path).ok()?;
+        shellconf::parse(&text)
+            .map_err(|e| problems.push(format!("{path}: {e}")))
+            .ok()
     };
-    let path = format!("{home}/{}", taskbar::USER);
-    let Ok(text) = std::fs::read(&path) else {
-        return 1;
-    };
-    match taskbar::form(&text) {
-        Ok(form) => form.unwrap_or(1),
-        Err(e) => {
-            problems.push(format!("{path}: {e}"));
-            1
-        }
-    }
+
+    let base = read(shellconf::CONFIG)
+        .or_else(|| read(shellconf::SYSTEM))
+        .unwrap_or_default();
+    let user = std::env::var("HOME")
+        .ok()
+        .and_then(|home| read(&format!("{home}/{}", shellconf::USER)))
+        .unwrap_or_default();
+
+    let wallpaper = user.wallpaper.or(base.wallpaper);
+    (
+        user.taskbar_form.unwrap_or(1),
+        shellconf::wallpaper_name(wallpaper.as_deref()),
+    )
 }
 
 /// The theme of the files, and what was wrong with them.
@@ -127,7 +135,7 @@ impl Compositor {
         loop {
             let (theme, mut problems) = read();
             let (size, repeat, layout) = settings(&mut problems);
-            let form = taskbar_form(&mut problems);
+            let (form, wallpaper) = shell_settings(&mut problems);
             if problems != reported {
                 for problem in &problems {
                     mikros_rt::log!(Error, "compositor: the settings file {problem}");
@@ -153,6 +161,7 @@ impl Compositor {
             }
 
             self.server.borrow_mut().set_taskbar_form(form);
+            self.server.borrow_mut().set_wallpaper_name(&wallpaper);
             self.flush_all();
             self.relayout(&layout);
             if *self.server.borrow().theme() != theme {

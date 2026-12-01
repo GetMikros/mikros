@@ -255,8 +255,13 @@
     </event>
 
     <event name="taskbar_form">
-      <description summary="MIKSPEC-0076.R28"/>
+      <description summary="MIKSPEC-0076.R33"/>
       <arg name="form" type="uint"/>
+    </event>
+
+    <event name="wallpaper">
+      <description summary="MIKSPEC-0076.R33"/>
+      <arg name="name" type="string"/>
     </event>
 
     <event name="switcher_show"/>
