@@ -55,7 +55,7 @@ fn lists_names_page_by_page() {
 #[test]
 fn table_is_sorted_and_unique() {
     assert!(PERMISSIONS.windows(2).all(|w| w[0].0 < w[1].0));
-    assert_eq!(PERMISSIONS.len(), 65);
+    assert_eq!(PERMISSIONS.len(), 66);
     assert_eq!(scope("user.layer_surfaces.use"), Some(Scope::User));
     assert_eq!(scope("user.shares.use"), Some(Scope::User));
     assert_eq!(scope("admin.devices.read"), Some(Scope::Admin));
@@ -67,6 +67,7 @@ fn table_is_sorted_and_unique() {
     assert_eq!(scope("system.permissions.read"), Some(Scope::System));
     assert_eq!(scope("system.gpu_priority.use"), Some(Scope::System));
     assert_eq!(scope("system.boot_state.set"), Some(Scope::System));
+    assert_eq!(scope("system.splash.control"), Some(Scope::System));
     assert_eq!(scope("system.log_sources.create"), Some(Scope::System));
     assert_eq!(scope("admin.services.control"), Some(Scope::Admin));
     assert_eq!(scope("admin.grants.manage"), Some(Scope::Admin));

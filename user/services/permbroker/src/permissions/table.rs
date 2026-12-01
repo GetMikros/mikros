@@ -59,6 +59,7 @@ pub const PERMISSIONS: &[(&str, Scope)] = &[
     ("system.prompts.use", Scope::System),
     ("system.raw_storage.use", Scope::System),
     ("system.services.create", Scope::System),
+    ("system.splash.control", Scope::System),
     ("system.subvolumes.manage", Scope::System),
     ("system.unions.create", Scope::System),
     ("system.user_id.set", Scope::System),
