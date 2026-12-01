@@ -137,6 +137,9 @@ pub struct Compositor {
     /// Whether the next frame changes all of the output, and the cursor
     /// that the last frame drew, with where (MIKSPEC-0066.R17).
     damaged_all: Cell<bool>,
+    /// How long the slowest request that the server handled since the last
+    /// report took, in nanoseconds.
+    slowest_request: Cell<i64>,
     /// Whether a request of the Settings app wrote a file, which the next
     /// reading of the files takes into account.
     settings_written: Cell<bool>,
@@ -432,7 +435,11 @@ impl Compositor {
                 };
                 let mut server = self.server.borrow_mut();
                 server.set_clock(mikros_rt::objects::now().max(0) as u64 / 1_000_000);
+                let started = mikros_rt::objects::now();
                 server.dispatch(&mut importer, client, &bytes, fds);
+                let took = mikros_rt::objects::now() - started;
+                self.slowest_request
+                    .set(self.slowest_request.get().max(took));
             }
             self.flush(client);
             self.ask_layer_questions();
@@ -1024,7 +1031,12 @@ impl Compositor {
             if now - reported >= crate::stats::PERIOD {
                 reported = now;
                 let size = output.size();
-                if let Some(line) = stats.report(size) {
+                let held = {
+                    let store = self.store.borrow();
+                    (store.buffers.len(), store.timelines_held())
+                };
+                let slowest = self.slowest_request.take();
+                if let Some(line) = stats.report(size, held, slowest) {
                     mikros_rt::log!(Info, "{line}");
                 }
             }
@@ -1397,6 +1409,7 @@ pub fn main() {
         changed: Notify::default(),
         pointer: RefCell::new(pointer::Pointer::new()),
         damaged_all: Cell::new(false),
+        slowest_request: Cell::new(0),
         settings_written: Cell::new(false),
         reported: RefCell::default(),
         drawn_cursor: Cell::new(None),

@@ -81,6 +81,11 @@ impl Store {
         self.next
     }
 
+    /// How many timelines the store holds.
+    pub fn timelines_held(&self) -> usize {
+        self.timelines.len()
+    }
+
     /// The handle of the timeline `id`, while the server knows it.
     pub fn timeline(&self, id: TimelineId) -> Option<u32> {
         self.timelines.get(&id).map(|t| t.as_raw_handle())
@@ -95,7 +100,13 @@ impl Store {
         let (width, height) = (wallpaper.buffer.width, wallpaper.buffer.height);
         let (w, h) = (width as usize, height as usize);
 
+        let started = mikros_rt::objects::now();
         let pixels = crate::haze::haze(wallpaper.pixels(), w, h, w, self.look);
+        mikros_rt::log!(
+            Info,
+            "compositor: made the haze of {width}x{height} in {} ms",
+            (mikros_rt::objects::now() - started) / 1_000_000
+        );
         let new = match renderer.host_pixels(&pixels, width, height) {
             Ok(new) => new,
             Err(e) => {

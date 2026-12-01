@@ -2,7 +2,8 @@
 //! second while it draws, so that a slow run can be read afterwards: how many
 //! frames it drew, how many of them drew the whole output or while a haze
 //! faded in, how long drawing took in all and for the longest frame, and the
-//! size of the output.
+//! size of the output, how many imported buffers it holds and how long the
+//! slowest request that it handled took.
 
 /// The frames since the last report.
 #[derive(Debug, Default)]
@@ -28,20 +29,33 @@ impl Frames {
         self.longest_ns = self.longest_ns.max(took_ns);
     }
 
-    /// The line to log for the frames so far, with the output's size, and
-    /// none when no frame was drawn; the count starts again.
-    pub fn report(&mut self, size: (u32, u32)) -> Option<String> {
+    /// The line to log for the frames so far, with the output's size, the
+    /// number of buffers and timelines that the compositor holds and the time
+    /// of its slowest request in nanoseconds, and none when no frame was
+    /// drawn; the count starts again.
+    pub fn report(
+        &mut self,
+        size: (u32, u32),
+        held: (usize, usize),
+        slowest_ns: i64,
+    ) -> Option<String> {
         let frames = std::mem::take(self);
+
         (frames.drawn > 0).then(|| {
             format!(
-                "compositor: {} frames drawn ({} whole, {} fading in) at {}x{}, drawing took {} ms, the longest {} ms",
+                "compositor: {} frames drawn ({} whole, {} fading in) at {}x{}, drawing took {} ms, the longest {} ms, {} buffers and {} timelines held, the slowest request {} ms",
                 frames.drawn,
                 frames.whole,
                 frames.fading,
+
                 size.0,
                 size.1,
                 frames.total_ns / 1_000_000,
                 frames.longest_ns / 1_000_000,
+                held.0,
+
+                held.1,
+                slowest_ns / 1_000_000,
             )
         })
     }
@@ -54,7 +68,7 @@ mod tests {
     #[test]
     fn says_nothing_while_no_frame_was_drawn() {
         let mut frames = Frames::default();
-        assert_eq!(frames.report((1920, 1080)), None);
+        assert_eq!(frames.report((1920, 1080), (0, 0), 0), None);
     }
 
     #[test]
@@ -64,12 +78,12 @@ mod tests {
         frames.drawn(true, false, 40_000_000);
         frames.drawn(false, true, 8_000_000);
         assert_eq!(
-            frames.report((1920, 1080)).as_deref(),
+            frames.report((1920, 1080), (7, 2), 3_000_000).as_deref(),
             Some(
                 "compositor: 3 frames drawn (1 whole, 1 fading in) at 1920x1080, \
-                 drawing took 60 ms, the longest 40 ms"
+                 drawing took 60 ms, the longest 40 ms, 7 buffers and 2 timelines held, the slowest request 3 ms"
             )
         );
-        assert_eq!(frames.report((1920, 1080)), None);
+        assert_eq!(frames.report((1920, 1080), (0, 0), 0), None);
     }
 }
