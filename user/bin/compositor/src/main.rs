@@ -14,6 +14,7 @@
 
 mod accessibility;
 mod connections;
+mod cover;
 mod displays;
 mod fills;
 mod haze;

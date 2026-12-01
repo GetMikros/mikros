@@ -652,8 +652,13 @@ impl Compositor {
                 let server = self.server.borrow();
                 (server.fills(), server.fills_animating())
             };
+
             {
                 let mut store = self.store.borrow_mut();
+                // The wallpaper is drawn at the size of the output's mode
+                // (MIKSPEC-0075.R44).
+                let (width, height) = output.size();
+                store.fit_output(&self.renderer, width, height);
                 for f in &gap_fills {
                     store.ensure_fill(&self.renderer, f.rect.width, f.rect.height, f.vertical);
                 }

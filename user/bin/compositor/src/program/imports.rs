@@ -41,13 +41,30 @@ pub struct Store {
     pub fills_drawn: Vec<(Rect, u32)>,
     /// Whether the haze changed, which changes all of the output.
     pub damaged_all: bool,
+    /// The size of the mode of the output, which the wallpaper is scaled
+    /// to, once a frame has shown it.
+    output: Option<(u32, u32)>,
     timelines: BTreeMap<TimelineId, Fd>,
     next: u64,
 }
 
+/// The wallpaper that the `desktop` handed over, and the picture that the
+/// compositor draws, which is the image scaled to cover the output
+/// (MIKSPEC-0075.R44).
 pub struct Wallpaper {
-    pixels: Vec<u32>,
+    /// The image as the `desktop` gave it and its size.
+    source: Vec<u32>,
+    size: (u32, u32),
+    /// The picture's pixels, which are `source` when it has the output's
+    /// size, so that nothing is held twice.
+    fitted: Option<Vec<u32>>,
     pub buffer: HostBuffer,
+}
+
+impl Wallpaper {
+    fn pixels(&self) -> &[u32] {
+        self.fitted.as_deref().unwrap_or(&self.source)
+    }
 }
 
 /// The output's haze, the one before it while the new one fades in, and
@@ -78,7 +95,7 @@ impl Store {
         let (width, height) = (wallpaper.buffer.width, wallpaper.buffer.height);
         let (w, h) = (width as usize, height as usize);
 
-        let pixels = crate::haze::haze(&wallpaper.pixels, w, h, w, self.look);
+        let pixels = crate::haze::haze(wallpaper.pixels(), w, h, w, self.look);
         let new = match renderer.host_pixels(&pixels, width, height) {
             Ok(new) => new,
             Err(e) => {
@@ -100,6 +117,54 @@ impl Store {
 
         self.haze = Some(Haze { new, old, made });
         self.damaged_all = true;
+    }
+
+    /// Makes the wallpaper of `source`, of `size`, scaled to cover the
+    /// output, the wallpaper that is drawn, and makes the haze again.
+    fn install_wallpaper(
+        &mut self,
+        renderer: &Renderer,
+        source: Vec<u32>,
+        size: (u32, u32),
+    ) -> Result<(), String> {
+        let (out_width, out_height) = self.output.unwrap_or(size);
+        let fitted = ((out_width, out_height) != size).then(|| {
+            let (w, h) = (size.0 as usize, size.1 as usize);
+            crate::cover::cover(&source, w, h, out_width as usize, out_height as usize)
+        });
+
+        let pixels = fitted.as_deref().unwrap_or(&source);
+        let buffer = renderer
+            .host_picture(pixels, out_width, out_height, false)
+            .map_err(|e| format!("{e:?}"))?;
+        let wallpaper = Wallpaper {
+            source,
+            size,
+            fitted,
+            buffer,
+        };
+
+        if let Some(old) = self.wallpaper.replace(wallpaper) {
+            renderer.forget_host(old.buffer);
+        }
+        self.remake_haze(renderer);
+        Ok(())
+    }
+
+    /// Tells the store the size of the output's mode, and scales the
+    /// wallpaper to it again when that changed.
+    pub fn fit_output(&mut self, renderer: &Renderer, width: u32, height: u32) {
+        if self.output == Some((width, height)) {
+            return;
+        }
+        self.output = Some((width, height));
+        if let Some(old) = self.wallpaper.take() {
+            let (source, size) = (old.source, old.size);
+            renderer.forget_host(old.buffer);
+            if let Err(e) = self.install_wallpaper(renderer, source, size) {
+                mikros_rt::log!(Error, "compositor: scaling the wallpaper: {e}");
+            }
+        }
     }
 
     /// Makes the picture of a fill over a gap of `width` by `height`
@@ -244,25 +309,15 @@ impl Imports for Importer<'_> {
         let Some(source) = self.store.buffers.get(&buffer) else {
             return false;
         };
-        let (width, height) = (source.width, source.height);
-        let copied = self.renderer.read(source).and_then(|pixels| {
-            let buffer = self.renderer.host_picture(&pixels, width, height, false)?;
-            Ok(Wallpaper { pixels, buffer })
-        });
+        let size = (source.width, source.height);
+        let installed = match self.renderer.read(source) {
+            Ok(pixels) => self.store.install_wallpaper(self.renderer, pixels, size),
+            Err(e) => Err(format!("{e:?}")),
+        };
 
-        match copied {
-            Ok(wallpaper) => {
-                if let Some(old) = self.store.wallpaper.replace(wallpaper) {
-                    self.renderer.forget_host(old.buffer);
-                }
-                self.store.remake_haze(self.renderer);
-                true
-            }
-
-            Err(e) => {
-                mikros_rt::log!(Error, "compositor: copying the wallpaper: {e:?}");
-                false
-            }
+        if let Err(e) = &installed {
+            mikros_rt::log!(Error, "compositor: copying the wallpaper: {e}");
         }
+        installed.is_ok()
     }
 }
