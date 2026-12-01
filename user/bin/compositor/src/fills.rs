@@ -7,8 +7,8 @@
 pub const MARGIN: i32 = 12;
 
 /// The radius of the corners of a fill, whose shadow follows them
-/// (MIKSPEC-0074.R38).
-pub const RADIUS: i32 = 12;
+/// (MIKSPEC-0074.R42).
+pub const RADIUS: i32 = 10;
 
 /// The strength of the shadow at the edge of the fill.
 const SHADOW: f32 = 0.22;

@@ -24,10 +24,11 @@ pub(super) const BOTTOM: u32 = 2;
 pub(super) const LEFT: u32 = 4;
 pub(super) const RIGHT: u32 = 8;
 
-/// How far outside the edges of a frame, and how far along each edge from
-/// a corner, a resize starts (MIKSPEC-0074.R9).
-const BAND: i32 = 8;
-const CORNER: i32 = 16;
+/// How far outside and inside the edges of a frame, and how far along each
+/// edge from a corner, a resize starts (MIKSPEC-0074.R41).
+const OUTSIDE: i32 = 12;
+pub(super) const INSIDE: i32 = 6;
+const CORNER: i32 = 24;
 
 /// A window that the pointer moves, where the pointer holds it, and the
 /// button whose release ends the move.
@@ -322,34 +323,36 @@ pub(super) fn nearest_corner(frame: Rect, (x, y): (i32, i32)) -> u32 {
     horizontal | vertical
 }
 
-/// The edges that a press at `point` starts to resize, when it is in the
-/// band just outside `frame`: 8 pixels wide, and a corner within 16 pixels
-/// along an edge from the corner; None inside the frame or beyond the band.
-pub(super) fn band_edges(frame: Rect, (x, y): (i32, i32)) -> Option<u32> {
+/// The edges that a press at `point` starts to resize when it is in the area
+/// around `frame`: 12 pixels outside each edge and `inside` pixels inside it,
+/// and a corner within 24 pixels along an edge from the corner; None beyond
+/// the area, and where the point is inside the frame but deeper than `inside`
+/// (MIKSPEC-0074.R41).
+pub(super) fn band_edges(frame: Rect, (x, y): (i32, i32), inside: i32) -> Option<u32> {
     let (x, y) = (i64::from(x), i64::from(y));
     let (left, top) = (i64::from(frame.x), i64::from(frame.y));
     let (right, bottom) = (left + i64::from(frame.width), top + i64::from(frame.height));
-    let band = i64::from(BAND);
-    if x < left - band || x >= right + band || y < top - band || y >= bottom + band {
+    let (outside, inside) = (i64::from(OUTSIDE), i64::from(inside));
+    if x < left - outside || x >= right + outside || y < top - outside || y >= bottom + outside {
         return None;
     }
 
-    if x >= left && x < right && y >= top && y < bottom {
-        return None;
-    }
     let mut edges = 0;
-    if x < left {
+    if x < left + inside {
         edges |= LEFT;
-    } else if x >= right {
+    } else if x >= right - inside {
         edges |= RIGHT;
     }
 
-    if y < top {
+    if y < top + inside {
         edges |= TOP;
-    } else if y >= bottom {
+    } else if y >= bottom - inside {
         edges |= BOTTOM;
     }
-    // Along an edge, within 16 pixels of a corner it is the corner's.
+    if edges == 0 {
+        return None;
+    }
+    // Along an edge, within 24 pixels of a corner it is the corner's.
     let corner = i64::from(CORNER);
 
     if edges & (LEFT | RIGHT) != 0 && edges & (TOP | BOTTOM) == 0 {
@@ -431,23 +434,46 @@ mod tests {
     }
 
     #[test]
-    fn a_resize_starts_in_the_band_around_the_frame() {
+    fn a_resize_starts_in_the_area_around_and_inside_the_frame() {
         let frame = rect(100, 100, 200, 150);
-        assert_eq!(band_edges(frame, (95, 170)), Some(LEFT));
-        assert_eq!(band_edges(frame, (300, 170)), Some(RIGHT));
-        assert_eq!(band_edges(frame, (200, 92)), Some(TOP));
-        assert_eq!(band_edges(frame, (200, 250)), Some(BOTTOM));
-        // Within 16 pixels along an edge of a corner, it is the corner's.
-        assert_eq!(band_edges(frame, (95, 110)), Some(LEFT | TOP));
+        // Outside: 12 pixels around the frame, with no part inside.
+        assert_eq!(band_edges(frame, (88, 170), 0), Some(LEFT));
+        assert_eq!(band_edges(frame, (87, 170), 0), None);
+        assert_eq!(band_edges(frame, (300, 170), 0), Some(RIGHT));
+        assert_eq!(band_edges(frame, (311, 170), 0), Some(RIGHT));
+        assert_eq!(band_edges(frame, (312, 170), 0), None);
+        assert_eq!(band_edges(frame, (200, 88), 0), Some(TOP));
+        assert_eq!(band_edges(frame, (200, 250), 0), Some(BOTTOM));
+        assert_eq!(band_edges(frame, (200, 261), 0), Some(BOTTOM));
 
-        assert_eq!(band_edges(frame, (110, 95)), Some(LEFT | TOP));
-        assert_eq!(band_edges(frame, (305, 240)), Some(RIGHT | BOTTOM));
-        assert_eq!(band_edges(frame, (290, 255)), Some(RIGHT | BOTTOM));
-        assert_eq!(band_edges(frame, (95, 95)), Some(LEFT | TOP));
-        // Inside the frame, and beyond the band, it is not.
-        assert_eq!(band_edges(frame, (150, 150)), None);
-        assert_eq!(band_edges(frame, (91, 170)), None);
-        assert_eq!(band_edges(frame, (200, 258)), None);
+        assert_eq!(band_edges(frame, (200, 262), 0), None);
+        // Within 24 pixels along an edge of a corner, it is the corner's.
+        assert_eq!(band_edges(frame, (95, 110), 0), Some(LEFT | TOP));
+        assert_eq!(band_edges(frame, (95, 123), 0), Some(LEFT | TOP));
+        assert_eq!(band_edges(frame, (95, 124), 0), Some(LEFT));
+        assert_eq!(band_edges(frame, (123, 95), 0), Some(LEFT | TOP));
+        assert_eq!(band_edges(frame, (305, 240), 0), Some(RIGHT | BOTTOM));
+        assert_eq!(band_edges(frame, (290, 255), 0), Some(RIGHT | BOTTOM));
+        assert_eq!(band_edges(frame, (95, 95), 0), Some(LEFT | TOP));
+        // Inside the frame there is no part without an inner area.
+        assert_eq!(band_edges(frame, (150, 150), 0), None);
+        assert_eq!(band_edges(frame, (101, 170), 0), None);
+    }
+
+    #[test]
+    fn a_resize_also_starts_6_pixels_inside_the_frame() {
+        let frame = rect(100, 100, 200, 150);
+        assert_eq!(band_edges(frame, (105, 170), INSIDE), Some(LEFT));
+        assert_eq!(band_edges(frame, (106, 170), INSIDE), None);
+        assert_eq!(band_edges(frame, (294, 170), INSIDE), Some(RIGHT));
+        assert_eq!(band_edges(frame, (293, 170), INSIDE), None);
+        assert_eq!(band_edges(frame, (200, 105), INSIDE), Some(TOP));
+        assert_eq!(band_edges(frame, (200, 244), INSIDE), Some(BOTTOM));
+        assert_eq!(band_edges(frame, (200, 243), INSIDE), None);
+        // The inner part along an edge near a corner is the corner's.
+        assert_eq!(band_edges(frame, (103, 110), INSIDE), Some(LEFT | TOP));
+        assert_eq!(band_edges(frame, (297, 247), INSIDE), Some(RIGHT | BOTTOM));
+        assert_eq!(band_edges(frame, (150, 150), INSIDE), None);
     }
 
     #[test]

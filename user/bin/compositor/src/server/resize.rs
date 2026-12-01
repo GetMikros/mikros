@@ -7,7 +7,9 @@
 //! with at most one configure outstanding, except that the end of a resize
 //! sends the final size at once (MIKSPEC-0074.R30).
 
-use super::grabs::{BTN_LEFT, band_edges, nearest_corner, resize_frame};
+use super::grabs::{
+    BOTTOM, BTN_LEFT, INSIDE, LEFT, RIGHT, TOP, band_edges, nearest_corner, resize_frame,
+};
 use super::{ClientId, Rect, Role, Server, SurfaceId};
 
 /// A window that the pointer resizes: the frame it had, the pointer's
@@ -164,15 +166,21 @@ impl Server {
         }
     }
 
-    /// The window whose band around its frame holds `(x, y)`, and the edges
-    /// there, when no surface that lies over the windows has the pointer
-    /// and no window is over it.
+    /// The window whose area around its frame holds `(x, y)`, and the edges
+    /// there, when no surface that lies over the windows has the pointer and
+    /// no window is over it (MIKSPEC-0074.R41, MIKSPEC-0074.R42).
     pub(super) fn band_at(&self, x: i32, y: i32) -> Option<(SurfaceId, u32)> {
         let windows = self.windows();
         let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+        let corner_edges = |left: bool, top: bool| {
+            let horizontal = if left { LEFT } else { RIGHT };
+            let vertical = if top { TOP } else { BOTTOM };
+            horizontal | vertical
+        };
 
-        // At a rounded corner the resize area is the band along the arc,
-        // which the window itself has the pointer in (MIKSPEC-0074.R38).
+        // A window that has the pointer takes the part of its frame that
+        // lies within 6 pixels of an edge, and at a rounded corner the band
+        // along the arc; otherwise the window has the press.
         let over_a_window = self.pointer_is_over_the_windows();
         let over_another = self
             .pointer_root()
@@ -182,19 +190,14 @@ impl Server {
             for window in windows.iter().rev().filter(|w| !w.minimized) {
                 let shape = self.shape_of(window);
                 if let Some((left, top)) = shape.corner_band_at(px, py) {
-                    let horizontal = if left {
-                        super::grabs::LEFT
-                    } else {
-                        super::grabs::RIGHT
-                    };
-                    let vertical = if top {
-                        super::grabs::TOP
-                    } else {
-                        super::grabs::BOTTOM
-                    };
-                    return Some((window.surface, horizontal | vertical));
+                    return Some((window.surface, corner_edges(left, top)));
                 }
                 if shape.takes_input_at(px, py) {
+                    // A fullscreen window has no part of the area inside it.
+                    let fullscreen = self.is_fullscreen(window);
+                    if !fullscreen && let Some(edges) = band_edges(window.frame, (x, y), INSIDE) {
+                        return Some((window.surface, edges));
+                    }
                     break;
                 }
             }
@@ -208,9 +211,13 @@ impl Server {
                 continue;
             }
             let f = window.frame;
+            let shape = self.shape_of(&window);
+            if let Some((left, top)) = shape.corner_band_at(px, py) {
+                return Some((window.surface, corner_edges(left, top)));
+            }
             // What the rounded corner clips is no resize area, and passes to
-            // what lies beneath, but the band along the arc is.
-            if self.shape_of(&window).clipped_corner_at(px, py) {
+            // what lies beneath.
+            if shape.clipped_corner_at(px, py) {
                 continue;
             }
             if x >= f.x
@@ -221,7 +228,7 @@ impl Server {
                 return None;
             }
 
-            if let Some(edges) = band_edges(f, (x, y)) {
+            if let Some(edges) = band_edges(f, (x, y), 0) {
                 return Some((window.surface, edges));
             }
         }

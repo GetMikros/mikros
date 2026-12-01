@@ -1128,13 +1128,14 @@ mod tests {
             },
         );
         // The corner of the frame is clipped, and so is the pointer's place
-        // there: what lies beneath has it, and no resize starts.
-        server.pointer_motion(101.0, 101.0, 1);
+        // there beyond the band along the arc, which reaches 12 pixels
+        // outside it: what lies beneath has it, and no resize starts.
+        server.pointer_motion(88.0, 88.0, 1);
         server.pointer_button(0x110, true, 2);
         assert!(server.pointer.resizing.is_none());
         server.pointer_button(0x110, false, 3);
 
-        // The arc is at about 5 pixels from the corner on the diagonal.
+        // The arc is at about 3 pixels from the corner on the diagonal.
         server.pointer_motion(105.0, 105.0, 4);
         server.pointer_button(0x110, true, 5);
         assert!(server.pointer.resizing.is_some());
@@ -1251,14 +1252,15 @@ mod tests {
         assert_eq!(frame(&server), (6, 6, 1280, 800));
 
         pointer_events(&mut server, &client);
-        server.pointer_motion(640.0, 10.0, 1);
+        // Not within 6 pixels of an edge, which a resize takes.
+        server.pointer_motion(640.0, 20.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
         // The window is 100 by 50 again, the pointer half way along it.
         assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(frame(&server), (591, 6, 100, 50));
         server.pointer_motion(700.0, 60.0, 4);
-        assert_eq!(frame(&server), (651, 56, 100, 50));
+        assert_eq!(frame(&server), (651, 46, 100, 50));
     }
 
     /// The states, in the order of the button events in `events`.

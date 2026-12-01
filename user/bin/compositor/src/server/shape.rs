@@ -1,4 +1,4 @@
-//! The shape of a window (MIKSPEC-0074.R38): its frame with rounded corners.
+//! The shape of a window (MIKSPEC-0074.R42): its frame with rounded corners.
 //! This module works out the distance of a point from the shape, from the
 //! geometry of the rounded rectangle and not from rendered pixels, for the
 //! test whether a point is inside it for input and for the resize area at a
@@ -7,27 +7,23 @@
 use super::windows::Window;
 use super::{Rect, Server};
 
-/// The radius of a window that holds no slot, is not maximized and not
-/// fullscreen, in logical pixels.
-pub const WINDOW: i32 = 18;
-/// The radius of a window that holds a slot or is maximized, and of the fill
-/// of a gap between the slots.
-pub const TILED: i32 = 12;
+/// The radius of a window that is not fullscreen, in logical pixels,
+/// whether it holds a slot, is maximized or neither, and of the fill of a gap
+/// between the slots.
+pub const RADIUS: i32 = 10;
 
-/// How far outside the shape a point still counts as inside it for input, and
-/// how far from the arc of a corner the resize area reaches, in logical
-/// pixels.
+/// How far outside the shape a point still counts as inside it for input, in
+/// logical pixels.
 pub const REACH: f64 = 2.0;
 
-/// The radius of the shape of a window in this state (MIKSPEC-0074.R38).
-pub fn radius_of(fullscreen: bool, maximized: bool, in_slot: bool) -> i32 {
-    if fullscreen {
-        0
-    } else if maximized || in_slot {
-        TILED
-    } else {
-        WINDOW
-    }
+/// How far outside and how far inside the arc of a corner the resize area
+/// reaches (MIKSPEC-0074.R42).
+pub const BAND_OUTSIDE: f64 = 12.0;
+pub const BAND_INSIDE: f64 = 6.0;
+
+/// The radius of the shape of a window in this state (MIKSPEC-0074.R42).
+pub fn radius_of(fullscreen: bool) -> i32 {
+    if fullscreen { 0 } else { RADIUS }
 }
 
 /// A rounded rectangle: the frame of a window and the radius of its corners,
@@ -88,13 +84,14 @@ impl Shape {
         }
     }
 
-    /// Whether the point is in the resize area of a corner: at most 2 pixels
-    /// from the arc, on either side, and then the corner's horizontal and
-    /// vertical edges as (left, top), or none where the point is not at a
-    /// corner (MIKSPEC-0074.R38).
+    /// Whether the point is in the resize area of a corner: at most 12 pixels
+    /// outside the arc and at most 6 inside it, and then the corner's
+    /// horizontal and vertical edges as (left, top), or none where the point
+    /// is not at a corner (MIKSPEC-0074.R42).
     pub fn corner_band_at(&self, x: f64, y: f64) -> Option<(bool, bool)> {
         let corner = self.corner_of(x, y)?;
-        (self.distance(x, y).abs() <= REACH).then_some(corner)
+        let d = self.distance(x, y);
+        (-BAND_INSIDE..=BAND_OUTSIDE).contains(&d).then_some(corner)
     }
 
     /// Whether the point lies at a rounded corner, clipped away: outside the
@@ -105,19 +102,18 @@ impl Shape {
 }
 
 impl Server {
-    /// The shape of a window: its frame with the radius of its state
-    /// (MIKSPEC-0074.R38).
-    pub(super) fn shape_of(&self, window: &Window) -> Shape {
-        let xdg = self
-            .surfaces
+    /// Whether the window is fullscreen.
+    pub(super) fn is_fullscreen(&self, window: &Window) -> bool {
+        self.surfaces
             .get(&window.surface)
-            .and_then(|s| s.xdg.as_ref());
-        let fullscreen = xdg.is_some_and(|x| x.fullscreen);
-        let maximized = xdg.is_some_and(|x| x.maximized);
-        Shape::new(
-            window.frame,
-            radius_of(fullscreen, maximized, window.snapped.is_some()),
-        )
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.fullscreen)
+    }
+
+    /// The shape of a window: its frame with the radius of its state
+    /// (MIKSPEC-0074.R42).
+    pub(super) fn shape_of(&self, window: &Window) -> Shape {
+        Shape::new(window.frame, radius_of(self.is_fullscreen(window)))
     }
 }
 
@@ -139,10 +135,9 @@ mod tests {
 
     #[test]
     fn radii_follow_the_state_of_the_window() {
-        assert_eq!(radius_of(false, false, false), 18);
-        assert_eq!(radius_of(false, true, false), 12);
-        assert_eq!(radius_of(false, false, true), 12);
-        assert_eq!(radius_of(true, true, true), 0);
+        // One radius in every state but fullscreen (MIKSPEC-0074.R42).
+        assert_eq!(radius_of(false), 10);
+        assert_eq!(radius_of(true), 0);
     }
 
     #[test]
@@ -193,26 +188,36 @@ mod tests {
 
     #[test]
     fn the_resize_area_of_a_corner_is_a_band_along_the_arc() {
-        let s = shape(18);
-        let arc = 18.0 - 18.0 / 2f64.sqrt();
-        // On the arc and 2 pixels either side of it.
+        let s = shape(10);
+        let arc = 10.0 - 10.0 / 2f64.sqrt();
+        // On the arc, 12 pixels outside it and 6 inside it, on the diagonal.
         assert_eq!(
             s.corner_band_at(100.0 + arc, 50.0 + arc),
             Some((true, true))
         );
-        let off = 2.0 / 2f64.sqrt() - 0.01;
+        let out = 12.0 / 2f64.sqrt() - 0.01;
+        let inside = 6.0 / 2f64.sqrt() - 0.01;
         assert_eq!(
-            s.corner_band_at(100.0 + arc - off, 50.0 + arc - off),
+            s.corner_band_at(100.0 + arc - out, 50.0 + arc - out),
             Some((true, true))
         );
         assert_eq!(
-            s.corner_band_at(100.0 + arc + off, 50.0 + arc + off),
+            s.corner_band_at(100.0 + arc + inside, 50.0 + arc + inside),
             Some((true, true))
         );
 
         // Further out and further in it is not.
-        assert_eq!(s.corner_band_at(100.0, 50.0), None);
+        let out = 12.5 / 2f64.sqrt();
+        let inside = 6.5 / 2f64.sqrt();
+        assert_eq!(s.corner_band_at(100.0 + arc - out, 50.0 + arc - out), None);
+        assert_eq!(
+            s.corner_band_at(100.0 + arc + inside, 50.0 + arc + inside),
+            None
+        );
+        // The corner of the frame lies 4 pixels outside the arc.
+        assert_eq!(s.corner_band_at(100.0, 50.0), Some((true, true)));
         assert_eq!(s.corner_band_at(110.0, 60.0), None);
+
         // The other corners name their own edges.
         assert_eq!(
             s.corner_band_at(500.0 - arc, 50.0 + arc),
@@ -232,7 +237,7 @@ mod tests {
 
     #[test]
     fn what_the_corner_clips_passes_to_what_lies_beneath() {
-        let s = shape(18);
+        let s = shape(10);
         assert!(s.clipped_corner_at(100.0, 50.0));
         assert!(!s.clipped_corner_at(110.0, 60.0));
         assert!(!s.clipped_corner_at(300.0, 50.0));
