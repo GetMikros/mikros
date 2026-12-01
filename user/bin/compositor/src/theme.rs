@@ -53,6 +53,12 @@ impl Default for Accents {
 }
 
 impl Accents {
+    /// The rows of the table: the name, and the colours in the schemes
+    /// `light` and `dark`.
+    pub fn rows(&self) -> &[(String, [u8; 3], [u8; 3])] {
+        &self.0
+    }
+
     /// The names of `accents.yaml` with their colours, or why the file is
     /// invalid.
     pub fn parse(text: &[u8]) -> Result<Accents, String> {

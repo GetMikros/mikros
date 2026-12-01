@@ -22,6 +22,7 @@ mod keyboard;
 mod program;
 mod restarts;
 mod server;
+mod settings;
 mod shellconf;
 mod theme;
 mod wayland;
