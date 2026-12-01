@@ -2,7 +2,7 @@
 # libwebgpu_dawn.slib with its Tint shader compiler, for the Vulkan and
 # Wayland platforms of Mikros, for tests. It is not installed in an image:
 # Elegance builds its own copy of Dawn and links it into its library. It is
-# built from the commit of the `mikros-shared` branch of the Mikros fork,
+# built from the commit of the `mikros` branch of the Mikros fork,
 # GetMikros/dawn, whose commits stand on the v20260911.162847 tag of
 # upstream and the alpha mode patch of Elegance (MIKSPEC-0062.R9). The
 # branch's changes:
@@ -16,16 +16,21 @@
 #   semaphores are kernel timelines, as the driver shares no binary ones: a
 #   shared texture has one timeline that every submit signals to a higher
 #   value, which an end of access hands out as a duplicate with the value to
-#   wait for, and a begin of access waits for the value that it is given.
+#   wait for, and a begin of access waits for the value that it is given;
+# - shared texture memory and shared fences that are raw kernel handles of
+#   Mikros, imported through VK_MIKROS_external_memory_handle (memory
+#   objects, not tokens) and VK_MIKROS_external_semaphore_handle (timelines),
+#   which Dawn duplicates on import and which a texture of such memory
+#   fences in the same way as above.
 # Dawn's dependencies are the ports abseil, spirv-headers, spirv-tools and
 # vulkan-utility-libraries, and the Vulkan headers of
 # user/ports/vulkan-headers, whose directories xtask gives it; its source
 # generators need the host's Python packages jinja2 and markupsafe.
 
 [source]
-url = "https://github.com/GetMikros/dawn/archive/ab53c47f8d3b0f7d3460822c33e895e61a75eea5.tar.gz"
-sha256 = "05b06312c633b88683fac61c02d3484dd520a327912253774791cd64dfeedb63"
-dir = "dawn-ab53c47f8d3b0f7d3460822c33e895e61a75eea5"
+url = "https://github.com/GetMikros/dawn/archive/db5dd255dd93185a67eef70ae00a347b16bd5462.tar.gz"
+sha256 = "5b736f7d9daac3eed510872087003f5ef6c08a7e3d37b3ac87ba2910aa77ca70"
+dir = "dawn-db5dd255dd93185a67eef70ae00a347b16bd5462"
 
 [build]
 options = [
