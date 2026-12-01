@@ -6,6 +6,8 @@
 
 // The parts that the program will use are only tested until it runs.
 #[cfg(test)]
+mod model;
+#[cfg(test)]
 mod rows;
 
 #[cfg(not(target_os = "mikros"))]
