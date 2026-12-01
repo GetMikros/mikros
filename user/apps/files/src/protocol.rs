@@ -6,18 +6,7 @@
 
 use mikros_wlwire::{Args, Error, Out};
 
-/// The object that every connection has.
-pub const DISPLAY: u32 = 1;
-
-pub mod display {
-    pub const GET_REGISTRY: u16 = 1;
-    pub const ERROR: u16 = 0;
-}
-
-pub mod registry {
-    pub const BIND: u16 = 0;
-    pub const GLOBAL: u16 = 0;
-}
+pub use mikros_wlwire::{DISPLAY, bind, display, get_registry, registry};
 
 pub mod output {
     pub const MODE: u16 = 1;
@@ -44,21 +33,6 @@ pub mod theme {
 
 /// The format XRGB8888 of the Wayland protocol.
 pub const XRGB8888: u32 = 0x3432_5258;
-
-/// `wl_display.get_registry`, which makes the registry `registry`.
-pub fn get_registry(out: &mut Out, registry: u32) {
-    out.message(DISPLAY, display::GET_REGISTRY, |w| {
-        w.uint(registry);
-    });
-}
-
-/// `wl_registry.bind` of the global `name`, of the interface `interface` at
-/// `version`, as the new object `id`.
-pub fn bind(out: &mut Out, registry: u32, name: u32, interface: &str, version: u32, id: u32) {
-    out.message(registry, registry::BIND, |w| {
-        w.uint(name).string(interface).uint(version).uint(id);
-    });
-}
 
 /// `mikros_buffer_v1.create_from_memory`: the buffer `id` of the pixels in
 /// the memory object `memory`, rows of `stride` bytes.

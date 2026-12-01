@@ -1,7 +1,8 @@
 //! The Wayland wire format as the compositor carries it over a channel
 //! (MIKSPEC-0066.R24): messages of an 8-byte header, the object and the
 //! size and opcode, and arguments in whole words, with the handles of the
-//! `fd` arguments in a list beside the bytes, in order.
+//! `fd` arguments in a list beside the bytes, in order, and the requests of
+//! `wl_display` and `wl_registry` that every client makes.
 
 /// What is wrong with the bytes of a channel message.
 #[derive(Debug, PartialEq, Eq)]
@@ -121,6 +122,35 @@ impl Out {
         let second = (size << 16) | u32::from(opcode);
         self.bytes[start + 4..start + 8].copy_from_slice(&second.to_ne_bytes());
     }
+}
+
+/// The object that every connection has.
+pub const DISPLAY: u32 = 1;
+
+pub mod display {
+    pub const SYNC: u16 = 0;
+    pub const GET_REGISTRY: u16 = 1;
+    pub const ERROR: u16 = 0;
+}
+
+pub mod registry {
+    pub const BIND: u16 = 0;
+    pub const GLOBAL: u16 = 0;
+}
+
+/// `wl_display.get_registry`, which makes the registry `registry`.
+pub fn get_registry(out: &mut Out, registry: u32) {
+    out.message(DISPLAY, display::GET_REGISTRY, |w| {
+        w.uint(registry);
+    });
+}
+
+/// `wl_registry.bind` of the global `name`, of the interface `interface` at
+/// `version`, as the new object `id`.
+pub fn bind(out: &mut Out, registry: u32, name: u32, interface: &str, version: u32, id: u32) {
+    out.message(registry, registry::BIND, |w| {
+        w.uint(name).string(interface).uint(version).uint(id);
+    });
 }
 
 #[cfg(test)]
