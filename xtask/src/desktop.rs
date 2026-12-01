@@ -818,7 +818,11 @@ pub fn run_with(
         scenario::monitor(&socket, TO_CORNER)?;
         scenario::monitor(
             &socket,
-            &format!("mouse_move {} {}", app_left + APP_ARC.0, app_top + APP_ARC.1),
+            &format!(
+                "mouse_move {} {}",
+                app_left + APP_ARC.0,
+                app_top + APP_ARC.1
+            ),
         )?;
         scenario::monitor(&socket, "mouse_button 1")?;
 

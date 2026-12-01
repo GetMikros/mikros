@@ -97,6 +97,25 @@ pub struct Component {
     cursors: Vec<String>,
 }
 
+/// The folder of the desktop's wallpapers in `share`, and the file with their
+/// licence, which the images are installed with (MIKSPEC-0075.R43).
+const WALLPAPERS: &str = "desktop/wallpapers/";
+const WALLPAPERS_LICENCE: &str = "desktop/wallpapers/LICENSE.txt";
+
+/// Fails when `share` installs an image of the wallpapers without the file
+/// with their licence.
+fn wallpapers_have_their_licence(name: &str, share: &[String]) -> Result<()> {
+    let image = share
+        .iter()
+        .find(|p| p.starts_with(WALLPAPERS) && p.ends_with(".png"));
+    if let Some(image) = image
+        && !share.iter().any(|p| p == WALLPAPERS_LICENCE)
+    {
+        bail!("{name}: installs {image} without {WALLPAPERS_LICENCE} (MIKSPEC-0075.R43)");
+    }
+    Ok(())
+}
+
 impl Component {
     /// Whether the build kind `kind` installs the component.
     pub fn in_kind(&self, kind: Kind) -> bool {
@@ -397,6 +416,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
         };
 
         let (config, share, cursors) = (list("config")?, list("share")?, list("cursors")?);
+        wallpapers_have_their_licence(name, &share)?;
         let manifest_path = package["manifest_path"]
             .as_str()
             .context("a package without a manifest path")?;
@@ -427,6 +447,22 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wallpapers_are_installed_with_their_licence_only() {
+        let share = |paths: &[&str]| paths.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        let with = share(&["desktop/wallpapers/a.png", "desktop/wallpapers/LICENSE.txt"]);
+        assert!(wallpapers_have_their_licence("compositor", &with).is_ok());
+        let without = share(&["desktop/shell.yaml", "desktop/wallpapers/a.png"]);
+        let error = wallpapers_have_their_licence("compositor", &without).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("without desktop/wallpapers/LICENSE.txt")
+        );
+        // Other data needs no such file.
+        assert!(wallpapers_have_their_licence("c", &share(&["desktop/theme.yaml"])).is_ok());
+    }
+
     use super::*;
 
     fn package(name: &str, mikros: Value) -> Value {
