@@ -124,6 +124,10 @@ pub struct Built {
     /// For the build with the system tests, the system of the desktop
     /// run: the system image without the session settings.
     pub desktop_image: Option<PathBuf>,
+    /// The system of the real shell's run: the desktop run's system with the
+    /// settings that name the Files app as the shell, whose parts are the
+    /// real ones, in place of the shell probe.
+    pub shell_desktop_image: Option<PathBuf>,
     /// For the build with the system tests and a Dawn test program, the
     /// system of the Dawn run: the system without the system tests, with
     /// selftest, and with the program as its only test.
@@ -341,6 +345,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
     let mut first_boot_image = None;
     let mut takeover_image = None;
     let mut desktop_image = None;
+    let mut shell_desktop_image = None;
     let mut dawn_image = None;
     let mut dawn_desktop_image = None;
     let mut stand_in_account = None;
@@ -581,6 +586,21 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                     let desktop = boot_image(kind, "desktop.img", &desktop_members)?;
                     println!("built    {}", desktop.display());
                     desktop_image = Some(desktop);
+
+                    // The real shell's system: the settings that the
+                    // stand-in installs name the shell probe, and these
+                    // name the Files app.
+                    let settings = real_shell_settings()?;
+                    let real: Vec<(&str, &Path)> = desktop_members
+                        .iter()
+                        .map(|&(at, path)| match at == STAND_IN_SHELL_SETTINGS {
+                            true => (at, settings.as_path()),
+                            false => (at, path),
+                        })
+                        .collect();
+                    let image = boot_image(kind, "shell-desktop.img", &real)?;
+                    println!("built    {}", image.display());
+                    shell_desktop_image = Some(image);
                 }
 
                 if let Some(dawn_test) = dawn_test {
@@ -2199,6 +2219,7 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
 
         takeover_image,
         desktop_image,
+        shell_desktop_image,
         dawn_image,
         dawn_desktop_image,
         stand_in_account,
@@ -2802,6 +2823,23 @@ fn check_no_tests(members: &[(&str, &Path)]) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Where the stand-ins install the shell settings of the desktop run.
+const STAND_IN_SHELL_SETTINGS: &str = "config/desktop/shell.yaml";
+
+/// Writes the shell settings of the real shell's run and returns the path:
+/// the Files app as the shell, the greeter app, and the wallpaper that the
+/// system ships (MIKSPEC-0075.R19, MIKSPEC-0075.R43).
+fn real_shell_settings() -> Result<PathBuf> {
+    let dir = c_dir("real-shell");
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("shell.yaml");
+    fs::write(
+        &path,
+        "shell: system.mikros.files\ngreeter: system.mikros.greeter\nwallpaper: default.png\n",
+    )?;
+    Ok(path)
 }
 
 /// The directory that `c_build` builds `name` in.

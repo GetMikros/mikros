@@ -701,6 +701,13 @@ pub fn run(args: &Args) -> Result<()> {
                 } else {
                     crate::desktop::run(&args.machine, args.kind, &dir.join("desktop"), timeout)?;
                     println!("desktop run passed");
+                    crate::desktop::run_shell(
+                        &args.machine,
+                        args.kind,
+                        &dir.join("shell"),
+                        timeout,
+                    )?;
+                    println!("real shell run passed");
                 }
 
                 crate::volumes::run(

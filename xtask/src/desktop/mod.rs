@@ -29,6 +29,10 @@
 //! a user whose login mode is `DESKTOP`, and logs in with the same
 //! password. It keeps the last screen dump in `desktop.ppm`.
 
+mod shell;
+
+pub use shell::run as run_shell;
+
 use crate::build::{self, Kind};
 use crate::qemu::MachineArgs;
 use crate::{image, scenario};
@@ -662,6 +666,73 @@ pub fn run(machine: &MachineArgs, kind: Kind, dir: &Path, timeout: Duration) -> 
     run_with(machine, kind, dir, timeout, &built, system, &SDL, true)
 }
 
+/// Boots to the greeter, logs `dee` in at it, and goes on until the desktop
+/// of the session has started: the steps that the desktop run and the real
+/// shell's run share.
+fn log_in_to_desktop(
+    qemu: &mut std::process::Child,
+    screen: &mut Screen<'_>,
+    log: &Path,
+    built: &build::Built,
+) -> Result<()> {
+    let socket = screen.socket;
+    let deadline = screen.deadline;
+    let gone = |share: f64| share <= GONE;
+    let greeter_shown = |share: f64| share >= GREETER_COVERED;
+    scenario::wait_for_line(log, STARTED, qemu, deadline)?;
+    scenario::wait_for_line(log, GREETER, qemu, deadline)?;
+    // The greeter lists the users in order, and the first is dee.
+    let password = crate::standin_build::password_of(
+        built
+            .stand_in_account
+            .as_ref()
+            .and_then(|a| a.names.first())
+            .context("the system has no stand-in account to log in")?,
+    );
+
+    let users_listed = |share: f64| share >= GREETER_LISTED;
+    // The greeter lists the users, and the first of them is dee.
+    screen.until(
+        qemu,
+        GREETER_BACKGROUND,
+        &greeter_shown,
+        "the greeter showed",
+    )?;
+
+    screen.until(
+        qemu,
+        GREETER_USER,
+        &users_listed,
+        "the greeter listed the users",
+    )?;
+
+    crate::console::type_keys(socket, &keys_of(&password)?)?;
+    crate::console::type_keys(socket, "ret")?;
+    scenario::wait_for_line(log, LOGGED_IN, qemu, deadline)?;
+    screen.until(
+        qemu,
+        GREETER_BACKGROUND,
+        &gone,
+        "the session's console showed",
+    )?;
+    // The greeter's compositor ended with the login, and screen 1
+    // starts one again.
+    scenario::monitor(socket, "sendkey ctrl-alt-f1")?;
+
+    screen.until(
+        qemu,
+        GREETER_BACKGROUND,
+        &greeter_shown,
+        "the greeter showed again",
+    )?;
+    scenario::monitor(socket, "sendkey ctrl-alt-f2")?;
+
+    screen.until(qemu, GREETER_BACKGROUND, &gone, "the console showed again")?;
+    crate::console::type_keys(socket, "d e s k t o p ret")?;
+    scenario::wait_for_line(log, DESKTOP_STARTED, qemu, deadline)?;
+    Ok(())
+}
+
 /// Boots the desktop run's scenario of `built` with the system `system`,
 /// whose shell probe's switcher part shows `window`, and with the login of
 /// a desktop user at the greeter after dee's desktop when `desktop_login`.
@@ -690,17 +761,6 @@ pub fn run_with(
     let deadline = Instant::now() + timeout;
 
     let ended = (|| -> Result<()> {
-        scenario::wait_for_line(&log, STARTED, &mut qemu, deadline)?;
-        scenario::wait_for_line(&log, GREETER, &mut qemu, deadline)?;
-        // The greeter lists the users in order, and the first is dee.
-        let password = crate::standin_build::password_of(
-            built
-                .stand_in_account
-                .as_ref()
-                .and_then(|a| a.names.first())
-                .context("the system has no stand-in account to log in")?,
-        );
-
         let dump = dir.join("desktop.ppm");
         let mut screen = Screen {
             socket: &socket,
@@ -708,54 +768,10 @@ pub fn run_with(
             deadline,
         };
         let gone = |share: f64| share <= GONE;
-
         let covered = |share: f64| share >= COVERED;
         let greeter_shown = |share: f64| share >= GREETER_COVERED;
         let users_listed = |share: f64| share >= GREETER_LISTED;
-        // The greeter lists the users, and the first of them is dee.
-        screen.until(
-            &mut qemu,
-            GREETER_BACKGROUND,
-            &greeter_shown,
-            "the greeter showed",
-        )?;
-
-        screen.until(
-            &mut qemu,
-            GREETER_USER,
-            &users_listed,
-            "the greeter listed the users",
-        )?;
-
-        crate::console::type_keys(&socket, &keys_of(&password)?)?;
-        crate::console::type_keys(&socket, "ret")?;
-        scenario::wait_for_line(&log, LOGGED_IN, &mut qemu, deadline)?;
-        screen.until(
-            &mut qemu,
-            GREETER_BACKGROUND,
-            &gone,
-            "the session's console showed",
-        )?;
-        // The greeter's compositor ended with the login, and screen 1
-        // starts one again.
-        scenario::monitor(&socket, "sendkey ctrl-alt-f1")?;
-
-        screen.until(
-            &mut qemu,
-            GREETER_BACKGROUND,
-            &greeter_shown,
-            "the greeter showed again",
-        )?;
-        scenario::monitor(&socket, "sendkey ctrl-alt-f2")?;
-
-        screen.until(
-            &mut qemu,
-            GREETER_BACKGROUND,
-            &gone,
-            "the console showed again",
-        )?;
-        crate::console::type_keys(&socket, "d e s k t o p ret")?;
-        scenario::wait_for_line(&log, DESKTOP_STARTED, &mut qemu, deadline)?;
+        log_in_to_desktop(&mut qemu, &mut screen, &log, built)?;
         let what = "dee's desktop showed";
         screen.until(&mut qemu, WALLPAPER, &covered, what)?;
         let what = "the taskbar's haze showed";
