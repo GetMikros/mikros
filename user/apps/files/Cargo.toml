@@ -6,6 +6,7 @@ license = "MPL-2.0"
 publish = false
 
 [dependencies]
+mikros-wlwire = { path = "../../lib/wlwire" }
 png = "0.17"
 
 [target.'cfg(target_os = "mikros")'.dependencies]

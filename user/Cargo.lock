@@ -621,6 +621,7 @@ name = "files"
 version = "0.0.0"
 dependencies = [
  "mikros-rt",
+ "mikros-wlwire",
  "png",
 ]
 
@@ -1184,6 +1185,10 @@ version = "0.0.0"
 dependencies = [
  "mikros-rt",
 ]
+
+[[package]]
+name = "mikros-wlwire"
+version = "0.0.0"
 
 [[package]]
 name = "mikros-xkb"

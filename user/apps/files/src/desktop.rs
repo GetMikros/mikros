@@ -6,7 +6,7 @@
 
 use crate::image::{self, Image};
 use crate::protocol::{self, Event, Objects};
-use crate::wire::Out;
+use mikros_wlwire::Out;
 
 /// The folder of the wallpapers.
 pub const FOLDER: &str = "/system/share/desktop/wallpapers";
@@ -227,7 +227,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::{Args, parse};
+    use mikros_wlwire::{Args, parse};
 
     /// A PNG of one pixel of `rgba`.
     fn pixel(rgba: [u8; 4]) -> Vec<u8> {

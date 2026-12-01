@@ -4,7 +4,7 @@
 //! (`mikros_buffer_v1`, `mikros_shell_v1`, `mikros_theme_v1`). The opcodes of
 //! the extensions are checked against their protocol files by a test.
 
-use crate::wire::{Args, Error, Out};
+use mikros_wlwire::{Args, Error, Out};
 
 /// The object that every connection has.
 pub const DISPLAY: u32 = 1;
@@ -182,7 +182,7 @@ pub fn event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::parse;
+    use mikros_wlwire::parse;
 
     /// The number of the request or the event `name` of `interface` in the
     /// protocol file `xml`.

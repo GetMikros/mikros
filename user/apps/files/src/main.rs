@@ -13,7 +13,6 @@ mod protocol;
 // The taskbar's model is used by the tests until its part draws it.
 #[cfg(test)]
 mod taskbar;
-mod wire;
 
 #[cfg(target_os = "mikros")]
 fn main() -> std::process::ExitCode {

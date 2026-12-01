@@ -5,9 +5,9 @@
 
 use crate::desktop::{self, Desktop, Wallpaper};
 use crate::protocol;
-use crate::wire::{self, Out};
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::{midl, objects};
+use mikros_wlwire::{self as wire, Out};
 use std::os::mikros::startup;
 use std::process::ExitCode;
 
