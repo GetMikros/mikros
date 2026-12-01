@@ -599,6 +599,8 @@ impl Compositor {
 
     /// Draws and shows a frame whenever something changed.
     async fn frames(self: Rc<Self>) {
+        let mut stats = crate::stats::Frames::default();
+        let mut reported = mikros_rt::objects::now();
         loop {
             self.changed.changed().await;
             let Some(mut output) = self.output.borrow_mut().take() else {
@@ -994,6 +996,7 @@ impl Compositor {
                     Some(rects) => Some(Some(rects)),
                 };
 
+                let started = mikros_rt::objects::now();
                 let drawn = match &changed {
                     None => Ok(()),
                     Some(rects) => self.renderer.draw(
@@ -1006,8 +1009,21 @@ impl Compositor {
                     ),
                 };
 
+                if let Some(rects) = &changed {
+                    let took = mikros_rt::objects::now() - started;
+                    stats.drawn(rects.is_none(), fading, took);
+                }
                 (drawn, fading, next_cursor, changed)
             };
+
+            let now = mikros_rt::objects::now();
+            if now - reported >= crate::stats::PERIOD {
+                reported = now;
+                let size = output.size();
+                if let Some(line) = stats.report(size) {
+                    mikros_rt::log!(Info, "{line}");
+                }
+            }
 
             let drawn_ok = drawn.is_ok();
             if let Err(e) = drawn {

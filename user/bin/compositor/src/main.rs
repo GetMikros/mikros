@@ -25,6 +25,7 @@ mod restarts;
 mod server;
 mod settings;
 mod shellconf;
+mod stats;
 mod theme;
 mod wayland;
 
