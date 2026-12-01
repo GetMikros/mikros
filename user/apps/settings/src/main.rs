@@ -8,7 +8,11 @@
 #[cfg(test)]
 mod model;
 #[cfg(test)]
+mod protocol;
+#[cfg(test)]
 mod rows;
+#[cfg(test)]
+mod session;
 
 #[cfg(not(target_os = "mikros"))]
 fn main() {}
