@@ -81,8 +81,12 @@ const LIST_ACTIVATED: &str = "greeter-probe: activated the window of system.mikr
 /// then, while Super is held, drags the window to the right by this much.
 const MOVE_INTO_WINDOW: &str = "mouse_move -100 -377";
 const DRAG: i32 = 100;
-/// The gap between a maximized window and the edges of the work area.
+/// The gap between a maximized window and the edges of the work area, and
+/// between the slots of a layout and the edges (MIKSPEC-0074.R32,
+/// MIKSPEC-0074.R34).
 const MAXIMIZED_GAP: usize = 6;
+/// The pointer goes to the top left corner of the screen from anywhere.
+const TO_CORNER: &str = "mouse_move -3000 -3000";
 /// An ordinary client's window, which the run starts in the user's text
 /// session, a rectangle of one colour that the compositor places in the
 /// middle of the work area, and then resizes with the pointer at its
@@ -142,7 +146,7 @@ const GREETER_LISTED: f64 = 0.003;
 /// probe's transparent taskbar shows along the bottom edge, 48 rows of
 /// the 800 of the screen, and the bottom part of the screen that it must
 /// cover.
-const HAZE: [u8; 3] = [210, 220, 235];
+const HAZE: [u8; 3] = [194, 210, 233];
 const HAZE_PART: f64 = 0.05;
 
 /// A pixel inside the black fill of the cursor theme's default arrow,
@@ -169,6 +173,9 @@ const SDL_EXITED: &str = "compositor: the part switcher of system.mikros.shell_p
 /// of the part that got it.
 const KEYBOARD_LEAVE: Duration = Duration::from_secs(3);
 const TOLERANCE: u8 = 2;
+/// How far a pixel of the haze may be from its colour: the noise of the
+/// materials adds up to 2% of the range, 5 of 255, to each pixel.
+const HAZE_TOLERANCE: u8 = 8;
 /// The share of the screen that the colour must cover, and the share
 /// that it may still cover on a text console's screen.
 const COVERED: f64 = 0.9;
@@ -229,10 +236,15 @@ fn colour_share(ppm: &[u8], colour: [u8; 3], part: f64) -> Option<f64> {
         return Some(0.0);
     }
 
+    let tolerance = if colour == HAZE {
+        HAZE_TOLERANCE
+    } else {
+        TOLERANCE
+    };
     let near = |p: &[u8; 3]| {
         p.iter()
             .zip(colour)
-            .all(|(&a, b)| a.abs_diff(b) <= TOLERANCE)
+            .all(|(&a, b)| a.abs_diff(b) <= tolerance)
     };
     let shown = pixels.iter().filter(|p| near(p)).count();
     Some(shown as f64 / pixels.len() as f64)
@@ -407,6 +419,11 @@ fn screen_width_of(ppm: &[u8]) -> Option<usize> {
         .ok()
 }
 
+/// Whether the colour `a` is within `tolerance` of `b` in every channel.
+fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
+    a.iter().zip(b).all(|(&x, y)| x.abs_diff(y) <= tolerance)
+}
+
 /// The pixel at `(x, y)` of the screen dump `ppm`.
 fn pixel(ppm: &[u8], (x, y): (usize, usize)) -> Option<[u8; 3]> {
     let head = &ppm[..ppm.len().min(32)];
@@ -491,6 +508,33 @@ impl Screen<'_> {
             }
             if Instant::now() > self.deadline {
                 bail!("timed out before {what}, with {shown:?} at {at:?}");
+            }
+            std::thread::sleep(DUMP_EVERY);
+        }
+    }
+
+    /// Dumps the screen until the bounds of the pixels of `colour`, their
+    /// left, top, right and bottom, are the ones that `wanted` accepts, which
+    /// `what` names, while `qemu` runs.
+    fn until_bounds(
+        &mut self,
+        qemu: &mut std::process::Child,
+        colour: [u8; 3],
+        wanted: &dyn Fn((usize, usize, usize, usize)) -> bool,
+        what: &str,
+    ) -> Result<(usize, usize, usize, usize)> {
+        loop {
+            let ppm = scenario::screen_dump(self.socket, self.dump)?;
+            let bounds = colour_bounds(&ppm, colour);
+
+            if let Some(b) = bounds.filter(|b| wanted(*b)) {
+                return Ok(b);
+            }
+            if qemu.try_wait()?.is_some() {
+                bail!("QEMU exited before {what}");
+            }
+            if Instant::now() > self.deadline {
+                bail!("timed out before {what}, with the colour at {bounds:?}");
             }
             std::thread::sleep(DUMP_EVERY);
         }
@@ -762,7 +806,7 @@ pub fn run_with(
         let what = "the desktop showed the dragged window again";
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
 
-        let (app_left, _) = screen.until_colour_at(
+        let (app_left, app_top) = screen.until_colour_at(
             &mut qemu,
             APP_COLOUR,
             APP_SIZE,
@@ -776,6 +820,83 @@ pub fn run_with(
         scenario::monitor(&socket, &format!("mouse_move {} {}", GROW.0, GROW.1))?;
         scenario::monitor(&socket, "mouse_button 0")?;
         let what = "the client's window was resized with the pointer";
+        screen.until_colour_at(
+            &mut qemu,
+            APP_COLOUR,
+            (APP_SIZE.0 + GROW.0, APP_SIZE.1 + GROW.1),
+            app_left,
+            what,
+        )?;
+
+        // A click in the client's window gives it the keyboard, and Super and
+        // Right snap it to the right slot of a layout of two columns, a gap
+        // of 6 pixels from the edges and the other slot (MIKSPEC-0074.R34,
+        // MIKSPEC-0074.R36).
+        scenario::monitor(&socket, TO_CORNER)?;
+        scenario::monitor(
+            &socket,
+            &format!("mouse_move {} {}", app_left + 50, app_top + 50),
+        )?;
+        scenario::monitor(&socket, "mouse_button 1")?;
+        scenario::monitor(&socket, "mouse_button 0")?;
+        scenario::monitor(&socket, "sendkey meta_l-right")?;
+
+        let width = screen_width_of(&fs::read(&dump)?).unwrap_or(1280);
+        let slot = (width - 3 * MAXIMIZED_GAP) / 2;
+        let right = 2 * MAXIMIZED_GAP + slot;
+        let what = "the client's window was snapped to the right slot";
+        screen.until_bounds(
+            &mut qemu,
+            APP_COLOUR,
+            &|(l, t, r, _)| {
+                l.abs_diff(right) <= 2
+                    && (r + 1 - l).abs_diff(slot) <= 2
+                    && t.abs_diff(MAXIMIZED_GAP) <= 2
+            },
+            what,
+        )?;
+        // The gap between the slots shows the wallpaper until the pointer has
+        // rested at it for 200 ms, and then a fill of the haze over it, which
+        // goes again when the pointer leaves (MIKSPEC-0074.R39).
+        let gap = (MAXIMIZED_GAP + slot + MAXIMIZED_GAP / 2, 100);
+        let ppm = fs::read(&dump)?;
+        let shown = pixel(&ppm, gap);
+        if !shown.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
+            bail!("the gap between the slots does not show the wallpaper: {shown:?}");
+        }
+        scenario::monitor(&socket, TO_CORNER)?;
+        scenario::monitor(&socket, &format!("mouse_move {} {}", gap.0, gap.1))?;
+        std::thread::sleep(Duration::from_millis(1500));
+
+        let hovered = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
+        if !hovered.is_some_and(|p| near(p, HAZE, HAZE_TOLERANCE)) {
+            fs::write(dir.join("tiled.ppm"), fs::read(&dump)?)?;
+            bail!("the gap between the slots shows no haze fill at the pointer: {hovered:?}");
+        }
+        fs::write(dir.join("tiled.ppm"), fs::read(&dump)?)?;
+        scenario::monitor(&socket, TO_CORNER)?;
+        std::thread::sleep(Duration::from_millis(1000));
+
+        let left_again = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
+        if !left_again.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
+            bail!("the haze fill stayed when the pointer left the gap: {left_again:?}");
+        }
+
+        // Super and Left, then Super and Down twice, which gives the lower
+        // quarter and then restores the window to the frame it had.
+        scenario::monitor(&socket, "sendkey meta_l-left")?;
+        let what = "the client's window was snapped to the left slot";
+        screen.until_bounds(
+            &mut qemu,
+            APP_COLOUR,
+            &|(l, _, r, _)| l.abs_diff(MAXIMIZED_GAP) <= 2 && (r + 1 - l).abs_diff(slot) <= 2,
+            what,
+        )?;
+        for _ in 0..2 {
+            scenario::monitor(&socket, "sendkey meta_l-down")?;
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        let what = "the client's window was restored after the slots";
         screen.until_colour_at(
             &mut qemu,
             APP_COLOUR,
