@@ -1,0 +1,5 @@
+# Access policy of the methods of splash.midl (MIKSPEC-0023.R47).
+
+Splash.Reached: permission:system.splash.control
+Splash.Failed: permission:system.splash.control
+Splash.Release: permission:system.splash.control

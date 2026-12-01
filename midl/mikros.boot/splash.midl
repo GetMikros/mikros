@@ -1,0 +1,16 @@
+// MIKSPEC-0106.R5
+
+library mikros.boot;
+using mikros.base;
+
+type Stage = enum : u32 {
+    ROOT_FILE_SYSTEM = 1;
+    SERVICES = 2;
+    SESSION = 3;
+};
+
+protocol Splash {
+    @1 Reached(stage Stage) -> () error base.Status;
+    @2 Failed() -> () error base.Status;
+    @3 Release() -> () error base.Status;
+};
