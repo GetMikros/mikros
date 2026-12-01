@@ -151,6 +151,10 @@ const GREETER_LISTED: f64 = 0.003;
 /// cover.
 const HAZE: [u8; 3] = [194, 210, 233];
 const HAZE_PART: f64 = 0.05;
+/// A pixel in the middle of the haze of the taskbar, and the pixel in the
+/// corner of the screen that its rounded corner leaves to the wallpaper.
+const HAZE_INSIDE: (usize, usize) = (640, 790);
+const ROUNDED_CORNER: (usize, usize) = (0, 799);
 
 /// A pixel inside the black fill of the cursor theme's default arrow,
 /// which the compositor draws with its hotspot in the middle of the
@@ -777,6 +781,18 @@ pub fn run_with(
         let what = "the taskbar's haze showed";
 
         screen.until_below(&mut qemu, HAZE, HAZE_PART, &covered, what)?;
+        // The taskbar probe asks for corners of 16 pixels on its haze
+        // (MIKSPEC-0076.R32): the haze lies in the middle of its edge, and
+        // the wallpaper shows in the corner of the screen.
+        let dump_bytes = fs::read(&dump)?;
+        let inside = pixel(&dump_bytes, HAZE_INSIDE);
+        let corner = pixel(&dump_bytes, ROUNDED_CORNER);
+        if !inside.is_some_and(|p| near(p, HAZE, HAZE_TOLERANCE)) {
+            bail!("the taskbar's haze is not in the middle of its edge: {inside:?}");
+        }
+        if corner.is_none_or(|p| near(p, HAZE, HAZE_TOLERANCE)) {
+            bail!("the taskbar's haze has square corners: {corner:?}");
+        }
         let Window { colour, size, what } = *window;
         screen.until_window(&mut qemu, &log, SDL_EXITED, colour, size, what)?;
         let shown = pixel(&fs::read(&dump)?, ARROW_PIXEL);

@@ -33,6 +33,8 @@ enum {
 	BOTTOM = 2,
 	THICKNESS = 48,
 	HAZE = 1,
+	/* The radius of the corners of the haze, in logical pixels. */
+	CORNER_RADIUS = 16,
 	/* The value of the focused state in a window handle's state array. */
 	STATE_FOCUSED = 1,
 };
@@ -334,6 +336,7 @@ int panel(void)
 	struct mikros_surface_material_v1 *material =
 		mikros_material_v1_get_material(b.materials, surface);
 	mikros_surface_material_v1_set_region(material, HAZE, region);
+	mikros_surface_material_v1_set_radius(material, HAZE, CORNER_RADIUS);
 	wl_region_destroy(region);
 	wl_surface_attach(surface, buffer, 0, 0);
 	wl_surface_damage_buffer(surface, 0, 0, (int32_t)b.width, (int32_t)b.height);
