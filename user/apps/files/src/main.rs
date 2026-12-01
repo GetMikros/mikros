@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(target_os = "mikros"), allow(dead_code))]
 
+mod image;
 mod protocol;
 mod wire;
 
