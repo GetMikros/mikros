@@ -6,7 +6,7 @@ license = "MPL-2.0"
 publish = false
 
 [target.'cfg(target_os = "mikros")'.dependencies]
-elegance = { git = "https://github.com/EleganceUI/elegance-rs", rev = "fa340034ee26f89ea9a6cd7c5e458291513f1c28" }
+elegance = { git = "https://github.com/EleganceUI/elegance-rs", rev = "a00f9c8b293bbc43cffe1955b59281afe6eac234" }
 mikros-command = { path = "../../lib/command" }
 mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
 
