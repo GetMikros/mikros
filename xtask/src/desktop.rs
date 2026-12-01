@@ -174,6 +174,8 @@ const SDL_EXITED: &str = "compositor: the part switcher of system.mikros.shell_p
 /// of the part that got it.
 const KEYBOARD_LEAVE: Duration = Duration::from_secs(3);
 const TOLERANCE: u8 = 2;
+/// The radius of the corners of a window, in pixels (MIKSPEC-0074.R38).
+const CORNER_RADIUS: usize = 18;
 /// How far a pixel of the haze may be from its colour: the noise of the
 /// materials adds up to 2% of the range, 5 of 255, to each pixel.
 const HAZE_TOLERANCE: u8 = 8;
@@ -289,9 +291,21 @@ fn window_share(
             .all(|(&a, b)| a.abs_diff(b) <= TOLERANCE)
     };
 
+    // The corners of a window that holds no slot are rounded, with a radius
+    // of 18 pixels, and show what lies beneath (MIKSPEC-0074.R38), so the
+    // squares of the corners are not looked at in a window that is larger
+    // than two of them.
+    let rounded = width > 2 * CORNER_RADIUS && height > 2 * CORNER_RADIUS;
+    let in_corner = |x: usize, y: usize| {
+        let (dx, dy) = (x - left, y - top);
+        let near_x = dx < CORNER_RADIUS || dx >= width - CORNER_RADIUS;
+        let near_y = dy < CORNER_RADIUS || dy >= height - CORNER_RADIUS;
+        rounded && near_x && near_y
+    };
+
     let wanted: Vec<&[u8; 3]> = (0..height)
         .flat_map(|y| (0..width).map(move |x| (left + x, top + y)))
-        .filter(|&(x, y)| !in_arrow(x, y))
+        .filter(|&(x, y)| !in_arrow(x, y) && !in_corner(x, y))
         .map(|(x, y)| &all[y * screen_width + x])
         .collect();
     if wanted.is_empty() {
