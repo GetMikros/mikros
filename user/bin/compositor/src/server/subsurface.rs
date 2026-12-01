@@ -978,6 +978,17 @@ mod tests {
         let shown = server.shown();
         let (parent, child) = (surface(&server, 5), surface(&server, 6));
         let corner = (shown[1].x, shown[1].y);
+        // The window is large enough for its subsurface, which its shape
+        // clips where it lies outside the frame.
+        server.set_frame(
+            parent,
+            Rect {
+                x: corner.0,
+                y: corner.1,
+                width: 100,
+                height: 100,
+            },
+        );
 
         server.pointer_motion(f64::from(corner.0 + 12), f64::from(corner.1 + 22), 1);
         assert_eq!(server.pointer_surface(), Some(child));
@@ -985,7 +996,7 @@ mod tests {
         assert_eq!(server.keyboard_focus(), Some(parent));
         // On the parent's own area, outside the child, it is the parent.
         server.pointer_button(272, false, 3);
-        server.pointer_motion(f64::from(corner.0 + 5), f64::from(corner.1 + 5), 4);
+        server.pointer_motion(f64::from(corner.0 + 30), f64::from(corner.1 + 5), 4);
         assert_eq!(server.pointer_surface(), Some(parent));
     }
 

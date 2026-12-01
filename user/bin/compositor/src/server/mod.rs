@@ -34,6 +34,7 @@ mod presentation;
 mod resize;
 mod scene;
 mod seat;
+mod shape;
 mod shell;
 
 mod subsurface;

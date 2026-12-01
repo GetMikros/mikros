@@ -168,11 +168,42 @@ impl Server {
     /// there, when no surface that lies over the windows has the pointer
     /// and no window is over it.
     pub(super) fn band_at(&self, x: i32, y: i32) -> Option<(SurfaceId, u32)> {
-        if self.pointer_is_over_the_windows() {
+        let windows = self.windows();
+        let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+
+        // At a rounded corner the resize area is the band along the arc,
+        // which the window itself has the pointer in (MIKSPEC-0074.R38).
+        let over_a_window = self.pointer_is_over_the_windows();
+        let over_another = self
+            .pointer_root()
+            .is_some_and(|root| !windows.iter().any(|w| w.surface == root));
+
+        if over_a_window && !over_another {
+            for window in windows.iter().rev().filter(|w| !w.minimized) {
+                let shape = self.shape_of(window);
+                if let Some((left, top)) = shape.corner_band_at(px, py) {
+                    let horizontal = if left {
+                        super::grabs::LEFT
+                    } else {
+                        super::grabs::RIGHT
+                    };
+                    let vertical = if top {
+                        super::grabs::TOP
+                    } else {
+                        super::grabs::BOTTOM
+                    };
+                    return Some((window.surface, horizontal | vertical));
+                }
+                if shape.takes_input_at(px, py) {
+                    break;
+                }
+            }
+        }
+        if over_a_window {
             return None;
         }
 
-        for window in self.windows().into_iter().rev() {
+        for window in windows.into_iter().rev() {
             if window.minimized {
                 continue;
             }
@@ -185,6 +216,10 @@ impl Server {
                 return None;
             }
 
+            // What the rounded corner clips is no resize area but the band.
+            if self.shape_of(&window).clipped_corner_at(px, py) {
+                continue;
+            }
             if let Some(edges) = band_edges(f, (x, y)) {
                 return Some((window.surface, edges));
             }

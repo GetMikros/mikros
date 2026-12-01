@@ -921,7 +921,7 @@ mod tests {
         let window = *server.surfaces.keys().next().unwrap();
         server.move_window(window, 0, 0);
 
-        server.pointer_motion(5.0, 5.0, 1);
+        server.pointer_motion(40.0, 5.0, 1);
         server.pointer_button(272, true, 2);
         server.pointer_button(272, false, 3);
         assert!(

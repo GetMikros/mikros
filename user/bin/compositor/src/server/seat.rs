@@ -253,7 +253,23 @@ impl Server {
     /// The topmost window or panel whose input region holds `(x, y)`, and
     /// its corner.
     fn surface_at(&self, x: i32, y: i32) -> Option<Focus> {
+        // What the shape of a window clips does not take input, except
+        // for its popups (MIKSPEC-0074.R38).
+        let shapes: std::collections::BTreeMap<SurfaceId, super::shape::Shape> = self
+            .windows()
+            .iter()
+            .map(|w| (w.surface, self.shape_of(w)))
+            .collect();
+        let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+
         self.shown().into_iter().rev().find_map(|shown| {
+            let clipped = shapes.get(&shown.root).is_some_and(|shape| {
+                !shape.takes_input_at(px, py)
+                    && self.surfaces.get(&shown.surface).map(|s| s.role) != Some(Role::Popup)
+            });
+            if clipped {
+                return None;
+            }
             let buffer = shown.extent;
             let (lx, ly) = (x - shown.x, y - shown.y);
 
@@ -397,6 +413,11 @@ impl Server {
             .surfaces
             .get(&root)
             .is_some_and(|layer| super::resize::is_below_the_windows(layer.current.layer))
+    }
+
+    /// The window or panel whose tree has the pointer, if one does.
+    pub(super) fn pointer_root(&self) -> Option<SurfaceId> {
+        Some(self.subsurfaces.root_of(self.pointer.focus?.surface))
     }
 
     /// The toplevel that has the pointer, if one has it.
@@ -848,8 +869,10 @@ mod tests {
             ]
         );
 
-        // Beyond the buffer, inside the frame, it is still the window.
-        assert!(server.surface_at(199, 99).is_some());
+        // Beyond the buffer, inside the frame, it is still the window, but not
+        // where the rounded corner clips it.
+        assert!(server.surface_at(199, 50).is_some());
+        assert!(server.surface_at(199, 99).is_none());
         assert!(server.surface_at(200, 50).is_none());
     }
 
@@ -1089,6 +1112,35 @@ mod tests {
             Some(super::super::layout::Place::Left)
         );
         assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn a_press_at_the_arc_of_a_rounded_corner_resizes_from_that_corner() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        server.set_frame(
+            surface,
+            Rect {
+                x: 100,
+                y: 100,
+                width: 200,
+                height: 100,
+            },
+        );
+        // The corner of the frame is clipped, and so is the pointer's place
+        // there: what lies beneath has it, and no resize starts.
+        server.pointer_motion(101.0, 101.0, 1);
+        server.pointer_button(0x110, true, 2);
+        assert!(server.pointer.resizing.is_none());
+        server.pointer_button(0x110, false, 3);
+
+        // The arc is at about 5 pixels from the corner on the diagonal.
+        server.pointer_motion(105.0, 105.0, 4);
+        server.pointer_button(0x110, true, 5);
+        assert!(server.pointer.resizing.is_some());
+        server.pointer_motion(95.0, 95.0, 6);
+        server.pointer_button(0x110, false, 7);
+        assert_eq!(frame(&server), (90, 90, 210, 110));
     }
 
     #[test]
