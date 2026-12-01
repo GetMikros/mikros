@@ -1144,6 +1144,29 @@ mod tests {
     }
 
     #[test]
+    fn the_arc_of_the_bottom_right_corner_of_a_200_by_150_window_resizes_it() {
+        // The geometry that the desktop run uses: the pointer 6 pixels in
+        // from both edges of the corner.
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        server.set_frame(
+            surface,
+            Rect {
+                x: 300,
+                y: 200,
+                width: 200,
+                height: 150,
+            },
+        );
+        server.pointer_motion(494.0, 344.0, 1);
+        server.pointer_button(0x110, true, 2);
+        assert!(server.pointer.resizing.is_some());
+        server.pointer_motion(594.0, 404.0, 3);
+        server.pointer_button(0x110, false, 4);
+        assert_eq!(frame(&server), (300, 200, 300, 210));
+    }
+
+    #[test]
     fn resizing_a_snapped_window_ends_the_snap() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);

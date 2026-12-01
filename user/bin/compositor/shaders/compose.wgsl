@@ -84,8 +84,10 @@ fn coverage(l: Layer, at: vec2<f32>) -> f32 {
         return 1.0;
     }
     let half = l.clip.zw / 2.0;
-    let q = abs(at - (l.clip.xy + half)) - (half - vec2<f32>(l.radius));
-    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - l.radius;
+    // At most half of the shorter side, which makes a capsule.
+    let r = min(l.radius, min(half.x, half.y));
+    let q = abs(at - (l.clip.xy + half)) - (half - vec2<f32>(r));
+    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
     return clamp(0.5 - d, 0.0, 1.0);
 }
 

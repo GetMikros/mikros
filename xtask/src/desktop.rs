@@ -119,9 +119,10 @@ const PROTOCOLS_LAYER: [u8; 3] = [20, 200, 120];
 const PROTOCOLS_POPUP: [u8; 3] = [250, 250, 60];
 const APP_COLOUR: [u8; 3] = [120, 60, 200];
 const APP_SIZE: (usize, usize) = (200, 150);
-/// From where the pointer is after the drag to the band outside the app
-/// window's bottom right corner.
-const TO_APP_CORNER: &str = "mouse_move 2 79";
+/// From the corner of the window's frame to the arc of its bottom right
+/// corner, whose radius is 18 pixels: about 5 pixels in from both edges,
+/// where the resize area of a rounded corner is (MIKSPEC-0074.R38).
+const APP_ARC: (usize, usize) = (APP_SIZE.0 - 6, APP_SIZE.1 - 6);
 
 const GROW: (usize, usize) = (100, 60);
 const SHELL_RESTARTED: &str =
@@ -814,7 +815,11 @@ pub fn run_with(
             "the client's window showed",
         )?;
         // The pointer drags the band at its bottom right corner.
-        scenario::monitor(&socket, TO_APP_CORNER)?;
+        scenario::monitor(&socket, TO_CORNER)?;
+        scenario::monitor(
+            &socket,
+            &format!("mouse_move {} {}", app_left + APP_ARC.0, app_top + APP_ARC.1),
+        )?;
         scenario::monitor(&socket, "mouse_button 1")?;
 
         scenario::monitor(&socket, &format!("mouse_move {} {}", GROW.0, GROW.1))?;

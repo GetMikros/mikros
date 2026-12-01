@@ -208,6 +208,11 @@ impl Server {
                 continue;
             }
             let f = window.frame;
+            // What the rounded corner clips is no resize area, and passes to
+            // what lies beneath, but the band along the arc is.
+            if self.shape_of(&window).clipped_corner_at(px, py) {
+                continue;
+            }
             if x >= f.x
                 && y >= f.y
                 && i64::from(x) < i64::from(f.x) + i64::from(f.width)
@@ -216,10 +221,6 @@ impl Server {
                 return None;
             }
 
-            // What the rounded corner clips is no resize area but the band.
-            if self.shape_of(&window).clipped_corner_at(px, py) {
-                continue;
-            }
             if let Some(edges) = band_edges(f, (x, y)) {
                 return Some((window.surface, edges));
             }
