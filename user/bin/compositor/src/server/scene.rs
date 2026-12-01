@@ -140,8 +140,8 @@ impl Server {
                 height,
                 extent,
                 source: s.current.viewport.source,
-                haze: s.current.materials.haze.rects().to_vec(),
-                blur: s.current.materials.blur.rects().to_vec(),
+                haze: s.current.materials.haze_rects(),
+                blur: s.current.materials.blur_rects(),
                 clip,
             }
         };

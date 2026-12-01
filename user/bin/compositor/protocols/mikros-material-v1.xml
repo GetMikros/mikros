@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mikros_material_v1">
-  <description summary="MIKSPEC-0076.R16, MIKSPEC-0076.R22"/>
+  <description summary="MIKSPEC-0076.R32, MIKSPEC-0076.R31"/>
 
   <interface name="mikros_material_v1" version="1">
-    <description summary="MIKSPEC-0076.R16, MIKSPEC-0076.R22"/>
+    <description summary="MIKSPEC-0076.R32, MIKSPEC-0076.R31"/>
 
     <request name="get_material">
       <arg name="id" type="new_id" interface="mikros_surface_material_v1"/>
@@ -16,7 +16,7 @@
   </interface>
 
   <interface name="mikros_surface_material_v1" version="1">
-    <description summary="MIKSPEC-0076.R16, MIKSPEC-0076.R22"/>
+    <description summary="MIKSPEC-0076.R32, MIKSPEC-0076.R31"/>
 
     <request name="set_region">
       <arg name="material" type="uint"/>
@@ -24,6 +24,22 @@
     </request>
 
     <request name="destroy" type="destructor"/>
+
+    <request name="set_frost">
+      <arg name="radius" type="uint"/>
+      <arg name="tint" type="uint"/>
+    </request>
+
+    <request name="set_progressive">
+      <arg name="radius_from" type="uint"/>
+      <arg name="radius_to" type="uint"/>
+      <arg name="direction" type="uint"/>
+    </request>
+
+    <request name="set_radius">
+      <arg name="material" type="uint"/>
+      <arg name="radius" type="uint"/>
+    </request>
 
     <enum name="error">
       <entry name="invalid_material" value="0"/>
