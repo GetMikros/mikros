@@ -10,6 +10,7 @@ use super::host::HostBuffer;
 use super::render::{ClientBuffer, Renderer};
 use crate::haze::Look;
 use crate::server::{BufferId, Imports, Layout, Memory, Point, Rect, TimelineId};
+use crate::settings::File;
 use crate::wayland::wire::Fd;
 use std::collections::BTreeMap;
 
@@ -144,6 +145,18 @@ impl Store {
     }
 }
 
+/// The path of the user's settings file `file`, below the home folder that
+/// the session manager gives.
+pub fn user_settings(file: File) -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    let relative = match file {
+        File::Theme => crate::theme::USER,
+        File::Shell => crate::shellconf::USER,
+        File::Accessibility => crate::accessibility::USER,
+    };
+    Some(format!("{home}/{relative}"))
+}
+
 /// The store, with the renderer that imports buffers into it.
 pub struct Importer<'a> {
     pub renderer: &'a Renderer,
@@ -195,6 +208,36 @@ impl Imports for Importer<'_> {
         mikros_rt::objects::write_memory(memory.raw(), 0, bytes).ok()?;
         // SAFETY: the handle is ours, and is handed over once.
         Some(unsafe { Fd::from_raw_handle(memory.into_raw()) })
+    }
+
+    fn read_settings(&mut self, file: File) -> Option<String> {
+        let text = std::fs::read(user_settings(file)?).ok()?;
+        Some(String::from_utf8_lossy(&text).into_owned())
+    }
+
+    fn write_settings(&mut self, file: File, text: &str) -> bool {
+        let Some(path) = user_settings(file) else {
+            return false;
+        };
+        // A new file in the same folder that replaces the old one by
+        // renaming (MIKSPEC-0082.R6).
+        let new = format!("{path}.new");
+        let written = std::path::Path::new(&path)
+            .parent()
+            .is_none_or(|folder| std::fs::create_dir_all(folder).is_ok())
+            && std::fs::write(&new, text).is_ok()
+            && std::fs::rename(&new, &path).is_ok();
+        if !written {
+            let _ = std::fs::remove_file(&new);
+        }
+        written
+    }
+
+    fn remove_settings(&mut self, file: File) -> bool {
+        user_settings(file).is_some_and(|path| match std::fs::remove_file(path) {
+            Ok(()) => true,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        })
     }
 
     fn set_wallpaper(&mut self, buffer: BufferId) -> bool {

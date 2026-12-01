@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="mikros_settings_v1">
+  <description summary="MIKSPEC-0076.R34"/>
+
+  <interface name="mikros_settings_v1" version="1">
+    <description summary="MIKSPEC-0076.R34"/>
+
+    <request name="set">
+      <arg name="key" type="string"/>
+      <arg name="value" type="string"/>
+    </request>
+
+    <request name="reset">
+      <arg name="key" type="string"/>
+    </request>
+
+    <request name="discard">
+      <arg name="key" type="string"/>
+    </request>
+
+    <request name="destroy" type="destructor"/>
+
+    <event name="value">
+      <arg name="key" type="string"/>
+      <arg name="value" type="string"/>
+      <arg name="source" type="uint"/>
+    </event>
+
+    <event name="accent_colour">
+      <arg name="name" type="string"/>
+      <arg name="light" type="string"/>
+      <arg name="dark" type="string"/>
+    </event>
+
+    <event name="error">
+      <arg name="key" type="string"/>
+      <arg name="code" type="uint"/>
+    </event>
+
+    <event name="done"/>
+  </interface>
+</protocol>

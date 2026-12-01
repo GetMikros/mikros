@@ -37,6 +37,7 @@ mod seat;
 mod shape;
 mod shell;
 
+mod settings;
 mod subsurface;
 mod surface;
 mod switcher;
@@ -60,10 +61,10 @@ pub use surface::{Rect, Role, Surface, SurfaceId};
 pub use viewport::Viewport;
 
 use crate::wayland::protocols::{
-    mikros_buffer_v1, mikros_material_v1, mikros_shell_v1, mikros_theme_v1, wl_callback,
-    wl_compositor, wl_data_device_manager, wl_display, wl_output, wl_registry, wl_seat,
-    wl_subcompositor, wp_cursor_shape_manager_v1, wp_fractional_scale_manager_v1, wp_presentation,
-    wp_viewporter, xdg_activation_v1, xdg_wm_base, zwlr_layer_shell_v1,
+    mikros_buffer_v1, mikros_material_v1, mikros_settings_v1, mikros_shell_v1, mikros_theme_v1,
+    wl_callback, wl_compositor, wl_data_device_manager, wl_display, wl_output, wl_registry,
+    wl_seat, wl_subcompositor, wp_cursor_shape_manager_v1, wp_fractional_scale_manager_v1,
+    wp_presentation, wp_viewporter, xdg_activation_v1, xdg_wm_base, zwlr_layer_shell_v1,
     zwp_keyboard_shortcuts_inhibit_manager_v1,
 };
 use crate::wayland::wire::{self, Fd, Interface, NewId, ObjectId, Outgoing};
@@ -106,6 +107,7 @@ pub enum Resource {
     Materials,
     Material(SurfaceId),
     Theme,
+    Settings,
     Panel(SurfaceId),
     Seat,
     Pointer,
@@ -309,6 +311,16 @@ pub struct Global {
     pub resource: Resource,
     /// Whether only shell components see it.
     pub components_only: bool,
+    /// The app ID of the only client that sees it, if one does.
+    pub app: Option<&'static str>,
+}
+
+impl Global {
+    /// Whether a client that is a shell component or not and has the app
+    /// ID `app_id` sees the global.
+    fn offered_to(&self, component: bool, app_id: Option<&str>) -> bool {
+        (component || !self.components_only) && self.app.is_none_or(|app| app_id == Some(app))
+    }
 }
 
 /// Every client and the state of the protocols they speak.
@@ -385,6 +397,9 @@ pub struct Server {
     imported_timelines: BTreeSet<TimelineId>,
     /// The release points of buffers that surfaces no longer show.
     releases: Vec<Point>,
+    /// The settings that the Settings app reads and changes
+    /// (MIKSPEC-0076.R34).
+    settings: settings::State,
     /// The desktop's theme (MIKSPEC-0066.R19).
     theme: crate::theme::Theme,
 }
@@ -408,6 +423,12 @@ impl Server {
         server.add_global(&mikros_shell_v1::INTERFACE, 1, Resource::Shell);
         server.add_global(&mikros_material_v1::INTERFACE, 1, Resource::Materials);
         server.add_global(&mikros_theme_v1::INTERFACE, 1, Resource::Theme);
+        server.add_app_global(
+            &mikros_settings_v1::INTERFACE,
+            1,
+            Resource::Settings,
+            settings::APP,
+        );
 
         server.add_global(&wl_seat::INTERFACE, seat::SEAT_VERSION, Resource::Seat);
         server.add_global(
@@ -477,7 +498,22 @@ impl Server {
             version,
             resource,
             components_only: resource == Resource::Shell,
+            app: None,
         });
+    }
+
+    /// Adds a global that only the client of the app `app` sees.
+    pub fn add_app_global(
+        &mut self,
+        interface: &'static Interface,
+        version: u32,
+        resource: Resource,
+        app: &'static str,
+    ) {
+        self.add_global(interface, version, resource);
+        if let Some(global) = self.globals.last_mut() {
+            global.app = Some(app);
+        }
     }
 
     /// Adds a client, and returns its ID.
@@ -707,6 +743,7 @@ impl Server {
                 self.activation_request(request, resource, args)?
             }
 
+            Resource::Settings => self.settings_request(imports, request, args)?,
             Resource::Theme => {
                 return Err(ProtocolError::invalid_method(
                     header.sender,
@@ -737,12 +774,11 @@ impl Server {
 
             wl_display::Request::GetRegistry { registry } => {
                 c.create(registry, &wl_registry::INTERFACE, 1, Resource::Registry)?;
-                let component = c.roles.is_some();
-
+                let (component, app_id) = (c.roles.is_some(), c.app_id.as_deref());
                 for global in self
                     .globals
                     .iter()
-                    .filter(|g| component || !g.components_only)
+                    .filter(|g| g.offered_to(component, app_id))
                 {
                     let name = global.interface.name;
 
@@ -771,15 +807,13 @@ impl Server {
             id,
         } = decoded;
 
-        let component = self
-            .clients
-            .get(&request.client)
-            .is_some_and(|c| c.roles.is_some());
-
+        let client = self.clients.get(&request.client);
         let global = self
             .globals
             .iter()
-            .filter(|g| component || !g.components_only)
+            .filter(|g| {
+                client.is_some_and(|c| g.offered_to(c.roles.is_some(), c.app_id.as_deref()))
+            })
             .find(|g| g.name == name && g.interface.name == id_interface)
             .ok_or_else(|| {
                 ProtocolError::invalid_object(format!("invalid global {id_interface} ({name})"))
@@ -819,6 +853,9 @@ impl Server {
         }
         if resource == Resource::Theme {
             self.send_theme(request.client, id.0);
+        }
+        if resource == Resource::Settings {
+            self.send_settings(request.client, id.0);
         }
         if resource == Resource::Shell && self.client_mut(request).has_role("taskbar") {
             self.send_taskbar_form(request.client, id.0);
@@ -863,6 +900,10 @@ pub(crate) mod tests {
         pub dropped_buffers: Vec<BufferId>,
         pub dropped_timelines: Vec<TimelineId>,
         pub wallpapers: Vec<BufferId>,
+        /// The user's settings files by name, and the files whose writing
+        /// and removal fail.
+        pub files: BTreeMap<&'static str, String>,
+        pub failing: Vec<&'static str>,
     }
 
     impl Imports for FakeImports {
@@ -892,6 +933,26 @@ pub(crate) mod tests {
         fn memory(&mut self, _: &[u8]) -> Option<Fd> {
             self.next += 1;
             Some(Fd(self.next as u32))
+        }
+
+        fn read_settings(&mut self, file: crate::settings::File) -> Option<String> {
+            self.files.get(file.name()).cloned()
+        }
+
+        fn write_settings(&mut self, file: crate::settings::File, text: &str) -> bool {
+            let fails = self.failing.contains(&file.name());
+            if !fails {
+                self.files.insert(file.name(), text.to_owned());
+            }
+            !fails
+        }
+
+        fn remove_settings(&mut self, file: crate::settings::File) -> bool {
+            let fails = self.failing.contains(&file.name());
+            if !fails {
+                self.files.remove(file.name());
+            }
+            !fails
         }
     }
 

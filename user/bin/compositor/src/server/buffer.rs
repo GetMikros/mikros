@@ -59,6 +59,15 @@ pub trait Imports {
     /// A memory object of its own that holds `bytes`, for a client to
     /// map, or None when none can be made.
     fn memory(&mut self, bytes: &[u8]) -> Option<Fd>;
+    /// The text of the user's settings file `file`, or None when it does
+    /// not exist or cannot be read.
+    fn read_settings(&mut self, file: crate::settings::File) -> Option<String>;
+    /// Writes `text` as the user's settings file `file` (MIKSPEC-0082.R6),
+    /// and returns false when that fails.
+    fn write_settings(&mut self, file: crate::settings::File, text: &str) -> bool;
+    /// Removes the user's settings file `file`, and returns false when
+    /// that fails.
+    fn remove_settings(&mut self, file: crate::settings::File) -> bool;
 }
 
 impl Server {
