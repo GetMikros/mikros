@@ -17,7 +17,7 @@
 //! descriptor.
 
 use super::host::HostBuffer;
-use crate::server::Rect;
+use crate::server::{Rect, Rounded};
 use ash::vk;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -174,8 +174,8 @@ pub struct Layer<'a> {
     pub extent: (i32, i32),
     pub source: Option<[i32; 4]>,
     pub under: Under,
-    pub haze: &'a [Rect],
-    pub blur: &'a [Rect],
+    pub haze: &'a [Rounded],
+    pub blur: &'a [Rounded],
     /// How much of the layer shows, from 0 to 1.
     pub opacity: f32,
     /// The rectangle, in output pixels, and the radius of the corners that
@@ -1163,24 +1163,43 @@ impl Renderer {
                 f64::from(layer.size.1) / f64::from(layer.extent.1.max(1)),
             );
 
-            let mut area = |area: &[Rect]| {
-                let first = rects.len() as u32;
-                rects.extend(area.iter().map(|r| {
-                    if layer.size != layer.extent {
-                        let (x0, y0) = (
-                            (f64::from(r.x) * sx).floor() as i32,
-                            (f64::from(r.y) * sy).floor() as i32,
-                        );
+            // Each rectangle of an area is two entries of `rects`: the
+            // rectangle, and the first of its shapes, how many there are, and
+            // the radius of their corners; the shapes follow the rectangles.
+            let scaled = |r: &Rect| -> [i32; 4] {
+                if layer.size != layer.extent {
+                    let (x0, y0) = (
+                        (f64::from(r.x) * sx).floor() as i32,
+                        (f64::from(r.y) * sy).floor() as i32,
+                    );
 
-                        let (x1, y1) = (
-                            (f64::from(r.x.saturating_add(r.width)) * sx).ceil() as i32,
-                            (f64::from(r.y.saturating_add(r.height)) * sy).ceil() as i32,
-                        );
-                        [x0, y0, x1 - x0, y1 - y0]
-                    } else {
-                        [r.x, r.y, r.width, r.height]
-                    }
-                }));
+                    let (x1, y1) = (
+                        (f64::from(r.x.saturating_add(r.width)) * sx).ceil() as i32,
+                        (f64::from(r.y.saturating_add(r.height)) * sy).ceil() as i32,
+                    );
+                    [x0, y0, x1 - x0, y1 - y0]
+                } else {
+                    [r.x, r.y, r.width, r.height]
+                }
+            };
+
+            let mut area = |area: &[Rounded]| {
+                let first = rects.len() as u32;
+                let mut shapes: Vec<[i32; 4]> = Vec::new();
+                let shapes_at = first + 2 * area.len() as u32;
+
+                for r in area {
+                    rects.push(scaled(&r.rect));
+                    let radius = (f64::from(r.radius) * sx.max(sy)).round() as i32;
+                    rects.push([
+                        (shapes_at as usize + shapes.len()) as i32,
+                        r.shapes.len() as i32,
+                        radius,
+                        0,
+                    ]);
+                    shapes.extend(r.shapes.iter().map(scaled));
+                }
+                rects.extend(shapes);
                 (first, area.len() as u32)
             };
 

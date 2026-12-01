@@ -25,9 +25,9 @@ const RADIUS_MAX: u32 = 256;
 /// The region of one material, in surface coordinates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Region {
-    /// What `set_region` gave, before the areas of the other materials were
-    /// cut out of it, whose corners the radius rounds.
-    pub shape: Area,
+    /// The rectangles that `set_region` added, whose corners the radius
+    /// rounds, before the areas of the other materials were cut out.
+    pub shape: Vec<Rect>,
     /// What remains of it after the cut-out.
     pub area: Area,
     /// The radius of the rounded corners of the shape, in logical pixels.
@@ -73,15 +73,52 @@ impl Materials {
     }
 }
 
+/// A rectangle of a region of a material that the compositor draws, with
+/// the rounded corners that the shapes of its region give.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rounded {
+    pub rect: Rect,
+    /// The radius of the shapes' corners, 0 for none.
+    pub radius: u32,
+    /// The rectangles whose rounded corners bound the rectangle.
+    pub shapes: Vec<Rect>,
+}
+
+impl Rounded {
+    /// A rectangle with square corners.
+    pub fn plain(rect: Rect) -> Rounded {
+        Rounded {
+            rect,
+            radius: 0,
+            shapes: Vec::new(),
+        }
+    }
+}
+
+impl Region {
+    /// The rectangles of the area, each with the corners of the shape.
+    fn rounded(&self) -> impl Iterator<Item = Rounded> + '_ {
+        self.area.rects().iter().map(|&rect| Rounded {
+            rect,
+            radius: self.radius,
+            shapes: if self.radius == 0 {
+                Vec::new()
+            } else {
+                self.shape.clone()
+            },
+        })
+    }
+}
+
 impl Materials {
     /// The rectangles under which the compositor draws `haze`, on the CPU
     /// driver: the regions of `haze` and of `frost`, which it draws as haze
     /// (MIKSPEC-0066.R47). A region of `frost` without its values counts as
     /// one of `blur`.
-    pub fn haze_rects(&self) -> Vec<Rect> {
-        let mut rects = self.haze.area.rects().to_vec();
+    pub fn haze_rects(&self) -> Vec<Rounded> {
+        let mut rects: Vec<Rounded> = self.haze.rounded().collect();
         if self.frost_values.is_some() {
-            rects.extend_from_slice(self.frost.area.rects());
+            rects.extend(self.frost.rounded());
         }
         rects
     }
@@ -90,13 +127,13 @@ impl Materials {
     /// of `blur`, and those of `frost` and `progressive` without their
     /// values (MIKSPEC-0076.R32). A region of `progressive` with its values
     /// is drawn as nothing on the CPU driver.
-    pub fn blur_rects(&self) -> Vec<Rect> {
-        let mut rects = self.blur.area.rects().to_vec();
+    pub fn blur_rects(&self) -> Vec<Rounded> {
+        let mut rects: Vec<Rounded> = self.blur.rounded().collect();
         if self.frost_values.is_none() {
-            rects.extend_from_slice(self.frost.area.rects());
+            rects.extend(self.frost.rounded());
         }
         if self.progressive_values.is_none() {
-            rects.extend_from_slice(self.progressive.area.rects());
+            rects.extend(self.progressive.rounded());
         }
         rects
     }
@@ -229,7 +266,9 @@ impl Server {
             .resource(request.object, region, &wl_region::INTERFACE)?;
         let rects = self.regions.get(&(request.client, region));
 
-        let area = Area::of(rects.map(Vec::as_slice).unwrap_or_default());
+        let rects = rects.map(Vec::as_slice).unwrap_or_default();
+        let area = Area::of(rects);
+        let added: Vec<Rect> = rects.iter().filter(|r| r.0).map(|r| r.1).collect();
         let Some(surface) = self.surfaces.get_mut(&surface) else {
             let code = mikros_surface_material_v1::error::NO_SURFACE;
             return Err(error(code, "a request of a material whose surface is gone"));
@@ -241,7 +280,7 @@ impl Server {
 
         if material != NONE {
             let region = materials.region_mut(material);
-            region.shape = area.clone();
+            region.shape = added;
             region.area = area;
         }
         Ok(())
@@ -398,8 +437,8 @@ mod tests {
         assert!(pending.frost.area.contains(30, 10) && !pending.frost.area.contains(10, 10));
         assert!(pending.haze.area.contains(60, 10) && !pending.haze.area.contains(30, 10));
         // The shape of a region stays whole after the others were cut out.
-        assert_eq!(pending.haze.shape.rects(), [rect(0, 0, 100, 40)]);
-        assert_eq!(pending.frost.shape.rects(), [rect(0, 0, 50, 40)]);
+        assert_eq!(pending.haze.shape, [rect(0, 0, 100, 40)]);
+        assert_eq!(pending.frost.shape, [rect(0, 0, 50, 40)]);
     }
 
     #[test]
@@ -412,7 +451,7 @@ mod tests {
         assert!(pending.haze_rects().is_empty());
         assert_eq!(
             pending.blur_rects(),
-            [rect(0, 0, 10, 10), rect(20, 0, 10, 10)]
+            [rect(0, 0, 10, 10), rect(20, 0, 10, 10)].map(Rounded::plain)
         );
 
         // The values of frost and progressive: frost is drawn as haze,
@@ -436,7 +475,7 @@ mod tests {
                 direction: 1
             })
         );
-        assert_eq!(pending.haze_rects(), [rect(0, 0, 10, 10)]);
+        assert_eq!(pending.haze_rects(), [Rounded::plain(rect(0, 0, 10, 10))]);
         assert!(pending.blur_rects().is_empty());
     }
 
@@ -480,5 +519,23 @@ mod tests {
             let no_surface = mikros_surface_material_v1::error::NO_SURFACE;
             assert_eq!(client.error(&mut server), Some(no_surface));
         }
+    }
+
+    #[test]
+    fn gives_each_rectangle_of_a_region_the_corners_of_its_shapes() {
+        let mut server = Server::new();
+        let client = surface(&mut server);
+        material(&mut server, &client, 4, vec![HAZE, 12]);
+        set(&mut server, &client, 7, HAZE, [0, 0, 100, 40]);
+        // A material with no radius has square corners, with no shapes sent.
+        set(&mut server, &client, 8, BLUR, [10, 10, 20, 20]);
+        let (pending, _) = materials(&server);
+
+        let haze = pending.haze_rects();
+        // The blur is cut out of the haze, which leaves four rectangles.
+        assert_eq!(haze.len(), 4, "{haze:?}");
+        assert!(haze.iter().all(|r| r.radius == 12));
+        assert!(haze.iter().all(|r| r.shapes == [rect(0, 0, 100, 40)]));
+        assert_eq!(pending.blur_rects(), [Rounded::plain(rect(10, 10, 20, 20))]);
     }
 }

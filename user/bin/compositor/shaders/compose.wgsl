@@ -66,11 +66,34 @@ fn colour(pixel: u32) -> vec4<f32> {
     return vec4<f32>(c.z, c.y, c.x, c.w);
 }
 
+// Whether the pixel at `at` is inside the rounded rectangle `shape`, whose
+// corners have `radius`, at most half of its shorter side, by the same
+// distance as `coverage` uses, so that a pixel counts when its centre is.
+fn inside_rounded(shape: vec4<i32>, radius: i32, at: vec2<i32>) -> bool {
+    let half = vec2<f32>(shape.zw) / 2.0;
+    let r = min(f32(radius), min(half.x, half.y));
+    let q = abs(vec2<f32>(at) + 0.5 - (vec2<f32>(shape.xy) + half)) - (half - vec2<f32>(r));
+    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    return d < 0.0;
+}
+
+// Whether the pixel is in one of the area's rectangles, and, when the
+// rectangle has shapes, inside one of their rounded corners. Each rectangle
+// is two entries of `areas`: the rectangle, and the first of its shapes, how
+// many there are and their radius.
 fn inside(first: u32, count: u32, at: vec2<i32>) -> bool {
-    for (var i = first; i < first + count; i++) {
-        let r = areas[i];
+    for (var i = 0u; i < count; i++) {
+        let r = areas[first + 2u * i];
         if all(at >= r.xy) && all(at < r.xy + r.zw) {
-            return true;
+            let rounding = areas[first + 2u * i + 1u];
+            if rounding.y == 0 {
+                return true;
+            }
+            for (var k = 0; k < rounding.y; k++) {
+                if inside_rounded(areas[u32(rounding.x + k)], rounding.z, at) {
+                    return true;
+                }
+            }
         }
     }
     return false;

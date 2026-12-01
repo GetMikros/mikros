@@ -55,6 +55,7 @@ pub use buffer::{Layout, Memory};
 pub use cursor_shape::shape_name;
 #[cfg(target_os = "mikros")]
 pub use keyboard::Modifiers;
+pub use material::Rounded;
 #[cfg(target_os = "mikros")]
 pub use seat::Cursor;
 pub use surface::{Rect, Role, Surface, SurfaceId};

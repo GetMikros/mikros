@@ -27,7 +27,9 @@ use crate::connections;
 use crate::fills;
 use crate::haze;
 use crate::restarts::{LIMIT, Restarts};
-use crate::server::{BufferId, ClientId, Cursor, Point, Rect, Server, SurfaceId, shape_name};
+use crate::server::{
+    BufferId, ClientId, Cursor, Point, Rect, Rounded, Server, SurfaceId, shape_name,
+};
 use crate::wayland::wire::{CHANNEL_BYTES, CHANNEL_HANDLES, Fd};
 use imports::{Importer, Store};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
@@ -908,15 +910,15 @@ impl Compositor {
                 // The fill over a gap lies directly above the last layer of
                 // the window that it is above (MIKSPEC-0074.R39).
                 let margin = fills::MARGIN;
-                let fill_areas: Vec<[Rect; 1]> = gap_fills
+                let fill_areas: Vec<[Rounded; 1]> = gap_fills
                     .iter()
                     .map(|f| {
-                        [Rect {
+                        [Rounded::plain(Rect {
                             x: margin,
                             y: margin,
                             width: f.rect.width,
                             height: f.rect.height,
-                        }]
+                        })]
                     })
                     .collect();
 

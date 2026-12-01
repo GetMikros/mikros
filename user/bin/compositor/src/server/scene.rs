@@ -3,7 +3,7 @@
 //! edges, each with its buffer once it has one, and the areas of its
 //! materials.
 
-use super::{BufferId, Rect, Role, Server, SurfaceId};
+use super::{BufferId, Rect, Role, Rounded, Server, SurfaceId};
 
 /// A surface that a frame shows.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,8 +24,8 @@ pub struct Shown {
     /// its buffer that it shows, if its viewport crops it (24.8 fixed-point).
     pub extent: (i32, i32),
     pub source: Option<[i32; 4]>,
-    pub haze: Vec<Rect>,
-    pub blur: Vec<Rect>,
+    pub haze: Vec<Rounded>,
+    pub blur: Vec<Rounded>,
     /// The frame of the window that it belongs to and the radius of its
     /// rounded corners, which clip what it draws (MIKSPEC-0074.R38); none for
     /// a panel, a layer surface and a popup, and for a window with the
