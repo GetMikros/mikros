@@ -28,6 +28,7 @@ pub mod paging;
 pub mod placement;
 pub mod report;
 pub mod runtime;
+pub mod splash;
 pub mod version;
 
 #[cfg(test)]
