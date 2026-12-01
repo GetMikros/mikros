@@ -25,6 +25,8 @@ struct Layer {
     haze_count: u32,
     blur_first: u32,
     blur_count: u32,
+    // How much of the layer shows, from 0 to 1.
+    opacity: f32,
     // The part of the image that the layer shows, in texels: x, y, width
     // and height; a width of 0 is all of it.
     source: vec4<f32>,
@@ -72,6 +74,10 @@ fn inside(first: u32, count: u32, at: vec2<i32>) -> bool {
 
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
+    return compose(corner) * layers[corner.layer].opacity;
+}
+
+fn compose(corner: Corner) -> vec4<f32> {
     let l = layers[corner.layer];
     // Clamped, so that every read stays inside the layer's buffer and the
     // haze.

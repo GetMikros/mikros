@@ -156,6 +156,7 @@ impl Layout {
     pub fn new(preset: Preset, area: Rect) -> Layout {
         use Direction::{Horizontal as H, Vertical as V};
         let halves = |direction| split(direction, 0.5, Node::Slot, Node::Slot);
+
         let root = match preset {
             Preset::Halves => halves(V),
             Preset::WideNarrow => split(V, 0.7, Node::Slot, Node::Slot),
@@ -205,6 +206,7 @@ impl Layout {
         let mut out = Vec::new();
         let bounds = (f64::from(root.x), f64::from(root.y));
         let size = (f64::from(root.width), f64::from(root.height));
+
         walk(
             &self.root,
             (bounds, size),
@@ -321,6 +323,7 @@ impl Layout {
         let Some(((x, y), (w, h))) = self.extent_at(path, area) else {
             return false;
         };
+
         let (gx, gy) = (
             f64::from(gap_in(area.width)),
             f64::from(gap_in(area.height)),
@@ -417,6 +420,7 @@ impl Layout {
                 else {
                     return;
                 };
+
                 let (rect, g) = match direction {
                     Direction::Vertical => {
                         let g = f64::from(gx);
@@ -438,6 +442,7 @@ impl Layout {
                 }
             },
         );
+
         out
     }
 }
@@ -462,6 +467,7 @@ fn min_extent(
                 Direction::Horizontal => h,
             })
         }
+
         Node::Split {
             direction: own,
             first,
@@ -474,6 +480,7 @@ fn min_extent(
             path.push(true);
             let b = min_extent(second, direction, path, gx, gy, min);
             path.pop();
+
             if *own == direction {
                 let gap = if direction == Direction::Vertical {
                     gx
@@ -522,6 +529,7 @@ fn walk(
         return;
     };
     let ((x, y), (w, h)) = extent;
+
     let (one, two) = match direction {
         Direction::Vertical => {
             let part = (w - gx) * ratio;

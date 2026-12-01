@@ -176,6 +176,8 @@ pub struct Layer<'a> {
     pub under: Under,
     pub haze: &'a [Rect],
     pub blur: &'a [Rect],
+    /// How much of the layer shows, from 0 to 1.
+    pub opacity: f32,
 }
 
 impl Layer<'_> {
@@ -218,7 +220,8 @@ struct LayerValues {
     haze_count: u32,
     blur_first: u32,
     blur_count: u32,
-    _padding: u32,
+    /// How much of the layer shows, which a fill that fades in changes.
+    opacity: f32,
     /// The part of the image that the layer shows, in texels: x, y, width
     /// and height, with a width of 0 for all of it.
     source: [f32; 4],
@@ -1194,7 +1197,7 @@ impl Renderer {
                 haze_count,
                 blur_first,
                 blur_count,
-                _padding: 0,
+                opacity: layer.opacity,
                 source: layer
                     .source
                     .map_or([0.0; 4], |r| r.map(|v| v as f32 / 256.0)),

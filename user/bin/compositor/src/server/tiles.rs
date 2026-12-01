@@ -33,6 +33,8 @@ struct Group {
 pub(super) struct Tiles {
     groups: RefCell<Vec<Group>>,
     next: Cell<u32>,
+    /// What the fill over a gap is doing.
+    pub(super) hover: RefCell<super::handles::Hover>,
 }
 
 impl Tiles {
@@ -123,9 +125,10 @@ impl Tiles {
         delta: i32,
         area: Rect,
         min: &dyn Fn(SurfaceId) -> (i32, i32),
-    ) -> Option<u32> {
+    ) -> Option<(u32, Vec<bool>)> {
         let (path, to) = {
             let groups = self.groups.borrow();
+
             let group = groups.iter().find(|g| g.id == slot.group)?;
             let placed = group.layout.rects(area);
             let at = placed.get(slot.index)?.path.clone();
@@ -141,8 +144,9 @@ impl Tiles {
             };
             (split, f64::from(middle + delta))
         };
+
         self.drag(slot.group, &path, to, area, min)
-            .then_some(slot.group)
+            .then_some((slot.group, path))
     }
 
     /// The window in `slot`, if there is one.
@@ -194,6 +198,7 @@ impl Tiles {
             return None;
         }
         group.slots.insert(slot.index + 1, None);
+
         Some(
             group
                 .slots

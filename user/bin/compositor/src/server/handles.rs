@@ -13,8 +13,98 @@ const NEAR: i32 = 4;
 /// How far a keyboard move of a split goes, in logical pixels.
 const STEP: i32 = 24;
 
+/// How long a pointer must stay near a gap before the fill over it fades in,
+/// the time of the fade, and how long a keyboard rearrangement of a split
+/// lasts after its last key, in milliseconds (MIKSPEC-0074.R39,
+/// MIKSPEC-0074.R24).
+const DELAY: u64 = 200;
+const FADE: u64 = 200;
+const KEYBOARD: u64 = 1_000;
+
 /// The evdev code of the primary button.
 const BTN_LEFT: u32 = 0x110;
+
+/// The gap that a fill covers: the group and the path of its split.
+pub(super) type Key = (u32, Vec<bool>);
+
+/// What the fill over a gap is doing: which gap it is over, whether the
+/// trigger holds, and the fade between not shown and shown.
+#[derive(Debug, Default)]
+pub(super) struct Hover {
+    key: Option<Key>,
+    trigger: bool,
+    since: u64,
+    target: bool,
+    changed_at: u64,
+    from: f32,
+    /// The gap of a keyboard rearrangement and when it ends.
+    pub(super) keyboard: Option<(Key, u64)>,
+    animating: bool,
+}
+
+/// The ease-out curve of MIKSPEC-0074.R24 at `t`, from 0 to 1.
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+impl Hover {
+    /// How much of the fill shows at `now`.
+    fn opacity(&self, now: u64) -> f32 {
+        let t = now.saturating_sub(self.changed_at) as f32 / FADE as f32;
+        let to = if self.target { 1.0 } else { 0.0 };
+        self.from + (to - self.from) * ease_out(t)
+    }
+
+    /// Takes the trigger of the frame at `now`: the gap that it is at, if it
+    /// is at one, and whether it shows at once (the drag of the handle or a
+    /// keyboard rearrangement), and returns how much of the fill shows and
+    /// for which gap.
+    fn step(&mut self, trigger: Option<(Key, bool)>, now: u64) -> Option<(Key, f32)> {
+        let mut immediate = false;
+        match trigger {
+            Some((key, now_at_once)) => {
+                immediate = now_at_once;
+                if self.key.as_ref() != Some(&key) {
+                    // Another gap: the fill starts again, and the old one
+                    // does not wait to go (MIKSPEC-0074.R39).
+                    self.key = Some(key);
+                    (self.target, self.from, self.changed_at) = (false, 0.0, now);
+                    self.trigger = false;
+                }
+                if !self.trigger {
+                    (self.trigger, self.since) = (true, now);
+                }
+            }
+            None => self.trigger = false,
+        }
+
+        let want = self.trigger && (immediate || now >= self.since + DELAY);
+        if want != self.target {
+            self.from = self.opacity(now);
+            (self.target, self.changed_at) = (want, now);
+        }
+        let opacity = self.opacity(now);
+        let settled = now.saturating_sub(self.changed_at) >= FADE;
+        self.animating = (self.trigger && !self.target) || !settled;
+        if !self.target && settled && !self.trigger {
+            self.key = None;
+        }
+        self.key.clone().map(|k| (k, opacity))
+    }
+}
+
+/// A fill that the compositor draws over the gap of a tile group: the part
+/// of the haze at its place with its shadow and the indicator of the
+/// handle, as one layer above the windows of the group
+/// (MIKSPEC-0074.R39).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fill {
+    pub rect: Rect,
+    pub vertical: bool,
+    /// The window that the fill lies directly above.
+    pub above: SurfaceId,
+    pub opacity: f32,
+}
 
 /// A handle that the pointer drags.
 #[derive(Clone, Debug)]
@@ -56,6 +146,58 @@ impl Server {
             }
         }
         None
+    }
+
+    /// The fills over the gaps of tile groups for a frame, which are drawn
+    /// above the windows of their group and below those above it
+    /// (MIKSPEC-0074.R39).
+    pub fn fills(&self) -> Vec<Fill> {
+        let now = self.clock();
+        let point = (self.pointer.x as i32, self.pointer.y as i32);
+
+        let mut hover = self.windows.tiles.hover.borrow_mut();
+        let trigger = if let Some(h) = &self.pointer.handle {
+            Some(((h.group, h.path.clone()), true))
+        } else if let Some((key, until)) = hover.keyboard.clone().filter(|(_, u)| *u > now) {
+            let _ = until;
+            Some((key, true))
+        } else {
+            self.handle_at(point, NEAR)
+                .map(|(group, path, _)| ((group, path), false))
+        };
+        let Some((key, opacity)) = hover.step(trigger, now) else {
+            return Vec::new();
+        };
+        if opacity <= 0.0 {
+            return Vec::new();
+        }
+
+        let area = self.work_area();
+        let gaps = self.windows.tiles.gaps(area);
+        let Some((_, gap)) = gaps
+            .into_iter()
+            .find(|(g, gap)| *g == key.0 && gap.path == key.1)
+        else {
+            return Vec::new();
+        };
+
+        let members = self.windows.tiles.members(key.0);
+        let stack = self.windows();
+        let Some(top) = stack.iter().rev().find(|w| members.contains(&w.surface)) else {
+            return Vec::new();
+        };
+        vec![Fill {
+            rect: gap.rect,
+            vertical: gap.direction == Direction::Vertical,
+            above: top.surface,
+            opacity,
+        }]
+    }
+
+    /// Whether a fill is waiting to appear or is fading, so that frames must
+    /// follow each other.
+    pub fn fills_animating(&self) -> bool {
+        self.windows.tiles.hover.borrow().animating
     }
 
     /// Starts the drag of the handle that a press of `button` is at, and
@@ -127,9 +269,12 @@ impl Server {
         let min = |id| self.min_size_of(id);
         let delta = if back { -STEP } else { STEP };
 
-        let Some(group) = self.windows.tiles.nudge(slot, direction, delta, area, &min) else {
+        let Some((group, path)) = self.windows.tiles.nudge(slot, direction, delta, area, &min)
+        else {
             return false;
         };
+        let until = self.clock() + KEYBOARD;
+        self.windows.tiles.hover.borrow_mut().keyboard = Some(((group, path), until));
         for id in self.windows.tiles.members(group) {
             self.fit_to_slot(id);
             self.send_final_size(id);
@@ -173,6 +318,38 @@ mod tests {
             server.fit_to_slot(id);
         }
         server
+    }
+
+    #[test]
+    fn a_fill_waits_200_ms_and_then_fades_in_over_200_ms() {
+        let key: Key = (1, vec![]);
+        let mut hover = Hover::default();
+        let at = |hover: &mut Hover, now| hover.step(Some((key.clone(), false)), now).map(|k| k.1);
+        assert_eq!(at(&mut hover, 1_000), Some(0.0));
+        assert_eq!(at(&mut hover, 1_199), Some(0.0));
+        assert!(hover.animating);
+        // The trigger has lasted 200 ms: the fade starts.
+        assert_eq!(at(&mut hover, 1_200), Some(0.0));
+        let half = at(&mut hover, 1_300).unwrap();
+        assert!(half > 0.5 && half < 1.0, "{half}");
+        assert_eq!(at(&mut hover, 1_400), Some(1.0));
+        assert!(!hover.animating);
+    }
+
+    #[test]
+    fn a_drag_shows_the_fill_at_once_and_a_lapsed_trigger_fades_it_out() {
+        let key: Key = (1, vec![]);
+        let mut hover = Hover::default();
+        hover.step(Some((key.clone(), true)), 5_000);
+        let shown = hover.step(Some((key.clone(), true)), 5_200).unwrap().1;
+        assert_eq!(shown, 1.0);
+        // No trigger: no waiting, the fade out starts and the gap is forgotten.
+        let fading = hover.step(None, 5_300).unwrap().1;
+        assert!(fading == 1.0);
+        let less = hover.step(None, 5_400).unwrap().1;
+        assert!(less < 1.0 && less > 0.0, "{less}");
+        assert_eq!(hover.step(None, 5_500).map(|k| k.1), None);
+        assert!(!hover.animating);
     }
 
     #[test]

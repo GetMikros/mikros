@@ -10,6 +10,7 @@
 //! into an output image, the release points of buffers that no surface
 //! shows any more are reached, and the image is shown.
 
+mod fills;
 mod host;
 mod imports;
 mod keys;
@@ -26,7 +27,7 @@ mod themes;
 use crate::connections;
 use crate::haze;
 use crate::restarts::{LIMIT, Restarts};
-use crate::server::{BufferId, ClientId, Cursor, Point, Rect, Server, shape_name};
+use crate::server::{BufferId, ClientId, Cursor, Point, Rect, Server, SurfaceId, shape_name};
 use crate::wayland::wire::{CHANNEL_BYTES, CHANNEL_HANDLES, Fd};
 use imports::{Importer, Store};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
@@ -638,6 +639,26 @@ impl Compositor {
             // What the frame shows, and the cursor of the client under the
             // pointer.
             let shown = self.server.borrow().shown();
+            // The fills over the gaps of tile groups, whose pictures are made
+            // now, and whether frames must follow each other for them.
+            let (gap_fills, fills_animating) = {
+                let server = self.server.borrow();
+                (server.fills(), server.fills_animating())
+            };
+            {
+                let mut store = self.store.borrow_mut();
+                for f in &gap_fills {
+                    store.ensure_fill(&self.renderer, f.rect.width, f.rect.height, f.vertical);
+                }
+                let drawn: Vec<(Rect, u32)> = gap_fills
+                    .iter()
+                    .map(|f| (f.rect, f.opacity.to_bits()))
+                    .collect();
+                if drawn != store.fills_drawn {
+                    store.fills_drawn = drawn;
+                    store.damaged_all = true;
+                }
+            }
 
             let (cursor, at) = {
                 let server = self.server.borrow();
@@ -842,27 +863,83 @@ impl Compositor {
                         under: Under::Flat,
                         haze: &[],
                         blur: &[],
+                        opacity: 1.0,
                     })
                 });
 
                 // Every toplevel is told that it is activated, so each
                 // shows the haze, as panels do.
-                let surfaces = shown.iter().filter_map(|s| {
-                    Some(Layer {
-                        pixels: store.buffers.get(&s.buffer)?.pixels(),
-                        x: s.x,
-                        y: s.y,
+                let surfaces: Vec<(SurfaceId, Layer)> = shown
+                    .iter()
+                    .filter_map(|s| {
+                        Some((
+                            s.root,
+                            Layer {
+                                pixels: store.buffers.get(&s.buffer)?.pixels(),
+                                x: s.x,
+                                y: s.y,
 
-                        size: (s.width, s.height),
-                        extent: s.extent,
-                        source: s.source,
-                        under: Under::Haze,
-                        haze: &s.haze,
-                        blur: &s.blur,
+                                size: (s.width, s.height),
+                                extent: s.extent,
+                                source: s.source,
+                                under: Under::Haze,
+                                haze: &s.haze,
+                                blur: &s.blur,
+                                opacity: 1.0,
+                            },
+                        ))
                     })
-                });
+                    .collect();
 
-                let mut layers: Vec<Layer> = wallpaper.into_iter().chain(surfaces).collect();
+                // The fill over a gap lies directly above the last layer of
+                // the window that it is above (MIKSPEC-0074.R39).
+                let margin = fills::MARGIN;
+                let fill_areas: Vec<[Rect; 1]> = gap_fills
+                    .iter()
+                    .map(|f| {
+                        [Rect {
+                            x: margin,
+                            y: margin,
+                            width: f.rect.width,
+                            height: f.rect.height,
+                        }]
+                    })
+                    .collect();
+
+                let fill_layer = |i: usize| {
+                    let f = &gap_fills[i];
+                    let key = (f.rect.width, f.rect.height, f.vertical);
+                    let pixels = store.fills.get(&key)?.pixels()?;
+                    let size = (f.rect.width + 2 * margin, f.rect.height + 2 * margin);
+                    Some(Layer {
+                        pixels,
+                        x: f.rect.x - margin,
+                        y: f.rect.y - margin,
+                        size,
+                        extent: size,
+                        source: None,
+                        under: Under::Haze,
+                        haze: &fill_areas[i],
+                        blur: &[],
+                        opacity: f.opacity,
+                    })
+                };
+
+                let mut layers: Vec<Layer> = wallpaper.into_iter().collect();
+                let last_of = |root| surfaces.iter().rposition(|(r, _)| *r == root);
+                let placed: Vec<Option<usize>> =
+                    gap_fills.iter().map(|f| last_of(f.above)).collect();
+
+                for (i, (_, layer)) in surfaces.into_iter().enumerate() {
+                    layers.push(layer);
+                    for (n, at) in placed.iter().enumerate() {
+                        if *at == Some(i)
+                            && let Some(fill) = fill_layer(n)
+                        {
+                            layers.push(fill);
+                        }
+                    }
+                }
                 if let Some((pixels, (x, y), _)) = cursor_part {
                     layers.push(Layer {
                         pixels,
@@ -875,6 +952,7 @@ impl Compositor {
                         under: Under::Flat,
                         haze: &[],
                         blur: &[],
+                        opacity: 1.0,
                     });
                 }
 
@@ -882,7 +960,7 @@ impl Compositor {
                     flat: haze::flat(store.look.scheme),
                     translucent: haze::translucent(store.look.scheme),
                 };
-                let fading = haze.as_ref().is_some_and(|h| h.fade < 1.0);
+                let fading = haze.as_ref().is_some_and(|h| h.fade < 1.0) || fills_animating;
 
                 // The image is drawn and shown where it lacks something,
                 // which a new output lacks all of; an image that lacks

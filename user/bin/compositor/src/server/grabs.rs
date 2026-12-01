@@ -109,6 +109,7 @@ impl Server {
         } else {
             self.take_restore(surface)
         };
+
         let Some(before) = before else {
             return;
         };

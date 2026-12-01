@@ -9,7 +9,7 @@
 use super::host::HostBuffer;
 use super::render::{ClientBuffer, Renderer};
 use crate::haze::Look;
-use crate::server::{BufferId, Imports, Layout, Memory, Point, TimelineId};
+use crate::server::{BufferId, Imports, Layout, Memory, Point, Rect, TimelineId};
 use crate::wayland::wire::Fd;
 use std::collections::BTreeMap;
 
@@ -32,6 +32,12 @@ pub struct Store {
 
     /// The keys of the theme that make the haze.
     pub look: Look,
+    /// The pictures of the fills over gaps, by the size of the gap and
+    /// whether it is vertical.
+    pub fills: BTreeMap<(i32, i32, bool), HostBuffer>,
+    /// The fills that the last frame drew, which a frame draws all of the
+    /// output again when they change.
+    pub fills_drawn: Vec<(Rect, u32)>,
     /// Whether the haze changed, which changes all of the output.
     pub damaged_all: bool,
     timelines: BTreeMap<TimelineId, Fd>,
@@ -93,6 +99,30 @@ impl Store {
 
         self.haze = Some(Haze { new, old, made });
         self.damaged_all = true;
+    }
+
+    /// Makes the picture of a fill over a gap of `width` by `height`
+    /// pixels, if there is none yet.
+    pub fn ensure_fill(&mut self, renderer: &Renderer, width: i32, height: i32, vertical: bool) {
+        let key = (width, height, vertical);
+        if self.fills.contains_key(&key) {
+            return;
+        }
+
+        // A drag makes a picture for each size that the gap is.
+        if self.fills.len() >= 8 {
+            for (_, old) in std::mem::take(&mut self.fills) {
+                renderer.forget_host(old);
+            }
+        }
+        let pixels = super::fills::pixels(width, height, vertical);
+        let side = 2 * super::fills::MARGIN;
+        match renderer.host_picture(&pixels, (width + side) as u32, (height + side) as u32, true) {
+            Ok(picture) => {
+                self.fills.insert(key, picture);
+            }
+            Err(e) => mikros_rt::log!(Error, "compositor: making a fill: {e:?}"),
+        }
     }
 
     /// Forgets the haze before the new one once that one has faded in.
