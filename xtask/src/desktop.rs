@@ -676,6 +676,10 @@ pub fn run_with(
     window: &Window,
     desktop_login: bool,
 ) -> Result<()> {
+    // The run drives windows with the keyboard and the pointer, snaps one to
+    // slots and, for the desktop run, logs two users in, which takes the
+    // time of two runs.
+    let timeout = timeout * 2;
     fs::create_dir_all(dir)?;
 
     let disk = dir.join("disk.img");
