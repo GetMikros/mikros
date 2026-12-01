@@ -611,6 +611,7 @@ impl Compositor {
     /// Draws and shows a frame whenever something changed.
     async fn frames(self: Rc<Self>) {
         let mut stats = crate::stats::Frames::default();
+        let mut last_start = None::<i64>;
         let mut reported = mikros_rt::objects::now();
         loop {
             self.changed.changed().await;
@@ -1023,6 +1024,9 @@ impl Compositor {
                 if let Some(rects) = &changed {
                     let took = mikros_rt::objects::now() - started;
                     stats.drawn(rects.is_none(), fading, took);
+                    if let Some(last) = last_start.replace(started) {
+                        stats.gap(started - last);
+                    }
                 }
                 (drawn, fading, next_cursor, changed)
             };
@@ -1033,7 +1037,15 @@ impl Compositor {
                 let size = output.size();
                 let held = {
                     let store = self.store.borrow();
-                    (store.buffers.len(), store.timelines_held())
+                    let (objects, surfaces, regions) = self.server.borrow().object_counts();
+                    crate::stats::Held {
+                        buffers: store.buffers.len(),
+                        timelines: store.timelines_held(),
+                        objects,
+                        surfaces,
+                        regions,
+                        acquiring: self.acquiring.borrow().len(),
+                    }
                 };
                 let slowest = self.slowest_request.take();
                 if let Some(line) = stats.report(size, held, slowest) {
@@ -1059,11 +1071,15 @@ impl Compositor {
                 self.store.borrow().reach(point);
             }
             let mut presented = false;
+            let show_started = mikros_rt::objects::now();
 
             match &changed {
                 Some(_) if !drawn_ok => {}
                 Some(changed) => match output.show(changed.as_deref()).await {
-                    Ok(()) => presented = true,
+                    Ok(()) => {
+                        presented = true;
+                        stats.shown(mikros_rt::objects::now() - show_started);
+                    }
                     Err(e) => {
                         let (w, h, r) = output.mode_shown();
                         mikros_rt::log!(

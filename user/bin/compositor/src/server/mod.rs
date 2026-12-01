@@ -578,6 +578,13 @@ impl Server {
         self.collect(imports);
     }
 
+    /// How many protocol objects the clients hold in all, and how many
+    /// surfaces and regions there are, which the log of the frames tells.
+    pub fn object_counts(&self) -> (usize, usize, usize) {
+        let objects = self.clients.values().map(|c| c.objects.len()).sum();
+        (objects, self.surfaces.len(), self.regions.len())
+    }
+
     pub fn client(&mut self, client: ClientId) -> Option<&mut Client> {
         self.clients.get_mut(&client)
     }
