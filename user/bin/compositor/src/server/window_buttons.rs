@@ -12,6 +12,8 @@ use crate::wayland::wire::{Arg, DecodeError, ObjectId};
 /// The size of the room that the buttons need, in logical pixels: three
 /// buttons of 12 by 12 with 12 between them.
 pub const ROOM: (i32, i32) = (60, 12);
+/// The size of one button, and so the distance between the buttons.
+const BUTTON: i32 = 12;
 /// Where the room lies in the window geometry until the client says.
 pub const DEFAULT_POSITION: (i32, i32) = (15, 14);
 
@@ -130,6 +132,77 @@ impl Server {
                 Ok(())
             }
             _ => unreachable!("window_buttons_request handles the buttons"),
+        }
+    }
+
+    /// The button of a window with buttons at the point `(x, y)`: the window
+    /// and the index of the button, 0 to close, 1 to minimize and 2 to
+    /// maximize or restore, when the topmost surface there belongs to that
+    /// window. Each button counts as its whole rectangle of 12 by 12 at the
+    /// room's offsets 0, 24 and 48 (MIKSPEC-0074.R40).
+    pub(super) fn window_button_at(&self, x: i32, y: i32) -> Option<(SurfaceId, u32)> {
+        let hit = self.surface_at_raw(x, y)?;
+        let root = self.subsurfaces.root_of(hit.surface);
+        let window = self.windows().into_iter().find(|w| w.surface == root)?;
+        if window.minimized || self.is_fullscreen(&window) {
+            return None;
+        }
+
+        let frame = window.frame;
+        let room = self.buttons_room(root, (frame.width, frame.height))?;
+        let (left, top) = (frame.x + room.x, frame.y + room.y);
+        (0..3).find_map(|i| {
+            let at = left + i * 2 * BUTTON;
+            let inside = (at..at + BUTTON).contains(&x) && (top..top + BUTTON).contains(&y);
+            inside.then_some((root, i as u32))
+        })
+    }
+
+    /// Takes a press of the primary button on a button of a window, and
+    /// does what the button does when it is released over the same button,
+    /// and says whether the event was one of these.
+    pub(super) fn press_window_button(&mut self, button: u32, pressed: bool) -> bool {
+        if button != super::grabs::BTN_LEFT {
+            return false;
+        }
+        let at = (self.pointer.x as i32, self.pointer.y as i32);
+
+        if pressed {
+            let Some((window, index)) = self.window_button_at(at.0, at.1) else {
+                return false;
+            };
+            self.pointer.button_down = Some((window, index));
+            return true;
+        }
+        let Some((window, index)) = self.pointer.button_down.take() else {
+            return false;
+        };
+        if self.window_button_at(at.0, at.1) == Some((window, index)) {
+            self.do_window_button(window, index);
+        }
+        true
+    }
+
+    /// What the button `index` of the window `surface` does, as the buttons
+    /// of a title bar do (MIKSPEC-0074.R32): close asks the client to close
+    /// the window, minimize minimizes it and the third button maximizes it or
+    /// restores it.
+    fn do_window_button(&mut self, surface: SurfaceId, index: u32) {
+        match index {
+            0 => self.close_window(surface),
+            1 => self.minimize_window(surface),
+            _ => {
+                let maximized = self
+                    .surfaces
+                    .get(&surface)
+                    .and_then(|s| s.xdg.as_ref())
+                    .is_some_and(|x| x.maximized);
+                if maximized {
+                    self.maximize_by_request(surface, false);
+                } else if !self.restore_window(surface) {
+                    self.maximize_window(surface);
+                }
+            }
         }
     }
 
@@ -350,12 +423,16 @@ mod tests {
     /// Maps the window of `window()` as a 100 by 50 window on a 1280 by 800
     /// screen, the way a first commit with a buffer would.
     fn map(server: &mut Server, client: &TestClient) -> SurfaceId {
+        map_sized(server, client, (100, 50))
+    }
+
+    fn map_sized(server: &mut Server, client: &TestClient, size: (u32, u32)) -> SurfaceId {
         server.set_screen((1280, 800));
         // The initial commit, then the buffer.
         client.send(server, 5, 6, vec![]);
         let surface = *server.surfaces.keys().next().unwrap();
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
-        server.buffer_sizes.insert(99, (100, 50));
+        server.buffer_sizes.insert(99, size);
         server.move_window(surface, 50, 60);
         server.windows();
         surface
@@ -432,5 +509,103 @@ mod tests {
         let (maximized, frame) = state(&mut server, surface);
         assert!(maximized);
         assert_eq!((frame.x, frame.y), (6, 6));
+    }
+
+    fn close_events(server: &mut Server, client: &TestClient) -> usize {
+        client
+            .events(server, &|id| match id {
+                7 => &xdg_toplevel::EVENTS,
+                _ => &wl_registry::EVENTS,
+            })
+            .iter()
+            .filter(|e| (e.0, e.1) == (7, 1))
+            .count()
+    }
+
+    /// A 400 by 300 window at (50, 60) whose buttons lie at (15, 14), so that
+    /// they are the 12 pixel squares at x 65, 89 and 113 and y 74.
+    fn with_buttons() -> (Server, TestClient, SurfaceId) {
+        let mut server = Server::new();
+        let client = window(&mut server);
+        get_buttons(&mut server, &client, 9);
+        let surface = map_sized(&mut server, &client, (400, 300));
+        client.drain(&mut server);
+        (server, client, surface)
+    }
+
+    fn click(server: &mut Server, from: (f64, f64), to: (f64, f64)) {
+        server.pointer_motion(from.0, from.1, 1);
+        server.pointer_button(0x110, true, 2);
+        server.pointer_motion(to.0, to.1, 3);
+        server.pointer_button(0x110, false, 4);
+    }
+
+    #[test]
+    fn each_button_counts_as_its_whole_square_and_the_client_gets_no_pointer_there() {
+        let (server, _client, surface) = with_buttons();
+        assert_eq!(server.window_button_at(65, 74), Some((surface, 0)));
+        assert_eq!(server.window_button_at(76, 85), Some((surface, 0)));
+        assert_eq!(server.window_button_at(95, 80), Some((surface, 1)));
+        assert_eq!(server.window_button_at(124, 85), Some((surface, 2)));
+        // Between the buttons, beside the row and elsewhere in the window.
+        assert_eq!(server.window_button_at(80, 80), None);
+        assert_eq!(server.window_button_at(70, 86), None);
+        assert_eq!(server.window_button_at(64, 80), None);
+        assert_eq!(server.window_button_at(300, 200), None);
+
+        assert!(server.surface_at(70, 80).is_none());
+        assert!(server.surface_at(80, 80).is_some());
+        assert!(server.surface_at(300, 200).is_some());
+    }
+
+    #[test]
+    fn a_window_without_buttons_or_in_fullscreen_has_none() {
+        let mut server = Server::new();
+        let client = window(&mut server);
+        map_sized(&mut server, &client, (400, 300));
+        assert_eq!(server.window_button_at(70, 80), None);
+
+        let mut server = Server::new();
+        let client = window(&mut server);
+        get_buttons(&mut server, &client, 9);
+        let surface2 = map_sized(&mut server, &client, (400, 300));
+        assert_eq!(server.window_button_at(70, 80), Some((surface2, 0)));
+        server.xdg_mut(surface2).unwrap().fullscreen = true;
+        assert_eq!(server.window_button_at(70, 80), None);
+    }
+
+    #[test]
+    fn the_close_button_asks_the_client_to_close_on_release_over_it() {
+        let (mut server, client, _) = with_buttons();
+        server.pointer_motion(70.0, 80.0, 1);
+        server.pointer_button(0x110, true, 2);
+        assert_eq!(close_events(&mut server, &client), 0);
+        server.pointer_button(0x110, false, 3);
+        assert_eq!(close_events(&mut server, &client), 1);
+
+        // Released elsewhere, nothing happens.
+        click(&mut server, (70.0, 80.0), (300.0, 200.0));
+        assert_eq!(close_events(&mut server, &client), 0);
+    }
+
+    #[test]
+    fn the_other_buttons_minimize_and_maximize_or_restore() {
+        let (mut server, _client, surface) = with_buttons();
+        click(&mut server, (95.0, 80.0), (95.0, 80.0));
+        assert!(server.xdg_mut(surface).unwrap().minimized);
+
+        let (mut server, _client, surface) = with_buttons();
+        let before = state(&mut server, surface).1;
+        click(&mut server, (118.0, 80.0), (118.0, 80.0));
+        let (maximized, frame) = state(&mut server, surface);
+        assert!(maximized);
+        assert_eq!((frame.x, frame.y), (6, 6));
+        // The buttons are in the maximized window now, 15 and 14 inside.
+        click(
+            &mut server,
+            (118.0 - 50.0 + 6.0, 80.0 - 60.0 + 6.0),
+            (118.0 - 50.0 + 6.0, 80.0 - 60.0 + 6.0),
+        );
+        assert_eq!(state(&mut server, surface), (false, before));
     }
 }

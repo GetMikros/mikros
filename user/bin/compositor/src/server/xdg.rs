@@ -394,7 +394,7 @@ impl Server {
     /// minimized, `unset_maximized` also for a window that is not maximized,
     /// and a `set_maximized` before the window has a buffer makes it appear
     /// maximized (MIKSPEC-0074.R40).
-    fn maximize_by_request(&mut self, id: SurfaceId, set: bool) {
+    pub(super) fn maximize_by_request(&mut self, id: SurfaceId, set: bool) {
         let mapped = self.with_window(id, |_| ()).is_some();
         let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
             return;

@@ -49,8 +49,8 @@ impl Default for Cursor {
 /// The surface that has the pointer, its client and object, and where its
 /// corner lies on the output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Focus {
-    surface: SurfaceId,
+pub(super) struct Focus {
+    pub(super) surface: SurfaceId,
     client: ClientId,
 
     object: ObjectId,
@@ -80,6 +80,9 @@ pub struct Pointer {
     entered: std::collections::BTreeMap<ClientId, u32>,
     /// The clients that got events since the last frame.
     framed: Vec<ClientId>,
+    /// The button of a window over its content that the primary button holds
+    /// down, as the window and the index of the button.
+    pub(super) button_down: Option<(SurfaceId, u32)>,
     /// The window that the pointer moves, if one is.
     pub(super) moving: Option<super::grabs::Move>,
     /// The window that the pointer resizes, if one is.
@@ -252,7 +255,17 @@ impl Server {
 
     /// The topmost window or panel whose input region holds `(x, y)`, and
     /// its corner.
-    fn surface_at(&self, x: i32, y: i32) -> Option<Focus> {
+    pub(super) fn surface_at(&self, x: i32, y: i32) -> Option<Focus> {
+        // The buttons of a window over its content take the pointer, and
+        // its client does not get it there (MIKSPEC-0074.R40).
+        if self.window_button_at(x, y).is_some() {
+            return None;
+        }
+        self.surface_at_raw(x, y)
+    }
+
+    /// As `surface_at`, with the buttons of the windows not counted.
+    pub(super) fn surface_at_raw(&self, x: i32, y: i32) -> Option<Focus> {
         // What the shape of a window clips does not take input, except
         // for its popups (MIKSPEC-0074.R38).
         let shapes: std::collections::BTreeMap<SurfaceId, super::shape::Shape> = self
@@ -586,6 +599,12 @@ impl Server {
         // A Super key before a button was not alone.
         if pressed {
             self.other_key_pressed();
+        }
+
+        // A press on a button over the content of a window is the compositor's
+        // and does its work when released over the same button.
+        if self.press_window_button(button, pressed) {
+            return;
         }
 
         // The release of the button that moves a window ends the move.
