@@ -373,6 +373,7 @@ mod tests {
             1 => &wl_display::EVENTS,
             2 => &wl_registry::EVENTS,
             4 => &wl_output::EVENTS,
+            5 => &mikros_shell_v1::EVENTS,
             6 => &mikros_toplevel_list_v1::EVENTS,
             7 => &wl_seat::EVENTS,
             id if id >= SERVER_IDS => &mikros_toplevel_handle_v1::EVENTS,

@@ -305,6 +305,7 @@ mod tests {
     fn configures(server: &mut Server, client: &TestClient) -> Vec<Vec<Arg>> {
         let events = client.events(server, &|id| match id {
             4 => &wl_output::EVENTS,
+            5 => &mikros_shell_v1::EVENTS,
             7 => &mikros_panel_v1::EVENTS,
             _ => &wl_registry::EVENTS,
         });

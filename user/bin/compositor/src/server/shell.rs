@@ -16,12 +16,12 @@ use crate::wayland::protocols::{
 use crate::wayland::wire::{Arg, DecodeError, ObjectId};
 
 impl Server {
-    /// Tells the shell object `object` of the taskbar `client` the form of
-    /// the taskbar that the user chose (MIKSPEC-0076.R28).
+    /// Tells the shell object `object` of the taskbar `client` the forms of
+    /// the taskbar that the user chose (MIKSPEC-0076.R36).
     pub(super) fn send_taskbar_form(&mut self, client: ClientId, object: ObjectId) {
-        let form = self.taskbar_form;
+        let forms = self.taskbar_forms;
         if let Some(c) = self.clients.get_mut(&client) {
-            mikros_shell_v1::send_taskbar_form(&mut c.out, object, form);
+            mikros_shell_v1::send_taskbar_form(&mut c.out, object, forms.0, forms.1);
         }
     }
 
@@ -47,15 +47,18 @@ impl Server {
         });
     }
 
-    /// Sets the form of the taskbar that the user chose, 1 for auto and 2 for
-    /// filled, and tells the taskbars when it changed (MIKSPEC-0075.R42).
-    pub fn set_taskbar_form(&mut self, form: u32) {
-        if form == self.taskbar_form || !(1..=2).contains(&form) {
+    /// Sets the forms of the taskbar that the user chose while no window is
+    /// maximized and while one is, each 1 for auto, 2 for filled, 3 for
+    /// detached and 4 for floating, and tells the taskbars when they changed
+    /// (MIKSPEC-0075.R46). A form that does not exist changes nothing.
+    pub fn set_taskbar_forms(&mut self, form: u32, maximized: u32) {
+        let forms = (form, maximized);
+        if forms == self.taskbar_forms || ![form, maximized].iter().all(|f| (1..=4).contains(f)) {
             return;
         }
-        self.taskbar_form = form;
+        self.taskbar_forms = forms;
         self.tell_role("taskbar", &|out, shell, _| {
-            mikros_shell_v1::send_taskbar_form(out, shell, form);
+            mikros_shell_v1::send_taskbar_form(out, shell, form, maximized);
         });
     }
 
@@ -296,7 +299,7 @@ mod tests {
             client.bind(&mut server, 2, &mikros_shell_v1::INTERFACE, 3);
         }
 
-        let form = |server: &mut Server, client: &TestClient| -> Vec<u32> {
+        let form = |server: &mut Server, client: &TestClient| -> Vec<(u32, u32)> {
             client
                 .events(server, &|id| match id {
                     3 => &mikros_shell_v1::EVENTS,
@@ -304,22 +307,29 @@ mod tests {
                 })
                 .iter()
                 .filter(|e| e.0 == 3 && e.1 == 1)
-                .map(|e| match e.2[0] {
-                    Arg::Uint(v) => v,
-                    _ => 0,
+                .map(|e| match (&e.2[0], &e.2[1]) {
+                    (Arg::Uint(a), Arg::Uint(b)) => (*a, *b),
+                    _ => (0, 0),
                 })
                 .collect()
         };
         // The default is auto, which only the taskbar is told.
-        assert_eq!(form(&mut server, &taskbar), [1]);
+        assert_eq!(form(&mut server, &taskbar), [(1, 1)]);
         assert!(form(&mut server, &menubar).is_empty());
 
-        server.set_taskbar_form(2);
-        assert_eq!(form(&mut server, &taskbar), [2]);
+        server.set_taskbar_forms(2, 1);
+        assert_eq!(form(&mut server, &taskbar), [(2, 1)]);
         assert!(form(&mut server, &menubar).is_empty());
-        // The same form again, and one that does not exist, tell nothing.
-        server.set_taskbar_form(2);
-        server.set_taskbar_form(7);
+        // Each of the two cases changes alone, and detached and floating
+        // exist.
+        server.set_taskbar_forms(2, 4);
+        assert_eq!(form(&mut server, &taskbar), [(2, 4)]);
+        server.set_taskbar_forms(3, 4);
+        assert_eq!(form(&mut server, &taskbar), [(3, 4)]);
+        // The same forms again, and one that does not exist, tell nothing.
+        server.set_taskbar_forms(3, 4);
+        server.set_taskbar_forms(7, 4);
+        server.set_taskbar_forms(3, 0);
         assert!(form(&mut server, &taskbar).is_empty());
     }
 

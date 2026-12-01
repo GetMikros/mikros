@@ -339,9 +339,10 @@ pub struct Server {
     activation: activation::Activation,
     /// The window lists of the shell's components.
     toplevels: toplevels::Lists,
-    /// The form of the taskbar that the user chose: 1 for auto, 2 for
-    /// filled (MIKSPEC-0075.R42).
-    taskbar_form: u32,
+    /// The forms of the taskbar that the user chose while no window is
+    /// maximized and while one is: 1 for auto, 2 for filled, 3 for
+    /// detached and 4 for floating (MIKSPEC-0075.R46).
+    taskbar_forms: (u32, u32),
     /// The file name of the wallpaper that the settings name, empty for
     /// none (MIKSPEC-0075.R44).
     wallpaper: String,
@@ -409,7 +410,7 @@ impl Server {
     /// A server with the globals that every client gets.
     pub fn new() -> Server {
         let mut server = Server {
-            taskbar_form: 1,
+            taskbar_forms: (1, 1),
             ..Server::default()
         };
         server.add_global(

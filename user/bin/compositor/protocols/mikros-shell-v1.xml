@@ -255,8 +255,9 @@
     </event>
 
     <event name="taskbar_form">
-      <description summary="MIKSPEC-0076.R33"/>
+      <description summary="MIKSPEC-0076.R36"/>
       <arg name="form" type="uint"/>
+      <arg name="maximized_form" type="uint"/>
     </event>
 
     <event name="wallpaper">

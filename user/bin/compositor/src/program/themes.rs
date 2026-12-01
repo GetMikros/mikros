@@ -69,11 +69,11 @@ fn settings(problems: &mut Vec<String>) -> (u32, Repeat, Layout) {
     (size, repeat, keyboard.layout)
 }
 
-/// The form of the taskbar that the user's file chose, 1 for auto when it
-/// chose none (MIKSPEC-0075.R42), and the name of the wallpaper that the
+/// The forms of the taskbar that the files chose while no window is maximized
+/// and while one is, 1 for auto when they chose none (MIKSPEC-0075.R46), and the name of the wallpaper that the
 /// files give, the user's key first, then the configuration's file or else
 /// the system's, empty for none (MIKSPEC-0075.R44).
-fn shell_settings(problems: &mut Vec<String>) -> (u32, String) {
+fn shell_settings(problems: &mut Vec<String>) -> ((u32, u32), String) {
     let mut read = |path: &str| {
         let text = std::fs::read(path).ok()?;
         shellconf::parse(&text)
@@ -90,8 +90,13 @@ fn shell_settings(problems: &mut Vec<String>) -> (u32, String) {
         .unwrap_or_default();
 
     let wallpaper = user.wallpaper.or(base.wallpaper);
+    let form = user.taskbar_form.or(base.taskbar_form).unwrap_or(1);
+    let maximized = user
+        .taskbar_form_maximized
+        .or(base.taskbar_form_maximized)
+        .unwrap_or(1);
     (
-        user.taskbar_form.unwrap_or(1),
+        (form, maximized),
         shellconf::wallpaper_name(wallpaper.as_deref()),
     )
 }
@@ -228,7 +233,7 @@ impl Compositor {
             self.flush_all();
         }
 
-        self.server.borrow_mut().set_taskbar_form(form);
+        self.server.borrow_mut().set_taskbar_forms(form.0, form.1);
         self.server.borrow_mut().set_wallpaper_name(&wallpaper);
         self.server
             .borrow_mut()

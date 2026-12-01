@@ -304,11 +304,11 @@ mod tests {
         let (mut server, client) = app();
         let sent = events(&mut server, &client);
         let sent: Vec<_> = sent.iter().filter(|e| e.0 == 3).collect();
-        assert_eq!(sent.len(), 8 + 18 + 1);
+        assert_eq!(sent.len(), 8 + 19 + 1);
         assert!(sent[..8].iter().all(|e| e.1 == 1));
         assert_eq!(sent[1].2, strings(&["purple", "#0066ff", "#0a84ff"]));
-        assert!(sent[8..26].iter().all(|e| e.1 == 0));
-        assert_eq!(sent[26].1, 3);
+        assert!(sent[8..27].iter().all(|e| e.1 == 0));
+        assert_eq!(sent[27].1, 3);
     }
 
     #[test]

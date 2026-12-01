@@ -98,15 +98,19 @@ const THEME: [Key; 6] = [
 ];
 
 /// The keys of `shell.yaml`.
-const SHELL: [Key; 2] = [
+const SHELL: [Key; 3] = [
+    key("taskbar_form", File::Shell, Kind::Choice(FORMS), "auto"),
     key(
-        "taskbar_form",
+        "taskbar_form_maximized",
         File::Shell,
-        Kind::Choice(&["auto", "filled"]),
+        Kind::Choice(FORMS),
         "auto",
     ),
     key("wallpaper", File::Shell, Kind::Wallpaper, ""),
 ];
+
+/// The values of the forms of the taskbar (MIKSPEC-0075.R46).
+const FORMS: &[&str] = &["auto", "detached", "floating", "filled"];
 
 /// The keys of `accessibility.yaml` for the look of the desktop.
 const LOOK: [Key; 3] = [
@@ -388,7 +392,7 @@ mod tests {
 
     #[test]
     fn knows_the_keys_that_the_requirement_names_and_no_others() {
-        assert_eq!(all().count(), 18);
+        assert_eq!(all().count(), 19);
         for name in [
             "scheme",
             "accent",
@@ -504,7 +508,7 @@ mod tests {
         layers.user[File::Theme.index()] = User::Invalid;
         assert_eq!(layers.value(key("noise")), ("4".into(), 2));
         assert!(layers.invalid(File::Theme));
-        assert_eq!(layers.values().len(), 18);
+        assert_eq!(layers.values().len(), 19);
     }
 
     #[test]
