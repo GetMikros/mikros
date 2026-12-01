@@ -12,5 +12,7 @@ mod bar;
 mod bmp;
 #[cfg(test)]
 mod draw;
+#[cfg(test)]
+mod show;
 
 fn main() {}
