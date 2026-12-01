@@ -1,0 +1,19 @@
+[package]
+name = "settings"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+mikros-wlwire = { path = "../../lib/wlwire" }
+
+[package.metadata.mikros]
+kind = "app"
+name = "Settings"
+description = "Changes the settings of the desktop"
+editions = ["desktop"]
+
+# The part that only runs on Mikros is left out of the host's tests.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mikros"))'] }

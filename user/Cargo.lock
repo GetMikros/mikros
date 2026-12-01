@@ -1765,6 +1765,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "settings"
+version = "0.0.0"
+dependencies = [
+ "mikros-wlwire",
+]
+
+[[package]]
 name = "setup"
 version = "0.0.0"
 dependencies = [
