@@ -105,10 +105,18 @@ static void handle_closed(void *data, struct mikros_toplevel_handle_v1 *h)
 		b->window = NULL;
 }
 
+/* The slot of a window in a tile group, which the probe does not use. */
+static void handle_group(void *data, struct mikros_toplevel_handle_v1 *h, uint32_t group,
+			 uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+{
+	(void)data, (void)h, (void)group, (void)x, (void)y, (void)width, (void)height;
+}
+
 static const struct mikros_toplevel_handle_v1_listener handle_listener = {
 	.title = handle_title,
 	.app_id = handle_app_id,
 	.state = handle_state,
+	.group = handle_group,
 	.output = handle_output,
 	.parent = handle_parent,
 	.done = handle_done,
