@@ -52,6 +52,12 @@ pub struct XdgState {
     /// client has not answered with a commit yet and whether it
     /// acknowledged it, and the latest size asked since (MIKSPEC-0074.R30).
     pub resizing: bool,
+    /// The buttons object of the window, whether it ever had one, which
+    /// takes away its title bar (MIKSPEC-0074.R40), and whether a buffer
+    /// was ever committed for it (MIKSPEC-0076.R35).
+    pub buttons: Option<super::window_buttons::Buttons>,
+    pub had_buttons: bool,
+    pub had_buffer: bool,
     pub(super) outstanding: Option<u32>,
     pub(super) acked: bool,
     pub(super) latest: Option<(i32, i32)>,
@@ -254,7 +260,7 @@ impl Server {
         Ok(())
     }
 
-    fn xdg_mut(&mut self, id: SurfaceId) -> Result<&mut XdgState, ProtocolError> {
+    pub(super) fn xdg_mut(&mut self, id: SurfaceId) -> Result<&mut XdgState, ProtocolError> {
         self.surface_mut(id)?
             .xdg
             .as_mut()
@@ -430,6 +436,7 @@ impl Server {
             self.configure_popup(id);
         }
         self.resize_committed(id);
+        self.buttons_committed(id);
     }
 
     /// Sends a toplevel's state to its client: the size, which is the

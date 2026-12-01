@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="mikros_window_buttons_v1">
+  <description summary="MIKSPEC-0076.R35"/>
+
+  <interface name="mikros_window_buttons_v1" version="1">
+    <description summary="MIKSPEC-0076.R35"/>
+
+    <request name="get_buttons">
+      <arg name="id" type="new_id" interface="mikros_toplevel_buttons_v1"/>
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+    </request>
+
+    <enum name="error">
+      <entry name="already_mapped" value="0"/>
+      <entry name="buttons_exists" value="1"/>
+    </enum>
+  </interface>
+
+  <interface name="mikros_toplevel_buttons_v1" version="1">
+    <description summary="MIKSPEC-0076.R35"/>
+
+    <request name="set_position">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </request>
+
+    <request name="destroy" type="destructor"/>
+
+    <event name="room">
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+  </interface>
+</protocol>
