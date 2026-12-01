@@ -331,6 +331,15 @@ impl Server {
             self.set_minimized(id, true);
             return Ok(());
         }
+        // A window that has had the buttons object maximizes and restores as
+        // its own button does (MIKSPEC-0074.R40).
+        if let xdg_toplevel::Request::SetMaximized | xdg_toplevel::Request::UnsetMaximized = decoded
+            && self.xdg_mut(id)?.had_buttons
+        {
+            let set = matches!(decoded, xdg_toplevel::Request::SetMaximized);
+            self.maximize_by_request(id, set);
+            return Ok(());
+        }
         let xdg = self.xdg_mut(id)?;
         let mut changed = false;
 
@@ -378,6 +387,37 @@ impl Server {
             self.configure_now(id, None);
         }
         Ok(())
+    }
+
+    /// `set_maximized` or `unset_maximized` of a window that has had the
+    /// buttons object: both are ignored while the window is fullscreen or
+    /// minimized, `unset_maximized` also for a window that is not maximized,
+    /// and a `set_maximized` before the window has a buffer makes it appear
+    /// maximized (MIKSPEC-0074.R40).
+    fn maximize_by_request(&mut self, id: SurfaceId, set: bool) {
+        let mapped = self.with_window(id, |_| ()).is_some();
+        let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
+            return;
+        };
+        if xdg.fullscreen || xdg.minimized || (!set && !xdg.maximized) {
+            return;
+        }
+
+        if set && !mapped {
+            xdg.maximized = true;
+            if xdg.initialized {
+                self.configure_now(id, None);
+            }
+        } else if set {
+            self.maximize_window(id);
+        } else if !self.restore_window(id) {
+            // A window that appeared maximized has no frame to go back to:
+            // its client chooses its size.
+            if let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) {
+                xdg.maximized = false;
+            }
+            self.configure_now(id, None);
+        }
     }
 
     /// Checks a commit of the surface `id` against its role.

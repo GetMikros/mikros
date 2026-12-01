@@ -315,6 +315,7 @@ mod tests {
             Some(rect(15, 14, 60, 12))
         );
         client.send(&mut server, 5, 6, vec![]);
+
         assert_eq!(
             server.buttons_room(surface, (400, 300)),
             Some(rect(30, 2, 60, 12))
@@ -344,5 +345,92 @@ mod tests {
             server.xdg_mut(surface).unwrap().buttons.unwrap().position,
             DEFAULT_POSITION
         );
+    }
+
+    /// Maps the window of `window()` as a 100 by 50 window on a 1280 by 800
+    /// screen, the way a first commit with a buffer would.
+    fn map(server: &mut Server, client: &TestClient) -> SurfaceId {
+        server.set_screen((1280, 800));
+        // The initial commit, then the buffer.
+        client.send(server, 5, 6, vec![]);
+        let surface = *server.surfaces.keys().next().unwrap();
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+        server.buffer_sizes.insert(99, (100, 50));
+        server.move_window(surface, 50, 60);
+        server.windows();
+        surface
+    }
+
+    fn state(server: &mut Server, surface: SurfaceId) -> (bool, Rect) {
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        let frame = server
+            .windows()
+            .iter()
+            .find(|w| w.surface == surface)
+            .unwrap()
+            .frame;
+        (xdg.maximized, frame)
+    }
+
+    const SET_MAXIMIZED: u16 = 9;
+    const UNSET_MAXIMIZED: u16 = 10;
+
+    #[test]
+    fn maximizes_and_restores_a_window_with_buttons_on_request() {
+        let mut server = Server::new();
+        let client = window(&mut server);
+        get_buttons(&mut server, &client, 9);
+        let surface = map(&mut server, &client);
+        let before = state(&mut server, surface).1;
+        assert_eq!(before, rect(50, 60, 100, 50));
+
+        client.send(&mut server, 7, SET_MAXIMIZED, vec![]);
+        let (maximized, frame) = state(&mut server, surface);
+        assert!(maximized);
+        // As large as the work area, which keeps a gap (MIKSPEC-0074.R32).
+        assert_eq!((frame.x, frame.y), (6, 6));
+
+        client.send(&mut server, 7, UNSET_MAXIMIZED, vec![]);
+        assert_eq!(state(&mut server, surface), (false, before));
+        // Unmaximizing a window that is not maximized changes nothing.
+        client.send(&mut server, 7, UNSET_MAXIMIZED, vec![]);
+        assert_eq!(state(&mut server, surface), (false, before));
+    }
+
+    #[test]
+    fn ignores_both_requests_while_fullscreen_or_minimized() {
+        for (fullscreen, minimized) in [(true, false), (false, true)] {
+            let mut server = Server::new();
+            let client = window(&mut server);
+            get_buttons(&mut server, &client, 9);
+            let surface = map(&mut server, &client);
+            let xdg = server.xdg_mut(surface).unwrap();
+            (xdg.fullscreen, xdg.minimized) = (fullscreen, minimized);
+
+            client.send(&mut server, 7, SET_MAXIMIZED, vec![]);
+            assert!(!server.xdg_mut(surface).unwrap().maximized);
+            server.xdg_mut(surface).unwrap().maximized = true;
+            client.send(&mut server, 7, UNSET_MAXIMIZED, vec![]);
+            assert!(server.xdg_mut(surface).unwrap().maximized);
+        }
+    }
+
+    #[test]
+    fn a_set_maximized_before_the_first_buffer_opens_the_window_maximized() {
+        let mut server = Server::new();
+        let client = window(&mut server);
+        get_buttons(&mut server, &client, 9);
+        server.set_screen((1280, 800));
+        client.send(&mut server, 7, SET_MAXIMIZED, vec![]);
+        let surface = *server.surfaces.keys().next().unwrap();
+        assert!(server.xdg_mut(surface).unwrap().maximized);
+
+        client.send(&mut server, 5, 6, vec![]);
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+        server.buffer_sizes.insert(99, (100, 50));
+        server.windows();
+        let (maximized, frame) = state(&mut server, surface);
+        assert!(maximized);
+        assert_eq!((frame.x, frame.y), (6, 6));
     }
 }
