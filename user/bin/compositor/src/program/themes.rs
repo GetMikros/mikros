@@ -17,6 +17,10 @@ use crate::shellconf;
 use crate::theme::{self, Theme};
 use std::rc::Rc;
 
+/// The time that reading the files may take before it is logged, in
+/// milliseconds.
+const SLOW_RELOAD_MS: i64 = 5;
+
 /// How often the files are read, in nanoseconds.
 const PERIOD: i64 = 1_000_000_000;
 
@@ -260,7 +264,13 @@ impl Compositor {
     /// Gives the server the theme whenever the files change it.
     pub(super) async fn themes(self: Rc<Self>) {
         loop {
+            // The reading blocks the compositor, whose frames wait for it.
+            let started = mikros_rt::objects::now();
             self.reload_settings();
+            let took = (mikros_rt::objects::now() - started) / 1_000_000;
+            if took >= SLOW_RELOAD_MS {
+                mikros_rt::log!(Info, "compositor: reading the settings took {took} ms");
+            }
 
             let next = mikros_rt::objects::now() + PERIOD;
             if self.reactor.sleep_until(next).await.is_err() {
