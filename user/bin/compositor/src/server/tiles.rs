@@ -112,6 +112,39 @@ impl Tiles {
         changed
     }
 
+    /// Moves the gap of the innermost split of direction `direction` around
+    /// the slot `slot` by `delta` pixels, as far as every window keeps the
+    /// minimum size that `min` gives (MIKSPEC-0074.R39). It returns the group
+    /// when the layout changed.
+    pub(super) fn nudge(
+        &self,
+        slot: Slot,
+        direction: super::layout::Direction,
+        delta: i32,
+        area: Rect,
+        min: &dyn Fn(SurfaceId) -> (i32, i32),
+    ) -> Option<u32> {
+        let (path, to) = {
+            let groups = self.groups.borrow();
+            let group = groups.iter().find(|g| g.id == slot.group)?;
+            let placed = group.layout.rects(area);
+            let at = placed.get(slot.index)?.path.clone();
+            let split = group.layout.innermost_split(&at, direction)?;
+            let gap = group
+                .layout
+                .gaps(area)
+                .into_iter()
+                .find(|g| g.path == split)?;
+            let middle = match direction {
+                super::layout::Direction::Vertical => gap.rect.x + gap.rect.width / 2,
+                super::layout::Direction::Horizontal => gap.rect.y + gap.rect.height / 2,
+            };
+            (split, f64::from(middle + delta))
+        };
+        self.drag(slot.group, &path, to, area, min)
+            .then_some(slot.group)
+    }
+
     /// The window in `slot`, if there is one.
     pub(super) fn occupant(&self, slot: Slot) -> Option<SurfaceId> {
         let groups = self.groups.borrow();

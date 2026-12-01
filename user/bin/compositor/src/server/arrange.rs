@@ -4,7 +4,7 @@
 //! output use them. A maximized or snapped window gives back the frame it had
 //! before when it is restored.
 
-use super::layout::Place;
+use super::layout::{Direction, Place};
 use super::{Server, SurfaceId};
 
 /// The evdev codes of the keys of the shortcuts (MIKSPEC-0074.R13).
@@ -150,6 +150,23 @@ impl Server {
         let window = self.keyboard_focus();
 
         let handled = match key {
+            KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT
+                if super_keys
+                    && (self.keyboard_pressed(KEY_LEFTCTRL)
+                        || self.keyboard_pressed(KEY_RIGHTCTRL)) =>
+            {
+                // Super, Ctrl and an arrow move a split of the group of the
+                // focused window (MIKSPEC-0074.R39).
+                if let Some(surface) = window {
+                    let direction = match key {
+                        KEY_LEFT | KEY_RIGHT => Direction::Vertical,
+                        _ => Direction::Horizontal,
+                    };
+                    self.move_split(surface, direction, matches!(key, KEY_LEFT | KEY_UP));
+                }
+                true
+            }
+
             KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT if super_keys => {
                 if let Some(surface) = window {
                     match key {

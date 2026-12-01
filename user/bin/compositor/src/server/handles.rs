@@ -10,6 +10,9 @@ use super::{Rect, Server, SurfaceId};
 /// pixels.
 const NEAR: i32 = 4;
 
+/// How far a keyboard move of a split goes, in logical pixels.
+const STEP: i32 = 24;
+
 /// The evdev code of the primary button.
 const BTN_LEFT: u32 = 0x110;
 
@@ -108,6 +111,32 @@ impl Server {
         true
     }
 
+    /// Moves the split around the window of `surface` by 24 logical pixels
+    /// toward the start of the group for Left and Up and toward its end for
+    /// Right and Down, and says whether it changed (MIKSPEC-0074.R39).
+    pub(super) fn move_split(
+        &mut self,
+        surface: SurfaceId,
+        direction: Direction,
+        back: bool,
+    ) -> bool {
+        let Some(slot) = self.with_window(surface, |w| w.snapped).flatten() else {
+            return false;
+        };
+        let area = self.work_area();
+        let min = |id| self.min_size_of(id);
+        let delta = if back { -STEP } else { STEP };
+
+        let Some(group) = self.windows.tiles.nudge(slot, direction, delta, area, &min) else {
+            return false;
+        };
+        for id in self.windows.tiles.members(group) {
+            self.fit_to_slot(id);
+            self.send_final_size(id);
+        }
+        true
+    }
+
     /// Ends the drag of a handle when `button` is the button that dragged it,
     /// and says whether it did. The clients of the windows are told their
     /// final sizes at once (MIKSPEC-0074.R30).
@@ -170,6 +199,35 @@ mod tests {
         assert_eq!(frame(&server, 3).width, 1280 - 6 - 403);
         server.pointer_button(BTN_LEFT, false, 4);
         assert!(server.pointer.handle.is_none());
+    }
+
+    fn chord(server: &mut Server, keys: &[u32]) {
+        for &key in keys {
+            server.keyboard_key(key, true, 0, Default::default());
+        }
+        for &key in keys.iter().rev() {
+            server.keyboard_key(key, false, 0, Default::default());
+        }
+    }
+
+    #[test]
+    fn super_ctrl_and_an_arrow_move_the_split_of_the_focused_window_by_24_pixels() {
+        let mut server = fitted();
+        server.focus_keyboard(Some(1));
+        chord(&mut server, &[125, 29, 106]);
+        assert_eq!(frame(&server, 1).width, 631 + 24);
+        assert_eq!(frame(&server, 3).x, 643 + 24);
+        chord(&mut server, &[125, 29, 105]);
+        chord(&mut server, &[125, 29, 105]);
+        assert_eq!(frame(&server, 1).width, 631 - 24);
+        // The window on the other side moves the same split the same way.
+        server.focus_keyboard(Some(3));
+        chord(&mut server, &[125, 29, 106]);
+        assert_eq!(frame(&server, 1).width, 631);
+        // Up and Down have no horizontal split to move here.
+        chord(&mut server, &[125, 29, 108]);
+        assert_eq!(frame(&server, 1).width, 631);
+        assert_eq!(frame(&server, 1).height, 788);
     }
 
     #[test]

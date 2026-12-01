@@ -360,6 +360,19 @@ impl Layout {
         changed
     }
 
+    /// The path of the innermost split of direction `direction` that has
+    /// the slot at `slot` in one of its parts.
+    pub fn innermost_split(&self, slot: &[bool], direction: Direction) -> Option<Path> {
+        (0..slot.len())
+            .rev()
+            .find_map(|k| match self.node_at(&slot[..k]) {
+                Some(Node::Split { direction: d, .. }) if *d == direction => {
+                    Some(slot[..k].to_vec())
+                }
+                _ => None,
+            })
+    }
+
     fn node_at(&self, path: &[bool]) -> Option<&Node> {
         let mut node = &self.root;
         for &side in path {
@@ -700,6 +713,28 @@ mod tests {
         let before = layout.clone();
         assert!(!layout.drag_split(&[], 500.0, AREA, &big));
         assert_eq!(layout, before);
+    }
+
+    #[test]
+    fn finds_the_innermost_split_of_a_direction_around_a_slot() {
+        let layout = Layout::new(Preset::BigLeft, AREA);
+        // The upper right slot has a horizontal split, then the vertical one.
+        assert_eq!(
+            layout.innermost_split(&[true, false], Direction::Horizontal),
+            Some(vec![true])
+        );
+        assert_eq!(
+            layout.innermost_split(&[true, false], Direction::Vertical),
+            Some(vec![])
+        );
+        assert_eq!(
+            layout.innermost_split(&[false], Direction::Horizontal),
+            None
+        );
+        assert_eq!(
+            layout.innermost_split(&[false], Direction::Vertical),
+            Some(vec![])
+        );
     }
 
     #[test]
