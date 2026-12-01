@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#define VK_USE_PLATFORM_MIKROS
 #include <vulkan/vulkan.h>
 
 constexpr uint32_t kSize = 64;
@@ -22,7 +23,14 @@ inline int fail(int step, const char* what) {
     return step;
 }
 
+// What the handles of the image's memory and of the timeline are: descriptors,
+// which the extensions of the KHR make, or the handles of the kernel, which
+// the extensions of Mikros make. A kernel handle is a small number, so that it
+// fits the `int` that this test uses for both.
+enum class Handles { Fd, Mikros };
+
 struct Producer {
+    Handles handles = Handles::Fd;
     VkInstance instance = VK_NULL_HANDLE;
     VkPhysicalDevice physical = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
@@ -53,12 +61,29 @@ struct Producer {
     PFN_vkGetSemaphoreFdKHR getSemaphoreFd = nullptr;
     PFN_vkImportSemaphoreFdKHR importSemaphoreFd = nullptr;
     PFN_vkWaitSemaphoresKHR waitSemaphores = nullptr;
+    PFN_vkGetMemoryHandleMIKROS getMemoryHandle = nullptr;
+    PFN_vkGetSemaphoreHandleMIKROS getSemaphoreHandle = nullptr;
+    PFN_vkImportSemaphoreHandleMIKROS importSemaphoreHandle = nullptr;
 };
 
 // Steps 1 to 7 of the test: the device, the image with its memory and the
 // timeline, the handles of those, and a first clear of the image to red that
-// signals the timeline to 1. Returns 0, or the step that failed.
-int make_producer(Producer& p, int* memoryHandle, int* timelineHandle);
+// signals the timeline to 1. The handles are of the kind that `handles` says,
+// and each is the caller's to close. Returns 0, or the step that failed.
+int make_producer(Producer& p, Handles handles, int* memoryHandle, int* timelineHandle);
+
+// Makes another handle of the image's memory, which the caller owns.
+bool producer_memory_handle(Producer& p, int* handle);
+
+// Makes another handle of the timeline, which the caller owns.
+bool producer_timeline_handle(Producer& p, int* handle);
+
+// Closes a handle of the kind `handles`.
+void close_handle(Handles handles, int handle);
+
+// Makes a duplicate of a handle of the kind `handles` that keeps all its rights,
+// or returns -1.
+int duplicate_handle(Handles handles, int handle);
 
 // Clears the image, which is in the layout `from`, to the colour, and signals
 // the timeline to `value`. The image is left in a layout that a shader reads.
@@ -71,7 +96,7 @@ bool producer_pixels_are(Producer& p, VkImageLayout from, const uint8_t (&expect
                          int* wrong);
 
 // Imports the semaphore that Dawn exports into a timeline of the producer, the
-// first time, and waits for `value` on it.
+// first time, and waits for `value` on it. The handle stays the caller's.
 bool producer_waits(Producer& p, int handle, uint64_t value);
 
 #endif  // USER_TESTS_DAWN_SHARED_PRODUCER_H_

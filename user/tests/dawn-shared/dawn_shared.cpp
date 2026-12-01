@@ -9,8 +9,17 @@
 // back. Then the producer clears the image again and signals 2, and a second
 // round checks that the values grow and that Dawn's semaphore stays the same.
 //
+// The run is made twice. The first time the handles are file descriptors, with
+// the extensions of the KHR; the second time they are kernel handles of Mikros,
+// with VK_MIKROS_external_memory_handle and VK_MIKROS_external_semaphore_handle,
+// and the memory and the timeline are imported by the descriptors of Dawn for
+// those, the memory as a memory object. The second run also imports a second
+// image, which another producer makes, into the same Dawn device and draws to
+// the first only, and checks that the token handle type is refused.
+//
 // It prints a line for each step and exits with 0 when every pixel is right,
-// and with the number of the first step that failed otherwise.
+// and with the number of the first step that failed otherwise, which is 100
+// more for the run with kernel handles.
 //
 // Steps: 1 Vulkan instance, 2 physical device, 3 device, 4 image and memory,
 // 5 the memory's handle, 6 the timeline and its handle, 7 the producer's
@@ -20,7 +29,9 @@
 // 25 the producer's wait, 26 a wrong pixel of the producer's read, 30 the
 // producer's second clear, 31 second begin access, 32 a wrong second pixel,
 // 33 second end access, 34 a value that did not grow, 35 the producer's second
-// wait, 40 an error or a lost device that Dawn reported.
+// wait, 40 an error or a lost device that Dawn reported, 51 the second image's
+// producer or import, 52 a wrong pixel of it before the drawing, 53 its end
+// access or a wrong pixel of it after, 54 the token that was not refused.
 
 #include <dawn/webgpu.h>
 #include <stdint.h>
@@ -28,7 +39,6 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-#include <vulkan/vulkan.h>
 
 #include "producer.h"
 
@@ -115,6 +125,21 @@ void on_device(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView
     result->done = true;
 }
 
+struct Scope {
+    WGPUErrorType type = WGPUErrorType_NoError;
+    bool done = false;
+};
+
+void on_scope(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView message,
+              void* user, void*) {
+    auto* result = static_cast<Scope*>(user);
+    result->type = status == WGPUPopErrorScopeStatus_Success ? type : WGPUErrorType_Unknown;
+    result->done = true;
+    if (type != WGPUErrorType_NoError) {
+        print("expected error", message);
+    }
+}
+
 struct Mapping {
     WGPUMapAsyncStatus status = WGPUMapAsyncStatus_Error;
     bool done = false;
@@ -145,11 +170,18 @@ bool wait_for(WGPUInstance instance, const bool& done) {
 }
 
 struct Consumer {
+    Handles handles = Handles::Fd;
     WGPUInstance instance = nullptr;
     WGPUAdapter adapter = nullptr;
     WGPUDevice device = nullptr;
     WGPUQueue queue = nullptr;
     WGPUBuffer readback = nullptr;
+};
+
+// An image that a producer made and Dawn imports: the producer, and what Dawn
+// makes of its handles.
+struct Image {
+    Producer producer;
     WGPUSharedTextureMemory memory = nullptr;
     WGPUSharedFence fence = nullptr;
     WGPUTexture texture = nullptr;
@@ -157,7 +189,7 @@ struct Consumer {
 
 // Begins access to the texture after the fence's value `value`, with the
 // layouts that the producer left the image in.
-bool begin_access(Consumer& c, uint64_t value, int32_t layout) {
+bool begin_access(Image& image, uint64_t value, int32_t layout) {
     WGPUSharedTextureMemoryVkImageLayoutBeginState layouts = {};
     layouts.chain.sType = WGPUSType_SharedTextureMemoryVkImageLayoutBeginState;
     layouts.oldLayout = layout;
@@ -166,18 +198,19 @@ bool begin_access(Consumer& c, uint64_t value, int32_t layout) {
     begin.nextInChain = &layouts.chain;
     begin.initialized = true;
     begin.fenceCount = 1;
-    begin.fences = &c.fence;
+    begin.fences = &image.fence;
     begin.signaledValueCount = 1;
     begin.signaledValues = &value;
-    return wgpuSharedTextureMemoryBeginAccess(c.memory, c.texture, &begin) == WGPUStatus_Success;
+    return wgpuSharedTextureMemoryBeginAccess(image.memory, image.texture, &begin) ==
+           WGPUStatus_Success;
 }
 
 // Copies the texture into the buffer and counts the pixels that are not
 // `expected`.
-bool consumer_pixels_are(Consumer& c, const uint8_t (&expected)[4], int* wrong) {
+bool consumer_pixels_are(Consumer& c, Image& image, const uint8_t (&expected)[4], int* wrong) {
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(c.device, nullptr);
     WGPUTexelCopyTextureInfo source = {};
-    source.texture = c.texture;
+    source.texture = image.texture;
     source.aspect = WGPUTextureAspect_All;
     WGPUTexelCopyBufferInfo destination = {};
     destination.buffer = c.readback;
@@ -222,8 +255,8 @@ bool consumer_pixels_are(Consumer& c, const uint8_t (&expected)[4], int* wrong) 
 }
 
 // A render pass that clears the texture to green.
-bool draw_green(Consumer& c) {
-    WGPUTextureView view = wgpuTextureCreateView(c.texture, nullptr);
+bool draw_green(Consumer& c, Image& image) {
+    WGPUTextureView view = wgpuTextureCreateView(image.texture, nullptr);
     if (!view) {
         return false;
     }
@@ -251,29 +284,43 @@ bool draw_green(Consumer& c) {
     return true;
 }
 
-// Ends access and exports what Dawn gives: the handle of its semaphore, which
-// stays open, the value to wait for and the layout to read the image from.
-bool end_access(Consumer& c, int* handle, uint64_t* value, int32_t* layout) {
+// Ends access and exports what Dawn gives: a duplicate of the handle of its
+// semaphore, which the caller closes, the value to wait for and the layout to
+// read the image from.
+bool end_access(Consumer& c, Image& image, int* handle, uint64_t* value, int32_t* layout) {
     WGPUSharedTextureMemoryVkImageLayoutEndState layouts = {};
     layouts.chain.sType = WGPUSType_SharedTextureMemoryVkImageLayoutEndState;
     WGPUSharedTextureMemoryEndAccessState end = {};
     end.nextInChain = &layouts.chain;
-    if (wgpuSharedTextureMemoryEndAccess(c.memory, c.texture, &end) != WGPUStatus_Success ||
+    if (wgpuSharedTextureMemoryEndAccess(image.memory, image.texture, &end) !=
+            WGPUStatus_Success ||
         end.fenceCount != 1 || end.signaledValueCount != 1) {
         printf("dawn-shared: end access gave %zu fences and %zu values\n", end.fenceCount,
                end.signaledValueCount);
         return false;
     }
-    WGPUSharedFenceVkSemaphoreOpaqueFDExportInfo fd = {};
-    fd.chain.sType = WGPUSType_SharedFenceVkSemaphoreOpaqueFDExportInfo;
-    fd.handle = -1;
+    bool ok = false;
+    int exported = -1;
     WGPUSharedFenceExportInfo info = {};
-    info.nextInChain = &fd.chain;
-    wgpuSharedFenceExportInfo(end.fences[0], &info);
-    const bool ok = info.type == WGPUSharedFenceType_VkSemaphoreOpaqueFD && fd.handle >= 0;
+    if (c.handles == Handles::Mikros) {
+        WGPUSharedFenceVkSemaphoreMikrosHandleExportInfo kernel = {};
+        kernel.chain.sType = WGPUSType_SharedFenceVkSemaphoreMikrosHandleExportInfo;
+        info.nextInChain = &kernel.chain;
+        wgpuSharedFenceExportInfo(end.fences[0], &info);
+        ok = info.type == WGPUSharedFenceType_VkSemaphoreMikrosHandle && kernel.handle != 0;
+        exported = static_cast<int>(kernel.handle);
+    } else {
+        WGPUSharedFenceVkSemaphoreOpaqueFDExportInfo fd = {};
+        fd.chain.sType = WGPUSType_SharedFenceVkSemaphoreOpaqueFDExportInfo;
+        fd.handle = -1;
+        info.nextInChain = &fd.chain;
+        wgpuSharedFenceExportInfo(end.fences[0], &info);
+        ok = info.type == WGPUSharedFenceType_VkSemaphoreOpaqueFD && fd.handle >= 0;
+        exported = fd.handle;
+    }
     if (ok) {
         // The handle is Dawn's: the producer works on a duplicate.
-        *handle = dup(fd.handle);
+        *handle = duplicate_handle(c.handles, exported);
         *value = end.signaledValues[0];
         *layout = layouts.newLayout;
     }
@@ -281,20 +328,128 @@ bool end_access(Consumer& c, int* handle, uint64_t* value, int32_t* layout) {
     return ok && *handle >= 0;
 }
 
-}  // namespace
+// Imports the memory and the timeline of `image`'s producer, which Dawn
+// duplicates, so that the handles stay the producer's, and makes the texture.
+// Returns 0, or the step that failed.
+int import_image(Consumer& c, Image& image, int memoryHandle, int timelineHandle,
+                 const char* name) {
+    const Producer& producer = image.producer;
+    WGPUSharedTextureMemoryDescriptor memoryImport = {};
+    memoryImport.label = text(name);
+    WGPUSharedTextureMemoryOpaqueFDDescriptor fdDescriptor = {};
+    WGPUSharedTextureMemoryMikrosHandleDescriptor kernelDescriptor = {};
+    if (c.handles == Handles::Mikros) {
+        kernelDescriptor.chain.sType = WGPUSType_SharedTextureMemoryMikrosHandleDescriptor;
+        kernelDescriptor.vkImageCreateInfo = &producer.imageInfo;
+        kernelDescriptor.memoryHandle = static_cast<uint32_t>(memoryHandle);
+        kernelDescriptor.handleType = WGPUSharedTextureMemoryMikrosHandleType_MemoryObject;
+        kernelDescriptor.memoryTypeIndex = producer.memoryTypeIndex;
+        kernelDescriptor.allocationSize = producer.allocationSize;
+        kernelDescriptor.dedicatedAllocation = true;
+        memoryImport.nextInChain = &kernelDescriptor.chain;
+    } else {
+        fdDescriptor.chain.sType = WGPUSType_SharedTextureMemoryOpaqueFDDescriptor;
+        fdDescriptor.vkImageCreateInfo = &producer.imageInfo;
+        fdDescriptor.memoryFD = memoryHandle;
+        fdDescriptor.memoryTypeIndex = producer.memoryTypeIndex;
+        fdDescriptor.allocationSize = producer.allocationSize;
+        fdDescriptor.dedicatedAllocation = true;
+        memoryImport.nextInChain = &fdDescriptor.chain;
+    }
+    image.memory = wgpuDeviceImportSharedTextureMemory(c.device, &memoryImport);
+    if (!image.memory) {
+        return fail(14, "the memory was not imported");
+    }
+    printf("dawn-shared: the memory of %s was imported\n", name);
 
-int main() {
-    setvbuf(stdout, nullptr, _IONBF, 0);
-    printf("dawn-shared: start\n");
+    WGPUSharedFenceDescriptor fenceImport = {};
+    fenceImport.label = text(name);
+    WGPUSharedFenceVkSemaphoreOpaqueFDDescriptor fdFence = {};
+    WGPUSharedFenceVkSemaphoreMikrosHandleDescriptor kernelFence = {};
+    if (c.handles == Handles::Mikros) {
+        kernelFence.chain.sType = WGPUSType_SharedFenceVkSemaphoreMikrosHandleDescriptor;
+        kernelFence.handle = static_cast<uint32_t>(timelineHandle);
+        fenceImport.nextInChain = &kernelFence.chain;
+    } else {
+        fdFence.chain.sType = WGPUSType_SharedFenceVkSemaphoreOpaqueFDDescriptor;
+        fdFence.handle = timelineHandle;
+        fenceImport.nextInChain = &fdFence.chain;
+    }
+    image.fence = wgpuDeviceImportSharedFence(c.device, &fenceImport);
+    if (!image.fence) {
+        return fail(15, "the timeline was not imported as a fence");
+    }
+    image.texture = wgpuSharedTextureMemoryCreateTexture(image.memory, nullptr);
+    if (!image.texture) {
+        return fail(16, "no texture");
+    }
+    printf("dawn-shared: the timeline of %s was imported and its texture created\n", name);
+    return 0;
+}
 
-    Producer producer;
+void release_image(Image& image) {
+    if (image.texture) {
+        wgpuTextureRelease(image.texture);
+    }
+    if (image.fence) {
+        wgpuSharedFenceRelease(image.fence);
+    }
+    if (image.memory) {
+        wgpuSharedTextureMemoryRelease(image.memory);
+    }
+}
+
+// Makes an image of `handles`' kind from a producer, imports it, and closes the
+// producer's handles, which Dawn has duplicated.
+int make_image(Consumer& c, Image& image, const char* name) {
     int memoryHandle = -1;
     int timelineHandle = -1;
-    if (int step = make_producer(producer, &memoryHandle, &timelineHandle)) {
+    if (int step = make_producer(image.producer, c.handles, &memoryHandle, &timelineHandle)) {
         return step;
     }
+    const int step = import_image(c, image, memoryHandle, timelineHandle, name);
+    close_handle(c.handles, memoryHandle);
+    close_handle(c.handles, timelineHandle);
+    return step;
+}
 
+// Imports a memory object of the Mikros kind as a token, which Dawn has to
+// refuse. A failed import gives an error object and not nothing, so the refusal
+// is the validation error that an error scope catches. Returns whether it
+// refused.
+bool token_is_refused(Consumer& c, const Producer& producer, int memoryHandle) {
+    WGPUSharedTextureMemoryMikrosHandleDescriptor descriptor = {};
+    descriptor.chain.sType = WGPUSType_SharedTextureMemoryMikrosHandleDescriptor;
+    descriptor.vkImageCreateInfo = &producer.imageInfo;
+    descriptor.memoryHandle = static_cast<uint32_t>(memoryHandle);
+    descriptor.handleType = WGPUSharedTextureMemoryMikrosHandleType_Token;
+    descriptor.memoryTypeIndex = producer.memoryTypeIndex;
+    descriptor.allocationSize = producer.allocationSize;
+    descriptor.dedicatedAllocation = true;
+    WGPUSharedTextureMemoryDescriptor import = {};
+    import.nextInChain = &descriptor.chain;
+    import.label = text("token");
+
+    wgpuDevicePushErrorScope(c.device, WGPUErrorFilter_Validation);
+    WGPUSharedTextureMemory memory = wgpuDeviceImportSharedTextureMemory(c.device, &import);
+    if (memory) {
+        wgpuSharedTextureMemoryRelease(memory);
+    }
+    Scope scope;
+    WGPUPopErrorScopeCallbackInfo info = {};
+    info.mode = WGPUCallbackMode_AllowProcessEvents;
+    info.callback = on_scope;
+    info.userdata1 = &scope;
+    wgpuDevicePopErrorScope(c.device, info);
+    return wait_for(c.instance, scope.done) && scope.type == WGPUErrorType_Validation;
+}
+
+// One run of the test with handles of the kind `handles`. Returns 0, or the
+// step that failed.
+int run(Handles handles) {
+    const bool kernel = handles == Handles::Mikros;
     Consumer c;
+    c.handles = handles;
     c.instance = wgpuCreateInstance(nullptr);
     if (!c.instance) {
         return fail(10, "wgpuCreateInstance returned nothing");
@@ -311,12 +466,15 @@ int main() {
         return fail(11, "no adapter");
     }
     c.adapter = adapter.adapter;
-    const WGPUFeatureName features[] = {WGPUFeatureName_SharedTextureMemoryOpaqueFD,
-                                        WGPUFeatureName_SharedFenceVkSemaphoreOpaqueFD};
-    for (WGPUFeatureName feature : features) {
-        if (!wgpuAdapterHasFeature(c.adapter, feature)) {
+    const WGPUFeatureName fdFeatures[] = {WGPUFeatureName_SharedTextureMemoryOpaqueFD,
+                                          WGPUFeatureName_SharedFenceVkSemaphoreOpaqueFD};
+    const WGPUFeatureName kernelFeatures[] = {WGPUFeatureName_SharedTextureMemoryMikrosHandle,
+                                              WGPUFeatureName_SharedFenceVkSemaphoreMikrosHandle};
+    const WGPUFeatureName* features = kernel ? kernelFeatures : fdFeatures;
+    for (int i = 0; i < 2; i++) {
+        if (!wgpuAdapterHasFeature(c.adapter, features[i])) {
             printf("dawn-shared: the adapter lacks the feature 0x%x\n",
-                   static_cast<unsigned>(feature));
+                   static_cast<unsigned>(features[i]));
             return fail(13, "the adapter does not offer the shared texture and fence features");
         }
     }
@@ -348,45 +506,25 @@ int main() {
     bufferDescriptor.size = kImageBytes;
     c.readback = wgpuDeviceCreateBuffer(c.device, &bufferDescriptor);
 
-    WGPUSharedTextureMemoryOpaqueFDDescriptor memoryDescriptor = {};
-    memoryDescriptor.chain.sType = WGPUSType_SharedTextureMemoryOpaqueFDDescriptor;
-    memoryDescriptor.vkImageCreateInfo = &producer.imageInfo;
-    memoryDescriptor.memoryFD = memoryHandle;
-    memoryDescriptor.memoryTypeIndex = producer.memoryTypeIndex;
-    memoryDescriptor.allocationSize = producer.allocationSize;
-    memoryDescriptor.dedicatedAllocation = true;
-    WGPUSharedTextureMemoryDescriptor memoryImport = {};
-    memoryImport.nextInChain = &memoryDescriptor.chain;
-    memoryImport.label = text("producer image");
-    c.memory = wgpuDeviceImportSharedTextureMemory(c.device, &memoryImport);
-    if (!c.memory) {
-        return fail(14, "the memory was not imported");
+    Image image;
+    if (int step = make_image(c, image, "producer image")) {
+        return step;
     }
-    printf("dawn-shared: the memory was imported\n");
-
-    // The fence takes the descriptor: the producer keeps its own.
-    WGPUSharedFenceVkSemaphoreOpaqueFDDescriptor fenceDescriptor = {};
-    fenceDescriptor.chain.sType = WGPUSType_SharedFenceVkSemaphoreOpaqueFDDescriptor;
-    fenceDescriptor.handle = dup(timelineHandle);
-    WGPUSharedFenceDescriptor fenceImport = {};
-    fenceImport.nextInChain = &fenceDescriptor.chain;
-    fenceImport.label = text("producer timeline");
-    c.fence = wgpuDeviceImportSharedFence(c.device, &fenceImport);
-    if (!c.fence) {
-        return fail(15, "the timeline was not imported as a fence");
+    // The second image of the run with kernel handles, another producer's, which
+    // the same device imports.
+    Image backdrop;
+    if (kernel) {
+        if (make_image(c, backdrop, "backdrop") != 0) {
+            return fail(51, "the second image was not made and imported");
+        }
     }
-    c.texture = wgpuSharedTextureMemoryCreateTexture(c.memory, nullptr);
-    if (!c.texture) {
-        return fail(16, "no texture");
-    }
-    printf("dawn-shared: the timeline was imported and the texture created\n");
 
     const int32_t readable = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    if (!begin_access(c, 1, readable)) {
+    if (!begin_access(image, 1, readable)) {
         return fail(17, "begin access failed");
     }
     int wrong = 0;
-    if (!consumer_pixels_are(c, kRed, &wrong)) {
+    if (!consumer_pixels_are(c, image, kRed, &wrong)) {
         return fail(20, "Dawn could not read the pixels");
     }
     if (wrong != 0) {
@@ -394,23 +532,31 @@ int main() {
         return fail(21, "Dawn did not see the producer's clear");
     }
     printf("dawn-shared: Dawn read the producer's red pixels\n");
+    if (kernel) {
+        // Both images are in use on the one device, and the second is read.
+        if (!begin_access(backdrop, 1, readable) ||
+            !consumer_pixels_are(c, backdrop, kRed, &wrong) || wrong != 0) {
+            return fail(52, "Dawn did not see the second image's clear");
+        }
+        printf("dawn-shared: Dawn read the second image's red pixels\n");
+    }
 
-    if (!draw_green(c)) {
+    if (!draw_green(c, image)) {
         return fail(22, "the drawing failed");
     }
     int handle = -1;
     uint64_t value = 0;
     int32_t layout = 0;
-    if (!end_access(c, &handle, &value, &layout)) {
+    if (!end_access(c, image, &handle, &value, &layout)) {
         return fail(23, "end access failed");
     }
     printf("dawn-shared: end access gave the value %llu, handle %d, layout %d\n",
            static_cast<unsigned long long>(value), handle, layout);
-    if (!producer_waits(producer, handle, value)) {
+    if (!producer_waits(image.producer, handle, value)) {
         return fail(25, "the producer could not wait for Dawn's semaphore");
     }
-    close(handle);
-    if (!producer_pixels_are(producer, static_cast<VkImageLayout>(layout), kGreen, &wrong)) {
+    close_handle(handles, handle);
+    if (!producer_pixels_are(image.producer, static_cast<VkImageLayout>(layout), kGreen, &wrong)) {
         return fail(25, "the producer could not read the pixels");
     }
     if (wrong != 0) {
@@ -419,15 +565,34 @@ int main() {
     }
     printf("dawn-shared: the producer read Dawn's green pixels\n");
 
+    if (kernel) {
+        // The second image was only read: its producer still sees red.
+        int backdrop_handle = -1;
+        uint64_t backdrop_value = 0;
+        int32_t backdrop_layout = 0;
+        if (!end_access(c, backdrop, &backdrop_handle, &backdrop_value, &backdrop_layout) ||
+            !producer_waits(backdrop.producer, backdrop_handle, backdrop_value)) {
+            return fail(53, "the second image's end access failed");
+        }
+        close_handle(handles, backdrop_handle);
+        if (!producer_pixels_are(backdrop.producer, static_cast<VkImageLayout>(backdrop_layout),
+                                 kRed, &wrong) ||
+            wrong != 0) {
+            return fail(53, "the second image changed");
+        }
+        printf("dawn-shared: the second image is still red\n");
+    }
+
     // A second round, in which the producer signals the value 2.
     // The producer's read left the image in the layout of a transfer source.
-    if (!producer_clear(producer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0.0f, 0.0f, 1.0f, 2)) {
+    if (!producer_clear(image.producer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0.0f, 0.0f, 1.0f,
+                        2)) {
         return fail(30, "the second clear was not submitted");
     }
-    if (!begin_access(c, 2, readable)) {
+    if (!begin_access(image, 2, readable)) {
         return fail(31, "the second begin access failed");
     }
-    if (!consumer_pixels_are(c, kBlue, &wrong)) {
+    if (!consumer_pixels_are(c, image, kBlue, &wrong)) {
         return fail(32, "Dawn could not read the pixels again");
     }
     if (wrong != 0) {
@@ -438,7 +603,7 @@ int main() {
     int second_handle = -1;
     uint64_t second_value = 0;
     int32_t second_layout = 0;
-    if (!end_access(c, &second_handle, &second_value, &second_layout)) {
+    if (!end_access(c, image, &second_handle, &second_value, &second_layout)) {
         return fail(33, "the second end access failed");
     }
     printf("dawn-shared: the second end access gave the value %llu\n",
@@ -446,17 +611,29 @@ int main() {
     if (second_value <= value) {
         return fail(34, "the value did not grow");
     }
-    if (!producer_waits(producer, second_handle, second_value)) {
+    if (!producer_waits(image.producer, second_handle, second_value)) {
         return fail(35, "the producer could not wait for the second value");
     }
-    close(second_handle);
+    close_handle(handles, second_handle);
     printf("dawn-shared: the producer waited for the value %llu\n",
            static_cast<unsigned long long>(second_value));
 
+    if (kernel) {
+        int memoryHandle = -1;
+        if (!producer_memory_handle(image.producer, &memoryHandle)) {
+            return fail(54, "the memory has no second handle");
+        }
+        const bool refused = token_is_refused(c, image.producer, memoryHandle);
+        close_handle(handles, memoryHandle);
+        if (!refused) {
+            return fail(54, "the token was not refused");
+        }
+        printf("dawn-shared: the token handle type was refused\n");
+    }
+
     g_finished = true;
-    wgpuTextureRelease(c.texture);
-    wgpuSharedFenceRelease(c.fence);
-    wgpuSharedTextureMemoryRelease(c.memory);
+    release_image(backdrop);
+    release_image(image);
     wgpuBufferRelease(c.readback);
     wgpuQueueRelease(c.queue);
     wgpuDeviceRelease(c.device);
@@ -464,6 +641,24 @@ int main() {
     wgpuInstanceRelease(c.instance);
     if (g_error) {
         return fail(40, "Dawn reported an error");
+    }
+    return 0;
+}
+
+}  // namespace
+
+int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    printf("dawn-shared: start\n");
+
+    printf("dawn-shared: descriptors\n");
+    if (int step = run(Handles::Fd)) {
+        return step;
+    }
+    printf("dawn-shared: kernel handles\n");
+    g_finished = false;
+    if (int step = run(Handles::Mikros)) {
+        return 100 + step;
     }
     printf("dawn-shared: done\n");
     return 0;

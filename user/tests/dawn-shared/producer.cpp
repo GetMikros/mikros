@@ -2,6 +2,7 @@
 
 #include "producer.h"
 
+#include <mikros/syscalls.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -27,10 +28,16 @@ uint32_t find_memory_type(const Producer& p, uint32_t bits, VkMemoryPropertyFlag
     return UINT32_MAX;
 }
 
+// The flag of the rights argument of `mikros_handle_duplicate` that makes the
+// duplicate keep all the rights of the original.
+constexpr uint32_t kSameRights = 1u << 31;
+
 VkSemaphore make_timeline(const Producer& p, bool exportable) {
     VkExportSemaphoreCreateInfo exportInfo = {};
     exportInfo.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
-    exportInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
+    exportInfo.handleTypes = p.handles == Handles::Mikros
+                                 ? VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_BIT_MIKROS
+                                 : VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
     VkSemaphoreTypeCreateInfo typeInfo = {};
     typeInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
     typeInfo.pNext = exportable ? &exportInfo : nullptr;
@@ -134,6 +141,66 @@ bool record_read(Producer& p, VkCommandBuffer commands, const void* data) {
 
 }  // namespace
 
+void close_handle(Handles handles, int handle) {
+    if (handles == Handles::Mikros) {
+        mikros_handle_close(static_cast<mikros_handle_t>(handle));
+    } else {
+        close(handle);
+    }
+}
+
+int duplicate_handle(Handles handles, int handle) {
+    if (handles == Handles::Mikros) {
+        mikros_handle_t duplicate = 0;
+        if (mikros_handle_duplicate(static_cast<mikros_handle_t>(handle), kSameRights,
+                                    &duplicate) != 0) {
+            return -1;
+        }
+        return static_cast<int>(duplicate);
+    }
+    return dup(handle);
+}
+
+bool producer_memory_handle(Producer& p, int* handle) {
+    if (p.handles == Handles::Mikros) {
+        VkMemoryGetHandleInfoMIKROS get = {};
+        get.sType = VK_STRUCTURE_TYPE_MEMORY_GET_HANDLE_INFO_MIKROS;
+        get.memory = p.memory;
+        get.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_MEMORY_OBJECT_BIT_MIKROS;
+        mikros_handle_t kernel = 0;
+        if (p.getMemoryHandle(p.device, &get, &kernel) != VK_SUCCESS || kernel == 0) {
+            return false;
+        }
+        *handle = static_cast<int>(kernel);
+        return true;
+    }
+    VkMemoryGetFdInfoKHR get = {};
+    get.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
+    get.memory = p.memory;
+    get.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    return p.getMemoryFd(p.device, &get, handle) == VK_SUCCESS && *handle >= 0;
+}
+
+bool producer_timeline_handle(Producer& p, int* handle) {
+    if (p.handles == Handles::Mikros) {
+        VkSemaphoreGetHandleInfoMIKROS get = {};
+        get.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_HANDLE_INFO_MIKROS;
+        get.semaphore = p.timeline;
+        get.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_BIT_MIKROS;
+        mikros_handle_t kernel = 0;
+        if (p.getSemaphoreHandle(p.device, &get, &kernel) != VK_SUCCESS || kernel == 0) {
+            return false;
+        }
+        *handle = static_cast<int>(kernel);
+        return true;
+    }
+    VkSemaphoreGetFdInfoKHR get = {};
+    get.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR;
+    get.semaphore = p.timeline;
+    get.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
+    return p.getSemaphoreFd(p.device, &get, handle) == VK_SUCCESS && *handle >= 0;
+}
+
 bool producer_clear(Producer& p, VkImageLayout from, float red, float green, float blue,
                     uint64_t value) {
     Clear clear = {from, red, green, blue};
@@ -170,14 +237,29 @@ bool producer_waits(Producer& p, int handle, uint64_t value) {
         if (p.imported == VK_NULL_HANDLE) {
             return false;
         }
-        VkImportSemaphoreFdInfoKHR import = {};
-        import.sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR;
-        import.semaphore = p.imported;
-        import.flags = 0;
-        import.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
-        // The import takes the descriptor.
-        import.fd = dup(handle);
-        if (import.fd < 0 || p.importSemaphoreFd(p.device, &import) != VK_SUCCESS) {
+        // The import takes the handle that it is given, a duplicate.
+        const int duplicate = duplicate_handle(p.handles, handle);
+        VkResult imported = VK_ERROR_INITIALIZATION_FAILED;
+        if (duplicate >= 0 && p.handles == Handles::Mikros) {
+            VkImportSemaphoreHandleInfoMIKROS import = {};
+            import.sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_HANDLE_INFO_MIKROS;
+            import.semaphore = p.imported;
+            import.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_BIT_MIKROS;
+            import.handle = static_cast<mikros_handle_t>(duplicate);
+            imported = p.importSemaphoreHandle(p.device, &import);
+        } else if (duplicate >= 0) {
+            VkImportSemaphoreFdInfoKHR import = {};
+            import.sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR;
+            import.semaphore = p.imported;
+            import.flags = 0;
+            import.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
+            import.fd = duplicate;
+            imported = p.importSemaphoreFd(p.device, &import);
+        }
+        if (imported != VK_SUCCESS) {
+            if (duplicate >= 0) {
+                close_handle(p.handles, duplicate);
+            }
             printf("dawn-shared: the import of Dawn's semaphore failed\n");
             return false;
         }
@@ -196,7 +278,8 @@ bool producer_waits(Producer& p, int handle, uint64_t value) {
     return true;
 }
 
-int make_producer(Producer& p, int* memoryHandle, int* timelineHandle) {
+int make_producer(Producer& p, Handles handles, int* memoryHandle, int* timelineHandle) {
+    p.handles = handles;
     VkApplicationInfo app = {};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "dawn-shared";
@@ -220,13 +303,22 @@ int make_producer(Producer& p, int* memoryHandle, int* timelineHandle) {
         return fail(2, "no graphics queue");
     }
 
-    const char* extensions[] = {
+    const char* const fdExtensions[] = {
         VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
         VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
         VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
         VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
         VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
     };
+    const char* const mikrosExtensions[] = {
+        VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+        VK_MIKROS_EXTERNAL_MEMORY_HANDLE_EXTENSION_NAME,
+        VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
+        VK_MIKROS_EXTERNAL_SEMAPHORE_HANDLE_EXTENSION_NAME,
+        VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
+    };
+    const bool kernel = handles == Handles::Mikros;
+    const char* const* extensions = kernel ? mikrosExtensions : fdExtensions;
     VkPhysicalDeviceTimelineSemaphoreFeatures timelineFeatures = {};
     timelineFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES;
     timelineFeatures.timelineSemaphore = VK_TRUE;
@@ -241,7 +333,7 @@ int make_producer(Producer& p, int* memoryHandle, int* timelineHandle) {
     deviceInfo.pNext = &timelineFeatures;
     deviceInfo.queueCreateInfoCount = 1;
     deviceInfo.pQueueCreateInfos = &queueInfo;
-    deviceInfo.enabledExtensionCount = sizeof extensions / sizeof extensions[0];
+    deviceInfo.enabledExtensionCount = 5;
     deviceInfo.ppEnabledExtensionNames = extensions;
     VkResult made = vkCreateDevice(p.physical, &deviceInfo, nullptr, &p.device);
     if (made != VK_SUCCESS) {
@@ -257,7 +349,16 @@ int make_producer(Producer& p, int* memoryHandle, int* timelineHandle) {
         vkGetDeviceProcAddr(p.device, "vkImportSemaphoreFdKHR"));
     p.waitSemaphores = reinterpret_cast<PFN_vkWaitSemaphoresKHR>(
         vkGetDeviceProcAddr(p.device, "vkWaitSemaphoresKHR"));
-    if (!p.getMemoryFd || !p.getSemaphoreFd || !p.importSemaphoreFd || !p.waitSemaphores) {
+    p.getMemoryHandle = reinterpret_cast<PFN_vkGetMemoryHandleMIKROS>(
+        vkGetDeviceProcAddr(p.device, "vkGetMemoryHandleMIKROS"));
+    p.getSemaphoreHandle = reinterpret_cast<PFN_vkGetSemaphoreHandleMIKROS>(
+        vkGetDeviceProcAddr(p.device, "vkGetSemaphoreHandleMIKROS"));
+    p.importSemaphoreHandle = reinterpret_cast<PFN_vkImportSemaphoreHandleMIKROS>(
+        vkGetDeviceProcAddr(p.device, "vkImportSemaphoreHandleMIKROS"));
+    const bool functions =
+        kernel ? p.getMemoryHandle && p.getSemaphoreHandle && p.importSemaphoreHandle
+               : p.getMemoryFd && p.getSemaphoreFd && p.importSemaphoreFd;
+    if (!functions || !p.waitSemaphores) {
         return fail(3, "a function of the extensions is missing");
     }
     VkCommandPoolCreateInfo poolInfo = {};
@@ -271,7 +372,10 @@ int make_producer(Producer& p, int* memoryHandle, int* timelineHandle) {
     // The image Dawn will import: optimal tiling, with the usages that the
     // texture needs. Its create info is also what Dawn is given.
     p.externalInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
-    p.externalInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    const VkExternalMemoryHandleTypeFlags memoryType =
+        kernel ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_MEMORY_OBJECT_BIT_MIKROS
+               : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    p.externalInfo.handleTypes = memoryType;
     p.viewFormats[0] = VK_FORMAT_B8G8R8A8_UNORM;
     p.viewFormats[1] = VK_FORMAT_B8G8R8A8_SRGB;
     p.formatList.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO;
@@ -309,7 +413,7 @@ int make_producer(Producer& p, int* memoryHandle, int* timelineHandle) {
     VkExportMemoryAllocateInfo exportMemory = {};
     exportMemory.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
     exportMemory.pNext = &dedicated;
-    exportMemory.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    exportMemory.handleTypes = memoryType;
     VkMemoryAllocateInfo allocate = {};
     allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocate.pNext = &exportMemory;
@@ -323,23 +427,13 @@ int make_producer(Producer& p, int* memoryHandle, int* timelineHandle) {
     printf("dawn-shared: image and memory created, %llu bytes\n",
            static_cast<unsigned long long>(p.allocationSize));
 
-    VkMemoryGetFdInfoKHR memoryFd = {};
-    memoryFd.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
-    memoryFd.memory = p.memory;
-    memoryFd.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
-    if (p.getMemoryFd(p.device, &memoryFd, memoryHandle) != VK_SUCCESS || *memoryHandle < 0) {
+    if (!producer_memory_handle(p, memoryHandle)) {
         return fail(5, "the memory has no handle");
     }
     printf("dawn-shared: memory handle %d\n", *memoryHandle);
 
     p.timeline = make_timeline(p, true);
-    VkSemaphoreGetFdInfoKHR semaphoreFd = {};
-    semaphoreFd.sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR;
-    semaphoreFd.semaphore = p.timeline;
-    semaphoreFd.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
-    if (p.timeline == VK_NULL_HANDLE ||
-        p.getSemaphoreFd(p.device, &semaphoreFd, timelineHandle) != VK_SUCCESS ||
-        *timelineHandle < 0) {
+    if (p.timeline == VK_NULL_HANDLE || !producer_timeline_handle(p, timelineHandle)) {
         return fail(6, "the timeline has no handle");
     }
     printf("dawn-shared: timeline handle %d\n", *timelineHandle);
