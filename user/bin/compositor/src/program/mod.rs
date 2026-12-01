@@ -134,6 +134,8 @@ pub struct Compositor {
     /// Whether the next frame changes all of the output, and the cursor
     /// that the last frame drew, with where (MIKSPEC-0066.R17).
     damaged_all: Cell<bool>,
+    /// The problems of the settings files that the log has told.
+    reported: RefCell<Vec<String>>,
     drawn_cursor: Cell<Option<(Cursor, Rect)>>,
     /// The image of a client's cursor surface that the cursor plane shows,
     /// and how many times a cursor surface was committed, which tells when
@@ -428,6 +430,11 @@ impl Compositor {
             }
             self.flush(client);
             self.ask_layer_questions();
+            // A change that the Settings app made applies at once.
+            let written = self.server.borrow_mut().take_settings_written();
+            if written {
+                self.reload_settings();
+            }
 
             self.changed.notify();
             let error = match self.server.borrow_mut().client(client) {
@@ -1363,6 +1370,7 @@ pub fn main() {
         changed: Notify::default(),
         pointer: RefCell::new(pointer::Pointer::new()),
         damaged_all: Cell::new(false),
+        reported: RefCell::default(),
         drawn_cursor: Cell::new(None),
         plane_surface: RefCell::new(None),
 
