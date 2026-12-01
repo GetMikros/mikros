@@ -1835,6 +1835,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "splash"
+version = "0.0.0"
+dependencies = [
+ "mikros-rt",
+ "mikros-yaml",
+]
+
+[[package]]
 name = "stat"
 version = "0.0.0"
 dependencies = [
