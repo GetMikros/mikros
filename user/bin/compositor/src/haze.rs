@@ -20,11 +20,11 @@ pub const FADE: Duration = Duration::from_millis(250);
 /// blurred.
 const SCALE: usize = 4;
 
-/// The radius of each box blur at the reduced size. Three boxes 37 pixels
-/// wide come close to a Gaussian of a standard deviation of 18 pixels
-/// there, 74 at the output's size: stronger than the design's blur of 96,
-/// which read as too weak over a wallpaper.
-const RADIUS: usize = 18;
+/// The radius of each box blur at the reduced size. Three boxes 49 pixels
+/// wide come close to a Gaussian of a standard deviation of 24 pixels
+/// there, 98 at the output's size: stronger than the design's blur, which
+/// read as too weak over a wallpaper.
+const RADIUS: usize = 24;
 
 /// The colour of the tint: white in the light scheme and black in the dark
 /// one (MIKSPEC-0066.R47).
@@ -446,8 +446,8 @@ mod tests {
         let hazed = haze(&wallpaper, width, height, width, plain(Scheme::Dark));
 
         let row: Vec<u32> = hazed[..width].iter().map(|p| p & 0xff).collect();
-        assert_eq!(row[0], 0);
-        assert_eq!(row[width - 1], 76);
+        assert!(row[0] <= 2, "{}", row[0]);
+        assert!(row[width - 1] >= 74, "{}", row[width - 1]);
         assert!(row.windows(2).all(|w| w[0] <= w[1]));
         // The blur spreads the edge over far more than one pixel.
         let between = row.iter().filter(|&&c| c > 2 && c < 74).count();
