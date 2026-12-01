@@ -122,13 +122,17 @@ impl Compositor {
                 }
             }
 
+            // A key can change what the frame shows, as a shortcut that
+            // moves a window does, without a client's commit to follow.
             if keyed {
+                self.changed.notify();
                 self.flush_all();
             }
         }
 
         if let Some(keys) = &mut keys {
             keys.release_all(&self, time);
+            self.changed.notify();
             self.flush_all();
         }
 
