@@ -891,13 +891,16 @@ pub fn run_with(
         // The gap between the slots shows the wallpaper until the pointer has
         // rested at it for 200 ms, and then a fill of the haze over it, which
         // goes again when the pointer leaves (MIKSPEC-0074.R39).
-        let gap = (MAXIMIZED_GAP + slot + MAXIMIZED_GAP / 2, 100);
+        // The pointer rests at the top of the gap, and a pixel lower down the
+        // same gap, away from the pointer's arrow and from the handle's indicator in its middle, is looked at.
+        let rests = (MAXIMIZED_GAP + slot + MAXIMIZED_GAP / 2, 100);
+        let gap = (rests.0, 250);
         let ppm = fs::read(&dump)?;
         let shown = pixel(&ppm, gap);
         if !shown.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
             bail!("the gap between the slots does not show the wallpaper: {shown:?}");
         }
-        pointer_to(&socket, gap.0, gap.1)?;
+        pointer_to(&socket, rests.0, rests.1)?;
         std::thread::sleep(Duration::from_millis(1500));
 
         let hovered = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
