@@ -441,6 +441,18 @@ mod tests {
     }
 
     #[test]
+    fn a_window_snapped_to_the_other_side_joins_the_group_of_the_first() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Right);
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+
+        server.place_window(2, Place::Left);
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 2), rect(6, 6, 631, 788));
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+    }
+
+    #[test]
     fn a_quarter_is_merged_back_into_its_half_when_the_other_part_is_empty() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Left);
