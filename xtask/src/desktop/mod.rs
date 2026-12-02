@@ -1027,11 +1027,11 @@ pub fn run_with(
         screen.until(&mut qemu, WALLPAPER, &|share: f64| share > GONE, what)?;
 
         // The client says that it waits for the keyboard once its shortcuts
-        // inhibitor exists, so that a Super and Down that reaches it after it
-        // got the keyboard is its own, not the compositor's.
+        // inhibitor exists. Super and M minimize the two windows before it,
+        // and the keyboard goes to the client.
         scenario::wait_for_line(&log, PROTOCOLS_WAITING, &mut qemu, deadline)?;
         for _ in 0..2 {
-            scenario::monitor(&socket, "sendkey meta_l-down")?;
+            scenario::monitor(&socket, "sendkey meta_l-m")?;
             std::thread::sleep(Duration::from_secs(1));
         }
 
