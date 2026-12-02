@@ -2,8 +2,9 @@
 //! MIKSPEC-0108.R8): the values of the layers resolved for a key, and the
 //! keys of one app that its clients see.
 
-use crate::store::Store;
-use mikros_schema::{Definition, Scope, Value};
+use crate::disk::{Disk, WriteError};
+use crate::store::{Store, Values};
+use mikros_schema::{Definition, Key, Scope, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The user ID of a schema that is registered for every user.
@@ -12,6 +13,14 @@ pub const ALL_USERS: u32 = u32::MAX;
 const MAX_KEY: usize = 256;
 /// The most entries that one reply holds.
 const PAGE: usize = 32;
+/// The most changes in one request (MIKSPEC-0108.R11).
+const MAX_CHANGES: usize = 32;
+/// The most keys with a stored value for one app and user, and the most
+/// bytes of them (MIKSPEC-0108.R11).
+const MAX_KEYS: usize = 1024;
+const MAX_BYTES: usize = 1 << 20;
+/// The longest text that an app without a schema stores.
+const MAX_TEXT: usize = 1024;
 
 /// Where a value came from (MIKSPEC-0107.R4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +67,32 @@ struct Registered {
     declared: Declared,
 }
 
+/// Where a new generation of the store goes (MIKSPEC-0108.R4).
+pub trait Persist {
+    fn write(&mut self, store: &Store) -> Result<(), WriteError>;
+}
+
+impl Persist for Disk {
+    fn write(&mut self, store: &Store) -> Result<(), WriteError> {
+        Disk::write(self, store)
+    }
+}
+
+/// A key whose value changed, for the watchers (MIKSPEC-0108.R10).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notice {
+    /// The user whose value changed, and none for a change that every user
+    /// sees.
+    pub user: Option<u32>,
+    pub key: String,
+    pub value: Value,
+    pub source: Source,
+}
+
+mod write;
+
 pub struct Engine {
+    persist: Box<dyn Persist>,
     store: Store,
     schemas: BTreeMap<String, Vec<Registered>>,
     /// The keys whose stored value was found invalid, which are logged once.
@@ -68,8 +102,9 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(store: Store) -> Engine {
+    pub fn new(store: Store, persist: Box<dyn Persist>) -> Engine {
         Engine {
+            persist,
             store,
             schemas: BTreeMap::new(),
             reported: BTreeSet::new(),
@@ -212,6 +247,7 @@ impl Engine {
                     }
                 }
             }
+
             None => {
                 let values = self.store.users.get(&client.user);
                 for (full, value) in values.into_iter().flatten() {
@@ -236,11 +272,32 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod support {
     use super::*;
     use mikros_schema::{Kind, Protection};
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
 
-    fn definition(key: &str, kind: Kind, default: Value) -> Definition {
+    /// A store that writes into memory, and fails when told to.
+    #[derive(Default, Clone)]
+    pub struct Fake {
+        pub written: Rc<RefCell<Vec<Store>>>,
+        pub fail: Rc<Cell<Option<WriteError>>>,
+    }
+
+    impl Persist for Fake {
+        fn write(&mut self, store: &Store) -> Result<(), WriteError> {
+            match self.fail.get() {
+                Some(error) => Err(error),
+                None => {
+                    self.written.borrow_mut().push(store.clone());
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    pub fn definition(key: &str, kind: Kind, default: Value) -> Definition {
         Definition {
             key: key.to_string(),
             kind,
@@ -253,7 +310,7 @@ mod tests {
         }
     }
 
-    fn int(key: &str, default: i64) -> Definition {
+    pub fn int(key: &str, default: i64) -> Definition {
         let kind = Kind::Int {
             min: Some(0),
             max: Some(100),
@@ -262,15 +319,15 @@ mod tests {
         definition(key, kind, Value::Int(default))
     }
 
-    fn client(user: u32, app: &str) -> Client {
+    pub fn client(user: u32, app: &str) -> Client {
         Client {
             user,
             app: app.to_string(),
         }
     }
 
-    fn engine() -> Engine {
-        let mut engine = Engine::new(Store::default());
+    pub fn engine() -> Engine {
+        let mut engine = Engine::new(Store::default(), Box::new(Fake::default()));
         let mut declared = Declared::new();
         for d in [int("app.a/size", 10), int("app.a/view/zoom", 50)] {
             declared.insert(d.key.clone(), d);
@@ -278,6 +335,12 @@ mod tests {
         engine.set_schema("app.a", ALL_USERS, declared);
         engine
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::support::*;
+    use super::*;
 
     #[test]
     fn a_declared_key_has_its_default() {
@@ -321,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_system_key_has_the_system_value_or_the_default() {
-        let mut engine = Engine::new(Store::default());
+        let mut engine = Engine::new(Store::default(), Box::new(Fake::default()));
         let mut d = int("app.a/limit", 5);
         d.scope = Scope::System;
         let mut declared = Declared::new();
@@ -376,7 +439,7 @@ mod tests {
 
     #[test]
     fn an_owner_backed_key_is_not_given() {
-        let mut engine = Engine::new(Store::default());
+        let mut engine = Engine::new(Store::default(), Box::new(Fake::default()));
         let mut d = int("app.a/backed", 1);
         d.owner_backed = true;
         let mut declared = Declared::new();
@@ -429,7 +492,7 @@ mod tests {
 
     #[test]
     fn get_all_pages_by_32() {
-        let mut engine = Engine::new(Store::default());
+        let mut engine = Engine::new(Store::default(), Box::new(Fake::default()));
         let mut declared = Declared::new();
         for i in 0..70 {
             let d = int(&format!("app.a/k{i:02}"), i);
@@ -449,7 +512,7 @@ mod tests {
 
     #[test]
     fn an_app_without_a_schema_has_the_text_it_stored() {
-        let mut engine = Engine::new(Store::default());
+        let mut engine = Engine::new(Store::default(), Box::new(Fake::default()));
         let values = engine.store.users.entry(1).or_default();
         values.insert("app.z/a".into(), Value::Text("one".into()));
         values.insert("app.z/b".into(), Value::Text("two".into()));
