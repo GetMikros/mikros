@@ -330,6 +330,63 @@ impl Layout {
         self.slots() < MAX_SLOTS && find(&mut self.root, &mut left, direction)
     }
 
+    /// The path from the root to the slot number `index`.
+    fn slot_path(&self, index: usize) -> Option<Path> {
+        fn find(node: &Node, index: &mut usize, path: &mut Path) -> Option<Path> {
+            match node {
+                Node::Slot if *index == 0 => Some(path.clone()),
+                Node::Slot => {
+                    *index -= 1;
+                    None
+                }
+                Node::Split { first, second, .. } => {
+                    path.push(false);
+                    let found = find(first, index, path);
+                    path.pop();
+                    if found.is_some() {
+                        return found;
+                    }
+                    path.push(true);
+                    let found = find(second, index, path);
+                    path.pop();
+                    found
+                }
+            }
+        }
+        let mut left = index;
+        find(&self.root, &mut left, &mut Vec::new())
+    }
+
+    /// The number of the slot that is the other part of the split that the
+    /// slot number `index` is a part of, when that part is a slot too and
+    /// the split is not the root.
+    pub fn sibling_of(&self, index: usize) -> Option<usize> {
+        let path = self.slot_path(index)?;
+        let (last, parent) = path.split_last()?;
+        if parent.is_empty() {
+            return None;
+        }
+        let Some(Node::Split { first, second, .. }) = self.node_at(parent) else {
+            return None;
+        };
+        let other = if *last { first } else { second };
+        match **other {
+            Node::Slot => Some(if *last { index - 1 } else { index + 1 }),
+            Node::Split { .. } => None,
+        }
+    }
+
+    /// Merges the slot number `index` and the slot that is the other part
+    /// of its split (`sibling_of`) into one slot, which becomes the slot of
+    /// the lower number of the two, and says that number.
+    pub fn collapse(&mut self, index: usize) -> Option<usize> {
+        let other = self.sibling_of(index)?;
+        let mut path = self.slot_path(index)?;
+        path.pop();
+        *self.node_at_mut(&path)? = Node::Slot;
+        Some(index.min(other))
+    }
+
     /// The extent of the node at `path`, in logical pixels, and the gap
     /// of the two dimensions, for a work area of `area`.
     fn extent_at(&self, path: &[bool], area: Rect) -> Option<Extent> {
@@ -667,6 +724,26 @@ mod tests {
         assert_eq!(left[0], at(6, 6, 631, 367));
         assert_eq!(left[1], at(6, 379, 631, 367));
         assert_eq!(left[2], at(643, 6, 631, 740));
+    }
+
+    #[test]
+    fn the_quarters_of_one_side_collapse_into_its_half() {
+        let mut layout = Layout::new(Preset::Quarters, AREA);
+        // The upper and the lower left quarter are the parts of a split.
+        assert_eq!(layout.sibling_of(0), Some(1));
+        assert_eq!(layout.sibling_of(1), Some(0));
+        assert_eq!(layout.sibling_of(2), Some(3));
+
+        assert_eq!(layout.collapse(1), Some(0));
+        assert_eq!(layout.slots(), 3);
+        assert_eq!(layout.place_of(0, AREA), Some(Place::Left));
+        assert_eq!(layout.place_of(1, AREA), Some(Place::UpperRight));
+        assert_eq!(layout.place_of(2, AREA), Some(Place::LowerRight));
+        // The halves of the root are its parts, which are not collapsed.
+        let halves = Layout::new(Preset::Halves, AREA);
+        assert_eq!(halves.sibling_of(0), None);
+        // A part that is a split has no sibling slot.
+        assert_eq!(layout.sibling_of(0), None);
     }
 
     #[test]

@@ -260,6 +260,40 @@ impl Tiles {
         )
     }
 
+    /// Merges the slot `slot` and the other part of its split into one slot
+    /// (`Layout::collapse`), when that other part holds no window. The window
+    /// of `slot`, if any, holds the merged slot, and the windows of the later
+    /// slots move on by one. It returns the windows with their new slots.
+    pub(super) fn collapse(&self, slot: Slot) -> Option<Vec<(SurfaceId, Slot)>> {
+        let mut groups = self.groups.borrow_mut();
+        let group = groups.iter_mut().find(|g| g.id == slot.group)?;
+        let other = group.layout.sibling_of(slot.index)?;
+        if group.slots.get(other)?.is_some() {
+            return None;
+        }
+        let merged = group.layout.collapse(slot.index)?;
+
+        let held = group.slots[slot.index];
+        group.slots[merged] = held;
+        group.slots.remove(merged + 1);
+        Some(
+            group
+                .slots
+                .iter()
+                .enumerate()
+                .filter_map(|(index, s)| {
+                    Some((
+                        (*s)?,
+                        Slot {
+                            group: slot.group,
+                            index,
+                        },
+                    ))
+                })
+                .collect(),
+        )
+    }
+
     /// The windows in the slots of the group `group`.
     pub(super) fn members(&self, group: u32) -> Vec<SurfaceId> {
         let groups = self.groups.borrow();
@@ -702,6 +736,37 @@ pub(super) mod tests {
         server.pointer_button(0x110, true, 2);
         assert!(server.pointer.handle().is_some());
         server.pointer_button(0x110, false, 3);
+    }
+
+    #[test]
+    fn collapsing_a_slot_with_an_empty_sibling_keeps_the_windows_in_order() {
+        use super::super::layout::Preset;
+        let tiles = Tiles::default();
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let group = tiles.create(Layout::new(Preset::Quarters, area));
+        // The upper left quarter and the upper right quarter hold windows.
+        tiles.put(Slot { group, index: 0 }, 1);
+        tiles.put(Slot { group, index: 2 }, 3);
+
+        // The lower left quarter is empty: the left half is the merged slot.
+        let moved = tiles.collapse(Slot { group, index: 0 }).unwrap();
+        assert_eq!(
+            moved,
+            [(1, Slot { group, index: 0 }), (3, Slot { group, index: 1 })]
+        );
+        assert_eq!(tiles.slot_count(group), 3);
+        // The lower right quarter is empty, and the window of its sibling
+        // takes the right half; the other way round nothing is merged.
+        assert!(tiles.collapse(Slot { group, index: 2 }).is_none());
+        assert!(tiles.collapse(Slot { group, index: 1 }).is_some());
+        assert_eq!(tiles.slot_count(group), 2);
+        // The halves are the parts of the root, which is not merged.
+        assert!(tiles.collapse(Slot { group, index: 0 }).is_none());
     }
 
     #[test]
