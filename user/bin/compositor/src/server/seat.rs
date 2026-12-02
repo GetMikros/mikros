@@ -1200,11 +1200,15 @@ mod tests {
         // The window keeps its frame and its size when the move starts, and
         // goes with the pointer (MIKSPEC-0074.R58).
         assert_eq!(frame(&server), (643, 6, 631, 788));
-        // It is released in the gap between the slots, so that it leaves its
-        // group and is a free window with the frame that it has.
+        // It is torn by a move of 96 pixels and more: it takes the size of
+        // its free frame, the pointer keeping its relative place in it, and
+        // is released in the gap between the slots, so that it leaves its
+        // group and is a free window with the frame that it has
+        // (MIKSPEC-0074.R63).
         server.pointer_motion(640.0, 300.0, 4);
+        assert_eq!(frame(&server), (590, 275, 100, 50));
         server.pointer_button(0x110, false, 5);
-        assert_eq!(frame(&server), (323, 0, 631, 788));
+        assert_eq!(frame(&server), (590, 275, 100, 50));
         // It is no longer snapped: Super and M minimize it.
         chord(&mut server, &[125, 50]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);

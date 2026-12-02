@@ -196,16 +196,19 @@ impl Server {
 
     /// Applies the rules of a release of the window of `surface` with the
     /// pointer at `point` where no snap target is (MIKSPEC-0074.R63).
-    pub(super) fn drop_on_slots(&mut self, surface: SurfaceId, point: (i32, i32)) {
+    pub(super) fn drop_on_slots(&mut self, surface: SurfaceId, point: (i32, i32), torn: bool) {
         let held = self.with_window(surface, |w| w.place.slot()).flatten();
         let Some((slot, rect)) = self.slot_at(point) else {
-            self.leave_group(surface);
+            self.keep_or_leave(surface, held.is_some() && !torn);
             return;
         };
 
-        // Over the slot that it holds, the window keeps it.
+        // Over the top or a band of the slot that it holds, the window keeps
+        // it. Over the middle, an untorn window keeps it and a torn one
+        // leaves its group.
         if Some(slot) == held {
-            self.fit_to_slot(surface);
+            let keep = part_at(rect, point, false) != Part::Elsewhere || !torn;
+            self.keep_or_leave(surface, keep);
             return;
         }
         let occupant = self.windows.tiles.occupant(slot);
@@ -217,15 +220,26 @@ impl Server {
             Part::Left | Part::Right | Part::Lower if dividable => {
                 self.divide_slot(surface, slot, part);
             }
-            _ => self.leave_group(surface),
+            _ => self.keep_or_leave(surface, held.is_some() && !torn),
         }
         // A window that got a slot goes next to the windows of its group
         // (MIKSPEC-0074.R66).
         self.gather_group(surface);
     }
 
+    /// A window that holds a slot and is untorn returns to it, and any
+    /// other leaves its group, keeping the frame that it has
+    /// (MIKSPEC-0074.R63).
+    fn keep_or_leave(&mut self, surface: SurfaceId, keep: bool) {
+        if keep {
+            self.fit_to_slot(surface);
+        } else {
+            self.leave_group(surface);
+        }
+    }
+
     /// The window of `surface` leaves its tile group and becomes a free
-    /// window, with the size that it was given when the move began.
+    /// window with the frame that it has.
     fn leave_group(&mut self, surface: SurfaceId) {
         // The frame to restore goes first, or the window would be put back
         // where it was before it was snapped.

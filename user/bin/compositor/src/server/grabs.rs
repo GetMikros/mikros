@@ -6,6 +6,7 @@
 
 use super::seat::Grab;
 use super::tiles::{Target, target_at};
+use super::windows::Window;
 use super::{ClientId, Role, Server, SurfaceId};
 use crate::server::Rect;
 
@@ -46,6 +47,9 @@ pub(super) struct Move {
     /// Where the pointer was when the move started, from which a window of a
     /// tile group is torn at 96 pixels (MIKSPEC-0074.R63).
     from: (i32, i32),
+    /// Whether the window has been torn: from the moment that the pointer
+    /// was 96 pixels from `from` until the move ends (MIKSPEC-0074.R63).
+    torn: bool,
 }
 
 impl Server {
@@ -90,6 +94,7 @@ impl Server {
             offset,
             button,
             from: (self.pointer.x as i32, self.pointer.y as i32),
+            torn: false,
         }));
         self.leave_pointer_focus();
     }
@@ -153,6 +158,9 @@ impl Server {
                     self.send_final_size(id);
                 }
             }
+            // A move that ends without a release: a torn window of a slot
+            // goes back to it (MIKSPEC-0074.R63).
+            Some(Grab::Move(moving)) if moving.torn => self.fit_to_slot(moving.surface),
             Some(Grab::Move(_)) | None => {}
         }
     }
@@ -179,13 +187,46 @@ impl Server {
             return false;
         };
 
+        let (moving, frame) = self.tear_at_distance(moving, window);
         let (x, y) = (
             self.pointer.x as i32 - moving.offset.0,
             self.pointer.y as i32 - moving.offset.1,
         );
-        let (x, y) = keep_in(window.frame, (x, y), self.work_area());
+        let (x, y) = keep_in(frame, (x, y), self.work_area());
         self.move_window(moving.surface, x, y);
         true
+    }
+
+    /// Tears the window that `moving` moves when the pointer is 96 pixels
+    /// from where the move started, and keeps it torn until the move ends.
+    /// A window that holds a slot then gets the size of its frame when it
+    /// was last free, with the pointer at the same relative place in it
+    /// (MIKSPEC-0074.R63). It says the move and the frame of the window.
+    fn tear_at_distance(&mut self, moving: Move, window: Window) -> (Move, Rect) {
+        let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
+        let (dx, dy) = (i64::from(px - moving.from.0), i64::from(py - moving.from.1));
+        if moving.torn || dx * dx + dy * dy < TEAR * TEAR {
+            return (moving, window.frame);
+        }
+
+        let mut moving = Move {
+            torn: true,
+            ..moving
+        };
+        let mut frame = window.frame;
+        if let Some(free) = window.place.slot().and(window.place.free()) {
+            moving.offset = scaled_offset(moving.offset, window.frame, free);
+            frame = Rect {
+                x: px - moving.offset.0,
+                y: py - moving.offset.1,
+                ..free
+            };
+            self.pointer.grab = Some(Grab::Move(moving));
+            self.set_frame(moving.surface, frame);
+            self.ask_size(moving.surface, (frame.width, frame.height));
+        }
+        self.pointer.grab = Some(Grab::Move(moving));
+        (moving, frame)
     }
 
     /// Ends the move of a window when `button` is the button that moved it,
@@ -201,17 +242,12 @@ impl Server {
 
         match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
             Some(Target::Place(place)) => {
-                let (dx, dy) = (
-                    i64::from(self.pointer.x as i32 - moving.from.0),
-                    i64::from(self.pointer.y as i32 - moving.from.1),
-                );
-                let torn = dx * dx + dy * dy >= TEAR * TEAR;
-                self.place_window_with(moving.surface, place, torn);
+                self.place_window_with(moving.surface, place, moving.torn);
             }
             Some(Target::Top) => self.maximize_window(moving.surface),
             None => {
                 let point = (self.pointer.x as i32, self.pointer.y as i32);
-                self.drop_on_slots(moving.surface, point);
+                self.drop_on_slots(moving.surface, point, moving.torn);
             }
         }
         true
@@ -233,6 +269,18 @@ impl Server {
             self.start_move(surface, button);
         }
     }
+}
+
+/// Where the pointer holds a window of the size `to`, which held it at
+/// `offset` in a frame of the size of `from`, keeping its relative place.
+fn scaled_offset(offset: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
+    let scaled = |along: i32, from: i32, to: i32| {
+        (i64::from(along) * i64::from(to) / i64::from(from.max(1))) as i32
+    };
+    (
+        scaled(offset.0, from.width, to.width),
+        scaled(offset.1, from.height, to.height),
+    )
 }
 
 /// Where a window of `frame`'s size that is to have its top-left corner at
