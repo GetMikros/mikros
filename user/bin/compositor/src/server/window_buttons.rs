@@ -199,7 +199,7 @@ impl Server {
                     .is_some_and(|x| x.maximized);
                 if maximized {
                     self.maximize_by_request(surface, false);
-                } else if !self.restore_window(surface) {
+                } else {
                     self.maximize_window(surface);
                 }
             }

@@ -57,7 +57,7 @@ impl Server {
 
         // A maximized window is restored first, and the resize goes on from
         // the frame it had before (MIKSPEC-0074.R32).
-        if state.is_some_and(|x| x.maximized) && !self.restore_window(surface) {
+        if state.is_some_and(|x| x.maximized) && !self.unmaximize_window(surface) {
             return;
         }
         let Some(window) = self.windows().into_iter().find(|w| w.surface == surface) else {

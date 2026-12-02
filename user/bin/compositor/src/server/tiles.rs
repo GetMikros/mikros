@@ -612,6 +612,14 @@ impl Server {
             .collect();
 
         for (surface, slot) in snapped {
+            let covering = self
+                .surfaces
+                .get(&surface)
+                .and_then(|s| s.xdg.as_ref())
+                .is_some_and(|x| x.maximized || x.fullscreen);
+            if covering {
+                continue;
+            }
             let min = self
                 .surfaces
                 .get(&surface)

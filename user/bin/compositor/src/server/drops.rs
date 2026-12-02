@@ -79,6 +79,15 @@ impl Server {
         let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
             return;
         };
+        // A maximized or fullscreen window keeps its slot, not its frame.
+        let covering = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.maximized || x.fullscreen);
+        if covering {
+            return;
+        }
         let min = self
             .surfaces
             .get(&surface)

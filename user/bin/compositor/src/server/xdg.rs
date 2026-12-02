@@ -409,13 +409,10 @@ impl Server {
             }
         } else if set {
             self.maximize_window(id);
-        } else if !self.restore_window(id) {
+        } else {
             // A window that appeared maximized has no frame to go back to:
             // its client chooses its size.
-            if let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) {
-                xdg.maximized = false;
-            }
-            self.configure_now(id, None);
+            self.unmaximize_window(id);
         }
     }
 

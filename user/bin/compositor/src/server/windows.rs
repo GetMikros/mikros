@@ -341,9 +341,9 @@ impl Server {
 
                 match corner {
                     Some(corner) => {
-                        if let Some(slot) = w.place.untile() {
-                            self.windows.tiles.vacate(slot);
-                        }
+                        // A window that holds a slot keeps it and its group
+                        // while it is maximized or fullscreen
+                        // (MIKSPEC-0074.R64, MIKSPEC-0074.R67).
                         w.place.keep(before);
                         (w.frame.x, w.frame.y) = corner;
                         // The size is the buffer's, which the client draws

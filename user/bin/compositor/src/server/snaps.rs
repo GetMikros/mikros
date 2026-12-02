@@ -647,6 +647,26 @@ mod tests {
     }
 
     #[test]
+    fn a_maximized_member_leaves_the_other_windows_of_its_group_where_they_are() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+
+        server.maximize_window(2);
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
+        assert_eq!(frame(&server, 2).x, 6);
+        assert!(server.groups_are_contiguous());
+
+        // Restoring puts it back in its slot, with the frame of the slot.
+        assert!(server.unmaximize_window(2));
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+        assert!(!server.unmaximize_window(2));
+    }
+
+    #[test]
     fn a_held_half_is_not_split_for_another_window() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Top);

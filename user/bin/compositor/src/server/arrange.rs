@@ -41,11 +41,48 @@ impl Server {
             return;
         }
         xdg.maximized = true;
-        // A snap is over; the frame to restore is the one before it, or, when
-        // the window was not snapped, the one that the window layer keeps
-        // when it sees the window maximized.
-        self.unsnap(surface);
+        // The frame to restore is the one that the window layer keeps when it
+        // sees the window maximized, and a window that holds a slot keeps it.
         self.configure_now(surface, None);
+    }
+
+    /// Ends the maximizing of the window of `surface`: it is in its slot
+    /// again, with the frame of the slot, when it holds one, and otherwise it
+    /// gets the frame that it had before, or, when it has none, its client
+    /// chooses its size (MIKSPEC-0074.R58). It says whether the window was
+    /// maximized.
+    pub fn unmaximize_window(&mut self, surface: SurfaceId) -> bool {
+        let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
+            return false;
+        };
+        if !xdg.maximized {
+            return false;
+        }
+        let min = xdg.min_size;
+
+        // The frame is read while the window is still maximized: the window
+        // layer gives a window that is not maximized its old place and
+        // forgets the frame whenever it looks.
+        let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let before = match slot {
+            Some(_) => None,
+            None => self.take_restore(surface),
+        };
+        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
+            xdg.maximized = false;
+        }
+
+        let frame = slot.and_then(|s| self.slot_frame(s, min)).or(before);
+        match frame {
+            Some(frame) => {
+                self.set_frame(surface, frame);
+                // The configure drops the maximized state: it goes out at once
+                // (MIKSPEC-0074.R30).
+                self.configure_now(surface, Some((frame.width, frame.height)));
+            }
+            None => self.configure_now(surface, None),
+        }
+        true
     }
 
     /// Gives a maximized or snapped window the frame it had before, and
@@ -193,7 +230,7 @@ impl Server {
                             .and_then(|s| s.xdg.as_ref())
                             .is_some_and(|x| x.maximized);
                         if maximized {
-                            self.restore_window(surface);
+                            self.unmaximize_window(surface);
                         } else {
                             self.maximize_window(surface);
                         }

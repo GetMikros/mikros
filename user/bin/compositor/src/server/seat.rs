@@ -1156,7 +1156,7 @@ mod tests {
     }
 
     #[test]
-    fn a_group_lasts_while_a_window_holds_a_slot_of_it() {
+    fn a_maximized_window_keeps_its_slot_and_is_in_it_again_when_it_is_restored() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         chord(&mut server, &[125, 105]);
@@ -1166,9 +1166,24 @@ mod tests {
         chord(&mut server, &[125, 106]);
         assert_eq!(server.windows.tiles.count(), 1);
         chord(&mut server, &[125, 103]);
+        assert_eq!(frame(&server), (643, 6, 631, 391));
+
+        // Maximizing keeps the slot and the group, and the same key puts the
+        // window back in its slot (MIKSPEC-0074.R64).
         chord(&mut server, &[125, 33]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
-        assert_eq!(server.windows.tiles.count(), 0);
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert!(
+            server
+                .with_window(surface, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
+        assert_eq!(frame(&server).0, 6);
+        chord(&mut server, &[125, 33]);
+        assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+        assert_eq!(frame(&server), (643, 6, 631, 391));
+        assert_eq!(server.windows.tiles.count(), 1);
     }
 
     #[test]

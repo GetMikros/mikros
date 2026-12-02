@@ -169,6 +169,17 @@ impl Server {
                 continue;
             }
             let members = self.windows.tiles.members(group);
+            // A group with a maximized or fullscreen window has no handle in
+            // reach: that window covers the others.
+            let covering = members.iter().any(|m| {
+                self.surfaces
+                    .get(m)
+                    .and_then(|s| s.xdg.as_ref())
+                    .is_some_and(|x| x.maximized || x.fullscreen)
+            });
+            if covering {
+                continue;
+            }
             let top = stack.iter().rposition(|w| members.contains(&w.surface));
             let covered = top.is_some_and(|top| {
                 stack[top + 1..].iter().any(|w| {
