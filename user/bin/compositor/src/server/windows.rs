@@ -339,28 +339,20 @@ impl Server {
                     None
                 };
 
-                match corner {
-                    Some(corner) => {
-                        // A window that holds a slot keeps it and its group
-                        // while it is maximized or fullscreen
-                        // (MIKSPEC-0074.R64, MIKSPEC-0074.R67).
-                        w.place.keep(before);
-                        (w.frame.x, w.frame.y) = corner;
-                        // The size is the buffer's, which the client draws
-                        // at the size it was asked for.
-                        w.target = None;
-                        w.frame.width = width;
-                        w.frame.height = height;
-                    }
-
-                    None => {
-                        // A snapped window keeps the frame it had before.
-                        if w.place.slot().is_none()
-                            && let Some(r) = w.place.reset()
-                        {
-                            (w.frame.x, w.frame.y) = (r.x, r.y);
-                        }
-                    }
+                // A window that is not maximized or fullscreen keeps the
+                // frame that it has: the ends of those states and the leaving
+                // of a slot give frames by themselves.
+                if let Some(corner) = corner {
+                    // A window that holds a slot keeps it and its group
+                    // while it is maximized or fullscreen
+                    // (MIKSPEC-0074.R64, MIKSPEC-0074.R67).
+                    w.place.keep(before);
+                    (w.frame.x, w.frame.y) = corner;
+                    // The size is the buffer's, which the client draws
+                    // at the size it was asked for.
+                    w.target = None;
+                    w.frame.width = width;
+                    w.frame.height = height;
                 }
 
                 true
@@ -987,7 +979,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_window_goes_back_where_it_was_when_it_is_no_longer_maximized() {
+    fn a_window_goes_back_where_it_was_when_it_is_restored_from_maximized() {
         let mut server = Server::new();
         server.set_screen((1280, 800));
         toplevel(&mut server, 1, 10, (400, 300));
@@ -997,7 +989,9 @@ pub(super) mod tests {
         state.maximized = true;
         server.surfaces.get_mut(&1).expect("made").xdg = Some(state);
         assert_eq!(frames(&server), [(6, 6)]);
-        server.surfaces.get_mut(&1).expect("made").xdg = Some(XdgState::windowed(None, false));
+        // The restore gives the frame; the window layer no longer moves a
+        // window by itself when the maximized state ends.
+        assert!(server.unmaximize_window(1));
         assert_eq!(frames(&server), [(440, 250)]);
     }
 

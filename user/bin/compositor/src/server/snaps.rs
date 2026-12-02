@@ -765,6 +765,26 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_loses_its_slot_to_a_dropped_window_keeps_its_frame() {
+        let mut server = server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+
+        // The window 3 is dropped on the top of the slot of the window 2,
+        // which has no slot to take and leaves the group where it is.
+        server.drop_on_slots(3, (900, 10));
+        assert_eq!(frame(&server, 3), rect(643, 6, 631, 788));
+        assert_eq!(server.with_window(2, |w| w.place.slot()).flatten(), None);
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+        assert_eq!(server.windows.tiles.count(), 1);
+        // The windows of the group are next to each other in the stack.
+        assert!(server.groups_are_contiguous());
+    }
+
+    #[test]
     fn a_held_half_is_not_split_for_another_window() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Top);

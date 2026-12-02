@@ -101,14 +101,11 @@ impl Server {
     }
 
     /// Takes the window of `surface` out of its slot without ending the
-    /// slot's hold, which another window has taken: it goes back to the
-    /// frame it had before it was snapped.
+    /// slot's hold, which another window has taken: it keeps the frame that
+    /// it has, and not the one that it had before it was snapped
+    /// (MIKSPEC-0074.R65).
     fn free_from_slot(&mut self, surface: SurfaceId) {
-        self.with_window(surface, |w| w.place.untile());
-        if let Some(before) = self.take_restore(surface) {
-            self.set_frame(surface, before);
-            self.ask_size(surface, (before.width, before.height));
-        }
+        self.with_window(surface, |w| w.place.reset());
     }
 
     /// Puts the window of `surface` in `slot` of a group, which keeps the
@@ -222,6 +219,9 @@ impl Server {
             }
             _ => self.leave_group(surface),
         }
+        // A window that got a slot goes next to the windows of its group
+        // (MIKSPEC-0074.R66).
+        self.gather_group(surface);
     }
 
     /// The window of `surface` leaves its tile group and becomes a free
