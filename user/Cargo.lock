@@ -1729,6 +1729,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "services-settings"
+version = "0.0.0"
+dependencies = [
+ "mikros-rt",
+ "mikros-test",
+]
+
+[[package]]
 name = "services-terminal"
 version = "0.0.0"
 dependencies = [
@@ -1780,6 +1788,7 @@ dependencies = [
 name = "settingsvc"
 version = "0.0.0"
 dependencies = [
+ "mikros-rt",
  "mikros-schema",
 ]
 
