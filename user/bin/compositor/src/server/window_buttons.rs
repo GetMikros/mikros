@@ -451,6 +451,29 @@ mod tests {
 
     const SET_MAXIMIZED: u16 = 9;
     const UNSET_MAXIMIZED: u16 = 10;
+    const SET_FULLSCREEN: u16 = 11;
+    const UNSET_FULLSCREEN: u16 = 12;
+
+    #[test]
+    fn makes_a_window_fullscreen_and_ends_it_on_request() {
+        let mut server = Server::new();
+        let client = window(&mut server);
+        let surface = map_sized(&mut server, &client, (400, 300));
+        assert!(!server.had_buttons(surface));
+        let before = state(&mut server, surface).1;
+
+        client.send(&mut server, 7, SET_FULLSCREEN, vec![Arg::Object(None)]);
+        assert!(server.xdg_mut(surface).unwrap().fullscreen);
+        assert_eq!(state(&mut server, surface).1.x, 0);
+
+        // Ending it gives the frame that the window had (MIKSPEC-0074.R67),
+        // and ending it again changes nothing.
+        client.send(&mut server, 7, UNSET_FULLSCREEN, vec![]);
+        assert!(!server.xdg_mut(surface).unwrap().fullscreen);
+        assert_eq!(state(&mut server, surface).1, before);
+        client.send(&mut server, 7, UNSET_FULLSCREEN, vec![]);
+        assert_eq!(state(&mut server, surface).1, before);
+    }
 
     #[test]
     fn maximizes_and_restores_a_window_with_buttons_on_request() {
