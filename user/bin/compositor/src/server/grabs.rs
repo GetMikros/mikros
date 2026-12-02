@@ -29,6 +29,11 @@ pub(super) const RIGHT: u32 = 8;
 /// edge from a corner, a resize starts (MIKSPEC-0074.R41).
 const OUTSIDE: i32 = 12;
 pub(super) const INSIDE: i32 = 6;
+
+/// How far in a straight line a window of a tile group that is moved must
+/// go from where the move started to be torn, in logical pixels
+/// (MIKSPEC-0074.R63).
+const TEAR: i64 = 96;
 const CORNER: i32 = 24;
 
 /// A window that the pointer moves, where the pointer holds it, and the
@@ -38,6 +43,9 @@ pub(super) struct Move {
     pub surface: SurfaceId,
     offset: (i32, i32),
     pub button: u32,
+    /// Where the pointer was when the move started, from which a window of a
+    /// tile group is torn at 96 pixels (MIKSPEC-0074.R63).
+    from: (i32, i32),
 }
 
 impl Server {
@@ -84,6 +92,7 @@ impl Server {
             surface,
             offset,
             button,
+            from: (self.pointer.x as i32, self.pointer.y as i32),
         }));
         self.leave_pointer_focus();
     }
@@ -218,7 +227,14 @@ impl Server {
         let screen = self.screen.unwrap_or((0, 0));
 
         match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
-            Some(Target::Place(place)) => self.place_window(moving.surface, place),
+            Some(Target::Place(place)) => {
+                let (dx, dy) = (
+                    i64::from(self.pointer.x as i32 - moving.from.0),
+                    i64::from(self.pointer.y as i32 - moving.from.1),
+                );
+                let torn = dx * dx + dy * dy >= TEAR * TEAR;
+                self.place_window_with(moving.surface, place, torn);
+            }
             Some(Target::Top) => self.maximize_window(moving.surface),
             None => {
                 let point = (self.pointer.x as i32, self.pointer.y as i32);

@@ -192,6 +192,18 @@ impl Layout {
         Layout { root }
     }
 
+    /// The bounds of a group of default bounds for a work area of `area`:
+    /// the area inset by the gap at its edges (MIKSPEC-0074.R65).
+    pub fn bounds(area: Rect) -> Rect {
+        let (gx, gy) = (gap_in(area.width), gap_in(area.height));
+        Rect {
+            x: area.x + gx,
+            y: area.y + gy,
+            width: area.width - 2 * gx,
+            height: area.height - 2 * gy,
+        }
+    }
+
     /// The number of slots.
     pub fn slots(&self) -> usize {
         fn count(node: &Node) -> usize {

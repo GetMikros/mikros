@@ -7,9 +7,9 @@
 //! `Server::place_window` collects that, runs the choice and fits the
 //! windows to their slots.
 
-use super::layout::{MAX_SLOTS, Place};
+use super::layout::{Layout, MAX_SLOTS, Place};
 use super::tiles::Slot;
-use super::{Server, SurfaceId};
+use super::{Rect, Server, SurfaceId};
 use crate::server::layout::Direction;
 
 /// A slot of a tile group, as the rules see it.
@@ -47,6 +47,8 @@ impl GroupInfo {
 /// What a snap does, the first of the rules of MIKSPEC-0074.R59 that fits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Choice {
+    /// Nothing changes: a member with mates that no rule of its group fits.
+    Nothing,
     /// The window keeps the slot that it holds.
     Keep,
     /// It splits its own half in two, and takes the upper part, or the
@@ -127,22 +129,40 @@ fn own_rules(target: Place, group: &GroupInfo, slot: &SlotInfo) -> Option<Choice
     }
 }
 
-/// The first rule of MIKSPEC-0074.R59 that fits for `window`, which gets a
+/// The quarters that a half holds, upper before lower and left before right
+/// (MIKSPEC-0074.R64).
+fn inside(target: Place) -> &'static [Place] {
+    match target {
+        Place::Left => &[Place::UpperLeft, Place::LowerLeft],
+        Place::Right => &[Place::UpperRight, Place::LowerRight],
+        Place::Top => &[Place::UpperLeft, Place::UpperRight],
+        Place::Bottom => &[Place::LowerLeft, Place::LowerRight],
+        _ => &[],
+    }
+}
+
+/// The first rule of MIKSPEC-0074.R64 that fits for `window`, which gets a
 /// slot with the role `target`. `groups` are the candidate groups: the group
-/// of the window first, when it is one, and the others in the order of their
-/// highest windows in the stacking order. A window that is `maximized` is
-/// given no rule for its own slot.
+/// of the window first, when it has one, and the top group. A window that is
+/// `maximized` is given no rule for its own slot, and one that is `torn` by a
+/// drag is no member with mates, which stays in its own group.
 pub(super) fn decide(
     target: Place,
     window: SurfaceId,
     groups: &[GroupInfo],
     own: Option<Slot>,
     maximized: bool,
+    torn: bool,
 ) -> Choice {
     let held = own.and_then(|slot| {
         let group = groups.iter().find(|g| g.id == slot.group)?;
         Some((group, group.slot(slot.index)?))
     });
+    let mates = !torn && held.is_some_and(|(group, _)| group.has_other_window_than(window));
+    let pool: Vec<&GroupInfo> = groups
+        .iter()
+        .filter(|g| !mates || Some(g.id) == own.map(|s| s.group))
+        .collect();
 
     // (a) The slot that it holds has the role.
     if let Some((_, slot)) = held
@@ -160,19 +180,23 @@ pub(super) fn decide(
         return choice;
     }
 
-    // (c) An empty slot with the role, in a candidate group.
-    for group in groups {
-        if let Some(slot) = group
-            .slots
-            .iter()
-            .find(|s| s.role == Some(target) && s.holder.is_none())
-        {
-            return Choice::Take {
-                slot: Slot {
-                    group: group.id,
-                    index: slot.index,
-                },
-            };
+    // (c) An empty slot with the role, or else one inside it, in a candidate
+    // group, or in its own group for a member with mates.
+    let wanted = std::iter::once(target).chain(inside(target).iter().copied());
+    for role in wanted {
+        for group in &pool {
+            let found = group
+                .slots
+                .iter()
+                .find(|s| s.role == Some(role) && s.holder.is_none());
+            if let Some(slot) = found {
+                return Choice::Take {
+                    slot: Slot {
+                        group: group.id,
+                        index: slot.index,
+                    },
+                };
+            }
         }
     }
 
@@ -190,16 +214,19 @@ pub(super) fn decide(
             },
         };
     }
+    if mates {
+        return Choice::Nothing;
+    }
 
-    // (e) A slot of another group that gives a part with the role when it is
-    // split in two.
+    // (e) An empty slot of another group that gives a part with the role
+    // when it is split in two, which moves no window.
     if quarter(target) {
         let own_group = held.map(|(g, _)| g.id);
         for group in groups {
             if Some(group.id) == own_group || group.slots.len() >= MAX_SLOTS {
                 continue;
             }
-            for slot in &group.slots {
+            for slot in group.slots.iter().filter(|s| s.holder.is_none()) {
                 let split = splits_into(target)
                     .into_iter()
                     .find(|(role, ..)| slot.role == Some(*role));
@@ -231,44 +258,81 @@ pub(super) fn decide(
 }
 
 impl Server {
-    /// The groups that a window of `surface` may be given a slot of: those
-    /// that have no minimized window, the group of the window first and the
-    /// others in the order of their highest windows in the stacking order.
+    /// The groups that a window of `surface` may be given a slot of
+    /// (MIKSPEC-0074.R64): the group of the window first, when it has one, and
+    /// the top group, which is the group, other than that, with no minimized,
+    /// maximized or fullscreen window and the highest window among such
+    /// groups, when no window above that one overlaps its bounds, the window
+    /// itself and the windows of its group aside.
     fn candidate_groups(&self, surface: SurfaceId) -> Vec<GroupInfo> {
         let area = self.work_area();
+        let bounds = Layout::bounds(area);
         let stack = self.windows();
+        let height = |id: SurfaceId| stack.iter().position(|w| w.surface == id);
         let own = stack
             .iter()
             .find(|w| w.surface == surface)
             .and_then(|w| w.place.slot())
             .map(|s| s.group);
 
-        let mut groups: Vec<(usize, GroupInfo)> = Vec::new();
-        for info in self.windows.tiles.infos(area) {
-            let members: Vec<SurfaceId> = info.slots.iter().filter_map(|s| s.holder).collect();
-            let height = |id| stack.iter().position(|w| w.surface == id);
-            let minimized = members
-                .iter()
-                .any(|&m| stack.iter().any(|w| w.surface == m && w.minimized));
-            if minimized {
-                continue;
-            }
-            let top = members.iter().filter_map(|&m| height(m)).max().unwrap_or(0);
-            let key = if Some(info.id) == own {
-                usize::MAX
-            } else {
-                top
-            };
-            groups.push((key, info));
+        let state = |id: SurfaceId| {
+            self.surfaces
+                .get(&id)
+                .and_then(|s| s.xdg.as_ref())
+                .map(|x| (x.minimized, x.maximized, x.fullscreen))
+                .unwrap_or_default()
+        };
+        let members = |info: &GroupInfo| -> Vec<SurfaceId> {
+            info.slots.iter().filter_map(|s| s.holder).collect()
+        };
+
+        let infos = self.windows.tiles.infos(area);
+        let mut out: Vec<GroupInfo> = Vec::new();
+        if let Some(info) = infos.iter().find(|g| Some(g.id) == own) {
+            out.push(info.clone());
         }
-        groups.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
-        groups.into_iter().map(|(_, g)| g).collect()
+        let own_members = out.first().map(members).unwrap_or_default();
+
+        // The top group among those that have no such window.
+        let top = infos
+            .iter()
+            .filter(|g| Some(g.id) != own)
+            .filter(|g| {
+                members(g).iter().all(|&m| {
+                    let (minimized, maximized, fullscreen) = state(m);
+                    !(minimized || maximized || fullscreen)
+                })
+            })
+            .filter_map(|g| {
+                let highest = members(g).iter().filter_map(|&m| height(m)).max()?;
+                Some((highest, g))
+            })
+            .max_by_key(|(highest, _)| *highest);
+
+        if let Some((highest, group)) = top {
+            let covered = stack[highest + 1..].iter().any(|w| {
+                !w.minimized
+                    && w.surface != surface
+                    && !own_members.contains(&w.surface)
+                    && overlaps(w.frame, bounds)
+            });
+            if !covered {
+                out.push(group.clone());
+            }
+        }
+        out
     }
 
     /// Gives the window of `surface` a slot with the role `target`, by the
-    /// rules of MIKSPEC-0074.R59: it joins a group instead of making a new
+    /// rules of MIKSPEC-0074.R64: it joins a group instead of making a new
     /// one wherever a rule allows it.
     pub fn place_window(&mut self, surface: SurfaceId, target: Place) {
+        self.place_window_with(surface, target, false);
+    }
+
+    /// Does `place_window` for a window that was `torn` by a drag, which is
+    /// no member with mates (MIKSPEC-0074.R63).
+    pub fn place_window_with(&mut self, surface: SurfaceId, target: Place, torn: bool) {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return;
         };
@@ -279,7 +343,8 @@ impl Server {
 
         let own = self.with_window(surface, |w| w.place.slot()).flatten();
         let groups = self.candidate_groups(surface);
-        match decide(target, surface, &groups, own, maximized) {
+        match decide(target, surface, &groups, own, maximized, torn) {
+            Choice::Nothing => {}
             Choice::Keep => {
                 if maximized {
                     self.leave_maximized(surface, own);
@@ -332,7 +397,7 @@ impl Server {
     /// Does what `choice` says for the window of `surface`.
     fn run_choice(&mut self, surface: SurfaceId, choice: Choice) {
         match choice {
-            Choice::Keep | Choice::NewLayout => {}
+            Choice::Nothing | Choice::Keep | Choice::NewLayout => {}
             Choice::CarveOwn { slot, first } => {
                 self.carve_own(surface, slot, first);
             }
@@ -385,6 +450,11 @@ impl Server {
     }
 }
 
+/// Whether the rectangles `a` and `b` share an area of more than 0 pixels.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::windows::tests::toplevel;
@@ -427,12 +497,15 @@ mod tests {
         // A on the left, B on the right, B to its upper quarter, C on the
         // right and then to its lower quarter.
         server.place_window(1, Place::Left);
+        server.raise(1);
         server.place_window(2, Place::Right);
         assert_eq!(server.windows.tiles.count(), 1);
         server.place_window(2, Place::UpperRight);
         assert_eq!(server.windows.tiles.count(), 1);
+        // C takes the empty lower right quarter, which is inside the half
+        // that it asked for.
+        server.raise(2);
         server.place_window(3, Place::Right);
-        server.place_window(3, Place::LowerRight);
 
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
@@ -494,18 +567,92 @@ mod tests {
     }
 
     #[test]
-    fn a_top_half_that_is_split_gives_the_quarter_beside_its_window() {
+    fn a_held_half_is_not_split_for_another_window() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Top);
+        server.raise(1);
         assert_eq!(frame(&server, 1), rect(6, 6, 1268, 391));
 
-        // The upper right quarter is the second part of the top half split
-        // in two side by side, and the window that held the half keeps the
-        // first part.
+        // No empty slot gives the upper right quarter: the window gets the
+        // slot of a new layout, and the first window stays as it is.
+        server.place_window(2, Place::UpperRight);
+        assert_eq!(server.windows.tiles.count(), 2);
+        assert_eq!(frame(&server, 1), rect(6, 6, 1268, 391));
+    }
+
+    #[test]
+    fn an_empty_half_is_split_for_a_quarter_without_moving_a_window() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+
         server.place_window(2, Place::UpperRight);
         assert_eq!(server.windows.tiles.count(), 1);
-        assert_eq!(frame(&server, 1), rect(6, 6, 631, 391));
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 391));
+    }
+
+    #[test]
+    fn a_window_above_the_group_separates_it_from_a_new_snap() {
+        // A free window above the group is a barrier (MIKSPEC-0074.R64).
+        let mut server = server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.raise(3);
+        server.place_window(2, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 2);
+
+        // A maximized window is one too.
+        let mut server = self::server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.maximize_window(3);
+        server.raise(3);
+        server.place_window(2, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 2);
+    }
+
+    #[test]
+    fn a_member_with_mates_stays_in_its_group() {
+        let mut server = server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 1);
+        server.raise(2);
+
+        // Left on the window at the left changes nothing, and Right on it
+        // exchanges the two windows: they never share a slot.
+        server.place_window(1, Place::Left);
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
+        server.place_window(1, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+        assert_eq!(frame(&server, 2), rect(6, 6, 631, 788));
+
+        // No slot of its group has the role of the top half: nothing.
+        server.place_window(1, Place::Top);
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+    }
+
+    #[test]
+    fn a_member_dragged_to_the_other_edge_exchanges_with_its_mate() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+
+        // The window 2 starts near the left edge and goes less than 96
+        // pixels: it is no tear, and the rules of a member with mates
+        // exchange it with the window on the left.
+        server.pointer_motion(60.0, 300.0, 1);
+        server.start_move(2, 0x110);
+        server.pointer_motion(0.0, 300.0, 2);
+        assert!(server.end_move(0x110));
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 2), rect(6, 6, 631, 788));
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
     }
 
     #[test]
@@ -513,14 +660,17 @@ mod tests {
         let mut server = server(&[1, 2, 3, 4]);
         // Two groups of different layouts, made by the snaps of the new
         // layouts: two columns with a window on the left, and four quarters
-        // with the windows 2 and 3 on the right.
+        // with the window 2 on the upper right.
         server.snap_window(1, Place::Left);
         server.snap_window(2, Place::UpperRight);
+        assert_eq!(server.windows.tiles.count(), 2);
+        server.raise(2);
+
+        // The group of the quarters is on top, and it has the lower right
+        // and the lower left quarter empty.
         server.place_window(3, Place::LowerRight);
         assert_eq!(server.windows.tiles.count(), 2);
-
-        // The window 4 asks for the lower left quarter, which only the group
-        // of the quarters has empty.
+        assert_eq!(frame(&server, 3), rect(643, 403, 631, 391));
         server.place_window(4, Place::LowerLeft);
         assert_eq!(server.windows.tiles.count(), 2);
         assert_eq!(frame(&server, 4), rect(6, 403, 631, 391));
