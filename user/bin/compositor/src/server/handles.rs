@@ -155,7 +155,7 @@ impl Server {
     fn handle_at(&self, point: (i32, i32), slop: i32) -> Option<(u32, Vec<bool>, Direction)> {
         let stack = self.windows();
 
-        for (group, gap) in self.windows.tiles.gaps(self.work_area()) {
+        for (group, gap) in self.windows.tiles.handle_gaps(self.work_area()) {
             if !near(gap.rect, point, slop) {
                 continue;
             }
@@ -366,6 +366,18 @@ mod tests {
         server.pointer_device_gone("mouse", 3);
         assert!(server.pointer.handle().is_none());
         assert!(!server.grabbing());
+    }
+
+    #[test]
+    fn a_gap_next_to_an_empty_slot_has_no_handle() {
+        let mut server = fitted();
+        let slot = server.with_window(3, |w| w.snapped).flatten().unwrap();
+        server.windows.tiles.vacate(slot);
+
+        server.pointer_motion(640.0, 400.0, 1);
+        server.pointer_button(BTN_LEFT, true, 2);
+        assert!(server.pointer.handle().is_none());
+        server.pointer_button(BTN_LEFT, false, 3);
     }
 
     #[test]

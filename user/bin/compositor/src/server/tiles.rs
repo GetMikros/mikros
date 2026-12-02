@@ -86,6 +86,33 @@ impl Tiles {
         out
     }
 
+    /// The gaps of every group that have a handle: those whose two parts
+    /// both hold a window in some slot, with the number of the group. A gap
+    /// that lies next to nothing but empty slots has none
+    /// (MIKSPEC-0074.R50).
+    pub(super) fn handle_gaps(&self, area: Rect) -> Vec<(u32, super::layout::Gap)> {
+        let groups = self.groups.borrow();
+        let mut out = Vec::new();
+        for group in groups.iter() {
+            let placed = group.layout.rects(area);
+            let holds = |part: &[bool]| {
+                placed.iter().enumerate().any(|(i, p)| {
+                    p.path.starts_with(part) && group.slots.get(i).copied().flatten().is_some()
+                })
+            };
+
+            for gap in group.layout.gaps(area) {
+                let (mut first, mut second) = (gap.path.clone(), gap.path.clone());
+                first.push(false);
+                second.push(true);
+                if holds(&first) && holds(&second) {
+                    out.push((group.id, gap));
+                }
+            }
+        }
+        out
+    }
+
     /// Drags the gap of the split at `path` of the group `group` to `to`,
     /// as far as every window keeps the minimum size that `min` gives for it
     /// (MIKSPEC-0074.R39). It says whether the layout changed.
