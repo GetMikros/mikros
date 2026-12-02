@@ -1,0 +1,445 @@
+//! The schemas of the owners (MIKSPEC-0108.R3, MIKSPEC-0108.R14,
+//! MIKSPEC-0108.R18, MIKSPEC-0108.R20): the ones that the system image
+//! declares, and the ones that the registry registers.
+
+use super::{ALL_USERS, Declared, Engine, Error, Registered};
+use crate::store::{Registered as Stored, SchemaFile, Store};
+use mikros_schema::{Parsed, Schema, Source};
+
+/// The name of the file of a package that declares its settings.
+const SCHEMA_FILE: &str = "settings.yaml";
+/// The most files of a registration (MIKSPEC-0108.R14).
+const FILES_MAX: usize = 64;
+
+impl Engine {
+    /// The version of the catalog, which is greater after every start and
+    /// every change of the schemas (MIKSPEC-0108.R20).
+    #[allow(dead_code)]
+    pub fn catalog_version(&self) -> u64 {
+        self.store.catalog_version
+    }
+
+    /// Makes the version of the catalog greater, as a start does.
+    pub fn bump_catalog(&mut self) -> Result<(), Error> {
+        let mut next = self.store.clone();
+        next.catalog_version += 1;
+        self.commit(next)
+    }
+
+    /// Reads the schema file `bytes` of `owner` and logs what is wrong with
+    /// it (MIKSPEC-0107.R14, MIKSPEC-0108.R17). `version` is the one of the
+    /// schema that it replaces.
+    fn read(
+        &mut self,
+        owner: &str,
+        first_party: bool,
+        version: Option<u64>,
+        bytes: &[u8],
+    ) -> Option<Schema> {
+        let source = Source {
+            owner,
+            first_party,
+            registered_version: version,
+        };
+        let Parsed { schema, problems } = mikros_schema::parse(bytes, &source);
+
+        for p in &problems {
+            let key = p
+                .key
+                .as_deref()
+                .map_or(String::new(), |k| format!(" key {k}"));
+            let level = if p.warning { "warning" } else { "error" };
+            self.log.push(format!(
+                "schema of {owner}: {level} {} at line {}{key}",
+                p.code.name(),
+                p.line
+            ));
+        }
+        schema.filter(|_| !problems.iter().any(|p| !p.warning))
+    }
+
+    /// The settings of a schema, by full key.
+    fn declared(schema: &Schema) -> Declared {
+        schema
+            .settings
+            .iter()
+            .map(|s| (s.def.key.clone(), s.def.clone()))
+            .collect()
+    }
+
+    /// The version of the schema of `owner` for `user` that is installed.
+    fn version_of(&self, owner: &str, user: u32) -> Option<u64> {
+        let list = self.schemas.get(owner)?;
+        list.iter().find(|r| r.user == user).and_then(|r| r.version)
+    }
+
+    /// Takes a schema file of the system image, which is of `owner` for
+    /// every user (MIKSPEC-0107.R1). A file that is not valid is ignored.
+    pub fn load_system(&mut self, owner: &str, bytes: &[u8]) {
+        if let Some(schema) = self.read(owner, true, None, bytes) {
+            let declared = Engine::declared(&schema);
+            self.install(
+                owner,
+                ALL_USERS,
+                declared,
+                schema.schema_version,
+                bytes.to_vec(),
+            );
+        }
+    }
+
+    /// Takes the schemas that were registered, which the store holds, as
+    /// the service starts.
+    pub fn load_registered(&mut self) {
+        let stored: Vec<Stored> = self.store.schemas.clone();
+        for registered in stored {
+            let file = registered.files.iter().find(|f| f.name == SCHEMA_FILE);
+            let Some(file) = file else { continue };
+            if let Some(schema) = self.read(&registered.owner, false, None, &file.data) {
+                let declared = Engine::declared(&schema);
+                let text = file.data.clone();
+                let (owner, user) = (&registered.owner, registered.user);
+                self.install(owner, user, declared, schema.schema_version, text);
+            }
+        }
+    }
+
+    /// Registers the schema of `owner` for `user`, which is `ALL_USERS` for
+    /// every user (MIKSPEC-0108.R14), as one durable change.
+    pub fn register(
+        &mut self,
+        owner: &str,
+        user: u32,
+        files: Vec<SchemaFile>,
+    ) -> Result<(), Error> {
+        if files.len() > FILES_MAX || files.iter().any(|f| f.name.len() > 64) {
+            return Err(Error::InvalidValue);
+        }
+        let file = files
+            .iter()
+            .find(|f| f.name == SCHEMA_FILE)
+            .ok_or(Error::InvalidValue)?;
+        let (text, version) = (file.data.clone(), self.version_of(owner, user));
+        let schema = self
+            .read(owner, false, version, &text)
+            .ok_or(Error::InvalidValue)?;
+
+        let mut next = self.store.clone();
+        next.schemas
+            .retain(|r| !(r.owner == owner && r.user == user));
+        next.schemas.push(Stored {
+            owner: owner.to_string(),
+            user,
+            files,
+        });
+        next.catalog_version += 1;
+        migrate(&mut next, &schema);
+
+        self.commit(next)?;
+        let declared = Engine::declared(&schema);
+        self.install(owner, user, declared, schema.schema_version, text);
+        Ok(())
+    }
+
+    /// Removes the schema of `owner` for `user`, and unless `keep_values`
+    /// the values of that app for every user, or for `user`
+    /// (MIKSPEC-0108.R14, MIKSPEC-0108.R18).
+    pub fn unregister(&mut self, owner: &str, user: u32, keep_values: bool) -> Result<(), Error> {
+        let mut next = self.store.clone();
+        next.schemas
+            .retain(|r| !(r.owner == owner && r.user == user));
+        next.catalog_version += 1;
+
+        if !keep_values {
+            let own = format!("{owner}/");
+            for (id, values) in next.users.iter_mut() {
+                if user == ALL_USERS || *id == user {
+                    values.retain(|key, _| !key.starts_with(&own));
+                }
+            }
+        }
+
+        self.commit(next)?;
+        if let Some(list) = self.schemas.get_mut(owner) {
+            list.retain(|r: &Registered| r.user != user);
+        }
+        Ok(())
+    }
+
+    /// Deletes every value of `user` (MIKSPEC-0108.R18).
+    pub fn user_removed(&mut self, user: u32) -> Result<(), Error> {
+        let mut next = self.store.clone();
+        next.users.remove(&user);
+        self.commit(next)?;
+        self.transient.retain(|(id, _), _| *id != user);
+        Ok(())
+    }
+}
+
+/// Moves the values that are under the old key of a setting to its new
+/// key, in every layer; where a layer has a value under both, the new
+/// one stays (MIKSPEC-0107.R12).
+fn migrate(store: &mut Store, schema: &Schema) {
+    let renames: Vec<(String, String)> = schema
+        .settings
+        .iter()
+        .filter_map(|s| {
+            let old = s.renamed_from.as_ref()?;
+            Some((old.as_str().to_string(), s.def.key.clone()))
+        })
+        .collect();
+    if renames.is_empty() {
+        return;
+    }
+
+    let mut layers = vec![&mut store.defaults, &mut store.system];
+    layers.extend(store.users.values_mut());
+    for layer in layers {
+        for (old, new) in &renames {
+            if let Some(value) = layer.remove(old) {
+                layer.entry(new.clone()).or_insert(value);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::support::*;
+    use super::*;
+    use crate::disk::WriteError;
+    use crate::engine::Source as Layer;
+    use mikros_schema::Value;
+
+    fn files(version: u32, settings: &str) -> Vec<SchemaFile> {
+        let text =
+            format!("version: 1\nowner: app.a\nschema_version: {version}\nsettings:\n{settings}");
+        vec![SchemaFile {
+            name: "settings.yaml".into(),
+            data: text.into_bytes(),
+        }]
+    }
+
+    const SIZE: &str = "  - {key: size, type: int, default: 10, min: 0, max: 100}\n";
+
+    fn fresh() -> (Engine, Fake) {
+        let fake = Fake::default();
+        let engine = Engine::new(Store::default(), Box::new(fake.clone()));
+        (engine, fake)
+    }
+
+    #[test]
+    fn a_registered_schema_gives_the_keys_of_its_app() {
+        let (mut engine, fake) = fresh();
+        let c = client(1, "app.a");
+        assert!(engine.get(&c, "size").is_err());
+
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        assert_eq!(fake.written.borrow().len(), 1);
+        assert_eq!(fake.written.borrow()[0].catalog_version, 1);
+        assert_eq!(fake.written.borrow()[0].schemas[0].owner, "app.a");
+
+        let entry = engine.get(&c, "size").unwrap();
+        assert_eq!(entry.value, Value::Int(10));
+        assert_eq!(entry.source, Layer::Default);
+        assert!(engine.set(&c, &[("size".into(), Value::Int(500))]).is_err());
+    }
+
+    #[test]
+    fn a_file_that_is_not_valid_registers_nothing() {
+        let (mut engine, fake) = fresh();
+        let bad = files(
+            1,
+            "  - {key: size, type: int, default: 500, min: 0, max: 100}\n",
+        );
+        assert_eq!(
+            engine.register("app.a", ALL_USERS, bad),
+            Err(Error::InvalidValue)
+        );
+        assert_eq!(
+            engine.register("app.a", ALL_USERS, vec![]),
+            Err(Error::InvalidValue)
+        );
+        assert!(fake.written.borrow().is_empty());
+
+        let log = engine.take_log();
+        assert_eq!(log.len(), 1);
+        assert!(log[0].contains("default_out_of_range") && log[0].contains("app.a/size"));
+    }
+
+    #[test]
+    fn a_schema_version_may_not_go_down() {
+        let (mut engine, _) = fresh();
+        engine.register("app.a", ALL_USERS, files(3, SIZE)).unwrap();
+        assert_eq!(
+            engine.register("app.a", ALL_USERS, files(2, SIZE)),
+            Err(Error::InvalidValue)
+        );
+        assert!(engine.register("app.a", ALL_USERS, files(3, SIZE)).is_ok());
+        assert!(engine.register("app.a", ALL_USERS, files(4, SIZE)).is_ok());
+    }
+
+    #[test]
+    fn a_third_party_schema_has_no_system_scope() {
+        let (mut engine, _) = fresh();
+        let system = files(1, "  - {key: size, type: int, default: 1, scope: system}\n");
+        assert_eq!(
+            engine.register("app.a", ALL_USERS, system),
+            Err(Error::InvalidValue)
+        );
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_schemas() {
+        let (mut engine, fake) = fresh();
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        fake.fail.set(Some(WriteError::NoSpace));
+        let two = format!("{SIZE}  - {{key: other, type: bool, default: true}}\n");
+        assert_eq!(
+            engine.register("app.a", ALL_USERS, files(2, &two)),
+            Err(Error::NoSpace)
+        );
+        assert_eq!(
+            engine.get(&client(1, "app.a"), "other"),
+            Err(Error::UnknownKey)
+        );
+        assert_eq!(engine.catalog_version(), 1);
+    }
+
+    #[test]
+    fn unregistering_removes_the_schema_and_the_values_unless_kept() {
+        let (mut engine, _) = fresh();
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        let (one, two) = (client(1, "app.a"), client(2, "app.a"));
+        engine
+            .set(&one, &[("size".into(), Value::Int(30))])
+            .unwrap();
+        engine
+            .set(&two, &[("size".into(), Value::Int(40))])
+            .unwrap();
+
+        engine.unregister("app.a", ALL_USERS, true).unwrap();
+        assert_eq!(engine.get(&one, "size"), Err(Error::UnknownKey));
+
+        // The values were kept, so a registration finds them again.
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        assert_eq!(engine.get(&one, "size").unwrap().value, Value::Int(30));
+
+        engine.unregister("app.a", ALL_USERS, false).unwrap();
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        assert_eq!(engine.get(&one, "size").unwrap().source, Layer::Default);
+        assert_eq!(engine.get(&two, "size").unwrap().source, Layer::Default);
+    }
+
+    #[test]
+    fn unregistering_for_one_user_leaves_the_others() {
+        let (mut engine, _) = fresh();
+        engine.register("app.a", 1, files(1, SIZE)).unwrap();
+        engine.register("app.a", 2, files(1, SIZE)).unwrap();
+        let (one, two) = (client(1, "app.a"), client(2, "app.a"));
+        engine
+            .set(&one, &[("size".into(), Value::Int(30))])
+            .unwrap();
+        engine
+            .set(&two, &[("size".into(), Value::Int(40))])
+            .unwrap();
+
+        engine.unregister("app.a", 1, false).unwrap();
+        assert_eq!(engine.get(&one, "size"), Err(Error::UnknownKey));
+        assert_eq!(engine.get(&two, "size").unwrap().value, Value::Int(40));
+    }
+
+    #[test]
+    fn a_removed_user_has_no_values_left() {
+        let (mut engine, fake) = fresh();
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        let (one, two) = (client(1, "app.a"), client(2, "app.a"));
+        engine
+            .set(&one, &[("size".into(), Value::Int(30))])
+            .unwrap();
+        engine
+            .set(&two, &[("size".into(), Value::Int(40))])
+            .unwrap();
+
+        engine.user_removed(1).unwrap();
+        assert_eq!(engine.get(&one, "size").unwrap().source, Layer::Default);
+        assert_eq!(engine.get(&two, "size").unwrap().value, Value::Int(40));
+        assert!(!fake.written.borrow().last().unwrap().users.contains_key(&1));
+    }
+
+    #[test]
+    fn a_renamed_key_keeps_its_value_and_the_new_key_wins() {
+        let (mut engine, fake) = fresh();
+        engine
+            .register(
+                "app.a",
+                ALL_USERS,
+                files(1, "  - {key: old, type: int, default: 1}\n"),
+            )
+            .unwrap();
+        let c = client(1, "app.a");
+        engine.set(&c, &[("old".into(), Value::Int(7))]).unwrap();
+
+        let renamed = "  - {key: new, type: int, default: 1, renamed_from: old, since: 2}\n";
+        engine
+            .register("app.a", ALL_USERS, files(2, renamed))
+            .unwrap();
+        assert_eq!(engine.get(&c, "new").unwrap().value, Value::Int(7));
+        let last = fake.written.borrow().last().unwrap().clone();
+        assert!(!last.users[&1].contains_key("app.a/old"));
+
+        // Under both keys, the new one stays.
+        let mut both = last;
+        both.users
+            .get_mut(&1)
+            .unwrap()
+            .insert("app.a/old".into(), Value::Int(9));
+        let mut engine = Engine::new(both, Box::new(Fake::default()));
+        engine
+            .register("app.a", ALL_USERS, files(2, renamed))
+            .unwrap();
+        assert_eq!(engine.get(&c, "new").unwrap().value, Value::Int(7));
+        assert_eq!(engine.store.users[&1].get("app.a/old"), None);
+    }
+
+    #[test]
+    fn registered_schemas_come_back_with_the_store() {
+        let (mut engine, fake) = fresh();
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        let store = fake.written.borrow().last().unwrap().clone();
+
+        let mut again = Engine::new(store, Box::new(Fake::default()));
+        again.load_registered();
+        assert_eq!(
+            again.get(&client(1, "app.a"), "size").unwrap().value,
+            Value::Int(10)
+        );
+    }
+
+    #[test]
+    fn a_schema_of_the_system_image_may_have_system_keys() {
+        let (mut engine, _) = fresh();
+        let text = "version: 1\nowner: app.a\nsettings:\n  - {key: limit, type: int, default: 5, scope: system}\n";
+        engine.load_system("app.a", text.as_bytes());
+        assert_eq!(
+            engine.get(&client(1, "app.a"), "limit").unwrap().value,
+            Value::Int(5)
+        );
+
+        // A file that is not valid is ignored, and said.
+        engine.load_system("app.b", b"not: [valid");
+        assert_eq!(engine.get(&client(1, "app.b"), "x"), Err(Error::UnknownKey));
+        assert!(!engine.take_log().is_empty());
+    }
+
+    #[test]
+    fn the_catalog_version_grows_with_a_start_and_a_change() {
+        let (mut engine, _) = fresh();
+        engine.bump_catalog().unwrap();
+        assert_eq!(engine.catalog_version(), 1);
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        assert_eq!(engine.catalog_version(), 2);
+        engine.unregister("app.a", ALL_USERS, true).unwrap();
+        assert_eq!(engine.catalog_version(), 3);
+    }
+}

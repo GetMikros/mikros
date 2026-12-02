@@ -67,6 +67,10 @@ pub type Declared = BTreeMap<String, Definition>;
 struct Registered {
     user: u32,
     declared: Declared,
+    /// The `schema_version` of the file.
+    version: Option<u64>,
+    /// The text of the schema file, which `GetSchema` gives.
+    text: Vec<u8>,
 }
 
 /// Where a new generation of the store goes (MIKSPEC-0108.R4).
@@ -91,6 +95,7 @@ pub struct Notice {
     pub source: Source,
 }
 
+mod schemas;
 mod transient;
 mod write;
 
@@ -126,12 +131,36 @@ impl Engine {
 
     /// Makes `declared` the schema of `owner` for `user`, which is
     /// `ALL_USERS` for every user, in place of one that was there.
-    /// Until schemas are read and registered.
-    #[allow(dead_code)]
-    pub fn set_schema(&mut self, owner: &str, user: u32, declared: Declared) {
+    fn install(
+        &mut self,
+        owner: &str,
+        user: u32,
+        declared: Declared,
+        version: Option<u64>,
+        text: Vec<u8>,
+    ) {
         let list = self.schemas.entry(owner.to_string()).or_default();
         list.retain(|r| r.user != user);
-        list.push(Registered { user, declared });
+        list.push(Registered {
+            user,
+            declared,
+            version,
+            text,
+        });
+    }
+
+    /// The text of the schema file of `owner` that applies to `user`.
+    pub fn schema_text(&self, user: u32, owner: &str) -> Option<&[u8]> {
+        let list = self.schemas.get(owner)?;
+        let own = list.iter().find(|r| r.user == user);
+        own.or_else(|| list.iter().find(|r| r.user == ALL_USERS))
+            .map(|r| r.text.as_slice())
+    }
+
+    /// Makes `declared` the schema of `owner` for `user`, for the tests.
+    #[cfg(test)]
+    pub fn set_schema(&mut self, owner: &str, user: u32, declared: Declared) {
+        self.install(owner, user, declared, None, Vec::new());
     }
 
     /// The schema of `owner` that applies to `user`: the one registered for
@@ -220,6 +249,11 @@ impl Engine {
         let value = held
             .map(|h| &h.value)
             .or_else(|| self.store.users.get(&client.user)?.get(full))?;
+        // An app without a schema has text only; other values are what a
+        // schema that was removed left.
+        if !matches!(value, Value::Text(_)) {
+            return None;
+        }
         Some(Entry {
             key: key.to_string(),
             value: value.clone(),
@@ -266,7 +300,8 @@ impl Engine {
             None => {
                 let values = self.store.users.get(&client.user);
                 for (full, value) in values.into_iter().flatten() {
-                    if full.starts_with(&own) && full.starts_with(&start) && past(full) {
+                    let text = matches!(value, Value::Text(_));
+                    if text && full.starts_with(&own) && full.starts_with(&start) && past(full) {
                         entries.push(Entry {
                             key: full[own.len()..].to_string(),
                             value: value.clone(),

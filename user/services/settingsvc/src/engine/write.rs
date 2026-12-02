@@ -127,7 +127,7 @@ impl Engine {
 
     /// Makes `next` the store, as a generation that is durable
     /// (MIKSPEC-0108.R4), and fails with what the file system says.
-    fn commit(&mut self, next: Store) -> Result<(), Error> {
+    pub(super) fn commit(&mut self, next: Store) -> Result<(), Error> {
         match self.persist.write(&next) {
             Ok(()) => {
                 self.store = next;
