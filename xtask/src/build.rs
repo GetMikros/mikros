@@ -2367,6 +2367,10 @@ fn login_members(
         }
     }
 
+    // The settings schemas of the system image, at the same relative paths
+    // (MIKSPEC-0109.R13).
+    members.extend(settings_share(&crate::workspace_root())?);
+
     #[rustfmt::skip]
     let libraries: [(String, PathBuf); 3] = [
         (
@@ -2400,6 +2404,24 @@ fn login_members(
             .context("not UTF-8")?;
         members.push((format!("system/share/X11/xkb/{relative}"), path.clone()));
     }
+    Ok(members)
+}
+
+/// The files of `user/share/settings/`, which the system image holds in
+/// `/system/share/settings/`, as members at the same relative paths.
+fn settings_share(root: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let folder = root.join("user/share/settings");
+    let mut paths = Vec::new();
+    if folder.is_dir() {
+        crate::port_tests::collect(&folder, &mut paths)?;
+    }
+
+    let mut members = Vec::new();
+    for path in paths {
+        let relative = path.strip_prefix(&folder)?.to_str().context("not UTF-8")?;
+        members.push((format!("system/share/settings/{relative}"), path.clone()));
+    }
+    members.sort();
     Ok(members)
 }
 
@@ -2939,6 +2961,29 @@ fn cargo_build(package: &str, bin: &str, target: &str, kind: Kind) -> Result<Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_schemas_of_the_image_keep_their_relative_paths() {
+        let root = std::env::temp_dir().join(format!("xtask-share-{}", std::process::id()));
+        assert!(settings_share(&root).unwrap().is_empty());
+
+        let folder = root.join("user/share/settings");
+        std::fs::create_dir_all(folder.join("l10n")).unwrap();
+        for file in ["pages.yaml", "a.app.yaml", "l10n/de.yaml"] {
+            std::fs::write(folder.join(file), "x").unwrap();
+        }
+        let names: Vec<String> = settings_share(&root)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.0)
+            .collect();
+        let expected = ["a.app.yaml", "l10n/de.yaml", "pages.yaml"];
+        assert_eq!(
+            names,
+            expected.map(|n| format!("system/share/settings/{n}"))
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn each_edition_has_its_boot_image() {
