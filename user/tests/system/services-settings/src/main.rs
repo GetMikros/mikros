@@ -11,7 +11,8 @@ use alloc::vec;
 use mikros_rt::Managed;
 use mikros_rt::interfaces::__midl::endpoints;
 use mikros_rt::interfaces::mikros::settings::{
-    Change, Origin, Preferences, PreferencesClient, PreferencesEvent, SettingsError, Source, Value,
+    Change, Origin, Preferences, PreferencesClient, PreferencesEvent, Registry, RegistryClient,
+    SettingsError, Source, Value,
 };
 use mikros_test::*;
 
@@ -25,6 +26,10 @@ fn main(m: &Managed) -> i64 {
         &[
             ("stores_and_resets_text", stores_and_resets_text),
             ("tells_a_watcher_of_a_change", tells_a_watcher_of_a_change),
+            (
+                "refuses_the_registry_to_other_programs",
+                refuses_the_registry_to_other_programs,
+            ),
         ],
     )
 }
@@ -123,5 +128,35 @@ fn tells_a_watcher_of_a_change(s: &Own) -> Result {
     ensure(
         "resetting the key",
         matches!(settings.reset(vec!["live".into()], FOREVER), Ok(Ok(_))),
+    )
+}
+
+/// Only the package service and the accounts service use the registry: a
+/// program that is neither has its connection closed, so that no call gets
+/// an answer.
+fn refuses_the_registry_to_other_programs(s: &Own) -> Result {
+    let (client, server) = endpoints::<Registry>().map_err(|_| Failure {
+        what: "making a channel",
+        status: 0,
+    })?;
+
+    let connected = s.services().connect(
+        "mikros.settings.Registry".into(),
+        None,
+        server.into_handle(),
+        FOREVER,
+    );
+    ensure("connecting to the registry", matches!(connected, Ok(Ok(_))))?;
+
+    let registry = RegistryClient::new(client);
+    let answer = registry.register_schema("app.test".into(), 0, vec![], FOREVER);
+    ensure(
+        "no answer to a registration",
+        matches!(answer, Err(_) | Ok(Err(_))),
+    )?;
+    let answer = registry.user_removed(1, FOREVER);
+    ensure(
+        "no answer to a removal of a user",
+        matches!(answer, Err(_) | Ok(Err(_))),
     )
 }
