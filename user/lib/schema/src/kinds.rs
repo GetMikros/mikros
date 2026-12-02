@@ -57,7 +57,7 @@ impl Reader<'_> {
     ) -> Option<(Kind, Option<Choices>)> {
         let has_options = map.get("options").is_some() || map.get("options_from").is_some();
         if has_options && !matches!(ty, Type::Enum | Type::MultiEnum) {
-            self.problem(Code::InvalidType, line, key);
+            self.problem(Code::InvalidOptions, line, key);
             return None;
         }
 
@@ -107,7 +107,9 @@ impl Reader<'_> {
 
         let line = map.0.first().map_or(0, |e| e.line);
         let backwards = matches!((min, max), (Some(a), Some(b)) if a > b);
-        if backwards || step.is_some_and(|s| s <= 0.0 || min.is_none()) {
+        let limit = INT_LIMIT as f64;
+        let beyond = [min, max].iter().flatten().any(|v| v.abs() > limit);
+        if backwards || beyond || step.is_some_and(|s| s <= 0.0 || min.is_none()) {
             self.problem(Code::InvalidBounds, line, key);
             return None;
         }
@@ -140,12 +142,8 @@ impl Reader<'_> {
             }
             (None, Some(from)) => Some((Options::Dynamic, self.choices_from(from, key)?)),
 
-            (None, None) => {
-                self.problem(Code::MissingField, line, key);
-                None
-            }
-            (Some(_), Some(_)) => {
-                self.problem(Code::InvalidType, line, key);
+            (None, None) | (Some(_), Some(_)) => {
+                self.problem(Code::InvalidOptions, line, key);
                 None
             }
         }

@@ -1,4 +1,4 @@
-//! What the checks of a schema file report (MIKSPEC-0107.R14).
+//! What the checks of a schema file report (MIKSPEC-0107.R17).
 
 use alloc::string::String;
 
@@ -26,6 +26,7 @@ pub enum Code {
     UnknownOptionSet,
     LayoutTooManyRows,
     InvalidBounds,
+    InvalidOptions,
     ProtectionConflict,
     LimitExceeded,
     SchemaVersionDecreased,
@@ -62,6 +63,7 @@ impl Code {
             Code::UnknownOptionSet => "unknown_option_set",
             Code::LayoutTooManyRows => "layout_too_many_rows",
             Code::InvalidBounds => "invalid_bounds",
+            Code::InvalidOptions => "invalid_options",
             Code::ProtectionConflict => "protection_conflict",
             Code::LimitExceeded => "limit_exceeded",
             Code::SchemaVersionDecreased => "schema_version_decreased",

@@ -198,17 +198,17 @@ fn option_sets_stand_for_their_lists() {
 #[test]
 fn an_enumeration_has_one_source_of_options() {
     let neither = one("  - {key: a, type: enum, default: x}\n", true);
-    assert_eq!(codes(&neither), ["missing_field"]);
+    assert_eq!(codes(&neither), ["invalid_options"]);
     let both = one(
         "  - {key: a, type: enum, default: x, options: {x: X}, options_from: {kind: folder, path: /system/share/x, pattern: '*.png'}}\n",
         true,
     );
-    assert_eq!(codes(&both), ["invalid_type"]);
+    assert_eq!(codes(&both), ["invalid_options"]);
     let other = one(
         "  - {key: a, type: bool, default: true, options: {x: X}}\n",
         true,
     );
-    assert_eq!(codes(&other), ["invalid_type"]);
+    assert_eq!(codes(&other), ["invalid_options"]);
 
     let from = one(
         "  - {key: a, type: enum, default: x.png, options_from: {kind: folder, path: /system/share/x, pattern: '*.png'}}\n",
