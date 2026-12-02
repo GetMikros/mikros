@@ -704,6 +704,47 @@ pub(super) mod tests {
         server.pointer_button(0x110, false, 3);
     }
 
+    #[test]
+    fn a_press_on_the_edge_of_a_tile_keeps_the_frame_of_the_window() {
+        use super::super::windows::tests::toplevel;
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for (id, buffer) in [(1, 10), (2, 11), (3, 12)] {
+            toplevel(&mut server, id, buffer, (400, 300));
+            let xdg = super::super::xdg::XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+
+        // A half on the left and two quarters on the right: two groups,
+        // and no gap between them that has a handle.
+        server.snap_window(1, Place::Left);
+        server.snap_window(2, Place::Right);
+        server.snap_window(2, Place::UpperRight);
+        server.snap_window(3, Place::Right);
+        server.snap_window(3, Place::LowerRight);
+        assert_eq!(server.windows.tiles.count(), 2);
+
+        let frame = |server: &Server, id| {
+            server
+                .windows()
+                .iter()
+                .find(|w| w.surface == id)
+                .unwrap()
+                .frame
+        };
+        let before = frame(&server, 2);
+
+        // A press on the left edge of the window 2, and its release.
+        server.pointer_motion(640.0, 300.0, 1);
+        server.pointer_button(0x110, true, 2);
+        assert!(server.pointer.handle().is_none());
+        server.pointer_button(0x110, false, 3);
+
+        // The window left its slot and stays where it is.
+        assert_eq!(server.with_window(2, |w| w.place.slot()).flatten(), None);
+        assert_eq!(frame(&server, 2), before);
+    }
+
     fn order(server: &Server) -> Vec<SurfaceId> {
         server.windows().iter().map(|w| w.surface).collect()
     }

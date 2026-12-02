@@ -63,12 +63,19 @@ impl Server {
 
         // Resizing ends a snap, which the frame before it is not kept for,
         // and the slot that the window held is empty.
-        if self
-            .with_window(surface, |w| w.place.slot().is_some())
-            .unwrap_or(false)
-        {
-            self.unsnap(surface);
-            self.with_window(surface, |w| w.place.reset());
+        // Both happen in one step: the window layer puts a window that
+        // is away from its slot back at its old place whenever it looks.
+        let slot = self
+            .with_window(surface, |w| {
+                let slot = w.place.slot();
+                if slot.is_some() {
+                    w.place.reset();
+                }
+                slot
+            })
+            .flatten();
+        if let Some(slot) = slot {
+            self.windows.tiles.vacate(slot);
         }
 
         self.pointer.grab = Some(Grab::Resize(Resize {
