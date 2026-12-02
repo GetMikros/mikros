@@ -4,7 +4,7 @@ use super::*;
 
 impl Engine {
     /// What `key` is for `user`, with the schema `declared` of its owner.
-    fn current(
+    pub(super) fn current(
         &mut self,
         user: u32,
         declared: &Option<Declared>,
@@ -12,6 +12,10 @@ impl Engine {
     ) -> Option<(Value, Source)> {
         match declared {
             Some(declared) => declared.get(key).map(|d| self.resolve(user, d)),
+            None if self.transient.contains_key(&(user, key.to_string())) => self
+                .transient
+                .get(&(user, key.to_string()))
+                .map(|h| (h.value.clone(), Source::User)),
             None => self
                 .store
                 .users
@@ -22,7 +26,7 @@ impl Engine {
     }
 
     /// What the keys `fulls` are for `user` now.
-    fn values_of(
+    pub(super) fn values_of(
         &mut self,
         user: u32,
         app: &str,
@@ -37,7 +41,7 @@ impl Engine {
 
     /// The notices for the keys whose value was `before` (MIKSPEC-0108.R10):
     /// those whose value or layer is not the same now.
-    fn notices(
+    pub(super) fn notices(
         &mut self,
         user: u32,
         app: &str,
@@ -62,7 +66,7 @@ impl Engine {
 
     /// Whether a client may change `key` and the value is valid for it:
     /// the full key to change.
-    fn changeable(
+    pub(super) fn changeable(
         &self,
         client: &Client,
         key: &str,
@@ -150,6 +154,9 @@ impl Engine {
         }
 
         self.commit(next)?;
+        for full in &fulls {
+            self.transient.remove(&(client.user, full.clone()));
+        }
         Ok(self.notices(client.user, &client.app, before))
     }
 
@@ -168,8 +175,20 @@ impl Engine {
         let mut next = self.store.clone();
         let values = next.users.entry(client.user).or_default();
         let removed = fulls.iter().filter(|f| values.remove(*f).is_some()).count();
+        let held = fulls
+            .iter()
+            .filter(|f| {
+                self.transient
+                    .remove(&(client.user, (*f).clone()))
+                    .is_some()
+            })
+            .count();
         if removed == 0 {
-            return Ok(Vec::new());
+            return Ok(if held == 0 {
+                Vec::new()
+            } else {
+                self.notices(client.user, &client.app, before)
+            });
         }
 
         self.commit(next)?;

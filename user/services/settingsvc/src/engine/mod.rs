@@ -89,12 +89,16 @@ pub struct Notice {
     pub source: Source,
 }
 
+mod transient;
 mod write;
 
 pub struct Engine {
     persist: Box<dyn Persist>,
     store: Store,
     schemas: BTreeMap<String, Vec<Registered>>,
+    /// The values that connections hold without writing them, by user and
+    /// full key (MIKSPEC-0108.R9).
+    transient: BTreeMap<(u32, String), transient::Held>,
     /// The keys whose stored value was found invalid, which are logged once.
     reported: BTreeSet<(u32, String)>,
     /// What to log, until the service takes it.
@@ -107,6 +111,7 @@ impl Engine {
             persist,
             store,
             schemas: BTreeMap::new(),
+            transient: BTreeMap::new(),
             reported: BTreeSet::new(),
             log: Vec::new(),
         }
@@ -148,6 +153,9 @@ impl Engine {
     /// (MIKSPEC-0108.R6).
     fn resolve(&mut self, user: u32, definition: &Definition) -> (Value, Source) {
         let key = &definition.key;
+        if let Some(held) = self.transient.get(&(user, key.clone())) {
+            return (held.value.clone(), Source::User);
+        }
         let layers: [(Option<&Value>, Source); 2] = match definition.scope {
             Scope::User => [
                 (
@@ -204,7 +212,10 @@ impl Engine {
     /// The text that an app without a schema holds for a key
     /// (MIKSPEC-0108.R15).
     fn schemaless(&self, client: &Client, full: &str, key: &str) -> Option<Entry> {
-        let value = self.store.users.get(&client.user)?.get(full)?;
+        let held = self.transient.get(&(client.user, full.to_string()));
+        let value = held
+            .map(|h| &h.value)
+            .or_else(|| self.store.users.get(&client.user)?.get(full))?;
         Some(Entry {
             key: key.to_string(),
             value: value.clone(),
