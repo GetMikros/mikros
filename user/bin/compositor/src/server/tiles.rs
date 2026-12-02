@@ -553,9 +553,6 @@ impl Server {
             return;
         };
         let min = xdg.min_size;
-        if xdg.fullscreen {
-            return;
-        }
         let Some(rect) = layout.rects(area).get(index).map(|p| p.rect) else {
             return;
         };
@@ -563,7 +560,7 @@ impl Server {
         if rect.width < 1 || rect.height < 1 {
             return;
         }
-        let was_maximized = xdg.maximized;
+        let was_maximized = xdg.maximized || xdg.fullscreen;
 
         // What it had before it was maximized or snapped is what it goes
         // back to. It is read while the window is still maximized: the window
@@ -581,6 +578,8 @@ impl Server {
         };
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.maximized = false;
+            xdg.fullscreen = false;
+            xdg.fullscreen_from_maximized = false;
         }
 
         self.unsnap(surface);

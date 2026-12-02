@@ -31,6 +31,9 @@ pub struct XdgState {
 
     pub fullscreen: bool,
     pub maximized: bool,
+    /// Whether the window was maximized when it became fullscreen, recorded
+    /// for the end of the fullscreen state (MIKSPEC-0074.R67).
+    pub(super) fullscreen_from_maximized: bool,
     /// The size that the last configure of a fullscreen toplevel gave, and
     /// whether a buffer of that size has come, or the wait for one has
     /// ended, and since when a buffer of another size is there: the
@@ -331,6 +334,16 @@ impl Server {
             self.set_minimized(id, true);
             return Ok(());
         }
+        // Every window is made fullscreen and ended as fullscreen by its
+        // requests (MIKSPEC-0074.R67).
+        if let xdg_toplevel::Request::SetFullscreen { .. }
+        | xdg_toplevel::Request::UnsetFullscreen = decoded
+        {
+            self.xdg_mut(id)?;
+            let set = matches!(decoded, xdg_toplevel::Request::SetFullscreen { .. });
+            self.fullscreen_by_request(id, set);
+            return Ok(());
+        }
         // Every window maximizes and restores as its own button does, also
         // a window that never had the buttons object (MIKSPEC-0074.R57).
         if let xdg_toplevel::Request::SetMaximized | xdg_toplevel::Request::UnsetMaximized = decoded
@@ -341,7 +354,6 @@ impl Server {
             return Ok(());
         }
         let xdg = self.xdg_mut(id)?;
-        let mut changed = false;
 
         match decoded {
             xdg_toplevel::Request::Destroy => {
@@ -368,12 +380,8 @@ impl Server {
             xdg_toplevel::Request::SetMaximized => unreachable!("handled before"),
             xdg_toplevel::Request::UnsetMaximized => unreachable!("handled before"),
 
-            xdg_toplevel::Request::SetFullscreen { .. } => {
-                (xdg.fullscreen, changed) = (true, true);
-                xdg.sized.set(false);
-                xdg.mismatch_since.set(None);
-            }
-            xdg_toplevel::Request::UnsetFullscreen => (xdg.fullscreen, changed) = (false, true),
+            xdg_toplevel::Request::SetFullscreen { .. } => unreachable!("handled before"),
+            xdg_toplevel::Request::UnsetFullscreen => unreachable!("handled before"),
 
             xdg_toplevel::Request::SetMinimized => unreachable!("handled before"),
             xdg_toplevel::Request::SetParent { .. } => unreachable!("handled before"),
@@ -383,9 +391,6 @@ impl Server {
             xdg_toplevel::Request::ShowWindowMenu { .. } => {}
         }
 
-        if changed && xdg.initialized {
-            self.configure_now(id, None);
-        }
         Ok(())
     }
 
@@ -413,6 +418,71 @@ impl Server {
             // A window that appeared maximized has no frame to go back to:
             // its client chooses its size.
             self.unmaximize_window(id);
+        }
+    }
+
+    /// `set_fullscreen` or `unset_fullscreen` of a window: `set_fullscreen` is
+    /// ignored while the window is minimized and records whether the window is
+    /// maximized, once, while it stays fullscreen; `unset_fullscreen` is
+    /// ignored for a window that is not fullscreen (MIKSPEC-0074.R67).
+    pub(super) fn fullscreen_by_request(&mut self, id: SurfaceId, set: bool) {
+        let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
+            return;
+        };
+        if !set {
+            if xdg.fullscreen {
+                self.leave_fullscreen(id);
+            }
+            return;
+        }
+        if xdg.minimized || xdg.fullscreen {
+            return;
+        }
+
+        xdg.fullscreen_from_maximized = xdg.maximized;
+        xdg.fullscreen = true;
+        xdg.sized.set(false);
+        xdg.mismatch_since.set(None);
+        if xdg.initialized {
+            self.configure_now(id, None);
+        }
+    }
+
+    /// Ends the fullscreen state of the window of `surface`: it gets the
+    /// state recorded when it became fullscreen: its slot, with the frame of
+    /// the slot and not maximized, when it holds one, and otherwise the
+    /// maximized state, when it was maximized, or the frame that it had
+    /// (MIKSPEC-0074.R67).
+    pub(super) fn leave_fullscreen(&mut self, surface: SurfaceId) {
+        let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
+            return;
+        };
+        let (min, was_maximized) = (xdg.min_size, xdg.fullscreen_from_maximized);
+
+        // The frame is read while the window is still fullscreen: the window
+        // layer gives a window that is not fullscreen its old place and
+        // forgets the frame whenever it looks.
+        let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let before = if slot.is_none() && !was_maximized {
+            self.take_restore(surface)
+        } else {
+            None
+        };
+        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
+            xdg.fullscreen = false;
+            xdg.fullscreen_from_maximized = false;
+            if slot.is_some() {
+                xdg.maximized = false;
+            }
+        }
+
+        let frame = slot.and_then(|s| self.slot_frame(s, min)).or(before);
+        match frame {
+            Some(frame) => {
+                self.set_frame(surface, frame);
+                self.configure_now(surface, Some((frame.width, frame.height)));
+            }
+            None => self.configure_now(surface, None),
         }
     }
 

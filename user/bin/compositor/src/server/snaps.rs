@@ -337,10 +337,9 @@ impl Server {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return;
         };
-        if xdg.fullscreen {
-            return;
-        }
-        let maximized = xdg.maximized;
+        // A snap ends the maximized or the fullscreen state of a window
+        // (MIKSPEC-0074.R64).
+        let maximized = xdg.maximized || xdg.fullscreen;
 
         let own = self.with_window(surface, |w| w.place.slot()).flatten();
         let groups = self.candidate_groups(surface);
@@ -397,6 +396,8 @@ impl Server {
     fn windows_leave_maximized(&mut self, surface: SurfaceId) {
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.maximized = false;
+            xdg.fullscreen = false;
+            xdg.fullscreen_from_maximized = false;
         }
     }
 
@@ -693,6 +694,74 @@ mod tests {
                 .is_some()
         );
         assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn a_window_that_is_fullscreen_returns_to_the_state_it_had() {
+        let fullscreen =
+            |server: &Server, id| server.surfaces[&id].xdg.as_ref().unwrap().fullscreen;
+        let maximized = |server: &Server, id| server.surfaces[&id].xdg.as_ref().unwrap().maximized;
+
+        // A free window gets the frame that it had (MIKSPEC-0074.R67).
+        let mut server = server(&[1, 2]);
+        server.move_window(1, 200, 100);
+        let free = frame(&server, 1);
+        server.fullscreen_by_request(1, true);
+        assert!(fullscreen(&server, 1));
+        assert_eq!(frame(&server, 1).x, 0);
+        server.fullscreen_by_request(1, false);
+        assert!(!fullscreen(&server, 1));
+        assert_eq!(frame(&server, 1), free);
+
+        // A maximized window is maximized again.
+        server.maximize_window(1);
+        server.fullscreen_by_request(1, true);
+        server.fullscreen_by_request(1, false);
+        assert!(maximized(&server, 1));
+        assert!(!fullscreen(&server, 1));
+
+        // A member keeps its slot and its group while it is fullscreen, and
+        // is in its slot again, not maximized, when it ends.
+        server.place_window(2, Place::Left);
+        server.raise(2);
+        server.place_window(1, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 1);
+        server.maximize_window(1);
+        server.fullscreen_by_request(1, true);
+        assert!(
+            server
+                .with_window(1, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
+        assert_eq!(server.windows.tiles.count(), 1);
+        server.fullscreen_by_request(1, false);
+        assert!(!maximized(&server, 1));
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+    }
+
+    #[test]
+    fn a_snap_ends_the_fullscreen_state_and_super_and_f_changes_nothing() {
+        let mut server = server(&[1]);
+        server.move_window(1, 200, 100);
+        server.fullscreen_by_request(1, true);
+        // Unset_maximized and the restore of a maximized window are ignored
+        // while the window is fullscreen.
+        assert!(!server.unmaximize_window(1));
+
+        server.place_window(1, Place::Left);
+        assert!(!server.surfaces[&1].xdg.as_ref().unwrap().fullscreen);
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
+        assert!(server.restore_window(1));
+        assert_eq!(frame(&server, 1).x, 200);
+    }
+
+    #[test]
+    fn a_minimized_window_ignores_set_fullscreen() {
+        let mut server = server(&[1]);
+        server.set_minimized(1, true);
+        server.fullscreen_by_request(1, true);
+        assert!(!server.surfaces[&1].xdg.as_ref().unwrap().fullscreen);
     }
 
     #[test]

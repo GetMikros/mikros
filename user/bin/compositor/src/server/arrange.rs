@@ -55,7 +55,7 @@ impl Server {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return false;
         };
-        if !xdg.maximized {
+        if !xdg.maximized || xdg.fullscreen {
             return false;
         }
         let min = xdg.min_size;
@@ -224,12 +224,14 @@ impl Server {
                     // Super and F maximize the window, and restore it when it
                     // is maximized (MIKSPEC-0074.R59).
                     (KEY_F, Some(surface)) => {
-                        let maximized = self
+                        let state = self
                             .surfaces
                             .get(&surface)
                             .and_then(|s| s.xdg.as_ref())
-                            .is_some_and(|x| x.maximized);
-                        if maximized {
+                            .map(|x| (x.maximized, x.fullscreen));
+                        if state.is_some_and(|(_, fullscreen)| fullscreen) {
+                            // Nothing changes for a fullscreen window.
+                        } else if state.is_some_and(|(maximized, _)| maximized) {
                             self.unmaximize_window(surface);
                         } else {
                             self.maximize_window(surface);
