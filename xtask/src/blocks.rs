@@ -17,7 +17,7 @@ const FAIL_LINES: usize = 24;
 const EXTENSIONS: [&str; 4] = [".rs", ".c", ".h", ".midl"];
 
 /// The folders of third-party sources, which are not checked.
-const THIRD_PARTY: [&str; 2] = ["user/ports/", "user/drivers/btrfs/linux/"];
+pub(crate) const THIRD_PARTY: [&str; 2] = ["user/ports/", "user/drivers/btrfs/linux/"];
 
 /// A block of lines that are not blank, by the numbers of the first and the
 /// last of its lines that count, which start at 1, and the number of them.

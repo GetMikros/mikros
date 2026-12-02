@@ -20,7 +20,7 @@ pub struct Args {
     pub ci: bool,
 }
 
-fn cargo() -> Command {
+pub(crate) fn cargo() -> Command {
     let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()));
     command.current_dir(crate::workspace_root());
     command
@@ -320,6 +320,12 @@ pub fn run(args: &Args) -> Result<()> {
     match user_manifests()
         .and_then(|m| crate::git_deps::check(&crate::workspace_root().join("user"), &m))
     {
+        Ok(found) => problems.extend(found),
+        Err(problem) => problems.push(format!("{problem:#}")),
+    }
+
+    // The settings schemas of the packages are valid (MIKSPEC-0109.R12).
+    match user_manifests().and_then(|m| crate::settings::problems(&m)) {
         Ok(found) => problems.extend(found),
         Err(problem) => problems.push(format!("{problem:#}")),
     }

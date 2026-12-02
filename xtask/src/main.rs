@@ -55,6 +55,7 @@ mod root_disk;
 mod run;
 mod rust_std;
 mod scenario;
+mod settings;
 
 mod sdl;
 mod secure_boot;
