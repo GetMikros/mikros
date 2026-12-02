@@ -15,6 +15,7 @@ mod kinds;
 mod options;
 mod problem;
 mod read;
+mod setting;
 mod value;
 
 pub use key::{Key, KeyError, MAX_KEY};
