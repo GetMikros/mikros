@@ -925,9 +925,9 @@ pub fn run_with(
             what,
         )?;
 
-        // The gap between the slots shows the wallpaper until the pointer has
-        // rested at it for 200 ms, and then a fill of the haze over it, which
-        // goes again when the pointer leaves (MIKSPEC-0074.R39).
+        // The gap between the slots shows the wallpaper. Beside an empty slot
+        // it has no handle, so the pointer resting at it shows no fill
+        // either (MIKSPEC-0074.R50).
         // The pointer rests at the top of the gap, and a pixel lower down the
         // same gap, away from the pointer's arrow and from the handle's indicator in its middle, is looked at.
         let rests = (MAXIMIZED_GAP + slot + MAXIMIZED_GAP / 2, 100);
@@ -941,17 +941,30 @@ pub fn run_with(
         std::thread::sleep(Duration::from_millis(1500));
 
         let hovered = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
-        if !hovered.is_some_and(|p| near(p, HAZE, HAZE_TOLERANCE)) {
+        if !hovered.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
+            bail!("the gap beside an empty slot shows a fill at the pointer: {hovered:?}");
+        }
+
+        // A keyboard rearrangement of the split draws the fill over the gap,
+        // beside an empty slot too, 24 pixels to the left of where it was,
+        // and it goes again when the split is moved back and the time of the
+        // rearrangement has passed.
+        scenario::monitor(&socket, "sendkey meta_l-ctrl-left")?;
+        std::thread::sleep(Duration::from_millis(600));
+        let moved = (gap.0 - 24, gap.1);
+        let drawn = pixel(&scenario::screen_dump(&socket, &dump)?, moved);
+        if !drawn.is_some_and(|p| near(p, HAZE, HAZE_TOLERANCE)) {
             fs::write(dir.join("tiled.ppm"), fs::read(&dump)?)?;
-            bail!("the gap between the slots shows no haze fill at the pointer: {hovered:?}");
+            bail!("the gap shows no haze fill during a keyboard rearrangement: {drawn:?}");
         }
         fs::write(dir.join("tiled.ppm"), fs::read(&dump)?)?;
+        scenario::monitor(&socket, "sendkey meta_l-ctrl-right")?;
         pointer_to(&socket, 300, 300)?;
-        std::thread::sleep(Duration::from_millis(1000));
+        std::thread::sleep(Duration::from_millis(2000));
 
         let left_again = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
         if !left_again.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
-            bail!("the haze fill stayed when the pointer left the gap: {left_again:?}");
+            bail!("the haze fill stayed after the keyboard rearrangement: {left_again:?}");
         }
 
         // Super and Left, then Super and Down twice, which gives the lower
