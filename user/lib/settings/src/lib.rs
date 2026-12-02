@@ -3,7 +3,8 @@
 //! `cache` the last values that the service reported, `listeners` what the
 //! app registered for keys, `link` when to connect again, `change` what a
 //! change must satisfy, `outbox` the transient changes, and `core` what
-//! they make of one connection.
+//! they make of one connection, `reply` the answer to a call, and `shared`
+//! the handle that an app uses.
 
 pub mod cache;
 pub mod change;
@@ -13,6 +14,8 @@ pub mod error;
 pub mod link;
 pub mod listeners;
 pub mod outbox;
+pub mod reply;
+pub mod shared;
 
 pub use cache::{Cache, Change, Mode};
 pub use core::{Action, Core, Poll};
@@ -21,3 +24,5 @@ pub use error::{Error, Origin, Source, Value};
 pub use link::Link;
 pub use listeners::{Call, Listeners};
 pub use outbox::Outbox;
+pub use reply::{Reply, ReplyTx};
+pub use shared::{Backend, Settings, Subscription};
