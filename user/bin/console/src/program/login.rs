@@ -44,11 +44,40 @@ fn write(console: &Console, vt: &Vt, text: &[u8]) {
     console.changed.notify();
 }
 
+/// What a line read at the login prompt shows of what is typed.
+#[derive(Clone, Copy)]
+enum Echo {
+    Text,
+    Stars,
+}
+
+/// The length in bytes of the UTF-8 character that starts with `lead`,
+/// or None when `lead` starts none.
+fn char_len(lead: u8) -> Option<usize> {
+    match lead {
+        0x00..=0x7F => Some(1),
+        0xC2..=0xDF => Some(2),
+        0xE0..=0xEF => Some(3),
+        0xF0..=0xF4 => Some(4),
+        _ => None,
+    }
+}
+
 /// Reads a line typed at the login prompt of `vt`, of at most `max`
-/// bytes, echoing it when `echo` is set; None once a session was handed
-/// to `vt`.
-async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option<String> {
+/// bytes, showing it as `echo` says; None once a session was handed
+/// to `vt`. A character that would pass `max` is ignored as a whole, and
+/// Enter does nothing while the line is empty unless `allow_empty` is set.
+async fn read_line(
+    console: &Console,
+    vt: &Vt,
+    echo: Echo,
+    max: usize,
+    allow_empty: bool,
+) -> Option<String> {
     let mut line: Vec<u8> = Vec::new();
+    // The bytes received of the character being typed, and its length.
+    let mut pending: Vec<u8> = Vec::new();
+    let mut want = 0;
 
     loop {
         let b = loop {
@@ -63,39 +92,69 @@ async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option
 
         match b {
             b'\r' | b'\n' => {
+                pending.clear();
+                want = 0;
+                if line.is_empty() && !allow_empty {
+                    continue;
+                }
                 write(console, vt, b"\r\n");
                 return Some(String::from_utf8_lossy(&line).into_owned());
             }
 
             0x7F | 0x08 => {
-                // Whole UTF-8 sequences are erased.
+                pending.clear();
+                want = 0;
+                // A whole character is erased, and only what was typed is
+                // erased from the screen.
+                let mut removed = false;
                 while let Some(last) = line.pop() {
+                    removed = true;
                     if last & 0xC0 != 0x80 {
                         break;
                     }
                 }
-                if echo {
+                if removed {
                     write(console, vt, b"\x08 \x08");
                 }
             }
 
             0x15 => {
-                if echo {
-                    for _ in String::from_utf8_lossy(&line).chars() {
-                        write(console, vt, b"\x08 \x08");
-                    }
+                pending.clear();
+                want = 0;
+                for _ in String::from_utf8_lossy(&line).chars() {
+                    write(console, vt, b"\x08 \x08");
                 }
                 line.clear();
             }
             b if b < 0x20 => {}
 
-            b if line.len() < max => {
-                line.push(b);
-                if echo {
-                    write(console, vt, &[b]);
+            b => {
+                if want > 0 && b & 0xC0 == 0x80 {
+                    pending.push(b);
+                } else {
+                    // A new character; what was pending was cut short.
+                    pending.clear();
+                    let Some(len) = char_len(b) else {
+                        want = 0;
+                        continue;
+                    };
+                    want = len;
+                    pending.push(b);
+                }
+
+                if pending.len() == want {
+                    if line.len() + pending.len() <= max {
+                        line.extend_from_slice(&pending);
+                        match echo {
+                            Echo::Text => write(console, vt, &pending),
+                            // One star for each character, not for each byte.
+                            Echo::Stars => write(console, vt, b"*"),
+                        }
+                    }
+                    pending.clear();
+                    want = 0;
                 }
             }
-            _ => {}
         }
     }
 }
@@ -280,10 +339,10 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
 
         let greeting = format!("{GREETING} (console {})\r\n\r\nlogin: ", vt.number);
         prompt(&console, vt, &greeting);
-        let typed = match read_line(&console, vt, true, NAME_MAX).await {
+        let typed = match read_line(&console, vt, Echo::Text, NAME_MAX, false).await {
             Some(name) => {
                 write(&console, vt, b"Password: ");
-                read_line(&console, vt, false, PASSWORD_MAX)
+                read_line(&console, vt, Echo::Stars, PASSWORD_MAX, true)
                     .await
                     .map(|password| (name, password))
             }
