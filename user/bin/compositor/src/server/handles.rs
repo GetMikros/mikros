@@ -155,6 +155,11 @@ impl Server {
     fn handle_at(&self, point: (i32, i32), slop: i32) -> Option<(u32, Vec<bool>, Direction)> {
         let stack = self.windows();
 
+        // Where the areas of two handles overlap, as at a crossing or a
+        // junction of splits, the handle whose centre line is nearest to the
+        // point has it, and of two equally near the one of the split
+        // nearest the root (MIKSPEC-0074.R50).
+        let mut best: Option<(i32, usize, u32, Vec<bool>, Direction)> = None;
         for (group, gap) in self.windows.tiles.handle_gaps(self.work_area()) {
             if !near(gap.rect, point, slop) {
                 continue;
@@ -166,11 +171,21 @@ impl Server {
                     !w.minimized && !members.contains(&w.surface) && near(w.frame, point, 0)
                 })
             });
-            if !covered {
-                return Some((group, gap.path, gap.direction));
+            if covered {
+                continue;
+            }
+
+            // Twice the distance from the point to the centre line.
+            let away = match gap.direction {
+                Direction::Vertical => (2 * point.0 - (2 * gap.rect.x + gap.rect.width)).abs(),
+                Direction::Horizontal => (2 * point.1 - (2 * gap.rect.y + gap.rect.height)).abs(),
+            };
+            let key = (away, gap.path.len());
+            if best.as_ref().is_none_or(|b| key < (b.0, b.1)) {
+                best = Some((away, gap.path.len(), group, gap.path, gap.direction));
             }
         }
-        None
+        best.map(|(_, _, group, path, direction)| (group, path, direction))
     }
 
     /// The fills over the gaps of tile groups for a frame, which are drawn
@@ -378,6 +393,50 @@ mod tests {
         server.pointer_button(BTN_LEFT, true, 2);
         assert!(server.pointer.handle().is_none());
         server.pointer_button(BTN_LEFT, false, 3);
+    }
+
+    #[test]
+    fn at_a_junction_the_handle_whose_centre_line_is_nearest_has_the_press() {
+        use super::super::layout::{Layout, Preset};
+        use super::super::tiles::Slot;
+        use super::super::windows::tests::toplevel;
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for (id, buffer) in [(1, 10), (2, 11), (3, 12), (4, 13)] {
+            toplevel(&mut server, id, buffer, (400, 300));
+            let xdg = super::super::xdg::XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        let area = server.work_area();
+        let group = server
+            .windows
+            .tiles
+            .create(Layout::new(Preset::Quarters, area));
+        for (id, index) in [(1, 0), (2, 1), (3, 2), (4, 3)] {
+            let slot = Slot { group, index };
+            server.windows.tiles.put(slot, id);
+            server.with_window(id, |w| w.snapped = Some(slot));
+            server.fit_to_slot(id);
+        }
+
+        let gaps = server.windows.tiles.gaps(area);
+        let vertical = gaps
+            .iter()
+            .find(|(_, g)| g.direction == Direction::Vertical)
+            .unwrap();
+        let horizontal = gaps
+            .iter()
+            .find(|(_, g)| g.direction == Direction::Horizontal && g.rect.x < vertical.1.rect.x)
+            .unwrap();
+        let x = vertical.1.rect.x + vertical.1.rect.width / 2;
+        let y = horizontal.1.rect.y + horizontal.1.rect.height / 2;
+
+        // 2 pixels from the horizontal centre line and 8 from the vertical
+        // one, the horizontal gap's handle has it; the other way round, the
+        // vertical gap's.
+        let hit = |server: &Server, x, y| server.handle_at((x, y), NEAR).map(|h| h.2);
+        assert_eq!(hit(&server, x - 8, y + 2), Some(Direction::Horizontal));
+        assert_eq!(hit(&server, x - 2, y + 8), Some(Direction::Vertical));
     }
 
     #[test]
