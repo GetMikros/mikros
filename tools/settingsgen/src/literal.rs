@@ -24,6 +24,8 @@ pub fn rust_text(text: &str) -> String {
 /// A C string literal: printable ASCII is kept, except `\`, `"` and `?`
 /// (which could start a trigraph), and every other byte is a three digit
 /// octal escape.
+// The writer of the C file, which comes with its command, uses it.
+#[allow(dead_code)]
 pub fn c_text(text: &str) -> String {
     let mut out = String::from("\"");
     for byte in text.bytes() {

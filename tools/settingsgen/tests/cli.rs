@@ -1,0 +1,147 @@
+//! The program as it is run: its exit codes, what it prints and what it
+//! writes (MIKSPEC-0109.R12). The folders are made for each test.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const GOOD: &str = "version: 1
+owner: app.test
+settings:
+  - {key: size, type: int, default: 48, min: 16, max: 128, step: 16}
+  - {key: theme, type: enum, default: dark, options: {light: Light, dark: Dark}}
+";
+
+const DUPLICATE: &str = "version: 1
+owner: app.test
+settings:
+  - {key: size, type: int, default: 48}
+  - {key: size, type: int, default: 50}
+";
+
+const COLLISION: &str = "version: 1
+owner: app.test
+settings:
+  - {key: a/b, type: bool, default: true}
+  - {key: a_b, type: bool, default: true}
+";
+
+fn folder(test: &str, yaml: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("settingsgen")
+        .join(test);
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("settings.yaml"), yaml).unwrap();
+    root
+}
+
+/// The exit code and what the program printed to its error output.
+fn run(args: &[&str]) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_settingsgen"))
+        .args(args)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code().unwrap(), text)
+}
+
+fn path(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+#[test]
+fn a_file_without_an_error_passes_the_check() {
+    let root = folder("passes", GOOD);
+    assert_eq!(run(&["check", path(&root)]).0, 0);
+}
+
+#[test]
+fn an_error_in_the_file_gives_1_and_a_line_that_names_it() {
+    let root = folder("error", DUPLICATE);
+    let (code, text) = run(&["check", path(&root)]);
+    assert_eq!(code, 1);
+    assert!(
+        text.contains("settings.yaml:5: error: duplicate_key"),
+        "{text}"
+    );
+}
+
+#[test]
+fn what_cannot_be_done_gives_2() {
+    let root = folder("refused", GOOD);
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    assert_eq!(run(&["build", path(&root)]).0, 2);
+    assert_eq!(run(&["check"]).0, 2);
+    assert_eq!(run(&["check", path(&root), "--fast"]).0, 2);
+    assert_eq!(run(&["rust", path(&root)]).0, 2);
+    assert_eq!(run(&["check", path(&empty)]).0, 2);
+}
+
+#[test]
+fn an_out_that_is_a_file_gives_2() {
+    let root = folder("out-file", GOOD);
+    let out = root.join("settings.yaml");
+    assert_eq!(run(&["rust", path(&root), "--out", path(&out)]).0, 2);
+}
+
+#[test]
+fn rust_writes_the_accessors_into_the_folder_it_creates() {
+    let root = folder("writes", GOOD);
+    let out = root.join("generated").join("deeper");
+    assert_eq!(run(&["rust", path(&root), "--out", path(&out)]).0, 0);
+    let text = fs::read_to_string(out.join("settings_accessors.rs")).unwrap();
+    assert!(text.contains("pub struct Size;"));
+    assert!(text.contains("pub enum Theme"));
+}
+
+#[test]
+fn an_error_leaves_the_out_folder_uncreated() {
+    let root = folder("no-write", DUPLICATE);
+    let out = root.join("generated");
+    assert_eq!(run(&["rust", path(&root), "--out", path(&out)]).0, 1);
+    assert!(!out.exists());
+}
+
+#[test]
+fn keys_that_give_one_name_are_an_error_that_writes_nothing() {
+    let root = folder("collision", COLLISION);
+    let out = root.join("generated");
+    let (code, text) = run(&["rust", path(&root), "--out", path(&out)]);
+    assert_eq!((code, out.exists()), (1, false));
+    assert!(text.contains("a/b") && text.contains("a_b"), "{text}");
+}
+
+#[test]
+fn the_bytes_depend_on_the_schema_alone() {
+    let root = folder("bytes", GOOD);
+    let first = root.join("first");
+    assert_eq!(run(&["rust", path(&root), "--out", path(&first)]).0, 0);
+
+    let moved = folder("bytes-moved", GOOD);
+    fs::create_dir(moved.join("l10n")).unwrap();
+    fs::write(
+        moved.join("l10n").join("de.yaml"),
+        "locale: de\nstrings: {}\n",
+    )
+    .unwrap();
+    let second = moved.join("second");
+    assert_eq!(
+        run(&[
+            "rust",
+            path(&moved),
+            "--out",
+            path(&second),
+            "--first-party"
+        ])
+        .0,
+        0
+    );
+
+    let (one, two) = (
+        first.join("settings_accessors.rs"),
+        second.join("settings_accessors.rs"),
+    );
+    assert_eq!(fs::read(one).unwrap(), fs::read(two).unwrap());
+}
