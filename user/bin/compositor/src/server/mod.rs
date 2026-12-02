@@ -426,7 +426,7 @@ impl Server {
         server.add_global(&xdg_wm_base::INTERFACE, 3, Resource::WmBase);
         server.add_global(&mikros_buffer_v1::INTERFACE, 1, Resource::BufferFactory);
         server.add_global(&wl_output::INTERFACE, 3, Resource::Output);
-        server.add_global(&mikros_shell_v1::INTERFACE, 1, Resource::Shell);
+        server.add_global(&mikros_shell_v1::INTERFACE, 2, Resource::Shell);
         server.add_global(&mikros_material_v1::INTERFACE, 1, Resource::Materials);
         server.add_global(&mikros_theme_v1::INTERFACE, 1, Resource::Theme);
         server.add_global(

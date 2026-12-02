@@ -922,27 +922,31 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_group_is_one_entry_of_the_switcher_at_its_window_focused_last() {
+    fn every_window_of_a_group_is_an_entry_of_the_switcher() {
         let mut server = grouped();
         for id in [1, 2, 3] {
             server.remember_focus(id);
         }
-        // Last focus 3, 2, 1: the group is at the place of 3.
-        assert_eq!(server.switch_order(), [3, 2]);
+        // Last focus 3, 2, 1: each window is an entry (MIKSPEC-0074.R68).
+        assert_eq!(server.switch_order(), [3, 2, 1]);
         server.remember_focus(1);
-        assert_eq!(server.switch_order(), [1, 2]);
+        assert_eq!(server.switch_order(), [1, 3, 2]);
     }
 
     #[test]
     fn the_members_of_a_group_have_their_slots_in_thousandths_of_the_group() {
         let server = fitted_group();
-        let members = server.switcher_members(&[1, 2]);
+        let (members, own) = server.switcher_members(&[1, 2]);
         assert_eq!(members.len(), 2);
         assert_eq!(members[0].0, 0);
         assert_eq!(members[0].3, [0, 0, 497, 1000]);
         assert_eq!(members[1].3, [502, 0, 497, 1000]);
-        // A window of no group has no members.
-        assert!(server.switcher_members(&[2]).is_empty());
+        // The window of the entry is the first of its members.
+        assert_eq!(own, [(0, 0)]);
+        // A window of no group has no members, and the other window of the
+        // group is the second of them.
+        assert!(server.switcher_members(&[2]).0.is_empty());
+        assert_eq!(server.switcher_members(&[3]).1, [(0, 1)]);
     }
 
     fn fitted_group() -> Server {

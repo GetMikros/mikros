@@ -175,7 +175,7 @@
     <request name="destroy" type="destructor"/>
   </interface>
 
-  <interface name="mikros_shell_v1" version="1">
+  <interface name="mikros_shell_v1" version="2">
     <description summary="MIKSPEC-0076.R12, MIKSPEC-0076.R14, MIKSPEC-0076.R19"/>
 
     <request name="get_panel">
@@ -367,6 +367,12 @@
       <description summary="MIKSPEC-0076.R14"/>
       <arg name="request" type="uint"/>
     </request>
+
+    <event name="switcher_own" since="2">
+      <description summary="MIKSPEC-0076.R38"/>
+      <arg name="index" type="uint"/>
+      <arg name="member" type="uint"/>
+    </event>
 
     <enum name="error">
       <entry name="forbidden" value="0"/>

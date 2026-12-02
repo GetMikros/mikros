@@ -11,6 +11,37 @@ use super::{Resource, Server, SurfaceId};
 use crate::wayland::protocols::mikros_shell_v1;
 use crate::wayland::wire::{ObjectId, Outgoing};
 
+/// What is sent to a component of a role: the outgoing events, the shell
+/// object, the output and the version that the component bound.
+type RoleSender<'a> = dyn Fn(&mut Outgoing, ObjectId, Option<ObjectId>, u32) + 'a;
+
+/// The members of the groups that the entries of the switcher have, and the
+/// number of the window of each such entry among them.
+pub(super) type SwitcherMembers = (Vec<Member>, Vec<(usize, u32)>);
+
+/// A member of a group in an entry: the index of the entry, the app ID and
+/// the title of the window, and its slot.
+pub(super) type Member = (usize, String, String, [u32; 4]);
+
+/// Lists the windows of the tile group of the entry `index` with their slots.
+fn send_group_of_entry(out: &mut Outgoing, shell: ObjectId, index: usize, members: &[Member]) {
+    for (at, app_id, title, [x, y, w, h]) in members {
+        if *at == index {
+            mikros_shell_v1::send_switcher_member(
+                out,
+                shell,
+                index as u32,
+                app_id,
+                title,
+                *x,
+                *y,
+                *w,
+                *h,
+            );
+        }
+    }
+}
+
 /// The switcher that is open: the windows in order, the one selected and
 /// the window that had the keyboard before.
 #[derive(Debug)]
@@ -50,8 +81,8 @@ impl Server {
     }
 
     /// The windows in order of last focus, then the others from the top of
-    /// the stack down, a tile group being one entry at the place of its
-    /// window that was focused last (MIKSPEC-0074.R36).
+    /// the stack down, each window being one entry, those of a tile group
+    /// too (MIKSPEC-0074.R68).
     pub(super) fn switch_order(&self) -> Vec<SurfaceId> {
         let windows: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
         let mut order: Vec<SurfaceId> = self
@@ -69,14 +100,6 @@ impl Server {
             .filter(|s| !order.contains(s))
             .collect();
         order.extend(rest);
-
-        let mut seen = Vec::new();
-        order.retain(|&s| {
-            let mates = self.group_mates(s);
-            let new = !mates.iter().any(|m| seen.contains(m));
-            seen.push(s);
-            new
-        });
         order
     }
 
@@ -87,6 +110,12 @@ impl Server {
         role: &str,
         send: &dyn Fn(&mut Outgoing, ObjectId, Option<ObjectId>),
     ) {
+        self.tell_role_versioned(role, &|out, shell, output, _| send(out, shell, output));
+    }
+
+    /// Does `tell_role`, with the version of the shell object that
+    /// each component bound, for events that came with a later one.
+    pub(super) fn tell_role_versioned(&mut self, role: &str, send: &RoleSender) {
         let clients: Vec<_> = self
             .clients
             .iter()
@@ -102,8 +131,8 @@ impl Server {
                 .map(|&(id, _)| id);
 
             if let Some(c) = self.clients.get_mut(&client) {
-                for (shell, _) in shells {
-                    send(&mut c.out, shell, output);
+                for (shell, version) in shells {
+                    send(&mut c.out, shell, output, version);
                 }
             }
         }
@@ -127,13 +156,13 @@ impl Server {
     /// The windows of the tile groups among the entries `items`: the index of
     /// the entry, the app ID and title of the window, and its slot in
     /// thousandths of the smallest rectangle that holds the slots of the group
-    /// (MIKSPEC-0076.R28).
-    pub(super) fn switcher_members(
-        &self,
-        items: &[SurfaceId],
-    ) -> Vec<(usize, String, String, [u32; 4])> {
+    /// (MIKSPEC-0076.R38), and for each entry of such a group the number of
+    /// its own window among those members, counted from 0 in the order that
+    /// they are listed.
+    pub(super) fn switcher_members(&self, items: &[SurfaceId]) -> SwitcherMembers {
         let area = self.work_area();
         let mut out = Vec::new();
+        let mut own = Vec::new();
 
         for (index, &surface) in items.iter().enumerate() {
             let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
@@ -144,10 +173,15 @@ impl Server {
                 continue;
             };
 
+            let mut number = 0;
             for (window, rect) in slots {
                 let Some(window) = window else {
                     continue;
                 };
+                if window == surface {
+                    own.push((index, number));
+                }
+                number += 1;
                 let (app_id, title) = self.switcher_item(window);
                 // In thousandths of the group's rectangle, not of the work area.
                 let of =
@@ -161,7 +195,7 @@ impl Server {
                 out.push((index, app_id, title, place));
             }
         }
-        out
+        (out, own)
     }
 
     /// Starts the switcher, or moves its selection when it is open, to the
@@ -196,7 +230,7 @@ impl Server {
         // The compositor keeps the keyboard while Alt is held.
         self.focus_keyboard(None);
         let shown: Vec<(String, String)> = items.iter().map(|&s| self.switcher_item(s)).collect();
-        let members = self.switcher_members(&items);
+        let (members, own) = self.switcher_members(&items);
 
         self.switching.open = Some(Open {
             items,
@@ -204,25 +238,18 @@ impl Server {
             before,
         });
 
-        self.tell_role("switcher", &|out, shell, _| {
+        self.tell_role_versioned("switcher", &|out, shell, _, version| {
             mikros_shell_v1::send_switcher_show(out, shell);
             for (index, (app_id, title)) in shown.iter().enumerate() {
                 mikros_shell_v1::send_switcher_item(out, shell, app_id, title);
-                // A tile group lists its windows with their slots.
-                for (at, member_app, member_title, [x, y, w, h]) in &members {
-                    if *at == index {
-                        mikros_shell_v1::send_switcher_member(
-                            out,
-                            shell,
-                            index as u32,
-                            member_app,
-                            member_title,
-                            *x,
-                            *y,
-                            *w,
-                            *h,
-                        );
-                    }
+                send_group_of_entry(out, shell, index, &members);
+
+                // Which of them is the window of the entry, for a component
+                // that bound the version that has the event.
+                if version >= 2
+                    && let Some((_, member)) = own.iter().find(|(at, _)| *at == index)
+                {
+                    mikros_shell_v1::send_switcher_own(out, shell, index as u32, *member);
                 }
             }
             mikros_shell_v1::send_switcher_select(out, shell, selected as u32);
@@ -395,6 +422,33 @@ mod tests {
         assert_eq!(events(&mut server, &client)[0].0, 7);
         assert_eq!(server.keyboard_focus(), Some(2));
         assert_eq!(server.windows().last().unwrap().surface, 2);
+    }
+
+    #[test]
+    fn a_window_of_a_group_is_an_entry_with_its_group_and_its_own_member() {
+        use super::super::layout::Place;
+        let (mut server, client) = setup();
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+        server.focus_keyboard(Some(2));
+        server.focus_keyboard(Some(1));
+        events(&mut server, &client);
+
+        press(&mut server, &[ALT, TAB]);
+        let shown: Vec<u16> = events(&mut server, &client)
+            .into_iter()
+            .map(|e| e.0)
+            .collect();
+        // Three entries: the windows 1 and 2 of the group, each followed by
+        // its two members and its own, and the window 3, then the selection
+        // (MIKSPEC-0076.R38).
+        assert_eq!(
+            shown,
+            [3, 4, 5, 5, 15, 4, 5, 5, 15, 4, 6],
+            "events: {shown:?}"
+        );
     }
 
     #[test]
