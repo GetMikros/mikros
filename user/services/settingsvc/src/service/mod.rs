@@ -2,6 +2,9 @@
 //! connection that the service manager forwards, on one executor, with
 //! the settings kept as generations in its state folder.
 
+// Until the administrator's protocol asks the broker.
+#[allow(dead_code)]
+mod broker;
 mod convert;
 mod memory;
 mod preferences;

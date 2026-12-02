@@ -29,6 +29,16 @@ struct Watch {
     strip: String,
 }
 
+/// A watch that a key is in, for the events of changes that are not of one
+/// user's value.
+pub struct Watching {
+    pub watch: u64,
+    pub connection: u64,
+    pub user: u32,
+    /// What is cut off the front of the keys that the watch sees.
+    pub strip: String,
+}
+
 /// An event for one watch.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
@@ -140,6 +150,20 @@ impl Watches {
             }
         }
         events
+    }
+
+    /// The watches whose prefix starts `key`.
+    pub fn watching(&self, key: &str) -> Vec<Watching> {
+        self.watches
+            .iter()
+            .filter(|(_, w)| key.starts_with(&w.prefix))
+            .map(|(&watch, w)| Watching {
+                watch,
+                connection: w.connection,
+                user: w.user,
+                strip: w.strip.clone(),
+            })
+            .collect()
     }
 
     /// The prefix of `watch`, with its full key, and who watches.

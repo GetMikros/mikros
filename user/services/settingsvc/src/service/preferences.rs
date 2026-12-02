@@ -3,7 +3,7 @@
 
 use super::convert::{changes_in, entries_out, entry_out, error_out};
 use super::memory;
-use super::state::Shared;
+use super::state::{Peer, Shared};
 use crate::engine::{Client, Notice};
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::ServerEnd;
@@ -34,9 +34,8 @@ pub async fn serve(
         user: identity.user,
         app: identity.app_id,
     };
-    let id = state
-        .borrow_mut()
-        .add(Rc::downgrade(&server), client.clone());
+    let peer = Peer::Preferences(Rc::downgrade(&server));
+    let id = state.borrow_mut().add(peer, client.clone());
 
     while let Ok(request) = server.next().await {
         let s = server.server();

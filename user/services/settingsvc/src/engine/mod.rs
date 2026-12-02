@@ -98,6 +98,8 @@ pub struct Notice {
 // Until the administrator's protocol serves it.
 #[allow(dead_code)]
 mod admin;
+#[cfg(target_os = "mikros")]
+pub use admin::KeyInfo;
 mod schemas;
 mod transient;
 mod write;

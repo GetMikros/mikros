@@ -74,6 +74,33 @@ impl Engine {
         Ok((defs.into_iter().map(|d| self.info(user, d)).collect(), last))
     }
 
+    /// Every key that starts with `prefix`, for `user`, in the order of the
+    /// keys, with its value unless it must not be shown, for the first
+    /// event of a watch (MIKSPEC-0108.R10).
+    pub fn admin_entries(
+        &mut self,
+        user: u32,
+        prefix: &str,
+    ) -> Vec<(String, Option<(Value, Source)>)> {
+        let owners: Vec<String> = self.schemas.keys().cloned().collect();
+        let mut defs: Vec<Definition> = Vec::new();
+        for owner in owners {
+            if let Some(declared) = self.schema(user, &owner) {
+                defs.extend(
+                    declared
+                        .values()
+                        .filter(|d| d.key.starts_with(prefix))
+                        .cloned(),
+                );
+            }
+        }
+        defs.sort_by(|a, b| a.key.cmp(&b.key));
+
+        defs.into_iter()
+            .map(|def| (def.key.clone(), self.info(user, def).value))
+            .collect()
+    }
+
     /// `Owners`: the owners that have a schema and sort after `after`, at
     /// most 32, and whether none follows.
     pub fn owners(&self, after: &str) -> (Vec<String>, bool) {
@@ -115,6 +142,25 @@ impl Engine {
             defs.push(def);
         }
         Ok(defs)
+    }
+
+    /// Whether the changes (a value, or none for a reset) of an
+    /// administrator are valid, which is checked before anyone is asked,
+    /// for a change of the system defaults or of the user's own values.
+    pub fn admin_validate(
+        &self,
+        user: u32,
+        changes: &[(String, Option<Value>)],
+        defaults: bool,
+    ) -> Result<(), Error> {
+        let named: Vec<(String, Option<&Value>)> = changes
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_ref()))
+            .collect();
+        match defaults {
+            true => self.default_change(&named),
+            false => self.admin_defs(user, &named).map(|_| ()),
+        }
     }
 
     /// The first key of `keys` whose change takes `admin.settings.write`:

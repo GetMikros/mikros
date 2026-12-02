@@ -1,9 +1,9 @@
 //! Between the types of the protocol and those of the core.
 
-use crate::engine::{Entry, Error, Source};
+use crate::engine::{Entry, Error, KeyInfo, Source};
 use crate::watch::Origin;
 use mikros_rt::interfaces::mikros::settings as wire;
-use mikros_schema::Value;
+use mikros_schema::{Kind, Protection, Scope, Value};
 
 /// The value of a request, which is refused when it is of a member that
 /// this version does not know.
@@ -74,4 +74,56 @@ pub fn changes_in(changes: &[wire::Change]) -> Result<Vec<(String, Value)>, wire
         .iter()
         .map(|c| Ok((c.key.clone(), value_in(&c.value)?)))
         .collect()
+}
+
+/// The entries of an event for an administrator: a key whose reading a
+/// permission protects has no value (MIKSPEC-0108.R12).
+pub fn admin_entries_out(entries: &[Entry], shown: impl Fn(&str) -> bool) -> Vec<wire::AdminEntry> {
+    entries
+        .iter()
+        .map(|e| wire::AdminEntry {
+            key: e.key.clone(),
+            value: shown(&e.key).then(|| value_out(&e.value)),
+            source: source_out(e.source),
+        })
+        .collect()
+}
+
+fn value_type_out(kind: &Kind) -> wire::ValueType {
+    match kind {
+        Kind::Bool => wire::ValueType::Bool,
+        Kind::Int { .. } => wire::ValueType::Int,
+        Kind::Number { .. } => wire::ValueType::Number,
+        Kind::String { .. } => wire::ValueType::String,
+        Kind::Enum { .. } => wire::ValueType::Enum,
+        Kind::MultiEnum { .. } => wire::ValueType::MultiEnum,
+        Kind::Color { .. } => wire::ValueType::Color,
+    }
+}
+
+/// What `Get` and `List` say of a key.
+#[allow(dead_code)]
+pub fn key_info_out(info: &KeyInfo) -> wire::KeyInfo {
+    let def = &info.def;
+    let (value, source) = match &info.value {
+        Some((value, source)) => (Some(value_out(value)), source_out(*source)),
+        None => (None, wire::Source::Default),
+    };
+
+    wire::KeyInfo {
+        key: def.key.clone(),
+        scope: match def.scope {
+            Scope::User => wire::Scope::User,
+            Scope::System => wire::Scope::System,
+        },
+        protection: match def.protection {
+            Protection::Open => wire::Protection::Open,
+            Protection::Admin => wire::Protection::Admin,
+        },
+        hidden: def.hidden,
+        owner_backed: def.owner_backed,
+        r#type: value_type_out(&def.kind),
+        value,
+        source,
+    }
 }
