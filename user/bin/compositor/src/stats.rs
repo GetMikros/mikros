@@ -67,12 +67,13 @@ impl Frames {
         held: Held,
         slowest_ns: i64,
         asking_ns: i64,
+        delivery_ns: i64,
     ) -> Option<String> {
         let frames = std::mem::take(self);
 
         (frames.drawn > 0).then(|| {
             format!(
-                "compositor: {} frames ({} whole, {} fading) {}x{}: draw {} ms (max {}), show {} ms (max {}, asking {}), gap {} ms, held {} buf {} tl {} obj {} surf {} reg {} acq, request {} ms",
+                "compositor: {} frames ({} whole, {} fading) {}x{}: draw {} ms (max {}), show {} ms (max {}, asking {}, delivery {}), gap {} ms, held {} buf {} tl {} obj {} surf {} reg {} acq, request {} ms",
                 frames.drawn,
                 frames.whole,
                 frames.fading,
@@ -84,6 +85,7 @@ impl Frames {
                 frames.shown_ns / 1_000_000,
                 frames.shown_longest_ns / 1_000_000,
                 asking_ns / 1_000_000,
+                delivery_ns / 1_000_000,
                 frames.gap_longest_ns / 1_000_000,
                 held.buffers,
                 held.timelines,
@@ -104,7 +106,7 @@ mod tests {
     #[test]
     fn says_nothing_while_no_frame_was_drawn() {
         let mut frames = Frames::default();
-        assert_eq!(frames.report((1920, 1080), Held::default(), 0, 0), None);
+        assert_eq!(frames.report((1920, 1080), Held::default(), 0, 0, 0), None);
     }
 
     #[test]
@@ -131,16 +133,17 @@ mod tests {
                         acquiring: 1
                     },
                     3_000_000,
-                    4_000_000
+                    4_000_000,
+                    2_000_000
                 )
                 .as_deref(),
             Some(
                 "compositor: 3 frames (1 whole, 1 fading) 1920x1080: draw 60 ms (max 40), \
-                 show 14 ms (max 9, asking 4), gap 70 ms, \
+                 show 14 ms (max 9, asking 4, delivery 2), gap 70 ms, \
                  held 7 buf 2 tl 40 obj 3 surf 5 reg 1 acq, request 3 ms"
             )
         );
 
-        assert_eq!(frames.report((1920, 1080), Held::default(), 0, 0), None);
+        assert_eq!(frames.report((1920, 1080), Held::default(), 0, 0, 0), None);
     }
 }

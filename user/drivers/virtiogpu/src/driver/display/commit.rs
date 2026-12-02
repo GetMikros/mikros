@@ -202,9 +202,14 @@ impl Display {
         let phase = Rc::new(Cell::new(Phase::Acquire));
 
         self.watch(id, phase.clone());
-        let presented =
-            self.clone()
-                .present(id, epoch, phase, changes, waits, Rc::downgrade(owner));
+        let presented = self.clone().present(
+            id,
+            (epoch, now()),
+            phase,
+            changes,
+            waits,
+            Rc::downgrade(owner),
+        );
         self.spawner.spawn(presented);
         Ok(id)
     }
@@ -217,7 +222,7 @@ impl Display {
     async fn present(
         self: Rc<Self>,
         id: u64,
-        epoch: u64,
+        (epoch, accepted): (u64, i64),
         phase: Rc<Cell<Phase>>,
         changes: Vec<Change>,
         waits: Vec<(Rc<OwnedHandle>, u64)>,
@@ -310,12 +315,13 @@ impl Display {
 
         // A commit that took long says where the time went, in milliseconds.
         let ended = now();
-        if ended - started >= SLOW_COMMIT {
+        if ended - accepted >= SLOW_COMMIT {
             let ms = |a: i64, b: i64| (b - a) / 1_000_000;
             mikros_rt::log!(
                 Info,
-                "virtiogpu: commit {id} took {} ms: waiting for sync objects {}, copying and building {}, commands {}, cursor {}",
-                ms(started, ended),
+                "virtiogpu: commit {id} took {} ms: queued {}, waiting for sync objects {}, copying and building {}, commands {}, cursor {}",
+                ms(accepted, ended),
+                ms(accepted, started),
                 ms(started, acquired),
                 ms(acquired, built),
                 ms(built, sent),

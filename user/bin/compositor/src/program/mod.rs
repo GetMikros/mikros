@@ -1035,20 +1035,15 @@ impl Compositor {
             if now - reported >= crate::stats::PERIOD {
                 reported = now;
                 let size = output.size();
-                let held = {
-                    let store = self.store.borrow();
-                    let (objects, surfaces, regions) = self.server.borrow().object_counts();
-                    crate::stats::Held {
-                        buffers: store.buffers.len(),
-                        timelines: store.timelines_held(),
-                        objects,
-                        surfaces,
-                        regions,
-                        acquiring: self.acquiring.borrow().len(),
-                    }
-                };
+                let held = self.held();
                 let slowest = self.slowest_request.take();
-                if let Some(line) = stats.report(size, held, slowest, output.take_asking()) {
+                if let Some(line) = stats.report(
+                    size,
+                    held,
+                    slowest,
+                    output.take_asking(),
+                    output.take_delivery(),
+                ) {
                     mikros_rt::log!(Info, "{line}");
                 }
             }
@@ -1159,6 +1154,20 @@ impl Compositor {
 }
 
 impl Compositor {
+    /// What clients hold, counted for the statistics line.
+    fn held(&self) -> crate::stats::Held {
+        let store = self.store.borrow();
+        let (objects, surfaces, regions) = self.server.borrow().object_counts();
+        crate::stats::Held {
+            buffers: store.buffers.len(),
+            timelines: store.timelines_held(),
+            objects,
+            surfaces,
+            regions,
+            acquiring: self.acquiring.borrow().len(),
+        }
+    }
+
     /// Starts the greeter, the one part of greeter mode, with the `Login`
     /// channel, and serves its Wayland connection, starting it again when
     /// it exits.

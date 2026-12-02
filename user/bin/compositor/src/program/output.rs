@@ -89,6 +89,10 @@ pub struct Events {
     closed: Cell<bool>,
     /// Wakes whoever waits for a commit.
     wake: super::Notify,
+    /// The longest time from the display's completion of a commit to the
+    /// compositor reading the event, since the last call of `take_delivery`,
+    /// in nanoseconds.
+    delivery: Cell<i64>,
     /// Set when the output is dropped, so that the pump lets go of the
     /// display.
     stopped: super::Notify,
@@ -121,6 +125,8 @@ pub async fn pump(display: Rc<DisplayAsyncClient>, events: Rc<Events>, wake_fram
         match event {
             None => return,
             Some(Ok(DisplayEvent::OnCommitComplete(c))) => {
+                let late = mikros_rt::objects::now() - c.timestamp;
+                events.delivery.set(events.delivery.get().max(late));
                 events.completed.borrow_mut().push(c.commit_id);
                 events.wake.notify();
             }
@@ -557,6 +563,12 @@ impl Output {
     /// call, in nanoseconds.
     pub fn take_asking(&self) -> i64 {
         self.asking.take()
+    }
+
+    /// The longest time from the display's completion of a commit to the
+    /// compositor reading the event, since the last call, in nanoseconds.
+    pub fn take_delivery(&self) -> i64 {
+        self.events.delivery.take()
     }
 
     /// Commits `commit` and returns once the display shows it.
