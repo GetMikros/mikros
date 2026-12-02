@@ -157,6 +157,40 @@ fn parse(metadata: &Value) -> Result<Vec<App>> {
     Ok(apps)
 }
 
+/// The file of the settings schema of an app, in its folder and its package.
+const SCHEMA: &str = "settings.yaml";
+/// The folder of the translations of the schema, in the same places.
+const TRANSLATIONS: &str = "l10n/";
+
+/// The schema of the app and its translations, if the folder has them, to
+/// put in the package at the same relative paths (MIKSPEC-0109.R13), so that
+/// the checksum of the package covers them.
+fn schema_files(dir: &Path) -> Result<Vec<(String, PathBuf, bool)>> {
+    let mut files = Vec::new();
+    if dir.join(SCHEMA).is_file() {
+        files.push((SCHEMA.to_owned(), dir.join(SCHEMA), false));
+    }
+
+    let folder = dir.join(TRANSLATIONS);
+    if folder.is_dir() {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(&folder).context("reading l10n/")? {
+            let entry = entry?.path();
+            let name = entry.file_name().and_then(|n| n.to_str());
+            if let Some(name) = name.filter(|n| n.ends_with(".yaml")) {
+                names.push(name.to_owned());
+            }
+        }
+        names.sort();
+        files.extend(
+            names
+                .into_iter()
+                .map(|n| (format!("{TRANSLATIONS}{n}"), folder.join(&n), false)),
+        );
+    }
+    Ok(files)
+}
+
 fn strings(value: &Value, what: &str) -> Result<Vec<String>> {
     value
         .as_array()
@@ -251,6 +285,9 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
         if at == name || at == "manifest.yaml" || at == mikros_manifest::GRANTS_FILE {
             bail!("a file is named {at}, which the app has already");
         }
+        if at == SCHEMA || at.starts_with(TRANSLATIONS) {
+            bail!("a file is named {at}, which xtask adds from the folder of the app");
+        }
         for path in [at, from] {
             let plain = Path::new(path)
                 .components()
@@ -272,6 +309,7 @@ fn parse_app(package: &Value, table: &serde_json::Map<String, Value>, name: &str
     if grants.is_file() {
         files.push((mikros_manifest::GRANTS_FILE.to_owned(), grants, false));
     }
+    files.extend(schema_files(&dir)?);
     let mut parts = Vec::new();
 
     for part in list(table, "shell_parts")? {
@@ -546,6 +584,33 @@ mod tests {
             assert!(error.contains(what), "{error}");
         }
         std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap().parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn adds_the_schema_and_its_translations_and_refuses_them_in_the_table() {
+        let dir = std::env::temp_dir().join(format!("xtask-apps-schema-{}", std::process::id()));
+        let app = dir.join("user/apps/hello");
+        std::fs::create_dir_all(app.join("l10n")).unwrap();
+        for file in [
+            "settings.yaml",
+            "l10n/de.yaml",
+            "l10n/en.yaml",
+            "l10n/note.txt",
+        ] {
+            std::fs::write(app.join(file), "x").unwrap();
+        }
+
+        let found = only(app.to_str().unwrap(), table()).unwrap();
+        let names: Vec<&str> = found.files.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(names, ["settings.yaml", "l10n/de.yaml", "l10n/en.yaml"]);
+
+        for name in ["settings.yaml", "l10n/de.yaml"] {
+            let mut t = table();
+            t["files"] = json!([{"name": name, "from": "settings.yaml", "executable": false}]);
+            let error = format!("{:#}", only(app.to_str().unwrap(), t).unwrap_err());
+            assert!(error.contains("adds from the folder"), "{error}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
