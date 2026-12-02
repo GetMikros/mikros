@@ -22,6 +22,9 @@ use mikros_rt::objects::now;
 
 /// How long, in nanoseconds, a commit may take before it is logged.
 const WATCH: i64 = 2_000_000_000;
+/// How long a commit may take before the driver logs where the time went,
+/// in nanoseconds.
+const SLOW_COMMIT: i64 = 100_000_000;
 
 /// What a commit is doing, which the watch says when it is not done in
 /// time.
@@ -220,6 +223,7 @@ impl Display {
         waits: Vec<(Rc<OwnedHandle>, u64)>,
         owner: Weak<DisplayAsyncServer>,
     ) {
+        let started = now();
         for (timeline, value) in waits {
             if self.reactor.timeline(timeline.raw(), value).await.is_err() {
                 mikros_rt::log!(
@@ -229,6 +233,7 @@ impl Display {
             }
         }
 
+        let acquired = now();
         let mut commands = Vec::new();
         for change in &changes {
             // The owner closed its connection meanwhile: nothing is shown.
@@ -244,6 +249,7 @@ impl Display {
             }
         }
 
+        let built = now();
         if let Some(last) = commands.pop() {
             commands.push(protocol::fenced(last, self.gpu.fence()));
         }
@@ -273,6 +279,7 @@ impl Display {
                 }
             }
         }
+        let sent = now();
         phase.set(Phase::Cursor);
 
         for change in &changes {
@@ -299,6 +306,21 @@ impl Display {
             crtc.shown = change.shown;
             crtc.cursor = change.cursor;
             crtc.pending = false;
+        }
+
+        // A commit that took long says where the time went, in milliseconds.
+        let ended = now();
+        if ended - started >= SLOW_COMMIT {
+            let ms = |a: i64, b: i64| (b - a) / 1_000_000;
+            mikros_rt::log!(
+                Info,
+                "virtiogpu: commit {id} took {} ms: waiting for sync objects {}, copying and building {}, commands {}, cursor {}",
+                ms(started, ended),
+                ms(started, acquired),
+                ms(acquired, built),
+                ms(built, sent),
+                ms(sent, ended)
+            );
         }
 
         self.showing.borrow_mut().remove(&id);

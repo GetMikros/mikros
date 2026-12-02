@@ -149,6 +149,9 @@ pub struct Output {
     order: Vec<Mode>,
 
     tried: usize,
+    /// How long the display took to answer commit requests since the last
+    /// call of `take_asking`, in nanoseconds.
+    asking: std::cell::Cell<i64>,
     /// Whether a commit with the mode that is shown succeeded, after which
     /// a failure does not move to the next mode.
     shown_ok: bool,
@@ -337,6 +340,7 @@ impl Output {
             events,
             order: choice.order,
             tried: 0,
+            asking: std::cell::Cell::new(0),
             shown_ok: false,
 
             key,
@@ -549,13 +553,22 @@ impl Output {
         Ok(())
     }
 
+    /// How long the display took to answer commit requests since the last
+    /// call, in nanoseconds.
+    pub fn take_asking(&self) -> i64 {
+        self.asking.take()
+    }
+
     /// Commits `commit` and returns once the display shows it.
     async fn commit(&self, commit: Commit) -> Result<(), Status> {
+        let asked = mikros_rt::objects::now();
         let id = match self.display.commit(commit).await {
             Ok(Ok(r)) => r.commit_id,
             Ok(Err(status)) => return Err(status),
             Err(_) => return Err(Status::PeerClosed),
         };
+        self.asking
+            .set(self.asking.get() + (mikros_rt::objects::now() - asked));
 
         loop {
             let done = {

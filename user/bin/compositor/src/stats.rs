@@ -61,12 +61,18 @@ impl Frames {
     /// The line to log for the frames so far, with the output's size, what
     /// the compositor holds and the time of its slowest request in
     /// nanoseconds, and none when no frame was drawn; the count starts again.
-    pub fn report(&mut self, size: (u32, u32), held: Held, slowest_ns: i64) -> Option<String> {
+    pub fn report(
+        &mut self,
+        size: (u32, u32),
+        held: Held,
+        slowest_ns: i64,
+        asking_ns: i64,
+    ) -> Option<String> {
         let frames = std::mem::take(self);
 
         (frames.drawn > 0).then(|| {
             format!(
-                "compositor: {} frames drawn ({} whole, {} fading in) at {}x{}, drawing took {} ms, the longest {} ms, showing took {} ms in all and {} ms at most, the longest gap between frames {} ms, {} buffers, {} timelines, {} objects of clients with {} surfaces and {} regions, and {} acquire points held, the slowest request {} ms",
+                "compositor: {} frames ({} whole, {} fading) {}x{}: draw {} ms (max {}), show {} ms (max {}, asking {}), gap {} ms, held {} buf {} tl {} obj {} surf {} reg {} acq, request {} ms",
                 frames.drawn,
                 frames.whole,
                 frames.fading,
@@ -77,6 +83,7 @@ impl Frames {
                 frames.longest_ns / 1_000_000,
                 frames.shown_ns / 1_000_000,
                 frames.shown_longest_ns / 1_000_000,
+                asking_ns / 1_000_000,
                 frames.gap_longest_ns / 1_000_000,
                 held.buffers,
                 held.timelines,
@@ -97,7 +104,7 @@ mod tests {
     #[test]
     fn says_nothing_while_no_frame_was_drawn() {
         let mut frames = Frames::default();
-        assert_eq!(frames.report((1920, 1080), Held::default(), 0), None);
+        assert_eq!(frames.report((1920, 1080), Held::default(), 0, 0), None);
     }
 
     #[test]
@@ -123,17 +130,17 @@ mod tests {
                         regions: 5,
                         acquiring: 1
                     },
-                    3_000_000
+                    3_000_000,
+                    4_000_000
                 )
                 .as_deref(),
             Some(
-                "compositor: 3 frames drawn (1 whole, 1 fading in) at 1920x1080, \
-                 drawing took 60 ms, the longest 40 ms, showing took 14 ms in all and 9 ms at most, \
-                 the longest gap between frames 70 ms, 7 buffers, 2 timelines, 40 objects of clients with 3 surfaces and 5 regions, \
-                 and 1 acquire points held, the slowest request 3 ms"
+                "compositor: 3 frames (1 whole, 1 fading) 1920x1080: draw 60 ms (max 40), \
+                 show 14 ms (max 9, asking 4), gap 70 ms, \
+                 held 7 buf 2 tl 40 obj 3 surf 5 reg 1 acq, request 3 ms"
             )
         );
 
-        assert_eq!(frames.report((1920, 1080), Held::default(), 0), None);
+        assert_eq!(frames.report((1920, 1080), Held::default(), 0, 0), None);
     }
 }

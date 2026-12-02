@@ -1048,7 +1048,7 @@ impl Compositor {
                     }
                 };
                 let slowest = self.slowest_request.take();
-                if let Some(line) = stats.report(size, held, slowest) {
+                if let Some(line) = stats.report(size, held, slowest, output.take_asking()) {
                     mikros_rt::log!(Info, "{line}");
                 }
             }
