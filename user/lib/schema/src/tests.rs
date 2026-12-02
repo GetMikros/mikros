@@ -306,15 +306,18 @@ fn limits_are_kept() {
 
 #[test]
 fn a_condition_names_a_key_and_a_value() {
-    let ok = one(
-        "  - {key: a, type: bool, default: true, enabled_when: {key: b, equals: true}}\n",
-        true,
-    );
+    let text = "  - {key: a, type: bool, default: true, enabled_when: {key: b, equals: true}}\n";
+    let declared = format!("{text}  - {{key: b, type: bool, default: true}}\n");
+    let ok = one(&declared, true);
+    assert!(ok.problems.is_empty(), "{:?}", codes(&ok));
     let setting = &ok.schema.unwrap().settings[0];
     assert_eq!(
         setting.enabled_when.as_ref().unwrap().equals,
         Some(Value::Bool(true))
     );
+
+    let unknown = one(text, true);
+    assert_eq!(codes(&unknown), ["enabled_when_unknown_key"]);
 
     let both = one(
         "  - {key: a, type: bool, default: true, enabled_when: {key: b, equals: 1, not_equals: 2}}\n",

@@ -125,6 +125,13 @@ fn option_sets(r: &mut Reader<'_>, map: &mikros_yaml::Map<'_>) -> Sets {
     sets
 }
 
+/// The full key that the condition of `setting` names, or none when it has
+/// no condition or the key is no key, which another check reports.
+fn condition_key(owner: &str, setting: &Setting) -> Option<crate::Key> {
+    let condition = setting.enabled_when.as_ref()?;
+    crate::Key::parse(&condition.key, Some(owner)).ok()
+}
+
 /// The settings, with the checks that need all of them.
 fn settings(
     r: &mut Reader<'_>,
@@ -152,22 +159,32 @@ fn settings(
     }
 
     for setting in &settings {
-        let key = Some(setting.def.key.as_str());
-        if setting
-            .since
-            .zip(schema_version)
-            .is_some_and(|(s, v)| s > v)
-        {
-            r.problem(Code::SinceExceedsSchemaVersion, setting.line, key);
-        }
-        if setting
-            .renamed_from
-            .as_ref()
-            .is_some_and(|k| seen.contains(k.as_str()))
-        {
-            r.problem(Code::RenamedFromCollision, setting.line, key);
-        }
+        check_setting(r, setting, schema_version, &seen);
     }
     settings.shrink_to_fit();
     settings
+}
+
+/// The checks of one setting that need the keys of all of them.
+fn check_setting(
+    r: &mut Reader<'_>,
+    setting: &Setting,
+    schema_version: Option<u64>,
+    seen: &BTreeSet<String>,
+) {
+    let key = Some(setting.def.key.as_str());
+    let since = setting.since.zip(schema_version);
+    if since.is_some_and(|(s, v)| s > v) {
+        r.problem(Code::SinceExceedsSchemaVersion, setting.line, key);
+    }
+
+    let renamed = setting.renamed_from.as_ref();
+    if renamed.is_some_and(|k| seen.contains(k.as_str())) {
+        r.problem(Code::RenamedFromCollision, setting.line, key);
+    }
+
+    let on = condition_key(r.owner, setting);
+    if on.is_some_and(|on| !seen.contains(on.as_str())) {
+        r.problem(Code::EnabledWhenUnknownKey, setting.line, key);
+    }
 }
