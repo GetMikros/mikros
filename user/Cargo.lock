@@ -1161,6 +1161,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikros-settings"
+version = "0.0.0"
+dependencies = [
+ "mikros-prefs",
+ "mikros-schema",
+]
+
+[[package]]
 name = "mikros-storage"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,15 @@
+[package]
+name = "mikros-settings"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+mikros-prefs = { path = "../prefs" }
+mikros-schema = { path = "../schema" }
+
+# The library that apps use to read, change and watch their own
+# preferences through the settings service (MIKSPEC-0109).
+[package.metadata.mikros]
+runtime = "std"
