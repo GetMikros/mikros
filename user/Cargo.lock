@@ -1149,6 +1149,9 @@ version = "0.0.0"
 [[package]]
 name = "mikros-schema"
 version = "0.0.0"
+dependencies = [
+ "mikros-yaml",
+]
 
 [[package]]
 name = "mikros-storage"

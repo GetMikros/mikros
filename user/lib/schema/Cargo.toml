@@ -5,5 +5,8 @@ edition.workspace = true
 license = "MPL-2.0"
 publish = false
 
+[dependencies]
+mikros-yaml = { path = "../yaml" }
+
 [package.metadata.mikros]
 runtime = "std"
