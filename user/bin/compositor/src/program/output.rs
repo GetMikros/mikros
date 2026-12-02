@@ -93,6 +93,10 @@ pub struct Events {
     /// compositor reading the event, since the last call of `take_delivery`,
     /// in nanoseconds.
     delivery: Cell<i64>,
+    /// When the pump last read a completion, and the longest time from
+    /// that to `commit` returning, since the last call of `take_woken`.
+    read_at: Cell<i64>,
+    woken: Cell<i64>,
     /// Set when the output is dropped, so that the pump lets go of the
     /// display.
     stopped: super::Notify,
@@ -127,6 +131,7 @@ pub async fn pump(display: Rc<DisplayAsyncClient>, events: Rc<Events>, wake_fram
             Some(Ok(DisplayEvent::OnCommitComplete(c))) => {
                 let late = mikros_rt::objects::now() - c.timestamp;
                 events.delivery.set(events.delivery.get().max(late));
+                events.read_at.set(mikros_rt::objects::now());
                 events.completed.borrow_mut().push(c.commit_id);
                 events.wake.notify();
             }
@@ -571,6 +576,12 @@ impl Output {
         self.events.delivery.take()
     }
 
+    /// The longest time from the pump reading a completion to the commit
+    /// that waits for it returning, since the last call, in nanoseconds.
+    pub fn take_woken(&self) -> i64 {
+        self.events.woken.take()
+    }
+
     /// Commits `commit` and returns once the display shows it.
     async fn commit(&self, commit: Commit) -> Result<(), Status> {
         let asked = mikros_rt::objects::now();
@@ -592,6 +603,8 @@ impl Output {
             };
 
             if done.is_some() {
+                let woken = mikros_rt::objects::now() - self.events.read_at.get();
+                self.events.woken.set(self.events.woken.get().max(woken));
                 return Ok(());
             }
             if self.events.closed.get() {

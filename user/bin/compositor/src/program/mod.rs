@@ -1043,6 +1043,7 @@ impl Compositor {
                     slowest,
                     output.take_asking(),
                     output.take_delivery(),
+                    output.take_woken(),
                 ) {
                     mikros_rt::log!(Info, "{line}");
                 }
