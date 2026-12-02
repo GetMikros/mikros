@@ -27,7 +27,7 @@ pub struct Shown {
     pub haze: Vec<Rounded>,
     pub blur: Vec<Rounded>,
     /// The frame of the window that it belongs to and the radius of its
-    /// rounded corners, which clip what it draws (MIKSPEC-0074.R38); none for
+    /// rounded corners, which clip what it draws (MIKSPEC-0074.R56); none for
     /// a panel, a layer surface and a popup, and for a window with the
     /// radius 0.
     pub clip: Option<(Rect, i32)>,

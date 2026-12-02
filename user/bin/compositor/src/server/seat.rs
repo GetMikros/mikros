@@ -298,7 +298,7 @@ impl Server {
     /// its corner.
     pub(super) fn surface_at(&self, x: i32, y: i32) -> Option<Focus> {
         // The buttons of a window over its content take the pointer, and
-        // its client does not get it there (MIKSPEC-0074.R40).
+        // its client does not get it there (MIKSPEC-0074.R57).
         if self.window_button_at(x, y).is_some() {
             return None;
         }
@@ -308,7 +308,7 @@ impl Server {
     /// As `surface_at`, with the buttons of the windows not counted.
     pub(super) fn surface_at_raw(&self, x: i32, y: i32) -> Option<Focus> {
         // What the shape of a window clips does not take input, except
-        // for its popups (MIKSPEC-0074.R38).
+        // for its popups (MIKSPEC-0074.R56).
         let shapes: std::collections::BTreeMap<SurfaceId, super::shape::Shape> = self
             .windows()
             .iter()
@@ -455,7 +455,7 @@ impl Server {
     /// Whether a surface that lies over the windows has the pointer: a
     /// layer surface below the windows, such as the desktop's background,
     /// does not count, so that the band around a window starts a resize
-    /// over it (MIKSPEC-0074.R9).
+    /// over it (MIKSPEC-0074.R41).
     pub(super) fn pointer_is_over_the_windows(&self) -> bool {
         let Some(focus) = self.pointer.focus else {
             return false;
@@ -1169,7 +1169,7 @@ mod tests {
         assert_eq!(frame(&server), (643, 6, 631, 391));
 
         // Maximizing keeps the slot and the group, and the same key puts the
-        // window back in its slot (MIKSPEC-0074.R64).
+        // window back in its slot (MIKSPEC-0074.R68).
         chord(&mut server, &[125, 33]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(server.windows.tiles.count(), 1);

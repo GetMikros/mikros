@@ -1,7 +1,7 @@
 //! `mikros_window_buttons_v1` (MIKSPEC-0076.R35): the buttons of a window
 //! over its content, which a client asks for before the window's first
 //! buffer. This module keeps who asked and where the buttons lie; what the
-//! buttons do is MIKSPEC-0074.R40.
+//! buttons do is MIKSPEC-0074.R57.
 
 use super::{ProtocolError, Rect, Request, Resource, Server, SurfaceId};
 use crate::wayland::protocols::{
@@ -139,7 +139,7 @@ impl Server {
     /// and the index of the button, 0 to close, 1 to minimize and 2 to
     /// maximize or restore, when the topmost surface there belongs to that
     /// window. Each button counts as its whole rectangle of 12 by 12 at the
-    /// room's offsets 0, 24 and 48 (MIKSPEC-0074.R40).
+    /// room's offsets 0, 24 and 48 (MIKSPEC-0074.R57).
     pub(super) fn window_button_at(&self, x: i32, y: i32) -> Option<(SurfaceId, u32)> {
         let hit = self.surface_at_raw(x, y)?;
         let root = self.subsurfaces.root_of(hit.surface);
@@ -184,7 +184,7 @@ impl Server {
     }
 
     /// What the button `index` of the window `surface` does, as the buttons
-    /// of a title bar do (MIKSPEC-0074.R32): close asks the client to close
+    /// of a title bar do (MIKSPEC-0074.R58): close asks the client to close
     /// the window, minimize minimizes it and the third button maximizes it or
     /// restores it.
     fn do_window_button(&mut self, surface: SurfaceId, index: u32) {
@@ -223,7 +223,7 @@ impl Server {
     }
 
     /// Whether the window of `surface` has had the buttons object, so that
-    /// it has no title bar (MIKSPEC-0074.R40).
+    /// it has no title bar (MIKSPEC-0074.R57).
     pub fn had_buttons(&self, surface: SurfaceId) -> bool {
         self.surfaces
             .get(&surface)
@@ -487,7 +487,7 @@ mod tests {
         client.send(&mut server, 7, SET_MAXIMIZED, vec![]);
         let (maximized, frame) = state(&mut server, surface);
         assert!(maximized);
-        // As large as the work area, which keeps a gap (MIKSPEC-0074.R32).
+        // As large as the work area, which keeps a gap (MIKSPEC-0074.R58).
         assert_eq!((frame.x, frame.y), (6, 6));
 
         client.send(&mut server, 7, UNSET_MAXIMIZED, vec![]);

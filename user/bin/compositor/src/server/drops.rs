@@ -1,5 +1,5 @@
 //! Where a window goes when the user releases it after a move
-//! (MIKSPEC-0074.R39): into its own slot again, into the slot of a tile group
+//! (MIKSPEC-0074.R63): into its own slot again, into the slot of a tile group
 //! under the pointer, into half of such a slot, or nowhere.
 
 use super::layout::Direction;
@@ -117,7 +117,7 @@ impl Server {
 
     /// The window of `surface` takes `slot`, and the window that was in it,
     /// if any, the slot that the first held or, if it held none, leaves its
-    /// group (MIKSPEC-0074.R39).
+    /// group (MIKSPEC-0074.R63).
     pub(super) fn take_slot(&mut self, surface: SurfaceId, slot: Slot) {
         let held = self.with_window(surface, |w| w.place.slot()).flatten();
         let occupant = self.windows.tiles.occupant(slot).filter(|&o| o != surface);
@@ -139,7 +139,7 @@ impl Server {
     /// window of `surface` takes the part on the side of the band, which is
     /// the first part for the left band and the second for the others, and
     /// the slot that it held stays empty. The other part is kept for the
-    /// window that held `slot` (MIKSPEC-0074.R39).
+    /// window that held `slot` (MIKSPEC-0074.R63).
     fn divide_slot(&mut self, surface: SurfaceId, slot: Slot, part: Part) {
         let direction = match part {
             Part::Lower => Direction::Horizontal,
@@ -195,7 +195,7 @@ impl Server {
     }
 
     /// Applies the rules of a release of the window of `surface` with the
-    /// pointer at `point` where no snap target is (MIKSPEC-0074.R39).
+    /// pointer at `point` where no snap target is (MIKSPEC-0074.R63).
     pub(super) fn drop_on_slots(&mut self, surface: SurfaceId, point: (i32, i32)) {
         let held = self.with_window(surface, |w| w.place.slot()).flatten();
         let Some((slot, rect)) = self.slot_at(point) else {

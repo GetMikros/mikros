@@ -1,9 +1,9 @@
 //! The window layer: every mapped toplevel is a window with a frame, a
 //! rectangle in logical pixels in the space that the outputs share, and
-//! the windows lie in one stacking order, bottom first (MIKSPEC-0074.R1).
+//! the windows lie in one stacking order, bottom first (MIKSPEC-0074.R37).
 //! A window is mapped when its toplevel has a buffer, and takes the
 //! buffer's size; a new one is placed in the work area of the output
-//! (MIKSPEC-0074.R2, MIKSPEC-0074.R4). There is one output, at the
+//! (MIKSPEC-0074.R29, MIKSPEC-0074.R4). There is one output, at the
 //! space's origin.
 
 use super::panel::Edge;
@@ -16,7 +16,7 @@ use std::cell::{Cell, RefCell};
 /// configured with, in milliseconds.
 const SIZE_WAIT: u64 = 2_000;
 /// The gap between a maximized window and the edges of the work area, in
-/// logical pixels (MIKSPEC-0074.R32).
+/// logical pixels (MIKSPEC-0074.R58).
 const MAXIMIZED_GAP: i32 = 6;
 const CASCADE: i32 = 32;
 const NEAR: i32 = 8;
@@ -33,7 +33,7 @@ pub(super) enum Placement {
     /// Not in a slot, but with the frame that it had before it was
     /// maximized, made fullscreen or snapped, which it goes back to.
     Away { free: Rect },
-    /// In `slot` of a layout (MIKSPEC-0074.R34), with `free` to go back to.
+    /// In `slot` of a layout (MIKSPEC-0074.R65), with `free` to go back to.
     Tiled {
         slot: super::tiles::Slot,
         free: Rect,
@@ -102,7 +102,7 @@ pub struct Window {
     pub minimized: bool,
     /// The slot that the window holds, until it is moved, resized,
     /// maximized or restored, and the frame that it goes back to
-    /// (MIKSPEC-0074.R34).
+    /// (MIKSPEC-0074.R65).
     pub(super) place: Placement,
     /// Whether the window demands attention: it was mapped below the
     /// focused window, and has not had the keyboard focus since.
@@ -118,14 +118,14 @@ pub struct Window {
 pub(super) struct Windows {
     stack: RefCell<Vec<Window>>,
     /// The work area that the maximized windows were last given their
-    /// frames for (MIKSPEC-0074.R32).
+    /// frames for (MIKSPEC-0074.R58).
     maximized_for: Cell<Option<Rect>>,
     /// The tile groups.
     pub(super) tiles: super::tiles::Tiles,
     /// The windows that were mapped and are to get the keyboard focus.
     to_focus: RefCell<Vec<SurfaceId>>,
     /// The windows that were minimized, in the order of the minimizing, the
-    /// last one last (MIKSPEC-0074.R59).
+    /// last one last (MIKSPEC-0074.R68).
     pub(super) minimized: RefCell<Vec<SurfaceId>>,
 }
 
@@ -214,7 +214,7 @@ impl Server {
 
     /// Gives the maximized windows their frames again when the work area is
     /// not the one that they were given them for, as when a panel appears or
-    /// changes its exclusive zone (MIKSPEC-0074.R32).
+    /// changes its exclusive zone (MIKSPEC-0074.R58).
     pub fn sync_maximized(&mut self) {
         let area = self.work_area();
         let before = self.windows.maximized_for.replace(Some(area));
@@ -240,7 +240,7 @@ impl Server {
     /// drew before it learned the size, and showing that buffer would
     /// stretch it over the screen. The wait ends with a buffer of that
     /// size, or `SIZE_WAIT` milliseconds after the first one of another
-    /// size (MIKSPEC-0074.R27).
+    /// size (MIKSPEC-0074.R58).
     fn waits_for_its_size(&self, id: SurfaceId) -> bool {
         let Some(surface) = self.surfaces.get(&id) else {
             return false;
@@ -345,7 +345,7 @@ impl Server {
                 if let Some(corner) = corner {
                     // A window that holds a slot keeps it and its group
                     // while it is maximized or fullscreen
-                    // (MIKSPEC-0074.R64, MIKSPEC-0074.R67).
+                    // (MIKSPEC-0074.R68, MIKSPEC-0074.R67).
                     w.place.keep(before);
                     (w.frame.x, w.frame.y) = corner;
                     // The size is the buffer's, which the client draws
@@ -358,7 +358,7 @@ impl Server {
                 true
             }
             None => {
-                // A closed window leaves its slot empty (MIKSPEC-0074.R39).
+                // A closed window leaves its slot empty (MIKSPEC-0074.R63).
                 if let Some(slot) = w.place.slot() {
                     self.windows.tiles.vacate(slot);
                 }
@@ -525,7 +525,7 @@ impl Server {
         let before: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
 
         // The windows of its tile group go up with it, below it, in the order
-        // they had (MIKSPEC-0074.R39).
+        // they had (MIKSPEC-0074.R63).
         let mates = self.group_mates(surface);
         let in_group = |w: &Window| {
             mates.contains(&w.surface) || mates.iter().any(|&m| self.is_descendant(w.surface, m))

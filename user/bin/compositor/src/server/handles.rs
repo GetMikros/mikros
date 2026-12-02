@@ -1,4 +1,4 @@
-//! The handles on the gaps of tile groups (MIKSPEC-0074.R39): a press at a
+//! The handles on the gaps of tile groups (MIKSPEC-0074.R63): a press at a
 //! gap, or within a few pixels of it, drags the handle, which changes the
 //! ratio of the split that the gap belongs to, so that the windows beside it
 //! are resized together.
@@ -8,11 +8,11 @@ use super::seat::Grab;
 use super::{Rect, Server, SurfaceId};
 
 /// How wide the area of a handle is across its gap, in logical pixels
-/// (MIKSPEC-0074.R55).
+/// (MIKSPEC-0074.R63).
 pub(super) const AREA: i32 = 20;
 
 /// How wide the fill over a gap is across it, in logical pixels
-/// (MIKSPEC-0074.R55).
+/// (MIKSPEC-0074.R63).
 const FILL: i32 = 16;
 
 /// How near to a gap a press starts the drag of its handle: the distance
@@ -24,7 +24,7 @@ const STEP: i32 = 24;
 
 /// How long a pointer must stay near a gap before the fill over it fades in,
 /// the time of the fade, and how long a keyboard rearrangement of a split
-/// lasts after its last key, in milliseconds (MIKSPEC-0074.R39,
+/// lasts after its last key, in milliseconds (MIKSPEC-0074.R63,
 /// MIKSPEC-0074.R24).
 const DELAY: u64 = 200;
 const FADE: u64 = 200;
@@ -75,7 +75,7 @@ impl Hover {
                 immediate = now_at_once;
                 if self.key.as_ref() != Some(&key) {
                     // Another gap: the fill starts again, and the old one
-                    // does not wait to go (MIKSPEC-0074.R39).
+                    // does not wait to go (MIKSPEC-0074.R63).
                     self.key = Some(key);
                     (self.target, self.from, self.changed_at) = (false, 0.0, now);
                     self.trigger = false;
@@ -105,7 +105,7 @@ impl Hover {
 /// A fill that the compositor draws over the gap of a tile group: the part
 /// of the haze at its place with its shadow and the indicator of the
 /// handle, as one layer above the windows of the group
-/// (MIKSPEC-0074.R39).
+/// (MIKSPEC-0074.R63).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fill {
     pub rect: Rect,
@@ -155,14 +155,14 @@ fn near(rect: Rect, point: (i32, i32), slop: i32) -> bool {
 impl Server {
     /// The gap of a tile group within `slop` of `point`, with the group and
     /// the path of its split, unless a window that is not of the group lies
-    /// above the group at `point` (MIKSPEC-0074.R39).
+    /// above the group at `point` (MIKSPEC-0074.R63).
     fn handle_at(&self, point: (i32, i32), slop: i32) -> Option<(u32, Vec<bool>, Direction)> {
         let stack = self.windows();
 
         // Where the areas of two handles overlap, as at a crossing or a
         // junction of splits, the handle whose centre line is nearest to the
         // point has it, and of two equally near the one of the split
-        // nearest the root (MIKSPEC-0074.R50).
+        // nearest the root (MIKSPEC-0074.R63).
         let mut best: Option<(i32, usize, u32, Vec<bool>, Direction)> = None;
         for (group, gap) in self.windows.tiles.handle_gaps(self.work_area()) {
             if !near(gap.rect, point, slop) {
@@ -205,7 +205,7 @@ impl Server {
 
     /// The fills over the gaps of tile groups for a frame, which are drawn
     /// above the windows of their group and below those above it
-    /// (MIKSPEC-0074.R39).
+    /// (MIKSPEC-0074.R63).
     pub fn fills(&self) -> Vec<Fill> {
         let now = self.clock();
         let point = (self.pointer.x as i32, self.pointer.y as i32);
@@ -310,7 +310,7 @@ impl Server {
 
     /// Moves the split around the window of `surface` by 24 logical pixels
     /// toward the start of the group for Left and Up and toward its end for
-    /// Right and Down, and says whether it changed (MIKSPEC-0074.R39).
+    /// Right and Down, and says whether it changed (MIKSPEC-0074.R63).
     pub(super) fn move_split(
         &mut self,
         surface: SurfaceId,

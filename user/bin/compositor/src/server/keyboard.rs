@@ -7,7 +7,7 @@
 //! client of the focused window gets `enter` with
 //! the keys held and the modifiers, then `key` and `modifiers`, and
 //! `leave` when the focus moves on. A press of a pointer button on a
-//! window gives it the focus (MIKSPEC-0074.R6); when the focused window
+//! window gives it the focus (MIKSPEC-0074.R28); when the focused window
 //! is gone, the topmost window that is left gets it, or none does.
 
 use super::{ClientId, Imports, ProtocolError, Request, Resource, Role, Server, SurfaceId};

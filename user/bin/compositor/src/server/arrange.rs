@@ -1,13 +1,13 @@
 //! Maximizing, snapping, restoring and minimizing windows with the
-//! compositor's own commands (MIKSPEC-0074.R27, MIKSPEC-0074.R11): the
-//! shortcuts of MIKSPEC-0074.R13 and dragging a window to an edge of the
+//! compositor's own commands (MIKSPEC-0074.R58, MIKSPEC-0074.R65): the
+//! shortcuts of MIKSPEC-0074.R68 and dragging a window to an edge of the
 //! output use them. A maximized or snapped window gives back the frame it had
 //! before when it is restored.
 
 use super::layout::{Direction, Place};
 use super::{Server, SurfaceId};
 
-/// The evdev codes of the keys of the shortcuts (MIKSPEC-0074.R13).
+/// The evdev codes of the keys of the shortcuts (MIKSPEC-0074.R68).
 const KEY_ESC: u32 = 1;
 const KEY_TAB: u32 = 15;
 const KEY_LEFTSHIFT: u32 = 42;
@@ -133,7 +133,7 @@ impl Server {
     }
 
     /// Handles the press or release of `key` as a shortcut of the compositor
-    /// (MIKSPEC-0074.R13), and says whether it was one, which no client
+    /// (MIKSPEC-0074.R68), and says whether it was one, which no client
     /// gets: Super and an arrow snap the focused window, Super and F maximize
     /// or restore it, Super and R restore it, Super and M minimize it or
     /// bring a minimized window back, and Alt and F4 ask it to close.
@@ -196,7 +196,7 @@ impl Server {
                         || self.keyboard_pressed(KEY_RIGHTCTRL)) =>
             {
                 // Super, Ctrl and an arrow move a split of the group of the
-                // focused window (MIKSPEC-0074.R39).
+                // focused window (MIKSPEC-0074.R63).
                 if let Some(surface) = window {
                     let direction = match key {
                         KEY_LEFT | KEY_RIGHT => Direction::Vertical,
@@ -222,7 +222,7 @@ impl Server {
             KEY_F | KEY_R | KEY_M if super_keys => {
                 match (key, window) {
                     // Super and F maximize the window, and restore it when it
-                    // is maximized (MIKSPEC-0074.R59).
+                    // is maximized (MIKSPEC-0074.R68).
                     (KEY_F, Some(surface)) => {
                         let state = self
                             .surfaces

@@ -1,4 +1,4 @@
-//! The window switcher and the Super key (MIKSPEC-0074.R13): the compositor
+//! The window switcher and the Super key (MIKSPEC-0074.R68): the compositor
 //! keeps the windows in order of last focus; Alt and Tab, or with Shift
 //! backwards, start the switcher, which keeps the keyboard focus itself
 //! while Alt is held, moves its selection with Tab and Shift and Tab, and

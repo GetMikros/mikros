@@ -922,7 +922,7 @@ impl Compositor {
                     .collect();
 
                 // The fill over a gap lies directly above the last layer of
-                // the window that it is above (MIKSPEC-0074.R39).
+                // the window that it is above (MIKSPEC-0074.R63).
                 let margin = fills::MARGIN;
                 let fill_areas: Vec<[Rounded; 1]> = gap_fills
                     .iter()
@@ -938,7 +938,7 @@ impl Compositor {
 
                 // Each fill is two layers of one picture: the shadow and the
                 // handle's indicator, and over them the haze, whose corners
-                // are rounded (MIKSPEC-0074.R38).
+                // are rounded (MIKSPEC-0074.R56).
                 let fill_layers = |i: usize| {
                     let f = &gap_fills[i];
                     let key = (f.rect.width, f.rect.height, f.vertical);
@@ -1136,7 +1136,7 @@ impl Compositor {
             };
 
             // A fullscreen toplevel that waits for a buffer of its size is
-            // shown when the wait ends (MIKSPEC-0074.R27).
+            // shown when the wait ends (MIKSPEC-0074.R58).
             let due = self.server.borrow().next_size_wait_end();
             let now_ms = mikros_rt::objects::now().max(0) as u64 / 1_000_000;
             let sized = due.map(|at| at.saturating_sub(now_ms) as i64 * 1_000_000);

@@ -1,7 +1,7 @@
 //! Resizing windows with the pointer: by dragging the band around a frame
 //! with the primary button, by dragging with the secondary button while Super
 //! is held, which moves the nearest corner, and through
-//! `xdg_toplevel.resize` (MIKSPEC-0074.R9). The frame follows the pointer at
+//! `xdg_toplevel.resize` (MIKSPEC-0074.R41). The frame follows the pointer at
 //! every motion, with the client's content stretched to it until a buffer of
 //! its size comes (MIKSPEC-0074.R15), and the client is asked for the size
 //! with at most one configure outstanding, except that the end of a resize
@@ -56,7 +56,7 @@ impl Server {
         }
 
         // A maximized window is restored first, and the resize goes on from
-        // the frame it had before (MIKSPEC-0074.R32).
+        // the frame it had before (MIKSPEC-0074.R58).
         if state.is_some_and(|x| x.maximized) && !self.unmaximize_window(surface) {
             return;
         }
@@ -187,7 +187,7 @@ impl Server {
 
     /// The window whose area around its frame holds `(x, y)`, and the edges
     /// there, when no surface that lies over the windows has the pointer and
-    /// no window is over it (MIKSPEC-0074.R41, MIKSPEC-0074.R42).
+    /// no window is over it (MIKSPEC-0074.R41, MIKSPEC-0074.R56).
     pub(super) fn band_at(&self, x: i32, y: i32) -> Option<(SurfaceId, u32)> {
         let windows = self.windows();
         let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);

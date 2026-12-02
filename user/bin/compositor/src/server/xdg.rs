@@ -37,7 +37,7 @@ pub struct XdgState {
     /// The size that the last configure of a fullscreen toplevel gave, and
     /// whether a buffer of that size has come, or the wait for one has
     /// ended, and since when a buffer of another size is there: the
-    /// toplevel is not shown before (MIKSPEC-0074.R27).
+    /// toplevel is not shown before (MIKSPEC-0074.R58).
     pub(super) fullscreen_size: Option<(i32, i32)>,
     pub(super) sized: Cell<bool>,
 
@@ -56,7 +56,7 @@ pub struct XdgState {
     /// acknowledged it, and the latest size asked since (MIKSPEC-0074.R30).
     pub resizing: bool,
     /// The buttons object of the window, whether it ever had one, which
-    /// takes away its title bar (MIKSPEC-0074.R40), and whether a buffer
+    /// takes away its title bar (MIKSPEC-0074.R57), and whether a buffer
     /// was ever committed for it (MIKSPEC-0076.R35).
     pub buttons: Option<super::window_buttons::Buttons>,
     pub had_buttons: bool,

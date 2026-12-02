@@ -1,7 +1,7 @@
 //! `zwp_keyboard_shortcuts_inhibit_manager_v1` (MIKSPEC-0066.R16): a
 //! client's inhibitor for a surface is active while that surface has the
 //! keyboard focus, and then the compositor's shortcuts
-//! (MIKSPEC-0074.R13) are the client's keys. The key that switches to
+//! (MIKSPEC-0074.R68) are the client's keys. The key that switches to
 //! another screen stays the compositor's (MIKSPEC-0066.R30).
 
 use super::{ClientId, ProtocolError, Request, Resource, Server, SurfaceId};

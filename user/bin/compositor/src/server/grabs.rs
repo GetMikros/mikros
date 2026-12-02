@@ -196,7 +196,7 @@ impl Server {
         };
         self.pointer.grab = None;
         // A window released at a snap target of the output is snapped or
-        // maximized (MIKSPEC-0074.R34).
+        // maximized (MIKSPEC-0074.R65).
         let screen = self.screen.unwrap_or((0, 0));
 
         match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
@@ -252,7 +252,7 @@ fn keep_in(frame: Rect, to: (i32, i32), area: Rect) -> (i32, i32) {
 
 /// The frame that a resize of `start` by `edges` gives when the pointer
 /// moved by `(dx, dy)`, the size within `min` and `max` (0 for none) and
-/// at least one pixel (MIKSPEC-0074.R9).
+/// at least one pixel (MIKSPEC-0074.R41).
 pub(super) fn resize_frame(
     start: Rect,
     edges: u32,

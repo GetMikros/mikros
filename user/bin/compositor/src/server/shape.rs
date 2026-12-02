@@ -1,4 +1,4 @@
-//! The shape of a window (MIKSPEC-0074.R42): its frame with rounded corners.
+//! The shape of a window (MIKSPEC-0074.R56): its frame with rounded corners.
 //! This module works out the distance of a point from the shape, from the
 //! geometry of the rounded rectangle and not from rendered pixels, for the
 //! test whether a point is inside it for input and for the resize area at a
@@ -17,11 +17,11 @@ pub const RADIUS: i32 = 10;
 pub const REACH: f64 = 2.0;
 
 /// How far outside and how far inside the arc of a corner the resize area
-/// reaches (MIKSPEC-0074.R42).
+/// reaches (MIKSPEC-0074.R56).
 pub const BAND_OUTSIDE: f64 = 12.0;
 pub const BAND_INSIDE: f64 = 6.0;
 
-/// The radius of the shape of a window in this state (MIKSPEC-0074.R42).
+/// The radius of the shape of a window in this state (MIKSPEC-0074.R56).
 pub fn radius_of(fullscreen: bool) -> i32 {
     if fullscreen { 0 } else { RADIUS }
 }
@@ -59,7 +59,7 @@ impl Shape {
     }
 
     /// Whether a point is inside the shape for input: inside it, or at most
-    /// 2 pixels outside (MIKSPEC-0074.R38).
+    /// 2 pixels outside (MIKSPEC-0074.R56).
     pub fn takes_input_at(&self, x: f64, y: f64) -> bool {
         self.distance(x, y) <= REACH
     }
@@ -87,7 +87,7 @@ impl Shape {
     /// Whether the point is in the resize area of a corner: at most 12 pixels
     /// outside the arc and at most 6 inside it, and then the corner's
     /// horizontal and vertical edges as (left, top), or none where the point
-    /// is not at a corner (MIKSPEC-0074.R42).
+    /// is not at a corner (MIKSPEC-0074.R56).
     pub fn corner_band_at(&self, x: f64, y: f64) -> Option<(bool, bool)> {
         let corner = self.corner_of(x, y)?;
         let d = self.distance(x, y);
@@ -111,7 +111,7 @@ impl Server {
     }
 
     /// The shape of a window: its frame with the radius of its state
-    /// (MIKSPEC-0074.R42).
+    /// (MIKSPEC-0074.R56).
     pub(super) fn shape_of(&self, window: &Window) -> Shape {
         Shape::new(window.frame, radius_of(self.is_fullscreen(window)))
     }
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn radii_follow_the_state_of_the_window() {
-        // One radius in every state but fullscreen (MIKSPEC-0074.R42).
+        // One radius in every state but fullscreen (MIKSPEC-0074.R56).
         assert_eq!(radius_of(false), 10);
         assert_eq!(radius_of(true), 0);
     }
