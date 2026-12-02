@@ -56,15 +56,27 @@ impl Ready {
 struct TaskWaker {
     id: usize,
     ready: Arc<Ready>,
+    /// Whether the task is already in the ready queue, which a wake finds
+    /// out, so that a task woken many times before it is polled is polled
+    /// once.
+    queued: AtomicBool,
+}
+
+impl TaskWaker {
+    fn queue(&self) {
+        if !self.queued.swap(true, Ordering::AcqRel) {
+            self.ready.push(self.id);
+        }
+    }
 }
 
 impl Wake for TaskWaker {
     fn wake(self: Arc<Self>) {
-        self.ready.push(self.id);
+        self.queue();
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        self.ready.push(self.id);
+        self.queue();
     }
 }
 
@@ -86,6 +98,9 @@ pub struct Executor {
     reactor: Reactor,
     spawner: Spawner,
     tasks: Vec<Option<Task>>,
+    /// The waker of each task slot, which stays the same for every poll
+    /// so that `Waker::will_wake` finds the wakers that a future kept.
+    wakers: Vec<Arc<TaskWaker>>,
     ready: Arc<Ready>,
 }
 
@@ -105,6 +120,7 @@ impl Executor {
                 new: Rc::new(RefCell::new(Vec::new())),
             },
             tasks: Vec::new(),
+            wakers: Vec::new(),
             ready,
         })
     }
@@ -118,11 +134,12 @@ impl Executor {
         &self.spawner
     }
 
-    fn waker(&self, id: usize) -> Waker {
-        Waker::from(Arc::new(TaskWaker {
+    fn task_waker(&self, id: usize) -> Arc<TaskWaker> {
+        Arc::new(TaskWaker {
             id,
             ready: self.ready.clone(),
-        }))
+            queued: AtomicBool::new(false),
+        })
     }
 
     /// Takes the spawned tasks, which are ready to be polled.
@@ -137,11 +154,13 @@ impl Executor {
                 }
                 None => {
                     self.tasks.push(Some(task));
+                    let waker = self.task_waker(self.tasks.len() - 1);
+                    self.wakers.push(waker);
                     self.tasks.len() - 1
                 }
             };
 
-            self.ready.ids.lock().push_back(id);
+            self.wakers[id].queue();
         }
     }
 
@@ -150,8 +169,9 @@ impl Executor {
     /// next call.
     pub fn block_on<T>(&mut self, main: impl Future<Output = T>) -> T {
         let mut main = core::pin::pin!(main);
-        let main_waker = self.waker(MAIN);
-        self.ready.ids.lock().push_back(MAIN);
+        let main_task = self.task_waker(MAIN);
+        let main_waker = Waker::from(main_task.clone());
+        main_task.queue();
 
         loop {
             self.adopt();
@@ -163,6 +183,7 @@ impl Executor {
 
             while let Some(id) = round.pop_front() {
                 if id == MAIN {
+                    main_task.queued.swap(false, Ordering::AcqRel);
                     let mut cx = Context::from_waker(&main_waker);
 
                     if let Poll::Ready(out) = main.as_mut().poll(&mut cx) {
@@ -200,7 +221,11 @@ impl Executor {
     }
 
     fn poll_task(&mut self, id: usize) {
-        let waker = self.waker(id);
+        let Some(task_waker) = self.wakers.get(id) else {
+            return;
+        };
+        task_waker.queued.swap(false, Ordering::AcqRel);
+        let waker = Waker::from(task_waker.clone());
         let Some(Some(task)) = self.tasks.get_mut(id) else {
             // A task that has completed may still be woken.
             return;
