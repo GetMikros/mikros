@@ -1,37 +1,61 @@
-//! The settings schemas of the packages of the user workspace
-//! (MIKSPEC-0109.R12): every package whose folder holds a `settings.yaml`,
-//! outside the folders of third-party sources, is checked with
-//! `settingsgen check`, and any exit code other than 0 is a problem.
+//! The settings schemas of the user workspace (MIKSPEC-0109.R13): every
+//! system app whose folder holds a `settings.yaml`, outside the folders of
+//! third-party sources, and the schemas of the system image in
+//! `user/share/settings/`, are checked with `settingsgen check`, and any exit
+//! code other than 0 is a problem. A package that is not a system app must
+//! not hold a `settings.yaml`.
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
 /// The name of the file of the schema.
 const FILE: &str = "settings.yaml";
+/// The folder of the schemas of the system image, below the root.
+const IMAGE: &str = "user/share/settings";
 
-/// The problems of the schemas of the packages, from the paths of their
-/// manifests, which `check` finds with `cargo metadata`.
+/// A package whose folder holds a schema, with the ID of the app it is, if
+/// it is a system app.
+#[derive(Debug, PartialEq)]
+struct Schema {
+    package: String,
+    folder: PathBuf,
+    app: Option<String>,
+}
+
+/// The problems of the schemas, from the paths of the manifests of the
+/// packages, which `check` finds with `cargo metadata`.
 pub fn problems(manifests: &[(String, PathBuf)]) -> Result<Vec<String>> {
     let root = crate::workspace_root();
-    let folders = folders(&root, manifests);
-    if folders.is_empty() {
-        return Ok(Vec::new());
-    }
+    let apps: Vec<(String, String)> = crate::apps::all()?
+        .iter()
+        .map(|app| (app.package.clone(), app.id()))
+        .collect();
 
     let mut problems = Vec::new();
-    for (name, folder) in folders {
-        let output = settingsgen(&folder)?;
-        if !output.status.success() {
-            let text = String::from_utf8_lossy(&output.stderr);
-            problems.push(format!("the settings schema of {name}: {}", text.trim()));
-        }
+    for schema in schemas(&root, manifests, &apps) {
+        let Some(id) = &schema.app else {
+            let name = &schema.package;
+            problems.push(format!("{name} holds a {FILE} but is not a system app"));
+            continue;
+        };
+        let check = run(&["check", &path(&schema.folder), "--owner", id])?;
+        problems
+            .extend(check.map(|text| format!("the settings schema of {}: {text}", schema.package)));
+    }
+    if root.join(IMAGE).is_dir() {
+        let check = run(&["check", IMAGE, "--image"])?;
+        problems.extend(check.map(|text| format!("the settings schemas of the image: {text}")));
     }
     Ok(problems)
 }
 
-/// The packages whose folder holds a schema, by name and folder, not
-/// counting those in the folders of third-party sources.
-fn folders(root: &Path, manifests: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
+fn path(folder: &Path) -> String {
+    folder.display().to_string()
+}
+
+/// The packages whose folder holds a schema, not counting those in the
+/// folders of third-party sources.
+fn schemas(root: &Path, manifests: &[(String, PathBuf)], apps: &[(String, String)]) -> Vec<Schema> {
     let mut found = Vec::new();
     for (name, manifest) in manifests {
         let Some(folder) = manifest.parent() else {
@@ -43,18 +67,31 @@ fn folders(root: &Path, manifests: &[(String, PathBuf)]) -> Vec<(String, PathBuf
             .iter()
             .any(|f| relative.starts_with(f));
         if folder.join(FILE).is_file() && !excluded {
-            found.push((name.clone(), folder.to_path_buf()));
+            let app = apps.iter().find(|(package, _)| package == name);
+            found.push(Schema {
+                package: name.clone(),
+                folder: folder.to_path_buf(),
+                app: app.map(|(_, id)| id.clone()),
+            });
         }
     }
     found
 }
 
-fn settingsgen(folder: &Path) -> Result<std::process::Output> {
-    crate::check::cargo()
-        .args(["run", "--quiet", "-p", "settingsgen", "--", "check"])
-        .arg(folder)
+/// Runs `settingsgen` with `args`. The text that it printed when it exited
+/// with a code other than 0.
+fn run(args: &[&str]) -> Result<Option<String>> {
+    let output = crate::check::cargo()
+        .args(["run", "--quiet", "-p", "settingsgen", "--"])
+        .args(args)
         .output()
-        .context("failed to run settingsgen")
+        .context("failed to run settingsgen")?;
+    if output.status.success() {
+        return Ok(None);
+    }
+    Ok(Some(
+        String::from_utf8_lossy(&output.stderr).trim().to_string(),
+    ))
 }
 
 #[cfg(test)]
@@ -71,20 +108,32 @@ mod tests {
     }
 
     #[test]
-    fn a_package_with_a_schema_is_checked_unless_it_is_third_party() {
+    fn a_package_with_a_schema_is_found_unless_it_is_third_party() {
         let root = std::env::temp_dir().join(format!("xtask-settings-{}", std::process::id()));
         let manifests = [
             manifest(&root, "user/apps/clock", true),
             manifest(&root, "user/apps/plain", false),
             manifest(&root, "user/ports/lib", true),
             manifest(&root, "user/drivers/btrfs/linux/part", true),
+            manifest(&root, "user/lib/other", true),
         ];
+        let apps = [(
+            "user/apps/clock".to_string(),
+            "system.mikros.clock".to_string(),
+        )];
 
-        let names: Vec<String> = folders(&root, &manifests)
-            .into_iter()
-            .map(|f| f.0)
+        let found = schemas(&root, &manifests, &apps);
+        let apps: Vec<(&str, Option<&str>)> = found
+            .iter()
+            .map(|s| (s.package.as_str(), s.app.as_deref()))
             .collect();
-        assert_eq!(names, ["user/apps/clock"]);
+        assert_eq!(
+            apps,
+            [
+                ("user/apps/clock", Some("system.mikros.clock")),
+                ("user/lib/other", None)
+            ]
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
