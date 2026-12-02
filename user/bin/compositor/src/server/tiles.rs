@@ -65,6 +65,21 @@ impl Tiles {
         }
     }
 
+    /// The group whose layout splits its slots as `layout` does and whose
+    /// slot `index` is empty, if there is one: a window that is given that
+    /// slot joins it instead of making a group of its own
+    /// (MIKSPEC-0074.R49).
+    pub(super) fn joinable(&self, layout: &Layout, index: usize) -> Option<u32> {
+        let groups = self.groups.borrow();
+        groups
+            .iter()
+            .rev()
+            .find(|g| {
+                g.layout.has_shape_of(layout) && g.slots.get(index).is_some_and(Option::is_none)
+            })
+            .map(|g| g.id)
+    }
+
     /// Empties `slot`; a group without a window ends (MIKSPEC-0074.R39).
     pub(super) fn vacate(&self, slot: Slot) {
         let mut groups = self.groups.borrow_mut();
@@ -482,17 +497,20 @@ impl Server {
         };
 
         self.unsnap(surface);
-        let slot = Slot {
-            group: self.windows.tiles.create(layout),
-            index,
+        let group = match self.windows.tiles.joinable(&layout, index) {
+            Some(group) => group,
+            None => self.windows.tiles.create(layout),
         };
+        let slot = Slot { group, index };
         self.windows.tiles.put(slot, surface);
         self.with_window(surface, |w| {
             w.restore = Some(kept);
             w.snapped = Some(slot);
         });
 
-        let frame = frame_in(rect, min, area);
+        let frame = self
+            .slot_frame(slot, min)
+            .unwrap_or_else(|| frame_in(rect, min, area));
         self.set_frame(surface, frame);
         // A configure that drops the maximized state goes out at once
         // (MIKSPEC-0074.R30).
@@ -665,6 +683,27 @@ pub(super) mod tests {
             server.with_window(id, |w| w.snapped = Some(slot));
         }
         server
+    }
+
+    #[test]
+    fn windows_snapped_to_the_two_halves_form_one_group_with_a_handle() {
+        use super::super::windows::tests::toplevel;
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for (id, buffer) in [(1, 10), (2, 11)] {
+            toplevel(&mut server, id, buffer, (400, 300));
+            let xdg = super::super::xdg::XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        server.snap_window(1, Place::Left);
+        server.snap_window(2, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 1);
+
+        // The gap lies at 637 to 643, and its handle takes the press.
+        server.pointer_motion(640.0, 400.0, 1);
+        server.pointer_button(0x110, true, 2);
+        assert!(server.pointer.handle().is_some());
+        server.pointer_button(0x110, false, 3);
     }
 
     fn order(server: &Server) -> Vec<SurfaceId> {
