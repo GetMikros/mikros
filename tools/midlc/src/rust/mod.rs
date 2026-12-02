@@ -148,9 +148,10 @@ pub(crate) fn ident(name: &str) -> String {
 }
 
 /// `NOT_FOUND` as `NotFound`, `point` as `Point`, and `GetInfo`
-/// unchanged.
+/// unchanged. `SELF`, which Rust does not allow as a name, is `Self_`.
 pub(crate) fn camel(name: &str) -> String {
-    name.split('_')
+    let camel = name
+        .split('_')
         .filter(|p| !p.is_empty())
         .map(|p| {
             let upper = !p.chars().any(|c| c.is_ascii_lowercase());
@@ -160,7 +161,13 @@ pub(crate) fn camel(name: &str) -> String {
             let rest = chars.map(|c| if upper { c.to_ascii_lowercase() } else { c });
             first.into_iter().chain(rest).collect::<String>()
         })
-        .collect()
+        .collect::<String>();
+
+    if camel == "Self" {
+        "Self_".to_string()
+    } else {
+        camel
+    }
 }
 
 /// `Spawn` as `spawn`, and `GetInfo` as `get_info`.
@@ -183,4 +190,16 @@ pub(crate) fn snake(name: &str) -> String {
 /// `doc` as `///` lines indented by `indent`.
 pub(crate) fn doc(doc: &[String], indent: &str) -> String {
     doc.iter().map(|l| format!("{indent}/// {l}\n")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::camel;
+
+    #[test]
+    fn names_members_the_way_rust_allows() {
+        assert_eq!(camel("NOT_FOUND"), "NotFound");
+        assert_eq!(camel("GetInfo"), "GetInfo");
+        assert_eq!(camel("SELF"), "Self_");
+    }
 }
