@@ -11,6 +11,10 @@ after: [permbroker, logsvc]
 namespace:
   - path: /system/state/settingsvc
     rights: rw
+  # The schemas that the system image declares.
+  - path: /system/share/settings
+    rights: r
 permissions: [system.permissions.request]
 provides:
   - protocol: mikros.settings.Preferences
+  - protocol: mikros.settings.Registry

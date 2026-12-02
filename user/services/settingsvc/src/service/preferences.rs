@@ -2,6 +2,7 @@
 //! (MIKSPEC-0108.R2, MIKSPEC-0108.R7, MIKSPEC-0108.R8, MIKSPEC-0108.R9).
 
 use super::convert::{changes_in, entries_out, entry_out, error_out};
+use super::memory;
 use super::state::Shared;
 use crate::engine::{Client, Notice};
 use mikros_rt::exec::Reactor;
@@ -9,8 +10,8 @@ use mikros_rt::interfaces::__midl::ServerEnd;
 use mikros_rt::interfaces::mikros::service::ClientIdentity;
 use mikros_rt::interfaces::mikros::settings::{
     Preferences, PreferencesAsyncServer, PreferencesGetAllResponse, PreferencesGetResponse,
-    PreferencesRequest, PreferencesResetResponse, PreferencesSetResponse,
-    PreferencesUnwatchResponse, PreferencesWatchResponse, SettingsError,
+    PreferencesGetSchemaResponse, PreferencesRequest, PreferencesResetResponse,
+    PreferencesSetResponse, PreferencesUnwatchResponse, PreferencesWatchResponse, SettingsError,
 };
 use std::rc::Rc;
 
@@ -113,14 +114,31 @@ pub async fn serve(
                 reply.reply(s, PreferencesUnwatchResponse {})
             }
 
-            // The schema of the app is not given yet.
             PreferencesRequest::GetSchema(_, reply) => {
-                reply.reply(s, Err(SettingsError::UnknownKey))
+                let result = if refused {
+                    Err(SettingsError::NotAllowed)
+                } else {
+                    schema(&state, &client)
+                };
+                reply.reply(s, result)
             }
         };
     }
 
     state.borrow_mut().close(id);
+}
+
+/// The text of the schema of `client`'s app in a memory object.
+fn schema(state: &Shared, client: &Client) -> Result<PreferencesGetSchemaResponse, SettingsError> {
+    let text = state
+        .borrow()
+        .engine
+        .schema_text(client.user, &client.app)
+        .map(<[u8]>::to_vec);
+    let text = text.ok_or(SettingsError::UnknownKey)?;
+    let size = text.len() as u64;
+    let schema = memory::make(&text).ok_or(SettingsError::NoResources)?;
+    Ok(PreferencesGetSchemaResponse { schema, size })
 }
 
 /// Changes the values of `client`, which is the durable change or the

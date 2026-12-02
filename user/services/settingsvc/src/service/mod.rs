@@ -3,7 +3,9 @@
 //! the settings kept as generations in its state folder.
 
 mod convert;
+mod memory;
 mod preferences;
+mod registry;
 mod state;
 
 use crate::disk::{Disk, WriteError};
@@ -23,6 +25,9 @@ use std::rc::Rc;
 /// The role of the provider among the startup handles.
 const PROVIDER: u32 = 4;
 const PREFERENCES: &str = "mikros.settings.Preferences";
+const REGISTRY: &str = "mikros.settings.Registry";
+/// Where the system image declares settings (MIKSPEC-0107.R1).
+const SHARE_FOLDER: &str = "/system/share/settings";
 const STATE_FOLDER: &str = "/system/state/settingsvc";
 const SAME_RIGHTS: u32 = 1 << 31;
 /// How often the transient values are looked at, and the lost events
@@ -54,12 +59,45 @@ fn engine() -> Engine {
             for line in &recovered.log {
                 mikros_rt::log!(Warning, "settingsvc: {line}");
             }
-            Engine::new(recovered.store, Box::new(recovered.disk))
+            let mut engine = Engine::new(recovered.store, Box::new(recovered.disk));
+            load_schemas(&mut engine);
+            engine
         }
         Err(e) => {
             mikros_rt::log!(Error, "settingsvc: the state folder cannot be opened: {e}");
             Engine::new(Store::default(), Box::new(Unavailable))
         }
+    }
+}
+
+/// Takes the schemas of the system image and the ones that were
+/// registered, and makes the version of the catalog greater
+/// (MIKSPEC-0107.R1, MIKSPEC-0108.R20).
+fn load_schemas(engine: &mut Engine) {
+    if let Ok(entries) = std::fs::read_dir(SHARE_FOLDER) {
+        let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        files.sort();
+
+        for path in files {
+            let owner = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".yaml"));
+            let (Some(owner), Ok(bytes)) = (owner, std::fs::read(&path)) else {
+                continue;
+            };
+            if owner != "pages" {
+                engine.load_system(owner, &bytes);
+            }
+        }
+    }
+
+    engine.load_registered();
+    if let Err(e) = engine.bump_catalog() {
+        mikros_rt::log!(
+            Warning,
+            "settingsvc: the version of the catalog was not written: {e:?}"
+        );
     }
 }
 
@@ -112,14 +150,18 @@ pub fn main() -> ExitCode {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping the
             // server end closes the connection.
-            if c.instance.is_none() && c.protocol == PREFERENCES {
+            if c.instance.is_some() {
+                continue;
+            }
+
+            if c.protocol == PREFERENCES {
                 let end = ServerEnd::new(c.server);
-                spawner.spawn(preferences::serve(
-                    state.clone(),
-                    end,
-                    reactor.clone(),
-                    c.client,
-                ));
+                let task = preferences::serve(state.clone(), end, reactor.clone(), c.client);
+                spawner.spawn(task);
+            } else if c.protocol == REGISTRY {
+                let end = ServerEnd::new(c.server);
+                let task = registry::serve(state.clone(), end, reactor.clone(), c.client);
+                spawner.spawn(task);
             }
         }
     });
