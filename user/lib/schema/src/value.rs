@@ -132,6 +132,24 @@ impl Definition {
 }
 
 impl Kind {
+    /// The same kind without the step of a number, which tells a number
+    /// that is out of the bounds from one that is off the step.
+    pub fn without_step(&self) -> Kind {
+        match self {
+            Kind::Int { min, max, .. } => Kind::Int {
+                min: *min,
+                max: *max,
+                step: None,
+            },
+            Kind::Number { min, max, .. } => Kind::Number {
+                min: *min,
+                max: *max,
+                step: None,
+            },
+            other => other.clone(),
+        }
+    }
+
     pub fn check(&self, value: &Value) -> Result<(), Invalid> {
         match (self, value) {
             (Kind::Bool, Value::Bool(_)) => Ok(()),

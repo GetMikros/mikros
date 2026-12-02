@@ -11,6 +11,8 @@ extern crate alloc;
 
 mod decimal;
 mod key;
+mod kinds;
+mod options;
 mod problem;
 mod read;
 mod value;
