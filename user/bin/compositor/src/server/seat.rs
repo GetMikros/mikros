@@ -1243,6 +1243,8 @@ mod tests {
         server.pointer_motion(300.0, 700.0, 3);
         server.pointer_button(0x110, false, 4);
         assert_eq!(frame(&server), (6, 6, 631, 692));
+        // The window left its slot, which no group holds any more.
+        assert_eq!(server.windows.tiles.count(), 0);
         chord(&mut server, &[125, 108]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
     }

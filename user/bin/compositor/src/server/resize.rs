@@ -61,12 +61,15 @@ impl Server {
             return;
         };
 
-        // Resizing ends a snap, which the frame before it is not kept for.
-        self.with_window(surface, |w| {
-            if w.place.slot().is_some() {
-                w.place.reset();
-            }
-        });
+        // Resizing ends a snap, which the frame before it is not kept for,
+        // and the slot that the window held is empty.
+        if self
+            .with_window(surface, |w| w.place.slot().is_some())
+            .unwrap_or(false)
+        {
+            self.unsnap(surface);
+            self.with_window(surface, |w| w.place.reset());
+        }
 
         self.pointer.grab = Some(Grab::Resize(Resize {
             surface,
