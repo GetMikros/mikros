@@ -1,0 +1,266 @@
+//! Keys with a type, which a tool generates from the `settings.yaml` of an
+//! app (MIKSPEC-0109.R8): a key that the schema does not declare has no
+//! type to name, and a value of another type does not compile.
+
+use crate::error::{Error, Origin, Value};
+use crate::reply::Reply;
+use crate::shared::{Settings, Subscription};
+use std::marker::PhantomData;
+
+/// A declared key and the type of its value, which a generated marker type
+/// implements.
+pub trait Key: 'static {
+    /// The key, relative to the app ID.
+    const KEY: &'static str;
+    /// The type of the value.
+    type Value: Clone + PartialEq + Send + 'static;
+
+    /// The default of the schema, compiled in.
+    fn default() -> Self::Value;
+    fn to_value(value: &Self::Value) -> Value;
+    /// The value of the type, or none for a value that is not one of it,
+    /// such as an option that the app does not know.
+    fn from_value(value: &Value) -> Option<Self::Value>;
+}
+
+/// One declared key of a handle.
+pub struct Setting<K: Key> {
+    settings: Settings,
+    key: PhantomData<K>,
+}
+
+impl<K: Key> Setting<K> {
+    pub fn new(settings: &Settings) -> Setting<K> {
+        Setting {
+            settings: settings.clone(),
+            key: PhantomData,
+        }
+    }
+
+    /// The value, which is the default when the service reported none or
+    /// reported a value that this type cannot hold (MIKSPEC-0109.R3).
+    pub fn get(&self) -> K::Value {
+        self.settings
+            .value(K::KEY)
+            .and_then(|v| K::from_value(&v))
+            .unwrap_or_else(K::default)
+    }
+
+    pub fn set(&self, value: &K::Value) -> Reply {
+        self.settings.set(&[(K::KEY, K::to_value(value))])
+    }
+
+    pub fn reset(&self) -> Reply {
+        self.settings.reset(&[K::KEY])
+    }
+
+    pub fn transient(&self, value: &K::Value) -> Result<(), Error> {
+        self.settings.transient(&[(K::KEY, K::to_value(value))])
+    }
+
+    /// Calls `callback` with the new value and the origin of each change.
+    pub fn on_change(
+        &self,
+        mut callback: impl FnMut(K::Value, Origin) + Send + 'static,
+    ) -> Subscription {
+        self.settings.on_change(K::KEY, move |value, origin| {
+            if let Some(value) = K::from_value(value) {
+                callback(value, origin);
+            }
+        })
+    }
+}
+
+/// Changes of several keys that are sent as one `Set`, so that they apply
+/// all or nothing (MIKSPEC-0109.R6).
+pub struct Batch<'a> {
+    settings: &'a Settings,
+    changes: Vec<(&'static str, Value)>,
+}
+
+impl<'a> Batch<'a> {
+    pub fn new(settings: &'a Settings) -> Batch<'a> {
+        Batch {
+            settings,
+            changes: Vec::new(),
+        }
+    }
+
+    pub fn set<K: Key>(mut self, value: &K::Value) -> Batch<'a> {
+        self.changes.push((K::KEY, K::to_value(value)));
+        self
+    }
+
+    pub fn send(self) -> Reply {
+        self.settings.set(&self.changes)
+    }
+}
+
+impl Settings {
+    /// The key `K` of this handle.
+    pub fn setting<K: Key>(&self) -> Setting<K> {
+        Setting::new(self)
+    }
+
+    /// Changes of several keys, to send as one `Set`.
+    pub fn batch(&self) -> Batch<'_> {
+        Batch::new(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::Memory;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    const YAML: &str = "version: 1
+owner: app.test
+settings:
+  - {key: size, type: int, default: 10, min: 0, max: 100}
+  - {key: theme, type: enum, default: light, options: {light: Light, dark: Dark}}
+";
+
+    struct Size;
+
+    impl Key for Size {
+        const KEY: &'static str = "size";
+        type Value = i64;
+
+        fn default() -> i64 {
+            10
+        }
+
+        fn to_value(value: &i64) -> Value {
+            Value::Int(*value)
+        }
+
+        fn from_value(value: &Value) -> Option<i64> {
+            match value {
+                Value::Int(i) => Some(*i),
+                _ => None,
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Mode {
+        Light,
+        Dark,
+    }
+
+    struct Theme;
+
+    impl Key for Theme {
+        const KEY: &'static str = "theme";
+        type Value = Mode;
+
+        fn default() -> Mode {
+            Mode::Light
+        }
+
+        fn to_value(value: &Mode) -> Value {
+            Value::Text(
+                match value {
+                    Mode::Light => "light",
+                    Mode::Dark => "dark",
+                }
+                .into(),
+            )
+        }
+
+        fn from_value(value: &Value) -> Option<Mode> {
+            match value {
+                Value::Text(t) if t == "light" => Some(Mode::Light),
+                Value::Text(t) if t == "dark" => Some(Mode::Dark),
+                _ => None,
+            }
+        }
+    }
+
+    fn done(reply: Reply) -> Result<(), Error> {
+        reply.wait_timeout(Duration::from_secs(1))
+    }
+
+    #[test]
+    fn a_typed_key_reads_changes_and_resets_with_its_type() {
+        let memory = Memory::new("app.test", YAML).unwrap();
+        let settings = memory.handle();
+        let size = settings.setting::<Size>();
+        assert_eq!(size.get(), 10);
+
+        assert_eq!(done(size.set(&40)), Ok(()));
+        assert_eq!(size.get(), 40);
+        assert_eq!(done(size.set(&500)), Err(Error::InvalidValue));
+        assert_eq!(done(size.reset()), Ok(()));
+        assert_eq!(size.get(), 10);
+    }
+
+    #[test]
+    fn a_listener_gets_the_typed_value_and_the_origin() {
+        let memory = Memory::new("app.test", YAML).unwrap();
+        let (one, two) = (memory.handle(), memory.handle());
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let seen = log.clone();
+        let _subscription = two
+            .setting::<Theme>()
+            .on_change(move |mode, origin| seen.lock().unwrap().push((mode, origin)));
+
+        done(one.setting::<Theme>().set(&Mode::Dark)).unwrap();
+        assert_eq!(*log.lock().unwrap(), [(Mode::Dark, Origin::Other)]);
+        assert_eq!(two.setting::<Theme>().get(), Mode::Dark);
+    }
+
+    #[test]
+    fn a_batch_is_one_set_that_applies_all_or_nothing() {
+        let memory = Memory::new("app.test", YAML).unwrap();
+        let settings = memory.handle();
+
+        let sent = settings
+            .batch()
+            .set::<Size>(&20)
+            .set::<Theme>(&Mode::Dark)
+            .send();
+        assert_eq!(done(sent), Ok(()));
+        assert_eq!(
+            (
+                settings.setting::<Size>().get(),
+                settings.setting::<Theme>().get()
+            ),
+            (20, Mode::Dark)
+        );
+
+        let sent = settings.batch().set::<Size>(&30).set::<Size>(&500).send();
+        assert_eq!(done(sent), Err(Error::InvalidValue));
+        assert_eq!(settings.setting::<Size>().get(), 20);
+    }
+
+    #[test]
+    fn a_value_of_another_type_falls_back_to_the_default() {
+        struct Wrong;
+
+        impl Key for Wrong {
+            const KEY: &'static str = "theme";
+            type Value = i64;
+
+            fn default() -> i64 {
+                -1
+            }
+
+            fn to_value(value: &i64) -> Value {
+                Value::Int(*value)
+            }
+
+            fn from_value(value: &Value) -> Option<i64> {
+                match value {
+                    Value::Int(i) => Some(*i),
+                    _ => None,
+                }
+            }
+        }
+
+        let memory = Memory::new("app.test", YAML).unwrap();
+        assert_eq!(memory.handle().setting::<Wrong>().get(), -1);
+    }
+}

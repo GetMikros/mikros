@@ -4,7 +4,7 @@
 //! app registered for keys, `link` when to connect again, `change` what a
 //! change must satisfy, `outbox` the transient changes, and `core` what
 //! they make of one connection, `reply` the answer to a call, and `shared`
-//! the handle that an app uses, and `memory` the backend for tests.
+//! the handle that an app uses, `memory` the backend for tests, and `typed` keys with a type.
 
 pub mod cache;
 pub mod change;
@@ -17,6 +17,7 @@ pub mod memory;
 pub mod outbox;
 pub mod reply;
 pub mod shared;
+pub mod typed;
 
 pub use cache::{Cache, Change, Mode};
 pub use core::{Action, Core, Poll};
@@ -28,6 +29,7 @@ pub use memory::Memory;
 pub use outbox::Outbox;
 pub use reply::{Reply, ReplyTx};
 pub use shared::{Backend, Settings, Subscription, WeakSettings};
+pub use typed::{Batch, Key, Setting};
 
 #[cfg(test)]
 mod memory_tests;
