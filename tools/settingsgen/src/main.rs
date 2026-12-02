@@ -4,6 +4,7 @@
 // The parts that the commands use come with them.
 #![cfg_attr(not(test), allow(dead_code))]
 
+mod accessor;
 mod literal;
 mod names;
 
