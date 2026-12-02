@@ -41,6 +41,18 @@ const TERMINAL: &str = "mikros.terminal.Terminal";
 const SAME_RIGHTS: u32 = 1 << 31;
 const FOREVER: i64 = i64::MAX;
 const SECOND: i64 = 1_000_000_000;
+/// The folders of every user's home folder (MIKSPEC-0100.R16).
+const HOME_FOLDERS: [&str; 9] = [
+    "desktop",
+    "documents",
+    "downloads",
+    "pictures",
+    "music",
+    "videos",
+    "developer",
+    "libraries",
+    "apps",
+];
 /// Bits of a terminal's local flags: canonical input and echo.
 const ICANON: u32 = 0o2;
 const ECHO: u32 = 0o10;
@@ -1074,6 +1086,16 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         // with a README; an account that setup made has an empty one.
         let libraries = NodeAsyncClient::new(libraries.ok_or(13)?, reactor.clone());
         let home = NodeAsyncClient::new(home_dir.ok_or(16)?, reactor.clone());
+        // Every home has all its folders, also bob's, which the image made
+        // with one of them (MIKSPEC-0100.R16).
+        for folder in HOME_FOLDERS {
+            let (_, server) = endpoints::<Node>().map_err(|_| 90)?;
+            let flags = OpenFlags::DIRECTORY;
+            let opened = home
+                .open(folder.into(), flags, 0, Rights::READ, server)
+                .await;
+            check(matches!(opened, Ok(Ok(_))), 90)?;
+        }
         acls(&home, user, &reactor).await?;
         let system = NodeAsyncClient::new(system.ok_or(33)?, reactor.clone());
         let apps = NodeAsyncClient::new(apps.ok_or(33)?, reactor.clone());

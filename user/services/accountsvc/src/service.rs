@@ -196,8 +196,8 @@ impl Service {
         Ok(id)
     }
 
-    /// Makes the home folders of the existing users, and the folders in
-    /// them, the users' own where they have another owner, and, once for
+    /// Completes the home folders of the existing users, makes them, and the
+    /// folders in them, the users' own where they have another owner, and, once for
     /// each user, everything in them that user 0 owns. A failure for one
     /// user is logged, and the others are still done.
     pub async fn own_homes(&self) {
@@ -222,7 +222,18 @@ impl Service {
             found
         };
 
+        // Without subvolumes a missing home folder cannot be made.
+        let subvolumes = crate::homes::subvolumes(self.checks.directory(), &self.reactor)
+            .await
+            .ok();
+
         for (id, name) in users {
+            let subvolumes = subvolumes.as_ref();
+            if let Err(e) =
+                crate::homes::complete(subvolumes, homes, &name, id, &self.reactor).await
+            {
+                mikros_rt::log!(Error, "accounts: completing /users/{name} failed: {e:?}");
+            }
             if let Err(e) = crate::homes::own(homes, &name, id, &self.reactor).await {
                 mikros_rt::log!(
                     Error,

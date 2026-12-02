@@ -89,6 +89,46 @@ pub async fn create(
     made
 }
 
+/// Completes the home folder of an existing user `name` (MIKSPEC-0100.R16),
+/// whom the service did not make, such as an account that an image holds:
+/// when `/users/<name>` is missing it is made as `create` makes it, which
+/// needs `subvolumes`, and when it lacks any of the folders they are made,
+/// owned by `owner`. What exists is left as it is.
+pub async fn complete(
+    subvolumes: Option<&SubvolumesAsyncClient>,
+    homes: &NodeAsyncClient,
+    name: &str,
+    owner: u32,
+    reactor: &Reactor,
+) -> Result<(), Status> {
+    let (node, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
+    let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
+    let opened = homes
+        .open(name.into(), OpenFlags::DIRECTORY, FOLDER_MODE, rw, server)
+        .await;
+
+    match opened {
+        Ok(Ok(_)) => {}
+        Ok(Err(Error::NotFound)) => {
+            let subvolumes = subvolumes.ok_or(Status::NotSupported)?;
+            return create(subvolumes, homes, name, owner, reactor).await;
+        }
+        Ok(Err(e)) => return Err(status(e)),
+        Err(_) => return Err(Status::Io),
+    }
+
+    let home = NodeAsyncClient::new(node, reactor.clone());
+    let make = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0 | OpenFlags::EXCLUSIVE.0);
+    for folder in FOLDERS {
+        match open(&home, folder, make, reactor).await {
+            Ok(made) => set_owner(&made, owner).await?,
+            Err(Status::AlreadyExists) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 /// Deletes the subvolume `/users/<name>` through `subvolumes`.
 pub async fn delete(subvolumes: &SubvolumesAsyncClient, name: &str) -> Result<(), Status> {
     match subvolumes.delete(format!("users/{name}")).await {
