@@ -24,6 +24,9 @@ pub(super) struct Resize {
     pub button: u32,
     /// The size that the client was last asked for.
     pub asked: (i32, i32),
+    /// The slot that the window held at the press, which it keeps until the
+    /// first movement that changes its frame (MIKSPEC-0074.R63).
+    pub held: Option<super::tiles::Slot>,
 }
 
 /// The values of xdg_toplevel's resize edges.
@@ -61,10 +64,32 @@ impl Server {
             return;
         };
 
-        // Resizing ends a snap, which the frame before it is not kept for,
-        // and the slot that the window held is empty.
-        // Both happen in one step: the window layer puts a window that
-        // is away from its slot back at its old place whenever it looks.
+        // A window that holds a slot keeps it until the first movement that
+        // changes its frame (MIKSPEC-0074.R63).
+        let held = self.with_window(surface, |w| w.place.slot()).flatten();
+
+        self.pointer.grab = Some(Grab::Resize(Resize {
+            surface,
+            edges,
+            frame: window.frame,
+            pointer: (self.pointer.x as i32, self.pointer.y as i32),
+            button,
+            asked: (window.frame.width, window.frame.height),
+            held,
+        }));
+
+        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
+            xdg.resizing = true;
+        }
+        self.leave_pointer_focus();
+    }
+
+    /// The window of `surface` leaves its slot and its group because a resize
+    /// changed its frame, keeping the frame that it has. The slot is emptied
+    /// in the same step as the placement is cleared: the window layer puts a
+    /// window that is away from its slot back at its old place whenever it
+    /// looks.
+    fn leave_slot_by_resize(&mut self, surface: SurfaceId) {
         let slot = self
             .with_window(surface, |w| {
                 let slot = w.place.slot();
@@ -77,20 +102,6 @@ impl Server {
         if let Some(slot) = slot {
             self.windows.tiles.vacate(slot);
         }
-
-        self.pointer.grab = Some(Grab::Resize(Resize {
-            surface,
-            edges,
-            frame: window.frame,
-            pointer: (self.pointer.x as i32, self.pointer.y as i32),
-            button,
-            asked: (window.frame.width, window.frame.height),
-        }));
-
-        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
-            xdg.resizing = true;
-        }
-        self.leave_pointer_focus();
     }
 
     /// Gives the window that is resized the frame that the pointer's place
@@ -122,6 +133,12 @@ impl Server {
             let cut = i64::from(top) - i64::from(frame.y);
             frame.height = (i64::from(frame.height) - cut).clamp(1, i64::from(i32::MAX)) as i32;
             frame.y = top;
+        }
+        if resize.held.is_some() && frame != resize.frame {
+            self.leave_slot_by_resize(resize.surface);
+            if let Some(Grab::Resize(r)) = self.pointer.grab.as_mut() {
+                r.held = None;
+            }
         }
         self.set_frame(resize.surface, frame);
 

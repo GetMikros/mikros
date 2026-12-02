@@ -847,15 +847,33 @@ pub(super) mod tests {
         };
         let before = frame(&server, 2);
 
-        // A press on the left edge of the window 2, and its release.
+        // A press on the left edge of the window 2, and its release without
+        // a movement: nothing changes (MIKSPEC-0074.R63).
         server.pointer_motion(640.0, 300.0, 1);
         server.pointer_button(0x110, true, 2);
         assert!(server.pointer.handle().is_none());
         server.pointer_button(0x110, false, 3);
-
-        // The window left its slot and stays where it is.
-        assert_eq!(server.with_window(2, |w| w.place.slot()).flatten(), None);
+        assert!(
+            server
+                .with_window(2, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
         assert_eq!(frame(&server, 2), before);
+
+        // The first movement that changes the frame takes the window out of
+        // its slot, and it stays where the resize left it.
+        server.pointer_button(0x110, true, 4);
+        assert!(
+            server
+                .with_window(2, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
+        server.pointer_motion(600.0, 300.0, 5);
+        assert_eq!(server.with_window(2, |w| w.place.slot()).flatten(), None);
+        server.pointer_button(0x110, false, 6);
+        assert_eq!(frame(&server, 2).x, 603);
     }
 
     fn order(server: &Server) -> Vec<SurfaceId> {
