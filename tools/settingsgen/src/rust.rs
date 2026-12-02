@@ -1,11 +1,11 @@
-//! The Rust file with the typed keys of an app (MIKSPEC-0109.R8): one
+//! The Rust file with the typed keys of an app (MIKSPEC-0109.R14): one
 //! marker type for each key that the schema declares, with its default
 //! compiled in, and one field of `Accessors` for each of them. A key that
 //! the schema does not declare has nothing to name, and a value of another
 //! type does not compile.
 
-use crate::accessor::{Accessor, Enumeration, Shape};
-use crate::{literal, names};
+use crate::accessor::{Accessor, Enumeration, Shape, enumeration_of};
+use crate::literal;
 
 const OPTION: &str = "::core::option::Option";
 const STRING: &str = "::std::string::String";
@@ -24,7 +24,7 @@ pub fn generate(list: &[Accessor]) -> String {
 fn values(list: &[Accessor]) -> String {
     let mut out = String::from("\n#[allow(dead_code)]\npub mod values {\n");
     for item in list {
-        if let Some(values) = enumeration(&item.shape) {
+        if let Some(values) = enumeration_of(&item.shape) {
             out.push_str(&enum_items(item, values));
         }
     }
@@ -32,19 +32,8 @@ fn values(list: &[Accessor]) -> String {
     out
 }
 
-fn enumeration(shape: &Shape) -> Option<&Enumeration> {
-    match shape {
-        Shape::Choice { values, .. } | Shape::Choices { values, .. } => Some(values),
-        _ => None,
-    }
-}
-
 fn enum_items(item: &Accessor, values: &Enumeration) -> String {
-    let unusual = values.variants.iter().any(|v| names::is_unusual(v));
     let mut out = format!("\n    /// The options of the key `{}`.\n", item.path);
-    if unusual {
-        out.push_str("    #[allow(non_camel_case_types)]\n");
-    }
     out.push_str("    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n");
     out.push_str(&format!("    pub enum {} {{\n", item.type_name));
     for variant in &values.variants {

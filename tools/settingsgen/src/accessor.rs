@@ -1,6 +1,6 @@
 //! What the generated files hold for each key of a schema: the model that
-//! both writers read (MIKSPEC-0109.R8). The type that each kind of key has
-//! is chosen here and nowhere else.
+//! both writers read (MIKSPEC-0109.R14). The type that each kind of key has
+//! is chosen here and nowhere else, and so are the checks of the names.
 
 use crate::names;
 use mikros_schema::{Kind, Options, Schema, Value};
@@ -9,7 +9,27 @@ use std::collections::BTreeMap;
 /// The longest text of an option or a color that a key holds, in bytes.
 const TEXT_LIMIT: usize = 128;
 
-/// The options of an enumeration, with the name of each variant.
+/// The identifiers that `mikros/settings_client.h` defines, which no
+/// generated name may be.
+const RESERVED: &[&str] = &[
+    "mikros_settings_status_t",
+    "mikros_settings_origin_t",
+    "mikros_settings_watch_t",
+    "MIKROS_SETTINGS_OK",
+    "MIKROS_SETTINGS_INITIAL",
+    "MIKROS_SETTINGS_SELF",
+    "MIKROS_SETTINGS_OTHER",
+    "MIKROS_SETTINGS_UNKNOWN_KEY",
+    "MIKROS_SETTINGS_INVALID_VALUE",
+    "MIKROS_SETTINGS_NOT_ALLOWED",
+    "MIKROS_SETTINGS_DENIED",
+    "MIKROS_SETTINGS_NO_SPACE",
+    "MIKROS_SETTINGS_UNAVAILABLE",
+    "MIKROS_SETTINGS_NO_RESOURCES",
+];
+
+/// The options of an enumeration: their values, and the name of the variant
+/// of each in Rust.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Enumeration {
     pub options: Vec<String>,
@@ -49,45 +69,53 @@ pub enum Shape {
 pub struct Accessor {
     /// The key, relative to the app.
     pub path: String,
-    /// The name of its field, and of the function that reads it.
+    /// The name of the key, which the names of C are made from.
+    pub name: String,
+    /// The name of its field in Rust.
     pub field: String,
-    /// The name of its type, and of the enumeration of its options.
+    /// The name of its type in Rust, and of the enumeration of its options.
     pub type_name: String,
     pub shape: Shape,
 }
 
-/// Two keys that give the same name.
+/// A problem with the names that the keys and the options give, by the code
+/// that `settingsgen check` prints, the keys involved and the name.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Collision {
-    pub first: String,
-    pub second: String,
+pub struct NameProblem {
+    pub code: &'static str,
+    pub keys: Vec<String>,
     pub name: String,
 }
 
 /// The accessors of `schema`, in the order of their key paths: the
-/// settings that the owner keeps have none.
-pub fn accessors(schema: &Schema) -> Result<Vec<Accessor>, Collision> {
+/// settings that the owner keeps have none. The names are checked first.
+pub fn accessors(schema: &Schema) -> Result<Vec<Accessor>, Vec<NameProblem>> {
     let mut found = BTreeMap::new();
     for setting in schema.settings.iter().filter(|s| !s.def.owner_backed) {
-        let path = setting
-            .def
-            .key
+        let key = setting.def.key.as_str();
+        let path = key
             .strip_prefix(&schema.owner)
-            .and_then(|rest| rest.strip_prefix('/'))
-            .unwrap_or(&setting.def.key);
+            .and_then(|r| r.strip_prefix('/'));
+        let path = path.unwrap_or(key);
         let shape = shape(&setting.def.kind, &setting.def.default);
         found.insert(path.to_string(), accessor(path, shape));
     }
     let list: Vec<Accessor> = found.into_values().collect();
-    no_collisions(&list)?;
-    Ok(list)
+    let problems = problems(&list);
+    if problems.is_empty() {
+        Ok(list)
+    } else {
+        Err(problems)
+    }
 }
 
 fn accessor(path: &str, shape: Shape) -> Accessor {
+    let name = names::key(path);
     Accessor {
         path: path.into(),
-        field: names::field(path),
-        type_name: names::type_name(path),
+        field: names::field(&name),
+        type_name: names::camel(&name),
+        name,
         shape,
     }
 }
@@ -141,26 +169,103 @@ fn choices(options: &Options, default: &[String]) -> Shape {
 fn enumeration(options: &[String]) -> Enumeration {
     Enumeration {
         options: options.to_vec(),
-        variants: names::variants(options),
+        variants: options
+            .iter()
+            .map(|o| names::camel(&names::option(o)))
+            .collect(),
     }
 }
 
-/// Whether two accessors have the same field or the same type name.
-fn no_collisions(list: &[Accessor]) -> Result<(), Collision> {
-    let mut fields: BTreeMap<&str, &str> = BTreeMap::new();
-    let mut types: BTreeMap<&str, &str> = BTreeMap::new();
-    for item in list {
-        for (taken, name) in [(&mut fields, &item.field), (&mut types, &item.type_name)] {
-            if let Some(first) = taken.insert(name, &item.path) {
-                return Err(Collision {
-                    first: first.into(),
-                    second: item.path.clone(),
-                    name: name.clone(),
+/// The options of an accessor, if it lists any.
+pub fn enumeration_of(shape: &Shape) -> Option<&Enumeration> {
+    match shape {
+        Shape::Choice { values, .. } | Shape::Choices { values, .. } => Some(values),
+        _ => None,
+    }
+}
+
+/// The names that the accessors give, claimed one by one so that a name
+/// that two of them give is found, with the key that had it first.
+#[derive(Default)]
+struct Claims {
+    taken: BTreeMap<String, String>,
+    problems: Vec<NameProblem>,
+}
+
+impl Claims {
+    /// Claims `name` for `key`, or reports who has it.
+    fn claim(&mut self, name: &str, key: &str) {
+        match self.taken.get(name) {
+            Some(first) => {
+                let keys = vec![first.clone(), key.to_string()];
+                self.problems.push(NameProblem {
+                    code: "name_collision",
+                    keys,
+                    name: name.into(),
                 });
+            }
+            None => {
+                self.taken.insert(name.into(), key.into());
             }
         }
     }
-    Ok(())
+}
+
+/// The problems of the names of `list`.
+fn problems(list: &[Accessor]) -> Vec<NameProblem> {
+    let mut fields = Claims::default();
+    let mut types = Claims::default();
+    let mut c = Claims::default();
+    for reserved in RESERVED {
+        c.taken
+            .insert((*reserved).into(), "mikros/settings_client.h".into());
+    }
+    for item in list {
+        if !names::is_named(&item.name) {
+            c.problems.push(empty(&item.path));
+            continue;
+        }
+        fields.claim(&item.field, &item.path);
+        types.claim(&item.type_name, &item.path);
+        claim_c(&mut c, item);
+    }
+    let mut problems = c.problems;
+    problems.extend(fields.problems);
+    problems.extend(types.problems);
+    problems
+}
+
+fn empty(path: &str) -> NameProblem {
+    NameProblem {
+        code: "empty_name",
+        keys: vec![path.into()],
+        name: String::new(),
+    }
+}
+
+/// Claims the identifiers that the C file defines for `item`, and the
+/// variants in Rust, which must differ within the options of one key.
+fn claim_c(claims: &mut Claims, item: &Accessor) {
+    let prefix = format!("mikros_settings_{}", item.name);
+    for function in ["get", "set", "reset", "watch_start", "watch_stop"] {
+        claims.claim(&format!("{prefix}_{function}"), &item.path);
+    }
+    let Some(values) = enumeration_of(&item.shape) else {
+        return;
+    };
+    claims.claim(&prefix, &item.path);
+    let mut variants = Claims::default();
+    for (value, variant) in values.options.iter().zip(&values.variants) {
+        let option = names::option(value);
+        if !names::is_named(&option) {
+            claims.problems.push(empty(&item.path));
+            continue;
+        }
+        variants.claim(variant, &item.path);
+        let constant = format!("MIKROS_SETTINGS_{}_{}", item.name, option);
+        claims.claim(&constant.to_ascii_uppercase(), &item.path);
+    }
+    claims.problems.extend(variants.problems);
 }
 
 #[cfg(test)]
@@ -190,21 +295,24 @@ settings:
         parsed.schema.unwrap()
     }
 
+    fn rejected(settings: &str) -> Vec<NameProblem> {
+        let text = format!("version: 1\nowner: app.test\nsettings:\n{settings}");
+        accessors(&schema(&text)).unwrap_err()
+    }
+
     #[test]
     fn the_accessors_are_in_the_order_of_their_paths() {
         let list = accessors(&schema(SCHEMA)).unwrap();
         let paths: Vec<&str> = list.iter().map(|a| a.path.as_str()).collect();
-        assert_eq!(
-            paths,
-            [
-                "name",
-                "notifications",
-                "ratio",
-                "size",
-                "theme",
-                "wallpaper"
-            ]
-        );
+        let expected = [
+            "name",
+            "notifications",
+            "ratio",
+            "size",
+            "theme",
+            "wallpaper",
+        ];
+        assert_eq!(paths, expected);
     }
 
     #[test]
@@ -220,7 +328,7 @@ settings:
         };
         assert_eq!(
             (values.variants.clone(), *default),
-            (["Light", "Dark"].map(String::from).to_vec(), 1)
+            (vec!["Light".into(), "Dark".into()], 1)
         );
         assert!(matches!(
             shapes[5],
@@ -233,14 +341,41 @@ settings:
 
     #[test]
     fn keys_that_give_one_name_are_a_collision() {
-        let text = "version: 1
-owner: app.test
-settings:
-  - {key: a/b, type: bool, default: true}
-  - {key: a_b, type: bool, default: true}
-";
-        let collision = accessors(&schema(text)).unwrap_err();
-        assert_eq!(collision.first, "a/b");
-        assert_eq!(collision.second, "a_b");
+        let found = rejected(
+            "  - {key: a/b, type: bool, default: true}\n  - {key: a_b, type: bool, default: true}\n",
+        );
+        assert!(found.iter().all(|p| p.code == "name_collision"));
+        assert!(found.iter().any(|p| p.keys == ["a/b", "a_b"]));
+    }
+
+    #[test]
+    fn options_that_give_one_name_are_a_collision() {
+        let found =
+            rejected("  - {key: a, type: enum, default: x.y, options: {x.y: One, x_y: Two}}\n");
+        assert!(
+            found
+                .iter()
+                .any(|p| p.code == "name_collision" && p.keys == ["a", "a"])
+        );
+    }
+
+    #[test]
+    fn identifiers_of_two_keys_in_c_can_collide() {
+        let found = rejected(
+            "  - {key: a, type: enum, default: b_c, options: {b_c: One}}\n  - {key: a_b, type: enum, default: c, options: {c: Two}}\n",
+        );
+        assert!(found.iter().any(|p| p.name == "MIKROS_SETTINGS_A_B_C"));
+    }
+
+    #[test]
+    fn a_name_that_the_header_defines_is_a_collision() {
+        let found = rejected("  - {key: status_t, type: enum, default: x, options: {x: One}}\n");
+        assert!(found.iter().any(|p| p.name == "mikros_settings_status_t"));
+    }
+
+    #[test]
+    fn an_option_without_a_letter_or_a_digit_has_no_name() {
+        let found = rejected("  - {key: a, type: enum, default: \"é\", options: {\"é\": One}}\n");
+        assert!(found.iter().any(|p| p.code == "empty_name"));
     }
 }

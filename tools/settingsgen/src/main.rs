@@ -11,7 +11,7 @@ mod literal;
 mod names;
 mod rust;
 
-use accessor::Collision;
+use accessor::NameProblem;
 use cli::{Args, Command};
 use mikros_schema::{Problem, Schema};
 use std::path::Path;
@@ -65,8 +65,10 @@ fn describe(file: &Path, problem: &Problem) -> String {
 fn generate(args: &Args, schema: &Schema) -> Result<ExitCode, String> {
     let list = match accessor::accessors(schema) {
         Ok(list) => list,
-        Err(collision) => {
-            eprintln!("settingsgen: {}", collides(&collision));
+        Err(found) => {
+            found
+                .iter()
+                .for_each(|p| eprintln!("settingsgen: {}", name_line(p)));
             return Ok(ExitCode::from(1));
         }
     };
@@ -75,13 +77,12 @@ fn generate(args: &Args, schema: &Schema) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn collides(collision: &Collision) -> String {
-    let Collision {
-        first,
-        second,
-        name,
-    } = collision;
-    format!("the keys `{first}` and `{second}` both give the name `{name}`")
+/// The code of a problem with names, the keys and the name.
+fn name_line(problem: &NameProblem) -> String {
+    let keys = problem.keys.join(", ");
+    format!("{} {keys} {}", problem.code, problem.name)
+        .trim_end()
+        .to_string()
 }
 
 /// Writes `text` to `path`, in a folder that it creates, and leaves a file
