@@ -15,7 +15,6 @@ use std::rc::{Rc, Weak};
 /// The server that a connection's events go to.
 pub enum Peer {
     Preferences(Weak<PreferencesAsyncServer>),
-    #[allow(dead_code)]
     Admin(Weak<AdminAsyncServer>),
 }
 
@@ -119,7 +118,6 @@ impl State {
     /// Sends the events of the keys `keys`, whose value is not the same for
     /// every user, to the watchers of them, each with its own user's value
     /// (MIKSPEC-0108.R10), made by the connection `by`.
-    #[allow(dead_code)]
     pub fn deliver_keys(&mut self, keys: &[String], by: Option<u64>) {
         let mut events: BTreeMap<(u64, u64), Vec<Entry>> = BTreeMap::new();
 
@@ -160,7 +158,6 @@ impl State {
     /// Sends every entry of the prefix of the watch `watch` of the
     /// administrator's connection `id`, in the order of the keys, in events
     /// of at most 32 (MIKSPEC-0108.R10).
-    #[allow(dead_code)]
     pub fn send_initial_admin(&mut self, id: u64, watch: u64) {
         let Some((prefix, user)) = self.watches.prefix(watch).map(|(p, u)| (p.to_string(), u))
         else {

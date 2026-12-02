@@ -11,8 +11,8 @@ use alloc::vec;
 use mikros_rt::Managed;
 use mikros_rt::interfaces::__midl::endpoints;
 use mikros_rt::interfaces::mikros::settings::{
-    Change, Origin, Preferences, PreferencesClient, PreferencesEvent, Registry, RegistryClient,
-    SettingsError, Source, Value,
+    Admin, AdminClient, Change, Origin, Preferences, PreferencesClient, PreferencesEvent, Registry,
+    RegistryClient, SettingsError, Source, Value,
 };
 use mikros_test::*;
 
@@ -29,6 +29,10 @@ fn main(m: &Managed) -> i64 {
             (
                 "refuses_the_registry_to_other_programs",
                 refuses_the_registry_to_other_programs,
+            ),
+            (
+                "refuses_the_admin_protocol_without_the_permission",
+                refuses_the_admin_protocol_without_the_permission,
             ),
         ],
     )
@@ -157,6 +161,33 @@ fn refuses_the_registry_to_other_programs(s: &Own) -> Result {
     let answer = registry.user_removed(1, FOREVER);
     ensure(
         "no answer to a removal of a user",
+        matches!(answer, Err(_) | Ok(Err(_))),
+    )
+}
+
+/// Only clients that hold `system.settings.manage` use the administrator's
+/// protocol: for a program that does not, the connection is refused or
+/// closed and no call gets an answer.
+fn refuses_the_admin_protocol_without_the_permission(s: &Own) -> Result {
+    let (client, server) = endpoints::<Admin>().map_err(|_| Failure {
+        what: "making a channel",
+        status: 0,
+    })?;
+
+    let connected = s.services().connect(
+        "mikros.settings.Admin".into(),
+        None,
+        server.into_handle(),
+        FOREVER,
+    );
+    if !matches!(connected, Ok(Ok(_))) {
+        return Ok(());
+    }
+
+    let admin = AdminClient::new(client);
+    let answer = admin.owners("".into(), FOREVER);
+    ensure(
+        "no answer to a list of the owners",
         matches!(answer, Err(_) | Ok(Err(_))),
     )
 }

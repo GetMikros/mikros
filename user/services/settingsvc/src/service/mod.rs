@@ -2,8 +2,7 @@
 //! connection that the service manager forwards, on one executor, with
 //! the settings kept as generations in its state folder.
 
-// Until the administrator's protocol asks the broker.
-#[allow(dead_code)]
+mod admin;
 mod broker;
 mod convert;
 mod memory;
@@ -16,7 +15,9 @@ use crate::engine::{Engine, Persist};
 use crate::store::Store;
 use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
-use mikros_rt::interfaces::mikros::service::{Provider, ProviderAsyncServer, ProviderRequest};
+use mikros_rt::interfaces::mikros::service::{
+    DirectoryAsyncClient, Provider, ProviderAsyncServer, ProviderRequest,
+};
 use mikros_rt::sys;
 use state::{Shared, State};
 use std::cell::RefCell;
@@ -29,6 +30,7 @@ use std::rc::Rc;
 const PROVIDER: u32 = 4;
 const PREFERENCES: &str = "mikros.settings.Preferences";
 const REGISTRY: &str = "mikros.settings.Registry";
+const ADMIN: &str = "mikros.settings.Admin";
 /// Where the system image declares settings (MIKSPEC-0107.R1).
 const SHARE_FOLDER: &str = "/system/share/settings";
 const STATE_FOLDER: &str = "/system/state/settingsvc";
@@ -136,6 +138,10 @@ pub fn main() -> ExitCode {
     };
     // The messages go to the log service.
     mikros_rt::log::connect(&ClientEnd::new(directory));
+    // The permission broker is asked through a directory of its own.
+    let Some(broker_directory) = duplicate(std::os::mikros::directory().as_raw_handle()) else {
+        return ExitCode::FAILURE;
+    };
     std::panic::set_hook(Box::new(|info| {
         mikros_rt::log!(Error, "settingsvc: {info}");
     }));
@@ -146,6 +152,8 @@ pub fn main() -> ExitCode {
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let state: Shared = Rc::new(RefCell::new(State::new(engine())));
+    let directory = DirectoryAsyncClient::new(ClientEnd::new(broker_directory), reactor.clone());
+    let asker = Rc::new(broker::Asker::new(directory, reactor.clone()));
 
     spawner.spawn(maintain(state.clone(), reactor.clone()));
     let provider = ProviderAsyncServer::new(ServerEnd::<Provider>::new(provider), reactor.clone());
@@ -164,6 +172,11 @@ pub fn main() -> ExitCode {
             } else if c.protocol == REGISTRY {
                 let end = ServerEnd::new(c.server);
                 let task = registry::serve(state.clone(), end, reactor.clone(), c.client);
+                spawner.spawn(task);
+            } else if c.protocol == ADMIN {
+                let end = ServerEnd::new(c.server);
+                let (state, asker) = (state.clone(), asker.clone());
+                let task = admin::serve(state, asker, end, reactor.clone(), c.client);
                 spawner.spawn(task);
             }
         }

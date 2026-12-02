@@ -102,7 +102,6 @@ fn value_type_out(kind: &Kind) -> wire::ValueType {
 }
 
 /// What `Get` and `List` say of a key.
-#[allow(dead_code)]
 pub fn key_info_out(info: &KeyInfo) -> wire::KeyInfo {
     let def = &info.def;
     let (value, source) = match &info.value {

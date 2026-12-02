@@ -18,3 +18,6 @@ permissions: [system.permissions.request]
 provides:
   - protocol: mikros.settings.Preferences
   - protocol: mikros.settings.Registry
+  # Only clients that hold the permission may connect.
+  - protocol: mikros.settings.Admin
+    permission: system.settings.manage

@@ -95,8 +95,6 @@ pub struct Notice {
     pub source: Source,
 }
 
-// Until the administrator's protocol serves it.
-#[allow(dead_code)]
 mod admin;
 #[cfg(target_os = "mikros")]
 pub use admin::KeyInfo;

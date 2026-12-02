@@ -11,8 +11,6 @@ mod crc;
 mod disk;
 mod engine;
 mod rate;
-// Until the administrator's protocol gives its reasons.
-#[allow(dead_code)]
 mod reason;
 #[cfg(target_os = "mikros")]
 mod service;
