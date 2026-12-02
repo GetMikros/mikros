@@ -129,6 +129,22 @@ pub(super) struct Windows {
     pub(super) minimized: RefCell<Vec<SurfaceId>>,
 }
 
+/// The place at which a window may be put into `stack`, which is `at` unless
+/// that lies between two windows of a tile group: a window goes below the
+/// whole group, never between its windows (MIKSPEC-0074.R66).
+fn outside_group(stack: &[Window], at: usize) -> usize {
+    let group_of = |i: usize| stack.get(i)?.place.slot().map(|s| s.group);
+    let between = at > 0 && group_of(at - 1).is_some() && group_of(at - 1) == group_of(at);
+    if !between {
+        return at;
+    }
+    let group = group_of(at);
+    stack
+        .iter()
+        .position(|w| w.place.slot().map(|s| s.group) == group)
+        .unwrap_or(at)
+}
+
 impl Server {
     /// The work area of the output: its rectangle minus the exclusive
     /// zones of its configured panels and of its layer surfaces
@@ -406,10 +422,53 @@ impl Server {
                 let at = focused_at
                     .unwrap_or(stack.len())
                     .max(parent_at.map_or(0, |p| p + 1));
+                let at = outside_group(&stack, at);
                 stack.insert(at, window);
             }
         }
         stack.clone()
+    }
+
+    /// Whether the windows of every tile group are next to each other in the
+    /// stacking order (MIKSPEC-0074.R66).
+    pub(super) fn groups_are_contiguous(&self) -> bool {
+        let stack = self.windows.stack.borrow();
+        let groups: Vec<Option<u32>> = stack
+            .iter()
+            .map(|w| w.place.slot().map(|s| s.group))
+            .collect();
+        groups.iter().flatten().all(|&g| {
+            let first = groups.iter().position(|&x| x == Some(g));
+            let last = groups.iter().rposition(|&x| x == Some(g));
+            match (first, last) {
+                (Some(f), Some(l)) => groups[f..=l].iter().all(|&x| x == Some(g)),
+                _ => true,
+            }
+        })
+    }
+
+    /// Puts the window of `surface` directly above the highest of the other
+    /// windows of the tile group that it holds a slot of, when it has mates
+    /// (MIKSPEC-0074.R66).
+    pub(super) fn gather_group(&self, surface: SurfaceId) {
+        self.windows();
+        let mut stack = self.windows.stack.borrow_mut();
+        let Some(at) = stack.iter().position(|w| w.surface == surface) else {
+            return;
+        };
+        let Some(group) = stack[at].place.slot().map(|s| s.group) else {
+            return;
+        };
+        let highest = stack
+            .iter()
+            .rposition(|w| w.surface != surface && w.place.slot().map(|s| s.group) == Some(group));
+        let Some(highest) = highest else {
+            return;
+        };
+
+        let window = stack.remove(at);
+        let to = if at < highest { highest } else { highest + 1 };
+        stack.insert(to, window);
     }
 
     /// Gives the keyboard focus to the newest of the windows that were

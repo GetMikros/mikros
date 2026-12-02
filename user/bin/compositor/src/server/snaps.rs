@@ -363,6 +363,7 @@ impl Server {
                 }
             }
         }
+        self.gather_group(surface);
     }
 
     /// The window of `surface` is no longer maximized, and is fitted to the
@@ -564,6 +565,37 @@ mod tests {
         server.set_minimized(1, true);
         server.place_window(2, Place::Right);
         assert_eq!(server.windows.tiles.count(), 2);
+    }
+
+    #[test]
+    fn a_window_that_joins_a_group_goes_directly_above_it() {
+        let mut server = server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        // The window 3 is above the group when it joins it: no window lies
+        // between the windows of the group (MIKSPEC-0074.R66).
+        server.place_window(2, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert!(server.groups_are_contiguous());
+        let order: Vec<_> = server.windows().iter().map(|w| w.surface).collect();
+        assert_eq!(order, [3, 1, 2]);
+    }
+
+    #[test]
+    fn a_window_mapped_below_a_member_goes_below_the_whole_group() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+        // A window that does not get the focus goes below the focused window,
+        // which would be between the two windows of the group.
+        server.focus_keyboard(Some(2));
+        toplevel(&mut server, 4, 14, (400, 300));
+        let xdg = XdgState::windowed(None, false);
+        server.surfaces.get_mut(&4).unwrap().xdg = Some(xdg);
+        server.windows();
+        assert!(server.groups_are_contiguous());
     }
 
     #[test]
