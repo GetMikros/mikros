@@ -58,15 +58,16 @@ impl<K: Key> Setting<K> {
         self.settings.transient(&[(K::KEY, K::to_value(value))])
     }
 
-    /// Calls `callback` with the new value and the origin of each change.
+    /// Calls `callback` with the new value and the origin of each change. A
+    /// value that the type cannot hold is reported as the default, which
+    /// `get` returns for it too (MIKSPEC-0109.R15); the cache keeps the value
+    /// that the service reported.
     pub fn on_change(
         &self,
         mut callback: impl FnMut(K::Value, Origin) + Send + 'static,
     ) -> Subscription {
         self.settings.on_change(K::KEY, move |value, origin| {
-            if let Some(value) = K::from_value(value) {
-                callback(value, origin);
-            }
+            callback(K::from_value(value).unwrap_or_else(K::default), origin);
         })
     }
 }
@@ -210,6 +211,43 @@ settings:
         done(one.setting::<Theme>().set(&Mode::Dark)).unwrap();
         assert_eq!(*log.lock().unwrap(), [(Mode::Dark, Origin::Other)]);
         assert_eq!(two.setting::<Theme>().get(), Mode::Dark);
+    }
+
+    #[test]
+    fn a_listener_gets_the_default_for_a_value_the_type_cannot_hold() {
+        struct Wrong;
+
+        impl Key for Wrong {
+            const KEY: &'static str = "theme";
+            type Value = i64;
+
+            fn default() -> i64 {
+                -1
+            }
+
+            fn to_value(value: &i64) -> Value {
+                Value::Int(*value)
+            }
+
+            fn from_value(value: &Value) -> Option<i64> {
+                match value {
+                    Value::Int(i) => Some(*i),
+                    _ => None,
+                }
+            }
+        }
+
+        let memory = Memory::new("app.test", YAML).unwrap();
+        let (one, two) = (memory.handle(), memory.handle());
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let seen = log.clone();
+        let wrong = two.setting::<Wrong>();
+        let _subscription = wrong.on_change(move |value, _| seen.lock().unwrap().push(value));
+
+        done(one.setting::<Theme>().set(&Mode::Dark)).unwrap();
+        assert_eq!(*log.lock().unwrap(), [-1]);
+        assert_eq!(wrong.get(), -1);
+        assert_eq!(two.value("theme"), Some(Value::Text("dark".into())));
     }
 
     #[test]
