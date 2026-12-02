@@ -433,11 +433,26 @@ async fn memory(file: &NodeAsyncClient, process: sys::Handle) -> Option<()> {
 async fn running(root: &NodeAsyncClient, file: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     let runner = open_runner(root, reactor).await.must()?;
 
-    let object = got(
-        "an object to run from",
-        ok(runner.get_memory_object(MemoryFlags::EXECUTE).await),
-    )?
-    .memory;
+    // The writable object of the test before is unreferenced once the
+    // server has seen it close, which takes a moment.
+    let (mut first, mut last) = (None, String::new());
+    for _ in 0..SETTLES {
+        match runner.get_memory_object(MemoryFlags::EXECUTE).await {
+            Ok(Ok(response)) => {
+                first = Some(response.memory);
+                break;
+            }
+            other => last = format!("{:?}", other.map(|r| r.map(|_| ()))),
+        }
+        let _ = reactor.sleep_until(crate::now() + SETTLE_STEP).await;
+    }
+    if first.is_none() {
+        mikros_rt::log!(
+            Error,
+            "test-btrfs: the last answer for an object to run from: {last}"
+        );
+    }
+    let object = got("an object to run from", first)?;
 
     step(
         "busy writing",
