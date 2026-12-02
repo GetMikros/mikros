@@ -937,6 +937,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikros-schema"
+version = "0.0.0"
+dependencies = [
+ "mikros-yaml",
+]
+
+[[package]]
 name = "mikros-tz"
 version = "0.0.0"
 
@@ -1300,6 +1307,14 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
+]
+
+[[package]]
+name = "settingsgen"
+version = "0.0.0"
+dependencies = [
+ "mikros-schema",
+ "mikros-yaml",
 ]
 
 [[package]]
