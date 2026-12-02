@@ -198,6 +198,7 @@ impl Server {
                             self.maximize_window(surface);
                         }
                     }
+
                     // Super and R give a maximized or snapped window its
                     // frame back.
                     (KEY_R, Some(surface)) => {

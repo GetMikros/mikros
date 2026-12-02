@@ -106,6 +106,7 @@ fn own_rules(target: Place, group: &GroupInfo, slot: &SlotInfo) -> Option<Choice
         index: slot.index,
     };
     let role = slot.role?;
+
     match role {
         Place::Left | Place::Right
             if quarter(target) && target.half() == role && group.slots.len() < MAX_SLOTS =>
@@ -335,6 +336,7 @@ impl Server {
             Choice::CarveOwn { slot, first } => {
                 self.carve_own(surface, slot, first);
             }
+
             Choice::CollapseOwn { slot } => {
                 if let Some(moved) = self.windows.tiles.collapse(slot) {
                     for (id, at) in moved {

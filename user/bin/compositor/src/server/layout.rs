@@ -346,6 +346,7 @@ impl Layout {
                     if found.is_some() {
                         return found;
                     }
+
                     path.push(true);
                     let found = find(second, index, path);
                     path.pop();
