@@ -834,14 +834,14 @@ pub fn run_with(
         // Super is let go after its hold.
         std::thread::sleep(Duration::from_secs(4));
 
-        // Super and Up maximize the window, which goes to the corner of the
-        // work area, a gap from its edges, and Super and Down give it back
+        // Super and F maximize the window, which goes to the corner of the
+        // work area, a gap from its edges, and Super and R give it back
         // where it was dragged.
-        scenario::monitor(&socket, "sendkey meta_l-up")?;
-        let what = "the window was maximized with Super and Up";
+        scenario::monitor(&socket, "sendkey meta_l-f")?;
+        let what = "the window was maximized with Super and F";
         screen.until_colour_at(&mut qemu, colour, size, MAXIMIZED_GAP, what)?;
-        scenario::monitor(&socket, "sendkey meta_l-down")?;
-        let what = "the window was restored with Super and Down";
+        scenario::monitor(&socket, "sendkey meta_l-r")?;
+        let what = "the window was restored with Super and R";
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
 
         // Alt and Tab take the keyboard from the window, which is a keyboard
@@ -967,8 +967,8 @@ pub fn run_with(
             bail!("the haze fill stayed after the keyboard rearrangement: {left_again:?}");
         }
 
-        // Super and Left, then Super and Down twice, which gives the lower
-        // quarter and then restores the window to the frame it had.
+        // Super and Left, then Super and Down, which gives the lower quarter,
+        // and Super and R, which restores the window to the frame it had.
         scenario::monitor(&socket, "sendkey meta_l-left")?;
         let what = "the client's window was snapped to the left slot";
         screen.until_bounds(
@@ -977,10 +977,10 @@ pub fn run_with(
             &|(l, _, r, _)| l.abs_diff(MAXIMIZED_GAP) <= 2 && (r + 1 - l).abs_diff(slot) <= 2,
             what,
         )?;
-        for _ in 0..2 {
-            scenario::monitor(&socket, "sendkey meta_l-down")?;
-            std::thread::sleep(Duration::from_secs(1));
-        }
+        scenario::monitor(&socket, "sendkey meta_l-down")?;
+        std::thread::sleep(Duration::from_secs(1));
+        scenario::monitor(&socket, "sendkey meta_l-r")?;
+        std::thread::sleep(Duration::from_secs(1));
         let what = "the client's window was restored after the slots";
 
         screen.until_colour_at(
@@ -991,9 +991,9 @@ pub fn run_with(
             what,
         )?;
         // The click gave the client's window the keyboard, which the rest of
-        // the run expects another window to have: Super and Down minimize it,
+        // the run expects another window to have: Super and M minimize it,
         // and the keyboard goes to the window below it.
-        scenario::monitor(&socket, "sendkey meta_l-down")?;
+        scenario::monitor(&socket, "sendkey meta_l-m")?;
         let what = "the client's window was minimized";
         screen.until(&mut qemu, APP_COLOUR, &|share| share < 0.0005, what)?;
         // A click in the window that showed before gives it the keyboard back.
