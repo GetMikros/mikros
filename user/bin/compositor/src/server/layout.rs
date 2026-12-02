@@ -21,6 +21,8 @@ pub const MAX_SLOTS: usize = 4;
 pub enum Preset {
     /// Two columns of equal width.
     Halves,
+    /// Two rows of equal height.
+    Rows,
     /// Two columns of 70 and 30 percent.
     WideNarrow,
     /// Two columns of 30 and 70 percent.
@@ -36,8 +38,9 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub const ALL: [Preset; 7] = [
+    pub const ALL: [Preset; 8] = [
         Preset::Halves,
+        Preset::Rows,
         Preset::WideNarrow,
         Preset::NarrowWide,
         Preset::Thirds,
@@ -47,15 +50,18 @@ impl Preset {
     ];
 }
 
-/// Where a slot lies in a layout, in the terms of MIKSPEC-0074.R34: the left
+/// Where a slot lies in a layout, in the terms of MIKSPEC-0074.R49: the left
 /// or right half, which is the first or the second part of a vertical split
-/// at the root when that part is a slot, or a quarter, which touches a
-/// corner of the rectangle that the root divides and spans neither its width
-/// nor its height.
+/// at the root when that part is a slot, the top or bottom half, which is
+/// the first or the second part of a horizontal split at the root when that
+/// part is a slot, or a quarter, which touches a corner of the rectangle
+/// that the root divides and spans neither its width nor its height.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Left,
     Right,
+    Top,
+    Bottom,
     UpperLeft,
     LowerLeft,
     UpperRight,
@@ -69,6 +75,8 @@ impl Place {
         match self {
             Place::Left => (Preset::Halves, 0),
             Place::Right => (Preset::Halves, 1),
+            Place::Top => (Preset::Rows, 0),
+            Place::Bottom => (Preset::Rows, 1),
             Place::UpperLeft => (Preset::Quarters, 0),
             Place::LowerLeft => (Preset::Quarters, 1),
             Place::UpperRight => (Preset::Quarters, 2),
@@ -76,11 +84,12 @@ impl Place {
         }
     }
 
-    /// The half on the side of this place.
+    /// The half on the side of this place: a half is its own half.
     pub fn half(self) -> Place {
         match self {
             Place::Left | Place::UpperLeft | Place::LowerLeft => Place::Left,
-            _ => Place::Right,
+            Place::Right | Place::UpperRight | Place::LowerRight => Place::Right,
+            Place::Top | Place::Bottom => self,
         }
     }
 }
@@ -190,6 +199,7 @@ impl Layout {
 
         let root = match preset {
             Preset::Halves => halves(V),
+            Preset::Rows => halves(H),
             Preset::WideNarrow => split(V, 0.7, Node::Slot, Node::Slot),
             Preset::NarrowWide => split(V, 0.3, Node::Slot, Node::Slot),
             Preset::Thirds => {
@@ -259,7 +269,7 @@ impl Layout {
         let placed = self.rects(area);
         let rect = placed.get(index)?.rect;
         if let Node::Split {
-            direction: Direction::Vertical,
+            direction,
             first,
             second,
             ..
@@ -267,7 +277,12 @@ impl Layout {
         {
             let path = &placed[index].path;
             if path.len() == 1 && matches!(**if path[0] { second } else { first }, Node::Slot) {
-                return Some(if path[0] { Place::Right } else { Place::Left });
+                return Some(match (direction, path[0]) {
+                    (Direction::Vertical, false) => Place::Left,
+                    (Direction::Vertical, true) => Place::Right,
+                    (Direction::Horizontal, false) => Place::Top,
+                    (Direction::Horizontal, true) => Place::Bottom,
+                });
             }
         }
 
@@ -652,6 +667,20 @@ mod tests {
         assert_eq!(left[0], at(6, 6, 631, 367));
         assert_eq!(left[1], at(6, 379, 631, 367));
         assert_eq!(left[2], at(643, 6, 631, 740));
+    }
+
+    #[test]
+    fn two_rows_are_the_top_half_and_the_bottom_half_and_span_the_width() {
+        let layout = Layout::new(Preset::Rows, AREA);
+        assert_eq!(layout.place_of(0, AREA), Some(Place::Top));
+        assert_eq!(layout.place_of(1, AREA), Some(Place::Bottom));
+        assert_eq!(Place::Top.slot(), (Preset::Rows, 0));
+        assert_eq!(Place::Bottom.half(), Place::Bottom);
+
+        let rects = layout.rects(AREA);
+        assert_eq!(rects[0].rect.width, rects[1].rect.width);
+        assert_eq!(rects[0].rect.width, AREA.width - 12);
+        assert!(rects[0].rect.y + rects[0].rect.height < rects[1].rect.y);
     }
 
     #[test]
