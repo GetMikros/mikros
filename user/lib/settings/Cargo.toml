@@ -9,7 +9,15 @@ publish = false
 mikros-prefs = { path = "../prefs" }
 mikros-schema = { path = "../schema" }
 
+# The connection to the service only runs on Mikros.
+[target.'cfg(target_os = "mikros")'.dependencies]
+mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
+
 # The library that apps use to read, change and watch their own
 # preferences through the settings service (MIKSPEC-0109).
 [package.metadata.mikros]
 runtime = "std"
+
+# The parts that only run on Mikros are left out of the host's tests.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mikros"))'] }

@@ -1,10 +1,13 @@
+#![cfg_attr(target_os = "mikros", feature(mikros_handles))]
+
 //! The library that apps use for their own preferences (MIKSPEC-0109):
 //! `defaults` is what the schema of the app says without the service,
 //! `cache` the last values that the service reported, `listeners` what the
 //! app registered for keys, `link` when to connect again, `change` what a
-//! change must satisfy, `outbox` the transient changes, and `core` what
-//! they make of one connection, `reply` the answer to a call, and `shared`
-//! the handle that an app uses, `memory` the backend for tests, and `typed` keys with a type.
+//! change must satisfy, `outbox` the transient changes, `core` what they
+//! make of one connection, `reply` the answer to a call, `shared` the
+//! handle that an app uses, `memory` the backend for tests, `typed` keys
+//! with a type, and, on Mikros, `remote` the connection to the service.
 
 pub mod cache;
 pub mod change;
@@ -15,6 +18,8 @@ pub mod link;
 pub mod listeners;
 pub mod memory;
 pub mod outbox;
+#[cfg(target_os = "mikros")]
+pub mod remote;
 pub mod reply;
 pub mod shared;
 pub mod typed;
