@@ -144,37 +144,6 @@ pub struct Layout {
     pub root: Node,
 }
 
-/// Whether two nodes have the same splits in the same places, whatever
-/// their ratios.
-fn same_shape(a: &Node, b: &Node) -> bool {
-    match (a, b) {
-        (Node::Slot, Node::Slot) => true,
-        (
-            Node::Split {
-                direction: d1,
-                first: f1,
-                second: s1,
-                ..
-            },
-            Node::Split {
-                direction: d2,
-                first: f2,
-                second: s2,
-                ..
-            },
-        ) => d1 == d2 && same_shape(f1, f2) && same_shape(s1, s2),
-        _ => false,
-    }
-}
-
-impl Layout {
-    /// Whether `other` splits its slots in the same way, with ratios that
-    /// may differ.
-    pub fn has_shape_of(&self, other: &Layout) -> bool {
-        same_shape(&self.root, &other.root)
-    }
-}
-
 fn split(direction: Direction, ratio: f64, first: Node, second: Node) -> Node {
     Node::Split {
         direction,

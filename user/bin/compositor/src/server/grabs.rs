@@ -218,7 +218,7 @@ impl Server {
         let screen = self.screen.unwrap_or((0, 0));
 
         match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
-            Some(Target::Place(place)) => self.snap_window(moving.surface, place),
+            Some(Target::Place(place)) => self.place_window(moving.surface, place),
             Some(Target::Top) => self.maximize_window(moving.surface),
             None => {
                 let point = (self.pointer.x as i32, self.pointer.y as i32);

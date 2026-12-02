@@ -287,7 +287,7 @@ impl Server {
                     self.fit_to_slot(surface);
                 }
             }
-            Choice::NewLayout => self.snap_to_layout(surface, target, false),
+            Choice::NewLayout => self.snap_to_layout(surface, target),
             choice => {
                 if maximized {
                     self.windows_leave_maximized(surface);
@@ -453,6 +453,23 @@ mod tests {
     }
 
     #[test]
+    fn a_window_dragged_to_an_edge_joins_the_group_that_has_the_slot_empty() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 1);
+
+        // The window 2 is moved to the left edge of the output and let go.
+        server.pointer_motion(500.0, 300.0, 1);
+        server.start_move(2, 0x110);
+        server.pointer_motion(0.0, 400.0, 2);
+        assert!(server.end_move(0x110));
+
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 2), rect(6, 6, 631, 788));
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+    }
+
+    #[test]
     fn a_quarter_is_merged_back_into_its_half_when_the_other_part_is_empty() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Left);
@@ -499,7 +516,7 @@ mod tests {
         // with the windows 2 and 3 on the right.
         server.snap_window(1, Place::Left);
         server.snap_window(2, Place::UpperRight);
-        server.snap_window(3, Place::LowerRight);
+        server.place_window(3, Place::LowerRight);
         assert_eq!(server.windows.tiles.count(), 2);
 
         // The window 4 asks for the lower left quarter, which only the group

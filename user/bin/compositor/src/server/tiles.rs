@@ -66,21 +66,6 @@ impl Tiles {
         }
     }
 
-    /// The group whose layout splits its slots as `layout` does and whose
-    /// slot `index` is empty, if there is one: a window that is given that
-    /// slot joins it instead of making a group of its own
-    /// (MIKSPEC-0074.R49).
-    pub(super) fn joinable(&self, layout: &Layout, index: usize) -> Option<u32> {
-        let groups = self.groups.borrow();
-        groups
-            .iter()
-            .rev()
-            .find(|g| {
-                g.layout.has_shape_of(layout) && g.slots.get(index).is_some_and(Option::is_none)
-            })
-            .map(|g| g.id)
-    }
-
     /// Empties `slot`; a group without a window ends (MIKSPEC-0074.R39).
     pub(super) fn vacate(&self, slot: Slot) {
         let mut groups = self.groups.borrow_mut();
@@ -554,13 +539,12 @@ impl Server {
     /// restore (MIKSPEC-0074.R34, MIKSPEC-0074.R36). It leaves the group it
     /// was in.
     pub fn snap_window(&mut self, surface: SurfaceId, place: Place) {
-        self.snap_to_layout(surface, place, true);
+        self.snap_to_layout(surface, place);
     }
 
-    /// Snaps the window of `surface` to `place` of a layout of a preset: it
-    /// joins a group of the same layout that has the slot empty when `join`
-    /// is set, and forms a new group otherwise.
-    pub(super) fn snap_to_layout(&mut self, surface: SurfaceId, place: Place, join: bool) {
+    /// Snaps the window of `surface` to `place` of a layout of a preset,
+    /// which forms a new group.
+    pub(super) fn snap_to_layout(&mut self, surface: SurfaceId, place: Place) {
         let (preset, index) = place.slot();
         let area = self.work_area();
         let layout = Layout::new(preset, area);
@@ -595,15 +579,7 @@ impl Server {
         };
 
         self.unsnap(surface);
-        let joinable = if join {
-            self.windows.tiles.joinable(&layout, index)
-        } else {
-            None
-        };
-        let group = match joinable {
-            Some(group) => group,
-            None => self.windows.tiles.create(layout),
-        };
+        let group = self.windows.tiles.create(layout);
         let slot = Slot { group, index };
         self.windows.tiles.put(slot, surface);
         self.with_window(surface, |w| w.place = Placement::Tiled { slot, free: kept });
@@ -801,8 +777,8 @@ pub(super) mod tests {
             let xdg = super::super::xdg::XdgState::windowed(None, false);
             server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
         }
-        server.snap_window(1, Place::Left);
-        server.snap_window(2, Place::Right);
+        server.place_window(1, Place::Left);
+        server.place_window(2, Place::Right);
         assert_eq!(server.windows.tiles.count(), 1);
 
         // The gap lies at 637 to 643, and its handle takes the press.
@@ -857,10 +833,8 @@ pub(super) mod tests {
         // A half on the left and two quarters on the right: two groups,
         // and no gap between them that has a handle.
         server.snap_window(1, Place::Left);
-        server.snap_window(2, Place::Right);
         server.snap_window(2, Place::UpperRight);
-        server.snap_window(3, Place::Right);
-        server.snap_window(3, Place::LowerRight);
+        server.place_window(3, Place::LowerRight);
         assert_eq!(server.windows.tiles.count(), 2);
 
         let frame = |server: &Server, id| {
