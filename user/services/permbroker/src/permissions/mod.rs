@@ -21,7 +21,7 @@ mod tests;
 pub use asks::{Asks, Begin, Grant as AskGrant};
 #[cfg(test)]
 pub use table::PERMISSIONS;
-pub use table::{Scope, scope};
+pub use table::{Scope, scope, single_use};
 // Only the service, which runs on Mikros alone, lists the names.
 #[cfg_attr(not(target_os = "mikros"), allow(unused_imports))]
 pub use table::names_after;
@@ -458,6 +458,13 @@ impl Store {
     ) -> Result<(Decision, bool), Failure> {
         let scope = scope(permission).ok_or(Failure::NotFound)?;
 
+        // A single use permission is never held: `Request` asks every time
+        // (MIKSPEC-0037.R70). An elevated client holds it as every `admin`
+        // permission (MIKSPEC-0037.R25).
+        if single_use(permission) && client.admin == 0 {
+            return Ok((Decision::Denied, false));
+        }
+
         // A build holds what it was allowed only while its process runs.
         let grant = match client.build() && self.holds(client, permission) {
             true => Decision::Allowed,
@@ -508,6 +515,15 @@ impl Store {
     ) -> Result<(Requested, bool), Failure> {
         let (decision, elevated) = self.check(client, permission)?;
 
+        // A single use permission is asked of the session manager for each
+        // request, which allows an elevated client without asking.
+        if single_use(permission) {
+            return Ok(match client.koid {
+                0 => (Requested::Decided(Decision::Denied), false),
+                _ => (Requested::Authorize, false),
+            });
+        }
+
         let undetermined = decision == Decision::Undetermined;
         Ok(match scope(permission) {
             Some(Scope::User) if undetermined => (Requested::Ask, false),
@@ -527,7 +543,7 @@ impl Store {
     /// `permission` to the process of `client`, which alone holds it
     /// from then on. Nothing is recorded for a client without a process.
     pub fn hold(&mut self, client: Identity<'_>, permission: &str) {
-        if client.koid != 0 && scope(permission) == Some(Scope::Admin) {
+        if client.koid != 0 && scope(permission) == Some(Scope::Admin) && !single_use(permission) {
             self.held.insert((client.koid, permission.into()));
         }
     }

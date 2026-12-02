@@ -29,6 +29,7 @@ pub const PERMISSIONS: &[(&str, Scope)] = &[
     ("admin.power.control", Scope::Admin),
     ("admin.public.write", Scope::Admin),
     ("admin.services.control", Scope::Admin),
+    ("admin.settings.write", Scope::Admin),
     ("admin.time.set", Scope::Admin),
     ("admin.volumes.mount", Scope::Admin),
 
@@ -59,6 +60,7 @@ pub const PERMISSIONS: &[(&str, Scope)] = &[
     ("system.prompts.use", Scope::System),
     ("system.raw_storage.use", Scope::System),
     ("system.services.create", Scope::System),
+    ("system.settings.manage", Scope::System),
     ("system.splash.control", Scope::System),
     ("system.subvolumes.manage", Scope::System),
     ("system.unions.create", Scope::System),
@@ -93,6 +95,15 @@ pub const PERMISSIONS: &[(&str, Scope)] = &[
     ("user.videos.access", Scope::User),
     ("user.volumes.access", Scope::User),
 ];
+
+/// The permissions that are single use (MIKSPEC-0037.R70, MIKSPEC-0037.R71):
+/// an answer `ALLOWED` is for one request only.
+const SINGLE_USE: &[&str] = &["admin.settings.write"];
+
+/// Whether `permission` is single use.
+pub fn single_use(permission: &str) -> bool {
+    SINGLE_USE.contains(&permission)
+}
 
 /// The names of the known permissions after `after`, in byte order, at
 /// most `max` of them (MIKSPEC-0037.R49).

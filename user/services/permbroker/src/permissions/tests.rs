@@ -55,7 +55,7 @@ fn lists_names_page_by_page() {
 #[test]
 fn table_is_sorted_and_unique() {
     assert!(PERMISSIONS.windows(2).all(|w| w[0].0 < w[1].0));
-    assert_eq!(PERMISSIONS.len(), 66);
+    assert_eq!(PERMISSIONS.len(), 68);
     assert_eq!(scope("user.layer_surfaces.use"), Some(Scope::User));
     assert_eq!(scope("user.shares.use"), Some(Scope::User));
     assert_eq!(scope("admin.devices.read"), Some(Scope::Admin));
@@ -137,6 +137,7 @@ fn admin_permissions_are_these() {
             "admin.power.control",
             "admin.public.write",
             "admin.services.control",
+            "admin.settings.write",
             "admin.time.set",
             "admin.volumes.mount",
         ]
@@ -498,10 +499,12 @@ fn elevated_clients_hold_user_and_admin_permissions() {
         .filter(|(_, scope)| matches!(scope, Scope::User | Scope::Admin))
     {
         assert_eq!(s.check(elevated, permission), Ok((Decision::Allowed, true)));
-        assert_eq!(
-            s.request(elevated, permission),
-            Ok((Requested::Decided(Decision::Allowed), true))
-        );
+        // A single use permission is put to the session manager every time.
+        let asked = match single_use(permission) {
+            true => (Requested::Authorize, false),
+            false => (Requested::Decided(Decision::Allowed), true),
+        };
+        assert_eq!(s.request(elevated, permission), Ok(asked));
     }
 
     assert_eq!(
@@ -587,6 +590,50 @@ fn admin_requests_ask_an_administrator_and_hold_for_one_process() {
     assert_eq!(
         s.request(id(BROKER), "admin.logs.read"),
         Ok((Requested::Decided(Decision::Allowed), false))
+    );
+}
+
+#[test]
+fn a_single_use_permission_is_asked_for_every_request() {
+    let mut s = store();
+    let permission = "admin.settings.write";
+    assert!(single_use(permission));
+    assert!(!single_use("admin.time.set"));
+
+    // Every request asks the session manager, and a check says no.
+    assert_eq!(
+        s.request(id(APP), permission),
+        Ok((Requested::Authorize, false))
+    );
+    assert_eq!(s.check(id(APP), permission), Ok((Decision::Denied, false)));
+
+    // An answer `ALLOWED` is not kept: nothing is held afterwards.
+    s.hold(id(APP), permission);
+    assert_eq!(s.check(id(APP), permission), Ok((Decision::Denied, false)));
+    assert_eq!(
+        s.request(id(APP), permission),
+        Ok((Requested::Authorize, false))
+    );
+    assert!(s.list(1).is_empty());
+
+    // An elevated client holds it as any `admin` permission, and a
+    // request of it is still put to the session manager, which allows
+    // that client without asking.
+    let elevated = Identity {
+        admin: 1000,
+        ..id(APP)
+    };
+    assert_eq!(s.check(elevated, permission), Ok((Decision::Allowed, true)));
+    assert_eq!(
+        s.request(elevated, permission),
+        Ok((Requested::Authorize, false))
+    );
+
+    // A client without a process is denied.
+    let none = Identity { koid: 0, ..id(APP) };
+    assert_eq!(
+        s.request(none, permission),
+        Ok((Requested::Decided(Decision::Denied), false))
     );
 }
 

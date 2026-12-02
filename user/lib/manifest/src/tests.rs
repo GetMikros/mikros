@@ -830,6 +830,14 @@ fn program_entries_obey_the_rules_for_admin_and_user_only() {
         check_grant("admin.grants.manage", program),
         Err(Rejected::Reserved)
     );
+    assert_eq!(
+        check_grant("admin.settings.write", program),
+        Err(Rejected::Reserved)
+    );
+    assert_eq!(
+        check_grant("admin.settings.write", Source::List { greeter: false }),
+        Err(Rejected::Reserved)
+    );
     assert_eq!(check_grant("user.net", program), Err(Rejected::BadName));
 }
 

@@ -20,7 +20,7 @@ const LIST_SYSTEM: [&str; 3] = [
 
 /// The permissions that neither a grant list nor a program manifest's
 /// `admin` and `user` entries may hold.
-const RESERVED: [&str; 11] = [
+const RESERVED: [&str; 12] = [
     "user.full_disk.access",
     "user.desktop.access",
     "user.documents.access",
@@ -32,6 +32,7 @@ const RESERVED: [&str; 11] = [
     "user.volumes.access",
     "user.network_volumes.access",
     "admin.grants.manage",
+    "admin.settings.write",
 ];
 
 /// What a greeter's grant list may hold of the `user` scope.
