@@ -475,6 +475,27 @@ mod tests {
     }
 
     #[test]
+    fn maximizes_and_restores_a_window_without_buttons_on_request() {
+        let mut server = Server::new();
+        let client = window(&mut server);
+        let surface = map_sized(&mut server, &client, (400, 300));
+        assert!(!server.had_buttons(surface));
+        let before = state(&mut server, surface).1;
+
+        client.send(&mut server, 7, SET_MAXIMIZED, vec![]);
+        let (maximized, frame) = state(&mut server, surface);
+        assert!(maximized);
+        assert_eq!((frame.x, frame.y), (6, 6));
+        // The client draws at the size of the work area, inside its gap.
+        server.buffer_sizes.insert(99, (1268, 788));
+        assert_eq!(state(&mut server, surface).1.width, 1268);
+
+        // Restoring gives back the frame from before, its size too.
+        client.send(&mut server, 7, UNSET_MAXIMIZED, vec![]);
+        assert_eq!(state(&mut server, surface), (false, before));
+    }
+
+    #[test]
     fn ignores_both_requests_while_fullscreen_or_minimized() {
         for (fullscreen, minimized) in [(true, false), (false, true)] {
             let mut server = Server::new();

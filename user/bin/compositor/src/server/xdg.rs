@@ -331,11 +331,11 @@ impl Server {
             self.set_minimized(id, true);
             return Ok(());
         }
-        // A window that has had the buttons object maximizes and restores as
-        // its own button does (MIKSPEC-0074.R40).
+        // Every window maximizes and restores as its own button does, also
+        // a window that never had the buttons object (MIKSPEC-0074.R57).
         if let xdg_toplevel::Request::SetMaximized | xdg_toplevel::Request::UnsetMaximized = decoded
-            && self.xdg_mut(id)?.had_buttons
         {
+            self.xdg_mut(id)?;
             let set = matches!(decoded, xdg_toplevel::Request::SetMaximized);
             self.maximize_by_request(id, set);
             return Ok(());
@@ -365,8 +365,8 @@ impl Server {
                 }
                 xdg.min_size = (width, height);
             }
-            xdg_toplevel::Request::SetMaximized => (xdg.maximized, changed) = (true, true),
-            xdg_toplevel::Request::UnsetMaximized => (xdg.maximized, changed) = (false, true),
+            xdg_toplevel::Request::SetMaximized => unreachable!("handled before"),
+            xdg_toplevel::Request::UnsetMaximized => unreachable!("handled before"),
 
             xdg_toplevel::Request::SetFullscreen { .. } => {
                 (xdg.fullscreen, changed) = (true, true);
@@ -389,11 +389,10 @@ impl Server {
         Ok(())
     }
 
-    /// `set_maximized` or `unset_maximized` of a window that has had the
-    /// buttons object: both are ignored while the window is fullscreen or
-    /// minimized, `unset_maximized` also for a window that is not maximized,
-    /// and a `set_maximized` before the window has a buffer makes it appear
-    /// maximized (MIKSPEC-0074.R40).
+    /// `set_maximized` or `unset_maximized` of a window: both are ignored
+    /// while the window is fullscreen or minimized, `unset_maximized` also
+    /// for a window that is not maximized, and a `set_maximized` before the
+    /// window has a buffer makes it appear maximized (MIKSPEC-0074.R57).
     pub(super) fn maximize_by_request(&mut self, id: SurfaceId, set: bool) {
         let mapped = self.with_window(id, |_| ()).is_some();
         let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
