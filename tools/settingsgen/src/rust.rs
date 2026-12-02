@@ -110,14 +110,21 @@ fn method(head: &str, returns: &str, body: &str) -> String {
     format!("        fn {head} -> {returns} {{\n            {body}\n        }}\n\n")
 }
 
+/// The type of the value of a key, as it is named in the module `keys`.
 fn value_type(item: &Accessor) -> String {
+    type_in(item, "super::values")
+}
+
+/// The type of the value of a key, with `values` the path of the module of
+/// the enumerations.
+fn type_in(item: &Accessor, values: &str) -> String {
     match &item.shape {
         Shape::Bool(_) => "bool".into(),
         Shape::Int(_) => "i64".into(),
         Shape::Number(_) => "f64".into(),
         Shape::Text { .. } => STRING.into(),
-        Shape::Choice { .. } => format!("super::values::{}", item.type_name),
-        Shape::Choices { .. } => format!("{VEC}<super::values::{}>", item.type_name),
+        Shape::Choice { .. } => format!("{values}::{}", item.type_name),
+        Shape::Choices { .. } => format!("{VEC}<{values}::{}>", item.type_name),
         Shape::Texts { .. } => format!("{VEC}<{STRING}>"),
     }
 }
@@ -212,18 +219,16 @@ fn arm(item: &Accessor) -> (&'static str, String) {
 fn accessors(list: &[Accessor]) -> String {
     let mut out = String::from("\n#[allow(dead_code)]\npub struct Accessors {\n");
     for item in list {
-        out.push_str(&format!(
-            "    pub {}: {SETTING}<keys::{}>,\n",
-            item.field, item.type_name
-        ));
+        let value = type_in(item, "values");
+        out.push_str(&format!("    pub {}: {SETTING}<{value}>,\n", item.field));
     }
     out.push_str("}\n\n#[allow(dead_code)]\nimpl Accessors {\n");
     out.push_str("    pub fn new(settings: &::mikros_settings::Settings) -> Accessors {\n");
     out.push_str("        Accessors {\n");
     for item in list {
+        let (field, key) = (&item.field, &item.type_name);
         out.push_str(&format!(
-            "            {}: settings.setting(),\n",
-            item.field
+            "            {field}: settings.setting::<keys::{key}>(),\n"
         ));
     }
     out.push_str("        }\n    }\n}\n");
@@ -275,9 +280,9 @@ settings:
     fn the_accessors_have_one_field_for_each_key() {
         let file = generated(SCHEMA);
         for field in ["size", "theme", "wallpaper"] {
-            let declared = format!("    pub {field}: ::mikros_settings::Setting<keys::");
+            let declared = format!("    pub {field}: ::mikros_settings::Setting<");
             assert!(file.contains(&declared));
-            assert!(file.contains(&format!("            {field}: settings.setting(),")));
+            assert!(file.contains(&format!("            {field}: settings.setting::<keys::")));
         }
     }
 

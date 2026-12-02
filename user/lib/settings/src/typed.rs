@@ -1,11 +1,10 @@
 //! Keys with a type, which a tool generates from the `settings.yaml` of an
-//! app (MIKSPEC-0109.R8): a key that the schema does not declare has no
+//! app (MIKSPEC-0109.R14): a key that the schema does not declare has no
 //! type to name, and a value of another type does not compile.
 
 use crate::error::{Error, Origin, Value};
 use crate::reply::Reply;
 use crate::shared::{Settings, Subscription};
-use std::marker::PhantomData;
 
 /// A declared key and the type of its value, which a generated marker type
 /// implements.
@@ -23,51 +22,107 @@ pub trait Key: 'static {
     fn from_value(value: &Value) -> Option<Self::Value>;
 }
 
-/// One declared key of a handle.
-pub struct Setting<K: Key> {
+/// One declared key of a handle, whose value is of the type `T`
+/// (MIKSPEC-0109.R14).
+///
+/// A value of another type does not compile:
+///
+/// ```compile_fail
+/// # use mikros_settings::{Key, Memory, Setting, Value};
+/// # struct Size;
+/// # impl Key for Size {
+/// #     const KEY: &'static str = "size";
+/// #     type Value = i64;
+/// #     fn default() -> i64 { 1 }
+/// #     fn to_value(v: &i64) -> Value { Value::Int(*v) }
+/// #     fn from_value(v: &Value) -> Option<i64> { if let Value::Int(i) = v { Some(*i) } else { None } }
+/// # }
+/// # let memory = Memory::new("a.b", "version: 1\nowner: a.b\nsettings: []\n").unwrap();
+/// let size: Setting<i64> = memory.handle().setting::<Size>();
+/// let _ = size.set(&"text");
+/// ```
+///
+/// and the same call with a value of its type does:
+///
+/// ```
+/// # use mikros_settings::{Key, Memory, Setting, Value};
+/// # struct Size;
+/// # impl Key for Size {
+/// #     const KEY: &'static str = "size";
+/// #     type Value = i64;
+/// #     fn default() -> i64 { 1 }
+/// #     fn to_value(v: &i64) -> Value { Value::Int(*v) }
+/// #     fn from_value(v: &Value) -> Option<i64> { if let Value::Int(i) = v { Some(*i) } else { None } }
+/// # }
+/// # let memory = Memory::new("a.b", "version: 1\nowner: a.b\nsettings: []\n").unwrap();
+/// let size: Setting<i64> = memory.handle().setting::<Size>();
+/// let _ = size.set(&5);
+/// ```
+pub struct Setting<T> {
     settings: Settings,
-    key: PhantomData<K>,
+    key: &'static str,
+    default: fn() -> T,
+    to_value: fn(&T) -> Value,
+    from_value: fn(&Value) -> Option<T>,
 }
 
-impl<K: Key> Setting<K> {
-    pub fn new(settings: &Settings) -> Setting<K> {
+// Written by hand, since a derive would ask the type of the value to be
+// `Clone`, which the function pointers do not need.
+impl<T> Clone for Setting<T> {
+    fn clone(&self) -> Setting<T> {
+        Setting {
+            settings: self.settings.clone(),
+            key: self.key,
+            default: self.default,
+            to_value: self.to_value,
+            from_value: self.from_value,
+        }
+    }
+}
+
+impl<T> Setting<T> {
+    pub fn new<K: Key<Value = T>>(settings: &Settings) -> Setting<T> {
         Setting {
             settings: settings.clone(),
-            key: PhantomData,
+            key: K::KEY,
+            default: K::default,
+            to_value: K::to_value,
+            from_value: K::from_value,
         }
     }
 
     /// The value, which is the default when the service reported none or
     /// reported a value that this type cannot hold (MIKSPEC-0109.R3).
-    pub fn get(&self) -> K::Value {
-        self.settings
-            .value(K::KEY)
-            .and_then(|v| K::from_value(&v))
-            .unwrap_or_else(K::default)
+    pub fn get(&self) -> T {
+        let value = self.settings.value(self.key);
+        let held = value.and_then(|v| (self.from_value)(&v));
+        held.unwrap_or_else(self.default)
     }
 
-    pub fn set(&self, value: &K::Value) -> Reply {
-        self.settings.set(&[(K::KEY, K::to_value(value))])
+    pub fn set(&self, value: &T) -> Reply {
+        self.settings.set(&[(self.key, (self.to_value)(value))])
     }
 
     pub fn reset(&self) -> Reply {
-        self.settings.reset(&[K::KEY])
+        self.settings.reset(&[self.key])
     }
 
-    pub fn transient(&self, value: &K::Value) -> Result<(), Error> {
-        self.settings.transient(&[(K::KEY, K::to_value(value))])
+    pub fn transient(&self, value: &T) -> Result<(), Error> {
+        let change = [(self.key, (self.to_value)(value))];
+        self.settings.transient(&change)
     }
 
     /// Calls `callback` with the new value and the origin of each change. A
     /// value that the type cannot hold is reported as the default, which
     /// `get` returns for it too (MIKSPEC-0109.R15); the cache keeps the value
     /// that the service reported.
-    pub fn on_change(
-        &self,
-        mut callback: impl FnMut(K::Value, Origin) + Send + 'static,
-    ) -> Subscription {
-        self.settings.on_change(K::KEY, move |value, origin| {
-            callback(K::from_value(value).unwrap_or_else(K::default), origin);
+    pub fn on_change(&self, mut callback: impl FnMut(T, Origin) + Send + 'static) -> Subscription
+    where
+        T: 'static,
+    {
+        let (from, default) = (self.from_value, self.default);
+        self.settings.on_change(self.key, move |value, origin| {
+            callback(from(value).unwrap_or_else(default), origin);
         })
     }
 }
@@ -99,8 +154,8 @@ impl<'a> Batch<'a> {
 
 impl Settings {
     /// The key `K` of this handle.
-    pub fn setting<K: Key>(&self) -> Setting<K> {
-        Setting::new(self)
+    pub fn setting<K: Key>(&self) -> Setting<K::Value> {
+        Setting::new::<K>(self)
     }
 
     /// Changes of several keys, to send as one `Set`.

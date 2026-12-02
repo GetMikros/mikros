@@ -267,28 +267,28 @@ pub mod keys {
 
 #[allow(dead_code)]
 pub struct Accessors {
-    pub name: ::mikros_settings::Setting<keys::Name>,
-    pub notifications: ::mikros_settings::Setting<keys::Notifications>,
-    pub ratio: ::mikros_settings::Setting<keys::Ratio>,
-    pub size: ::mikros_settings::Setting<keys::Size>,
-    pub theme: ::mikros_settings::Setting<keys::Theme>,
-    pub type_: ::mikros_settings::Setting<keys::Type>,
-    pub view_layers: ::mikros_settings::Setting<keys::ViewLayers>,
-    pub wallpaper: ::mikros_settings::Setting<keys::Wallpaper>,
+    pub name: ::mikros_settings::Setting<::std::string::String>,
+    pub notifications: ::mikros_settings::Setting<bool>,
+    pub ratio: ::mikros_settings::Setting<f64>,
+    pub size: ::mikros_settings::Setting<i64>,
+    pub theme: ::mikros_settings::Setting<values::Theme>,
+    pub type_: ::mikros_settings::Setting<bool>,
+    pub view_layers: ::mikros_settings::Setting<::std::vec::Vec<values::ViewLayers>>,
+    pub wallpaper: ::mikros_settings::Setting<::std::string::String>,
 }
 
 #[allow(dead_code)]
 impl Accessors {
     pub fn new(settings: &::mikros_settings::Settings) -> Accessors {
         Accessors {
-            name: settings.setting(),
-            notifications: settings.setting(),
-            ratio: settings.setting(),
-            size: settings.setting(),
-            theme: settings.setting(),
-            type_: settings.setting(),
-            view_layers: settings.setting(),
-            wallpaper: settings.setting(),
+            name: settings.setting::<keys::Name>(),
+            notifications: settings.setting::<keys::Notifications>(),
+            ratio: settings.setting::<keys::Ratio>(),
+            size: settings.setting::<keys::Size>(),
+            theme: settings.setting::<keys::Theme>(),
+            type_: settings.setting::<keys::Type>(),
+            view_layers: settings.setting::<keys::ViewLayers>(),
+            wallpaper: settings.setting::<keys::Wallpaper>(),
         }
     }
 }
