@@ -541,19 +541,35 @@ fn change_at(changes: &mut Vec<Change>, crtcs: &[Crtc], index: usize) -> usize {
 }
 
 /// Copies `parts` of the client's image at `start` in `mapping`, `pitch`
-/// bytes per line, into `resource`.
+/// bytes per line, into `resource`: a line at a time, or in one piece when
+/// a part holds whole lines of both images. The client's image is copied
+/// as plain memory: the owner of a committed image does not change it
+/// before the display completes the commit, and one that does only tears
+/// its own frame.
 fn copy_in(mapping: &Mapping, start: u64, pitch: u32, resource: &Resource, parts: &[Rect]) {
-    let mut line = Vec::new();
+    let (pitch, stride) = (u64::from(pitch), u64::from(resource.stride));
 
     for r in parts {
-        line.resize(r.width as usize * 4, 0);
-        for row in 0..r.height {
-            let y = r.y as u64 + row;
-            let x = r.x as u64 * 4;
-            mapping.read(start + y * u64::from(pitch) + x, &mut line);
+        let x = r.x as u64 * 4;
+        let width = r.width * 4;
+        let first = r.y as u64;
+
+        if r.height == 0 || width == 0 {
+            continue;
+        }
+
+        let rows = if x == 0 && width == pitch && pitch == stride {
+            r.height
+        } else {
+            1
+        };
+        let len = if rows > 1 { r.height * pitch } else { width };
+
+        for row in (0..r.height).step_by(rows as usize) {
+            let y = first + row;
             resource
                 .mapping
-                .write(y * u64::from(resource.stride) + x, &line);
+                .copy_from(y * stride + x, mapping, start + y * pitch + x, len);
         }
     }
 }
