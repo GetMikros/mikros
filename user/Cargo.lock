@@ -1777,6 +1777,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "settingsvc"
+version = "0.0.0"
+dependencies = [
+ "mikros-schema",
+]
+
+[[package]]
 name = "setup"
 version = "0.0.0"
 dependencies = [
