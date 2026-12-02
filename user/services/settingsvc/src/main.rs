@@ -9,6 +9,7 @@
 mod codec;
 mod crc;
 mod disk;
+mod engine;
 mod store;
 
 fn main() {}

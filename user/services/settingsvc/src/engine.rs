@@ -1,0 +1,470 @@
+//! The settings that clients read and change (MIKSPEC-0108.R6,
+//! MIKSPEC-0108.R8): the values of the layers resolved for a key, and the
+//! keys of one app that its clients see.
+
+use crate::store::Store;
+use mikros_schema::{Definition, Scope, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The user ID of a schema that is registered for every user.
+pub const ALL_USERS: u32 = u32::MAX;
+/// The longest full key (MIKSPEC-0108.R2).
+const MAX_KEY: usize = 256;
+/// The most entries that one reply holds.
+const PAGE: usize = 32;
+
+/// Where a value came from (MIKSPEC-0107.R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Default,
+    System,
+    User,
+}
+
+/// A failure that a client sees (MIKSPEC-0108.R7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    UnknownKey,
+    InvalidValue,
+    NotAllowed,
+    Denied,
+    NoSpace,
+    Unavailable,
+    NoResources,
+}
+
+/// The identity of a client, which the service manager gives
+/// (MIKSPEC-0108.R2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Client {
+    pub user: u32,
+    pub app: String,
+}
+
+/// A key of a client, without the app ID, with its value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub key: String,
+    pub value: Value,
+    pub source: Source,
+}
+
+/// The settings that an owner declared, by full key.
+pub type Declared = BTreeMap<String, Definition>;
+
+/// A schema and whom it is for.
+struct Registered {
+    user: u32,
+    declared: Declared,
+}
+
+pub struct Engine {
+    store: Store,
+    schemas: BTreeMap<String, Vec<Registered>>,
+    /// The keys whose stored value was found invalid, which are logged once.
+    reported: BTreeSet<(u32, String)>,
+    /// What to log, until the service takes it.
+    log: Vec<String>,
+}
+
+impl Engine {
+    pub fn new(store: Store) -> Engine {
+        Engine {
+            store,
+            schemas: BTreeMap::new(),
+            reported: BTreeSet::new(),
+            log: Vec::new(),
+        }
+    }
+
+    /// The lines to log since the last call.
+    pub fn take_log(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.log)
+    }
+
+    /// Makes `declared` the schema of `owner` for `user`, which is
+    /// `ALL_USERS` for every user, in place of one that was there.
+    pub fn set_schema(&mut self, owner: &str, user: u32, declared: Declared) {
+        let list = self.schemas.entry(owner.to_string()).or_default();
+        list.retain(|r| r.user != user);
+        list.push(Registered { user, declared });
+    }
+
+    /// The schema of `owner` that applies to `user`: the one registered for
+    /// the user, and otherwise the one for every user.
+    fn schema(&self, user: u32, owner: &str) -> Option<&Declared> {
+        let list = self.schemas.get(owner)?;
+        let own = list.iter().find(|r| r.user == user);
+        own.or_else(|| list.iter().find(|r| r.user == ALL_USERS))
+            .map(|r| &r.declared)
+    }
+
+    /// The full key of `key` of the client, which must fit the limits.
+    fn full(client: &Client, key: &str) -> Result<String, Error> {
+        let full = format!("{}/{key}", client.app);
+        if full.len() > MAX_KEY {
+            return Err(Error::InvalidValue);
+        }
+        Ok(full)
+    }
+
+    /// The value of `definition` for `user`, with where it came from. A
+    /// stored value that is not valid any more counts as absent
+    /// (MIKSPEC-0108.R6).
+    fn resolve(&mut self, user: u32, definition: &Definition) -> (Value, Source) {
+        let key = &definition.key;
+        let layers: [(Option<&Value>, Source); 2] = match definition.scope {
+            Scope::User => [
+                (
+                    self.store.users.get(&user).and_then(|v| v.get(key)),
+                    Source::User,
+                ),
+                (self.store.defaults.get(key), Source::System),
+            ],
+            Scope::System => [
+                (self.store.system.get(key), Source::System),
+                (None, Source::Default),
+            ],
+        };
+
+        let mut stale = false;
+        let mut found = None;
+        for (value, source) in layers {
+            match value {
+                Some(v) if definition.check(v).is_ok() => {
+                    found = Some((v.clone(), source));
+                    break;
+                }
+                Some(_) => stale = true,
+                None => {}
+            }
+        }
+        if stale && self.reported.insert((user, key.clone())) {
+            self.log
+                .push(format!("the stored value of {key} is not valid: ignored"));
+        }
+        found.unwrap_or_else(|| (definition.default.clone(), Source::Default))
+    }
+
+    /// The entry of one key of the client (MIKSPEC-0108.R8).
+    pub fn get(&mut self, client: &Client, key: &str) -> Result<Entry, Error> {
+        let full = Engine::full(client, key)?;
+        let declared = self.schema(client.user, &client.app).cloned();
+
+        let Some(declared) = declared else {
+            return self.schemaless(client, &full, key).ok_or(Error::UnknownKey);
+        };
+        let definition = declared.get(&full).ok_or(Error::UnknownKey)?;
+        if definition.owner_backed {
+            return Err(Error::NotAllowed);
+        }
+        let (value, source) = self.resolve(client.user, definition);
+        Ok(Entry {
+            key: key.to_string(),
+            value,
+            source,
+        })
+    }
+
+    /// The text that an app without a schema holds for a key
+    /// (MIKSPEC-0108.R15).
+    fn schemaless(&self, client: &Client, full: &str, key: &str) -> Option<Entry> {
+        let value = self.store.users.get(&client.user)?.get(full)?;
+        Some(Entry {
+            key: key.to_string(),
+            value: value.clone(),
+            source: Source::User,
+        })
+    }
+
+    /// The entries of the client whose key starts with `prefix` and sorts
+    /// after `after`, in the order of the keys, at most 32, and whether
+    /// none follows (MIKSPEC-0108.R8).
+    pub fn get_all(
+        &mut self,
+        client: &Client,
+        prefix: &str,
+        after: &str,
+    ) -> Result<(Vec<Entry>, bool), Error> {
+        let start = Engine::full(client, prefix)?;
+        let after = if after.is_empty() {
+            None
+        } else {
+            Some(Engine::full(client, after)?)
+        };
+        let own = format!("{}/", client.app);
+        let past = |full: &str| after.as_deref().is_none_or(|a| full > a);
+
+        let mut entries = Vec::new();
+        match self.schema(client.user, &client.app).cloned() {
+            Some(declared) => {
+                for (full, definition) in &declared {
+                    if full.starts_with(&start) && past(full) && !definition.owner_backed {
+                        let (value, source) = self.resolve(client.user, definition);
+                        entries.push(Entry {
+                            key: full[own.len()..].to_string(),
+                            value,
+                            source,
+                        });
+                    }
+                    if entries.len() > PAGE {
+                        break;
+                    }
+                }
+            }
+            None => {
+                let values = self.store.users.get(&client.user);
+                for (full, value) in values.into_iter().flatten() {
+                    if full.starts_with(&own) && full.starts_with(&start) && past(full) {
+                        entries.push(Entry {
+                            key: full[own.len()..].to_string(),
+                            value: value.clone(),
+                            source: Source::User,
+                        });
+                    }
+                    if entries.len() > PAGE {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let last = entries.len() <= PAGE;
+        entries.truncate(PAGE);
+        Ok((entries, last))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mikros_schema::{Kind, Protection};
+
+    fn definition(key: &str, kind: Kind, default: Value) -> Definition {
+        Definition {
+            key: key.to_string(),
+            kind,
+            scope: Scope::User,
+            protection: Protection::Open,
+            hidden: false,
+            owner_backed: false,
+            read_permission: None,
+            default,
+        }
+    }
+
+    fn int(key: &str, default: i64) -> Definition {
+        let kind = Kind::Int {
+            min: Some(0),
+            max: Some(100),
+            step: None,
+        };
+        definition(key, kind, Value::Int(default))
+    }
+
+    fn client(user: u32, app: &str) -> Client {
+        Client {
+            user,
+            app: app.to_string(),
+        }
+    }
+
+    fn engine() -> Engine {
+        let mut engine = Engine::new(Store::default());
+        let mut declared = Declared::new();
+        for d in [int("app.a/size", 10), int("app.a/view/zoom", 50)] {
+            declared.insert(d.key.clone(), d);
+        }
+        engine.set_schema("app.a", ALL_USERS, declared);
+        engine
+    }
+
+    #[test]
+    fn a_declared_key_has_its_default() {
+        let mut engine = engine();
+        let entry = engine.get(&client(1, "app.a"), "size").unwrap();
+        assert_eq!(entry.key, "size");
+        assert_eq!(entry.value, Value::Int(10));
+        assert_eq!(entry.source, Source::Default);
+    }
+
+    #[test]
+    fn the_user_value_beats_the_system_default_beats_the_schema() {
+        let mut engine = engine();
+        let c = client(1, "app.a");
+        engine
+            .store
+            .defaults
+            .insert("app.a/size".into(), Value::Int(20));
+        let entry = engine.get(&c, "size").unwrap();
+        assert_eq!(
+            (entry.value, entry.source),
+            (Value::Int(20), Source::System)
+        );
+
+        engine
+            .store
+            .users
+            .entry(1)
+            .or_default()
+            .insert("app.a/size".into(), Value::Int(30));
+        let entry = engine.get(&c, "size").unwrap();
+        assert_eq!((entry.value, entry.source), (Value::Int(30), Source::User));
+
+        // Another user has the system default.
+        let other = engine.get(&client(2, "app.a"), "size").unwrap();
+        assert_eq!(
+            (other.value, other.source),
+            (Value::Int(20), Source::System)
+        );
+    }
+
+    #[test]
+    fn a_system_key_has_the_system_value_or_the_default() {
+        let mut engine = Engine::new(Store::default());
+        let mut d = int("app.a/limit", 5);
+        d.scope = Scope::System;
+        let mut declared = Declared::new();
+        declared.insert(d.key.clone(), d);
+        engine.set_schema("app.a", ALL_USERS, declared);
+
+        let c = client(1, "app.a");
+        assert_eq!(engine.get(&c, "limit").unwrap().source, Source::Default);
+        engine
+            .store
+            .system
+            .insert("app.a/limit".into(), Value::Int(7));
+        let entry = engine.get(&c, "limit").unwrap();
+        assert_eq!((entry.value, entry.source), (Value::Int(7), Source::System));
+    }
+
+    #[test]
+    fn a_stored_value_that_is_not_valid_counts_as_absent_and_is_logged_once() {
+        let mut engine = engine();
+        let c = client(1, "app.a");
+        engine
+            .store
+            .users
+            .entry(1)
+            .or_default()
+            .insert("app.a/size".into(), Value::Int(500));
+
+        for _ in 0..3 {
+            let entry = engine.get(&c, "size").unwrap();
+            assert_eq!(
+                (entry.value, entry.source),
+                (Value::Int(10), Source::Default)
+            );
+        }
+        assert_eq!(engine.take_log().len(), 1);
+        assert!(engine.take_log().is_empty());
+    }
+
+    #[test]
+    fn an_undeclared_key_is_unknown_and_other_owners_are_out_of_reach() {
+        let mut engine = engine();
+        let c = client(1, "app.a");
+        assert_eq!(engine.get(&c, "nothing"), Err(Error::UnknownKey));
+        // The key of another owner is a key of this one, which is unknown.
+        assert_eq!(engine.get(&c, "app.b/size"), Err(Error::UnknownKey));
+        assert_eq!(
+            engine.get(&client(1, "app.b"), "size"),
+            Err(Error::UnknownKey)
+        );
+        assert_eq!(engine.get(&c, &"k".repeat(300)), Err(Error::InvalidValue));
+    }
+
+    #[test]
+    fn an_owner_backed_key_is_not_given() {
+        let mut engine = Engine::new(Store::default());
+        let mut d = int("app.a/backed", 1);
+        d.owner_backed = true;
+        let mut declared = Declared::new();
+        declared.insert(d.key.clone(), d);
+        engine.set_schema("app.a", ALL_USERS, declared);
+
+        let c = client(1, "app.a");
+        assert_eq!(engine.get(&c, "backed"), Err(Error::NotAllowed));
+        assert_eq!(engine.get_all(&c, "", "").unwrap(), (vec![], true));
+    }
+
+    #[test]
+    fn the_schema_of_a_user_replaces_the_one_for_every_user() {
+        let mut engine = engine();
+        let mut declared = Declared::new();
+        let d = int("app.a/size", 99);
+        declared.insert(d.key.clone(), d);
+        engine.set_schema("app.a", 7, declared);
+
+        assert_eq!(
+            engine.get(&client(7, "app.a"), "size").unwrap().value,
+            Value::Int(99)
+        );
+        assert_eq!(
+            engine.get(&client(7, "app.a"), "view/zoom"),
+            Err(Error::UnknownKey)
+        );
+        assert_eq!(
+            engine.get(&client(8, "app.a"), "size").unwrap().value,
+            Value::Int(10)
+        );
+    }
+
+    #[test]
+    fn get_all_lists_keys_in_order_by_prefix_and_cursor() {
+        let mut engine = engine();
+        let c = client(1, "app.a");
+        let (all, last) = engine.get_all(&c, "", "").unwrap();
+        let keys: Vec<&str> = all.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, ["size", "view/zoom"]);
+        assert!(last);
+
+        let (view, _) = engine.get_all(&c, "view/", "").unwrap();
+        assert_eq!(view.len(), 1);
+        let (rest, _) = engine.get_all(&c, "", "size").unwrap();
+        assert_eq!(rest[0].key, "view/zoom");
+        let (none, last) = engine.get_all(&c, "", "view/zoom").unwrap();
+        assert!(none.is_empty() && last);
+    }
+
+    #[test]
+    fn get_all_pages_by_32() {
+        let mut engine = Engine::new(Store::default());
+        let mut declared = Declared::new();
+        for i in 0..70 {
+            let d = int(&format!("app.a/k{i:02}"), i);
+            declared.insert(d.key.clone(), d);
+        }
+        engine.set_schema("app.a", ALL_USERS, declared);
+
+        let c = client(1, "app.a");
+        let (first, last) = engine.get_all(&c, "", "").unwrap();
+        assert_eq!((first.len(), last), (32, false));
+        let (second, last) = engine.get_all(&c, "", &first[31].key).unwrap();
+        assert_eq!((second.len(), last), (32, false));
+        let (third, last) = engine.get_all(&c, "", &second[31].key).unwrap();
+        assert_eq!((third.len(), last), (6, true));
+        assert_eq!(third[0].key, "k64");
+    }
+
+    #[test]
+    fn an_app_without_a_schema_has_the_text_it_stored() {
+        let mut engine = Engine::new(Store::default());
+        let values = engine.store.users.entry(1).or_default();
+        values.insert("app.z/a".into(), Value::Text("one".into()));
+        values.insert("app.z/b".into(), Value::Text("two".into()));
+        values.insert("app.y/a".into(), Value::Text("other".into()));
+
+        let c = client(1, "app.z");
+        assert_eq!(
+            engine.get(&c, "a").unwrap().value,
+            Value::Text("one".into())
+        );
+        assert_eq!(engine.get(&c, "c"), Err(Error::UnknownKey));
+        let (all, last) = engine.get_all(&c, "", "").unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(last);
+        // Another user has none of them.
+        assert_eq!(engine.get(&client(2, "app.z"), "a"), Err(Error::UnknownKey));
+    }
+}
