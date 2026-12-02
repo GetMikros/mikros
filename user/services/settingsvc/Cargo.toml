@@ -8,6 +8,9 @@ publish = false
 [dependencies]
 mikros-schema = { path = "../../lib/schema" }
 
+[target.'cfg(target_os = "mikros")'.dependencies]
+mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
+
 # The parts that only run on Mikros are left out of the host's tests.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mikros"))'] }

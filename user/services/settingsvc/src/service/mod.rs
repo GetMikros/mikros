@@ -1,0 +1,127 @@
+//! settingsvc on Mikros: it serves `mikros.settings.Preferences` on each
+//! connection that the service manager forwards, on one executor, with
+//! the settings kept as generations in its state folder.
+
+mod convert;
+mod preferences;
+mod state;
+
+use crate::disk::{Disk, WriteError};
+use crate::engine::{Engine, Persist};
+use crate::store::Store;
+use mikros_rt::exec::{Executor, Reactor};
+use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
+use mikros_rt::interfaces::mikros::service::{Provider, ProviderAsyncServer, ProviderRequest};
+use mikros_rt::sys;
+use state::{Shared, State};
+use std::cell::RefCell;
+use std::os::mikros::startup;
+use std::path::Path;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+/// The role of the provider among the startup handles.
+const PROVIDER: u32 = 4;
+const PREFERENCES: &str = "mikros.settings.Preferences";
+const STATE_FOLDER: &str = "/system/state/settingsvc";
+const SAME_RIGHTS: u32 = 1 << 31;
+/// How often the transient values are looked at, and the lost events
+/// are sent again, at the most, in nanoseconds.
+const TICK: i64 = 1_000_000_000;
+
+/// A store that cannot be written, for when the folder cannot be opened:
+/// the service answers reads and fails changes (MIKSPEC-0108.R16).
+struct Unavailable;
+
+impl Persist for Unavailable {
+    fn write(&mut self, _: &Store) -> Result<(), WriteError> {
+        Err(WriteError::Unavailable)
+    }
+}
+
+fn duplicate(handle: sys::Handle) -> Option<OwnedHandle> {
+    let mut raw = 0;
+    // SAFETY: the out pointer is valid for the call.
+    let status = unsafe { sys::handle_duplicate(handle, SAME_RIGHTS, &mut raw) };
+    // SAFETY: the kernel just made the handle for us.
+    (status == mikros_rt::OK).then(|| unsafe { OwnedHandle::from_raw(raw) })
+}
+
+/// The engine, on the generations of the state folder.
+fn engine() -> Engine {
+    match Disk::open(Path::new(STATE_FOLDER)) {
+        Ok(recovered) => {
+            for line in &recovered.log {
+                mikros_rt::log!(Warning, "settingsvc: {line}");
+            }
+            Engine::new(recovered.store, Box::new(recovered.disk))
+        }
+        Err(e) => {
+            mikros_rt::log!(Error, "settingsvc: the state folder cannot be opened: {e}");
+            Engine::new(Store::default(), Box::new(Unavailable))
+        }
+    }
+}
+
+/// Gives back the transient values that nobody renews, and sends the
+/// events that were lost again.
+async fn maintain(state: Shared, reactor: Reactor) {
+    loop {
+        let now = mikros_rt::objects::now();
+        let next = state.borrow().engine.next_expiry().unwrap_or(i64::MAX);
+        let wake = next.min(now + TICK).max(now + TICK / 20);
+        if reactor.sleep_until(wake).await.is_err() {
+            return;
+        }
+
+        let mut state = state.borrow_mut();
+        let notices = state.engine.expire(mikros_rt::objects::now());
+        state.deliver(&notices, None);
+        state.resend_lost();
+        for line in state.engine.take_log() {
+            mikros_rt::log!(Warning, "settingsvc: {line}");
+        }
+    }
+}
+
+pub fn main() -> ExitCode {
+    let Some(provider) = startup::take_handle(PROVIDER, 0) else {
+        return ExitCode::FAILURE;
+    };
+    // SAFETY: the handle is ours, and is handed over once.
+    let provider = unsafe { OwnedHandle::from_raw(provider.into_raw_handle()) };
+    let Some(directory) = duplicate(std::os::mikros::directory().as_raw_handle()) else {
+        return ExitCode::FAILURE;
+    };
+    // The messages go to the log service.
+    mikros_rt::log::connect(&ClientEnd::new(directory));
+    std::panic::set_hook(Box::new(|info| {
+        mikros_rt::log!(Error, "settingsvc: {info}");
+    }));
+
+    let Ok(mut executor) = Executor::new() else {
+        return ExitCode::FAILURE;
+    };
+    let reactor = executor.reactor().clone();
+    let spawner = executor.spawner().clone();
+    let state: Shared = Rc::new(RefCell::new(State::new(engine())));
+
+    spawner.spawn(maintain(state.clone(), reactor.clone()));
+    let provider = ProviderAsyncServer::new(ServerEnd::<Provider>::new(provider), reactor.clone());
+    executor.block_on(async {
+        while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
+            // Other protocols and named instances are not ours; dropping the
+            // server end closes the connection.
+            if c.instance.is_none() && c.protocol == PREFERENCES {
+                let end = ServerEnd::new(c.server);
+                spawner.spawn(preferences::serve(
+                    state.clone(),
+                    end,
+                    reactor.clone(),
+                    c.client,
+                ));
+            }
+        }
+    });
+    ExitCode::SUCCESS
+}
