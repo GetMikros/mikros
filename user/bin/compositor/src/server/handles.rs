@@ -8,8 +8,12 @@ use super::seat::Grab;
 use super::{Rect, Server, SurfaceId};
 
 /// How wide the area of a handle is across its gap, in logical pixels
-/// (MIKSPEC-0074.R50).
+/// (MIKSPEC-0074.R55).
 pub(super) const AREA: i32 = 20;
+
+/// How wide the fill over a gap is across it, in logical pixels
+/// (MIKSPEC-0074.R55).
+const FILL: i32 = 16;
 
 /// How near to a gap a press starts the drag of its handle: the distance
 /// that widens a gap to `AREA` across, on each side of it.
@@ -120,18 +124,18 @@ pub(super) struct Handle {
     pub button: u32,
 }
 
-/// The rectangle of a gap widened to `AREA` across and centered on it, along
-/// its whole length.
-fn widened(rect: Rect, vertical: bool) -> Rect {
+/// The rectangle of a gap widened to `across` pixels across and centered on
+/// it, along its whole length.
+fn widened(rect: Rect, vertical: bool, across: i32) -> Rect {
     if vertical {
-        let extra = (AREA - rect.width).max(0);
+        let extra = (across - rect.width).max(0);
         Rect {
             x: rect.x - extra / 2,
             width: rect.width + extra,
             ..rect
         }
     } else {
-        let extra = (AREA - rect.height).max(0);
+        let extra = (across - rect.height).max(0);
         Rect {
             y: rect.y - extra / 2,
             height: rect.height + extra,
@@ -227,7 +231,7 @@ impl Server {
             return Vec::new();
         };
         vec![Fill {
-            rect: widened(gap.rect, gap.direction == Direction::Vertical),
+            rect: widened(gap.rect, gap.direction == Direction::Vertical, FILL),
             vertical: gap.direction == Direction::Vertical,
             above: top.surface,
             opacity,
@@ -440,17 +444,26 @@ mod tests {
     }
 
     #[test]
-    fn a_gap_is_widened_to_20_pixels_across_and_centered() {
+    fn a_gap_is_widened_to_the_fill_across_and_centered() {
         let rect = |x, y, width, height| Rect {
             x,
             y,
             width,
             height,
         };
-        assert_eq!(widened(rect(637, 6, 6, 788), true), rect(630, 6, 20, 788));
-        assert_eq!(widened(rect(6, 400, 600, 6), false), rect(6, 393, 600, 20));
+        assert_eq!(
+            widened(rect(637, 6, 6, 788), true, FILL),
+            rect(632, 6, 16, 788)
+        );
+        assert_eq!(
+            widened(rect(6, 400, 600, 6), false, FILL),
+            rect(6, 395, 600, 16)
+        );
         // A gap that is wider already stays as it is.
-        assert_eq!(widened(rect(100, 6, 30, 788), true), rect(100, 6, 30, 788));
+        assert_eq!(
+            widened(rect(100, 6, 30, 788), true, FILL),
+            rect(100, 6, 30, 788)
+        );
     }
 
     #[test]

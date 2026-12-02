@@ -1,21 +1,21 @@
 //! The pictures of the fills over the gaps of tile groups
 //! (MIKSPEC-0074.R39): around the gap a soft shadow, over it nothing, so
 //! that the haze that the shader puts under it shows, and in its middle the
-//! indicator of the handle, 20 logical pixels wide and 60 long
-//! (MIKSPEC-0074.R50).
+//! indicator of the handle, 3 logical pixels wide and 60 long
+//! (MIKSPEC-0074.R55).
 
 /// How far the shadow reaches beyond the fill, in pixels.
 pub const MARGIN: i32 = 12;
 
 /// The radius of the corners of a fill, whose shadow follows them
-/// (MIKSPEC-0074.R42).
-pub const RADIUS: i32 = 10;
+/// (MIKSPEC-0074.R56).
+pub const RADIUS: i32 = 6;
 
 /// The strength of the shadow at the edge of the fill.
 const SHADOW: f32 = 0.22;
 
 /// The indicator's width and length and how opaque it is.
-const WIDTH: f32 = 20.0;
+const WIDTH: f32 = 3.0;
 const LENGTH: i32 = 60;
 const INDICATOR: f32 = 0.9;
 
