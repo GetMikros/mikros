@@ -83,18 +83,59 @@ pub struct Pointer {
     /// The button of a window over its content that the primary button holds
     /// down, as the window and the index of the button.
     pub(super) button_down: Option<(SurfaceId, u32)>,
-    /// The window that the pointer moves, if one is.
-    pub(super) moving: Option<super::grabs::Move>,
-    /// The window that the pointer resizes, if one is.
-    pub(super) resizing: Option<super::resize::Resize>,
-    /// The handle of a tile group that the pointer drags, if one is.
-    pub(super) handle: Option<super::handles::Handle>,
+    /// What the pointer holds: a window that it moves, a window that it
+    /// resizes or the handle of a tile group that it drags. It holds at most
+    /// one of them, and it ends in `Server::finish_grab`.
+    pub(super) grab: Option<Grab>,
+}
+
+/// What the pointer holds, with the button whose release ends it.
+#[derive(Clone, Debug)]
+pub(super) enum Grab {
+    Move(super::grabs::Move),
+    Resize(super::resize::Resize),
+    Handle(super::handles::Handle),
+}
+
+impl Grab {
+    /// The button whose release ends the grab.
+    pub(super) fn button(&self) -> u32 {
+        match self {
+            Grab::Move(m) => m.button,
+            Grab::Resize(r) => r.button,
+            Grab::Handle(h) => h.button,
+        }
+    }
 }
 
 impl Pointer {
+    /// The move that the pointer holds, if it holds one.
+    pub(super) fn moving(&self) -> Option<super::grabs::Move> {
+        match self.grab {
+            Some(Grab::Move(m)) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// The resize that the pointer holds, if it holds one.
+    pub(super) fn resizing(&self) -> Option<super::resize::Resize> {
+        match self.grab {
+            Some(Grab::Resize(r)) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// The handle that the pointer drags, if it drags one.
+    pub(super) fn handle(&self) -> Option<&super::handles::Handle> {
+        match &self.grab {
+            Some(Grab::Handle(h)) => Some(h),
+            _ => None,
+        }
+    }
+
     /// The surface of the window that the pointer resizes.
     pub(super) fn resizing_surface(&self) -> Option<SurfaceId> {
-        self.resizing.map(|r| r.surface)
+        self.resizing().map(|r| r.surface)
     }
 }
 
@@ -563,11 +604,14 @@ impl Server {
 
         self.pointer.pressed.retain(|&b| b != button);
         let to = self.pointer.press_client.remove(&button).flatten();
-        if self.pointer.moving.is_some_and(|m| m.button == button) {
-            self.pointer.moving = None;
+        if self
+            .pointer
+            .grab
+            .as_ref()
+            .is_some_and(|g| g.button() == button)
+        {
+            self.finish_grab();
         }
-
-        self.end_resize(button);
         if let Some(client) = to.filter(|c| self.clients.contains_key(c)) {
             let serial = self.next_serial();
             for (pointer, _) in self.pointers_of(client) {
@@ -637,10 +681,7 @@ impl Server {
 
             // Super and the primary button move the window, whose client
             // does not get the press.
-            if button == super::grabs::BTN_LEFT
-                && self.super_held()
-                && self.pointer.moving.is_none()
-                && self.pointer.resizing.is_none()
+            if button == super::grabs::BTN_LEFT && self.super_held() && self.pointer.grab.is_none()
             {
                 self.start_move(top, button);
                 return;
@@ -1151,13 +1192,13 @@ mod tests {
         // outside it: what lies beneath has it, and no resize starts.
         server.pointer_motion(88.0, 88.0, 1);
         server.pointer_button(0x110, true, 2);
-        assert!(server.pointer.resizing.is_none());
+        assert!(server.pointer.resizing().is_none());
         server.pointer_button(0x110, false, 3);
 
         // The arc is at about 3 pixels from the corner on the diagonal.
         server.pointer_motion(105.0, 105.0, 4);
         server.pointer_button(0x110, true, 5);
-        assert!(server.pointer.resizing.is_some());
+        assert!(server.pointer.resizing().is_some());
         server.pointer_motion(95.0, 95.0, 6);
         server.pointer_button(0x110, false, 7);
         assert_eq!(frame(&server), (90, 90, 210, 110));
@@ -1180,7 +1221,7 @@ mod tests {
         );
         server.pointer_motion(494.0, 344.0, 1);
         server.pointer_button(0x110, true, 2);
-        assert!(server.pointer.resizing.is_some());
+        assert!(server.pointer.resizing().is_some());
         server.pointer_motion(594.0, 404.0, 3);
         server.pointer_button(0x110, false, 4);
         assert_eq!(frame(&server), (300, 200, 300, 210));
@@ -1235,15 +1276,15 @@ mod tests {
         pointer_events(&mut server, &client);
         server.pointer_motion(95.0, 125.0, 1);
         server.pointer_button(0x110, true, 2);
-        assert!(server.pointer.resizing.is_some());
+        assert!(server.pointer.resizing().is_some());
 
         server.record_press(client.id, 7);
         server.request_move(client.id, surface, 7);
         server.request_resize(client.id, surface, 7, 8);
-        assert!(server.pointer.moving.is_none());
+        assert!(server.pointer.moving().is_none());
         // The release ends the resize, and nothing resizes afterwards.
         server.pointer_button(0x110, false, 3);
-        assert!(server.pointer.resizing.is_none());
+        assert!(server.pointer.resizing().is_none());
         server.pointer_motion(10.0, 125.0, 4);
         assert_eq!(frame(&server), (100, 100, 100, 50));
     }
@@ -1370,9 +1411,9 @@ mod tests {
 
         server.pointer_motion(95.0, 125.0, 1);
         server.pointer_button_of("a", 0x110, true, 2);
-        assert!(server.pointer.resizing.is_some());
+        assert!(server.pointer.resizing().is_some());
         server.pointer_device_gone("a", 3);
-        assert!(server.pointer.resizing.is_none());
+        assert!(server.pointer.resizing().is_none());
         assert!(server.pointer.pressed.is_empty());
         assert_eq!(button_events(&mut server, &client), 0);
     }
@@ -1407,10 +1448,10 @@ mod tests {
 
         server.pointer_motion(95.0, 125.0, 1);
         server.pointer_button(0x110, true, 2);
-        assert!(server.pointer.resizing.is_some());
+        assert!(server.pointer.resizing().is_some());
         server.surfaces.get_mut(&surface).unwrap().current.buffer = None;
         server.pointer_motion(60.0, 125.0, 3);
-        assert!(server.pointer.resizing.is_none());
+        assert!(server.pointer.resizing().is_none());
     }
 
     #[test]
@@ -1427,7 +1468,7 @@ mod tests {
         assert_eq!(
             server
                 .pointer
-                .resizing
+                .resizing()
                 .map(|r| (r.surface, r.frame.x, r.frame.width)),
             Some((surface, 200, 100))
         );

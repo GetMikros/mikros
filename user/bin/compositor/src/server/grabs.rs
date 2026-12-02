@@ -4,6 +4,7 @@
 //! events, and the compositor keeps at least 32 pixels of the window's top
 //! edge inside the work area.
 
+use super::seat::Grab;
 use super::tiles::{Target, target_at};
 use super::{ClientId, Role, Server, SurfaceId};
 use crate::server::Rect;
@@ -79,11 +80,11 @@ impl Server {
             (self.pointer.y as i32).saturating_sub(window.frame.y),
         );
 
-        self.pointer.moving = Some(Move {
+        self.pointer.grab = Some(Grab::Move(Move {
             surface,
             offset,
             button,
-        });
+        }));
         self.leave_pointer_focus();
     }
 
@@ -146,33 +147,44 @@ impl Server {
     /// a window that was resized is told its final size at once
     /// (MIKSPEC-0074.R30).
     pub(super) fn end_grabs(&mut self) {
-        self.pointer.moving = None;
-        self.pointer.handle = None;
-        let Some(resize) = self.pointer.resizing.take() else {
-            return;
-        };
-
-        if let Some(xdg) = self
-            .surfaces
-            .get_mut(&resize.surface)
-            .and_then(|s| s.xdg.as_mut())
-        {
-            xdg.resizing = false;
-        }
-        self.send_final_size(resize.surface);
+        self.finish_grab();
     }
 
-    /// Whether a window is moved or resized.
+    /// Ends the grab that the pointer holds, whichever it is, without the
+    /// effect of the release of its button: a moved window is not snapped,
+    /// and the clients of the windows that a resize or a handle resized are
+    /// told their final sizes at once (MIKSPEC-0074.R30).
+    pub(super) fn finish_grab(&mut self) {
+        match self.pointer.grab.take() {
+            Some(Grab::Resize(resize)) => {
+                if let Some(xdg) = self
+                    .surfaces
+                    .get_mut(&resize.surface)
+                    .and_then(|s| s.xdg.as_mut())
+                {
+                    xdg.resizing = false;
+                }
+                self.send_final_size(resize.surface);
+            }
+            Some(Grab::Handle(handle)) => {
+                for id in self.windows.tiles.members(handle.group) {
+                    self.send_final_size(id);
+                }
+            }
+            Some(Grab::Move(_)) | None => {}
+        }
+    }
+
+    /// Whether the pointer holds a window that it moves or resizes, or a
+    /// handle.
     pub(super) fn grabbing(&self) -> bool {
-        self.pointer.moving.is_some()
-            || self.pointer.resizing.is_some()
-            || self.pointer.handle.is_some()
+        self.pointer.grab.is_some()
     }
 
     /// Puts the window that moves where the pointer holds it, kept in the
     /// work area, and says whether a window moves.
     pub(super) fn move_with_pointer(&mut self) -> bool {
-        let Some(moving) = self.pointer.moving else {
+        let Some(moving) = self.pointer.moving() else {
             return false;
         };
 
@@ -181,7 +193,7 @@ impl Server {
             .into_iter()
             .find(|w| w.surface == moving.surface)
         else {
-            self.pointer.moving = None;
+            self.pointer.grab = None;
             return false;
         };
 
@@ -197,10 +209,10 @@ impl Server {
     /// Ends the move of a window when `button` is the button that moved it,
     /// and says whether it did.
     pub(super) fn end_move(&mut self, button: u32) -> bool {
-        let Some(moving) = self.pointer.moving.filter(|m| m.button == button) else {
+        let Some(moving) = self.pointer.moving().filter(|m| m.button == button) else {
             return false;
         };
-        self.pointer.moving = None;
+        self.pointer.grab = None;
         // A window released at a snap target of the output is snapped or
         // maximized (MIKSPEC-0074.R34).
         let screen = self.screen.unwrap_or((0, 0));

@@ -877,14 +877,14 @@ mod tests {
         server.buffer_sizes.insert(99, (100, 50));
         server.move_window(surface, 100, 100);
         let frame = server.windows().into_iter().next().unwrap().frame;
-        server.pointer.resizing = Some(Resize {
+        server.pointer.grab = Some(crate::server::seat::Grab::Resize(Resize {
             surface,
             edges: 8,
             frame,
             pointer: (200, 125),
             button: 0x110,
             asked: (frame.width, frame.height),
-        });
+        }));
 
         server
             .surfaces
@@ -931,10 +931,10 @@ mod tests {
         server.pointer_motion(150.0, 0.0, 1);
         server.pointer_button_of("a", 0x110, true, 2);
         server.start_move(surface, 0x110);
-        assert!(server.pointer.moving.is_some());
+        assert!(server.pointer.moving().is_some());
         // The pointer is at the top edge, where a release maximizes.
         server.pointer_device_gone("a", 3);
-        assert!(server.pointer.moving.is_none());
+        assert!(server.pointer.moving().is_none());
         let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
         assert!(!xdg.maximized);
         assert!(configures(&events(&client, &mut server)).is_empty());

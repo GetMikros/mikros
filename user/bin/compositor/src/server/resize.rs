@@ -10,6 +10,7 @@
 use super::grabs::{
     BOTTOM, BTN_LEFT, INSIDE, LEFT, RIGHT, TOP, band_edges, nearest_corner, resize_frame,
 };
+use super::seat::Grab;
 use super::{ClientId, Rect, Role, Server, SurfaceId};
 
 /// A window that the pointer resizes: the frame it had, the pointer's
@@ -67,14 +68,14 @@ impl Server {
             }
         });
 
-        self.pointer.resizing = Some(Resize {
+        self.pointer.grab = Some(Grab::Resize(Resize {
             surface,
             edges,
             frame: window.frame,
             pointer: (self.pointer.x as i32, self.pointer.y as i32),
             button,
             asked: (window.frame.width, window.frame.height),
-        });
+        }));
 
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.resizing = true;
@@ -86,7 +87,7 @@ impl Server {
     /// makes, and asks its client for the size, and says whether a window is
     /// resized.
     pub(super) fn resize_with_pointer(&mut self) -> bool {
-        let Some(resize) = self.pointer.resizing else {
+        let Some(resize) = self.pointer.resizing() else {
             return false;
         };
         let mapped = self.windows().iter().any(|w| w.surface == resize.surface);
@@ -116,7 +117,7 @@ impl Server {
 
         let size = (frame.width, frame.height);
         if size != resize.asked {
-            if let Some(r) = self.pointer.resizing.as_mut() {
+            if let Some(Grab::Resize(r)) = self.pointer.grab.as_mut() {
                 r.asked = size;
             }
             self.ask_size(resize.surface, size);
@@ -128,19 +129,10 @@ impl Server {
     /// it, tells the client its last size without the resizing state, and
     /// says whether it did.
     pub(super) fn end_resize(&mut self, button: u32) -> bool {
-        let Some(resize) = self.pointer.resizing.filter(|r| r.button == button) else {
+        if self.pointer.resizing().is_none_or(|r| r.button != button) {
             return false;
-        };
-        self.pointer.resizing = None;
-
-        if let Some(xdg) = self
-            .surfaces
-            .get_mut(&resize.surface)
-            .and_then(|s| s.xdg.as_mut())
-        {
-            xdg.resizing = false;
         }
-        self.send_final_size(resize.surface);
+        self.finish_grab();
         true
     }
 
@@ -241,7 +233,7 @@ impl Server {
     /// window while Super is held.
     pub(super) fn press_resizes(&mut self, button: u32) -> bool {
         // One grab at a time.
-        if self.pointer.moving.is_some() || self.pointer.resizing.is_some() {
+        if self.pointer.grab.is_some() {
             return false;
         }
 

@@ -4,6 +4,7 @@
 //! are resized together.
 
 use super::layout::Direction;
+use super::seat::Grab;
 use super::{Rect, Server, SurfaceId};
 
 /// How wide the area of a handle is across its gap, in logical pixels
@@ -113,10 +114,10 @@ pub struct Fill {
 /// A handle that the pointer drags.
 #[derive(Clone, Debug)]
 pub(super) struct Handle {
-    group: u32,
+    pub group: u32,
     path: Vec<bool>,
     direction: Direction,
-    button: u32,
+    pub button: u32,
 }
 
 /// The rectangle of a gap widened to `AREA` across and centered on it, along
@@ -180,7 +181,7 @@ impl Server {
         let point = (self.pointer.x as i32, self.pointer.y as i32);
 
         let mut hover = self.windows.tiles.hover.borrow_mut();
-        let trigger = if let Some(h) = &self.pointer.handle {
+        let trigger = if let Some(h) = self.pointer.handle() {
             Some(((h.group, h.path.clone()), true))
         } else if let Some((key, until)) = hover.keyboard.clone().filter(|(_, u)| *u > now) {
             let _ = until;
@@ -235,12 +236,12 @@ impl Server {
             return false;
         };
 
-        self.pointer.handle = Some(Handle {
+        self.pointer.grab = Some(Grab::Handle(Handle {
             group,
             path,
             direction,
             button,
-        });
+        }));
         self.leave_pointer_focus();
         true
     }
@@ -255,7 +256,7 @@ impl Server {
     /// windows of its group to the slots that follow, and says whether a
     /// handle is dragged.
     pub(super) fn handle_with_pointer(&mut self) -> bool {
-        let Some(handle) = self.pointer.handle.clone() else {
+        let Some(handle) = self.pointer.handle().cloned() else {
             return false;
         };
         let to = match handle.direction {
@@ -310,12 +311,10 @@ impl Server {
     /// and says whether it did. The clients of the windows are told their
     /// final sizes at once (MIKSPEC-0074.R30).
     pub(super) fn end_handle(&mut self, button: u32) -> bool {
-        let Some(handle) = self.pointer.handle.take_if(|h| h.button == button) else {
+        if self.pointer.handle().is_none_or(|h| h.button != button) {
             return false;
-        };
-        for id in self.windows.tiles.members(handle.group) {
-            self.send_final_size(id);
         }
+        self.finish_grab();
         true
     }
 }
@@ -351,10 +350,22 @@ mod tests {
         for (x, handle) in [(630.0, true), (649.0, true), (629.0, false), (650.0, false)] {
             server.pointer_motion(x, 400.0, 1);
             server.pointer_button(BTN_LEFT, true, 2);
-            assert_eq!(server.pointer.handle.is_some(), handle, "{x}");
+            assert_eq!(server.pointer.handle().is_some(), handle, "{x}");
             server.pointer_button(BTN_LEFT, false, 3);
-            assert!(server.pointer.handle.is_none());
+            assert!(server.pointer.handle().is_none());
         }
+    }
+
+    #[test]
+    fn the_loss_of_the_device_that_drags_a_handle_ends_the_drag() {
+        let mut server = fitted();
+        server.pointer_motion(640.0, 400.0, 1);
+        server.pointer_button_of("mouse", BTN_LEFT, true, 2);
+        assert!(server.pointer.handle().is_some());
+
+        server.pointer_device_gone("mouse", 3);
+        assert!(server.pointer.handle().is_none());
+        assert!(!server.grabbing());
     }
 
     #[test]
@@ -419,14 +430,14 @@ mod tests {
         // handle's, even on the edge of a window.
         server.pointer_motion(634.0, 400.0, 1);
         server.pointer_button(BTN_LEFT, true, 2);
-        assert!(server.pointer.handle.is_some());
+        assert!(server.pointer.handle().is_some());
 
         server.pointer_motion(400.0, 400.0, 3);
         assert_eq!(frame(&server, 1).width, 400 - 3 - 6);
         assert_eq!(frame(&server, 3).x, 400 + 3);
         assert_eq!(frame(&server, 3).width, 1280 - 6 - 403);
         server.pointer_button(BTN_LEFT, false, 4);
-        assert!(server.pointer.handle.is_none());
+        assert!(server.pointer.handle().is_none());
     }
 
     fn chord(server: &mut Server, keys: &[u32]) {
@@ -463,11 +474,11 @@ mod tests {
         let mut server = fitted();
         server.pointer_motion(500.0, 400.0, 1);
         server.pointer_button(BTN_LEFT, true, 2);
-        assert!(server.pointer.handle.is_none());
+        assert!(server.pointer.handle().is_none());
         server.pointer_button(BTN_LEFT, false, 3);
         server.pointer_motion(648.0, 400.0, 4);
         server.pointer_button(BTN_LEFT, true, 5);
-        assert!(server.pointer.handle.is_none());
+        assert!(server.pointer.handle().is_none());
     }
 
     #[test]
@@ -477,7 +488,7 @@ mod tests {
         server.move_window(2, 600, 300);
         server.pointer_motion(640.0, 400.0, 1);
         server.pointer_button(BTN_LEFT, true, 2);
-        assert!(server.pointer.handle.is_none());
+        assert!(server.pointer.handle().is_none());
     }
 
     #[test]
