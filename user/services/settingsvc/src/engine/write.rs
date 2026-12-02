@@ -52,14 +52,24 @@ impl Engine {
 
         for (key, was) in before {
             let now = self.current(user, &declared, &key);
-            if let (Some((value, source)), true) = (now.clone(), now != was) {
-                notices.push(Notice {
-                    user: Some(user),
-                    key,
-                    value,
-                    source,
-                });
+            if now == was {
+                continue;
             }
+            // Interim, until a clarification of how a removal is reported:
+            // the key of an app without a schema that is gone has an empty
+            // text with the source DEFAULT, which that app never has.
+            let gone = (Value::Text(String::new()), Source::Default);
+            let (value, source) = match (now, declared.is_none()) {
+                (Some(now), _) => now,
+                (None, true) => gone,
+                (None, false) => continue,
+            };
+            notices.push(Notice {
+                user: Some(user),
+                key,
+                value,
+                source,
+            });
         }
         notices
     }
@@ -377,8 +387,11 @@ mod tests {
         let long = [("long".to_string(), text(&"a".repeat(1025)))];
         assert_eq!(engine.set(&c, &long), Err(Error::InvalidValue));
 
-        engine.reset(&c, &["note".to_string()]).unwrap();
+        let removed = engine.reset(&c, &["note".to_string()]).unwrap();
         assert_eq!(engine.get(&c, "note"), Err(Error::UnknownKey));
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].value, text(""));
+        assert_eq!(removed[0].source, Source::Default);
     }
 
     #[test]
