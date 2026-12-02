@@ -1,4 +1,4 @@
-//! The command line (MIKSPEC-0109.R12).
+//! The command line (MIKSPEC-0109.R13).
 
 use std::path::PathBuf;
 
@@ -9,15 +9,26 @@ pub enum Command {
     Rust,
 }
 
+/// How the folder is laid out, and whose schema it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Form {
+    /// The folder of a package: a `settings.yaml` and its `l10n/` folder,
+    /// of the owner that is named.
+    Package { owner: String },
+    /// A folder laid out as `/system/share/settings`, with the file of
+    /// each owner. The commands that write name the owner whose file they
+    /// write the accessors of.
+    Image { owner: Option<String> },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
     pub command: Command,
     pub folder: PathBuf,
+    pub form: Form,
     /// The folder that the generated file goes to, for the commands that
     /// write one.
     pub out: Option<PathBuf>,
-    /// Whether the schema is read as a first-party one.
-    pub first_party: bool,
 }
 
 /// The arguments after the name of the program. The error is what the
@@ -31,13 +42,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         None => return Err("no command".into()),
     };
 
-    let mut folder = None;
-    let mut out = None;
-    let mut first_party = false;
+    let (mut folder, mut out, mut owner, mut image) = (None, None, None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--out" => out = Some(args.next().ok_or("`--out` needs a folder")?.into()),
-            "--first-party" => first_party = true,
+            "--owner" => owner = Some(args.next().ok_or("`--owner` needs an ID")?),
+            "--image" => image = true,
             option if option.starts_with("--") => {
                 return Err(format!("unknown option `{option}`"));
             }
@@ -47,15 +57,26 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     }
 
     let folder = folder.ok_or("no folder")?;
+    let form = form(command, image, owner)?;
     match (command, &out) {
         (Command::Check, Some(_)) => Err("`check` writes nothing, so it takes no `--out`".into()),
         (Command::Rust, None) => Err("`rust` needs `--out`".into()),
         _ => Ok(Args {
             command,
             folder,
+            form,
             out,
-            first_party,
         }),
+    }
+}
+
+fn form(command: Command, image: bool, owner: Option<String>) -> Result<Form, String> {
+    match (image, command, owner) {
+        (false, _, Some(owner)) => Ok(Form::Package { owner }),
+        (false, _, None) => Err("a package needs `--owner`".into()),
+        (true, Command::Check, Some(_)) => Err("`check --image` takes no `--owner`".into()),
+        (true, Command::Rust, None) => Err("`rust --image` needs `--owner`".into()),
+        (true, _, owner) => Ok(Form::Image { owner }),
     }
 }
 
@@ -68,13 +89,28 @@ mod tests {
     }
 
     #[test]
-    fn a_command_has_a_folder_and_options() {
-        let parsed = args(&["rust", "app", "--out", "gen", "--first-party"]).unwrap();
+    fn a_package_has_a_folder_an_owner_and_options() {
+        let parsed = args(&["rust", "app", "--owner", "app.test", "--out", "gen"]).unwrap();
         assert_eq!(parsed.command, Command::Rust);
         assert_eq!(parsed.folder, PathBuf::from("app"));
         assert_eq!(parsed.out, Some(PathBuf::from("gen")));
-        assert!(parsed.first_party);
-        assert!(!args(&["check", "app"]).unwrap().first_party);
+        let owner = "app.test".to_string();
+        assert_eq!(parsed.form, Form::Package { owner });
+    }
+
+    #[test]
+    fn the_image_form_names_an_owner_only_for_the_command_that_writes() {
+        let check = args(&["check", "share", "--image"]).unwrap();
+        assert_eq!(check.form, Form::Image { owner: None });
+        let rust = args(&["rust", "share", "--image", "--owner", "a", "--out", "x"]).unwrap();
+        assert_eq!(
+            rust.form,
+            Form::Image {
+                owner: Some("a".into())
+            }
+        );
+        assert!(args(&["check", "share", "--image", "--owner", "a"]).is_err());
+        assert!(args(&["rust", "share", "--image", "--out", "x"]).is_err());
     }
 
     #[test]
@@ -82,10 +118,11 @@ mod tests {
         assert!(args(&[]).is_err());
         assert!(args(&["build", "app"]).is_err());
         assert!(args(&["check"]).is_err());
-        assert!(args(&["check", "a", "b"]).is_err());
-        assert!(args(&["check", "a", "--fast"]).is_err());
-        assert!(args(&["check", "a", "--out", "x"]).is_err());
-        assert!(args(&["rust", "a"]).is_err());
-        assert!(args(&["rust", "a", "--out"]).is_err());
+        assert!(args(&["check", "app"]).is_err());
+        assert!(args(&["check", "a", "b", "--owner", "x"]).is_err());
+        assert!(args(&["check", "a", "--owner", "x", "--first-party"]).is_err());
+        assert!(args(&["check", "a", "--owner", "x", "--out", "y"]).is_err());
+        assert!(args(&["rust", "a", "--owner", "x"]).is_err());
+        assert!(args(&["rust", "a", "--owner"]).is_err());
     }
 }

@@ -1,5 +1,5 @@
 //! The program that turns the `settings.yaml` of an app into the typed
-//! accessors that its code uses (MIKSPEC-0109.R8, MIKSPEC-0109.R12).
+//! accessors that its code uses (MIKSPEC-0109.R13, MIKSPEC-0109.R14).
 //!
 //! It exits with 0 when the files hold no error, with 1 when they do, and
 //! with 2 when it could not do what it was asked.
@@ -11,9 +11,10 @@ mod literal;
 mod names;
 mod rust;
 
-use accessor::NameProblem;
-use cli::{Args, Command};
-use mikros_schema::{Problem, Schema};
+use accessor::{Accessor, NameProblem};
+use cli::{Args, Command, Form};
+use folder::Loaded;
+use mikros_schema::Problem;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -32,23 +33,37 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, String> {
     let args = cli::parse(std::env::args().skip(1))?;
-    let loaded = folder::load(&args.folder, args.first_party)?;
-    let file = args.folder.join(folder::FILE);
-    let problems = &loaded.parsed.problems;
-    problems
-        .iter()
-        .for_each(|p| eprintln!("{}", describe(&file, p)));
-
-    let Some(schema) = loaded.parsed.schema.as_ref() else {
-        return Ok(ExitCode::from(1));
-    };
-    if problems.iter().any(|p| !p.warning) {
+    let loaded = folder::load(&args.folder, &args.form)?;
+    let mut failed = false;
+    for one in &loaded {
+        failed |= !report(one);
+    }
+    if failed {
         return Ok(ExitCode::from(1));
     }
     match args.command {
         Command::Check => Ok(ExitCode::SUCCESS),
-        Command::Rust => generate(&args, schema),
+        Command::Rust => generate(&args, &loaded),
     }
+}
+
+/// Prints the problems of a file, and the problems of its names when the
+/// file has no error. Whether the file is without an error.
+fn report(one: &Loaded) -> bool {
+    let file = one.file.display();
+    for problem in &one.parsed.problems {
+        eprintln!("{}", describe(&one.file, problem));
+    }
+    let mut valid = !one.parsed.problems.iter().any(|p| !p.warning);
+    if valid
+        && let Some(schema) = &one.parsed.schema
+        && let Err(found) = accessor::accessors(schema)
+    {
+        let lines = found.iter().map(name_line);
+        lines.for_each(|line| eprintln!("{file}: error: {line}"));
+        valid = false;
+    }
+    valid && one.parsed.schema.is_some()
 }
 
 /// One line for a problem: the file, the line, whether it is an error, its
@@ -62,27 +77,32 @@ fn describe(file: &Path, problem: &Problem) -> String {
         .to_string()
 }
 
-fn generate(args: &Args, schema: &Schema) -> Result<ExitCode, String> {
-    let list = match accessor::accessors(schema) {
-        Ok(list) => list,
-        Err(found) => {
-            found
-                .iter()
-                .for_each(|p| eprintln!("settingsgen: {}", name_line(p)));
-            return Ok(ExitCode::from(1));
-        }
-    };
-    let out = args.out.as_deref().ok_or("`rust` needs `--out`")?;
-    write(&out.join(RUST_FILE), &rust::generate(&list))?;
-    Ok(ExitCode::SUCCESS)
-}
-
 /// The code of a problem with names, the keys and the name.
 fn name_line(problem: &NameProblem) -> String {
     let keys = problem.keys.join(", ");
     format!("{} {keys} {}", problem.code, problem.name)
         .trim_end()
         .to_string()
+}
+
+fn generate(args: &Args, loaded: &[Loaded]) -> Result<ExitCode, String> {
+    let wanted = match &args.form {
+        Form::Package { owner } => owner,
+        Form::Image { owner } => owner.as_ref().ok_or("`rust --image` needs `--owner`")?,
+    };
+    let one = loaded
+        .iter()
+        .find(|one| &one.owner == wanted)
+        .ok_or_else(|| format!("no schema of the owner `{wanted}`"))?;
+    let schema = one
+        .parsed
+        .schema
+        .as_ref()
+        .ok_or("the schema was not read")?;
+    let list: Vec<Accessor> = accessor::accessors(schema).map_err(|_| "names")?;
+    let out = args.out.as_deref().ok_or("`rust` needs `--out`")?;
+    write(&out.join(RUST_FILE), &rust::generate(&list))?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Writes `text` to `path`, in a folder that it creates, and leaves a file

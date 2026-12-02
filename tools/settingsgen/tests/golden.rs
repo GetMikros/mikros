@@ -1,7 +1,7 @@
 //! The file that the program writes for the fixture of the client library
 //! is the one that is committed there, and that library's tests use
 //! (MIKSPEC-0109.R8). After a change of the program, write the file again
-//! with `settingsgen rust user/lib/settings/tests/accessors --out
+//! with `settingsgen rust user/lib/settings/tests/accessors --owner app.test --out
 //! user/lib/settings/tests/accessors`.
 
 use std::path::Path;
@@ -19,6 +19,8 @@ fn the_committed_accessors_are_what_the_program_writes() {
     let status = Command::new(env!("CARGO_BIN_EXE_settingsgen"))
         .args([
             "rust",
+            "--owner",
+            "app.test",
             fixture.to_str().unwrap(),
             "--out",
             out.to_str().unwrap(),
