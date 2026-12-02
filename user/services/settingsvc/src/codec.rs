@@ -2,7 +2,7 @@
 //! the CRC-32C of everything before it, which is in the last four bytes.
 
 use crate::crc::crc32c;
-use crate::store::{Registered, SchemaFile, Store, Values};
+use mikros_prefs::store::{Registered, SchemaFile, Store, Values};
 use mikros_schema::Value;
 
 const MAGIC: &[u8; 4] = b"MSET";

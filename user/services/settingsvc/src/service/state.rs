@@ -2,9 +2,9 @@
 //! connections that events go to (MIKSPEC-0108.R10).
 
 use super::convert::{admin_entries_out, entries_out, origin_out};
-use crate::engine::{Client, Engine, Entry, Notice};
-use crate::rate::Rate;
-use crate::watch::{self, Event, Origin, Watches};
+use mikros_prefs::engine::{Client, Engine, Entry, Notice};
+use mikros_prefs::rate::Rate;
+use mikros_prefs::watch::{self, Event, Origin, Watches};
 use mikros_rt::interfaces::mikros::settings::{
     AdminAsyncServer, AdminEntry, PreferencesAsyncServer,
 };
@@ -181,7 +181,7 @@ impl State {
                     source: super::convert::source_out(
                         value
                             .as_ref()
-                            .map_or(crate::engine::Source::Default, |(_, s)| *s),
+                            .map_or(mikros_prefs::engine::Source::Default, |(_, s)| *s),
                     ),
                 })
                 .collect();

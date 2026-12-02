@@ -1,7 +1,7 @@
 //! Between the types of the protocol and those of the core.
 
-use crate::engine::{Entry, Error, KeyInfo, Source};
-use crate::watch::Origin;
+use mikros_prefs::engine::{Entry, Error, KeyInfo, Source};
+use mikros_prefs::watch::Origin;
 use mikros_rt::interfaces::mikros::settings as wire;
 use mikros_schema::{Kind, Protection, Scope, Value};
 

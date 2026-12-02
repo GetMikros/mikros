@@ -4,7 +4,7 @@
 use super::convert::{changes_in, entries_out, entry_out, error_out};
 use super::memory;
 use super::state::{Peer, Shared};
-use crate::engine::{Client, Notice};
+use mikros_prefs::engine::{Client, Notice};
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::ServerEnd;
 use mikros_rt::interfaces::mikros::service::ClientIdentity;

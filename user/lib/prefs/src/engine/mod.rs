@@ -2,7 +2,6 @@
 //! MIKSPEC-0108.R8): the values of the layers resolved for a key, and the
 //! keys of one app that its clients see.
 
-use crate::disk::{Disk, WriteError};
 use crate::store::{Store, Values};
 use mikros_schema::{Definition, Key, Scope, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,15 +72,18 @@ struct Registered {
     text: Vec<u8>,
 }
 
+/// Why a generation could not be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteError {
+    /// The file system is full or read-only.
+    NoSpace,
+    /// The file system cannot be reached, or failed in another way.
+    Unavailable,
+}
+
 /// Where a new generation of the store goes (MIKSPEC-0108.R4).
 pub trait Persist {
     fn write(&mut self, store: &Store) -> Result<(), WriteError>;
-}
-
-impl Persist for Disk {
-    fn write(&mut self, store: &Store) -> Result<(), WriteError> {
-        Disk::write(self, store)
-    }
 }
 
 /// A key whose value changed, for the watchers (MIKSPEC-0108.R10).
@@ -96,7 +98,6 @@ pub struct Notice {
 }
 
 mod admin;
-#[cfg(target_os = "mikros")]
 pub use admin::KeyInfo;
 mod schemas;
 mod transient;

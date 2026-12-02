@@ -3,7 +3,8 @@
 //! as a new generation and only then answered.
 
 use crate::codec::{self, Bad};
-use crate::store::Store;
+use mikros_prefs::engine::{Persist, WriteError};
+use mikros_prefs::store::Store;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -13,23 +14,19 @@ const KEEP_BAD: usize = 4;
 /// How many good generations are kept.
 const KEEP: usize = 2;
 
-/// Why a generation could not be written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriteError {
-    /// The file system is full or read-only.
-    NoSpace,
-    /// The file system cannot be reached, or failed in another way.
-    Unavailable,
+/// Why a write failed, as the engine sees it.
+fn write_error(error: &io::Error) -> WriteError {
+    match error.kind() {
+        io::ErrorKind::StorageFull
+        | io::ErrorKind::QuotaExceeded
+        | io::ErrorKind::ReadOnlyFilesystem => WriteError::NoSpace,
+        _ => WriteError::Unavailable,
+    }
 }
 
-impl From<&io::Error> for WriteError {
-    fn from(error: &io::Error) -> WriteError {
-        match error.kind() {
-            io::ErrorKind::StorageFull
-            | io::ErrorKind::QuotaExceeded
-            | io::ErrorKind::ReadOnlyFilesystem => WriteError::NoSpace,
-            _ => WriteError::Unavailable,
-        }
+impl Persist for Disk {
+    fn write(&mut self, store: &Store) -> Result<(), WriteError> {
+        Disk::write(self, store)
     }
 }
 
@@ -151,7 +148,7 @@ impl Disk {
 
         if let Err(error) = written {
             let _ = fs::remove_file(&temp);
-            return Err(WriteError::from(&error));
+            return Err(write_error(&error));
         }
         self.next = n + 1;
         self.prune();
@@ -304,7 +301,7 @@ mod tests {
     #[test]
     fn a_failure_is_no_space_or_unavailable() {
         use io::ErrorKind::*;
-        let kind = |k| WriteError::from(&io::Error::from(k));
+        let kind = |k| write_error(&io::Error::from(k));
         assert_eq!(kind(StorageFull), WriteError::NoSpace);
         assert_eq!(kind(ReadOnlyFilesystem), WriteError::NoSpace);
         assert_eq!(kind(NotFound), WriteError::Unavailable);

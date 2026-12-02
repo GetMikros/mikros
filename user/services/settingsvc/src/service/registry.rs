@@ -4,7 +4,7 @@
 use super::convert::error_out;
 use super::memory;
 use super::state::Shared;
-use crate::store::SchemaFile;
+use mikros_prefs::store::SchemaFile;
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::ServerEnd;
 use mikros_rt::interfaces::mikros::service::ClientIdentity;

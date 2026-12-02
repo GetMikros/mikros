@@ -6,6 +6,7 @@ license = "MPL-2.0"
 publish = false
 
 [dependencies]
+mikros-prefs = { path = "../../lib/prefs" }
 mikros-schema = { path = "../../lib/schema" }
 
 [target.'cfg(target_os = "mikros")'.dependencies]

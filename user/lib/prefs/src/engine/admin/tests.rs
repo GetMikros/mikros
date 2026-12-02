@@ -1,6 +1,6 @@
 use super::super::support::*;
 use super::*;
-use crate::disk::WriteError;
+use crate::engine::WriteError;
 use mikros_schema::Protection;
 
 /// An engine for `app.a` with an open key, a hidden key, a key of the

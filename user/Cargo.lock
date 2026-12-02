@@ -1131,6 +1131,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikros-prefs"
+version = "0.0.0"
+dependencies = [
+ "mikros-schema",
+]
+
+[[package]]
 name = "mikros-printf"
 version = "0.0.0"
 
@@ -1791,6 +1798,7 @@ dependencies = [
 name = "settingsvc"
 version = "0.0.0"
 dependencies = [
+ "mikros-prefs",
  "mikros-rt",
  "mikros-schema",
 ]

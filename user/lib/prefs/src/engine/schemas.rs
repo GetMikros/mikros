@@ -207,8 +207,8 @@ fn migrate(store: &mut Store, schema: &Schema) {
 mod tests {
     use super::super::support::*;
     use super::*;
-    use crate::disk::WriteError;
     use crate::engine::Source as Layer;
+    use crate::engine::WriteError;
     use mikros_schema::Value;
 
     fn files(version: u32, settings: &str) -> Vec<SchemaFile> {

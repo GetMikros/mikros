@@ -10,9 +10,9 @@ mod preferences;
 mod registry;
 mod state;
 
-use crate::disk::{Disk, WriteError};
-use crate::engine::{Engine, Persist};
-use crate::store::Store;
+use crate::disk::Disk;
+use mikros_prefs::engine::{Engine, Persist, WriteError};
+use mikros_prefs::store::Store;
 use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::service::{
