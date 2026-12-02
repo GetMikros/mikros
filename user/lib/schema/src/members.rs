@@ -58,6 +58,20 @@ pub const OPTION: &[&str] = &["value", "label", "description", "image", "light",
 pub const OPTIONS_FROM: &[&str] = &["kind", "path", "pattern", "protocol", "method"];
 pub const OWNER_METHOD: &[&str] = &["protocol", "get", "set", "permission"];
 pub const CONDITION: &[&str] = &["key", "equals", "not_equals"];
+pub const SECTION: &[&str] = &["id", "label", "order"];
+pub const PAGE: &[&str] = &["page", "label", "icon", "sections"];
+pub const EXPANDER: &[&str] = &[
+    "expander",
+    "label",
+    "icon",
+    "open",
+    "summary_keys",
+    "place",
+    "enabled_when",
+    "order",
+];
+pub const NOTE: &[&str] = &["note", "level", "icon", "label", "place", "order"];
+pub const LINK: &[&str] = &["link", "label", "place", "order"];
 
 impl Reader<'_> {
     /// Warns of each member of `map` that is not in `allowed`.

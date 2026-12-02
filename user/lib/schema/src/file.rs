@@ -1,6 +1,7 @@
 //! A schema file as a whole (MIKSPEC-0107.R1, MIKSPEC-0107.R12,
 //! MIKSPEC-0107.R13, MIKSPEC-0107.R14).
 
+use crate::layout::Entry;
 use crate::members;
 use crate::options::{Opt, Sets};
 use crate::problem::{Code, Problem};
@@ -34,6 +35,8 @@ pub struct Schema {
     pub icon: Option<String>,
     pub schema_version: Option<u64>,
     pub settings: Vec<Setting>,
+    /// The entries of `layout`, when the file has one.
+    pub layout: Option<Vec<Entry>>,
 }
 
 /// The result of reading a file: the schema when it has no error, and the
@@ -99,12 +102,14 @@ fn schema(r: &mut Reader<'_>, root: &Node, source: &Source<'_>) -> Option<Schema
 
     let sets = option_sets(r, &map);
     let settings = settings(r, &map, &sets, schema_version);
+    let layout = r.layout(&map);
     Some(Schema {
         owner: source.owner.into(),
         name: r.text_of(&map, "name", None),
         icon: r.text_of(&map, "icon", None),
         schema_version,
         settings,
+        layout,
     })
 }
 

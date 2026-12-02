@@ -350,7 +350,7 @@ impl Reader<'_> {
         }))
     }
 
-    fn condition(&mut self, map: &Map<'_>, key: Option<&str>) -> Option<Condition> {
+    pub(crate) fn condition(&mut self, map: &Map<'_>, key: Option<&str>) -> Option<Condition> {
         let node = map.get("enabled_when")?;
         let inner = self.map(node, key)?;
         self.check_members(&inner, members::CONDITION, key);

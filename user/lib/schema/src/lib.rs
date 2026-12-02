@@ -10,6 +10,7 @@ mod decimal;
 mod file;
 mod key;
 mod kinds;
+mod layout;
 mod members;
 mod options;
 mod problem;
@@ -18,10 +19,13 @@ mod setting;
 mod value;
 
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod tests;
 
 pub use file::{Parsed, Schema, Source, parse};
 pub use key::{Key, KeyError, MAX_KEY};
+pub use layout::{Entry, Section};
 pub use options::{Choices, Opt};
 pub use problem::{Code, Problem};
 pub use setting::{Condition, OwnerMethod, Setting, View};

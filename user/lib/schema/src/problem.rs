@@ -36,6 +36,7 @@ pub enum Code {
     KeyNotInLayout,
     HiddenKeyInLayout,
     L10nUnknownId,
+    PageEntryInFirstParty,
     UnknownMember,
 }
 
@@ -74,6 +75,7 @@ impl Code {
             Code::KeyNotInLayout => "key_not_in_layout",
             Code::HiddenKeyInLayout => "hidden_key_in_layout",
             Code::L10nUnknownId => "l10n_unknown_id",
+            Code::PageEntryInFirstParty => "page_entry_in_first_party",
             Code::UnknownMember => "unknown_member",
         }
     }
