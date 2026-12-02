@@ -563,10 +563,12 @@ impl Server {
         if rect.width < 1 || rect.height < 1 {
             return;
         }
-        let was_maximized = std::mem::replace(&mut xdg.maximized, false);
+        let was_maximized = xdg.maximized;
 
         // What it had before it was maximized or snapped is what it goes
-        // back to.
+        // back to. It is read while the window is still maximized: the window
+        // layer gives a window that is no longer maximized its old place and
+        // forgets the frame whenever it looks.
         let kept = self.with_window(surface, |w| {
             if was_maximized || w.place.slot().is_some() {
                 w.place.free()
@@ -577,6 +579,9 @@ impl Server {
         let Some(kept) = kept.flatten() else {
             return;
         };
+        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
+            xdg.maximized = false;
+        }
 
         self.unsnap(surface);
         let group = self.windows.tiles.create(layout);

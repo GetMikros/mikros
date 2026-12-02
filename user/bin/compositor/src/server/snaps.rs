@@ -9,6 +9,7 @@
 
 use super::layout::{Layout, MAX_SLOTS, Place};
 use super::tiles::Slot;
+use super::windows::Placement;
 use super::{Rect, Server, SurfaceId};
 use crate::server::layout::Direction;
 
@@ -354,10 +355,23 @@ impl Server {
             }
             Choice::NewLayout => self.snap_to_layout(surface, target),
             choice => {
+                // The frame that a maximized window goes back to is read
+                // while it is maximized, and given to the slot it gets.
+                let free = maximized
+                    .then(|| self.with_window(surface, |w| w.place.free()))
+                    .flatten()
+                    .flatten();
                 if maximized {
                     self.windows_leave_maximized(surface);
                 }
                 self.run_choice(surface, choice);
+                if let Some(free) = free {
+                    self.with_window(surface, |w| {
+                        if let Some(slot) = w.place.slot() {
+                            w.place = Placement::Tiled { slot, free };
+                        }
+                    });
+                }
                 if maximized {
                     self.finish_leaving_maximized(surface);
                 }
@@ -596,6 +610,36 @@ mod tests {
         server.surfaces.get_mut(&4).unwrap().xdg = Some(xdg);
         server.windows();
         assert!(server.groups_are_contiguous());
+    }
+
+    #[test]
+    fn a_maximized_window_that_is_snapped_keeps_the_frame_it_goes_back_to() {
+        let maximized = |server: &Server| server.surfaces[&1].xdg.as_ref().unwrap().maximized;
+
+        // No group yet: the window gets the slot of a new layout.
+        let mut server = server(&[1]);
+        server.move_window(1, 200, 100);
+        let free = frame(&server, 1);
+        server.maximize_window(1);
+        server.place_window(1, Place::Left);
+        assert!(!maximized(&server));
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
+        assert!(server.restore_window(1));
+        assert_eq!(frame(&server, 1), free);
+
+        // A group on top has the slot empty: the window takes it.
+        let mut server = self::server(&[1, 2]);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+        server.move_window(1, 200, 100);
+        let free = frame(&server, 1);
+        server.maximize_window(1);
+        server.place_window(1, Place::Left);
+        assert!(!maximized(&server));
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
+        assert!(server.restore_window(1));
+        assert_eq!(frame(&server, 1), free);
     }
 
     #[test]
