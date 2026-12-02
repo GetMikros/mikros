@@ -54,6 +54,8 @@ impl Watches {
 
     /// Opens a watch of every key that starts with `prefix`, with its full
     /// key, for an administrator.
+    /// Until the administrator's protocol is served.
+    #[allow(dead_code)]
     pub fn open_admin(&mut self, connection: u64, user: u32, prefix: &str) -> Result<u64, Error> {
         self.add(connection, user, prefix.to_string(), String::new())
     }

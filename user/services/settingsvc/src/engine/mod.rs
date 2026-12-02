@@ -36,6 +36,8 @@ pub enum Error {
     UnknownKey,
     InvalidValue,
     NotAllowed,
+    /// Until the administrator's protocol asks the broker.
+    #[allow(dead_code)]
     Denied,
     NoSpace,
     Unavailable,
@@ -124,6 +126,8 @@ impl Engine {
 
     /// Makes `declared` the schema of `owner` for `user`, which is
     /// `ALL_USERS` for every user, in place of one that was there.
+    /// Until schemas are read and registered.
+    #[allow(dead_code)]
     pub fn set_schema(&mut self, owner: &str, user: u32, declared: Declared) {
         let list = self.schemas.entry(owner.to_string()).or_default();
         list.retain(|r| r.user != user);
