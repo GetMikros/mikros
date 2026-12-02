@@ -104,7 +104,7 @@ impl Server {
 
     /// Puts the window of `surface` in `slot` of a group, which keeps the
     /// frame it has to restore.
-    fn hold(&mut self, surface: SurfaceId, slot: Slot) {
+    pub(super) fn hold(&mut self, surface: SurfaceId, slot: Slot) {
         self.windows.tiles.put(slot, surface);
         self.with_window(surface, |w| w.place.tile(slot, w.frame));
     }
@@ -112,7 +112,7 @@ impl Server {
     /// The window of `surface` takes `slot`, and the window that was in it,
     /// if any, the slot that the first held or, if it held none, leaves its
     /// group (MIKSPEC-0074.R39).
-    fn take_slot(&mut self, surface: SurfaceId, slot: Slot) {
+    pub(super) fn take_slot(&mut self, surface: SurfaceId, slot: Slot) {
         let held = self.with_window(surface, |w| w.place.slot()).flatten();
         let occupant = self.windows.tiles.occupant(slot).filter(|&o| o != surface);
 
@@ -139,6 +139,20 @@ impl Server {
             Part::Lower => Direction::Horizontal,
             _ => Direction::Vertical,
         };
+        self.carve_slot(surface, slot, direction, part == Part::Left);
+    }
+
+    /// Divides the slot `slot` in two by `direction`, and the window of
+    /// `surface` takes the first part when `first` is set and the second
+    /// otherwise. The slot that it held stays empty, and the other part is
+    /// kept for the window that held `slot`, if there was one.
+    pub(super) fn carve_slot(
+        &mut self,
+        surface: SurfaceId,
+        slot: Slot,
+        direction: Direction,
+        first: bool,
+    ) {
         let occupant = self.windows.tiles.occupant(slot);
         if let Some(held) = self.with_window(surface, |w| w.place.untile()).flatten() {
             self.windows.tiles.vacate(held);
@@ -152,22 +166,22 @@ impl Server {
         }
 
         let group = slot.group;
-        let first = Slot {
+        let first_part = Slot {
             group,
             index: slot.index,
         };
-        let second = Slot {
+        let second_part = Slot {
             group,
             index: slot.index + 1,
         };
-        if part == Part::Left {
+        if first {
             // The window that held the slot goes to the second part.
             if let Some(other) = occupant {
-                self.hold(other, second);
+                self.hold(other, second_part);
             }
-            self.hold(surface, first);
+            self.hold(surface, first_part);
         } else {
-            self.hold(surface, second);
+            self.hold(surface, second_part);
         }
         for id in self.windows.tiles.members(group) {
             self.fit_to_slot(id);

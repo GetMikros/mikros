@@ -260,6 +260,30 @@ impl Tiles {
         )
     }
 
+    /// What the rules for a snap see of every group, for a work area of
+    /// `area` (MIKSPEC-0074.R59).
+    pub(super) fn infos(&self, area: Rect) -> Vec<super::snaps::GroupInfo> {
+        use super::snaps::{GroupInfo, SlotInfo};
+        let groups = self.groups.borrow();
+        groups
+            .iter()
+            .map(|g| GroupInfo {
+                id: g.id,
+                slots: g
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .map(|(index, holder)| SlotInfo {
+                        index,
+                        role: g.layout.place_of(index, area),
+                        holder: *holder,
+                        sibling: g.layout.sibling_of(index),
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
     /// Merges the slot `slot` and the other part of its split into one slot
     /// (`Layout::collapse`), when that other part holds no window. The window
     /// of `slot`, if any, holds the merged slot, and the windows of the later

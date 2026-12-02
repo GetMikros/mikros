@@ -36,6 +36,7 @@ mod scene;
 mod seat;
 mod shape;
 mod shell;
+mod snaps;
 
 mod settings;
 mod subsurface;
