@@ -83,7 +83,21 @@ impl Shared {
     }
 }
 
+/// A handle that does not keep the connection alive.
+#[derive(Clone)]
+pub struct WeakSettings(Weak<Shared>);
+
+impl WeakSettings {
+    pub fn upgrade(&self) -> Option<Settings> {
+        self.0.upgrade().map(Settings)
+    }
+}
+
 impl Settings {
+    pub fn downgrade(&self) -> WeakSettings {
+        WeakSettings(Arc::downgrade(&self.0))
+    }
+
     pub fn new(defaults: Defaults, backend: Arc<dyn Backend>) -> Settings {
         Settings(Arc::new(Shared {
             core: Mutex::new(Core::new(defaults)),
@@ -198,6 +212,11 @@ impl Settings {
     /// A try to connect failed at `now`.
     pub fn connect_failed(&self, now: i64) {
         self.0.lock().connect_failed(now);
+    }
+
+    /// When the next thing is due.
+    pub fn next_wake(&self) -> Option<i64> {
+        self.0.lock().next_wake()
     }
 
     /// What to do at `now` and when to ask again.

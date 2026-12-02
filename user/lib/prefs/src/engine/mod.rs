@@ -82,7 +82,7 @@ pub enum WriteError {
 }
 
 /// Where a new generation of the store goes (MIKSPEC-0108.R4).
-pub trait Persist {
+pub trait Persist: Send {
     fn write(&mut self, store: &Store) -> Result<(), WriteError>;
 }
 
@@ -329,14 +329,45 @@ impl Engine {
 pub(crate) mod support {
     use super::*;
     use mikros_schema::{Kind, Protection};
-    use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
+    use std::sync::{Arc, Mutex, MutexGuard};
+
+    /// A value that is shared and can be read and changed through a
+    /// reference, from any thread, like `Rc<RefCell<T>>` that the tests
+    /// were written with.
+    #[derive(Default)]
+    pub struct Shared<T>(Arc<Mutex<T>>);
+
+    impl<T> Clone for Shared<T> {
+        fn clone(&self) -> Shared<T> {
+            Shared(self.0.clone())
+        }
+    }
+
+    impl<T> Shared<T> {
+        pub fn borrow(&self) -> MutexGuard<'_, T> {
+            self.0.lock().unwrap()
+        }
+
+        pub fn borrow_mut(&self) -> MutexGuard<'_, T> {
+            self.0.lock().unwrap()
+        }
+    }
+
+    impl<T: Copy> Shared<T> {
+        pub fn get(&self) -> T {
+            *self.0.lock().unwrap()
+        }
+
+        pub fn set(&self, value: T) {
+            *self.0.lock().unwrap() = value;
+        }
+    }
 
     /// A store that writes into memory, and fails when told to.
     #[derive(Default, Clone)]
     pub struct Fake {
-        pub written: Rc<RefCell<Vec<Store>>>,
-        pub fail: Rc<Cell<Option<WriteError>>>,
+        pub written: Shared<Vec<Store>>,
+        pub fail: Shared<Option<WriteError>>,
     }
 
     impl Persist for Fake {

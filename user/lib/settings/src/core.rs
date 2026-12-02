@@ -128,10 +128,18 @@ impl Core {
             actions.push(Action::SendTransient(batch));
         }
 
+        Poll {
+            actions,
+            wake: self.next_wake(),
+        }
+    }
+
+    /// When the next thing is due: a try to connect or a send of transient
+    /// changes.
+    pub fn next_wake(&self) -> Option<i64> {
         let connecting = (!self.attempting).then(|| self.link.next_wake()).flatten();
         let sending = self.link.is_up().then(|| self.outbox.next_wake()).flatten();
-        let wake = [connecting, sending].into_iter().flatten().min();
-        Poll { actions, wake }
+        [connecting, sending].into_iter().flatten().min()
     }
 }
 
