@@ -196,6 +196,18 @@ fn option_sets_stand_for_their_lists() {
 }
 
 #[test]
+fn a_member_that_nothing_lists_is_a_warning() {
+    let text = format!(
+        "version: 1\nowner: {OWNER}\nextra: 1\nsettings:\n  - {{key: a, type: bool, default: true, colour: red}}\n  - {{key: b, type: int, default: 1, enabled_when: {{key: a, equals: true, also: 1}}}}\n"
+    );
+    let parsed = read(&text, true);
+    let warnings: Vec<_> = parsed.problems.iter().filter(|p| p.warning).collect();
+    assert_eq!(warnings.len(), 3, "{:?}", parsed.problems);
+    assert!(warnings.iter().all(|p| p.code.name() == "unknown_member"));
+    assert!(parsed.schema.is_some());
+}
+
+#[test]
 fn an_enumeration_has_one_source_of_options() {
     let neither = one("  - {key: a, type: enum, default: x}\n", true);
     assert_eq!(codes(&neither), ["invalid_options"]);

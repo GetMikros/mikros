@@ -1,0 +1,71 @@
+//! The members that each object of a schema file may have, which a member
+//! outside them is reported for as the warning `unknown_member`
+//! (MIKSPEC-0107.R17).
+//!
+//! MIKSPEC-0107 has no single table of them: these lists are read from
+//! R1, R3 to R12 and R16 and kept in this one place, so that a corrected
+//! list is a change of one line.
+
+use crate::problem::Code;
+use crate::read::Reader;
+use mikros_yaml::Map;
+
+pub const FILE: &[&str] = &[
+    "version",
+    "owner",
+    "name",
+    "icon",
+    "schema_version",
+    "option_sets",
+    "settings",
+    "layout",
+];
+
+pub const SETTING: &[&str] = &[
+    "key",
+    "type",
+    "default",
+    "scope",
+    "protection",
+    "hidden",
+    "read_permission",
+    "owner_method",
+    "view",
+    "label",
+    "description",
+    "unit",
+    "min",
+    "max",
+    "step",
+    "max_length",
+    "min_count",
+    "max_count",
+    "options",
+    "options_from",
+    "names",
+    "custom",
+    "keywords",
+    "enabled_when",
+    "place",
+    "expander",
+    "order",
+    "since",
+    "renamed_from",
+    "deprecated",
+];
+
+pub const OPTION: &[&str] = &["value", "label", "description", "image", "light", "dark"];
+pub const OPTIONS_FROM: &[&str] = &["kind", "path", "pattern", "protocol", "method"];
+pub const OWNER_METHOD: &[&str] = &["protocol", "get", "set", "permission"];
+pub const CONDITION: &[&str] = &["key", "equals", "not_equals"];
+
+impl Reader<'_> {
+    /// Warns of each member of `map` that is not in `allowed`.
+    pub fn check_members(&mut self, map: &Map<'_>, allowed: &[&str], key: Option<&str>) {
+        for entry in map.0 {
+            if !allowed.contains(&entry.key.as_str()) {
+                self.warning(Code::UnknownMember, entry.line, key);
+            }
+        }
+    }
+}

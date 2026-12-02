@@ -1,5 +1,6 @@
 //! Options and colours of a setting (MIKSPEC-0107.R8).
 
+use crate::members;
 use crate::problem::Code;
 use crate::read::Reader;
 use alloc::collections::BTreeMap;
@@ -144,6 +145,7 @@ impl Reader<'_> {
         key: Option<&str>,
     ) -> Option<Opt> {
         let map = self.map(node, key)?;
+        self.check_members(&map, members::OPTION, key);
         let value = self.required_text(&map, "value", node.line, key)?;
         if value.len() > value_limit {
             self.problem(Code::InvalidBounds, node.line, key);
@@ -192,6 +194,7 @@ impl Reader<'_> {
     /// `options_from` as a folder or a method of the owner.
     pub fn choices_from(&mut self, node: &Node, key: Option<&str>) -> Option<Choices> {
         let map = self.map(node, key)?;
+        self.check_members(&map, members::OPTIONS_FROM, key);
         let kind = self.required_text(&map, "kind", node.line, key)?;
 
         match kind.as_str() {

@@ -3,6 +3,7 @@
 
 use crate::key::Key;
 use crate::kinds::Type;
+use crate::members;
 use crate::options::{Choices, Sets};
 use crate::problem::Code;
 use crate::read::Reader;
@@ -138,6 +139,7 @@ impl Reader<'_> {
 
     fn setting_inside(&mut self, node: &Node, sets: &Sets) -> Option<Setting> {
         let map = self.map(node, None)?;
+        self.check_members(&map, members::SETTING, None);
         let text = self.required_text(&map, "key", node.line, None)?;
         let key = self.setting_key(&text, node.line)?;
         let name = Some(key.as_str());
@@ -338,6 +340,7 @@ impl Reader<'_> {
             return Some(None);
         };
         let inner = self.map(node, key)?;
+        self.check_members(&inner, members::OWNER_METHOD, key);
 
         Some(Some(OwnerMethod {
             protocol: self.required_text(&inner, "protocol", line, key)?,
@@ -350,6 +353,7 @@ impl Reader<'_> {
     fn condition(&mut self, map: &Map<'_>, key: Option<&str>) -> Option<Condition> {
         let node = map.get("enabled_when")?;
         let inner = self.map(node, key)?;
+        self.check_members(&inner, members::CONDITION, key);
         let on = self.required_text(&inner, "key", node.line, key)?;
         let equals = inner.get("equals").and_then(|n| self.scalar(n, key));
         let not_equals = inner.get("not_equals").and_then(|n| self.scalar(n, key));

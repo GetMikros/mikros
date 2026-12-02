@@ -10,6 +10,7 @@ mod decimal;
 mod file;
 mod key;
 mod kinds;
+mod members;
 mod options;
 mod problem;
 mod read;

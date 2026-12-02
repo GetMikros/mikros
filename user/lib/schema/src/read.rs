@@ -35,6 +35,16 @@ impl<'a> Reader<'a> {
         });
     }
 
+    /// A warning, which does not make the file invalid.
+    pub fn warning(&mut self, code: Code, line: usize, key: Option<&str>) {
+        self.problems.push(Problem {
+            code,
+            line,
+            key: key.map(ToString::to_string),
+            warning: true,
+        });
+    }
+
     /// The longest label, in bytes (MIKSPEC-0107.R13).
     pub fn label_limit(&self) -> usize {
         if self.first_party { 256 } else { 160 }

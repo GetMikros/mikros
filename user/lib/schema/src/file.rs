@@ -1,6 +1,7 @@
 //! A schema file as a whole (MIKSPEC-0107.R1, MIKSPEC-0107.R12,
 //! MIKSPEC-0107.R13, MIKSPEC-0107.R14).
 
+use crate::members;
 use crate::options::{Opt, Sets};
 use crate::problem::{Code, Problem};
 use crate::read::Reader;
@@ -72,6 +73,7 @@ pub fn parse(bytes: &[u8], source: &Source<'_>) -> Parsed {
 
 fn schema(r: &mut Reader<'_>, root: &Node, source: &Source<'_>) -> Option<Schema> {
     let map = r.map(root, None)?;
+    r.check_members(&map, members::FILE, None);
 
     match map.get("version") {
         Some(v) if v.integer(1, 1).is_ok() => {}
