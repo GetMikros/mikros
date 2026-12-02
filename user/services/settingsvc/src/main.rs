@@ -11,5 +11,6 @@ mod crc;
 mod disk;
 mod engine;
 mod store;
+mod watch;
 
 fn main() {}
