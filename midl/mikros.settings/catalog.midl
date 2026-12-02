@@ -1,0 +1,136 @@
+// MIKSPEC-0107.R15
+
+library mikros.settings;
+
+type ValueType = enum : u32 {
+    BOOL = 1; INT = 2; NUMBER = 3; STRING = 4;
+    ENUM = 5; MULTI_ENUM = 6; COLOR = 7;
+};
+
+type View = enum : u32 {
+    SWITCH = 1; CHECKBOX = 2; SLIDER_VALUE = 3; SLIDER = 4; STEPPER = 5;
+    DROPDOWN = 6; RADIO = 7; CARDS = 8; IMAGE_CARDS = 9; CHECKBOXES = 10;
+    TEXT = 11; MULTILINE = 12; SWATCHES = 13;
+};
+
+type NoteLevel = enum : u32 { INFO = 1; WARNING = 2; };
+type OptionsKind = enum : u32 { FOLDER = 1; OWNER = 2; };
+
+type OptionDef = table {
+    1: value string<128>;
+    2: label string<256>;
+    3: description string<512>;
+    4: image string<256>;
+    5: light string<8>;
+    6: dark string<8>;
+};
+
+type Condition = table {
+    1: key string<256>;
+    2: equals Value;
+    3: not_equals Value;
+};
+
+type OwnerMethod = table {
+    1: protocol string<128>;
+    2: get string<64>;
+    3: set string<64>;
+    4: permission string<64>;
+};
+
+type OptionsFrom = table {
+    1: kind OptionsKind;
+    2: path string<256>;
+    3: pattern string<64>;
+    4: protocol string<128>;
+    5: method string<64>;
+};
+
+type SettingDef = table {
+    1: key string<256>;
+    2: type ValueType;
+    3: scope Scope;
+    4: protection Protection;
+    5: hidden bool;
+    6: view View;
+
+    7: label string<256>;
+    8: description string<512>;
+    9: unit string<16>;
+    10: min f64;
+    11: max f64;
+    12: step f64;
+    13: max_length u32;
+    14: min_count u32;
+    15: max_count u32;
+
+    16: options vector<OptionDef, 256>;
+    17: custom bool;
+    18: default Value;
+    19: keywords vector<string<64>, 16>;
+    20: enabled_when Condition;
+    21: owner_method OwnerMethod;
+    22: page string<128>;
+    23: section string<64>;
+    24: expander string<64>;
+    25: order u32;
+    26: options_from OptionsFrom;
+};
+
+type PageDef = table {
+    1: id string<128>;
+    2: label string<256>;
+    3: description string<512>;
+    4: icon string<256>;
+    5: keywords vector<string<64>, 16>;
+    6: order u32;
+    7: apps_page bool;
+};
+
+type SectionDef = table {
+    1: page string<128>;
+    2: id string<64>;
+    3: label string<256>;
+    4: order u32;
+};
+
+type ExpanderDef = table {
+    1: page string<128>;
+    2: section string<64>;
+    3: id string<64>;
+    4: label string<256>;
+    5: icon string<64>;
+    6: open bool;
+    7: summary_keys vector<string<256>, 8>;
+    8: enabled_when Condition;
+    9: order u32;
+};
+
+type NoteDef = table {
+    1: page string<128>;
+    2: section string<64>;
+    3: id string<64>;
+    4: level NoteLevel;
+    5: icon string<64>;
+    6: label string<512>;
+    7: order u32;
+};
+
+type LinkDef = table {
+    1: page string<128>;
+    2: section string<64>;
+    3: target string<128>;
+    4: label string<256>;
+    5: order u32;
+};
+
+type Catalog = table {
+    1: version u64;
+    2: pages vector<PageDef, 512>;
+    3: sections vector<SectionDef, 4096>;
+    4: expanders vector<ExpanderDef, 4096>;
+    5: notes vector<NoteDef, 4096>;
+    6: links vector<LinkDef, 1024>;
+    7: settings vector<SettingDef, 65536>;
+    8: languages vector<string<16>, 64>;
+};

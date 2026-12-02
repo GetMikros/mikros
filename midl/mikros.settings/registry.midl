@@ -1,0 +1,17 @@
+// MIKSPEC-0108.R14
+
+library mikros.settings;
+
+type File = struct {
+    name string<64>;
+    data handle<MemoryObject, READ | MAP>;
+    size u64;
+};
+
+protocol Registry {
+    @1 RegisterSchema(owner string<128>, user u32, files vector<File, 64>)
+        -> () error SettingsError;
+    @2 UnregisterSchema(owner string<128>, user u32, keep_values bool)
+        -> () error SettingsError;
+    @3 UserRemoved(user u32) -> () error SettingsError;
+};
