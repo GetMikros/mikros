@@ -4,6 +4,7 @@
 //! corner of the output.
 
 use super::layout::{Layout, Place};
+use super::windows::Placement;
 use super::{Rect, Server, SurfaceId};
 use std::cell::{Cell, RefCell};
 
@@ -404,7 +405,7 @@ impl Server {
     /// Takes the window of `surface` out of its slot, so that it is no longer
     /// snapped (MIKSPEC-0074.R34).
     pub(super) fn unsnap(&self, surface: SurfaceId) {
-        if let Some(slot) = self.with_window(surface, |w| w.snapped.take()).flatten() {
+        if let Some(slot) = self.with_window(surface, |w| w.place.untile()).flatten() {
             self.windows.tiles.vacate(slot);
         }
     }
@@ -422,7 +423,7 @@ impl Server {
     /// The other windows of the tile group of the window of `surface`
     /// (MIKSPEC-0074.R39).
     pub(super) fn group_mates(&self, surface: SurfaceId) -> Vec<SurfaceId> {
-        let Some(slot) = self.with_window(surface, |w| w.snapped).flatten() else {
+        let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
             return Vec::new();
         };
         let mut members = self.windows.tiles.members(slot.group);
@@ -454,7 +455,7 @@ impl Server {
     /// Where the window of `surface` lies in its layout, when it holds a
     /// slot.
     pub(super) fn place_of(&self, surface: SurfaceId) -> Option<Place> {
-        let slot = self.with_window(surface, |w| w.snapped).flatten()?;
+        let slot = self.with_window(surface, |w| w.place.slot()).flatten()?;
         self.windows.tiles.place(slot, self.work_area())
     }
 
@@ -486,8 +487,8 @@ impl Server {
         // What it had before it was maximized or snapped is what it goes
         // back to.
         let kept = self.with_window(surface, |w| {
-            if was_maximized || w.snapped.is_some() {
-                w.restore
+            if was_maximized || w.place.slot().is_some() {
+                w.place.free()
             } else {
                 Some(w.frame)
             }
@@ -503,10 +504,7 @@ impl Server {
         };
         let slot = Slot { group, index };
         self.windows.tiles.put(slot, surface);
-        self.with_window(surface, |w| {
-            w.restore = Some(kept);
-            w.snapped = Some(slot);
-        });
+        self.with_window(surface, |w| w.place = Placement::Tiled { slot, free: kept });
 
         let frame = self
             .slot_frame(slot, min)
@@ -527,7 +525,7 @@ impl Server {
         let snapped: Vec<(SurfaceId, Slot)> = self
             .windows()
             .into_iter()
-            .filter_map(|w| Some((w.surface, w.snapped?)))
+            .filter_map(|w| Some((w.surface, w.place.slot()?)))
             .collect();
 
         for (surface, slot) in snapped {
@@ -680,7 +678,7 @@ pub(super) mod tests {
         for (id, index) in [(1, 0), (3, 1)] {
             let slot = Slot { group, index };
             server.windows.tiles.put(slot, id);
-            server.with_window(id, |w| w.snapped = Some(slot));
+            server.with_window(id, |w| w.place.tile(slot, w.frame));
         }
         server
     }

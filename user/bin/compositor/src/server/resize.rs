@@ -63,8 +63,8 @@ impl Server {
 
         // Resizing ends a snap, which the frame before it is not kept for.
         self.with_window(surface, |w| {
-            if w.snapped.take().is_some() {
-                w.restore = None;
+            if w.place.slot().is_some() {
+                w.place.reset();
             }
         });
 

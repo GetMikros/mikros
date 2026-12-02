@@ -205,7 +205,7 @@ impl Server {
         }
 
         let group = window
-            .and_then(|w| w.snapped)
+            .and_then(|w| w.place.slot())
             .map(|slot| (slot.group, self.slot_in_thousandths(slot)))
             .unwrap_or_default();
 

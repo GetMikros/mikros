@@ -76,7 +76,7 @@ impl Server {
     /// Fits the window of `surface` to the slot that it holds: its frame
     /// and its client's size.
     pub(super) fn fit_to_slot(&mut self, surface: SurfaceId) {
-        let Some(slot) = self.with_window(surface, |w| w.snapped).flatten() else {
+        let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
             return;
         };
         let min = self
@@ -95,7 +95,7 @@ impl Server {
     /// slot's hold, which another window has taken: it goes back to the
     /// frame it had before it was snapped.
     fn free_from_slot(&mut self, surface: SurfaceId) {
-        self.with_window(surface, |w| w.snapped = None);
+        self.with_window(surface, |w| w.place.untile());
         if let Some(before) = self.take_restore(surface) {
             self.set_frame(surface, before);
             self.ask_size(surface, (before.width, before.height));
@@ -106,17 +106,14 @@ impl Server {
     /// frame it has to restore.
     fn hold(&mut self, surface: SurfaceId, slot: Slot) {
         self.windows.tiles.put(slot, surface);
-        self.with_window(surface, |w| {
-            w.restore.get_or_insert(w.frame);
-            w.snapped = Some(slot);
-        });
+        self.with_window(surface, |w| w.place.tile(slot, w.frame));
     }
 
     /// The window of `surface` takes `slot`, and the window that was in it,
     /// if any, the slot that the first held or, if it held none, leaves its
     /// group (MIKSPEC-0074.R39).
     fn take_slot(&mut self, surface: SurfaceId, slot: Slot) {
-        let held = self.with_window(surface, |w| w.snapped).flatten();
+        let held = self.with_window(surface, |w| w.place.slot()).flatten();
         let occupant = self.windows.tiles.occupant(slot).filter(|&o| o != surface);
 
         self.hold(surface, slot);
@@ -143,7 +140,7 @@ impl Server {
             _ => Direction::Vertical,
         };
         let occupant = self.windows.tiles.occupant(slot);
-        if let Some(held) = self.with_window(surface, |w| w.snapped.take()).flatten() {
+        if let Some(held) = self.with_window(surface, |w| w.place.untile()).flatten() {
             self.windows.tiles.vacate(held);
         }
 
@@ -151,7 +148,7 @@ impl Server {
             return;
         };
         for (id, at) in moved {
-            self.with_window(id, |w| w.snapped = Some(at));
+            self.with_window(id, |w| w.place.tile(at, w.frame));
         }
 
         let group = slot.group;
@@ -180,7 +177,7 @@ impl Server {
     /// Applies the rules of a release of the window of `surface` with the
     /// pointer at `point` where no snap target is (MIKSPEC-0074.R39).
     pub(super) fn drop_on_slots(&mut self, surface: SurfaceId, point: (i32, i32)) {
-        let held = self.with_window(surface, |w| w.snapped).flatten();
+        let held = self.with_window(surface, |w| w.place.slot()).flatten();
         let Some((slot, rect)) = self.slot_at(point) else {
             self.leave_group(surface);
             return;

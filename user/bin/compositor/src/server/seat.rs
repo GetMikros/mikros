@@ -1106,11 +1106,14 @@ mod tests {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         chord(&mut server, &[125, 105]);
-        let slot = server.with_window(surface, |w| w.snapped).flatten();
+        let slot = server.with_window(surface, |w| w.place.slot()).flatten();
         assert!(slot.is_some());
 
         chord(&mut server, &[125, 105]);
-        assert_eq!(server.with_window(surface, |w| w.snapped).flatten(), slot);
+        assert_eq!(
+            server.with_window(surface, |w| w.place.slot()).flatten(),
+            slot
+        );
         assert_eq!(frame(&server), (6, 6, 631, 788));
     }
 

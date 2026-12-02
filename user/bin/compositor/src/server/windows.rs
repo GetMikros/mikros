@@ -21,6 +21,77 @@ const MAXIMIZED_GAP: i32 = 6;
 const CASCADE: i32 = 32;
 const NEAR: i32 = 8;
 
+/// How a window stands to the slots of tile groups, and the frame that it
+/// goes back to. The three states are the only ones that exist: a window
+/// that holds a slot always has a frame to go back to, and a free window
+/// has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Placement {
+    /// Neither in a slot nor with a frame to go back to.
+    #[default]
+    Free,
+    /// Not in a slot, but with the frame that it had before it was
+    /// maximized, made fullscreen or snapped, which it goes back to.
+    Away { free: Rect },
+    /// In `slot` of a layout (MIKSPEC-0074.R34), with `free` to go back to.
+    Tiled {
+        slot: super::tiles::Slot,
+        free: Rect,
+    },
+}
+
+impl Placement {
+    /// The slot that the window holds, if it holds one.
+    pub(super) fn slot(self) -> Option<super::tiles::Slot> {
+        match self {
+            Placement::Tiled { slot, .. } => Some(slot),
+            _ => None,
+        }
+    }
+
+    /// The frame that the window goes back to, if it has one.
+    pub(super) fn free(self) -> Option<Rect> {
+        match self {
+            Placement::Free => None,
+            Placement::Away { free } | Placement::Tiled { free, .. } => Some(free),
+        }
+    }
+
+    /// The window holds `slot`. It goes back to the frame it already had
+    /// to go back to, or to `frame` when it had none.
+    pub(super) fn tile(&mut self, slot: super::tiles::Slot, frame: Rect) {
+        let free = self.free().unwrap_or(frame);
+        *self = Placement::Tiled { slot, free };
+    }
+
+    /// The window leaves its slot, keeping the frame that it goes back to,
+    /// and says which slot it held.
+    pub(super) fn untile(&mut self) -> Option<super::tiles::Slot> {
+        match *self {
+            Placement::Tiled { slot, free } => {
+                *self = Placement::Away { free };
+                Some(slot)
+            }
+            _ => None,
+        }
+    }
+
+    /// The window has `frame` to go back to unless it has one already.
+    pub(super) fn keep(&mut self, frame: Rect) {
+        if *self == Placement::Free {
+            *self = Placement::Away { free: frame };
+        }
+    }
+
+    /// The window is free again, with no slot and no frame to go back to.
+    /// It says which frame it had to go back to.
+    pub(super) fn reset(&mut self) -> Option<Rect> {
+        let free = self.free();
+        *self = Placement::Free;
+        free
+    }
+}
+
 /// A mapped toplevel and its frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
@@ -29,10 +100,10 @@ pub struct Window {
     /// Whether the window is minimized: not drawn, and not a place for
     /// focus, but still a window.
     pub minimized: bool,
-    /// Where the window lay before it was maximized or made fullscreen,
-    /// which it goes back to.
-    pub(super) restore: Option<Rect>,
-
+    /// The slot that the window holds, until it is moved, resized,
+    /// maximized or restored, and the frame that it goes back to
+    /// (MIKSPEC-0074.R34).
+    pub(super) place: Placement,
     /// Whether the window demands attention: it was mapped below the
     /// focused window, and has not had the keyboard focus since.
     pub attention: bool,
@@ -40,9 +111,6 @@ pub struct Window {
     /// the window's buffer is of another size, until a buffer of that size
     /// comes (MIKSPEC-0074.R15). The buffer's size gives it otherwise.
     pub target: Option<(i32, i32)>,
-    /// The slot of a layout that the window holds, until it is moved,
-    /// resized, maximized or restored (MIKSPEC-0074.R34).
-    pub snapped: Option<super::tiles::Slot>,
 }
 
 /// The windows, bottom first.
@@ -254,10 +322,10 @@ impl Server {
 
                 match corner {
                     Some(corner) => {
-                        if let Some(slot) = w.snapped.take() {
+                        if let Some(slot) = w.place.untile() {
                             self.windows.tiles.vacate(slot);
                         }
-                        w.restore.get_or_insert(before);
+                        w.place.keep(before);
                         (w.frame.x, w.frame.y) = corner;
                         // The size is the buffer's, which the client draws
                         // at the size it was asked for.
@@ -268,8 +336,8 @@ impl Server {
 
                     None => {
                         // A snapped window keeps the frame it had before.
-                        if w.snapped.is_none()
-                            && let Some(r) = w.restore.take()
+                        if w.place.slot().is_none()
+                            && let Some(r) = w.place.reset()
                         {
                             (w.frame.x, w.frame.y) = (r.x, r.y);
                         }
@@ -280,7 +348,7 @@ impl Server {
             }
             None => {
                 // A closed window leaves its slot empty (MIKSPEC-0074.R39).
-                if let Some(slot) = w.snapped {
+                if let Some(slot) = w.place.slot() {
                     self.windows.tiles.vacate(slot);
                 }
                 false
@@ -320,10 +388,9 @@ impl Server {
                 surface: id,
                 frame,
                 minimized,
-                restore: None,
+                place: Placement::Free,
                 attention: !focus,
                 target: None,
-                snapped: None,
             };
 
             if focus {
@@ -445,17 +512,17 @@ impl Server {
             .map(change)
     }
 
-    /// The frame that the window of `surface` had before it was maximized
-    /// or made fullscreen, which it no longer goes back to.
+    /// The frame that the window of `surface` had before it was maximized,
+    /// made fullscreen or snapped, which it no longer goes back to: the
+    /// window leaves its slot, if it holds one, and is free.
     pub(super) fn take_restore(&self, surface: SurfaceId) -> Option<Rect> {
         self.windows();
-        self.windows
-            .stack
-            .borrow_mut()
-            .iter_mut()
-            .find(|w| w.surface == surface)?
-            .restore
-            .take()
+        let mut stack = self.windows.stack.borrow_mut();
+        let window = stack.iter_mut().find(|w| w.surface == surface)?;
+        if let Some(slot) = window.place.untile() {
+            self.windows.tiles.vacate(slot);
+        }
+        window.place.reset()
     }
 
     /// Gives the window of `surface` the frame `frame`, whose size it keeps
@@ -550,6 +617,39 @@ pub(super) mod tests {
     use super::super::xdg::XdgState;
     use super::super::{BufferId, Surface};
     use super::*;
+
+    #[test]
+    fn a_placement_keeps_the_frame_it_goes_back_to_until_it_is_reset() {
+        use super::super::tiles::Slot;
+        let rect = |x| Rect {
+            x,
+            y: 0,
+            width: 100,
+            height: 50,
+        };
+        let slot = Slot { group: 1, index: 0 };
+        let mut place = Placement::default();
+        assert_eq!((place.slot(), place.free()), (None, None));
+
+        // A window that holds a slot goes back to the frame it had then,
+        // and holding another slot does not change that.
+        place.tile(slot, rect(1));
+        place.tile(Slot { group: 1, index: 1 }, rect(2));
+        assert_eq!(place.free(), Some(rect(1)));
+        assert_eq!(place.slot().map(|s| s.index), Some(1));
+
+        // Leaving the slot keeps the frame, and so does keeping another.
+        assert_eq!(place.untile().map(|s| s.index), Some(1));
+        place.keep(rect(3));
+        assert_eq!((place.slot(), place.free()), (None, Some(rect(1))));
+
+        assert_eq!(place.reset(), Some(rect(1)));
+        assert_eq!(place, Placement::Free);
+        // Without a frame, keeping one gives it.
+        place.keep(rect(3));
+        assert_eq!(place.free(), Some(rect(3)));
+        assert_eq!(place.untile(), None);
+    }
 
     pub(in super::super) fn toplevel(
         server: &mut Server,

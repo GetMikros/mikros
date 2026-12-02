@@ -136,7 +136,7 @@ impl Server {
         let mut out = Vec::new();
 
         for (index, &surface) in items.iter().enumerate() {
-            let Some(slot) = self.with_window(surface, |w| w.snapped).flatten() else {
+            let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
                 continue;
             };
             let slots = self.windows.tiles.slots_of(slot.group, area);

@@ -63,7 +63,7 @@ impl Server {
         }
 
         let snapped = self
-            .with_window(surface, |w| w.snapped.is_some())
+            .with_window(surface, |w| w.place.slot().is_some())
             .unwrap_or(false);
         if xdg.maximized || snapped {
             self.restore_for_move(surface);
@@ -104,10 +104,10 @@ impl Server {
         // A window of a tile group keeps its slot and its group while it is
         // moved, and the frame to restore with it (MIKSPEC-0074.R39).
         let held = self
-            .with_window(surface, |w| w.snapped.is_some())
+            .with_window(surface, |w| w.place.slot().is_some())
             .unwrap_or(false);
         let before = if held && !maximized {
-            self.with_window(surface, |w| w.restore).flatten()
+            self.with_window(surface, |w| w.place.free()).flatten()
         } else {
             self.take_restore(surface)
         };

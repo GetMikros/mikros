@@ -306,7 +306,7 @@ impl Server {
         direction: Direction,
         back: bool,
     ) -> bool {
-        let Some(slot) = self.with_window(surface, |w| w.snapped).flatten() else {
+        let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
             return false;
         };
         let area = self.work_area();
@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn a_gap_next_to_an_empty_slot_has_no_handle() {
         let mut server = fitted();
-        let slot = server.with_window(3, |w| w.snapped).flatten().unwrap();
+        let slot = server.with_window(3, |w| w.place.slot()).flatten().unwrap();
         server.windows.tiles.vacate(slot);
 
         server.pointer_motion(640.0, 400.0, 1);
@@ -419,7 +419,7 @@ mod tests {
         for (id, index) in [(1, 0), (2, 1), (3, 2), (4, 3)] {
             let slot = Slot { group, index };
             server.windows.tiles.put(slot, id);
-            server.with_window(id, |w| w.snapped = Some(slot));
+            server.with_window(id, |w| w.place.tile(slot, w.frame));
             server.fit_to_slot(id);
         }
 

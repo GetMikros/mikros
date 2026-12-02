@@ -55,7 +55,7 @@ impl Server {
             .is_some_and(|x| x.maximized);
 
         let snapped = self
-            .with_window(surface, |w| w.snapped.is_some())
+            .with_window(surface, |w| w.place.slot().is_some())
             .unwrap_or(false);
         if !maximized && !snapped {
             return false;
