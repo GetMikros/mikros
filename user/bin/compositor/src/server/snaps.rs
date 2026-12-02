@@ -58,12 +58,29 @@ pub(super) enum Choice {
     Take { slot: Slot },
     /// It exchanges slots with another window of its group.
     Exchange { with: Slot },
-    /// It splits the slot of a group that is not its own in two, takes the
-    /// upper part, or the lower when `first` is not set, and leaves the
-    /// other part to the window that held the slot.
-    CarveOther { slot: Slot, first: bool },
+    /// It splits the slot of a group that is not its own in two by
+    /// `direction`, takes the first part or the second, and leaves the other
+    /// part to the window that held the slot.
+    CarveOther {
+        slot: Slot,
+        direction: Direction,
+        first: bool,
+    },
     /// It gets the slot of a new layout, which is a new group.
     NewLayout,
+}
+
+/// The slots that split in two give a part with the role `target`, a quarter:
+/// the role of the slot, the direction of the split and whether the part is
+/// the first (MIKSPEC-0074.R59).
+fn splits_into(target: Place) -> [(Place, Direction, bool); 2] {
+    use Direction::{Horizontal as H, Vertical as V};
+    match target {
+        Place::UpperLeft => [(Place::Left, H, true), (Place::Top, V, true)],
+        Place::LowerLeft => [(Place::Left, H, false), (Place::Bottom, V, true)],
+        Place::UpperRight => [(Place::Right, H, true), (Place::Top, V, false)],
+        _ => [(Place::Right, H, false), (Place::Bottom, V, false)],
+    }
 }
 
 /// Whether `place` is an upper quarter.
@@ -181,14 +198,20 @@ pub(super) fn decide(
             if Some(group.id) == own_group || group.slots.len() >= MAX_SLOTS {
                 continue;
             }
-            if let Some(slot) = group.slots.iter().find(|s| s.role == Some(target.half())) {
-                return Choice::CarveOther {
-                    slot: Slot {
-                        group: group.id,
-                        index: slot.index,
-                    },
-                    first: upper(target),
-                };
+            for slot in &group.slots {
+                let split = splits_into(target)
+                    .into_iter()
+                    .find(|(role, ..)| slot.role == Some(*role));
+                if let Some((_, direction, first)) = split {
+                    return Choice::CarveOther {
+                        slot: Slot {
+                            group: group.id,
+                            index: slot.index,
+                        },
+                        direction,
+                        first,
+                    };
+                }
             }
         }
     }
@@ -263,7 +286,7 @@ impl Server {
                     self.fit_to_slot(surface);
                 }
             }
-            Choice::NewLayout => self.snap_window(surface, target),
+            Choice::NewLayout => self.snap_to_layout(surface, target, false),
             choice => {
                 if maximized {
                     self.windows_leave_maximized(surface);
@@ -322,8 +345,12 @@ impl Server {
             }
             Choice::Take { slot } => self.take_slot(surface, slot),
             Choice::Exchange { with } => self.take_slot(surface, with),
-            Choice::CarveOther { slot, first } => {
-                self.carve_slot(surface, slot, Direction::Horizontal, first);
+            Choice::CarveOther {
+                slot,
+                direction,
+                first,
+            } => {
+                self.carve_slot(surface, slot, direction, first);
             }
         }
     }
@@ -422,6 +449,32 @@ mod tests {
         server.place_window(2, Place::Right);
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+    }
+
+    #[test]
+    fn a_rule_that_makes_a_new_layout_makes_a_new_group() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        // The group has a minimized window, so it is no candidate, though
+        // its right slot is empty.
+        server.set_minimized(1, true);
+        server.place_window(2, Place::Right);
+        assert_eq!(server.windows.tiles.count(), 2);
+    }
+
+    #[test]
+    fn a_top_half_that_is_split_gives_the_quarter_beside_its_window() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Top);
+        assert_eq!(frame(&server, 1), rect(6, 6, 1268, 391));
+
+        // The upper right quarter is the second part of the top half split
+        // in two side by side, and the window that held the half keeps the
+        // first part.
+        server.place_window(2, Place::UpperRight);
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 391));
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 391));
     }
 
     #[test]

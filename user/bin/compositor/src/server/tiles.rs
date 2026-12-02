@@ -554,6 +554,13 @@ impl Server {
     /// restore (MIKSPEC-0074.R34, MIKSPEC-0074.R36). It leaves the group it
     /// was in.
     pub fn snap_window(&mut self, surface: SurfaceId, place: Place) {
+        self.snap_to_layout(surface, place, true);
+    }
+
+    /// Snaps the window of `surface` to `place` of a layout of a preset: it
+    /// joins a group of the same layout that has the slot empty when `join`
+    /// is set, and forms a new group otherwise.
+    pub(super) fn snap_to_layout(&mut self, surface: SurfaceId, place: Place, join: bool) {
         let (preset, index) = place.slot();
         let area = self.work_area();
         let layout = Layout::new(preset, area);
@@ -588,7 +595,12 @@ impl Server {
         };
 
         self.unsnap(surface);
-        let group = match self.windows.tiles.joinable(&layout, index) {
+        let joinable = if join {
+            self.windows.tiles.joinable(&layout, index)
+        } else {
+            None
+        };
+        let group = match joinable {
             Some(group) => group,
             None => self.windows.tiles.create(layout),
         };
