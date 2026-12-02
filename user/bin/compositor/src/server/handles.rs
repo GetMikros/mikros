@@ -6,9 +6,13 @@
 use super::layout::Direction;
 use super::{Rect, Server, SurfaceId};
 
-/// How near to a gap a press starts the drag of its handle, in logical
-/// pixels.
-const NEAR: i32 = 4;
+/// How wide the area of a handle is across its gap, in logical pixels
+/// (MIKSPEC-0074.R50).
+pub(super) const AREA: i32 = 20;
+
+/// How near to a gap a press starts the drag of its handle: the distance
+/// that widens a gap to `AREA` across, on each side of it.
+const NEAR: i32 = (AREA - super::layout::GAP) / 2;
 
 /// How far a keyboard move of a split goes, in logical pixels.
 const STEP: i32 = 24;
@@ -115,6 +119,26 @@ pub(super) struct Handle {
     button: u32,
 }
 
+/// The rectangle of a gap widened to `AREA` across and centered on it, along
+/// its whole length.
+fn widened(rect: Rect, vertical: bool) -> Rect {
+    if vertical {
+        let extra = (AREA - rect.width).max(0);
+        Rect {
+            x: rect.x - extra / 2,
+            width: rect.width + extra,
+            ..rect
+        }
+    } else {
+        let extra = (AREA - rect.height).max(0);
+        Rect {
+            y: rect.y - extra / 2,
+            height: rect.height + extra,
+            ..rect
+        }
+    }
+}
+
 /// Whether `point` lies in `rect` grown by `slop` on every side.
 fn near(rect: Rect, point: (i32, i32), slop: i32) -> bool {
     point.0 >= rect.x - slop
@@ -187,7 +211,7 @@ impl Server {
             return Vec::new();
         };
         vec![Fill {
-            rect: gap.rect,
+            rect: widened(gap.rect, gap.direction == Direction::Vertical),
             vertical: gap.direction == Direction::Vertical,
             above: top.surface,
             opacity,
@@ -321,6 +345,33 @@ mod tests {
     }
 
     #[test]
+    fn the_area_of_a_handle_is_20_pixels_across_its_gap() {
+        let mut server = fitted();
+        // The gap is at 637 to 643, so its area is at 630 to 650.
+        for (x, handle) in [(630.0, true), (649.0, true), (629.0, false), (650.0, false)] {
+            server.pointer_motion(x, 400.0, 1);
+            server.pointer_button(BTN_LEFT, true, 2);
+            assert_eq!(server.pointer.handle.is_some(), handle, "{x}");
+            server.pointer_button(BTN_LEFT, false, 3);
+            assert!(server.pointer.handle.is_none());
+        }
+    }
+
+    #[test]
+    fn a_gap_is_widened_to_20_pixels_across_and_centered() {
+        let rect = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        assert_eq!(widened(rect(637, 6, 6, 788), true), rect(630, 6, 20, 788));
+        assert_eq!(widened(rect(6, 400, 600, 6), false), rect(6, 393, 600, 20));
+        // A gap that is wider already stays as it is.
+        assert_eq!(widened(rect(100, 6, 30, 788), true), rect(100, 6, 30, 788));
+    }
+
+    #[test]
     fn a_fill_waits_200_ms_and_then_fades_in_over_200_ms() {
         let key: Key = (1, vec![]);
         let mut hover = Hover::default();
@@ -364,7 +415,7 @@ mod tests {
                 height: 788
             }
         );
-        // The gap is at 637 to 643; a press within 4 pixels of it is the
+        // The gap is at 637 to 643; a press within 7 pixels of it is the
         // handle's, even on the edge of a window.
         server.pointer_motion(634.0, 400.0, 1);
         server.pointer_button(BTN_LEFT, true, 2);
