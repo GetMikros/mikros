@@ -41,7 +41,7 @@ fn a_file_without_a_layout_has_none() {
 fn the_page_entry_has_its_sections() {
     let layout = "layout:\n  - {page: apps, label: App, sections: [{id: main, label: Main}, {id: more, label: More, order: 2}]}\n";
     let parsed = read(&file("", layout), false);
-    assert_eq!(codes(&parsed), Vec::<String>::new());
+    assert!(parsed.problems.iter().all(|p| p.warning));
 
     let schema = parsed.schema.unwrap();
     let Some(Entry::Page { sections }) = schema.layout.unwrap().into_iter().next() else {
@@ -99,4 +99,98 @@ fn an_expander_has_at_most_eight_summary_keys() {
     let keys = "[a/x, a/y, a/x, a/y, a/x, a/y, a/x, a/y, a/x]";
     let layout = format!("layout:\n  - {{expander: e, summary_keys: {keys}}}\n");
     assert!(codes(&read(&file("", &layout), false)).contains(&"limit_exceeded".into()));
+}
+
+#[test]
+fn a_file_without_a_layout_has_a_section_for_each_first_segment() {
+    let parsed = read(&file(", place: a", ""), false);
+    assert_eq!(codes(&parsed), Vec::<String>::new());
+
+    let unknown = read(&file(", place: b", ""), false);
+    assert_eq!(codes(&unknown), ["unknown_page_or_section"]);
+}
+
+#[test]
+fn a_third_party_place_has_no_slash() {
+    let parsed = read(&file(", place: apps/a", ""), false);
+    assert_eq!(codes(&parsed), ["third_party_root_page"]);
+}
+
+#[test]
+fn the_sections_of_the_page_entry_are_the_places() {
+    let layout = "layout:\n  - {page: apps, label: App, sections: [{id: main, label: Main}, {id: more, label: More}]}\n";
+    let parsed = read(&file(", place: main", layout), false);
+    assert_eq!(codes(&parsed), ["key_not_in_layout*"]);
+
+    let wrong = read(&file(", place: a", layout), false);
+    assert!(codes(&wrong).contains(&"unknown_page_or_section".into()));
+}
+
+#[test]
+fn a_setting_that_is_not_placed_is_a_warning_or_an_error_with_a_layout() {
+    let layout = "layout:\n  - {note: n, place: a, level: info, label: Hi}\n";
+    let third = read(&file("", layout), false);
+    assert_eq!(codes(&third), ["key_not_in_layout*", "key_not_in_layout*"]);
+    assert!(third.schema.is_some());
+
+    let first = read(&file("", layout), true);
+    assert!(codes(&first).contains(&"key_not_in_layout".into()));
+    assert!(first.schema.is_none());
+}
+
+#[test]
+fn a_hidden_setting_that_is_placed_is_a_warning() {
+    let layout = "layout:\n  - {note: n, place: a, label: Hi}\n";
+    let parsed = read(&file(", hidden: true, place: a", layout), false);
+    assert_eq!(
+        codes(&parsed),
+        ["hidden_key_in_layout*", "key_not_in_layout*"]
+    );
+}
+
+#[test]
+fn a_first_party_place_names_a_page_and_a_section() {
+    let parsed = read(&file(", place: onlyone", ""), true);
+    assert_eq!(codes(&parsed), ["unknown_page_or_section"]);
+}
+
+#[test]
+fn an_expander_joins_settings_and_names_declared_keys() {
+    let layout = "layout:\n  - {expander: e, place: a, label: E, summary_keys: [a/y], enabled_when: {key: a/y, equals: true}}\n";
+    let parsed = read(&file(", expander: e", layout), false);
+    assert_eq!(codes(&parsed), ["key_not_in_layout*"]);
+
+    let missing = "layout:\n  - {expander: e, place: a, summary_keys: [nope], enabled_when: {key: nope, equals: true}}\n";
+    let bad = read(&file(", expander: e", missing), false);
+    assert!(codes(&bad).contains(&"unknown_key_in_layout".into()));
+    assert!(codes(&bad).contains(&"enabled_when_unknown_key".into()));
+
+    let none = read(&file(", expander: nothere", ""), false);
+    assert_eq!(codes(&none), ["unknown_page_or_section"]);
+}
+
+#[test]
+fn the_page_of_a_third_party_has_at_most_sixty_items() {
+    let mut text = String::from("version: 1\nowner: app.test\nsettings:\n");
+    for index in 0..61 {
+        text.push_str(&format!(
+            "  - {{key: k{index}, type: bool, default: true}}\n"
+        ));
+    }
+    assert_eq!(codes(&read(&text, false)), ["layout_too_many_rows"]);
+
+    let fewer = text.replacen("  - {key: k0, type: bool, default: true}\n", "", 1);
+    assert!(codes(&read(&fewer, false)).is_empty());
+}
+
+#[test]
+fn the_owner_of_a_third_party_file_is_at_most_122_bytes() {
+    let owner = format!("a.{}", "b".repeat(121));
+    let text = format!("version: 1\nowner: {owner}\nsettings: []\n");
+    let source = Source {
+        owner: &owner,
+        first_party: false,
+        registered_version: None,
+    };
+    assert_eq!(codes(&parse(text.as_bytes(), &source)), ["limit_exceeded"]);
 }

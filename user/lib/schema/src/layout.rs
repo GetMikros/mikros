@@ -8,7 +8,7 @@
 use crate::members;
 use crate::problem::Code;
 use crate::read::Reader;
-use crate::setting::Condition;
+use crate::setting::{Condition, Setting};
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -18,6 +18,8 @@ use mikros_yaml::{Map, Node};
 const ID_MAX: usize = 64;
 /// The most `summary_keys` of an expander.
 const SUMMARY_MAX: usize = 8;
+/// The most items on the page of a third-party schema.
+const ITEMS_MAX: usize = 60;
 
 /// A section of the page of a third-party schema.
 #[derive(Clone, Debug, PartialEq)]
@@ -169,5 +171,203 @@ impl Reader<'_> {
         let page = self.text_of(map, "link", None)?;
         let place = self.text_of(map, "place", None);
         Some(Entry::Link { page, place })
+    }
+}
+
+/// What the checks of the placement read: the settings, the entries of
+/// `layout` when the file has one, and the full keys that it declares.
+pub struct Placement<'a> {
+    pub settings: &'a [Setting],
+    pub layout: Option<&'a [Entry]>,
+    pub declared: &'a BTreeSet<String>,
+}
+
+impl Reader<'_> {
+    /// The checks of where the settings and the entries are placed, which
+    /// need all of them.
+    pub fn check_placement(&mut self, p: &Placement<'_>) {
+        self.check_summary_keys(p);
+        if self.first_party {
+            self.check_first_party_places(p);
+        } else {
+            self.check_third_party_places(p);
+        }
+        self.check_coverage(p);
+    }
+
+    fn check_summary_keys(&mut self, p: &Placement<'_>) {
+        for entry in p.layout.unwrap_or_default() {
+            let Entry::Expander {
+                summary_keys,
+                enabled_when,
+                ..
+            } = entry
+            else {
+                continue;
+            };
+            for text in summary_keys {
+                if !self.declares(p, text) {
+                    self.problem(Code::UnknownKeyInLayout, 0, Some(text));
+                }
+            }
+            if let Some(on) = enabled_when
+                && !self.declares(p, &on.key)
+            {
+                self.problem(Code::EnabledWhenUnknownKey, 0, Some(&on.key));
+            }
+        }
+    }
+
+    fn declares(&self, p: &Placement<'_>, text: &str) -> bool {
+        crate::Key::parse(text, Some(self.owner)).is_ok_and(|k| p.declared.contains(k.as_str()))
+    }
+
+    fn check_third_party_places(&mut self, p: &Placement<'_>) {
+        let sections = sections_of(p);
+        let expanders = expanders_of(p);
+        for setting in p.settings {
+            let key = Some(setting.def.key.as_str());
+            if let Some(place) = &setting.place {
+                self.third_party_place(&sections, place, setting.line, key);
+            }
+            if let Some(id) = &setting.expander
+                && !expanders.contains(id.as_str())
+            {
+                self.problem(Code::UnknownPageOrSection, setting.line, key);
+            }
+        }
+        for entry in p.layout.unwrap_or_default() {
+            if let Some(place) = entry_place(entry) {
+                self.third_party_place(&sections, place, 0, None);
+            }
+        }
+        self.check_items(p);
+    }
+
+    fn third_party_place(
+        &mut self,
+        sections: &BTreeSet<&str>,
+        place: &str,
+        line: usize,
+        key: Option<&str>,
+    ) {
+        if place.contains('/') {
+            self.problem(Code::ThirdPartyRootPage, line, key);
+        } else if !sections.contains(place) {
+            self.problem(Code::UnknownPageOrSection, line, key);
+        }
+    }
+
+    /// A first-party `place` is `<page>/<section>`: the pages and sections
+    /// themselves are those of `pages.yaml`, which the file is not read
+    /// with.
+    fn check_first_party_places(&mut self, p: &Placement<'_>) {
+        let expanders = expanders_of(p);
+        for setting in p.settings {
+            let key = Some(setting.def.key.as_str());
+            if setting
+                .place
+                .as_deref()
+                .is_some_and(|s| s.split('/').count() != 2)
+            {
+                self.problem(Code::UnknownPageOrSection, setting.line, key);
+            }
+            if let Some(id) = &setting.expander
+                && !expanders.contains(id.as_str())
+            {
+                self.problem(Code::UnknownPageOrSection, setting.line, key);
+            }
+        }
+    }
+
+    /// The items of the page of a third-party schema: each setting that is
+    /// not hidden and does not join an expander, and each expander, note and
+    /// link (MIKSPEC-0107.R16).
+    fn check_items(&mut self, p: &Placement<'_>) {
+        let entries = p.layout.unwrap_or_default();
+        let others = entries
+            .iter()
+            .filter(|e| !matches!(e, Entry::Page { .. }))
+            .count();
+        let free = p
+            .settings
+            .iter()
+            .filter(|s| !s.def.hidden && s.expander.is_none());
+        if free.count() + others > ITEMS_MAX {
+            self.problem(Code::LayoutTooManyRows, 1, None);
+        }
+    }
+
+    /// With a `layout`, a setting that is not hidden must be placed, and a
+    /// setting that is hidden is not drawn where it is placed. `layout` has
+    /// no entry that names a setting, so a setting is placed by its own
+    /// `place` and `expander` (MIKSPEC-0107.R9).
+    fn check_coverage(&mut self, p: &Placement<'_>) {
+        if p.layout.is_none() {
+            return;
+        }
+        for setting in p.settings {
+            let key = Some(setting.def.key.as_str());
+            let placed = setting.place.is_some() || setting.expander.is_some();
+            if setting.def.hidden && placed {
+                self.warning(Code::HiddenKeyInLayout, setting.line, key);
+            } else if !setting.def.hidden && !placed {
+                self.unplaced(setting.line, key);
+            }
+        }
+    }
+
+    /// An error for a first-party schema and a warning for a third-party
+    /// one.
+    fn unplaced(&mut self, line: usize, key: Option<&str>) {
+        if self.first_party {
+            self.problem(Code::KeyNotInLayout, line, key);
+        } else {
+            self.warning(Code::KeyNotInLayout, line, key);
+        }
+    }
+}
+
+/// The ids of the sections of the page of a third-party schema: those of
+/// its `page` entry, or else a section for each first segment of the path of
+/// a setting, which is what the service makes (MIKSPEC-0107.R9).
+fn sections_of<'a>(p: &Placement<'a>) -> BTreeSet<&'a str> {
+    let page = p.layout.unwrap_or_default().iter().find_map(|e| match e {
+        Entry::Page { sections } if !sections.is_empty() => Some(sections),
+        _ => None,
+    });
+    match page {
+        Some(sections) => sections.iter().map(|s| s.id.as_str()).collect(),
+        None => p
+            .settings
+            .iter()
+            .filter_map(|s| first_segment(&s.def.key))
+            .collect(),
+    }
+}
+
+/// The first segment of the path of a full key.
+fn first_segment(key: &str) -> Option<&str> {
+    let (_, path) = key.split_once('/')?;
+    path.split('/').next()
+}
+
+fn expanders_of<'a>(p: &Placement<'a>) -> BTreeSet<&'a str> {
+    let entries = p.layout.unwrap_or_default();
+    entries
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Expander { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn entry_place(entry: &Entry) -> Option<&str> {
+    match entry {
+        Entry::Expander { place, .. } | Entry::Note { place, .. } | Entry::Link { place, .. } => {
+            place.as_deref()
+        }
+        Entry::Page { .. } => None,
     }
 }

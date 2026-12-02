@@ -1,7 +1,7 @@
 //! A schema file as a whole (MIKSPEC-0107.R1, MIKSPEC-0107.R12,
 //! MIKSPEC-0107.R13, MIKSPEC-0107.R14).
 
-use crate::layout::Entry;
+use crate::layout::{Entry, Placement};
 use crate::members;
 use crate::options::{Opt, Sets};
 use crate::problem::{Code, Problem};
@@ -15,6 +15,8 @@ use mikros_yaml::{ErrorKind, Node};
 /// The most settings that a schema declares, and the longest file.
 const SETTINGS_MAX: usize = 1024;
 const FILE_MAX: usize = 1 << 20;
+/// The longest owner of a third-party schema, whose page is `apps/<owner>`.
+const OWNER_MAX: usize = 122;
 
 /// Whose file it is, and what the service knows of the owner.
 pub struct Source<'a> {
@@ -103,6 +105,15 @@ fn schema(r: &mut Reader<'_>, root: &Node, source: &Source<'_>) -> Option<Schema
     let sets = option_sets(r, &map);
     let settings = settings(r, &map, &sets, schema_version);
     let layout = r.layout(&map);
+    let declared: BTreeSet<String> = settings.iter().map(|s| s.def.key.clone()).collect();
+    r.check_placement(&Placement {
+        settings: &settings,
+        layout: layout.as_deref(),
+        declared: &declared,
+    });
+    if !source.first_party && source.owner.len() > OWNER_MAX {
+        r.problem(Code::LimitExceeded, root.line, None);
+    }
     Some(Schema {
         owner: source.owner.into(),
         name: r.text_of(&map, "name", None),
