@@ -7,5 +7,6 @@
 mod accessor;
 mod literal;
 mod names;
+mod rust;
 
 fn main() {}
