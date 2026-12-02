@@ -354,30 +354,34 @@ impl Server {
                 }
             }
             Choice::NewLayout => self.snap_to_layout(surface, target),
-            choice => {
-                // The frame that a maximized window goes back to is read
-                // while it is maximized, and given to the slot it gets.
-                let free = maximized
-                    .then(|| self.with_window(surface, |w| w.place.free()))
-                    .flatten()
-                    .flatten();
-                if maximized {
-                    self.windows_leave_maximized(surface);
-                }
-                self.run_choice(surface, choice);
-                if let Some(free) = free {
-                    self.with_window(surface, |w| {
-                        if let Some(slot) = w.place.slot() {
-                            w.place = Placement::Tiled { slot, free };
-                        }
-                    });
-                }
-                if maximized {
-                    self.finish_leaving_maximized(surface);
-                }
-            }
+            choice => self.run_choice_of(surface, choice, maximized),
         }
         self.gather_group(surface);
+    }
+
+    /// Runs `choice` for a window that may be `maximized`: the frame that it
+    /// goes back to is read while it is maximized, and given to the slot it
+    /// gets.
+    fn run_choice_of(&mut self, surface: SurfaceId, choice: Choice, maximized: bool) {
+        let free = maximized
+            .then(|| self.with_window(surface, |w| w.place.free()))
+            .flatten()
+            .flatten();
+        if maximized {
+            self.windows_leave_maximized(surface);
+        }
+        self.run_choice(surface, choice);
+
+        if let Some(free) = free {
+            self.with_window(surface, |w| {
+                if let Some(slot) = w.place.slot() {
+                    w.place = Placement::Tiled { slot, free };
+                }
+            });
+        }
+        if maximized {
+            self.finish_leaving_maximized(surface);
+        }
     }
 
     /// The window of `surface` is no longer maximized, and is fitted to the
