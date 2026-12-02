@@ -2,10 +2,12 @@
 //! `defaults` is what the schema of the app says without the service,
 //! `cache` the last values that the service reported, `listeners` what the
 //! app registered for keys, `link` when to connect again, `change` what a
-//! change must satisfy, and `outbox` the transient changes.
+//! change must satisfy, `outbox` the transient changes, and `core` what
+//! they make of one connection.
 
 pub mod cache;
 pub mod change;
+pub mod core;
 pub mod defaults;
 pub mod error;
 pub mod link;
@@ -13,6 +15,7 @@ pub mod listeners;
 pub mod outbox;
 
 pub use cache::{Cache, Change, Mode};
+pub use core::{Action, Core, Poll};
 pub use defaults::Defaults;
 pub use error::{Error, Origin, Source, Value};
 pub use link::Link;
