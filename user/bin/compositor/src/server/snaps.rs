@@ -667,6 +667,35 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_maximized_member_puts_it_in_its_slot_under_the_pointer() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+        server.maximize_window(2);
+        // The client draws at the size of the work area.
+        server.buffer_sizes.insert(12, (1268, 788));
+
+        // The move restores the window to the size of its slot, with the
+        // pointer at the same relative place along it, and it keeps the slot
+        // until it is torn (MIKSPEC-0074.R58).
+        server.pointer_motion(640.0, 20.0, 1);
+        server.start_move(2, 0x110);
+        assert!(!server.surfaces[&2].xdg.as_ref().unwrap().maximized);
+        let moved = frame(&server, 2);
+        assert_eq!((moved.width, moved.height), (631, 788));
+        assert_eq!(moved.x, 325);
+        assert!(
+            server
+                .with_window(2, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
+        assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
     fn a_held_half_is_not_split_for_another_window() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Top);

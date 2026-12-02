@@ -63,18 +63,15 @@ impl Server {
             return self.start_move_of_frame(surface, button);
         };
 
-        // A fullscreen window does not move. A maximized one gets back the
-        // frame it had, with the pointer at the same relative horizontal
-        // place in it (MIKSPEC-0074.R27).
+        // A fullscreen window does not move. A maximized one is restored, with
+        // the pointer at the same relative horizontal place in it, and a
+        // snapped one keeps its frame and its size and moves with the pointer
+        // (MIKSPEC-0074.R58).
         if xdg.fullscreen {
             return;
         }
-
-        let snapped = self
-            .with_window(surface, |w| w.place.slot().is_some())
-            .unwrap_or(false);
-        if xdg.maximized || snapped {
-            self.restore_for_move(surface);
+        if xdg.maximized {
+            self.restore_maximized_for_move(surface);
         }
         self.start_move_of_frame(surface, button);
     }
@@ -97,59 +94,35 @@ impl Server {
         self.leave_pointer_focus();
     }
 
-    /// Un-maximizes or un-snaps the window of `surface` and gives it back the frame that
-    /// it had, moved so that the pointer is at the same relative horizontal
-    /// place in it, and asks its client for that size.
-    fn restore_for_move(&mut self, surface: SurfaceId) {
-        let Some(window) = self.windows().into_iter().find(|w| w.surface == surface) else {
+    /// Restores the maximized window of `surface` as `unmaximize_window` says,
+    /// moved so that the pointer is at the same relative horizontal place in
+    /// its frame as it was in the maximized one (MIKSPEC-0074.R58).
+    fn restore_maximized_for_move(&mut self, surface: SurfaceId) {
+        let Some(from) = self
+            .windows()
+            .into_iter()
+            .find(|w| w.surface == surface)
+            .map(|w| w.frame)
+        else {
+            return;
+        };
+        if !self.unmaximize_window(surface) {
+            return;
+        }
+        let Some(now) = self
+            .windows()
+            .into_iter()
+            .find(|w| w.surface == surface)
+            .map(|w| w.frame)
+        else {
             return;
         };
 
-        let maximized = self
-            .surfaces
-            .get(&surface)
-            .and_then(|s| s.xdg.as_ref())
-            .is_some_and(|x| x.maximized);
-        // A window of a tile group keeps its slot and its group while it is
-        // moved, and the frame to restore with it (MIKSPEC-0074.R39).
-        let held = self
-            .with_window(surface, |w| w.place.slot().is_some())
-            .unwrap_or(false);
-        let before = if held && !maximized {
-            self.with_window(surface, |w| w.place.free()).flatten()
-        } else {
-            self.take_restore(surface)
-        };
-
-        let Some(before) = before else {
-            return;
-        };
-        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
-            xdg.maximized = false;
-        }
-        if maximized {
-            self.unsnap(surface);
-        }
-        let from = window.frame;
         let along = i64::from(self.pointer.x as i32) - i64::from(from.x);
-
         let x = i64::from(self.pointer.x as i32)
-            - along * i64::from(before.width) / i64::from(from.width.max(1));
-        let frame = Rect {
-            x: x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
-            y: from.y,
-            width: before.width,
-            height: before.height,
-        };
-
-        self.set_frame(surface, frame);
-        // The configure that drops the maximized state goes out at once
-        // (MIKSPEC-0074.R30).
-        if maximized {
-            self.configure_now(surface, Some((frame.width, frame.height)));
-        } else {
-            self.ask_size(surface, (frame.width, frame.height));
-        }
+            - along * i64::from(now.width) / i64::from(from.width.max(1));
+        let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        self.set_frame(surface, Rect { x, ..now });
     }
 
     /// Ends the move or the resize that goes on, if one does. The client of

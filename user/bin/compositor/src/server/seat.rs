@@ -1187,7 +1187,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_a_snapped_window_restores_its_size_under_the_pointer() {
+    fn moving_a_snapped_window_keeps_its_frame_and_its_size() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
@@ -1197,13 +1197,14 @@ mod tests {
         server.keyboard_key(125, true, 2, Default::default());
 
         server.pointer_button(0x110, true, 3);
-        // The window is 100 by 50 again, the pointer half way along it.
-        assert_eq!(frame(&server), (910, 6, 100, 50));
+        // The window keeps its frame and its size when the move starts, and
+        // goes with the pointer (MIKSPEC-0074.R58).
+        assert_eq!(frame(&server), (643, 6, 631, 788));
         // It is released in the gap between the slots, so that it leaves its
-        // group and is a free window of the size it had.
+        // group and is a free window with the frame that it has.
         server.pointer_motion(640.0, 300.0, 4);
         server.pointer_button(0x110, false, 5);
-        assert_eq!(frame(&server), (590, 0, 100, 50));
+        assert_eq!(frame(&server), (323, 0, 631, 788));
         // It is no longer snapped: Super and M minimize it.
         chord(&mut server, &[125, 50]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
@@ -1374,11 +1375,12 @@ mod tests {
         server.pointer_motion(640.0, 20.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
-        // The window is 100 by 50 again, the pointer half way along it.
+        // The window is restored, 100 by 50 again, the pointer half way along
+        // it, and has the place it had before (MIKSPEC-0074.R58).
         assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
-        assert_eq!(frame(&server), (591, 6, 100, 50));
+        assert_eq!(frame(&server), (591, 100, 100, 50));
         server.pointer_motion(700.0, 60.0, 4);
-        assert_eq!(frame(&server), (651, 46, 100, 50));
+        assert_eq!(frame(&server), (651, 140, 100, 50));
     }
 
     /// The states, in the order of the button events in `events`.
