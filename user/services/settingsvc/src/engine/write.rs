@@ -108,7 +108,7 @@ impl Engine {
 
     /// Whether `values` hold more keys or bytes for `app` than one app and
     /// user may (MIKSPEC-0108.R11).
-    fn over_limits(values: &Values, app: &str) -> bool {
+    pub(super) fn over_limits(values: &Values, app: &str) -> bool {
         let own = format!("{app}/");
         let (mut keys, mut bytes) = (0, 0);
 

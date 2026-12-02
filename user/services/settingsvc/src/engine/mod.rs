@@ -95,6 +95,9 @@ pub struct Notice {
     pub source: Source,
 }
 
+// Until the administrator's protocol serves it.
+#[allow(dead_code)]
+mod admin;
 mod schemas;
 mod transient;
 mod write;
