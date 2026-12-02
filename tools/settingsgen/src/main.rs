@@ -13,7 +13,7 @@ mod rust;
 
 use accessor::{Accessor, NameProblem};
 use cli::{Args, Command, Form};
-use folder::Loaded;
+use folder::{Loaded, Translation};
 use mikros_schema::Problem;
 use std::path::Path;
 use std::process::ExitCode;
@@ -33,18 +33,30 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, String> {
     let args = cli::parse(std::env::args().skip(1))?;
-    let loaded = folder::load(&args.folder, &args.form)?;
+    let folder = folder::load(&args.folder, &args.form)?;
     let mut failed = false;
-    for one in &loaded {
+    for one in &folder.schemas {
         failed |= !report(one);
+    }
+    for one in &folder.translations {
+        failed |= !report_translation(one);
     }
     if failed {
         return Ok(ExitCode::from(1));
     }
     match args.command {
         Command::Check => Ok(ExitCode::SUCCESS),
-        Command::Rust => generate(&args, &loaded),
+        Command::Rust => generate(&args, &folder.schemas),
     }
+}
+
+/// Prints the problems of a translation file. Whether it is without an
+/// error.
+fn report_translation(one: &Translation) -> bool {
+    for problem in &one.problems {
+        eprintln!("{}", describe(&one.file, problem));
+    }
+    one.problems.iter().all(|p| p.warning)
 }
 
 /// Prints the problems of a file, and the problems of its names when the

@@ -140,7 +140,7 @@ fn the_bytes_depend_on_the_schema_alone() {
     fs::create_dir(moved.join("l10n")).unwrap();
     fs::write(
         moved.join("l10n").join("de.yaml"),
-        "locale: de\nstrings: {}\n",
+        "version: 1\nlocale: de\nstrings: {}\n",
     )
     .unwrap();
     let second = moved.join("second");
@@ -220,4 +220,56 @@ fn the_image_form_writes_the_accessors_of_the_owner_that_is_named() {
         path(&out),
     ];
     assert_eq!(run(&missing).0, 2);
+}
+
+/// The folder with the schema and the translation file `l10n/de.yaml`.
+fn translated(test: &str, strings: &str) -> PathBuf {
+    let root = folder(test, GOOD);
+    fs::create_dir(root.join("l10n")).unwrap();
+    let text = format!("version: 1\nlocale: de\nstrings:\n{strings}");
+    fs::write(root.join("l10n").join("de.yaml"), text).unwrap();
+    root
+}
+
+#[test]
+fn a_translation_file_of_the_form_passes_and_an_unknown_id_only_warns() {
+    let root = translated("l10n-ok", "  app.test/size: {label: Groesse}\n");
+    assert_eq!(run(&["check", path(&root), "--owner", OWNER]).0, 0);
+
+    let root = translated("l10n-warn", "  app.test/nothing: {label: x}\n");
+    let (code, text) = run(&["check", path(&root), "--owner", OWNER]);
+    assert_eq!(code, 0);
+    assert!(
+        text.contains("de.yaml") && text.contains("l10n_unknown_id"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_translation_file_of_another_form_is_an_error() {
+    let root = translated("l10n-bad", "  app.test/size: [x]\n");
+    let (code, text) = run(&["check", path(&root), "--owner", OWNER]);
+    assert_eq!(code, 1);
+    assert!(
+        text.contains("de.yaml") && text.contains("invalid_l10n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_translations_of_the_image_are_checked_for_their_form_only() {
+    let root = translated("l10n-image", "  other.app/x/y: {label: x}\n");
+    let share = root.join("share");
+    fs::create_dir(&share).unwrap();
+    fs::write(share.join("app.test.yaml"), GOOD).unwrap();
+    fs::create_dir(share.join("l10n")).unwrap();
+    fs::copy(
+        root.join("l10n").join("de.yaml"),
+        share.join("l10n").join("de.yaml"),
+    )
+    .unwrap();
+    assert_eq!(run(&["check", path(&share), "--image"]).0, 0);
+
+    fs::write(share.join("l10n").join("de.yaml"), "version: 2\n").unwrap();
+    assert_eq!(run(&["check", path(&share), "--image"]).0, 1);
 }
