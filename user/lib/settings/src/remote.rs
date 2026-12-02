@@ -226,23 +226,7 @@ async fn drive(
             for action in poll.actions {
                 match action {
                     Action::Connect => {
-                        let tried = connect(&directory, &reactor).await;
-                        let now = mikros_rt::objects::now();
-                        match tried {
-                            Ok(opened) => {
-                                handle.up_now();
-                                client = Some(Rc::new(opened));
-                                answer(&mut first, Ok(()));
-                            }
-                            Err(Failed::NotAllowed) => {
-                                handle.connect_failed(now);
-                                answer(&mut first, Err(Error::NotAllowed));
-                            }
-                            Err(Failed::Other) => {
-                                handle.connect_failed(now);
-                                answer(&mut first, Ok(()));
-                            }
-                        }
+                        client = attempt(&handle, &directory, &reactor, &mut first).await;
                     }
                     Action::SendTransient(batch) => {
                         send_transient(&handle, client.clone(), batch, &spawner)
@@ -292,6 +276,36 @@ async fn drive(
                     handle.down(mikros_rt::objects::now());
                 }
             }
+        }
+    }
+}
+
+/// Tries to connect, tells the handle and the first try how it went, and
+/// returns the connection when it is up.
+async fn attempt(
+    handle: &Settings,
+    directory: &DirectoryAsyncClient,
+    reactor: &Reactor,
+    first: &mut Option<ReplyTx>,
+) -> Option<Rc<wire::PreferencesAsyncClient>> {
+    let tried = connect(directory, reactor).await;
+    let now = mikros_rt::objects::now();
+
+    match tried {
+        Ok(opened) => {
+            handle.up_now();
+            answer(first, Ok(()));
+            Some(Rc::new(opened))
+        }
+        Err(Failed::NotAllowed) => {
+            handle.connect_failed(now);
+            answer(first, Err(Error::NotAllowed));
+            None
+        }
+        Err(Failed::Other) => {
+            handle.connect_failed(now);
+            answer(first, Ok(()));
+            None
         }
     }
 }

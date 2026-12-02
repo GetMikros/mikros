@@ -308,6 +308,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "client-settings"
+version = "0.0.0"
+dependencies = [
+ "mikros-settings",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1165,6 +1172,7 @@ name = "mikros-settings"
 version = "0.0.0"
 dependencies = [
  "mikros-prefs",
+ "mikros-rt",
  "mikros-schema",
 ]
 
