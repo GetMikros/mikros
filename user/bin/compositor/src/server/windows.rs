@@ -124,6 +124,9 @@ pub(super) struct Windows {
     pub(super) tiles: super::tiles::Tiles,
     /// The windows that were mapped and are to get the keyboard focus.
     to_focus: RefCell<Vec<SurfaceId>>,
+    /// The windows that were minimized, in the order of the minimizing, the
+    /// last one last (MIKSPEC-0074.R59).
+    pub(super) minimized: RefCell<Vec<SurfaceId>>,
 }
 
 impl Server {

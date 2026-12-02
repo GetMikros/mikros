@@ -499,7 +499,39 @@ impl Server {
             if let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) {
                 xdg.minimized = minimized;
             }
+            let mut order = self.windows.minimized.borrow_mut();
+            order.retain(|&m| m != id);
+            if minimized {
+                order.push(id);
+            }
         }
+    }
+
+    /// Restores the window that was minimized last of those that still are,
+    /// with every window of its tile group, raises it and gives it the
+    /// keyboard focus, and says whether there was one (MIKSPEC-0074.R59).
+    pub(super) fn restore_last_minimized(&mut self) -> bool {
+        let last = self
+            .windows
+            .minimized
+            .borrow()
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| {
+                self.surfaces
+                    .get(&id)
+                    .and_then(|s| s.xdg.as_ref())
+                    .is_some_and(|x| x.minimized)
+            });
+        let Some(last) = last else {
+            return false;
+        };
+
+        self.set_minimized(last, false);
+        self.raise(last);
+        self.focus_keyboard(Some(last));
+        true
     }
 
     /// The frame that the slot `slot` gives a window that its client asked to
@@ -600,45 +632,51 @@ impl Server {
         }
     }
 
-    /// The effect of Super and Up on the window of `surface`: its upper
-    /// quarter for a window in a half, the half for a window in a lower
-    /// quarter, and the maximizing of it otherwise (MIKSPEC-0074.R36).
+    /// The half or the quarter that the window of `surface` is in, when it
+    /// is in a slot and not maximized or fullscreen; for the shortcuts of
+    /// Super and an arrow any other window is in none (MIKSPEC-0074.R59).
+    fn role_for_keys(&self, surface: SurfaceId) -> Option<Place> {
+        let state = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref())?;
+        if state.maximized || state.fullscreen {
+            return None;
+        }
+        self.place_of(surface)
+    }
+
+    /// The effect of Super and Up on the window of `surface`: nothing in the
+    /// top half or an upper quarter, the upper quarter for a window in a
+    /// half on a side, the half for one in a lower quarter, and the top
+    /// half for any other window (MIKSPEC-0074.R59).
     pub(super) fn super_up(&mut self, surface: SurfaceId) {
-        match self.place_of(surface) {
-            Some(Place::Left) => self.snap_window(surface, Place::UpperLeft),
-            Some(Place::Right) => self.snap_window(surface, Place::UpperRight),
-            Some(p @ (Place::LowerLeft | Place::LowerRight)) => {
-                self.snap_window(surface, p.half());
-            }
-            _ => self.maximize_window(surface),
-        }
+        let target = match self.role_for_keys(surface) {
+            Some(Place::Top | Place::UpperLeft | Place::UpperRight) => return,
+            Some(Place::Left) => Place::UpperLeft,
+            Some(Place::Right) => Place::UpperRight,
+            Some(p @ (Place::LowerLeft | Place::LowerRight)) => p.half(),
+            _ => Place::Top,
+        };
+        self.place_window(surface, target);
     }
 
-    /// The effect of Super and Down: the lower quarter for a window in a
-    /// half, the half for a window in an upper quarter, and else the
-    /// restoring of a maximized or snapped window and the minimizing of
-    /// another (MIKSPEC-0074.R36).
+    /// The effect of Super and Down: nothing in the bottom half or a lower
+    /// quarter, the lower quarter for a window in a half on a side, the half
+    /// for one in an upper quarter, and the bottom half for any other window
+    /// (MIKSPEC-0074.R59).
     pub(super) fn super_down(&mut self, surface: SurfaceId) {
-        match self.place_of(surface) {
-            Some(Place::Left) => self.snap_window(surface, Place::LowerLeft),
-            Some(Place::Right) => self.snap_window(surface, Place::LowerRight),
-            Some(p @ (Place::UpperLeft | Place::UpperRight)) => {
-                self.snap_window(surface, p.half());
-            }
-            _ => {
-                if !self.restore_window(surface) {
-                    self.minimize_window(surface);
-                }
-            }
-        }
+        let target = match self.role_for_keys(surface) {
+            Some(Place::Bottom | Place::LowerLeft | Place::LowerRight) => return,
+            Some(Place::Left) => Place::LowerLeft,
+            Some(Place::Right) => Place::LowerRight,
+            Some(p @ (Place::UpperLeft | Place::UpperRight)) => p.half(),
+            _ => Place::Bottom,
+        };
+        self.place_window(surface, target);
     }
 
-    /// The effect of Super and Left or Right: the window snaps to that
-    /// half, unless it is in it already (MIKSPEC-0074.R36).
+    /// The effect of Super and Left or Right: the window snaps to that half
+    /// (MIKSPEC-0074.R59).
     pub(super) fn super_side(&mut self, surface: SurfaceId, place: Place) {
-        if self.place_of(surface) != Some(place) {
-            self.snap_window(surface, place);
-        }
+        self.place_window(surface, place);
     }
 }
 

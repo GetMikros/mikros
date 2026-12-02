@@ -128,7 +128,7 @@ mod tests {
     use crate::wayland::wire::NewId;
 
     const SUPER: u32 = 125;
-    const UP: u32 = 103;
+    const F: u32 = 33;
 
     /// A client with the manager 4, the seat 5 and the window `id`, a
     /// toplevel of the surface 6 with the keyboard focus.
@@ -175,10 +175,10 @@ mod tests {
             .collect()
     }
 
-    fn press_super_up(server: &mut Server) {
+    fn press_super_f(server: &mut Server) {
         server.keyboard_key(SUPER, true, 0, Default::default());
-        server.keyboard_key(UP, true, 0, Default::default());
-        server.keyboard_key(UP, false, 0, Default::default());
+        server.keyboard_key(F, true, 0, Default::default());
+        server.keyboard_key(F, false, 0, Default::default());
         server.keyboard_key(SUPER, false, 0, Default::default());
     }
 
@@ -208,11 +208,11 @@ mod tests {
         let (mut server, client, id) = setup();
         server.focus_keyboard(Some(id));
         inhibit(&mut server, &client, 7);
-        press_super_up(&mut server);
+        press_super_f(&mut server);
         assert!(!maximized(&server, id));
         // Destroyed, the shortcut is the compositor's again.
         client.send(&mut server, 7, 0, vec![]);
-        press_super_up(&mut server);
+        press_super_f(&mut server);
         assert!(maximized(&server, id));
     }
 

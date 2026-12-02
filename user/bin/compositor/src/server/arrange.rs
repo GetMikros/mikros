@@ -15,6 +15,9 @@ const KEY_RIGHTSHIFT: u32 = 54;
 const KEY_LEFTMETA: u32 = 125;
 const KEY_RIGHTMETA: u32 = 126;
 const KEY_F4: u32 = 62;
+const KEY_R: u32 = 19;
+const KEY_F: u32 = 33;
+const KEY_M: u32 = 50;
 
 const KEY_UP: u32 = 103;
 const KEY_LEFT: u32 = 105;
@@ -94,9 +97,9 @@ impl Server {
 
     /// Handles the press or release of `key` as a shortcut of the compositor
     /// (MIKSPEC-0074.R13), and says whether it was one, which no client
-    /// gets: Super and Up maximize the focused window, Super and Down restore
-    /// it when it is maximized or snapped and minimize it otherwise, Super
-    /// and Left or Right snap it, and Alt and F4 ask it to close.
+    /// gets: Super and an arrow snap the focused window, Super and F maximize
+    /// or restore it, Super and R restore it, Super and M minimize it or
+    /// bring a minimized window back, and Alt and F4 ask it to close.
     pub(super) fn shortcut(&mut self, key: u32, pressed: bool) -> bool {
         // A client that inhibited them has the keys, and the release of a
         // key whose press was a shortcut is still not its own.
@@ -175,6 +178,36 @@ impl Server {
                         KEY_LEFT => self.super_side(surface, Place::Left),
                         _ => self.super_side(surface, Place::Right),
                     }
+                }
+                true
+            }
+
+            KEY_F | KEY_R | KEY_M if super_keys => {
+                match (key, window) {
+                    // Super and F maximize the window, and restore it when it
+                    // is maximized (MIKSPEC-0074.R59).
+                    (KEY_F, Some(surface)) => {
+                        let maximized = self
+                            .surfaces
+                            .get(&surface)
+                            .and_then(|s| s.xdg.as_ref())
+                            .is_some_and(|x| x.maximized);
+                        if maximized {
+                            self.restore_window(surface);
+                        } else {
+                            self.maximize_window(surface);
+                        }
+                    }
+                    // Super and R give a maximized or snapped window its
+                    // frame back.
+                    (KEY_R, Some(surface)) => {
+                        self.restore_window(surface);
+                    }
+                    (KEY_M, Some(surface)) => self.minimize_window(surface),
+                    (KEY_M, None) => {
+                        self.restore_last_minimized();
+                    }
+                    _ => {}
                 }
                 true
             }

@@ -1013,22 +1013,22 @@ mod tests {
     }
 
     #[test]
-    fn super_and_up_maximize_the_focused_window_and_super_and_down_restore_it() {
+    fn super_and_f_maximize_the_focused_window_and_restore_it() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
-        chord(&mut server, &[125, 103]);
+        chord(&mut server, &[125, 33]);
 
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(frame(&server).0, 6);
         assert_eq!(frame(&server).1, 6);
-        chord(&mut server, &[125, 108]);
+        chord(&mut server, &[125, 33]);
         assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(frame(&server), (200, 100, 100, 50));
     }
 
     #[test]
-    fn super_and_left_or_right_snap_and_super_and_down_restore() {
+    fn super_and_an_arrow_snap_and_super_and_r_restore() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
@@ -1037,15 +1037,51 @@ mod tests {
         chord(&mut server, &[125, 106]);
 
         assert_eq!(frame(&server), (643, 6, 631, 788));
-        // Down on a half gives the lower quarter, and Down on that puts the
-        // window back where it was before the first snap.
+        // Down on a half gives the lower quarter, and Down on that changes
+        // nothing; Super and R put the window back where it was before the
+        // first snap.
         chord(&mut server, &[125, 108]);
         assert_eq!(frame(&server), (643, 403, 631, 391));
         chord(&mut server, &[125, 108]);
+        assert_eq!(frame(&server), (643, 403, 631, 391));
+        chord(&mut server, &[125, 19]);
         assert_eq!(frame(&server), (200, 100, 100, 50));
-        // And on a window that is neither, Down minimizes it.
-        chord(&mut server, &[125, 108]);
+        // And Super and M minimize it.
+        chord(&mut server, &[125, 50]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
+    }
+
+    #[test]
+    fn super_and_up_or_down_give_a_free_window_the_top_or_the_bottom_half() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        server.move_window(surface, 200, 100);
+        chord(&mut server, &[125, 103]);
+        assert_eq!(frame(&server), (6, 6, 1268, 391));
+
+        // Down on the top half gives the bottom half, and Down on that
+        // changes nothing; Up on it gives the top half again.
+        chord(&mut server, &[125, 108]);
+        assert_eq!(frame(&server), (6, 403, 1268, 391));
+        chord(&mut server, &[125, 108]);
+        assert_eq!(frame(&server), (6, 403, 1268, 391));
+        chord(&mut server, &[125, 103]);
+        assert_eq!(frame(&server), (6, 6, 1268, 391));
+        assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn super_and_m_minimize_and_bring_back_the_window_minimized_last() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        chord(&mut server, &[125, 50]);
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
+        assert_eq!(server.keyboard_focus(), None);
+
+        // No window has the keyboard: the same key brings it back.
+        chord(&mut server, &[125, 50]);
+        assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
+        assert_eq!(server.keyboard_focus(), Some(surface));
     }
 
     #[test]
@@ -1054,12 +1090,14 @@ mod tests {
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 105]);
-        // Up on a half gives its upper quarter, and Up on that maximizes.
+        // Up on a half gives its upper quarter, and Up on that nothing.
         chord(&mut server, &[125, 103]);
         assert_eq!(frame(&server), (6, 6, 631, 391));
         chord(&mut server, &[125, 103]);
+        assert_eq!(frame(&server), (6, 6, 631, 391));
+        chord(&mut server, &[125, 33]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
-        chord(&mut server, &[125, 108]);
+        chord(&mut server, &[125, 19]);
         assert_eq!(frame(&server), (200, 100, 100, 50));
     }
 
@@ -1124,11 +1162,11 @@ mod tests {
         chord(&mut server, &[125, 105]);
         assert_eq!(server.windows.tiles.count(), 1);
 
-        // Another snap gives a new layout and leaves the group, which ends.
+        // Another snap gives the empty slot of the group, which stays.
         chord(&mut server, &[125, 106]);
         assert_eq!(server.windows.tiles.count(), 1);
         chord(&mut server, &[125, 103]);
-        chord(&mut server, &[125, 103]);
+        chord(&mut server, &[125, 33]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(server.windows.tiles.count(), 0);
     }
@@ -1151,8 +1189,8 @@ mod tests {
         server.pointer_motion(640.0, 300.0, 4);
         server.pointer_button(0x110, false, 5);
         assert_eq!(frame(&server), (590, 0, 100, 50));
-        // It is no longer snapped: Down minimizes it.
-        chord(&mut server, &[125, 108]);
+        // It is no longer snapped: Super and M minimize it.
+        chord(&mut server, &[125, 50]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
     }
 
@@ -1245,7 +1283,7 @@ mod tests {
         assert_eq!(frame(&server), (6, 6, 631, 692));
         // The window left its slot, which no group holds any more.
         assert_eq!(server.windows.tiles.count(), 0);
-        chord(&mut server, &[125, 108]);
+        chord(&mut server, &[125, 50]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
     }
 
@@ -1464,7 +1502,7 @@ mod tests {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
-        chord(&mut server, &[125, 103]);
+        chord(&mut server, &[125, 33]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
 
         server.start_resize(surface, super::super::grabs::RIGHT, 0x110);
