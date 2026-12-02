@@ -86,16 +86,48 @@ pub enum Invalid {
     Count,
 }
 
-/// What a schema says of a setting that the checks of a value need.
+/// Whether a setting is of the user or of the system (MIKSPEC-0107.R4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    User,
+    System,
+}
+
+/// Who may change a setting (MIKSPEC-0107.R5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protection {
+    Open,
+    Admin,
+}
+
+/// What a schema says of a setting that the service needs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Definition {
+    /// The full key.
+    pub key: String,
     pub kind: Kind,
+    pub scope: Scope,
+    pub protection: Protection,
+    pub hidden: bool,
+    /// Whether the owner keeps the value (MIKSPEC-0107.R6).
+    pub owner_backed: bool,
+    /// The permission that reading the value needs, besides being the
+    /// owner (MIKSPEC-0107.R5).
+    pub read_permission: Option<String>,
+    pub default: Value,
 }
 
 impl Definition {
     /// Whether `value` is a valid value of the setting.
     pub fn check(&self, value: &Value) -> Result<(), Invalid> {
         self.kind.check(value)
+    }
+
+    /// Whether changing the setting takes an administrator
+    /// (MIKSPEC-0107.R5): a setting of scope system is protected as admin
+    /// without saying so.
+    pub fn is_admin(&self) -> bool {
+        self.protection == Protection::Admin || self.scope == Scope::System
     }
 }
 

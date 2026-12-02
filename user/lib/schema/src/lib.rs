@@ -9,4 +9,4 @@ mod key;
 mod value;
 
 pub use key::{Key, KeyError, MAX_KEY};
-pub use value::{Definition, Invalid, Kind, Options, Value};
+pub use value::{Definition, Invalid, Kind, Options, Protection, Scope, Value};
