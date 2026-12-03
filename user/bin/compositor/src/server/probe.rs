@@ -268,24 +268,29 @@ impl Server {
     /// the start of its move ends with it, its answer is ignored, and its
     /// client is told the size of the frame that the window has
     /// (MIKSPEC-0074.R70).
-    pub(super) fn end_move_probe(&mut self, surface: SurfaceId) {
-        let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
+    pub(super) fn end_move_probe(&mut self, surface: SurfaceId, release_sent: bool) {
+        let moving_case = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .and_then(|x| x.probe)
+            .is_some_and(|p| matches!(p.case, Case::Tear | Case::MoveStart));
+        if !moving_case {
             return;
-        };
-        let Some(probe) = xdg
-            .probe
-            .filter(|p| matches!(p.case, Case::Tear | Case::MoveStart))
-        else {
-            return;
-        };
-        // The release may have sent the configure of its frame already,
-        // which replaced the probe as the outstanding one: it is the one
-        // configure that the end of the move sends.
-        let sent_since = probe.serial.is_some_and(|s| xdg.outstanding != Some(s));
+        }
+        // The release may have sent the configure of its frame already: it
+        // is the one configure that the end of the move sends.
         self.drop_probe(surface);
-        if !sent_since {
+        if !release_sent {
             self.send_final_size(surface);
         }
+    }
+
+    /// The serial of the last configure sent to the toplevel of `surface`
+    /// that its client has not acknowledged yet, if there is one.
+    pub(super) fn last_sent(&self, surface: SurfaceId) -> Option<u32> {
+        let xdg = self.surfaces.get(&surface)?.xdg.as_ref()?;
+        xdg.sent.last().copied()
     }
 
     /// The state of the window of `surface` changes by another rule, which

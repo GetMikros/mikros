@@ -1376,6 +1376,48 @@ mod tests {
     }
 
     #[test]
+    fn a_move_that_ends_on_the_top_target_before_the_answer_sends_one_configure() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        moved_from_maximized(&mut server, &client, surface);
+
+        // The release maximizes the window, whose configure goes out at once:
+        // the end of the move sends no second one (MIKSPEC-0074.R70).
+        server.pointer_motion(640.0, 0.0, 3);
+        assert!(server.end_move(0x110));
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told.len(), 1);
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+    }
+
+    #[test]
+    fn a_move_that_ends_in_the_open_tells_the_client_the_frame_after_a_commit_without_a_buffer() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        let serial = moved_from_maximized(&mut server, &client, surface);
+
+        // The client acknowledges the probe and commits without attaching a
+        // buffer: that is no answer, but it ends the outstanding configure.
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        let s = server.surfaces.get_mut(&surface).unwrap();
+        s.current.buffer = Some(99);
+        s.brought = None;
+        server.probe_committed(surface);
+        server.resize_committed(surface);
+        assert!(events(&client, &mut server).is_empty());
+
+        // The release in the middle of the screen sends no configure: the
+        // end of the move does, once (MIKSPEC-0074.R70).
+        server.pointer_motion(640.0, 400.0, 3);
+        assert!(server.end_move(0x110));
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0, (853, 533));
+    }
+
+    #[test]
     fn the_configure_of_the_answer_in_a_move_goes_out_when_the_client_commits() {
         let mut server = Server::new();
         server.set_clock(1_000);

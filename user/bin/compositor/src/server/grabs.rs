@@ -191,7 +191,7 @@ impl Server {
         if moving.torn {
             self.fit_to_slot(moving.surface);
         }
-        self.end_move_probe(moving.surface);
+        self.end_move_probe(moving.surface, false);
     }
 
     /// Whether the pointer holds a window that it moves or resizes, or a
@@ -213,7 +213,7 @@ impl Server {
             .find(|w| w.surface == moving.surface)
         else {
             self.pointer.grab = None;
-            self.end_move_probe(moving.surface);
+            self.end_move_probe(moving.surface, false);
             return false;
         };
 
@@ -336,6 +336,7 @@ impl Server {
             return false;
         };
         self.pointer.grab = None;
+        let sent_before = self.last_sent(moving.surface);
         // A window released at a snap target of the output is snapped or
         // maximized (MIKSPEC-0074.R65).
         let screen = self.screen.unwrap_or((0, 0));
@@ -350,7 +351,10 @@ impl Server {
                 self.drop_on_slots(moving.surface, point, moving.torn);
             }
         }
-        self.end_move_probe(moving.surface);
+        self.end_move_probe(
+            moving.surface,
+            sent_before != self.last_sent(moving.surface),
+        );
         true
     }
 
