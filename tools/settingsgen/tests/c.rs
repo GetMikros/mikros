@@ -35,6 +35,20 @@ set_text name Ann
 reset size
 ";
 
+/// What a value that is none of the options, or of another kind, prints: the
+/// default (MIKSPEC-0109.R15).
+const UNKNOWNS: &str = "get_list view/layers 1
+unknown_layers 1 0
+watch size
+on_size 48 3 ctx
+watch theme
+on_theme 1 3
+watch name
+on_name Guest 3
+watch view/layers
+on_layers 1 3 0
+";
+
 /// What the watches print.
 const WATCHES: &str = "watch size
 on_size 7 3 ctx
@@ -43,7 +57,7 @@ watch theme
 on_theme 0 3
 on_theme 1 3
 watch view/layers
-on_layers 2 3 2 0
+on_layers 2 3 2 1
 watch name
 on_name Bob 3
 ";
@@ -111,7 +125,7 @@ fn the_accessors_in_c_read_change_reset_and_watch_their_key() {
     );
 
     let run = Command::new(&program).output().unwrap();
-    let expected = [READS, WRITES, WATCHES].concat();
+    let expected = [READS, WRITES, WATCHES, UNKNOWNS].concat();
     assert_eq!(String::from_utf8_lossy(&run.stdout), expected);
 }
 

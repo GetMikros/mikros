@@ -9,12 +9,19 @@ use std::collections::BTreeMap;
 /// The longest text of an option or a color that a key holds, in bytes.
 const TEXT_LIMIT: usize = 128;
 
-/// The identifiers that `mikros/settings_client.h` defines, which no
-/// generated name may be.
-const RESERVED: &[&str] = &[
+/// The types of `mikros/settings_client.h`.
+const RESERVED_TYPES: &[&str] = &[
     "mikros_settings_status_t",
     "mikros_settings_origin_t",
     "mikros_settings_watch_t",
+    "mikros_settings_value",
+    "mikros_settings_value_t",
+    "mikros_settings_trampoline_t",
+];
+
+/// The constants of the header: the status, the origin, the limits and the
+/// kinds of a value.
+const RESERVED_CONSTANTS: &[&str] = &[
     "MIKROS_SETTINGS_OK",
     "MIKROS_SETTINGS_INITIAL",
     "MIKROS_SETTINGS_SELF",
@@ -26,6 +33,9 @@ const RESERVED: &[&str] = &[
     "MIKROS_SETTINGS_NO_SPACE",
     "MIKROS_SETTINGS_UNAVAILABLE",
     "MIKROS_SETTINGS_NO_RESOURCES",
+];
+
+const RESERVED_LIMITS: &[&str] = &[
     "MIKROS_SETTINGS_TEXT_MAX",
     "MIKROS_SETTINGS_LIST_MAX",
     "MIKROS_SETTINGS_ITEM_MAX",
@@ -35,9 +45,10 @@ const RESERVED: &[&str] = &[
     "MIKROS_SETTINGS_NUMBER",
     "MIKROS_SETTINGS_TEXT",
     "MIKROS_SETTINGS_LIST",
-    "mikros_settings_value",
-    "mikros_settings_value_t",
-    "mikros_settings_trampoline_t",
+];
+
+/// The generic functions of the header.
+const RESERVED_FUNCTIONS: &[&str] = &[
     "mikros_settings_get_bool",
     "mikros_settings_get_int",
     "mikros_settings_get_number",
@@ -52,6 +63,18 @@ const RESERVED: &[&str] = &[
     "mikros_settings_watch",
     "mikros_settings_unwatch",
 ];
+
+/// The identifiers that `mikros/settings_client.h` defines, which no
+/// generated name may be.
+fn reserved() -> Vec<&'static str> {
+    let groups = [
+        RESERVED_TYPES,
+        RESERVED_CONSTANTS,
+        RESERVED_LIMITS,
+        RESERVED_FUNCTIONS,
+    ];
+    groups.concat()
+}
 
 /// The options of an enumeration: their values, and the name of the variant
 /// of each in Rust.
@@ -241,9 +264,9 @@ fn problems(list: &[Accessor]) -> Vec<NameProblem> {
     let mut fields = Claims::default();
     let mut types = Claims::default();
     let mut c = Claims::default();
-    for reserved in RESERVED {
+    for reserved in reserved() {
         c.taken
-            .insert((*reserved).into(), "mikros/settings_client.h".into());
+            .insert(reserved.into(), "mikros/settings_client.h".into());
     }
     for item in list {
         if !names::is_named(&item.name) {
@@ -290,6 +313,8 @@ fn claim_c(claims: &mut Claims, item: &Accessor) {
     claims.claim(&prefix, &item.path);
     claims.claim(&format!("{prefix}_text"), &item.path);
     claims.claim(&format!("{prefix}_parse"), &item.path);
+    claims.claim(&format!("{prefix}_valid"), &item.path);
+    claims.claim(&format!("{prefix}_default"), &item.path);
     claim_options(claims, item, values);
 }
 

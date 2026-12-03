@@ -85,7 +85,8 @@ fn scalar(pairs: &[(&str, &str)], ctype: &str, suffix: &str, field: &str, defaul
     let extra = [("t", ctype), ("s", suffix), ("d", default)];
     let all = [pairs, &extra].concat();
     let mut out = fill(SCALAR, &all);
-    let call = format!("value->{field}");
+    let kind = suffix.to_ascii_uppercase();
+    let call = format!("value->kind == MIKROS_SETTINGS_{kind} ? value->{field} : {default}");
     out.push_str(&watch(pairs, &format!("{ctype} value"), &call));
     out
 }
@@ -106,7 +107,8 @@ static inline mikros_settings_status_t mikros_settings_@n@_set(const char *value
 fn text(pairs: &[(&str, &str)], default: &str) -> String {
     let all = [pairs, &[("d", default)]].concat();
     let mut out = fill(TEXT, &all);
-    out.push_str(&watch(pairs, "const char *value", "value->text"));
+    let call = format!("value->kind == MIKROS_SETTINGS_TEXT ? value->text : {default}");
+    out.push_str(&watch(pairs, "const char *value", &call));
     out
 }
 
@@ -183,11 +185,18 @@ fn options(item: &Accessor, values: &Enumeration, default: usize) -> String {
         })
         .collect();
 
+    let valid: Vec<String> = values
+        .options
+        .iter()
+        .map(|o| format!("strcmp(text, {}) == 0", literal::c_text(o)))
+        .collect();
+
     let pairs = [
         ("n", item.name.as_str()),
         ("list", &list.join("\n")),
         ("cases", &cases.join("\n")),
         ("tests", &tests.join("\n")),
+        ("valid", &valid.join(" || ")),
         ("default", &constants[default]),
         ("default_text", &literal::c_text(&values.options[default])),
     ];
@@ -209,8 +218,16 @@ static inline const char *mikros_settings_@n@_text(enum mikros_settings_@n@ valu
 
 static inline enum mikros_settings_@n@ mikros_settings_@n@_parse(const char *text)
 {
+    if (text == NULL) {
+        return @default@;
+    }
 @tests@
     return @default@;
+}
+
+static inline bool mikros_settings_@n@_valid(const char *text)
+{
+    return text != NULL && (@valid@);
 }
 ";
 
@@ -236,20 +253,37 @@ fn choice(item: &Accessor, pairs: &[(&str, &str)], values: &Enumeration, default
     let all = [pairs, &[("default_text", default_text.as_str())]].concat();
     out.push_str(&fill(CHOICE, &all));
     let args = format!("enum mikros_settings_{} value", item.name);
-    let call = format!("mikros_settings_{}_parse(value->text)", item.name);
+    let text = "value->kind == MIKROS_SETTINGS_TEXT ? value->text : NULL";
+    let call = format!("mikros_settings_{}_parse({text})", item.name);
     out.push_str(&watch(pairs, &args, &call));
     out
 }
 
 const CHOICES: &str = "
+static inline size_t mikros_settings_@n@_default(enum mikros_settings_@n@ *items, size_t max)
+{
+@default_items@
+    return @default_count@;
+}
+
 static inline size_t mikros_settings_@n@_get(enum mikros_settings_@n@ *items, size_t max)
 {
 @fallback@
     char buffer[MIKROS_SETTINGS_LIST_BYTES];
     const char *at = buffer;
     size_t count = 0;
+    bool known = true;
 
     mikros_settings_get_list(@key@, @use@, @fallback_count@, buffer, sizeof buffer, &count);
+    for (size_t i = 0; i < count; i++) {
+        known = known && mikros_settings_@n@_valid(at);
+        at += strlen(at) + 1;
+    }
+    if (!known) {
+        return mikros_settings_@n@_default(items, max);
+    }
+
+    at = buffer;
     for (size_t i = 0; i < count; i++) {
         if (i < max) {
             items[i] = mikros_settings_@n@_parse(at);
@@ -274,13 +308,45 @@ static inline mikros_settings_status_t mikros_settings_@n@_set(
 }
 ";
 
+/// What a watch of several options is told: the items when every one of
+/// them is an option, and otherwise the default list (MIKSPEC-0109.R15).
 const CHOICES_WATCH: &str = "    enum mikros_settings_@n@ items[MIKROS_SETTINGS_LIST_MAX];
-    size_t count = value->count < MIKROS_SETTINGS_LIST_MAX ? value->count : MIKROS_SETTINGS_LIST_MAX;
+    bool known = value->kind == MIKROS_SETTINGS_LIST;
+    size_t count;
 
-    for (size_t i = 0; i < count; i++) {
-        items[i] = mikros_settings_@n@_parse(value->items[i]);
+    for (size_t i = 0; known && i < value->count; i++) {
+        known = i < MIKROS_SETTINGS_LIST_MAX && mikros_settings_@n@_valid(value->items[i]);
+        if (known) {
+            items[i] = mikros_settings_@n@_parse(value->items[i]);
+        }
     }
+    count = known ? value->count : mikros_settings_@n@_default(items, MIKROS_SETTINGS_LIST_MAX);
     ((mikros_settings_@n@_function)function)(items, count, origin, context);";
+
+/// The constant of an option in C.
+fn constant(item: &Accessor, option: &str) -> String {
+    let name = item.name.to_ascii_uppercase();
+    format!(
+        "MIKROS_SETTINGS_{name}_{}",
+        names::option(option).to_ascii_uppercase()
+    )
+}
+
+/// The statements that write the default list of options.
+fn default_items(item: &Accessor, values: &Enumeration, default: &[usize]) -> String {
+    let lines: Vec<String> = default
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let option = constant(item, &values.options[*d]);
+            format!("    if (max > {i}) {{\n        items[{i}] = {option};\n    }}")
+        })
+        .collect();
+    if lines.is_empty() {
+        return "    (void)items;\n    (void)max;".into();
+    }
+    lines.join("\n")
+}
 
 /// A key of several of listed options.
 fn choices(
@@ -293,12 +359,19 @@ fn choices(
     let mut out = options(item, values, first);
     let texts: Vec<&String> = default.iter().map(|i| &values.options[*i]).collect();
     let (declaration, used, count) = fallback(&texts);
+    let (items, total) = (
+        default_items(item, values, default),
+        default.len().to_string(),
+    );
     let extra = [
         ("fallback", declaration.as_str()),
         ("use", used.as_str()),
         ("fallback_count", count.as_str()),
+        ("default_items", items.as_str()),
+        ("default_count", total.as_str()),
     ];
     out.push_str(&fill(CHOICES, &[pairs, &extra].concat()));
+
     let args = format!(
         "const enum mikros_settings_{} *items, size_t count",
         item.name
@@ -331,11 +404,21 @@ fn texts(pairs: &[(&str, &str)], default: &[String]) -> String {
         ("use", used.as_str()),
         ("fallback_count", count.as_str()),
     ];
-    let mut out = fill(TEXTS, &[pairs, &extra].concat());
+    let all = [pairs, &extra].concat();
+    let mut out = fill(TEXTS, &all);
     let args = "const char *const *items, size_t count";
-    out.push_str(&watch(pairs, args, "value->items, value->count"));
+    out.push_str(&watch_with(pairs, args, &fill(TEXTS_WATCH, &all)));
     out
 }
+
+/// What a watch of several texts is told: the items, or the default list
+/// for a value that is not a list (MIKSPEC-0109.R15).
+const TEXTS_WATCH: &str = "@fallback@
+    bool listed = value->kind == MIKROS_SETTINGS_LIST;
+
+    ((mikros_settings_@n@_function)function)(listed ? value->items : @use@,
+                                              listed ? value->count : @fallback_count@,
+                                              origin, context);";
 
 /// The default list as an array to declare, how to pass it, and its length.
 fn fallback(texts: &[&String]) -> (String, String, String) {

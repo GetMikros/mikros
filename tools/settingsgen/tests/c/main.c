@@ -36,17 +36,24 @@ size_t mikros_settings_get_text(const char *key, const char *fallback, char *buf
     return strlen(fallback);
 }
 
+
+/* The list that the service holds, when the test sets one. */
+static const char *const *held;
+static size_t held_count;
+
 size_t mikros_settings_get_list(const char *key, const char *const *fallback,
                                 size_t fallback_count, char *buffer, size_t size, size_t *count)
 {
+    const char *const *items = held ? held : fallback;
+    size_t total = held ? held_count : fallback_count;
     size_t at = 0;
 
     printf("get_list %s %zu\n", key, fallback_count);
-    for (size_t i = 0; i < fallback_count && at + strlen(fallback[i]) + 1 <= size; i++) {
-        strcpy(buffer + at, fallback[i]);
-        at += strlen(fallback[i]) + 1;
+    for (size_t i = 0; i < total && at + strlen(items[i]) + 1 <= size; i++) {
+        strcpy(buffer + at, items[i]);
+        at += strlen(items[i]) + 1;
     }
-    *count = fallback_count;
+    *count = total;
     return at;
 }
 
@@ -176,7 +183,7 @@ static void watches(void)
 {
     mikros_settings_watch_t watch;
     mikros_settings_value_t value;
-    const char *const list[] = { "tiles", "bogus" };
+    const char *const list[] = { "tiles", "list" };
 
     memset(&value, 0, sizeof value);
     mikros_settings_size_watch_start(on_size, "ctx", &watch);
@@ -204,10 +211,46 @@ static void watches(void)
     report(&value);
 }
 
+/* A value that the accessor cannot hold is the default, for a read and
+ * for a watch. */
+static void unknowns(void)
+{
+    const char *const bogus[] = { "tiles", "bogus" };
+    enum mikros_settings_view_layers items[4];
+    mikros_settings_watch_t watch;
+    mikros_settings_value_t value;
+    size_t count;
+
+    held = bogus;
+    held_count = 2;
+    count = mikros_settings_view_layers_get(items, 4);
+    printf("unknown_layers %zu %d\n", count, items[0]);
+    held = NULL;
+
+    memset(&value, 0, sizeof value);
+    value.kind = MIKROS_SETTINGS_TEXT;
+    value.text = "x";
+    mikros_settings_size_watch_start(on_size, "ctx", &watch);
+    report(&value);
+
+    value.kind = MIKROS_SETTINGS_INT;
+    mikros_settings_theme_watch_start(on_theme, NULL, &watch);
+    report(&value);
+    mikros_settings_name_watch_start(on_name, NULL, &watch);
+    report(&value);
+
+    value.kind = MIKROS_SETTINGS_LIST;
+    value.items = bogus;
+    value.count = 2;
+    mikros_settings_view_layers_watch_start(on_layers, NULL, &watch);
+    report(&value);
+}
+
 int main(void)
 {
     reads();
     writes();
     watches();
+    unknowns();
     return 0;
 }
