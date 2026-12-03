@@ -300,7 +300,14 @@ impl Server {
     ) -> (Move, Rect) {
         let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
         let scaled = scaled_offset(moving.offset, from, free);
-        moving.offset = (scaled.0, if scale_y { scaled.1 } else { moving.offset.1 });
+        // The same distance from the top edge, at most the height of the
+        // frame less one pixel, when the vertical place is not scaled.
+        let down = if scale_y {
+            scaled.1
+        } else {
+            moving.offset.1.min(free.height - 1).max(0)
+        };
+        moving.offset = (scaled.0, down);
         let frame = Rect {
             x: px - moving.offset.0,
             y: py - moving.offset.1,

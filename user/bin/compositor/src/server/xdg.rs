@@ -1266,6 +1266,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pointer_keeps_its_distance_from_the_top_of_a_frame_that_is_shorter() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+
+        // The pointer is 20 pixels down a title bar; the answer is a frame
+        // only 15 pixels high, so that the pointer is kept at its last row
+        // (MIKSPEC-0074.R70).
+        let serial = moved_from_maximized(&mut server, &client, surface);
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        commit_buffer(&mut server, surface, (700, 15));
+        server.probe_committed(surface);
+        let frame = server.windows()[0].frame;
+        assert_eq!(frame.height, 15);
+        assert_eq!(20 - frame.y, 14);
+    }
+
+    #[test]
     fn a_move_that_ends_before_the_answer_tells_the_client_the_frame_and_ignores_it() {
         let mut server = Server::new();
         server.set_clock(1_000);
