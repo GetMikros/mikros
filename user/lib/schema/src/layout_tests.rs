@@ -75,7 +75,7 @@ fn a_first_party_file_has_no_page_entry() {
 
 #[test]
 fn the_other_entries_have_an_id_or_a_page() {
-    let layout = "layout:\n  - {expander: e, place: a, label: E, summary_keys: [a/y]}\n  - {note: n, level: info, label: Hi}\n  - {link: other, label: Go}\n";
+    let layout = "layout:\n  - {expander: e, place: a, label: E, summary_keys: [a/y]}\n  - {note: n, place: a, level: info, label: Hi}\n  - {link: other, place: a, label: Go}\n";
     let schema = read(&file("", layout), false).schema.unwrap();
     let entries = schema.layout.unwrap();
     assert!(
@@ -92,6 +92,42 @@ fn an_entry_is_one_kind_and_has_known_members() {
 
     let typo = "layout:\n  - {link: l, place: a, labell: x}\n";
     assert!(codes(&read(&file("", typo), false)).contains(&"unknown_member*".into()));
+}
+
+#[test]
+fn the_id_of_an_expander_or_a_note_is_at_most_64_bytes() {
+    let long = "x".repeat(65);
+    let expander = format!("layout:\n  - {{expander: {long}, place: a}}\n");
+    assert!(codes(&read(&file("", &expander), false)).contains(&"limit_exceeded".into()));
+
+    let note = format!("layout:\n  - {{note: {long}, place: a}}\n");
+    assert!(codes(&read(&file("", &note), false)).contains(&"limit_exceeded".into()));
+}
+
+#[test]
+fn an_entry_without_a_place_is_a_missing_field() {
+    for entry in ["expander: e", "note: n", "link: l"] {
+        let layout = format!("layout:\n  - {{{entry}}}\n");
+        let found = codes(&read(&file("", &layout), false));
+        assert!(
+            found.contains(&"missing_field".into()),
+            "{entry}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_first_party_place_has_a_page_and_a_section() {
+    for place in ["/", "page/", "/section", "a/b/c"] {
+        let found = codes(&read(&file(&format!(", place: \"{place}\""), ""), true));
+        assert_eq!(found, ["unknown_page_or_section"], "{place}");
+    }
+    let layout = "layout:\n  - {note: n, place: nosuchsection}\n";
+    let found = codes(&read(&file(", place: p/s", layout), true));
+    assert!(
+        found.contains(&"unknown_page_or_section".into()),
+        "{found:?}"
+    );
 }
 
 #[test]

@@ -138,9 +138,27 @@ impl Reader<'_> {
         }
     }
 
+    /// The identifier of an expander or a note, of at most 64 bytes.
+    fn entry_id(&mut self, map: &Map<'_>, name: &str, line: usize) -> Option<String> {
+        let id = self.text_of(map, name, None)?;
+        if id.len() > ID_MAX {
+            self.problem(Code::LimitExceeded, line, None);
+            return None;
+        }
+        Some(id)
+    }
+
+    /// The `place` of an entry, which each of them must have.
+    fn entry_place(&mut self, map: &Map<'_>, line: usize) -> Option<String> {
+        if map.get("place").is_none() {
+            self.problem(Code::MissingField, line, None);
+        }
+        self.text_of(map, "place", None)
+    }
+
     fn expander(&mut self, map: &Map<'_>, line: usize) -> Option<Entry> {
         self.check_members(map, members::EXPANDER, None);
-        let id = self.text_of(map, "expander", None)?;
+        let id = self.entry_id(map, "expander", line)?;
         let mut summary_keys = Vec::new();
         if let Some(node) = map.get("summary_keys") {
             let items = self.list(node, None)?;
@@ -149,7 +167,7 @@ impl Reader<'_> {
                 self.problem(Code::LimitExceeded, line, None);
             }
         }
-        let place = self.text_of(map, "place", None);
+        let place = self.entry_place(map, line);
         let enabled_when = self.condition(map, None);
         Some(Entry::Expander {
             id,
@@ -159,17 +177,17 @@ impl Reader<'_> {
         })
     }
 
-    fn note(&mut self, map: &Map<'_>, _line: usize) -> Option<Entry> {
+    fn note(&mut self, map: &Map<'_>, line: usize) -> Option<Entry> {
         self.check_members(map, members::NOTE, None);
-        let id = self.text_of(map, "note", None)?;
-        let place = self.text_of(map, "place", None);
+        let id = self.entry_id(map, "note", line)?;
+        let place = self.entry_place(map, line);
         Some(Entry::Note { id, place })
     }
 
-    fn link(&mut self, map: &Map<'_>, _line: usize) -> Option<Entry> {
+    fn link(&mut self, map: &Map<'_>, line: usize) -> Option<Entry> {
         self.check_members(map, members::LINK, None);
         let page = self.text_of(map, "link", None)?;
-        let place = self.text_of(map, "place", None);
+        let place = self.entry_place(map, line);
         Some(Entry::Link { page, place })
     }
 }
@@ -262,13 +280,19 @@ impl Reader<'_> {
     /// themselves are those of `pages.yaml`, which the file is not read
     /// with.
     fn check_first_party_places(&mut self, p: &Placement<'_>) {
+        for entry in p.layout.unwrap_or_default() {
+            if entry_place(entry).is_some_and(|s| !is_page_section(s)) {
+                self.problem(Code::UnknownPageOrSection, 0, None);
+            }
+        }
+
         let expanders = expanders_of(p);
         for setting in p.settings {
             let key = Some(setting.def.key.as_str());
             if setting
                 .place
                 .as_deref()
-                .is_some_and(|s| s.split('/').count() != 2)
+                .is_some_and(|s| !is_page_section(s))
             {
                 self.problem(Code::UnknownPageOrSection, setting.line, key);
             }
@@ -347,6 +371,13 @@ fn sections_of<'a>(p: &Placement<'a>) -> BTreeSet<&'a str> {
 }
 
 /// The first segment of the path of a full key.
+/// Whether `place` is `<page>/<section>`, which are not empty.
+fn is_page_section(place: &str) -> bool {
+    let mut parts = place.split('/');
+    let (page, section, rest) = (parts.next(), parts.next(), parts.next());
+    rest.is_none() && page.is_some_and(|p| !p.is_empty()) && section.is_some_and(|s| !s.is_empty())
+}
+
 fn first_segment(key: &str) -> Option<&str> {
     let (_, path) = key.split_once('/')?;
     path.split('/').next()

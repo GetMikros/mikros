@@ -111,6 +111,14 @@ fn an_id_or_a_field_that_does_not_exist_is_a_warning() {
 }
 
 #[test]
+fn a_section_id_is_the_page_the_owner_and_the_section_with_slashes() {
+    let id = |section: &str| format!("  section:{section}: {{label: x}}\n");
+    assert_eq!(codes(&file(&id("apps/app.test/a"))), Vec::<String>::new());
+    assert_eq!(codes(&file(&id("apps/app.testa"))), ["l10n_unknown_id*"]);
+    assert_eq!(codes(&file(&id("apps/app.test/"))), ["l10n_unknown_id*"]);
+}
+
+#[test]
 fn without_a_schema_only_the_form_is_checked() {
     let text = file("  app.test/a/none: {label: x}\n  other.app/b/c: {label: y}\n");
     assert!(check_l10n(text.as_bytes(), OWNER, None).is_empty());
