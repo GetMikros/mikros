@@ -121,10 +121,10 @@ mod tests {
     const YAML: &str = "version: 1
 owner: app.test
 settings:
-  - {key: size, type: int, default: 10, min: 0, max: 100}
-  - {key: theme, type: enum, default: light, options: {light: Light, dark: Dark}}
-  - {key: view/zoom, type: number, default: 1.5, min: 0.5, max: 4}
-  - {key: backed, type: bool, default: true, owner_method: {protocol: p, get: g, set: s, permission: a.b.c}}
+  - {place: p/s, key: size, type: int, default: 10, min: 0, max: 100}
+  - {place: p/s, key: theme, type: enum, default: light, options: {light: Light, dark: Dark}}
+  - {place: p/s, key: view/zoom, type: number, default: 1.5, min: 0.5, max: 4}
+  - {place: p/s, key: backed, type: bool, default: true, owner_method: {protocol: p, get: g, set: s, permission: a.b.c}}
 ";
 
     fn defaults() -> Defaults {
@@ -189,7 +189,7 @@ settings:
 
     #[test]
     fn a_third_party_schema_has_no_system_keys() {
-        let system = "version: 1\nowner: app.test\nsettings:\n  - {key: a, type: int, default: 1, scope: system}\n";
+        let system = "version: 1\nowner: app.test\nsettings:\n  - {place: p/s, key: a, type: int, default: 1, scope: system}\n";
         assert!(Defaults::from_yaml("app.test", system, true).is_ok());
         assert!(Defaults::from_yaml("app.test", system, false).is_err());
     }

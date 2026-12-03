@@ -41,8 +41,8 @@ mod tests {
     const YAML: &str = "version: 1
 owner: app.test
 settings:
-  - {key: a, type: int, default: 1, min: 0, max: 10}
-  - {key: b, type: bool, default: true}
+  - {place: p/s, key: a, type: int, default: 1, min: 0, max: 10}
+  - {place: p/s, key: b, type: bool, default: true}
 ";
 
     fn defaults() -> Defaults {

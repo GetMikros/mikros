@@ -1,15 +1,23 @@
 use crate::*;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::{format, vec};
 
 const OWNER: &str = "system.mikros.files";
 
+/// Reads `text`. A first-party file must place its settings, which these
+/// tests are not about, so each setting of one is given a place here; the
+/// placement is checked in `layout_tests`.
 fn read(text: &str, first_party: bool) -> Parsed {
     let source = Source {
         owner: OWNER,
         first_party,
         registered_version: None,
+    };
+    let text = if first_party {
+        text.replace("- {key:", "- {place: p/s, key:")
+    } else {
+        text.to_string()
     };
     parse(text.as_bytes(), &source)
 }
@@ -288,7 +296,7 @@ fn migration_fields_are_checked() {
         first_party: true,
         registered_version: Some(5),
     };
-    let text = file("  - {key: a, type: bool, default: true}\n");
+    let text = file("  - {place: p/s, key: a, type: bool, default: true}\n");
     assert_eq!(
         codes(&parse(text.as_bytes(), &source)),
         ["schema_version_decreased"]

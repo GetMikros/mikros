@@ -322,12 +322,14 @@ impl Reader<'_> {
         }
     }
 
-    /// With a `layout`, a setting that is not hidden must be placed, and a
+    /// A setting that is not hidden must be placed in a first-party file,
+    /// with a `layout` or without one, and in a third-party file with a
+    /// `layout`, where the service makes the page for a file without one. A
     /// setting that is hidden is not drawn where it is placed. `layout` has
     /// no entry that names a setting, so a setting is placed by its own
-    /// `place` and `expander` (MIKSPEC-0107.R9).
+    /// `place` and `expander` (MIKSPEC-0107.R9, MIKSPEC-0107.R17).
     fn check_coverage(&mut self, p: &Placement<'_>) {
-        if p.layout.is_none() {
+        if p.layout.is_none() && !self.first_party {
             return;
         }
         for setting in p.settings {

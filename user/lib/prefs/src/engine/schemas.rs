@@ -308,7 +308,9 @@ mod tests {
         engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
         assert!(!engine.load_base("app.a", &base_text("app.a")));
 
-        engine.load_system("app.s", &base_text("app.s"));
+        let placed = "version: 1\nowner: app.s\nsettings:\n  - {key: size, type: int, default: 10, place: p/s}\n";
+        engine.load_system("app.s", placed.as_bytes());
+        assert!(engine.get(&client(1, "app.s"), "size").is_ok());
         assert!(!engine.load_base("app.s", &base_text("app.s")));
     }
 
@@ -500,7 +502,7 @@ mod tests {
     #[test]
     fn a_schema_of_the_system_image_may_have_system_keys() {
         let (mut engine, _) = fresh();
-        let text = "version: 1\nowner: app.a\nsettings:\n  - {key: limit, type: int, default: 5, scope: system}\n";
+        let text = "version: 1\nowner: app.a\nsettings:\n  - {key: limit, type: int, default: 5, scope: system, place: p/s}\n";
         engine.load_system("app.a", text.as_bytes());
         assert_eq!(
             engine.get(&client(1, "app.a"), "limit").unwrap().value,

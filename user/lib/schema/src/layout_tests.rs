@@ -120,7 +120,10 @@ fn an_entry_without_a_place_is_a_missing_field() {
 fn a_first_party_place_has_a_page_and_a_section() {
     for place in ["/", "page/", "/section", "a/b/c"] {
         let found = codes(&read(&file(&format!(", place: \"{place}\""), ""), true));
-        assert_eq!(found, ["unknown_page_or_section"], "{place}");
+        assert!(
+            found.contains(&"unknown_page_or_section".into()),
+            "{place}: {found:?}"
+        );
     }
     let layout = "layout:\n  - {note: n, place: nosuchsection}\n";
     let found = codes(&read(&file(", place: p/s", layout), true));
@@ -175,6 +178,25 @@ fn a_setting_that_is_not_placed_is_a_warning_or_an_error_with_a_layout() {
 }
 
 #[test]
+fn a_first_party_setting_must_be_placed_with_or_without_a_layout() {
+    let text =
+        "version: 1\nowner: app.test\nsettings:\n  - {key: a/x, type: bool, default: true}\n";
+    let first = read(text, true);
+    assert_eq!(codes(&first), ["key_not_in_layout"]);
+    assert!(first.schema.is_none());
+
+    let hidden = text.replace("default: true", "default: true, hidden: true");
+    assert!(codes(&read(&hidden, true)).is_empty());
+
+    let expander = format!("{text}layout:\n  - {{expander: e, place: p/s}}\n");
+    let joined = expander.replace("default: true}", "default: true, expander: e}");
+    assert!(codes(&read(&joined, true)).is_empty());
+
+    // A third-party file without a layout gets its page from the service.
+    assert!(codes(&read(text, false)).is_empty());
+}
+
+#[test]
 fn a_hidden_setting_that_is_placed_is_a_warning() {
     let layout = "layout:\n  - {note: n, place: a, label: Hi}\n";
     let parsed = read(&file(", hidden: true, place: a", layout), false);
@@ -187,7 +209,7 @@ fn a_hidden_setting_that_is_placed_is_a_warning() {
 #[test]
 fn a_first_party_place_names_a_page_and_a_section() {
     let parsed = read(&file(", place: onlyone", ""), true);
-    assert_eq!(codes(&parsed), ["unknown_page_or_section"]);
+    assert!(codes(&parsed).contains(&"unknown_page_or_section".into()));
 }
 
 #[test]

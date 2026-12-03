@@ -14,6 +14,14 @@ settings:
   - {key: theme, type: enum, default: dark, options: {light: Light, dark: Dark}}
 ";
 
+/// The same, as a file of the image, whose settings must be placed.
+const PLACED: &str = "version: 1
+owner: app.test
+settings:
+  - {key: size, type: int, default: 48, min: 16, max: 128, step: 16, place: p/s}
+  - {key: theme, type: enum, default: dark, options: {light: Light, dark: Dark}, place: p/s}
+";
+
 const DUPLICATE: &str = "version: 1
 owner: app.test
 settings:
@@ -177,11 +185,11 @@ fn the_image_form_reads_each_file_but_pages_as_the_schema_of_its_name() {
     let root = folder("image", GOOD);
     let share = root.join("share");
     fs::create_dir(&share).unwrap();
-    fs::write(share.join("app.test.yaml"), GOOD).unwrap();
+    fs::write(share.join("app.test.yaml"), PLACED).unwrap();
     fs::write(share.join("pages.yaml"), "pages: []\n").unwrap();
     assert_eq!(run(&["check", path(&share), "--image"]).0, 0);
 
-    fs::write(share.join("other.yaml"), GOOD).unwrap();
+    fs::write(share.join("other.yaml"), PLACED).unwrap();
     let (code, text) = run(&["check", path(&share), "--image"]);
     assert_eq!(code, 1);
     assert!(
@@ -195,7 +203,7 @@ fn the_image_form_writes_the_accessors_of_the_owner_that_is_named() {
     let root = folder("image-rust", GOOD);
     let share = root.join("share");
     fs::create_dir(&share).unwrap();
-    fs::write(share.join("app.test.yaml"), GOOD).unwrap();
+    fs::write(share.join("app.test.yaml"), PLACED).unwrap();
 
     let out = root.join("generated");
     let args = [
@@ -261,7 +269,7 @@ fn the_translations_of_the_image_are_checked_for_their_form_only() {
     let root = translated("l10n-image", "  other.app/x/y: {label: x}\n");
     let share = root.join("share");
     fs::create_dir(&share).unwrap();
-    fs::write(share.join("app.test.yaml"), GOOD).unwrap();
+    fs::write(share.join("app.test.yaml"), PLACED).unwrap();
     fs::create_dir(share.join("l10n")).unwrap();
     fs::copy(
         root.join("l10n").join("de.yaml"),
