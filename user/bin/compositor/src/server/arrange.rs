@@ -42,6 +42,7 @@ impl Server {
             return;
         }
         xdg.maximized = true;
+        self.forget_restore_probe(surface);
         // The frame to restore is the one that the window layer keeps when it
         // sees the window maximized, and a window that holds a slot keeps it.
         self.configure_now(surface, None);

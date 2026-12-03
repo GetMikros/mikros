@@ -269,15 +269,37 @@ impl Server {
     /// client is told the size of the frame that the window has
     /// (MIKSPEC-0074.R70).
     pub(super) fn end_move_probe(&mut self, surface: SurfaceId) {
-        let moving_case = self
+        let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
+            return;
+        };
+        let Some(probe) = xdg
+            .probe
+            .filter(|p| matches!(p.case, Case::Tear | Case::MoveStart))
+        else {
+            return;
+        };
+        // The release may have sent the configure of its frame already,
+        // which replaced the probe as the outstanding one: it is the one
+        // configure that the end of the move sends.
+        let sent_since = probe.serial.is_some_and(|s| xdg.outstanding != Some(s));
+        self.drop_probe(surface);
+        if !sent_since {
+            self.send_final_size(surface);
+        }
+    }
+
+    /// The state of the window of `surface` changes by another rule, which
+    /// sends its own configure: a probe of a restore or of the end of
+    /// fullscreen is dropped at once (MIKSPEC-0074.R70).
+    pub(super) fn forget_restore_probe(&mut self, surface: SurfaceId) {
+        let restoring = self
             .surfaces
             .get(&surface)
             .and_then(|s| s.xdg.as_ref())
             .and_then(|x| x.probe)
-            .is_some_and(|p| matches!(p.case, Case::Tear | Case::MoveStart));
-        if moving_case {
+            .is_some_and(|p| !matches!(p.case, Case::Tear | Case::MoveStart));
+        if restoring {
             self.drop_probe(surface);
-            self.send_final_size(surface);
         }
     }
 

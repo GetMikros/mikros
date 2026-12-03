@@ -457,6 +457,7 @@ impl Server {
         if xdg.initialized {
             self.configure_now(id, None);
         }
+        self.forget_restore_probe(id);
     }
 
     /// Ends the fullscreen state of the window of `surface`: it gets the
@@ -1332,6 +1333,46 @@ mod tests {
         server.expire_probes();
         let told = configures(&events(&client, &mut server));
         assert_eq!(told.last().unwrap().0, (853, 533));
+    }
+
+    #[test]
+    fn a_snap_ends_the_probe_of_a_restore_at_once() {
+        use super::super::layout::Place;
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(probe_in(&events(&client, &mut server)).is_some());
+
+        server.snap_window(surface, Place::Left);
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(xdg.probe.is_none());
+        assert_eq!(server.next_probe_deadline(), None);
+    }
+
+    #[test]
+    fn a_move_that_ends_on_a_snap_target_before_the_answer_sends_one_configure() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        moved_from_maximized(&mut server, &client, surface);
+
+        // The release snaps the window to the left: its frame is the one
+        // that the end of the move gives, sent once and at once
+        // (MIKSPEC-0074.R70).
+        server.pointer_motion(0.0, 300.0, 3);
+        assert!(server.end_move(0x110));
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0, (631, 788));
+        assert!(
+            server.surfaces[&surface]
+                .xdg
+                .as_ref()
+                .unwrap()
+                .probe
+                .is_none()
+        );
     }
 
     #[test]

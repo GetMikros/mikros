@@ -402,6 +402,7 @@ impl Server {
             xdg.fullscreen = false;
             xdg.fullscreen_from_maximized = false;
         }
+        self.forget_restore_probe(surface);
     }
 
     /// A configure that drops the maximized state goes out at once

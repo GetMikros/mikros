@@ -587,6 +587,7 @@ impl Server {
             xdg.fullscreen = false;
             xdg.fullscreen_from_maximized = false;
         }
+        self.forget_restore_probe(surface);
 
         self.unsnap(surface);
         let group = self.windows.tiles.create(layout);
