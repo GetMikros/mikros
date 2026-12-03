@@ -129,11 +129,16 @@ fn the_accessors_in_c_read_change_reset_and_watch_their_key() {
     // The sanitizer is told not to insist on coming first in the list of
     // preloaded libraries, which a shared environment may fill.
     let run = Command::new(&program)
-        .env("ASAN_OPTIONS", "verify_asan_link_order=0")
+        .env("ASAN_OPTIONS", "verify_asan_link_order=0:detect_leaks=0")
         .output()
         .unwrap();
     let expected = [READS, WRITES, WATCHES, UNKNOWNS].concat();
     assert_eq!(String::from_utf8_lossy(&run.stdout), expected);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
 }
 
 #[test]

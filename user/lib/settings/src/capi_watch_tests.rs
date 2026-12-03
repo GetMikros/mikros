@@ -217,7 +217,13 @@ fn stopping_a_watch_waits_for_its_function_on_another_thread() {
             .wait_timeout(second)
             .unwrap();
     });
+    let end = std::time::Instant::now() + Duration::from_secs(10);
     while !ENTERED.load(Ordering::SeqCst) {
+        // Whatever stops the function from running, the test fails.
+        if std::time::Instant::now() > end {
+            HOLD.store(false, Ordering::SeqCst);
+            panic!("the function of the watch did not run");
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
 
