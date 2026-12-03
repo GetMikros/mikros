@@ -103,7 +103,12 @@ mikros_settings_status_t mikros_settings_set_list(const char *key, const char *c
 mikros_settings_status_t mikros_settings_reset(const char *key);
 
 /* Calls `trampoline` with `function` and `context` for each change of the
- * key, and stores the watch in `*watch`. */
+ * key, and stores the watch in `*watch`. The function runs on a thread of
+ * the library, which may not be the one that started the watch, and the
+ * value and the strings that it gets are valid until it returns. After
+ * mikros_settings_unwatch returns, the function is not running on another
+ * thread and is not called again, so the context may be freed; a function may
+ * stop its own watch or another one. */
 mikros_settings_status_t mikros_settings_watch(const char *key,
                                                mikros_settings_trampoline_t trampoline,
                                                void (*function)(void), void *context,

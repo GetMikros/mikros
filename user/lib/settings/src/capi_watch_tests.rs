@@ -116,3 +116,93 @@ fn a_text_and_a_list_reach_the_function_as_strings() {
     assert_eq!(told[0], (4, 0, "hello".to_string(), 3));
     assert_eq!((told[1].0, told.len()), (5, 2));
 }
+
+/// The numbers of two watches of one key, which the first function stops
+/// the second with, and how often each was called.
+static PAIR: Mutex<(u64, u64)> = Mutex::new((0, 0));
+static FIRST_TOLD: Mutex<u32> = Mutex::new(0);
+static SECOND_TOLD: Mutex<u32> = Mutex::new(0);
+
+unsafe extern "C" fn stops_the_second(
+    _value: *const CValue,
+    _origin: i32,
+    _function: Option<unsafe extern "C" fn()>,
+    _context: *mut c_void,
+) {
+    *FIRST_TOLD.lock().unwrap() += 1;
+    let second = PAIR.lock().unwrap().1;
+    assert_eq!(mikros_settings_unwatch(second), 0);
+}
+
+unsafe extern "C" fn counts(
+    _value: *const CValue,
+    _origin: i32,
+    _function: Option<unsafe extern "C" fn()>,
+    _context: *mut c_void,
+) {
+    *SECOND_TOLD.lock().unwrap() += 1;
+}
+
+#[test]
+fn a_watch_that_another_stops_in_the_same_change_is_not_called() {
+    let (memory, _held) = handle();
+    *FIRST_TOLD.lock().unwrap() = 0;
+    *SECOND_TOLD.lock().unwrap() = 0;
+    let (mut first, mut second) = (0, 0);
+    let null = std::ptr::null_mut();
+    unsafe {
+        let name = c("n");
+        let a = mikros_settings_watch(name.as_ptr(), stops_the_second, None, null, &mut first);
+        let b = mikros_settings_watch(name.as_ptr(), counts, None, null, &mut second);
+        assert_eq!((a, b), (0, 0));
+    }
+    *PAIR.lock().unwrap() = (first, second);
+
+    let other = memory.handle();
+    other
+        .set(&[("n", crate::Value::Int(9))])
+        .wait_timeout(Duration::from_secs(1))
+        .unwrap();
+
+    assert_eq!(*FIRST_TOLD.lock().unwrap(), 1);
+    assert_eq!(*SECOND_TOLD.lock().unwrap(), 0);
+    assert_eq!(mikros_settings_unwatch(first), 0);
+    assert_eq!(mikros_settings_unwatch(second), 1);
+}
+
+unsafe extern "C" fn stops_itself(
+    _value: *const CValue,
+    _origin: i32,
+    _function: Option<unsafe extern "C" fn()>,
+    _context: *mut c_void,
+) {
+    *FIRST_TOLD.lock().unwrap() += 1;
+    let own = PAIR.lock().unwrap().0;
+    assert_eq!(mikros_settings_unwatch(own), 0);
+}
+
+#[test]
+fn a_watch_may_stop_itself_from_its_function() {
+    let (memory, _held) = handle();
+    *FIRST_TOLD.lock().unwrap() = 0;
+    let mut watch = 0;
+    unsafe {
+        let name = c("n");
+        let null = std::ptr::null_mut();
+        let status = mikros_settings_watch(name.as_ptr(), stops_itself, None, null, &mut watch);
+        assert_eq!(status, 0);
+    }
+    *PAIR.lock().unwrap() = (watch, 0);
+
+    let other = memory.handle();
+    let second = Duration::from_secs(1);
+    other
+        .set(&[("n", crate::Value::Int(9))])
+        .wait_timeout(second)
+        .unwrap();
+    other
+        .set(&[("n", crate::Value::Int(10))])
+        .wait_timeout(second)
+        .unwrap();
+    assert_eq!(*FIRST_TOLD.lock().unwrap(), 1);
+}
