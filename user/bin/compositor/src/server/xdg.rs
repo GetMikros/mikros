@@ -1305,6 +1305,36 @@ mod tests {
     }
 
     #[test]
+    fn the_fallback_for_a_snapped_window_goes_out_at_once_behind_an_outstanding_configure() {
+        use super::super::layout::Place;
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        server.snap_window(surface, Place::Left);
+        let snapped = configures(&events(&client, &mut server));
+        client.send(
+            &mut server,
+            6,
+            4,
+            vec![Arg::Uint(snapped.last().unwrap().1)],
+        );
+        server.resize_committed(surface);
+
+        // Super and R on the window that appeared maximized, with a
+        // configure that the client never answers outstanding, gives the
+        // fallback size after the wait without waiting for a commit
+        // (MIKSPEC-0074.R70).
+        server.configure_now(surface, None);
+        events(&client, &mut server);
+        assert!(server.restore_window(surface));
+        assert!(events(&client, &mut server).is_empty());
+        server.set_clock(1_100);
+        server.expire_probes();
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told.last().unwrap().0, (853, 533));
+    }
+
+    #[test]
     fn the_configure_of_the_answer_in_a_move_goes_out_when_the_client_commits() {
         let mut server = Server::new();
         server.set_clock(1_000);

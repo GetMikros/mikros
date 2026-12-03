@@ -138,6 +138,13 @@ impl Server {
         }
 
         let fallback = self.fallback_frame(surface);
+        // A size that the client chose, or the fallback, goes out at once
+        // (MIKSPEC-0074.R70).
+        let chosen = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.free_size.is_some());
         let Some(before) = self.take_restore(surface).or(fallback) else {
             return false;
         };
@@ -149,7 +156,7 @@ impl Server {
 
         // The configure drops the maximized state: it goes out at once
         // (MIKSPEC-0074.R30).
-        if maximized {
+        if maximized || chosen {
             self.configure_now(surface, Some((before.width, before.height)));
         } else {
             self.ask_size(surface, (before.width, before.height));
