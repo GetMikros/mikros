@@ -479,6 +479,9 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 println!("built    {}", program.display());
                 only_tests.push(("system/bin/tests/settings-c".to_owned(), program));
 
+                // A test image holding a library that only its tests link
+                // is not specified (MIKSPEC-0068.R5, MIKSPEC-0023.R52): no
+                // system image and no boot image holds this one.
                 let library = crate::sysroot::dir().join("libraries/libsettings_client.dlib");
                 only_tests.push((
                     "system/libraries/libsettings_client.dlib".to_owned(),

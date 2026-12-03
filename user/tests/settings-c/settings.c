@@ -2,7 +2,7 @@
  * (MIKSPEC-0109.R13): it proves that the library is installed, loads, and
  * runs the Rust code that it holds. Every check holds with or without an app
  * ID and with or without the settings service: a read gives the fallback
- * that the caller passes, and a call that changes something fails. The
+ * that the caller passes, and a write of a key without a schema fails. The
  * program exits with 0, or with the number of the first check that failed. */
 
 #include <mikros/settings_client.h>
@@ -54,14 +54,14 @@ int main(void)
     if (mikros_settings_set_int("absent", 1) == MIKROS_SETTINGS_OK) {
         return 7;
     }
-    if (mikros_settings_reset("absent") == MIKROS_SETTINGS_OK) {
+    /* A reset of a key that was never set is no error when the service is there, and
+     * fails when it is not, so that only the call is checked. */
+    (void)mikros_settings_reset("absent");
+    if (mikros_settings_watch(NULL, NULL, NULL, NULL, &watch) != MIKROS_SETTINGS_UNKNOWN_KEY) {
         return 8;
     }
-    if (mikros_settings_watch(NULL, NULL, NULL, NULL, &watch) != MIKROS_SETTINGS_UNKNOWN_KEY) {
-        return 9;
-    }
     if (mikros_settings_unwatch(99999) != MIKROS_SETTINGS_UNKNOWN_KEY) {
-        return 10;
+        return 9;
     }
     (void)ignore;
     return 0;
