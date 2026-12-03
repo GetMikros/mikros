@@ -805,7 +805,7 @@ pub(super) mod tests {
                 role: Role::Toplevel,
                 pending: SurfaceState::default(),
                 attached: false,
-                brought_buffer: false,
+                brought: None,
                 sync: None,
 
                 current: SurfaceState {

@@ -212,9 +212,14 @@ impl Server {
     /// The size of `surface` in surface coordinates: its viewport's
     /// destination, or its source's size, or its buffer's.
     pub(super) fn extent(&self, surface: &Surface) -> (i32, i32) {
-        let Some(buffer) = surface.current.buffer else {
-            return (0, 0);
-        };
+        match surface.current.buffer {
+            Some(buffer) => self.extent_of(surface, buffer),
+            None => (0, 0),
+        }
+    }
+
+    /// The size that `buffer` gives `surface` with its viewport.
+    pub(super) fn extent_of(&self, surface: &Surface, buffer: super::BufferId) -> (i32, i32) {
         let viewport = surface.current.viewport;
 
         match (viewport.destination, viewport.source) {

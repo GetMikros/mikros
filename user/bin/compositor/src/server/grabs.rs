@@ -251,10 +251,11 @@ impl Server {
         // told the size that the answer or the end of the wait gives
         // (MIKSPEC-0074.R70).
         let asks = window.place.free().is_none();
+        let taken = self.take_free_size(moving, window.frame, free, true, !asks);
         if asks {
             self.start_probe(moving.surface, Case::Tear);
         }
-        self.take_free_size(moving, window.frame, free, true, !asks)
+        taken
     }
 
     /// The client of the window of `surface`, which is moved, answered the

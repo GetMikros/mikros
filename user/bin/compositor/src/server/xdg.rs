@@ -858,7 +858,7 @@ mod tests {
     fn commit_buffer(server: &mut Server, surface: SurfaceId, size: (u32, u32)) {
         let s = server.surfaces.get_mut(&surface).unwrap();
         s.current.buffer = Some(100);
-        s.brought_buffer = true;
+        s.brought = Some(100);
         server.buffer_sizes.insert(100, size);
     }
 
@@ -900,7 +900,7 @@ mod tests {
         // A commit that attaches nothing keeps the old buffer and is no
         // answer either.
         server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
-        server.surfaces.get_mut(&surface).unwrap().brought_buffer = false;
+        server.surfaces.get_mut(&surface).unwrap().brought = None;
         server.probe_committed(surface);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
 
@@ -994,6 +994,64 @@ mod tests {
     }
 
     #[test]
+    fn a_snapped_window_that_appeared_maximized_is_probed_when_torn() {
+        use super::super::layout::Place;
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        server.snap_window(surface, Place::Left);
+        let snapped = configures(&events(&client, &mut server));
+        client.send(
+            &mut server,
+            6,
+            4,
+            vec![Arg::Uint(snapped.last().unwrap().1)],
+        );
+        server.resize_committed(surface);
+        let before = server.windows()[0].frame;
+        assert_eq!((before.width, before.height), (631, 788));
+
+        // The tear sends the probe and no other size, and the answer gives
+        // the size with the pointer at the same relative place in both
+        // directions (MIKSPEC-0074.R70).
+        server.pointer_motion(300.0, 300.0, 1);
+        server.start_move(surface, 0x110);
+        server.pointer_motion(300.0, 420.0, 2);
+        let sent = events(&client, &mut server);
+        let serial = probe_in(&sent).expect("a probe");
+        assert_eq!(configures(&sent).len(), 1);
+        let fallback = server.windows()[0].frame;
+        assert_eq!((fallback.width, fallback.height), (853, 533));
+
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        commit_buffer(&mut server, surface, (700, 500));
+        server.probe_committed(surface);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (700, 500));
+        let (was, now) = (420 - fallback.y, 420 - frame.y);
+        assert!((now * fallback.height - was * frame.height).abs() <= fallback.height);
+    }
+
+    #[test]
+    fn a_commit_that_waits_for_an_acquire_point_answers_with_the_buffer_it_brought() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        let serial = probe_in(&events(&client, &mut server)).expect("a probe");
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+
+        // The new buffer waits: the current one is still the maximized one,
+        // and the answer is the size of the new one.
+        let s = server.surfaces.get_mut(&surface).unwrap();
+        s.brought = Some(100);
+        server.buffer_sizes.insert(100, (700, 500));
+        server.probe_committed(surface);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (700, 500));
+    }
+
+    #[test]
     fn a_probe_ends_with_the_toplevel_of_its_window() {
         let mut server = Server::new();
         server.set_clock(1_000);
@@ -1019,10 +1077,21 @@ mod tests {
         client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
 
         // It sets and unsets the maximized state before its first buffer:
-        // the compositor leaves its size to it, as before.
+        // the compositor leaves its size to it, as before, and sends no
+        // probe.
         client.send(&mut server, 7, 10, vec![]);
         let sent = configures(&events(&client, &mut server));
         assert_eq!(sent[0].0, (0, 0));
+        let surface = *server.surfaces().next().unwrap().0;
+        assert!(
+            server.surfaces[&surface]
+                .xdg
+                .as_ref()
+                .unwrap()
+                .probe
+                .is_none()
+        );
+        assert_eq!(server.next_probe_deadline(), None);
     }
 
     #[test]

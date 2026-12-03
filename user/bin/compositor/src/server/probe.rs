@@ -156,12 +156,14 @@ impl Server {
         let Some(probe) = xdg.probe else {
             return;
         };
-        if !probe.acked || !s.brought_buffer || s.current.buffer.is_none() {
+        let Some(buffer) = s.brought.filter(|_| probe.acked) else {
             return;
-        }
+        };
+        // The size of the buffer that the commit brought, which is not the
+        // current one while it waits for an acquire point.
         let size = match xdg.geometry {
             Some(geometry) => (geometry.width, geometry.height),
-            None => self.extent(s),
+            None => self.extent_of(s, buffer),
         };
         self.finish_probe(surface, Some(size));
     }
