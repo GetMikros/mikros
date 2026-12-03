@@ -16,6 +16,7 @@ mod parse;
 #[cfg(target_os = "mikros")]
 mod program;
 mod prompt;
+mod report;
 mod value;
 
 #[cfg(target_os = "mikros")]

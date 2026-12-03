@@ -10,6 +10,7 @@
 //! caught.
 
 mod os;
+mod report;
 mod sys;
 mod term;
 
@@ -238,6 +239,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
     // One byte at a time, so that what follows Enter stays for the
     // next line or the program that the line runs.
     let mut buf = [0u8; 1];
+    report::ready();
 
     let ended = loop {
         // What was typed ahead or pasted is taken in before the line is
@@ -336,7 +338,10 @@ fn read_entry(shell: &mut Shell<Os>, terminal: Option<&Terminal>) -> Option<Stri
     loop {
         let line = match terminal {
             Some(terminal) => match edit_line(shell, terminal, &shown) {
-                Typed::Line(line) => line + "\n",
+                Typed::Line(line) => {
+                    report::accepted(&line);
+                    line + "\n"
+                }
                 Typed::Cancelled => return Some(String::new()),
                 Typed::End if entry.is_empty() => return None,
                 Typed::End => return Some(entry),
@@ -402,7 +407,11 @@ fn relative_paths(line: &str, folder: &str) -> Vec<String> {
 fn interactive() -> i64 {
     let job_control = take_terminal();
     let terminal = Terminal::new();
+    // The log service is connected before anything else uses the channel of
+    // the directory, so that the records of MIKSPEC-0084.R73 can be written.
+    report::connect();
     let mut shell = Shell::new(Os::new(job_control), environment());
+    report::variable(shell.env(report::VARIABLE).is_some());
     if terminal.is_some() {
         Wake::start(&mut shell);
     }

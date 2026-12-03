@@ -178,9 +178,11 @@ pub fn run<S: System>(
                 crate::parse::parse(&source).map_err(|e| shell.fail(format!("{path}: {e}")))?;
 
             let (line, command) = (shell.line, shell.command.clone());
+            shell.system.sourcing(true);
             let ran = shell
                 .collect_functions(&block)
                 .and_then(|()| shell.block(&block));
+            shell.system.sourcing(false);
             shell.line = line;
             shell.command = command;
             ran.map(|_| Value::Null)

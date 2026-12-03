@@ -287,6 +287,7 @@ impl<S: System> Shell<S> {
 
     /// Sets an environment variable, or removes it for `null`.
     pub fn set_env(&mut self, name: &str, value: Value) {
+        let set = !matches!(value, Value::Null);
         match value {
             Value::Null => {
                 self.environment.remove(name);
@@ -295,6 +296,7 @@ impl<S: System> Shell<S> {
                 self.environment.insert(name.into(), value);
             }
         }
+        self.system.variable(name, set);
     }
 
     /// The environment as programs get it, with `extra` set too.

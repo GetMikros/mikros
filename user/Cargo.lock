@@ -1273,6 +1273,7 @@ name = "msh"
 version = "0.0.0"
 dependencies = [
  "mikros-command",
+ "mikros-rt",
  "regex",
 ]
 

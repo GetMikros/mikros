@@ -97,4 +97,12 @@ pub trait System: glob::Folders {
     fn things(&self, _thing: Thing) -> Vec<String> {
         Vec::new()
     }
+
+    /// The environment variable `name` was set, or removed when `set` is
+    /// false, which the system may follow (MIKSPEC-0084.R73).
+    fn variable(&mut self, _name: &str, _set: bool) {}
+
+    /// A file that `source` runs is entered, or left when `entered` is
+    /// false.
+    fn sourcing(&mut self, _entered: bool) {}
 }

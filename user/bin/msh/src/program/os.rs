@@ -11,6 +11,7 @@ use crate::ast::{RedirectionKind, Thing};
 use crate::eval::glob::Folders;
 use crate::eval::{Input, Program, Ran, Run, Stream, System};
 use crate::jobs::{Ended, Jobs, Lookup, State};
+use crate::program::report;
 use crate::program::sys::{self, Change};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -308,8 +309,10 @@ impl Os {
     /// back, and reports the job when it stopped.
     fn foreground(&mut self, number: usize, resume: bool) -> Vec<Ended> {
         let group = self.jobs.get(number).map(|j| j.group);
-        if let (true, Some(group)) = (self.job_control, group) {
-            let _ = sys::set_foreground(group);
+        if let (true, Some(group)) = (self.job_control, group)
+            && sys::set_foreground(group).is_ok()
+        {
+            report::foreground();
         }
         if resume {
             // Processes that ended meanwhile are waited for below.
@@ -614,6 +617,16 @@ impl System for Os {
             },
         };
         sent.map_err(|e| reason(&e))
+    }
+
+    fn variable(&mut self, name: &str, set: bool) {
+        if name == report::VARIABLE {
+            report::variable(set);
+        }
+    }
+
+    fn sourcing(&mut self, entered: bool) {
+        report::sourcing(entered);
     }
 
     fn things(&self, thing: Thing) -> Vec<String> {

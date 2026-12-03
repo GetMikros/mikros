@@ -10,6 +10,7 @@ regex = "1"
 
 [target.'cfg(target_os = "mikros")'.dependencies]
 mikros-command = { path = "../../lib/command" }
+mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
 
 # No program manifest: the session manager starts msh with the app ID
 # `system.cli`, which needs none.
