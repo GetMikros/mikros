@@ -566,6 +566,8 @@ impl Server {
         // back to. It is read while the window is still maximized: the window
         // layer gives a window that is no longer maximized its old place and
         // forgets the frame whenever it looks.
+        // A window that appeared maximized or fullscreen has none, which it
+        // keeps in its slot (MIKSPEC-0074.R70).
         let kept = self.with_window(surface, |w| {
             if was_maximized || w.place.slot().is_some() {
                 w.place.free()
@@ -573,7 +575,7 @@ impl Server {
                 Some(w.frame)
             }
         });
-        let Some(kept) = kept.flatten() else {
+        let Some(kept) = kept else {
             return;
         };
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {

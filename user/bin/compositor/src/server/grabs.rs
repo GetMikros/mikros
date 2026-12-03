@@ -209,23 +209,37 @@ impl Server {
             return (moving, window.frame);
         }
 
-        let mut moving = Move {
+        let moving = Move {
             torn: true,
             ..moving
         };
-        let mut frame = window.frame;
-        if let Some(free) = window.place.slot().and(window.place.free()) {
-            moving.offset = scaled_offset(moving.offset, window.frame, free);
-            frame = Rect {
-                x: px - moving.offset.0,
-                y: py - moving.offset.1,
-                ..free
-            };
-            self.pointer.grab = Some(Grab::Move(moving));
-            self.set_frame(moving.surface, frame);
-            self.ask_size(moving.surface, (frame.width, frame.height));
-        }
+        let free = window.place.slot().and_then(|_| {
+            window
+                .place
+                .free()
+                .or_else(|| self.fallback_frame(moving.surface))
+        });
         self.pointer.grab = Some(Grab::Move(moving));
+        match free {
+            Some(free) => self.take_free_size(moving, window.frame, free),
+            None => (moving, window.frame),
+        }
+    }
+
+    /// Gives the window that `moving` moves the size of `free`, with the
+    /// pointer at the same relative place in it as in its frame `from`, and
+    /// asks its client for the size (MIKSPEC-0074.R63).
+    fn take_free_size(&mut self, mut moving: Move, from: Rect, free: Rect) -> (Move, Rect) {
+        let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
+        moving.offset = scaled_offset(moving.offset, from, free);
+        let frame = Rect {
+            x: px - moving.offset.0,
+            y: py - moving.offset.1,
+            ..free
+        };
+        self.pointer.grab = Some(Grab::Move(moving));
+        self.set_frame(moving.surface, frame);
+        self.ask_size(moving.surface, (frame.width, frame.height));
         (moving, frame)
     }
 

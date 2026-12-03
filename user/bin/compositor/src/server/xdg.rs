@@ -463,8 +463,9 @@ impl Server {
         // layer gives a window that is not fullscreen its old place and
         // forgets the frame whenever it looks.
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let fallback = self.fallback_frame(surface);
         let before = if slot.is_none() && !was_maximized {
-            self.take_restore(surface)
+            self.take_restore(surface).or(fallback)
         } else {
             None
         };

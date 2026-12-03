@@ -66,7 +66,13 @@ impl Server {
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
         let before = match slot {
             Some(_) => None,
-            None => self.take_restore(surface),
+            None => {
+                // The fallback is read first: a pass of the window layer after
+                // the frame is taken and before the state ends would take the
+                // frame of the maximized window for one that it was free in.
+                let fallback = self.fallback_frame(surface);
+                self.take_restore(surface).or(fallback)
+            }
         };
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.maximized = false;
@@ -101,7 +107,8 @@ impl Server {
             return false;
         }
 
-        let Some(before) = self.take_restore(surface) else {
+        let fallback = self.fallback_frame(surface);
+        let Some(before) = self.take_restore(surface).or(fallback) else {
             return false;
         };
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {

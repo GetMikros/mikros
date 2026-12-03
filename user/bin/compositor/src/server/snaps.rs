@@ -374,7 +374,10 @@ impl Server {
         if let Some(free) = free {
             self.with_window(surface, |w| {
                 if let Some(slot) = w.place.slot() {
-                    w.place = Placement::Tiled { slot, free };
+                    w.place = Placement::Tiled {
+                        slot,
+                        free: Some(free),
+                    };
                 }
             });
         }
@@ -987,6 +990,82 @@ mod tests {
         server.drop_on_slots(2, (950, 10), false);
         assert!(server.groups_are_contiguous());
         assert_eq!(server.group_mates(2), vec![1]);
+    }
+
+    /// A server with the window 1, which appeared maximized.
+    fn covered_server() -> Server {
+        let mut server = server(&[1]);
+        server
+            .surfaces
+            .get_mut(&1)
+            .and_then(|s| s.xdg.as_mut())
+            .unwrap()
+            .maximized = true;
+        server.windows();
+        server
+    }
+
+    fn two_thirds(server: &Server) -> (i32, i32) {
+        let area = server.work_area();
+        (area.width * 2 / 3, area.height * 2 / 3)
+    }
+
+    #[test]
+    fn a_window_that_appeared_maximized_has_no_frame_in_which_it_was_free() {
+        let mut server = covered_server();
+        let place = server.with_window(1, |w| w.place).unwrap();
+        assert_eq!(place, Placement::Away { free: None });
+
+        // Restoring it gives it two thirds of the work area, and it is free
+        // from then on (MIKSPEC-0074.R70).
+        assert!(server.restore_window(1));
+        let now = frame(&server, 1);
+        assert_eq!((now.width, now.height), two_thirds(&server));
+        assert_eq!(server.with_window(1, |w| w.place).unwrap(), Placement::Free);
+    }
+
+    #[test]
+    fn a_window_that_was_maximized_later_goes_back_to_the_frame_it_had() {
+        let mut server = server(&[1]);
+        let before = frame(&server, 1);
+        server.maximize_window(1);
+        assert_ne!(frame(&server, 1), before);
+        assert!(server.restore_window(1));
+        assert_eq!(frame(&server, 1), before);
+    }
+
+    #[test]
+    fn a_window_that_appeared_maximized_can_be_snapped_and_has_still_no_free_frame() {
+        let mut server = covered_server();
+        server.snap_window(1, Place::Left);
+        let place = server.with_window(1, |w| w.place).unwrap();
+        assert!(place.slot().is_some());
+        assert_eq!(place.free(), None);
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
+
+        // Super and R takes it out of its slot to the same frame.
+        assert!(server.restore_window(1));
+        let now = frame(&server, 1);
+        assert_eq!((now.width, now.height), two_thirds(&server));
+        assert_eq!(server.with_window(1, |w| w.place).unwrap(), Placement::Free);
+    }
+
+    #[test]
+    fn a_snapped_window_that_appeared_maximized_takes_the_same_size_when_torn() {
+        let mut server = covered_server();
+        server.snap_window(1, Place::Left);
+        server.pointer_motion(300.0, 300.0, 1);
+        server.start_move(1, 0x110);
+        server.pointer_motion(300.0, 420.0, 2);
+        let torn = frame(&server, 1);
+        assert_eq!((torn.width, torn.height), two_thirds(&server));
+        // It still holds its slot until the release.
+        assert!(
+            server
+                .with_window(1, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
     }
 
     #[test]

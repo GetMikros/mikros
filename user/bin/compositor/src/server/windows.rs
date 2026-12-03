@@ -22,21 +22,23 @@ const CASCADE: i32 = 32;
 const NEAR: i32 = 8;
 
 /// How a window stands to the slots of tile groups, and the frame that it
-/// goes back to. The three states are the only ones that exist: a window
-/// that holds a slot always has a frame to go back to, and a free window
-/// has none.
+/// was last free in. The three states are the only ones that exist. A
+/// window that appeared maximized or fullscreen has no frame in which it was
+/// free until it has been free once (MIKSPEC-0074.R70), which is `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Placement {
-    /// Neither in a slot nor with a frame to go back to.
+    /// Neither in a slot, nor maximized, nor fullscreen: the frame of the
+    /// window is the frame in which it is free.
     #[default]
     Free,
-    /// Not in a slot, but with the frame that it had before it was
-    /// maximized, made fullscreen or snapped, which it goes back to.
-    Away { free: Rect },
-    /// In `slot` of a layout (MIKSPEC-0074.R65), with `free` to go back to.
+    /// Not in a slot, but maximized or fullscreen, with the frame in which
+    /// it was last free, which it goes back to.
+    Away { free: Option<Rect> },
+    /// In `slot` of a layout (MIKSPEC-0074.R65), with the frame in which it
+    /// was last free.
     Tiled {
         slot: super::tiles::Slot,
-        free: Rect,
+        free: Option<Rect>,
     },
 }
 
@@ -49,18 +51,21 @@ impl Placement {
         }
     }
 
-    /// The frame that the window goes back to, if it has one.
+    /// The frame in which the window was last free, if it has one.
     pub(super) fn free(self) -> Option<Rect> {
         match self {
             Placement::Free => None,
-            Placement::Away { free } | Placement::Tiled { free, .. } => Some(free),
+            Placement::Away { free } | Placement::Tiled { free, .. } => free,
         }
     }
 
-    /// The window holds `slot`. It goes back to the frame it already had
-    /// to go back to, or to `frame` when it had none.
+    /// The window holds `slot`. It goes back to the frame in which it was
+    /// last free, and a window that was free is free in `frame`.
     pub(super) fn tile(&mut self, slot: super::tiles::Slot, frame: Rect) {
-        let free = self.free().unwrap_or(frame);
+        let free = match *self {
+            Placement::Free => Some(frame),
+            Placement::Away { free } | Placement::Tiled { free, .. } => free,
+        };
         *self = Placement::Tiled { slot, free };
     }
 
@@ -79,7 +84,7 @@ impl Placement {
     /// The window has `frame` to go back to unless it has one already.
     pub(super) fn keep(&mut self, frame: Rect) {
         if *self == Placement::Free {
-            *self = Placement::Away { free: frame };
+            *self = Placement::Away { free: Some(frame) };
         }
     }
 
@@ -395,11 +400,22 @@ impl Server {
                 || focused.is_none()
                 || (parent_id.is_some() && parent_id == focused);
 
+            // A window that is maximized or fullscreen when it first appears
+            // has no frame in which it was free (MIKSPEC-0074.R70).
+            let covered = self
+                .surfaces
+                .get(&id)
+                .and_then(|s| s.xdg.as_ref())
+                .is_some_and(|x| x.maximized || x.fullscreen);
             let window = Window {
                 surface: id,
                 frame,
                 minimized,
-                place: Placement::Free,
+                place: if covered {
+                    Placement::Away { free: None }
+                } else {
+                    Placement::Free
+                },
                 attention: !focus,
                 target: None,
             };
@@ -579,6 +595,31 @@ impl Server {
         window.place.reset()
     }
 
+    /// The frame that a window of `surface` that has no frame in which it
+    /// was free gets until its client says a size: two thirds of the work
+    /// area's width and height, kept within the sizes that the client set and
+    /// within the work area, at the place that a new window gets
+    /// (MIKSPEC-0074.R70).
+    pub(super) fn fallback_frame(&self, surface: SurfaceId) -> Option<Rect> {
+        let area = self.work_area();
+        let xdg = self.surfaces.get(&surface)?.xdg.as_ref()?;
+        let (min, max) = (xdg.min_size, xdg.max_size);
+        let fit = |third: i32, lo: i32, hi: i32, whole: i32| {
+            let size = third.max(lo);
+            let size = if hi > 0 { size.min(hi) } else { size };
+            size.min(whole).max(1)
+        };
+        let width = fit(area.width * 2 / 3, min.0, max.0, area.width);
+        let height = fit(area.height * 2 / 3, min.1, max.1, area.height);
+
+        let others: Vec<Window> = self
+            .windows()
+            .into_iter()
+            .filter(|w| w.surface != surface)
+            .collect();
+        Some(self.place(&others, width, height, None))
+    }
+
     /// Gives the window of `surface` the frame `frame`, whose size it keeps
     /// while its buffer is of another size.
     pub(super) fn set_frame(&self, surface: SurfaceId, frame: Rect) {
@@ -703,6 +744,31 @@ pub(super) mod tests {
         place.keep(rect(3));
         assert_eq!(place.free(), Some(rect(3)));
         assert_eq!(place.untile(), None);
+    }
+
+    #[test]
+    fn a_placement_that_has_never_been_free_stays_so_in_a_slot() {
+        use super::super::tiles::Slot;
+        let frame = Rect {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 50,
+        };
+        let slot = Slot { group: 1, index: 0 };
+
+        // Keeping a frame does nothing for a window that is covered, and
+        // holding a slot does not make the frame it has one to go back to
+        // (MIKSPEC-0074.R70).
+        let mut place = Placement::Away { free: None };
+        place.keep(frame);
+        assert_eq!(place, Placement::Away { free: None });
+        place.tile(slot, frame);
+        assert_eq!(place, Placement::Tiled { slot, free: None });
+        assert_eq!(place.untile(), Some(slot));
+        assert_eq!(place, Placement::Away { free: None });
+        assert_eq!(place.reset(), None);
+        assert_eq!(place, Placement::Free);
     }
 
     pub(in super::super) fn toplevel(
