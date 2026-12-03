@@ -244,6 +244,7 @@ mod tests {
             role,
             pending: SurfaceState::default(),
             attached: false,
+            brought_buffer: false,
             sync: None,
 
             current: SurfaceState {

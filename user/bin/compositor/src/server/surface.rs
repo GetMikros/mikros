@@ -99,6 +99,9 @@ pub struct Surface {
     pub pending: SurfaceState,
     /// Whether a buffer was attached, or none, since the last commit.
     pub(super) attached: bool,
+    /// Whether the commit that was applied last attached a buffer and not
+    /// none, as MIKSPEC-0074.R70 asks of the answer to a probe.
+    pub(super) brought_buffer: bool,
     /// The surface's mikros_surface_sync_v1 object, while it has one.
     pub sync: Option<ObjectId>,
     /// The committed state, whose buffer is the one that frames show.
@@ -262,6 +265,7 @@ impl Server {
                         role: Role::None,
                         pending: SurfaceState::default(),
                         attached: false,
+                        brought_buffer: false,
                         sync: None,
 
                         current: SurfaceState::default(),
@@ -592,6 +596,7 @@ impl Server {
             frames,
             mut asked,
         } = staged;
+        let brought_buffer = attached && staged_state.buffer.is_some();
         // The feedback of content that this commit gives up.
         let mut discarded = Vec::new();
         let mut replaced = false;
@@ -655,6 +660,7 @@ impl Server {
 
         current.viewport = staged_state.viewport;
         surface.frames.extend(frames);
+        surface.brought_buffer = brought_buffer;
         self.committed(client, id);
         self.panel_committed(id);
         self.layer_committed(id);

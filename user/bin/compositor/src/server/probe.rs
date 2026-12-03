@@ -118,6 +118,16 @@ impl Server {
         }
     }
 
+    /// Sends the probe of `surface` that waited for a commit, unless the
+    /// window has changed since by another rule, which drops it.
+    pub(super) fn send_waiting_probe(&mut self, surface: SurfaceId) {
+        if self.probe_outgrown(surface) {
+            self.drop_probe(surface);
+        } else {
+            self.send_probe(surface);
+        }
+    }
+
     /// Whether the probe of `surface` waits to be sent.
     pub(super) fn probe_waits(&self, surface: SurfaceId) -> bool {
         self.surfaces
@@ -139,7 +149,7 @@ impl Server {
         let Some(probe) = xdg.probe else {
             return;
         };
-        if !probe.acked || s.current.buffer.is_none() {
+        if !probe.acked || !s.brought_buffer || s.current.buffer.is_none() {
             return;
         }
         let size = match xdg.geometry {
@@ -272,7 +282,7 @@ impl Server {
         }
     }
 
-    fn drop_probe(&mut self, surface: SurfaceId) {
+    pub(super) fn drop_probe(&mut self, surface: SurfaceId) {
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.probe = None;
         }

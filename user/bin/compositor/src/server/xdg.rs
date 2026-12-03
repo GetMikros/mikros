@@ -368,6 +368,7 @@ impl Server {
         match decoded {
             xdg_toplevel::Request::Destroy => {
                 xdg.toplevel = None;
+                xdg.probe = None;
                 self.client_mut(request).destroy(request.object);
                 return Ok(());
             }
@@ -853,6 +854,14 @@ mod tests {
         (client, surface)
     }
 
+    /// A commit of `surface` that attaches a buffer of `size`.
+    fn commit_buffer(server: &mut Server, surface: SurfaceId, size: (u32, u32)) {
+        let s = server.surfaces.get_mut(&surface).unwrap();
+        s.current.buffer = Some(100);
+        s.brought_buffer = true;
+        server.buffer_sizes.insert(100, size);
+    }
+
     /// The serial of the probe that `events` hold, if they hold one.
     fn probe_in(events: &[(ObjectId, u16, Vec<Arg>)]) -> Option<u32> {
         let only_activated: Vec<u8> = [4u32].iter().flat_map(|s| s.to_ne_bytes()).collect();
@@ -888,10 +897,16 @@ mod tests {
         server.probe_committed(surface);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
 
+        // A commit that attaches nothing keeps the old buffer and is no
+        // answer either.
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+        server.surfaces.get_mut(&surface).unwrap().brought_buffer = false;
+        server.probe_committed(surface);
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+
         // The first commit with a buffer is the answer: the window is free
         // with the size of the buffer, and its client is told it.
-        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
-        server.buffer_sizes.insert(100, (700, 500));
+        commit_buffer(&mut server, surface, (700, 500));
         server.probe_committed(surface);
         let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
         assert!(!xdg.maximized && xdg.probe.is_none());
@@ -924,8 +939,7 @@ mod tests {
         assert_eq!(told[0].0, (853, 533));
 
         // A late answer changes nothing.
-        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
-        server.buffer_sizes.insert(100, (700, 500));
+        commit_buffer(&mut server, surface, (700, 500));
         server.probe_committed(surface);
         let frame = server.windows()[0].frame;
         assert_eq!((frame.width, frame.height), (853, 533));
@@ -953,6 +967,38 @@ mod tests {
         let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
         assert!(xdg.probe.is_none() && xdg.maximized && xdg.fullscreen);
         assert_eq!(server.next_probe_deadline(), None);
+    }
+
+    #[test]
+    fn a_probe_ends_with_the_toplevel_of_its_window() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(probe_in(&events(&client, &mut server)).is_some());
+
+        client.send(&mut server, 7, 0, vec![]);
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(xdg.probe.is_none());
+        assert_eq!(server.next_probe_deadline(), None);
+    }
+
+    #[test]
+    fn a_window_that_is_not_mapped_is_not_asked_for_a_size() {
+        let mut server = Server::new();
+        server.screen = Some((1280, 800));
+        let client = with_toplevel(&mut server);
+        client.send(&mut server, 7, 9, vec![]);
+        events(&client, &mut server);
+        client.send(&mut server, 4, 6, vec![]);
+        let first = configures(&events(&client, &mut server));
+        client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
+
+        // It sets and unsets the maximized state before its first buffer:
+        // the compositor leaves its size to it, as before.
+        client.send(&mut server, 7, 10, vec![]);
+        let sent = configures(&events(&client, &mut server));
+        assert_eq!(sent[0].0, (0, 0));
     }
 
     #[test]
@@ -993,8 +1039,7 @@ mod tests {
         let frame = server.windows()[0].frame;
         assert_eq!((frame.width, frame.height), (853, 533));
         client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
-        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
-        server.buffer_sizes.insert(100, (700, 500));
+        commit_buffer(&mut server, surface, (700, 500));
         server.probe_committed(surface);
         let frame = server.windows()[0].frame;
         assert_eq!((frame.width, frame.height), (853, 533));
@@ -1025,8 +1070,7 @@ mod tests {
         let before = server.windows()[0].frame;
 
         client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
-        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
-        server.buffer_sizes.insert(100, (700, 500));
+        commit_buffer(&mut server, surface, (700, 500));
         server.probe_committed(surface);
 
         // The pointer keeps its relative horizontal place in the frame and
@@ -1066,8 +1110,7 @@ mod tests {
         );
 
         client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
-        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
-        server.buffer_sizes.insert(100, (700, 500));
+        commit_buffer(&mut server, surface, (700, 500));
         server.probe_committed(surface);
         let frame = server.windows()[0].frame;
         assert_eq!((frame.width, frame.height), (853, 533));

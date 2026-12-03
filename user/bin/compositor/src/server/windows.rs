@@ -620,6 +620,8 @@ impl Server {
     /// otherwise two thirds of the work area's width and height, at the
     /// place that a new window gets (MIKSPEC-0074.R70).
     pub(super) fn fallback_frame(&self, surface: SurfaceId) -> Option<Rect> {
+        // A window that is not mapped yet has no size to give.
+        self.with_window(surface, |_| ())?;
         let area = self.work_area();
         let xdg = self.surfaces.get(&surface)?.xdg.as_ref()?;
         let chosen = xdg.free_size.flatten();
@@ -803,6 +805,7 @@ pub(super) mod tests {
                 role: Role::Toplevel,
                 pending: SurfaceState::default(),
                 attached: false,
+                brought_buffer: false,
                 sync: None,
 
                 current: SurfaceState {

@@ -76,10 +76,13 @@ impl Server {
         if xdg.fullscreen {
             return;
         }
-        if xdg.maximized {
-            self.restore_maximized_for_move(surface);
-        }
+        let asks = xdg.maximized && self.restore_maximized_for_move(surface);
         self.start_move_of_frame(surface, button);
+        // The probe goes out once the window is moved, so that its answer
+        // finds the move (MIKSPEC-0074.R70).
+        if asks {
+            self.start_probe(surface, Case::MoveStart);
+        }
     }
 
     fn start_move_of_frame(&mut self, surface: SurfaceId, button: u32) {
@@ -101,30 +104,29 @@ impl Server {
         self.leave_pointer_focus();
     }
 
-    /// Restores the maximized window of `surface` as `unmaximize_window` says,
+    /// Restores the maximized window of `surface` as `unmaximize_now` says,
     /// moved so that the pointer is at the same relative horizontal place in
-    /// its frame as it was in the maximized one (MIKSPEC-0074.R58).
-    fn restore_maximized_for_move(&mut self, surface: SurfaceId) {
-        let Some(from) = self
-            .windows()
-            .into_iter()
-            .find(|w| w.surface == surface)
-            .map(|w| w.frame)
-        else {
-            return;
+    /// its frame as it was in the maximized one (MIKSPEC-0074.R58). It says
+    /// whether the window has no frame in which it was free, so that the
+    /// client is asked for its size (MIKSPEC-0074.R70).
+    fn restore_maximized_for_move(&mut self, surface: SurfaceId) -> bool {
+        let frame = |server: &Self| {
+            server
+                .windows()
+                .into_iter()
+                .find(|w| w.surface == surface)
+                .map(|w| w.frame)
+        };
+        let Some(from) = frame(self) else {
+            return false;
         };
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
         let asks = slot.is_none() && self.free_size_missing(surface);
         if !self.unmaximize_now(surface) {
-            return;
+            return false;
         }
-        let Some(now) = self
-            .windows()
-            .into_iter()
-            .find(|w| w.surface == surface)
-            .map(|w| w.frame)
-        else {
-            return;
+        let Some(now) = frame(self) else {
+            return false;
         };
 
         let along = i64::from(self.pointer.x as i32) - i64::from(from.x);
@@ -132,9 +134,7 @@ impl Server {
             - along * i64::from(now.width) / i64::from(from.width.max(1));
         let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         self.set_frame(surface, Rect { x, ..now });
-        if asks {
-            self.start_probe(surface, Case::MoveStart);
-        }
+        asks
     }
 
     /// Ends the move or the resize that goes on, if one does. The client of

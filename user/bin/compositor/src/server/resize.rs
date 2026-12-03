@@ -347,7 +347,7 @@ impl Server {
         xdg.acked = false;
         let latest = xdg.latest.take();
         if self.probe_waits(surface) {
-            self.send_probe(surface);
+            self.send_waiting_probe(surface);
         }
         if let Some(size) = latest {
             self.ask_size(surface, size);
