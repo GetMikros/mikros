@@ -14,6 +14,9 @@ namespace:
   # The schemas that the system image declares.
   - path: /system/share/settings
     rights: r
+  # The base copies of the system apps, which hold their schemas.
+  - path: /system/apps
+    rights: r
 permissions: [system.permissions.request]
 provides:
   - protocol: mikros.settings.Preferences

@@ -4,6 +4,7 @@
 use super::convert::error_out;
 use super::memory;
 use super::state::Shared;
+use mikros_prefs::engine::ALL_USERS;
 use mikros_prefs::store::SchemaFile;
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::ServerEnd;
@@ -63,11 +64,13 @@ pub async fn serve(
 
             RegistryRequest::UnregisterSchema(r, reply) => {
                 let result = if caller == PACKAGES {
-                    let done =
-                        state
-                            .borrow_mut()
-                            .engine
-                            .unregister(&r.owner, r.user, r.keep_values);
+                    let mut state = state.borrow_mut();
+                    let done = state.engine.unregister(&r.owner, r.user, r.keep_values);
+                    // The base copy of a system app applies again at once
+                    // (MIKSPEC-0108.R21).
+                    if done.is_ok() && r.user == ALL_USERS {
+                        super::load_base_copy(&mut state.engine, &r.owner);
+                    }
                     done.map_err(error_out)
                 } else {
                     Err(SettingsError::NotAllowed)

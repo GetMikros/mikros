@@ -88,6 +88,35 @@ impl Engine {
         }
     }
 
+    /// Takes the schema file of the base copy of the system app `app`, which
+    /// is the third-party schema of `app` for every user whatever its
+    /// `owner` says, unless a schema for every user is installed already:
+    /// one that was registered, or one of the system image
+    /// (MIKSPEC-0108.R21). Whether it was taken.
+    pub fn load_base(&mut self, app: &str, bytes: &[u8]) -> bool {
+        if self.has_schema_for_all(app) {
+            return false;
+        }
+        let Some(schema) = self.read(app, false, None, bytes) else {
+            return false;
+        };
+        let declared = Engine::declared(&schema);
+        self.install(
+            app,
+            ALL_USERS,
+            declared,
+            schema.schema_version,
+            bytes.to_vec(),
+        );
+        true
+    }
+
+    /// Whether a schema of `owner` for every user is installed.
+    fn has_schema_for_all(&self, owner: &str) -> bool {
+        let list = self.schemas.get(owner);
+        list.is_some_and(|list| list.iter().any(|r| r.user == ALL_USERS))
+    }
+
     /// Takes the schemas that were registered, which the store holds, as
     /// the service starts.
     pub fn load_registered(&mut self) {
@@ -243,6 +272,58 @@ mod tests {
         assert_eq!(entry.value, Value::Int(10));
         assert_eq!(entry.source, Layer::Default);
         assert!(engine.set(&c, &[("size".into(), Value::Int(500))]).is_err());
+    }
+
+    fn base_text(owner: &str) -> Vec<u8> {
+        format!("version: 1\nowner: {owner}\nsettings:\n{SIZE}").into_bytes()
+    }
+
+    #[test]
+    fn a_base_copy_is_a_third_party_schema_for_every_user() {
+        let (mut engine, fake) = fresh();
+        assert!(engine.load_base("app.a", &base_text("app.a")));
+        assert!(fake.written.borrow().is_empty());
+
+        let entry = engine.get(&client(1, "app.a"), "size").unwrap();
+        assert_eq!(entry.value, Value::Int(10));
+        assert_eq!(
+            engine.get(&client(2, "app.a"), "size").unwrap().value,
+            Value::Int(10)
+        );
+
+        let system = "  - {key: size, type: int, default: 1, scope: system}\n";
+        let text = format!("version: 1\nowner: app.b\nsettings:\n{system}").into_bytes();
+        assert!(!engine.load_base("app.b", &text));
+        assert!(
+            engine
+                .take_log()
+                .iter()
+                .any(|l| l.contains("third_party_scope_not_allowed"))
+        );
+    }
+
+    #[test]
+    fn a_base_copy_is_not_read_when_a_schema_for_every_user_is_there() {
+        let (mut engine, _) = fresh();
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        assert!(!engine.load_base("app.a", &base_text("app.a")));
+
+        engine.load_system("app.s", &base_text("app.s"));
+        assert!(!engine.load_base("app.s", &base_text("app.s")));
+    }
+
+    #[test]
+    fn a_base_copy_applies_again_when_the_registered_schema_is_removed() {
+        let (mut engine, _) = fresh();
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine.unregister("app.a", ALL_USERS, true).unwrap();
+        assert!(engine.get(&client(1, "app.a"), "size").is_err());
+
+        assert!(engine.load_base("app.a", &base_text("app.a")));
+        assert_eq!(
+            engine.get(&client(1, "app.a"), "size").unwrap().value,
+            Value::Int(10)
+        );
     }
 
     #[test]

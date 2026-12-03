@@ -33,6 +33,8 @@ const REGISTRY: &str = "mikros.settings.Registry";
 const ADMIN: &str = "mikros.settings.Admin";
 /// Where the system image declares settings (MIKSPEC-0107.R1).
 const SHARE_FOLDER: &str = "/system/share/settings";
+/// The folders of the base copies of the system apps.
+const APPS_FOLDER: &str = "/system/apps";
 const STATE_FOLDER: &str = "/system/state/settingsvc";
 const SAME_RIGHTS: u32 = 1 << 31;
 /// How often the transient values are looked at, and the lost events
@@ -98,11 +100,39 @@ fn load_schemas(engine: &mut Engine) {
     }
 
     engine.load_registered();
+    load_base_copies(engine);
     if let Err(e) = engine.bump_catalog() {
         mikros_rt::log!(
             Warning,
             "settingsvc: the version of the catalog was not written: {e:?}"
         );
+    }
+}
+
+/// Takes the schema of the base copy of each system app that has a
+/// `settings.yaml` (MIKSPEC-0108.R21).
+fn load_base_copies(engine: &mut Engine) {
+    let Ok(entries) = std::fs::read_dir(APPS_FOLDER) else {
+        return;
+    };
+    let mut apps: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    apps.sort();
+    for app in apps {
+        load_base_copy(engine, &app);
+    }
+}
+
+/// Takes the schema file of the base copy of `app`, if it has one and no
+/// schema for every user is installed. Whether it was taken.
+pub fn load_base_copy(engine: &mut Engine, app: &str) -> bool {
+    let plain = !app.is_empty() && !app.contains('/') && app != "." && app != "..";
+    let path = Path::new(APPS_FOLDER).join(app).join("settings.yaml");
+    match std::fs::read(path) {
+        Ok(bytes) if plain => engine.load_base(app, &bytes),
+        _ => false,
     }
 }
 
