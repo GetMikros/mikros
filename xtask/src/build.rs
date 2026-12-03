@@ -464,6 +464,26 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 )?;
                 println!("built    {}", program.display());
                 only_tests.push(("system/bin/tests/vulkan-c".to_owned(), program));
+
+                // The shared library of the settings client, which the
+                // sysroot holds, and a C program that links it
+                // (MIKSPEC-0109.R13).
+                let mut args = strict.to_vec();
+                args.push("-lsettings_client".into());
+                let program = c_build(
+                    "settings-c",
+                    &["user/tests/settings-c/settings.c"],
+                    Linking::Dynamic,
+                    &args,
+                )?;
+                println!("built    {}", program.display());
+                only_tests.push(("system/bin/tests/settings-c".to_owned(), program));
+
+                let library = crate::sysroot::dir().join("libraries/libsettings_client.dlib");
+                only_tests.push((
+                    "system/libraries/libsettings_client.dlib".to_owned(),
+                    library,
+                ));
             }
 
             // The stand-ins that the image holds, built from their files
