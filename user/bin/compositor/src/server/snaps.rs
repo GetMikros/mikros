@@ -929,6 +929,67 @@ mod tests {
     }
 
     #[test]
+    fn the_release_that_a_point_gives_is_known_without_changing_anything() {
+        use super::super::drops::{Part, Release};
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+        let slot = |id| {
+            server
+                .with_window(id, |w| w.place.slot())
+                .flatten()
+                .unwrap()
+        };
+        let (left, right) = (slot(1), slot(2));
+        let before = (frame(&server, 1), frame(&server, 2));
+
+        // The window 2 holds the right slot: its top keeps it, the top of
+        // the left slot takes it, a band of the left slot divides it, and
+        // the middle of the left slot and a place outside every slot keep
+        // it for an untorn window and take it out of its group when torn.
+        assert_eq!(server.release_at(2, (950, 10), true), Release::Keep);
+        assert_eq!(server.release_at(2, (300, 10), false), Release::Take(left));
+        assert_eq!(
+            server.release_at(2, (20, 400), false),
+            Release::Divide(left, Part::Left)
+        );
+        assert_eq!(server.release_at(2, (320, 400), false), Release::Keep);
+        assert_eq!(server.release_at(2, (320, 400), true), Release::Leave);
+        assert_eq!(server.release_at(2, (3, 3), false), Release::Keep);
+        assert_eq!(server.release_at(2, (3, 3), true), Release::Leave);
+        assert_ne!(left, right);
+
+        // A window that holds no slot never keeps one.
+        let mut other = self::server(&[1, 2, 3]);
+        other.place_window(1, Place::Left);
+        other.raise(1);
+        other.place_window(2, Place::Right);
+        other.raise(2);
+        assert_eq!(other.release_at(3, (320, 400), false), Release::Leave);
+        assert_eq!((frame(&server, 1), frame(&server, 2)), before);
+    }
+
+    #[test]
+    fn a_member_released_over_its_own_slot_is_next_to_its_group_in_the_stack() {
+        let mut server = server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+
+        // A free window is raised between the two members, and the member
+        // released over the top of its own slot is next to its group again
+        // (MIKSPEC-0074.R66).
+        server.raise(3);
+        server.raise(2);
+        server.drop_on_slots(2, (950, 10), false);
+        assert!(server.groups_are_contiguous());
+        assert_eq!(server.group_mates(2), vec![1]);
+    }
+
+    #[test]
     fn a_torn_move_that_is_cancelled_returns_the_window_to_its_slot() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Left);

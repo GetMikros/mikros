@@ -46,6 +46,20 @@ pub(super) fn part_at(rect: Rect, point: (i32, i32), empty: bool) -> Part {
     }
 }
 
+/// What the release of a moved window does where no snap target is
+/// (MIKSPEC-0074.R63).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Release {
+    /// The window keeps the slot that it holds.
+    Keep,
+    /// The window leaves its group, keeping the frame that it has.
+    Leave,
+    /// The window takes the slot, exchanging with the window that holds it.
+    Take(Slot),
+    /// The window splits the slot and takes the part given by `Part`.
+    Divide(Slot, Part),
+}
+
 impl Server {
     /// The slot of a tile group at `point` and its rectangle, the one of the
     /// group whose window lies highest first.
@@ -197,10 +211,29 @@ impl Server {
     /// Applies the rules of a release of the window of `surface` with the
     /// pointer at `point` where no snap target is (MIKSPEC-0074.R63).
     pub(super) fn drop_on_slots(&mut self, surface: SurfaceId, point: (i32, i32), torn: bool) {
+        match self.release_at(surface, point, torn) {
+            Release::Keep => self.fit_to_slot(surface),
+            Release::Leave => self.leave_group(surface),
+            Release::Take(slot) => self.take_slot(surface, slot),
+            Release::Divide(slot, part) => self.divide_slot(surface, slot, part),
+        }
+        // A window that got a slot goes next to the windows of its group
+        // (MIKSPEC-0074.R66).
+        self.gather_group(surface);
+    }
+
+    /// What a release of the window of `surface` with the pointer at
+    /// `point` does where no snap target is, without doing it
+    /// (MIKSPEC-0074.R63).
+    pub(super) fn release_at(&self, surface: SurfaceId, point: (i32, i32), torn: bool) -> Release {
         let held = self.with_window(surface, |w| w.place.slot()).flatten();
+        let stays = if held.is_some() && !torn {
+            Release::Keep
+        } else {
+            Release::Leave
+        };
         let Some((slot, rect)) = self.slot_at(point) else {
-            self.keep_or_leave(surface, held.is_some() && !torn);
-            return;
+            return stays;
         };
 
         // Over the top or a band of the slot that it holds, the window keeps
@@ -208,33 +241,16 @@ impl Server {
         // leaves its group.
         if Some(slot) == held {
             let keep = part_at(rect, point, false) != Part::Elsewhere || !torn;
-            self.keep_or_leave(surface, keep);
-            return;
+            return if keep { Release::Keep } else { Release::Leave };
         }
         let occupant = self.windows.tiles.occupant(slot);
         let part = part_at(rect, point, occupant.is_none());
         let dividable = self.windows.tiles.slot_count(slot.group) < DIVIDABLE_BELOW;
 
         match part {
-            Part::Take => self.take_slot(surface, slot),
-            Part::Left | Part::Right | Part::Lower if dividable => {
-                self.divide_slot(surface, slot, part);
-            }
-            _ => self.keep_or_leave(surface, held.is_some() && !torn),
-        }
-        // A window that got a slot goes next to the windows of its group
-        // (MIKSPEC-0074.R66).
-        self.gather_group(surface);
-    }
-
-    /// A window that holds a slot and is untorn returns to it, and any
-    /// other leaves its group, keeping the frame that it has
-    /// (MIKSPEC-0074.R63).
-    fn keep_or_leave(&mut self, surface: SurfaceId, keep: bool) {
-        if keep {
-            self.fit_to_slot(surface);
-        } else {
-            self.leave_group(surface);
+            Part::Take => Release::Take(slot),
+            Part::Left | Part::Right | Part::Lower if dividable => Release::Divide(slot, part),
+            _ => stays,
         }
     }
 
