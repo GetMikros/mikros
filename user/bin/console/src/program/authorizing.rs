@@ -6,12 +6,12 @@
 //! the keyboard through the input router, and ending it gives the
 //! keyboard back, so keys typed meanwhile reach no program.
 
-use crate::authorize::{Prompt, Request, Step};
+use crate::authorize::{Prompt, Request, Step, ended_record, shown_record};
 use crate::input::{Owner, SecureKey};
 use crate::program::{Console, now};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::session::TextLoginAsyncClient;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -23,6 +23,11 @@ pub struct Authorizing {
     /// The prompt shown, which only `apply` changes, and the requests
     /// that wait for it to end.
     pub shown: RefCell<Option<Prompt>>,
+    /// The screens shown since the console started, whose number each
+    /// screen takes, and the number of the one shown
+    /// (MIKSPEC-0067.R25).
+    shown_count: Cell<u32>,
+    shown_number: Cell<u32>,
     pending: RefCell<VecDeque<Request>>,
     pub text_login: RefCell<Option<Rc<TextLoginAsyncClient>>>,
 }
@@ -175,6 +180,7 @@ impl Console {
         };
 
         let id = request.request;
+        let action = request.action.clone();
         let prompt = vt.with_screen(|s| {
             let (cols, rows) = (s.cols(), s.rows());
             let cursor = s.normal_cursor();
@@ -183,6 +189,13 @@ impl Console {
         });
         *self.auth.shown.borrow_mut() = Some(prompt);
         self.router.borrow_mut().set_owner(Owner::Secure(id), now());
+
+        // The record goes to the log service before a key is read for the
+        // screen, which happens after this returns (MIKSPEC-0067.R25).
+        let number = self.auth.shown_count.get() + 1;
+        self.auth.shown_count.set(number);
+        self.auth.shown_number.set(number);
+        mikros_rt::log!(Info, "{}", shown_record(number, &action));
         self.changed.notify();
     }
 
@@ -208,9 +221,17 @@ impl Console {
         self.router.borrow_mut().set_owner(Owner::Terminal, now());
 
         let prompt = self.auth.shown.borrow_mut().take();
+        let shown = prompt.is_some();
         drop(prompt);
         self.with_screen(|s| s.touch());
         self.changed.notify();
+
+        // The second record, after the first and before the next screen's
+        // (MIKSPEC-0067.R25).
+        if shown {
+            let number = self.auth.shown_number.get();
+            mikros_rt::log!(Info, "{}", ended_record(number));
+        }
         self.show_next();
     }
 }

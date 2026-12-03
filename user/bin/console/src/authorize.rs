@@ -41,6 +41,19 @@ pub struct Request {
     pub ask: bool,
 }
 
+/// The record that the console writes when it has switched to the
+/// authorization screen number `n` for the action or permission `action`,
+/// as it was received and with no other text (MIKSPEC-0067.R25).
+pub fn shown_record(n: u32, action: &str) -> String {
+    format!("console: authorization {n} shown: {action}")
+}
+
+/// The record that the console writes when it has removed the screen
+/// number `n` (MIKSPEC-0067.R25).
+pub fn ended_record(n: u32) -> String {
+    format!("console: authorization {n} ended")
+}
+
 /// What a key leads to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Step {
@@ -390,6 +403,16 @@ impl Prompt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_records_of_the_screen_hold_its_number_and_the_action_only() {
+        assert_eq!(
+            shown_record(3, "admin.power.control"),
+            "console: authorization 3 shown: admin.power.control"
+        );
+        assert_eq!(ended_record(3), "console: authorization 3 ended");
+        assert_eq!(shown_record(10, ""), "console: authorization 10 shown: ");
+    }
 
     fn request(name: &str) -> Request {
         Request {

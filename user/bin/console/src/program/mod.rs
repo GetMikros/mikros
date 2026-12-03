@@ -589,6 +589,13 @@ pub fn main() {
     let Some(directory) = duplicate(std::os::mikros::directory().as_raw_handle()) else {
         std::process::exit(1);
     };
+
+    // The records about the authorization screen go to the log service
+    // (MIKSPEC-0067.R25), through a handle of the directory of its own,
+    // since connecting calls on the channel before anything else uses it.
+    if let Some(second) = duplicate(std::os::mikros::directory().as_raw_handle()) {
+        mikros_rt::log::connect(&ClientEnd::new(second));
+    }
     let Ok(mut executor) = Executor::new() else {
         std::process::exit(1);
     };
