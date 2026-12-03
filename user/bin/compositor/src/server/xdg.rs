@@ -1052,6 +1052,87 @@ mod tests {
     }
 
     #[test]
+    fn a_probe_that_would_go_out_after_its_wait_is_not_sent() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        server.configure_now(surface, None);
+        let held = configures(&events(&client, &mut server));
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(events(&client, &mut server).is_empty());
+
+        // The client commits after the 100 milliseconds, before the frame
+        // loop gave the probe up: the window gets the fallback size and the
+        // client no probe.
+        server.set_clock(1_150);
+        client.send(&mut server, 6, 4, vec![Arg::Uint(held[0].1)]);
+        server.resize_committed(surface);
+        let sent = events(&client, &mut server);
+        assert!(probe_in(&sent).is_none());
+        assert_eq!(configures(&sent).last().unwrap().0, (853, 533));
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(!xdg.maximized && xdg.probe.is_none());
+    }
+
+    #[test]
+    fn minimizing_a_window_ends_its_probe_and_tells_its_client_its_state() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(probe_in(&events(&client, &mut server)).is_some());
+
+        server.set_minimized(surface, true);
+        let told = events(&client, &mut server);
+        assert!(!told.is_empty());
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(xdg.probe.is_none() && xdg.maximized);
+
+        // Restoring it within the 100 milliseconds does not bring the probe
+        // back, and nothing happens when they end.
+        server.set_minimized(surface, false);
+        server.set_clock(1_100);
+        server.expire_probes();
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+    }
+
+    #[test]
+    fn a_move_that_starts_during_a_restore_tells_the_client_what_the_window_keeps() {
+        use super::super::layout::Place;
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        server.snap_window(surface, Place::Left);
+        let snapped = configures(&events(&client, &mut server));
+        client.send(
+            &mut server,
+            6,
+            4,
+            vec![Arg::Uint(snapped.last().unwrap().1)],
+        );
+        server.resize_committed(surface);
+
+        // Super and R on the snapped window sends a probe.
+        assert!(server.restore_window(surface));
+        assert!(probe_in(&events(&client, &mut server)).is_some());
+
+        // A move of the window drops it and gives the client the size of the
+        // slot that the window keeps.
+        server.pointer_motion(300.0, 300.0, 1);
+        server.start_move(surface, 0x110);
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told.last().unwrap().0, (631, 788));
+        assert!(
+            server.surfaces[&surface]
+                .xdg
+                .as_ref()
+                .unwrap()
+                .probe
+                .is_none()
+        );
+    }
+
+    #[test]
     fn a_probe_ends_with_the_toplevel_of_its_window() {
         let mut server = Server::new();
         server.set_clock(1_000);

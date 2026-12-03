@@ -128,8 +128,17 @@ impl Server {
     /// Sends the probe of `surface` that waited for a commit, unless the
     /// window has changed since by another rule, which drops it.
     pub(super) fn send_waiting_probe(&mut self, surface: SurfaceId) {
+        let late = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .and_then(|x| x.probe)
+            .is_some_and(|p| p.started + WAIT <= self.clock());
         if self.probe_outgrown(surface) {
             self.drop_probe(surface);
+        } else if late {
+            // The wait ended before the commit came: the probe is not sent.
+            self.finish_probe(surface, None);
         } else {
             self.send_probe(surface);
         }
@@ -285,7 +294,22 @@ impl Server {
             .and_then(|x| x.probe)
             .is_some_and(|p| !matches!(p.case, Case::Tear | Case::MoveStart));
         if restoring {
+            self.end_probe(surface);
+        }
+    }
+
+    /// Drops the probe of `surface`, which went out or not, and tells the
+    /// client the state and the frame that its window has, when the window
+    /// keeps them (MIKSPEC-0074.R70).
+    pub(super) fn end_probe(&mut self, surface: SurfaceId) {
+        let out = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.probe.is_some());
+        if out {
             self.drop_probe(surface);
+            self.send_final_size(surface);
         }
     }
 

@@ -207,6 +207,7 @@ impl Server {
             .find(|w| w.surface == moving.surface)
         else {
             self.pointer.grab = None;
+            self.end_move_probe(moving.surface);
             return false;
         };
 

@@ -484,6 +484,10 @@ impl Server {
             if let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) {
                 xdg.minimized = minimized;
             }
+            // A probe ends when its window is minimized (MIKSPEC-0074.R70).
+            if minimized {
+                self.end_probe(id);
+            }
             let mut order = self.windows.minimized.borrow_mut();
             order.retain(|&m| m != id);
             if minimized {
