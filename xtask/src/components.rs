@@ -39,6 +39,11 @@
 //!   as `system/share/<path>`.
 //! - `cursors`: the folders, in its package, of cursor themes, each of
 //!   which `cursors::build` turns into `system/share/cursors/<folder>.curpack`.
+//! - `sdk`: a table, for a library with std that the SDK ships as a shared
+//!   library for C: `library`, the name that `-l` takes, which gives
+//!   `libraries/lib<library>.dlib`, and `headers`, the paths of its headers
+//!   in the package, below `include/`, which the sysroot holds at the same
+//!   paths (MIKSPEC-0109.R13). A package with it needs no `kind`.
 
 use crate::build::{Edition, Kind};
 use anyhow::{Context, Result, bail};
@@ -242,6 +247,96 @@ pub fn std_libraries() -> Result<Vec<String>> {
     Ok(libraries)
 }
 
+/// A library that the SDK ships as a shared library for C.
+#[derive(Debug, PartialEq)]
+pub struct SdkLibrary {
+    pub package: String,
+    /// The folder of the package.
+    pub dir: PathBuf,
+    /// The name that `-l` takes.
+    pub library: String,
+    /// The paths of its headers in the package, below `include/`.
+    pub headers: Vec<String>,
+}
+
+/// The libraries that declare `sdk`, whose headers exist.
+pub fn sdk_libraries() -> Result<Vec<SdkLibrary>> {
+    let found = parse_sdk(&metadata()?)?;
+    for library in &found {
+        for header in &library.headers {
+            if !library.dir.join(header).is_file() {
+                let package = &library.package;
+                bail!("{package}: the header {header} of `sdk` is missing");
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The libraries of `metadata` that declare `sdk`, whose entries are valid.
+fn parse_sdk(metadata: &Value) -> Result<Vec<SdkLibrary>> {
+    let mut found = Vec::new();
+
+    for package in metadata["packages"].as_array().context("no packages")? {
+        let name = package["name"]
+            .as_str()
+            .context("a package without a name")?;
+        let Some(sdk) = package["metadata"]["mikros"].get("sdk") else {
+            continue;
+        };
+        if runtime(package)? != Runtime::Std {
+            bail!("{name}: a library of `sdk` is built with the standard library");
+        }
+        let sdk = sdk
+            .as_object()
+            .with_context(|| format!("{name}: `sdk` is no table"))?;
+        if let Some(key) = sdk
+            .keys()
+            .find(|k| !["library", "headers"].contains(&k.as_str()))
+        {
+            bail!("{name}: unknown key `{key}` in `sdk`");
+        }
+
+        let library = sdk.get("library").and_then(Value::as_str);
+        let library = library.with_context(|| format!("{name}: `sdk` has no `library`"))?;
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        if library.is_empty() || !library.chars().all(plain) {
+            bail!("{name}: the library `{library}` of `sdk` is not a name for -l");
+        }
+
+        let mut headers = Vec::new();
+        let listed = sdk.get("headers").and_then(Value::as_array);
+        for header in listed.with_context(|| format!("{name}: `sdk` has no `headers`"))? {
+            let header = header
+                .as_str()
+                .with_context(|| format!("{name}: a header is no text"))?;
+            let path = Path::new(header);
+            let inside = path.starts_with("include")
+                && path
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)));
+            if !inside || path.components().count() < 2 {
+                bail!("{name}: the header {header} of `sdk` is not a path below include/");
+            }
+            headers.push(header.to_owned());
+        }
+
+        let manifest = package["manifest_path"]
+            .as_str()
+            .context("no manifest path")?;
+        let dir = Path::new(manifest)
+            .parent()
+            .context("a manifest without a folder")?;
+        found.push(SdkLibrary {
+            package: name.to_owned(),
+            dir: dir.to_path_buf(),
+            library: library.to_owned(),
+            headers,
+        });
+    }
+    Ok(found)
+}
+
 pub fn programs() -> Result<Vec<(String, Runtime)>> {
     let metadata = metadata()?;
     let mut programs = Vec::new();
@@ -336,6 +431,7 @@ fn parse(metadata: &Value) -> Result<Vec<Component>> {
                 "config",
                 "share",
                 "cursors",
+                "sdk",
             ];
 
             if !keys.contains(&key.as_str()) {
@@ -471,6 +567,63 @@ mod tests {
             "manifest_path": format!("/r/user/x/{name}/Cargo.toml"),
             "metadata": { "mikros": mikros },
         })
+    }
+
+    fn sdk_package(sdk: Value) -> Value {
+        let table = serde_json::json!({"runtime": "std", "sdk": sdk});
+        package("settings", table)
+    }
+
+    #[test]
+    fn a_library_of_the_sdk_needs_no_kind_and_gives_its_headers() {
+        let sdk = serde_json::json!({"library": "settings_client", "headers": ["include/mikros/settings_client.h"]});
+        let metadata = serde_json::json!({ "packages": [sdk_package(sdk)] });
+
+        let found = parse_sdk(&metadata).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].library, "settings_client");
+        assert_eq!(found[0].headers, ["include/mikros/settings_client.h"]);
+        assert!(found[0].dir.ends_with("x/settings"));
+        assert!(parse(&metadata).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_entry_of_the_sdk_that_is_not_valid_is_refused() {
+        let header = "include/a.h";
+        let refused = |sdk: Value, what: &str| {
+            let metadata = serde_json::json!({ "packages": [sdk_package(sdk)] });
+            let error = format!("{:#}", parse_sdk(&metadata).unwrap_err());
+            assert!(error.contains(what), "{error}");
+        };
+
+        refused(
+            serde_json::json!({"library": "a", "headers": [header], "x": 1}),
+            "unknown key",
+        );
+        refused(serde_json::json!({"headers": [header]}), "no `library`");
+        refused(
+            serde_json::json!({"library": "A-b", "headers": [header]}),
+            "not a name",
+        );
+        refused(serde_json::json!({"library": ""}), "not a name");
+        refused(serde_json::json!({"library": "a"}), "no `headers`");
+        for bad in [
+            "a.h",
+            "include",
+            "include/../a.h",
+            "/include/a.h",
+            "x/include/a.h",
+        ] {
+            refused(
+                serde_json::json!({"library": "a", "headers": [bad]}),
+                "below include/",
+            );
+        }
+
+        let sdk = serde_json::json!({"library": "a", "headers": [header]});
+        let rt = package("rtlib", serde_json::json!({"runtime": "rt", "sdk": sdk}));
+        let metadata = serde_json::json!({ "packages": [rt] });
+        assert!(parse_sdk(&metadata).is_err());
     }
 
     #[test]

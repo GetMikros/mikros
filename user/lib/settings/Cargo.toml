@@ -18,6 +18,10 @@ mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
 [package.metadata.mikros]
 runtime = "std"
 
+# The SDK ships it as the shared library libsettings_client.dlib for C, with
+# its header (MIKSPEC-0109.R13).
+sdk = { library = "settings_client", headers = ["include/mikros/settings_client.h"] }
+
 # The parts that only run on Mikros are left out of the host's tests.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mikros"))'] }

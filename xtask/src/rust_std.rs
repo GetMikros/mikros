@@ -230,6 +230,11 @@ fn rust_files(dir: &Path) -> Result<Vec<PathBuf>> {
 /// sysroot's Clang with the C library and libunwind, and with
 /// `rustflags` besides.
 pub fn cargo(dir: &Path, rustflags: &[&str]) -> Result<Command> {
+    command("build", dir, rustflags)
+}
+
+/// `cargo` with the subcommand `subcommand`, set up as `cargo` is.
+fn command(subcommand: &str, dir: &Path, rustflags: &[&str]) -> Result<Command> {
     let root = crate::workspace_root();
     let sysroot = crate::sysroot::build()?;
     let library = source()?;
@@ -262,7 +267,7 @@ pub fn cargo(dir: &Path, rustflags: &[&str]) -> Result<Command> {
             "-Zbuild-std=std,panic_unwind",
             "-Zbuild-std-features=panic-unwind",
         ])
-        .args(["build", "--target"])
+        .args([subcommand, "--target"])
         .arg(root.join(crate::build::USER_TARGET));
 
     Ok(command)
@@ -359,9 +364,54 @@ pub fn build(bin: &str, kind: Kind) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Builds the library of the package `package` of the `user` workspace
+/// with std as a shared library, which the crate itself does not declare,
+/// so that its other users keep linking it as a library of Rust. The
+/// soname is `soname`. The build is the one of production, which shares
+/// the standard library with the programs of production. Returns the path
+/// of the shared library.
+pub fn cdylib(package: &str, soname: &str) -> Result<PathBuf> {
+    let kind = Kind::Production;
+    let root = crate::workspace_root();
+    let mut command = command("rustc", &root.join("user"), kind.user_rustflags())?;
+    command.arg("--target-dir").arg(target_dir());
+
+    // The soname is given to this crate alone, after `--`: a flag in the
+    // rustflags would change what every dependency and std are built with.
+    let status = command
+        .args(["--package", package, "--lib"])
+        .args(["--profile", kind.profile(), "--crate-type", "cdylib"])
+        .args(["--", &format!("-Clink-arg=-Wl,-soname,{soname}")])
+        .status()
+        .context("failed to run cargo")?;
+    if !status.success() {
+        bail!("building {package} as a shared library failed");
+    }
+
+    let path = target_dir()
+        .join("x86_64-unknown-mikros")
+        .join(kind.profile_dir())
+        .join(cdylib_name(package));
+    if !path.is_file() {
+        bail!("{package} built no shared library at {}", path.display());
+    }
+    Ok(path)
+}
+
+/// The file that rustc writes for the shared library of `package`.
+fn cdylib_name(package: &str) -> String {
+    format!("lib{}.dlib", package.replace('-', "_"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shared_library_of_a_package_is_named_by_its_crate() {
+        assert_eq!(cdylib_name("mikros-settings"), "libmikros_settings.dlib");
+        assert_eq!(cdylib_name("one"), "libone.dlib");
+    }
 
     #[test]
     fn rewrites_the_linux_cfgs() {

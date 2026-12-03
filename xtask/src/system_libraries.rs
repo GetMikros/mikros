@@ -82,8 +82,93 @@ pub fn install() -> Result<()> {
     mikros_protocols()?;
     xkbcommon()?;
     vulkan()?;
+    sdk_libraries()?;
     // The prebuilt libraries that the ports pin (MIKSPEC-0062.R19).
     crate::prebuilt::install_all()
+}
+
+/// Builds the libraries of the SDK that packages declare with `sdk`, with
+/// std, as shared libraries, checks them, and installs them and their
+/// headers in the sysroot (MIKSPEC-0109.R13).
+pub fn sdk_libraries() -> Result<()> {
+    let sysroot = crate::sysroot::dir();
+
+    for library in crate::components::sdk_libraries()? {
+        let file = format!("lib{}.dlib", library.library);
+        let built = crate::rust_std::cdylib(&library.package, &file)?;
+        let data = fs::read(&built).with_context(|| format!("reading {}", built.display()))?;
+
+        let mut declared = Vec::new();
+        for header in &library.headers {
+            let path = library.dir.join(header);
+            let text =
+                fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+            declared.extend(declared_functions(&text));
+            write_if_changed(&sysroot.join(header), text.as_bytes())?;
+        }
+        check_shared_library(&file, &data, &declared)
+            .with_context(|| format!("the shared library {file} of {}", library.package))?;
+        write_if_changed(&sysroot.join("libraries").join(&file), &data)?;
+    }
+    Ok(())
+}
+
+/// The names of the functions that the header `text` declares: the
+/// identifiers that begin with `mikros_` and are followed by `(`, outside
+/// comments.
+fn declared_functions(text: &str) -> Vec<String> {
+    let mut code = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("/*") {
+        code.push_str(&rest[..start]);
+        rest = rest[start..]
+            .split_once("*/")
+            .map_or("", |(_, after)| after);
+    }
+    code.push_str(rest);
+
+    let mut found = Vec::new();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    for (at, _) in code.match_indices('(') {
+        let name: String = code[..at].chars().rev().take_while(|c| word(*c)).collect();
+        let name: String = name.chars().rev().collect();
+        if name.starts_with("mikros_") && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Checks the shared library `data` that is to be named `file`: its soname
+/// is its name, it needs the C library, it defines every function that its
+/// header declares, and it defines no other symbol named `mikros_*`, which
+/// would take the place of one of the C library's.
+fn check_shared_library(file: &str, data: &[u8], declared: &[String]) -> Result<()> {
+    let dynamic = crate::elf::dynamic(data)?;
+    if dynamic.soname.as_deref() != Some(file) {
+        anyhow::bail!("has the soname {:?}, not {file}", dynamic.soname);
+    }
+    if !dynamic.needed.iter().any(|n| n == crate::musl::SONAME) {
+        anyhow::bail!(
+            "does not need {}: {:?}",
+            crate::musl::SONAME,
+            dynamic.needed
+        );
+    }
+
+    let defined = crate::elf::dynamic_symbols(data)?.defined;
+    if let Some(missing) = declared.iter().find(|d| !defined.contains(d)) {
+        anyhow::bail!("does not define {missing}, which its header declares");
+    }
+    let others = defined
+        .iter()
+        .filter(|d| d.starts_with("mikros_") && !declared.contains(d));
+    let others: Vec<&String> = others.collect();
+    if !others.is_empty() {
+        anyhow::bail!("defines {others:?}, which its header does not declare");
+    }
+    Ok(())
 }
 
 /// Installs the protocol files of the Mikros Wayland extensions, which
@@ -156,6 +241,74 @@ fn vulkan() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HEADER: &str = "/* mikros_settings_in_a_comment(void) is none. */
+typedef void (*mikros_settings_callback_t)(int);
+bool mikros_settings_get_bool(const char *key, bool fallback);
+size_t mikros_settings_get_text(const char *key,
+                                char *buffer, size_t size);
+mikros_settings_status_t mikros_settings_reset(const char *key);
+";
+
+    #[test]
+    fn the_functions_of_a_header_are_the_names_before_a_parenthesis() {
+        assert_eq!(
+            declared_functions(HEADER),
+            [
+                "mikros_settings_get_bool",
+                "mikros_settings_get_text",
+                "mikros_settings_reset"
+            ]
+        );
+    }
+
+    fn library(soname: Option<&str>, needed: &[&str], defined: &[&'static str]) -> Vec<u8> {
+        use crate::elf::fixtures::{Symbol, dynamic_elf};
+        let symbols: Vec<Symbol> = defined.iter().map(|n| Symbol(n, true, false)).collect();
+        dynamic_elf(soname, needed, &symbols, None)
+    }
+
+    #[test]
+    fn a_shared_library_is_checked_against_its_header() {
+        let declared = declared_functions(HEADER);
+        let all = [
+            "mikros_settings_get_bool",
+            "mikros_settings_get_text",
+            "mikros_settings_reset",
+        ];
+        let name = "libsettings_client.dlib";
+        let fine = library(Some(name), &["libc.dlib"], &all);
+        assert!(check_shared_library(name, &fine, &declared).is_ok());
+
+        let other = library(Some("libx.dlib"), &["libc.dlib"], &all);
+        assert!(check_shared_library(name, &other, &declared).is_err());
+        let none = library(None, &["libc.dlib"], &all);
+        assert!(check_shared_library(name, &none, &declared).is_err());
+        let alone = library(Some(name), &[], &all);
+        assert!(check_shared_library(name, &alone, &declared).is_err());
+
+        let missing = library(Some(name), &["libc.dlib"], &all[..2]);
+        let error = check_shared_library(name, &missing, &declared).unwrap_err();
+        assert!(
+            error.to_string().contains("mikros_settings_reset"),
+            "{error}"
+        );
+
+        let mut more = all.to_vec();
+        more.push("mikros_exported_by_mistake");
+        let extra = library(Some(name), &["libc.dlib"], &more);
+        let error = check_shared_library(name, &extra, &declared).unwrap_err();
+        assert!(
+            error.to_string().contains("mikros_exported_by_mistake"),
+            "{error}"
+        );
+
+        // Symbols that are none of the library's names are not refused.
+        more.pop();
+        more.push("rust_eh_personality");
+        let rust = library(Some(name), &["libc.dlib"], &more);
+        assert!(check_shared_library(name, &rust, &declared).is_ok());
+    }
 
     #[test]
     fn moves_pkg_config_files_to_the_sysroot() {
