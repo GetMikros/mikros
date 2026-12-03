@@ -11,6 +11,7 @@
 
 pub mod cache;
 pub mod capi;
+pub mod capi_watch;
 pub mod change;
 pub mod core;
 pub mod defaults;
@@ -39,5 +40,7 @@ pub use typed::{Batch, Key, Setting};
 
 #[cfg(test)]
 mod capi_tests;
+#[cfg(test)]
+mod capi_watch_tests;
 #[cfg(test)]
 mod memory_tests;
