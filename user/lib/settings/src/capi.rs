@@ -88,15 +88,20 @@ mod process {
     /// The app ID of the calling process.
     pub fn app_id() -> Option<String> {
         // SAFETY: `info` is a zeroed structure of the layout that the call
-        // fills, and its app ID ends in a null byte.
-        unsafe {
+        // fills.
+        let info = unsafe {
             let mut info: Info = std::mem::zeroed();
             if mikros_process_info(getpid(), &mut info) != 0 {
                 return None;
             }
-            let id = CStr::from_ptr(info.app_id.as_ptr()).to_str().ok()?;
-            (!id.is_empty()).then(|| id.to_owned())
-        }
+            info
+        };
+
+        // The app ID ends in a null byte, which is looked for inside the
+        // field, so that a field without one is no read past it.
+        let bytes: Vec<u8> = info.app_id.iter().map(|c| *c as u8).collect();
+        let id = CStr::from_bytes_until_nul(&bytes).ok()?.to_str().ok()?;
+        (!id.is_empty()).then(|| id.to_owned())
     }
 }
 

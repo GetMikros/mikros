@@ -272,11 +272,14 @@ static inline size_t mikros_settings_@n@_get(enum mikros_settings_@n@ *items, si
     char buffer[MIKROS_SETTINGS_LIST_BYTES];
     const char *at = buffer;
     size_t count = 0;
-    bool known = true;
 
-    mikros_settings_get_list(@key@, @use@, @fallback_count@, buffer, sizeof buffer, &count);
-    for (size_t i = 0; i < count; i++) {
-        known = known && mikros_settings_@n@_valid(at);
+    size_t needed = mikros_settings_get_list(@key@, @use@, @fallback_count@, buffer,
+                                             sizeof buffer, &count);
+
+    bool known = needed <= sizeof buffer;
+
+    for (size_t i = 0; known && i < count; i++) {
+        known = mikros_settings_@n@_valid(at);
         at += strlen(at) + 1;
     }
     if (!known) {
