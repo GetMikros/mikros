@@ -10,6 +10,7 @@
 //! with a type, and, on Mikros, `remote` the connection to the service.
 
 pub mod cache;
+pub mod capi;
 pub mod change;
 pub mod core;
 pub mod defaults;
@@ -36,5 +37,7 @@ pub use reply::{Reply, ReplyTx};
 pub use shared::{Backend, Settings, Subscription, WeakSettings};
 pub use typed::{Batch, Key, Setting};
 
+#[cfg(test)]
+mod capi_tests;
 #[cfg(test)]
 mod memory_tests;
