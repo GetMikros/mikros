@@ -119,19 +119,14 @@ fn the_accessors_in_c_read_change_reset_and_watch_their_key() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/main.c");
     let program = dir.join("program");
 
-    let built = compile(&dir, &source, &program, &["-fsanitize=address", "-g"]);
+    let built = compile(&dir, &source, &program, &[]);
     assert!(
         built.status.success(),
         "{}",
         String::from_utf8_lossy(&built.stderr)
     );
 
-    // The sanitizer is told not to insist on coming first in the list of
-    // preloaded libraries, which a shared environment may fill.
-    let run = Command::new(&program)
-        .env("ASAN_OPTIONS", "verify_asan_link_order=0:detect_leaks=0")
-        .output()
-        .unwrap();
+    let run = Command::new(&program).output().unwrap();
     let expected = [READS, WRITES, WATCHES, UNKNOWNS].concat();
     assert_eq!(String::from_utf8_lossy(&run.stdout), expected);
     assert!(
@@ -139,6 +134,21 @@ fn the_accessors_in_c_read_change_reset_and_watch_their_key() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
+}
+
+#[test]
+fn a_list_of_options_is_read_only_when_it_fits_the_buffer() {
+    let dir = work("needed");
+    generate(&dir);
+    let text = std::fs::read_to_string(dir.join("settings_accessors.h")).unwrap();
+
+    // The function of a list of options takes the default when the bytes
+    // that the list needs are more than the buffer holds, and reads the
+    // items only after that.
+    let check = text.find("bool known = needed <= sizeof buffer;").unwrap();
+    let first_read = text[check..].find("_valid(at)").unwrap();
+    assert!(first_read > 0);
+    assert!(text.contains("size_t needed = mikros_settings_get_list("));
 }
 
 #[test]

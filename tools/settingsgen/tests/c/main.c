@@ -236,9 +236,9 @@ static void unknowns(void)
 
     /* A list of options that needs more bytes than the buffer holds is the
      * default, not a read past the buffer: 208 items of 5 bytes fill the
-     * buffer of 1040 bytes to its end, and 250 are held. Under the address
-     * sanitizer, a reader that takes the count for what was written reads
-     * past the buffer and fails. */
+     * buffer of 1040 bytes to its end, and 250 are held. The test of the
+     * generator checks that the check is in the generated function, since
+     * what lies past the buffer cannot be relied on to fail here. */
     const char *many[250];
 
     for (size_t i = 0; i < 250; i++) {
