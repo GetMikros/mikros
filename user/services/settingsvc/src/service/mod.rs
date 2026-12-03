@@ -129,9 +129,14 @@ fn load_base_copies(engine: &mut Engine) {
 /// schema for every user is installed. Whether it was taken.
 pub fn load_base_copy(engine: &mut Engine, app: &str) -> bool {
     let plain = !app.is_empty() && !app.contains('/') && app != "." && app != "..";
+    // An app that the system image declares a schema for, which is
+    // first-party, keeps it, also when that file is not valid
+    // (MIKSPEC-0108.R21). The translations of the base copy are read with
+    // the catalog.
+    let declared = Path::new(SHARE_FOLDER).join(format!("{app}.yaml")).exists();
     let path = Path::new(APPS_FOLDER).join(app).join("settings.yaml");
     match std::fs::read(path) {
-        Ok(bytes) if plain => engine.load_base(app, &bytes),
+        Ok(bytes) if plain && !declared => engine.load_base(app, &bytes),
         _ => false,
     }
 }
