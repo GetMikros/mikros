@@ -970,6 +970,30 @@ mod tests {
     }
 
     #[test]
+    fn a_probe_that_waits_for_a_commit_gives_the_fallback_size_after_100_milliseconds() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+
+        // A configure that the client never answers is outstanding, so the
+        // probe cannot go out: the 100 milliseconds run from the case
+        // (MIKSPEC-0074.R70, which does not say so for this probe).
+        server.configure_now(surface, None);
+        events(&client, &mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(probe_in(&events(&client, &mut server)).is_none());
+        assert_eq!(server.next_probe_deadline(), Some(1_100));
+
+        server.set_clock(1_100);
+        server.expire_probes();
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(!xdg.maximized && xdg.probe.is_none());
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (853, 533));
+        assert_eq!(server.next_probe_deadline(), None);
+    }
+
+    #[test]
     fn a_probe_ends_with_the_toplevel_of_its_window() {
         let mut server = Server::new();
         server.set_clock(1_000);
@@ -1055,10 +1079,11 @@ mod tests {
         let frame = server.windows()[0].frame;
         assert_eq!((frame.width, frame.height), (853, 533));
 
-        let first = configures(&events(client, server));
-        client.send(server, 6, 4, vec![Arg::Uint(first[0].1)]);
-        server.resize_committed(surface);
-        probe_in(&events(client, server)).expect("a probe")
+        // The probe goes out first, and the client is told no size until the
+        // answer or the end of the wait (MIKSPEC-0074.R70).
+        let sent = events(client, server);
+        assert_eq!(configures(&sent).len(), 1);
+        probe_in(&sent).expect("a probe")
     }
 
     #[test]

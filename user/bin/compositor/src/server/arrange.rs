@@ -69,6 +69,13 @@ impl Server {
     /// was free the fallback size at once, as the start of a move or a
     /// resize does (MIKSPEC-0074.R70).
     pub fn unmaximize_now(&mut self, surface: SurfaceId) -> bool {
+        self.unmaximize_with(surface, true)
+    }
+
+    /// As `unmaximize_now`, and when `configure` is false without the
+    /// configure for the frame, which goes out with the answer to the probe
+    /// of the start of a move (MIKSPEC-0074.R70).
+    pub fn unmaximize_with(&mut self, surface: SurfaceId, configure: bool) -> bool {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return false;
         };
@@ -101,9 +108,12 @@ impl Server {
                 self.set_frame(surface, frame);
                 // The configure drops the maximized state: it goes out at once
                 // (MIKSPEC-0074.R30).
-                self.configure_now(surface, Some((frame.width, frame.height)));
+                if configure {
+                    self.configure_now(surface, Some((frame.width, frame.height)));
+                }
             }
-            None => self.configure_now(surface, None),
+            None if configure => self.configure_now(surface, None),
+            None => {}
         }
         true
     }

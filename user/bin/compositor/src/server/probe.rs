@@ -26,14 +26,20 @@ pub(super) enum Case {
     MoveStart,
 }
 
-/// A probe of a window: the case, the slot that the window held, the serial
-/// of the configure and when it was sent, once it is, and whether the client
-/// acknowledged it.
+/// A probe of a window: the case, the slot that the window held, when the
+/// case came, the serial of the configure, once it is sent, and whether the
+/// client acknowledged it.
+///
+/// The 100 milliseconds run from the moment of the case, and not from the
+/// sending, so that a client that does not commit cannot keep the window
+/// as it is. MIKSPEC-0074.R70 does not say this for a probe that waits to
+/// be sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Probe {
     case: Case,
     slot: Option<Slot>,
-    sent: Option<(u32, u64)>,
+    started: u64,
+    serial: Option<u32>,
     acked: bool,
 }
 
@@ -42,7 +48,7 @@ impl Probe {
     /// itself counts: a later configure may have given the window states
     /// again, so that what the client draws next is not its own size.
     pub(super) fn acknowledge(&mut self, serial: u32) {
-        if self.sent.is_some_and(|(sent, _)| serial == sent) {
+        if self.serial == Some(serial) {
             self.acked = true;
         }
     }
@@ -80,13 +86,15 @@ impl Server {
         }
         self.drop_probe(surface);
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let now = self.clock();
         let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
             return false;
         };
         xdg.probe = Some(Probe {
             case,
             slot,
-            sent: None,
+            started: now,
+            serial: None,
             acked: false,
         });
 
@@ -104,7 +112,6 @@ impl Server {
 
     /// Sends the probe of `surface` and makes it the outstanding configure.
     pub(super) fn send_probe(&mut self, surface: SurfaceId) {
-        let now = self.clock();
         let Some(serial) = self.configure_probe(surface) else {
             return;
         };
@@ -113,7 +120,7 @@ impl Server {
             xdg.acked = false;
             xdg.latest = None;
             if let Some(probe) = xdg.probe.as_mut() {
-                probe.sent = Some((serial, now));
+                probe.serial = Some(serial);
             }
         }
     }
@@ -134,7 +141,7 @@ impl Server {
             .get(&surface)
             .and_then(|s| s.xdg.as_ref())
             .and_then(|x| x.probe)
-            .is_some_and(|p| p.sent.is_none())
+            .is_some_and(|p| p.serial.is_none())
     }
 
     /// The client of `surface` committed: the first commit with a buffer
@@ -170,8 +177,7 @@ impl Server {
                 s.xdg
                     .as_ref()
                     .and_then(|x| x.probe)
-                    .and_then(|p| p.sent)
-                    .is_some_and(|(_, at)| at + WAIT <= now)
+                    .is_some_and(|p| p.started + WAIT <= now)
             })
             .map(|(&id, _)| id)
             .collect();
@@ -187,8 +193,7 @@ impl Server {
             .values()
             .filter_map(|s| s.xdg.as_ref())
             .filter_map(|x| x.probe)
-            .filter_map(|p| p.sent)
-            .map(|(_, at)| at + WAIT)
+            .map(|p| p.started + WAIT)
             .min()
     }
 

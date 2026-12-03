@@ -122,7 +122,10 @@ impl Server {
         };
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
         let asks = slot.is_none() && self.free_size_missing(surface);
-        if !self.unmaximize_now(surface) {
+        // A window with no frame in which it was free is asked for its size
+        // and gets the fallback frame without a configure for it
+        // (MIKSPEC-0074.R70).
+        if !self.unmaximize_with(surface, !asks) {
             return false;
         }
         let Some(now) = frame(self) else {
@@ -133,7 +136,10 @@ impl Server {
         let x = i64::from(self.pointer.x as i32)
             - along * i64::from(now.width) / i64::from(from.width.max(1));
         let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        self.set_frame(surface, Rect { x, ..now });
+        // The first frame of such a window is at the top of the work area,
+        // so that the pointer stays in its title bar.
+        let y = if asks { from.y } else { now.y };
+        self.set_frame(surface, Rect { x, y, ..now });
         asks
     }
 
@@ -240,11 +246,15 @@ impl Server {
         let Some(free) = free else {
             return (moving, window.frame);
         };
-        let taken = self.take_free_size(moving, window.frame, free, true);
-        if window.place.free().is_none() {
+        // A window with no frame in which it was free is asked first, and
+        // gets the fallback frame without a configure for it: its client is
+        // told the size that the answer or the end of the wait gives
+        // (MIKSPEC-0074.R70).
+        let asks = window.place.free().is_none();
+        if asks {
             self.start_probe(moving.surface, Case::Tear);
         }
-        taken
+        self.take_free_size(moving, window.frame, free, true, !asks)
     }
 
     /// The client of the window of `surface`, which is moved, answered the
@@ -271,7 +281,7 @@ impl Server {
                 height: size.1,
                 ..window.frame
             };
-            self.take_free_size(moving, window.frame, free, scale_y);
+            self.take_free_size(moving, window.frame, free, scale_y, true);
         }
     }
 
@@ -284,6 +294,7 @@ impl Server {
         from: Rect,
         free: Rect,
         scale_y: bool,
+        configure: bool,
     ) -> (Move, Rect) {
         let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
         let scaled = scaled_offset(moving.offset, from, free);
@@ -295,7 +306,9 @@ impl Server {
         };
         self.pointer.grab = Some(Grab::Move(moving));
         self.set_frame(moving.surface, frame);
-        self.ask_size(moving.surface, (frame.width, frame.height));
+        if configure {
+            self.ask_size(moving.surface, (frame.width, frame.height));
+        }
         (moving, frame)
     }
 
