@@ -595,22 +595,38 @@ impl Server {
         window.place.reset()
     }
 
-    /// The frame that a window of `surface` that has no frame in which it
-    /// was free gets until its client says a size: two thirds of the work
-    /// area's width and height, kept within the sizes that the client set and
-    /// within the work area, at the place that a new window gets
-    /// (MIKSPEC-0074.R70).
-    pub(super) fn fallback_frame(&self, surface: SurfaceId) -> Option<Rect> {
+    /// `size` kept within the work area and within the sizes that the client
+    /// of `surface` set (MIKSPEC-0074.R70).
+    pub(super) fn fit_size(&self, surface: SurfaceId, size: (i32, i32)) -> (i32, i32) {
         let area = self.work_area();
-        let xdg = self.surfaces.get(&surface)?.xdg.as_ref()?;
-        let (min, max) = (xdg.min_size, xdg.max_size);
-        let fit = |third: i32, lo: i32, hi: i32, whole: i32| {
-            let size = third.max(lo);
+        let (min, max) = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .map_or(((0, 0), (0, 0)), |x| (x.min_size, x.max_size));
+        let fit = |size: i32, lo: i32, hi: i32, whole: i32| {
+            let size = size.max(lo);
             let size = if hi > 0 { size.min(hi) } else { size };
             size.min(whole).max(1)
         };
-        let width = fit(area.width * 2 / 3, min.0, max.0, area.width);
-        let height = fit(area.height * 2 / 3, min.1, max.1, area.height);
+        (
+            fit(size.0, min.0, max.0, area.width),
+            fit(size.1, min.1, max.1, area.height),
+        )
+    }
+
+    /// The frame that a window of `surface` that has no frame in which it
+    /// was free gets: the size that its client chose when it was asked, and
+    /// otherwise two thirds of the work area's width and height, at the
+    /// place that a new window gets (MIKSPEC-0074.R70).
+    pub(super) fn fallback_frame(&self, surface: SurfaceId) -> Option<Rect> {
+        let area = self.work_area();
+        let xdg = self.surfaces.get(&surface)?.xdg.as_ref()?;
+        let chosen = xdg.free_size.flatten();
+        let (width, height) = self.fit_size(
+            surface,
+            chosen.unwrap_or((area.width * 2 / 3, area.height * 2 / 3)),
+        );
 
         let others: Vec<Window> = self
             .windows()

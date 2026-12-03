@@ -640,6 +640,9 @@ impl Compositor {
             {
                 let mut server = self.server.borrow_mut();
                 server.set_clock(mikros_rt::objects::now().max(0) as u64 / 1_000_000);
+                // A window that its client did not answer in time gets the
+                // fallback size (MIKSPEC-0074.R70).
+                server.expire_probes();
                 server.refocus();
                 server.pointer_frame();
             }
@@ -1137,7 +1140,13 @@ impl Compositor {
 
             // A fullscreen toplevel that waits for a buffer of its size is
             // shown when the wait ends (MIKSPEC-0074.R58).
-            let due = self.server.borrow().next_size_wait_end();
+            let due = {
+                let server = self.server.borrow();
+                [server.next_size_wait_end(), server.next_probe_deadline()]
+                    .into_iter()
+                    .flatten()
+                    .min()
+            };
             let now_ms = mikros_rt::objects::now().max(0) as u64 / 1_000_000;
             let sized = due.map(|at| at.saturating_sub(now_ms) as i64 * 1_000_000);
             let wait = match (wait, sized) {

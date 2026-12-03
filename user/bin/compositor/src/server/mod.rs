@@ -31,6 +31,7 @@ mod material;
 mod panel;
 mod popup;
 mod presentation;
+mod probe;
 mod resize;
 mod scene;
 mod seat;

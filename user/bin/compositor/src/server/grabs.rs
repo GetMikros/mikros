@@ -111,7 +111,7 @@ impl Server {
         else {
             return;
         };
-        if !self.unmaximize_window(surface) {
+        if !self.unmaximize_now(surface) {
             return;
         }
         let Some(now) = self

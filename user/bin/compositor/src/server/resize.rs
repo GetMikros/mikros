@@ -57,7 +57,7 @@ impl Server {
 
         // A maximized window is restored first, and the resize goes on from
         // the frame it had before (MIKSPEC-0074.R58).
-        if state.is_some_and(|x| x.maximized) && !self.unmaximize_window(surface) {
+        if state.is_some_and(|x| x.maximized) && !self.unmaximize_now(surface) {
             return;
         }
         let Some(window) = self.windows().into_iter().find(|w| w.surface == surface) else {
@@ -344,7 +344,11 @@ impl Server {
         }
         xdg.outstanding = None;
         xdg.acked = false;
-        if let Some(size) = xdg.latest.take() {
+        let latest = xdg.latest.take();
+        if self.probe_waits(surface) {
+            self.send_probe(surface);
+        }
+        if let Some(size) = latest {
             self.ask_size(surface, size);
         }
     }

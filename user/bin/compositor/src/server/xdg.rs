@@ -3,6 +3,7 @@
 //! and the configure events that the client acknowledges before it may
 //! commit a buffer. Popups are not served yet.
 
+use super::probe::Case;
 use super::{ProtocolError, Request, Resource, Role, Server, SurfaceId};
 use crate::wayland::protocols::{
     wl_surface, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
@@ -64,6 +65,12 @@ pub struct XdgState {
     pub(super) outstanding: Option<u32>,
     pub(super) acked: bool,
     pub(super) latest: Option<(i32, i32)>,
+    /// The probe that asks the client for its own size, while one goes on
+    /// (MIKSPEC-0074.R70).
+    pub(super) probe: Option<super::probe::Probe>,
+    /// The size that the client chose for the rule that is done now, or
+    /// `Some(None)` when it chose none in time: the fallback size.
+    pub(super) free_size: Option<Option<(i32, i32)>>,
 }
 
 #[cfg(test)]
@@ -257,6 +264,9 @@ impl Server {
                 xdg.configured = true;
                 if xdg.outstanding.is_some_and(|o| serial >= o) {
                     xdg.acked = true;
+                }
+                if let Some(probe) = xdg.probe.as_mut() {
+                    probe.acknowledge(serial);
                 }
             }
         }
@@ -463,6 +473,10 @@ impl Server {
         // layer gives a window that is not fullscreen its old place and
         // forgets the frame whenever it looks.
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        if slot.is_none() && !was_maximized && self.free_size_missing(surface) {
+            self.start_probe(surface, Case::LeaveFullscreen);
+            return;
+        }
         let fallback = self.fallback_frame(surface);
         let before = if slot.is_none() && !was_maximized {
             self.take_restore(surface).or(fallback)
@@ -542,6 +556,7 @@ impl Server {
             xdg.initialized = true;
             self.configure_popup(id);
         }
+        self.probe_committed(id);
         self.resize_committed(id);
         self.buttons_committed(id);
     }
@@ -595,6 +610,27 @@ impl Server {
             .get_mut(&client)
             .expect("a client with surfaces");
         xdg_toplevel::send_configure(&mut c.out, toplevel, width, height, &states);
+        xdg_surface::send_configure(&mut c.out, object, serial);
+        Some(serial)
+    }
+
+    /// Sends the probe of the toplevel `id`: a configure with no size, which
+    /// has the states of the window except maximized, fullscreen and
+    /// resizing, and says its serial (MIKSPEC-0074.R70).
+    pub(super) fn configure_probe(&mut self, id: SurfaceId) -> Option<u32> {
+        let serial = self.next_serial();
+        let surface = self.surfaces.get_mut(&id)?;
+        let client = surface.client;
+        let xdg = surface.xdg.as_mut()?;
+        let (toplevel, object) = (xdg.toplevel?, xdg.object);
+        xdg.sent.push(serial);
+
+        let states: Vec<u8> = [xdg_toplevel::state::ACTIVATED]
+            .iter()
+            .flat_map(|s| s.to_ne_bytes())
+            .collect();
+        let c = self.clients.get_mut(&client)?;
+        xdg_toplevel::send_configure(&mut c.out, toplevel, 0, 0, &states);
         xdg_surface::send_configure(&mut c.out, object, serial);
         Some(serial)
     }
@@ -796,6 +832,127 @@ mod tests {
         server.buffer_sizes.insert(99, (300, 200));
 
         assert_eq!(server.windows().len(), 1);
+    }
+
+    /// A toplevel that asked to be maximized before its first buffer, on a
+    /// 1280 by 800 screen, whose first configure it acknowledged, and that
+    /// committed a buffer of the work area's size: it appeared maximized.
+    fn maximized_with_buffer(server: &mut Server) -> (TestClient, SurfaceId) {
+        server.screen = Some((1280, 800));
+        let client = with_toplevel(server);
+        client.send(server, 7, 9, vec![]);
+        events(&client, server);
+        client.send(server, 4, 6, vec![]);
+        let first = configures(&events(&client, server));
+        client.send(server, 6, 4, vec![Arg::Uint(first[0].1)]);
+
+        let surface = *server.surfaces().next().unwrap().0;
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+        server.buffer_sizes.insert(99, (1268, 788));
+        assert_eq!(server.windows().len(), 1);
+        (client, surface)
+    }
+
+    /// The serial of the probe that `events` hold, if they hold one.
+    fn probe_in(events: &[(ObjectId, u16, Vec<Arg>)]) -> Option<u32> {
+        let only_activated: Vec<u8> = [4u32].iter().flat_map(|s| s.to_ne_bytes()).collect();
+        let probed = events.iter().any(|(object, opcode, args)| {
+            (*object, *opcode) == (7, 0)
+                && matches!(&args[..], [Arg::Int(0), Arg::Int(0), Arg::Array(a)] if *a == only_activated)
+        });
+        probed.then(|| configures(events)[0].1)
+    }
+
+    #[test]
+    fn restoring_a_window_that_appeared_maximized_asks_its_client_for_a_size() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        let kept = server.windows()[0].frame;
+
+        // The request to end the maximized state sends the probe and
+        // changes nothing else, and a second one changes nothing at all
+        // (MIKSPEC-0074.R70).
+        client.send(&mut server, 7, 10, vec![]);
+        let sent = events(&client, &mut server);
+        let serial = probe_in(&sent).expect("a probe");
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(events(&client, &mut server).is_empty());
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+        assert_eq!(server.windows()[0].frame, kept);
+
+        // A commit without a buffer is no answer, and neither is one before
+        // the acknowledgement.
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = None;
+        server.probe_committed(surface);
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+
+        // The first commit with a buffer is the answer: the window is free
+        // with the size of the buffer, and its client is told it.
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
+        server.buffer_sizes.insert(100, (700, 500));
+        server.probe_committed(surface);
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(!xdg.maximized && xdg.probe.is_none());
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (700, 500));
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told[0].0, (700, 500));
+    }
+
+    #[test]
+    fn a_probe_that_is_not_answered_in_100_milliseconds_gives_the_fallback_size() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(probe_in(&events(&client, &mut server)).is_some());
+        assert_eq!(server.next_probe_deadline(), Some(1_100));
+
+        server.set_clock(1_099);
+        server.expire_probes();
+        assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+
+        server.set_clock(1_100);
+        server.expire_probes();
+        assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (853, 533));
+        assert_eq!(server.next_probe_deadline(), None);
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told[0].0, (853, 533));
+
+        // A late answer changes nothing.
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
+        server.buffer_sizes.insert(100, (700, 500));
+        server.probe_committed(surface);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (853, 533));
+    }
+
+    #[test]
+    fn a_probe_is_dropped_when_another_rule_changes_the_state_of_the_window() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(probe_in(&events(&client, &mut server)).is_some());
+
+        // The window becomes fullscreen before the answer.
+        server
+            .surfaces
+            .get_mut(&surface)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .fullscreen = true;
+        server.set_clock(1_100);
+        server.expire_probes();
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(xdg.probe.is_none() && xdg.maximized && xdg.fullscreen);
+        assert_eq!(server.next_probe_deadline(), None);
     }
 
     /// The `configure` events in `events`, as the size and the serial.

@@ -5,6 +5,7 @@
 //! before when it is restored.
 
 use super::layout::{Direction, Place};
+use super::probe::Case;
 use super::{Server, SurfaceId};
 
 /// The evdev codes of the keys of the shortcuts (MIKSPEC-0074.R68).
@@ -52,6 +53,22 @@ impl Server {
     /// chooses its size (MIKSPEC-0074.R58). It says whether the window was
     /// maximized.
     pub fn unmaximize_window(&mut self, surface: SurfaceId) -> bool {
+        let maximized = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.maximized && !x.fullscreen);
+        let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        if maximized && slot.is_none() && self.free_size_missing(surface) {
+            return self.start_probe(surface, Case::Unmaximize);
+        }
+        self.unmaximize_now(surface)
+    }
+
+    /// As `unmaximize_window`, giving a window that has no frame in which it
+    /// was free the fallback size at once, as the start of a move or a
+    /// resize does (MIKSPEC-0074.R70).
+    pub fn unmaximize_now(&mut self, surface: SurfaceId) -> bool {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return false;
         };
@@ -105,6 +122,9 @@ impl Server {
             .unwrap_or(false);
         if !maximized && !snapped {
             return false;
+        }
+        if self.free_size_missing(surface) {
+            return self.start_probe(surface, Case::Restore);
         }
 
         let fallback = self.fallback_frame(surface);
