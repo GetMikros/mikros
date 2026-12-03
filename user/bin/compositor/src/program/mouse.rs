@@ -152,6 +152,9 @@ impl Compositor {
     fn apply(&self, device: &str, report: Report, time: u32) {
         {
             let mut server = self.server.borrow_mut();
+            // A press or a move can start a probe, whose time is the time
+            // now (MIKSPEC-0074.R70).
+            server.set_clock(mikros_rt::objects::now().max(0) as u64 / 1_000_000);
             let (x, y) = (server.pointer.x, server.pointer.y);
 
             let moved =

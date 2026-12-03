@@ -48,6 +48,7 @@ impl Server {
     /// which resizes it until `button` is released. Its client gets `leave`.
     pub(super) fn start_resize(&mut self, surface: SurfaceId, edges: u32, button: u32) {
         self.end_grabs();
+        self.drop_restore_probe(surface);
         let state = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref());
 
         // Fullscreen windows are not resized by hand.

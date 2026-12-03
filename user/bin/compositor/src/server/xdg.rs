@@ -955,6 +955,52 @@ mod tests {
         assert_eq!(server.next_probe_deadline(), None);
     }
 
+    #[test]
+    fn a_probe_is_dropped_when_the_window_is_minimized() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        assert!(probe_in(&events(&client, &mut server)).is_some());
+
+        server
+            .surfaces
+            .get_mut(&surface)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .minimized = true;
+        server.set_clock(1_100);
+        server.expire_probes();
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(xdg.probe.is_none() && xdg.maximized);
+    }
+
+    #[test]
+    fn a_probe_of_a_restore_does_not_outlast_the_move_that_starts_after_it() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        client.send(&mut server, 7, 10, vec![]);
+        let serial = probe_in(&events(&client, &mut server)).expect("a probe");
+
+        // The move takes the fallback size at once and its own probe: the
+        // answer to the first one is no answer to the move, and the window
+        // is not restored a second time.
+        server.pointer_motion(640.0, 20.0, 1);
+        server.start_move(surface, 0x110);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (853, 533));
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
+        server.buffer_sizes.insert(100, (700, 500));
+        server.probe_committed(surface);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (853, 533));
+        assert!(server.pointer.moving().is_some());
+    }
+
     /// The start of a move of the maximized window of `surface` with the
     /// pointer at its title bar: the window has the fallback frame, and the
     /// probe is sent once its client committed.

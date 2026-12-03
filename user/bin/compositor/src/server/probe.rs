@@ -38,9 +38,11 @@ pub(super) struct Probe {
 }
 
 impl Probe {
-    /// The client acknowledged the configure with `serial`.
+    /// The client acknowledged the configure with `serial`. Only the probe
+    /// itself counts: a later configure may have given the window states
+    /// again, so that what the client draws next is not its own size.
     pub(super) fn acknowledge(&mut self, serial: u32) {
-        if self.sent.is_some_and(|(sent, _)| serial >= sent) {
+        if self.sent.is_some_and(|(sent, _)| serial == sent) {
             self.acked = true;
         }
     }
@@ -66,16 +68,21 @@ impl Server {
     /// nothing, and a probe that the window's state has outgrown is dropped
     /// first (MIKSPEC-0074.R70).
     pub(super) fn start_probe(&mut self, surface: SurfaceId, case: Case) -> bool {
-        if self.probe_outgrown(surface) {
-            self.drop_probe(surface);
+        // Only a request of the same case changes nothing: another case, or a
+        // state that has changed, replaces the probe that is out.
+        let out = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .and_then(|x| x.probe);
+        if out.is_some_and(|p| p.case == case) && !self.probe_outgrown(surface) {
+            return true;
         }
+        self.drop_probe(surface);
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
         let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
             return false;
         };
-        if xdg.probe.is_some() {
-            return true;
-        }
         xdg.probe = Some(Probe {
             case,
             slot,
@@ -220,6 +227,9 @@ impl Server {
             return false;
         };
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        if xdg.minimized {
+            return true;
+        }
         let moving = self.pointer.moving().is_some_and(|m| m.surface == surface);
         let state = match probe.case {
             Case::Unmaximize => xdg.maximized && !xdg.fullscreen,
@@ -244,6 +254,21 @@ impl Server {
         if moving_case {
             self.drop_probe(surface);
             self.send_final_size(surface);
+        }
+    }
+
+    /// A move or a resize of the window of `surface` starts: a probe that
+    /// waits for a restore or the end of fullscreen is dropped, and the
+    /// window has what the move or the resize gives it (MIKSPEC-0074.R70).
+    pub(super) fn drop_restore_probe(&mut self, surface: SurfaceId) {
+        let restoring = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .and_then(|x| x.probe)
+            .is_some_and(|p| !matches!(p.case, Case::Tear | Case::MoveStart));
+        if restoring {
+            self.drop_probe(surface);
         }
     }
 

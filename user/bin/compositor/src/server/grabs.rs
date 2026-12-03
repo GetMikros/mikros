@@ -64,6 +64,7 @@ impl Server {
     /// window gets `leave`, and no more pointer events.
     pub(super) fn start_move(&mut self, surface: SurfaceId, button: u32) {
         self.end_grabs();
+        self.drop_restore_probe(surface);
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return self.start_move_of_frame(surface, button);
         };

@@ -204,6 +204,9 @@ impl Keys {
         }
         let modifiers = modifiers(keymap);
         let mut server = compositor.server.borrow_mut();
+        // A key can start a probe, whose time is the time now
+        // (MIKSPEC-0074.R70).
+        server.set_clock(mikros_rt::objects::now().max(0) as u64 / 1_000_000);
         server.keyboard_key(u32::from(code), pressed, time, modifiers);
     }
 
