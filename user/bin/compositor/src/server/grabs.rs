@@ -136,9 +136,15 @@ impl Server {
         let x = i64::from(self.pointer.x as i32)
             - along * i64::from(now.width) / i64::from(from.width.max(1));
         let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        // The first frame of such a window is at the top of the work area,
-        // so that the pointer stays in its title bar.
-        let y = if asks { from.y } else { now.y };
+        // The first frame of such a window keeps the pointer's distance from
+        // the top edge, at most the height of the frame less one pixel, as
+        // the frame of the answer does (MIKSPEC-0074.R70).
+        let pointer_y = self.pointer.y as i32;
+        let y = if asks {
+            pointer_y - (pointer_y - from.y).clamp(0, now.height - 1)
+        } else {
+            now.y
+        };
         self.set_frame(surface, Rect { x, y, ..now });
         asks
     }
@@ -300,6 +306,7 @@ impl Server {
     ) -> (Move, Rect) {
         let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
         let scaled = scaled_offset(moving.offset, from, free);
+
         // The same distance from the top edge, at most the height of the
         // frame less one pixel, when the vertical place is not scaled.
         let down = if scale_y {
@@ -308,6 +315,7 @@ impl Server {
             moving.offset.1.min(free.height - 1).max(0)
         };
         moving.offset = (scaled.0, down);
+
         let frame = Rect {
             x: px - moving.offset.0,
             y: py - moving.offset.1,

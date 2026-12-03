@@ -30,10 +30,8 @@ pub(super) enum Case {
 /// case came, the serial of the configure, once it is sent, and whether the
 /// client acknowledged it.
 ///
-/// The 100 milliseconds run from the moment of the case, and not from the
-/// sending, so that a client that does not commit cannot keep the window
-/// as it is. MIKSPEC-0074.R70 does not say this for a probe that waits to
-/// be sent.
+/// The 100 milliseconds run from the moment of the case, so that a client
+/// that does not commit cannot keep the window as it is (MIKSPEC-0074.R70).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Probe {
     case: Case,

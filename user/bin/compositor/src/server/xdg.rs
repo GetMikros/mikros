@@ -977,7 +977,7 @@ mod tests {
 
         // A configure that the client never answers is outstanding, so the
         // probe cannot go out: the 100 milliseconds run from the case
-        // (MIKSPEC-0074.R70, which does not say so for this probe).
+        // (MIKSPEC-0074.R70).
         server.configure_now(surface, None);
         events(&client, &mut server);
         client.send(&mut server, 7, 10, vec![]);
@@ -1281,6 +1281,46 @@ mod tests {
         let frame = server.windows()[0].frame;
         assert_eq!(frame.height, 15);
         assert_eq!(20 - frame.y, 14);
+    }
+
+    #[test]
+    fn a_move_from_low_in_a_maximized_window_starts_with_the_pointer_in_its_frame() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (_client, surface) = maximized_with_buffer(&mut server);
+
+        // The grab is 700 pixels down a frame of 788, below the first frame
+        // of 533: the pointer is kept at its last row (MIKSPEC-0074.R70).
+        server.pointer_motion(640.0, 700.0, 1);
+        server.start_move(surface, 0x110);
+        let frame = server.windows()[0].frame;
+        assert_eq!(frame.height, 533);
+        assert_eq!(700 - frame.y, 532);
+        assert!(
+            server
+                .pointer
+                .moving()
+                .is_some_and(|m| m.surface == surface)
+        );
+    }
+
+    #[test]
+    fn the_configure_of_the_answer_in_a_move_goes_out_when_the_client_commits() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        let serial = moved_from_maximized(&mut server, &client, surface);
+
+        // The answer is a commit: the probe is still the outstanding
+        // configure, so that the one for the answered size follows when the
+        // commit has been handled, once (MIKSPEC-0074.R70).
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        commit_buffer(&mut server, surface, (700, 500));
+        server.probe_committed(surface);
+        server.resize_committed(surface);
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0, (700, 500));
     }
 
     #[test]
