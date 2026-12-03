@@ -47,14 +47,21 @@ size_t mikros_settings_get_list(const char *key, const char *const *fallback,
     const char *const *items = held ? held : fallback;
     size_t total = held ? held_count : fallback_count;
     size_t at = 0;
+    size_t needed = 0;
 
     printf("get_list %s %zu\n", key, fallback_count);
-    for (size_t i = 0; i < total && at + strlen(items[i]) + 1 <= size; i++) {
-        strcpy(buffer + at, items[i]);
-        at += strlen(items[i]) + 1;
+    for (size_t i = 0; i < total; i++) {
+        size_t bytes = strlen(items[i]) + 1;
+
+        /* The bytes that fit are written, and all of them are counted. */
+        if (at + bytes <= size) {
+            strcpy(buffer + at, items[i]);
+            at += bytes;
+        }
+        needed += bytes;
     }
     *count = total;
-    return at;
+    return needed;
 }
 
 mikros_settings_status_t mikros_settings_set_bool(const char *key, bool value)
@@ -225,6 +232,22 @@ static void unknowns(void)
     held_count = 2;
     count = mikros_settings_view_layers_get(items, 4);
     printf("unknown_layers %zu %d\n", count, items[0]);
+    held = NULL;
+
+    /* A list of options that needs more bytes than the buffer holds is the
+     * default, not a read past the buffer: 208 items of 5 bytes fill the
+     * buffer of 1040 bytes to its end, and 250 are held. Under the address
+     * sanitizer, a reader that takes the count for what was written reads
+     * past the buffer and fails. */
+    const char *many[250];
+
+    for (size_t i = 0; i < 250; i++) {
+        many[i] = "list";
+    }
+    held = many;
+    held_count = 250;
+    count = mikros_settings_view_layers_get(items, 4);
+    printf("big_layers %zu %d\n", count, items[0]);
     held = NULL;
 
     memset(&value, 0, sizeof value);

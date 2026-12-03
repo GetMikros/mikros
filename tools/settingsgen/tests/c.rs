@@ -39,6 +39,8 @@ reset size
 /// default (MIKSPEC-0109.R15).
 const UNKNOWNS: &str = "get_list view/layers 1
 unknown_layers 1 0
+get_list view/layers 1
+big_layers 1 0
 watch size
 on_size 48 3 ctx
 watch theme
@@ -117,14 +119,19 @@ fn the_accessors_in_c_read_change_reset_and_watch_their_key() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/c/main.c");
     let program = dir.join("program");
 
-    let built = compile(&dir, &source, &program, &[]);
+    let built = compile(&dir, &source, &program, &["-fsanitize=address", "-g"]);
     assert!(
         built.status.success(),
         "{}",
         String::from_utf8_lossy(&built.stderr)
     );
 
-    let run = Command::new(&program).output().unwrap();
+    // The sanitizer is told not to insist on coming first in the list of
+    // preloaded libraries, which a shared environment may fill.
+    let run = Command::new(&program)
+        .env("ASAN_OPTIONS", "verify_asan_link_order=0")
+        .output()
+        .unwrap();
     let expected = [READS, WRITES, WATCHES, UNKNOWNS].concat();
     assert_eq!(String::from_utf8_lossy(&run.stdout), expected);
 }
