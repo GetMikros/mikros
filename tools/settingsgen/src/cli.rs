@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub enum Command {
     Check,
     Rust,
+    C,
 }
 
 /// How the folder is laid out, and whose schema it is.
@@ -38,6 +39,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let command = match args.next().as_deref() {
         Some("check") => Command::Check,
         Some("rust") => Command::Rust,
+        Some("c") => Command::C,
         Some(other) => return Err(format!("unknown command `{other}`")),
         None => return Err("no command".into()),
     };
@@ -60,7 +62,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let form = form(command, image, owner)?;
     match (command, &out) {
         (Command::Check, Some(_)) => Err("`check` writes nothing, so it takes no `--out`".into()),
-        (Command::Rust, None) => Err("`rust` needs `--out`".into()),
+        (Command::Rust | Command::C, None) => Err("a command that writes needs `--out`".into()),
         _ => Ok(Args {
             command,
             folder,
@@ -75,7 +77,9 @@ fn form(command: Command, image: bool, owner: Option<String>) -> Result<Form, St
         (false, _, Some(owner)) => Ok(Form::Package { owner }),
         (false, _, None) => Err("a package needs `--owner`".into()),
         (true, Command::Check, Some(_)) => Err("`check --image` takes no `--owner`".into()),
-        (true, Command::Rust, None) => Err("`rust --image` needs `--owner`".into()),
+        (true, Command::Rust | Command::C, None) => {
+            Err("an image form that writes needs `--owner`".into())
+        }
         (true, _, owner) => Ok(Form::Image { owner }),
     }
 }

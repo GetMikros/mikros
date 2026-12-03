@@ -26,6 +26,31 @@ const RESERVED: &[&str] = &[
     "MIKROS_SETTINGS_NO_SPACE",
     "MIKROS_SETTINGS_UNAVAILABLE",
     "MIKROS_SETTINGS_NO_RESOURCES",
+    "MIKROS_SETTINGS_TEXT_MAX",
+    "MIKROS_SETTINGS_LIST_MAX",
+    "MIKROS_SETTINGS_ITEM_MAX",
+    "MIKROS_SETTINGS_LIST_BYTES",
+    "MIKROS_SETTINGS_BOOL",
+    "MIKROS_SETTINGS_INT",
+    "MIKROS_SETTINGS_NUMBER",
+    "MIKROS_SETTINGS_TEXT",
+    "MIKROS_SETTINGS_LIST",
+    "mikros_settings_value",
+    "mikros_settings_value_t",
+    "mikros_settings_trampoline_t",
+    "mikros_settings_get_bool",
+    "mikros_settings_get_int",
+    "mikros_settings_get_number",
+    "mikros_settings_get_text",
+    "mikros_settings_get_list",
+    "mikros_settings_set_bool",
+    "mikros_settings_set_int",
+    "mikros_settings_set_number",
+    "mikros_settings_set_text",
+    "mikros_settings_set_list",
+    "mikros_settings_reset",
+    "mikros_settings_watch",
+    "mikros_settings_unwatch",
 ];
 
 /// The options of an enumeration: their values, and the name of the variant
@@ -247,13 +272,24 @@ fn empty(path: &str) -> NameProblem {
 /// variants in Rust, which must differ within the options of one key.
 fn claim_c(claims: &mut Claims, item: &Accessor) {
     let prefix = format!("mikros_settings_{}", item.name);
-    for function in ["get", "set", "reset", "watch_start", "watch_stop"] {
+    let own = [
+        "get",
+        "set",
+        "reset",
+        "watch_start",
+        "watch_stop",
+        "function",
+        "trampoline",
+    ];
+    for function in own {
         claims.claim(&format!("{prefix}_{function}"), &item.path);
     }
     let Some(values) = enumeration_of(&item.shape) else {
         return;
     };
     claims.claim(&prefix, &item.path);
+    claims.claim(&format!("{prefix}_text"), &item.path);
+    claims.claim(&format!("{prefix}_parse"), &item.path);
     let mut variants = Claims::default();
     for (value, variant) in values.options.iter().zip(&values.variants) {
         let option = names::option(value);

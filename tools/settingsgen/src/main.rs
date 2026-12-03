@@ -5,6 +5,7 @@
 //! with 2 when it could not do what it was asked.
 
 mod accessor;
+mod c;
 mod cli;
 mod folder;
 mod literal;
@@ -20,6 +21,8 @@ use std::process::ExitCode;
 
 /// The name of the generated Rust file.
 const RUST_FILE: &str = "settings_accessors.rs";
+/// The name of the generated C file.
+const C_FILE: &str = "settings_accessors.h";
 
 fn main() -> ExitCode {
     match run() {
@@ -46,7 +49,7 @@ fn run() -> Result<ExitCode, String> {
     }
     match args.command {
         Command::Check => Ok(ExitCode::SUCCESS),
-        Command::Rust => generate(&args, &folder.schemas),
+        Command::Rust | Command::C => generate(&args, &folder.schemas),
     }
 }
 
@@ -100,7 +103,7 @@ fn name_line(problem: &NameProblem) -> String {
 fn generate(args: &Args, loaded: &[Loaded]) -> Result<ExitCode, String> {
     let wanted = match &args.form {
         Form::Package { owner } => owner,
-        Form::Image { owner } => owner.as_ref().ok_or("`rust --image` needs `--owner`")?,
+        Form::Image { owner } => owner.as_ref().ok_or("`--image` needs `--owner`")?,
     };
     let one = loaded
         .iter()
@@ -112,8 +115,15 @@ fn generate(args: &Args, loaded: &[Loaded]) -> Result<ExitCode, String> {
         .as_ref()
         .ok_or("the schema was not read")?;
     let list: Vec<Accessor> = accessor::accessors(schema).map_err(|_| "names")?;
-    let out = args.out.as_deref().ok_or("`rust` needs `--out`")?;
-    write(&out.join(RUST_FILE), &rust::generate(&list))?;
+    let out = args
+        .out
+        .as_deref()
+        .ok_or("a command that writes needs `--out`")?;
+    let (file, text) = match args.command {
+        Command::C => (C_FILE, c::generate(&list)),
+        _ => (RUST_FILE, rust::generate(&list)),
+    };
+    write(&out.join(file), &text)?;
     Ok(ExitCode::SUCCESS)
 }
 
