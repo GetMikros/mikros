@@ -372,7 +372,6 @@ fn sections_of<'a>(p: &Placement<'a>) -> BTreeSet<&'a str> {
     }
 }
 
-/// The first segment of the path of a full key.
 /// Whether `place` is `<page>/<section>`, which are not empty.
 fn is_page_section(place: &str) -> bool {
     let mut parts = place.split('/');
@@ -380,6 +379,7 @@ fn is_page_section(place: &str) -> bool {
     rest.is_none() && page.is_some_and(|p| !p.is_empty()) && section.is_some_and(|s| !s.is_empty())
 }
 
+/// The first segment of the path of a full key.
 fn first_segment(key: &str) -> Option<&str> {
     let (_, path) = key.split_once('/')?;
     path.split('/').next()
