@@ -36,6 +36,7 @@ fn section(item: &Accessor) -> String {
     let mut out = format!("\n/* {} */\n", item.path.replace("*/", "* /"));
     out.push_str(&match &item.shape {
         Shape::Bool(flag) => scalar(&pairs, "bool", "bool", "boolean", &flag.to_string()),
+
         Shape::Int(int) => scalar(
             &pairs,
             "int64_t",
@@ -50,6 +51,7 @@ fn section(item: &Accessor) -> String {
             "number",
             &literal::number(*number),
         ),
+
         Shape::Text { default, .. } => text(&pairs, &literal::c_text(default)),
         Shape::Choice { values, default } => choice(item, &pairs, values, *default),
         Shape::Choices { values, default } => choices(item, &pairs, values, default),
@@ -157,16 +159,19 @@ fn options(item: &Accessor, values: &Enumeration, default: usize) -> String {
         .iter()
         .map(|o| format!("{prefix}_{}", names::option(o).to_ascii_uppercase()))
         .collect();
+
     let list: Vec<String> = constants
         .iter()
         .enumerate()
         .map(|(i, c)| format!("    {c} = {i},"))
         .collect();
+
     let cases: Vec<String> = constants
         .iter()
         .zip(&values.options)
         .map(|(c, o)| format!("    case {c}:\n        return {};", literal::c_text(o)))
         .collect();
+
     let tests: Vec<String> = constants
         .iter()
         .zip(&values.options)
@@ -177,6 +182,7 @@ fn options(item: &Accessor, values: &Enumeration, default: usize) -> String {
             )
         })
         .collect();
+
     let pairs = [
         ("n", item.name.as_str()),
         ("list", &list.join("\n")),

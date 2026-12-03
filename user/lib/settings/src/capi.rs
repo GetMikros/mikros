@@ -214,24 +214,30 @@ pub unsafe extern "C" fn mikros_settings_get_list(
             .filter_map(|i| unsafe { key(*fallback.add(i)) }.map(str::to_owned))
             .collect(),
     };
+
+    // SAFETY: the caller's.
+    let needed = unsafe { put_items(&items, buffer, size) };
+    if !count.is_null() {
+        // SAFETY: the caller's.
+        unsafe { *count = items.len() };
+    }
+    needed
+}
+
+/// Writes the items one after the other, each with its null byte, as far
+/// as `size` allows, and returns the bytes that all of them need.
+unsafe fn put_items(items: &[String], buffer: *mut c_char, size: usize) -> usize {
     let mut at = 0;
-    for item in &items {
+    for item in items {
         if at + item.len() < size && !buffer.is_null() {
             // SAFETY: the item and its null byte fit in the rest of the buffer.
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    item.as_ptr(),
-                    buffer.cast::<u8>().add(at),
-                    item.len(),
-                );
+                let to = buffer.cast::<u8>().add(at);
+                std::ptr::copy_nonoverlapping(item.as_ptr(), to, item.len());
                 *buffer.add(at + item.len()) = 0;
             }
         }
         at += item.len() + 1;
-    }
-    if !count.is_null() {
-        // SAFETY: the caller's.
-        unsafe { *count = items.len() };
     }
     at
 }

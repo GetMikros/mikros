@@ -78,6 +78,7 @@ fn a_watch_is_told_of_the_changes_of_its_key_until_it_is_stopped() {
 fn a_text_and_a_list_reach_the_function_as_strings() {
     let (memory, _held) = handle();
     TOLD.lock().unwrap().clear();
+
     let (mut text, mut list) = (0, 0);
     unsafe {
         let a = mikros_settings_watch(
@@ -97,11 +98,13 @@ fn a_text_and_a_list_reach_the_function_as_strings() {
         assert_eq!((a, b), (0, 0));
     }
     let other = memory.handle();
+
     let second = Duration::from_secs(1);
     other
         .set(&[("t", crate::Value::Text("hello".into()))])
         .wait_timeout(second)
         .unwrap();
+
     other
         .set(&[("l", crate::Value::List(vec!["b".into(), "a".into()]))])
         .wait_timeout(second)

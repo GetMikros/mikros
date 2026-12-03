@@ -7,7 +7,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const EXPECTED: &str = "get_int size 48
+/// What the reads print: each call of the backend and the value that the
+/// accessor gave.
+const READS: &str = "get_int size 48
 size 48
 get_bool notifications 1
 notifications 1
@@ -23,12 +25,18 @@ get_list view/layers 1
 layers 1 0
 get_text wallpaper plain.png
 wallpaper 9
-set_int size 64
+";
+
+/// What the changes print.
+const WRITES: &str = "set_int size 64
 set_text theme light
 set_list view/layers 2 list tiles
 set_text name Ann
 reset size
-watch size
+";
+
+/// What the watches print.
+const WATCHES: &str = "watch size
 on_size 7 3 ctx
 unwatch 7
 watch theme
@@ -103,7 +111,8 @@ fn the_accessors_in_c_read_change_reset_and_watch_their_key() {
     );
 
     let run = Command::new(&program).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&run.stdout), EXPECTED);
+    let expected = [READS, WRITES, WATCHES].concat();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), expected);
 }
 
 #[test]

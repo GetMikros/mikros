@@ -57,6 +57,11 @@ fn file(r: &mut Reader<'_>, root: &Node, against: Option<&Against<'_>>) {
         r.problem(Code::InvalidL10n, root.line, None);
         return;
     };
+    entries(r, &strings, against);
+}
+
+/// The ids of the file, each with its strings.
+fn entries(r: &mut Reader<'_>, strings: &Map<'_>, against: Option<&Against<'_>>) {
     for entry in strings.0 {
         let Some(fields) = entry.value.map().ok() else {
             r.problem(Code::InvalidL10n, entry.line, Some(&entry.key));
@@ -102,27 +107,32 @@ fn exists(against: &Against<'_>, id: &str) -> bool {
     if let Some(app) = id.strip_prefix("app:") {
         return app == owner;
     }
+
     if let Some(rest) = id.strip_prefix("expander:") {
         return entry_ids(
             schema,
             |e| matches!(e, Entry::Expander { id, .. } if rest == alloc::format!("{owner}/{id}")),
         );
     }
+
     if let Some(rest) = id.strip_prefix("note:") {
         return entry_ids(
             schema,
             |e| matches!(e, Entry::Note { id, .. } if rest == alloc::format!("{owner}/{id}")),
         );
     }
+
     if let Some(rest) = id.strip_prefix("link:") {
         return entry_ids(
             schema,
             |e| matches!(e, Entry::Link { page, .. } if rest == alloc::format!("{owner}/{page}")),
         );
     }
+
     if let Some(rest) = id.strip_prefix("section:") {
         return section_exists(schema, rest, against.first_party);
     }
+
     if let Some(page) = id.strip_prefix("page:") {
         return against.first_party || page == alloc::format!("apps/{owner}");
     }
@@ -177,10 +187,12 @@ fn strings_of(r: &mut Reader<'_>, fields: &Map<'_>, id: &str, against: Option<&A
         let name = entry.key.as_str();
         let ok = match name {
             "label" | "description" | "unit" => entry.value.string().is_ok(),
+
             "keywords" => entry
                 .value
                 .list()
                 .is_ok_and(|l| l.iter().all(|k| k.string().is_ok())),
+
             "options" | "names" => values_of(r, &entry.value, id, against),
             _ => {
                 r.warning(Code::L10nUnknownId, entry.line, Some(id));

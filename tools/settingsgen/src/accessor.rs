@@ -290,6 +290,11 @@ fn claim_c(claims: &mut Claims, item: &Accessor) {
     claims.claim(&prefix, &item.path);
     claims.claim(&format!("{prefix}_text"), &item.path);
     claims.claim(&format!("{prefix}_parse"), &item.path);
+    claim_options(claims, item, values);
+}
+
+/// Claims the constants of the options in C and their variants in Rust.
+fn claim_options(claims: &mut Claims, item: &Accessor, values: &Enumeration) {
     let mut variants = Claims::default();
     for (value, variant) in values.options.iter().zip(&values.variants) {
         let option = names::option(value);

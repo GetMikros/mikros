@@ -105,20 +105,24 @@ fn generate(args: &Args, loaded: &[Loaded]) -> Result<ExitCode, String> {
         Form::Package { owner } => owner,
         Form::Image { owner } => owner.as_ref().ok_or("`--image` needs `--owner`")?,
     };
+
     let one = loaded
         .iter()
         .find(|one| &one.owner == wanted)
         .ok_or_else(|| format!("no schema of the owner `{wanted}`"))?;
+
     let schema = one
         .parsed
         .schema
         .as_ref()
         .ok_or("the schema was not read")?;
+
     let list: Vec<Accessor> = accessor::accessors(schema).map_err(|_| "names")?;
     let out = args
         .out
         .as_deref()
         .ok_or("a command that writes needs `--out`")?;
+
     let (file, text) = match args.command {
         Command::C => (C_FILE, c::generate(&list)),
         _ => (RUST_FILE, rust::generate(&list)),
