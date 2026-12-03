@@ -8,6 +8,7 @@
 
 use crate::problem::Code;
 use crate::read::Reader;
+use alloc::vec::Vec;
 use mikros_yaml::Map;
 
 pub const FILE: &[&str] = &[
@@ -21,7 +22,7 @@ pub const FILE: &[&str] = &[
     "layout",
 ];
 
-pub const SETTING: &[&str] = &[
+const SETTING_WHO: &[&str] = &[
     "key",
     "type",
     "default",
@@ -30,21 +31,15 @@ pub const SETTING: &[&str] = &[
     "hidden",
     "read_permission",
     "owner_method",
-    "view",
-    "label",
-    "description",
-    "unit",
-    "min",
-    "max",
-    "step",
-    "max_length",
-    "min_count",
-    "max_count",
-    "options",
-    "options_from",
-    "names",
-    "custom",
-    "keywords",
+];
+
+const SETTING_TEXT: &[&str] = &["view", "label", "description", "unit", "keywords"];
+
+const SETTING_BOUNDS: &[&str] = &["min", "max", "step", "max_length", "min_count", "max_count"];
+
+const SETTING_CHOICES: &[&str] = &["options", "options_from", "names", "custom"];
+
+const SETTING_PLACE: &[&str] = &[
     "enabled_when",
     "place",
     "expander",
@@ -53,6 +48,18 @@ pub const SETTING: &[&str] = &[
     "renamed_from",
     "deprecated",
 ];
+
+/// The members of a setting.
+pub fn setting() -> Vec<&'static str> {
+    let groups = [
+        SETTING_WHO,
+        SETTING_TEXT,
+        SETTING_BOUNDS,
+        SETTING_CHOICES,
+        SETTING_PLACE,
+    ];
+    groups.concat()
+}
 
 pub const OPTION: &[&str] = &["value", "label", "description", "image", "light", "dark"];
 pub const OPTIONS_FROM: &[&str] = &["kind", "path", "pattern", "protocol", "method"];

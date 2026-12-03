@@ -139,7 +139,7 @@ impl Reader<'_> {
 
     fn setting_inside(&mut self, node: &Node, sets: &Sets) -> Option<Setting> {
         let map = self.map(node, None)?;
-        self.check_members(&map, members::SETTING, None);
+        self.check_members(&map, &members::setting(), None);
         let text = self.required_text(&map, "key", node.line, None)?;
         let key = self.setting_key(&text, node.line)?;
         let name = Some(key.as_str());

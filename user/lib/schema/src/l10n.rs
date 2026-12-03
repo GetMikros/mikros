@@ -151,12 +151,14 @@ fn section_exists(schema: &Schema, rest: &str, first_party: bool) -> bool {
     if first_party {
         return true;
     }
+
     let Some(id) = rest
         .strip_prefix("apps/")
         .and_then(|r| r.strip_prefix(schema.owner.as_str()))
     else {
         return false;
     };
+
     let id = id.trim_start_matches('/');
     let sections = schema
         .layout

@@ -82,23 +82,29 @@ impl Call {
             Value::List(_) => (LIST, false, 0, 0.0),
         };
 
+        let text = if is_text {
+            pointers[0]
+        } else {
+            std::ptr::null()
+        };
+
+        let items = if is_text {
+            std::ptr::null()
+        } else {
+            pointers.as_ptr()
+        };
+
+        let count = if is_text { 0 } else { pointers.len() };
         let raw = CValue {
             kind,
             boolean,
             integer,
             number,
-            text: if is_text {
-                pointers[0]
-            } else {
-                std::ptr::null()
-            },
-            items: if is_text {
-                std::ptr::null()
-            } else {
-                pointers.as_ptr()
-            },
-            count: if is_text { 0 } else { pointers.len() },
+            text,
+            items,
+            count,
         };
+
         let number = match origin {
             Origin::Initial => 1,
             Origin::SelfMade => 2,
