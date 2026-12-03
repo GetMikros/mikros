@@ -1,6 +1,6 @@
 //! The checks of the system test.
 
-use mikros_settings::{Defaults, Origin, Settings, Value, remote};
+use mikros_settings::{Defaults, Error, Origin, Reply, Settings, Value, remote};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -32,6 +32,24 @@ fn check(condition: bool, step: u8) -> Result<(), u8> {
     condition.then_some(()).ok_or(step)
 }
 
+/// Waits for the answer to a change. A failure says how long the wait was
+/// and why it failed, and ends with `step` when the wait ran out and with
+/// `step` plus 100 when the service answered with an error.
+fn acknowledged(reply: Reply, step: u8) -> Result<(), u8> {
+    let started = Instant::now();
+    let Err(error) = reply.wait_timeout(WAIT) else {
+        return Ok(());
+    };
+
+    let waited = started.elapsed();
+    eprintln!("client-settings: step {step} failed after {waited:?}: {error:?}");
+    Err(if error == Error::Unavailable {
+        step
+    } else {
+        step + 100
+    })
+}
+
 fn run() -> Result<(), u8> {
     let settings = remote::open(APP, Defaults::none()).map_err(|_| 1)?;
     check(settings.connected(), 2)?;
@@ -45,7 +63,7 @@ fn run() -> Result<(), u8> {
 
     // A change is stored, and heard of with the origin of its own handle.
     let set = settings.set(&[("note", text("hello"))]);
-    check(set.wait_timeout(WAIT).is_ok(), 4)?;
+    acknowledged(set, 4)?;
     check(
         eventually(|| settings.value("note") == Some(text("hello"))),
         5,
@@ -65,20 +83,14 @@ fn run() -> Result<(), u8> {
         second.connected() && second.value("note") == Some(text("hello")),
         8,
     )?;
-    check(
-        second
-            .set(&[("note", text("again"))])
-            .wait_timeout(WAIT)
-            .is_ok(),
-        9,
-    )?;
+    acknowledged(second.set(&[("note", text("again"))]), 9)?;
     check(
         eventually(|| settings.value("note") == Some(text("again"))),
         10,
     )?;
 
     // A reset takes the key away from an app that has no schema.
-    check(settings.reset(&["note"]).wait_timeout(WAIT).is_ok(), 11)?;
+    acknowledged(settings.reset(&["note"]), 11)?;
     check(eventually(|| settings.value("note").is_none()), 12)?;
 
     // A transient change is stored without a durable write.
@@ -88,7 +100,7 @@ fn run() -> Result<(), u8> {
         14,
     )?;
     let reset = settings.reset(&["live"]);
-    check(reset.wait_timeout(WAIT).is_ok(), 15)?;
+    acknowledged(reset, 15)?;
     check(eventually(|| settings.value("live").is_none()), 16)?;
     Ok(())
 }
