@@ -4,6 +4,7 @@
 //! waiting for it.
 
 use crate::build::{self, Kind};
+use crate::markers::{self, Marker};
 use crate::qemu::{self, MachineArgs};
 use crate::{firmware, image};
 use anyhow::{Context, Result, bail};
@@ -251,6 +252,38 @@ pub fn wait_for_line(
         }
         if Instant::now() > deadline {
             bail!("timed out waiting for {line:?}");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Waits until `log` holds the marker (MIKSPEC-0023.R69), and fails when
+/// `qemu` has exited, when the output holds a kernel panic report, or when
+/// `bound`, or the run's `deadline` before it, has passed, naming the
+/// marker.
+pub fn wait_for_marker(
+    log: &Path,
+    marker: &Marker,
+    qemu: &mut Child,
+    deadline: Instant,
+    bound: Duration,
+) -> Result<()> {
+    let end = deadline.min(Instant::now() + bound);
+    loop {
+        let serial = String::from_utf8_lossy(&fs::read(log).unwrap_or_default()).into_owned();
+        let what = marker.describe();
+
+        if markers::holds(&serial, marker) {
+            return Ok(());
+        }
+        if markers::panicked(&serial) {
+            bail!("a kernel panic came while waiting for {what:?}");
+        }
+        if qemu.try_wait()?.is_some() {
+            bail!("QEMU exited before {what:?}");
+        }
+        if Instant::now() > end {
+            bail!("timed out waiting for {what:?}");
         }
         std::thread::sleep(Duration::from_millis(100));
     }

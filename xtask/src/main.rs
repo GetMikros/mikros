@@ -39,6 +39,7 @@ mod llvm_port;
 mod loader_check;
 
 mod machine_state;
+mod markers;
 mod mesa;
 mod meson;
 mod musl;
