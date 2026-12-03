@@ -5,6 +5,7 @@ use crate::capi_tests::{c, handle};
 use crate::capi_watch::*;
 use std::ffi::{CStr, c_void};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// What the test watcher was told: the kind and the integer of the value,
@@ -168,6 +169,70 @@ fn a_watch_that_another_stops_in_the_same_change_is_not_called() {
     assert_eq!(*SECOND_TOLD.lock().unwrap(), 0);
     assert_eq!(mikros_settings_unwatch(first), 0);
     assert_eq!(mikros_settings_unwatch(second), 1);
+}
+
+/// What happened, in order, in the test that stops a watch whose function
+/// runs on another thread.
+static STEPS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+static HOLD: AtomicBool = AtomicBool::new(true);
+static ENTERED: AtomicBool = AtomicBool::new(false);
+
+fn step(what: &'static str) {
+    STEPS.lock().unwrap().push(what);
+}
+
+unsafe extern "C" fn slow(
+    _value: *const CValue,
+    _origin: i32,
+    _function: Option<unsafe extern "C" fn()>,
+    _context: *mut c_void,
+) {
+    ENTERED.store(true, Ordering::SeqCst);
+    while HOLD.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    step("function ends");
+}
+
+#[test]
+fn stopping_a_watch_waits_for_its_function_on_another_thread() {
+    let (memory, _held) = handle();
+    STEPS.lock().unwrap().clear();
+    HOLD.store(true, Ordering::SeqCst);
+    ENTERED.store(false, Ordering::SeqCst);
+    let mut watch = 0;
+    unsafe {
+        let name = c("n");
+        let null = std::ptr::null_mut();
+        let status = mikros_settings_watch(name.as_ptr(), slow, None, null, &mut watch);
+        assert_eq!(status, 0);
+    }
+
+    // A change on another thread runs the function there, which waits.
+    let other = memory.handle();
+    let sender = std::thread::spawn(move || {
+        let second = Duration::from_secs(5);
+        other
+            .set(&[("n", crate::Value::Int(9))])
+            .wait_timeout(second)
+            .unwrap();
+    });
+    while !ENTERED.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Stopping the watch on this thread does not return while it runs.
+    let stopper = std::thread::spawn(move || {
+        assert_eq!(mikros_settings_unwatch(watch), 0);
+        step("unwatch returns");
+    });
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(STEPS.lock().unwrap().is_empty());
+
+    HOLD.store(false, Ordering::SeqCst);
+    stopper.join().unwrap();
+    sender.join().unwrap();
+    assert_eq!(*STEPS.lock().unwrap(), ["function ends", "unwatch returns"]);
 }
 
 unsafe extern "C" fn stops_itself(
