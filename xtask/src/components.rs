@@ -327,6 +327,12 @@ fn parse_sdk(metadata: &Value) -> Result<Vec<SdkLibrary>> {
         let dir = Path::new(manifest)
             .parent()
             .context("a manifest without a folder")?;
+        if let Some(other) = found.iter().find(|f: &&SdkLibrary| f.library == library) {
+            bail!(
+                "{name}: the library {library} of `sdk` is that of {}",
+                other.package
+            );
+        }
         found.push(SdkLibrary {
             package: name.to_owned(),
             dir: dir.to_path_buf(),
@@ -585,6 +591,20 @@ mod tests {
         assert_eq!(found[0].headers, ["include/mikros/settings_client.h"]);
         assert!(found[0].dir.ends_with("x/settings"));
         assert!(parse(&metadata).unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_packages_do_not_share_a_library_of_the_sdk() {
+        let sdk = serde_json::json!({"library": "same", "headers": ["include/a.h"]});
+        let (one, two) = (
+            sdk_package(sdk.clone()),
+            package("other", {
+                serde_json::json!({"runtime": "std", "sdk": sdk})
+            }),
+        );
+        let metadata = serde_json::json!({ "packages": [one, two] });
+        let error = format!("{:#}", parse_sdk(&metadata).unwrap_err());
+        assert!(error.contains("that of settings"), "{error}");
     }
 
     #[test]

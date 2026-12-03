@@ -465,9 +465,11 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 println!("built    {}", program.display());
                 only_tests.push(("system/bin/tests/vulkan-c".to_owned(), program));
 
-                // The shared library of the settings client, which the
-                // sysroot holds, and a C program that links it
-                // (MIKSPEC-0109.R13).
+                // The shared library of the settings client, which is
+                // built and installed in the sysroot here, so that neither
+                // the program nor the image holds a stale one, and a C
+                // program that links it (MIKSPEC-0109.R13).
+                crate::system_libraries::sdk_libraries()?;
                 let mut args = strict.to_vec();
                 args.push("-lsettings_client".into());
                 let program = c_build(
@@ -479,9 +481,9 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 println!("built    {}", program.display());
                 only_tests.push(("system/bin/tests/settings-c".to_owned(), program));
 
-                // A test image holding a library that only its tests link
-                // is not specified (MIKSPEC-0068.R5, MIKSPEC-0023.R52): no
-                // system image and no boot image holds this one.
+                // Only this test image holds the library
+                // (MIKSPEC-0068.R5, MIKSPEC-0023.R52): no system image and
+                // no boot image does.
                 let library = crate::sysroot::dir().join("libraries/libsettings_client.dlib");
                 only_tests.push((
                     "system/libraries/libsettings_client.dlib".to_owned(),

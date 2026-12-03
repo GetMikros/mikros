@@ -98,24 +98,31 @@ pub fn sdk_libraries() -> Result<()> {
         let built = crate::rust_std::cdylib(&library.package, &file)?;
         let data = fs::read(&built).with_context(|| format!("reading {}", built.display()))?;
 
+        // The headers are read, and the library is checked against them,
+        // before anything is written to the sysroot.
+        let mut headers = Vec::new();
         let mut declared = Vec::new();
         for header in &library.headers {
             let path = library.dir.join(header);
             let text =
                 fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
             declared.extend(declared_functions(&text));
-            write_if_changed(&sysroot.join(header), text.as_bytes())?;
+            headers.push((header, text));
         }
         check_shared_library(&file, &data, &declared)
             .with_context(|| format!("the shared library {file} of {}", library.package))?;
+
+        for (header, text) in headers {
+            write_if_changed(&sysroot.join(header), text.as_bytes())?;
+        }
         write_if_changed(&sysroot.join("libraries").join(&file), &data)?;
     }
     Ok(())
 }
 
 /// The names of the functions that the header `text` declares: the
-/// identifiers that begin with `mikros_` and are followed by `(`, outside
-/// comments.
+/// identifiers that begin with `mikros_` and are followed by `(`, with
+/// white space between them at most, outside comments.
 fn declared_functions(text: &str) -> Vec<String> {
     let mut code = String::new();
     let mut rest = text;
@@ -126,11 +133,17 @@ fn declared_functions(text: &str) -> Vec<String> {
             .map_or("", |(_, after)| after);
     }
     code.push_str(rest);
+    let code: Vec<&str> = code
+        .lines()
+        .map(|l| l.split("//").next().unwrap_or(""))
+        .collect();
+    let code = code.join("\n");
 
     let mut found = Vec::new();
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
     for (at, _) in code.match_indices('(') {
-        let name: String = code[..at].chars().rev().take_while(|c| word(*c)).collect();
+        let before = code[..at].trim_end();
+        let name: String = before.chars().rev().take_while(|c| word(*c)).collect();
         let name: String = name.chars().rev().collect();
         if name.starts_with("mikros_") && !found.contains(&name) {
             found.push(name);
@@ -142,8 +155,9 @@ fn declared_functions(text: &str) -> Vec<String> {
 
 /// Checks the shared library `data` that is to be named `file`: its soname
 /// is its name, it needs the C library, it defines every function that its
-/// header declares, and it defines no other symbol named `mikros_*`, which
-/// would take the place of one of the C library's.
+/// header declares, and it defines nothing else, which would take the place
+/// of a symbol of the C library or of another library in every process that
+/// loads it.
 fn check_shared_library(file: &str, data: &[u8], declared: &[String]) -> Result<()> {
     let dynamic = crate::elf::dynamic(data)?;
     if dynamic.soname.as_deref() != Some(file) {
@@ -161,10 +175,7 @@ fn check_shared_library(file: &str, data: &[u8], declared: &[String]) -> Result<
     if let Some(missing) = declared.iter().find(|d| !defined.contains(d)) {
         anyhow::bail!("does not define {missing}, which its header declares");
     }
-    let others = defined
-        .iter()
-        .filter(|d| d.starts_with("mikros_") && !declared.contains(d));
-    let others: Vec<&String> = others.collect();
+    let others: Vec<&String> = defined.iter().filter(|d| !declared.contains(d)).collect();
     if !others.is_empty() {
         anyhow::bail!("defines {others:?}, which its header does not declare");
     }
@@ -243,11 +254,15 @@ mod tests {
     use super::*;
 
     const HEADER: &str = "/* mikros_settings_in_a_comment(void) is none. */
+// mikros_settings_in_a_line_comment(void) is none.
 typedef void (*mikros_settings_callback_t)(int);
 bool mikros_settings_get_bool(const char *key, bool fallback);
 size_t mikros_settings_get_text(const char *key,
                                 char *buffer, size_t size);
-mikros_settings_status_t mikros_settings_reset(const char *key);
+mikros_settings_status_t mikros_settings_reset (const char *key);
+int
+mikros_settings_next
+    (void);
 ";
 
     #[test]
@@ -257,6 +272,7 @@ mikros_settings_status_t mikros_settings_reset(const char *key);
             [
                 "mikros_settings_get_bool",
                 "mikros_settings_get_text",
+                "mikros_settings_next",
                 "mikros_settings_reset"
             ]
         );
@@ -274,6 +290,7 @@ mikros_settings_status_t mikros_settings_reset(const char *key);
         let all = [
             "mikros_settings_get_bool",
             "mikros_settings_get_text",
+            "mikros_settings_next",
             "mikros_settings_reset",
         ];
         let name = "libsettings_client.dlib";
@@ -287,7 +304,7 @@ mikros_settings_status_t mikros_settings_reset(const char *key);
         let alone = library(Some(name), &[], &all);
         assert!(check_shared_library(name, &alone, &declared).is_err());
 
-        let missing = library(Some(name), &["libc.dlib"], &all[..2]);
+        let missing = library(Some(name), &["libc.dlib"], &all[..3]);
         let error = check_shared_library(name, &missing, &declared).unwrap_err();
         assert!(
             error.to_string().contains("mikros_settings_reset"),
@@ -303,11 +320,11 @@ mikros_settings_status_t mikros_settings_reset(const char *key);
             "{error}"
         );
 
-        // Symbols that are none of the library's names are not refused.
+        // Nothing else may be exported, whatever it is named.
         more.pop();
-        more.push("rust_eh_personality");
-        let rust = library(Some(name), &["libc.dlib"], &more);
-        assert!(check_shared_library(name, &rust, &declared).is_ok());
+        more.push("memcpy");
+        let other = library(Some(name), &["libc.dlib"], &more);
+        assert!(check_shared_library(name, &other, &declared).is_err());
     }
 
     #[test]
