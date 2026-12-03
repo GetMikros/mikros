@@ -4,6 +4,7 @@
 //! events, and the compositor keeps at least 32 pixels of the window's top
 //! edge inside the work area.
 
+use super::probe::Case;
 use super::seat::Grab;
 use super::tiles::{Target, target_at};
 use super::windows::Window;
@@ -111,6 +112,8 @@ impl Server {
         else {
             return;
         };
+        let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let asks = slot.is_none() && self.free_size_missing(surface);
         if !self.unmaximize_now(surface) {
             return;
         }
@@ -128,6 +131,9 @@ impl Server {
             - along * i64::from(now.width) / i64::from(from.width.max(1));
         let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         self.set_frame(surface, Rect { x, ..now });
+        if asks {
+            self.start_probe(surface, Case::MoveStart);
+        }
     }
 
     /// Ends the move or the resize that goes on, if one does. The client of
@@ -160,9 +166,19 @@ impl Server {
             }
             // A move that ends without a release: a torn window of a slot
             // goes back to it (MIKSPEC-0074.R63).
-            Some(Grab::Move(moving)) if moving.torn => self.fit_to_slot(moving.surface),
-            Some(Grab::Move(_)) | None => {}
+            Some(Grab::Move(moving)) => self.cancel_move(moving),
+            None => {}
         }
+    }
+
+    /// A move ends without a release: a torn window of a slot goes back to
+    /// it (MIKSPEC-0074.R63), and the probe of its tear ends
+    /// (MIKSPEC-0074.R70).
+    fn cancel_move(&mut self, moving: Move) {
+        if moving.torn {
+            self.fit_to_slot(moving.surface);
+        }
+        self.end_move_probe(moving.surface);
     }
 
     /// Whether the pointer holds a window that it moves or resizes, or a
@@ -220,18 +236,57 @@ impl Server {
                 .or_else(|| self.fallback_frame(moving.surface))
         });
         self.pointer.grab = Some(Grab::Move(moving));
-        match free {
-            Some(free) => self.take_free_size(moving, window.frame, free),
-            None => (moving, window.frame),
+        let Some(free) = free else {
+            return (moving, window.frame);
+        };
+        let taken = self.take_free_size(moving, window.frame, free, true);
+        if window.place.free().is_none() {
+            self.start_probe(moving.surface, Case::Tear);
+        }
+        taken
+    }
+
+    /// The client of the window of `surface`, which is moved, answered the
+    /// probe that its tear or the start of its move sent: the window gets
+    /// the size, with the pointer at the same relative place in it, and for
+    /// the start of a move of a maximized window at the same place down
+    /// the title bar (MIKSPEC-0074.R70).
+    pub(super) fn answer_in_move(
+        &mut self,
+        surface: SurfaceId,
+        size: Option<(i32, i32)>,
+        scale_y: bool,
+    ) {
+        let Some(size) = size else {
+            // Nothing came: the client is told the fallback size.
+            self.send_final_size(surface);
+            return;
+        };
+        let moving = self.pointer.moving().filter(|m| m.surface == surface);
+        let window = self.windows().into_iter().find(|w| w.surface == surface);
+        if let (Some(moving), Some(window)) = (moving, window) {
+            let free = Rect {
+                width: size.0,
+                height: size.1,
+                ..window.frame
+            };
+            self.take_free_size(moving, window.frame, free, scale_y);
         }
     }
 
     /// Gives the window that `moving` moves the size of `free`, with the
     /// pointer at the same relative place in it as in its frame `from`, and
     /// asks its client for the size (MIKSPEC-0074.R63).
-    fn take_free_size(&mut self, mut moving: Move, from: Rect, free: Rect) -> (Move, Rect) {
+    fn take_free_size(
+        &mut self,
+        mut moving: Move,
+        from: Rect,
+        free: Rect,
+        scale_y: bool,
+    ) -> (Move, Rect) {
         let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
-        moving.offset = scaled_offset(moving.offset, from, free);
+        let scaled = scaled_offset(moving.offset, from, free);
+        moving.offset = (scaled.0, if scale_y { scaled.1 } else { moving.offset.1 });
         let frame = Rect {
             x: px - moving.offset.0,
             y: py - moving.offset.1,
@@ -264,6 +319,7 @@ impl Server {
                 self.drop_on_slots(moving.surface, point, moving.torn);
             }
         }
+        self.end_move_probe(moving.surface);
         true
     }
 

@@ -20,6 +20,10 @@ pub(super) enum Case {
     /// The end of the fullscreen state of a window that holds no slot
     /// (MIKSPEC-0074.R67).
     LeaveFullscreen,
+    /// The tear of a window that holds a slot (MIKSPEC-0074.R63).
+    Tear,
+    /// The start of a move of a maximized window (MIKSPEC-0074.R58).
+    MoveStart,
 }
 
 /// A probe of a window: the case, the slot that the window held, the serial
@@ -198,6 +202,8 @@ impl Server {
                 self.restore_window(surface);
             }
             Case::LeaveFullscreen => self.leave_fullscreen(surface),
+            Case::Tear => self.answer_in_move(surface, size, true),
+            Case::MoveStart => self.answer_in_move(surface, size, false),
         }
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.free_size = None;
@@ -214,12 +220,31 @@ impl Server {
             return false;
         };
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let moving = self.pointer.moving().is_some_and(|m| m.surface == surface);
         let state = match probe.case {
             Case::Unmaximize => xdg.maximized && !xdg.fullscreen,
             Case::Restore => xdg.maximized || probe.slot.is_some(),
             Case::LeaveFullscreen => xdg.fullscreen,
+            Case::Tear | Case::MoveStart => moving,
         };
         !state || slot != probe.slot
+    }
+
+    /// The move of the window of `surface` ends: a probe of its tear or of
+    /// the start of its move ends with it, its answer is ignored, and its
+    /// client is told the size of the frame that the window has
+    /// (MIKSPEC-0074.R70).
+    pub(super) fn end_move_probe(&mut self, surface: SurfaceId) {
+        let moving_case = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .and_then(|x| x.probe)
+            .is_some_and(|p| matches!(p.case, Case::Tear | Case::MoveStart));
+        if moving_case {
+            self.drop_probe(surface);
+            self.send_final_size(surface);
+        }
     }
 
     fn drop_probe(&mut self, surface: SurfaceId) {

@@ -955,6 +955,78 @@ mod tests {
         assert_eq!(server.next_probe_deadline(), None);
     }
 
+    /// The start of a move of the maximized window of `surface` with the
+    /// pointer at its title bar: the window has the fallback frame, and the
+    /// probe is sent once its client committed.
+    fn moved_from_maximized(server: &mut Server, client: &TestClient, surface: SurfaceId) -> u32 {
+        server.pointer_motion(640.0, 20.0, 1);
+        server.start_move(surface, 0x110);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (853, 533));
+
+        let first = configures(&events(client, server));
+        client.send(server, 6, 4, vec![Arg::Uint(first[0].1)]);
+        server.resize_committed(surface);
+        probe_in(&events(client, server)).expect("a probe")
+    }
+
+    #[test]
+    fn a_window_that_appeared_maximized_takes_the_size_that_is_answered_in_a_move() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        let serial = moved_from_maximized(&mut server, &client, surface);
+        let before = server.windows()[0].frame;
+
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
+        server.buffer_sizes.insert(100, (700, 500));
+        server.probe_committed(surface);
+
+        // The pointer keeps its relative horizontal place in the frame and
+        // its place down the title bar (MIKSPEC-0074.R70).
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (700, 500));
+        let (was, now) = (640 - before.x, 640 - frame.x);
+        assert!((now * before.width - was * frame.width).abs() <= before.width);
+        assert_eq!(20 - frame.y, 20 - before.y);
+        assert!(
+            server.surfaces[&surface]
+                .xdg
+                .as_ref()
+                .unwrap()
+                .probe
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_move_that_ends_before_the_answer_tells_the_client_the_frame_and_ignores_it() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        let serial = moved_from_maximized(&mut server, &client, surface);
+
+        assert!(server.end_move(0x110));
+        let told = configures(&events(&client, &mut server));
+        assert_eq!(told.last().unwrap().0, (853, 533));
+        assert!(
+            server.surfaces[&surface]
+                .xdg
+                .as_ref()
+                .unwrap()
+                .probe
+                .is_none()
+        );
+
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(100);
+        server.buffer_sizes.insert(100, (700, 500));
+        server.probe_committed(surface);
+        let frame = server.windows()[0].frame;
+        assert_eq!((frame.width, frame.height), (853, 533));
+    }
+
     /// The `configure` events in `events`, as the size and the serial.
     fn configures(events: &[(ObjectId, u16, Vec<Arg>)]) -> Vec<((i32, i32), u32)> {
         let mut found = Vec::new();
