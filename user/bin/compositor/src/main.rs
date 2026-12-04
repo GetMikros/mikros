@@ -13,6 +13,7 @@
 #![allow(dead_code)]
 
 mod accessibility;
+mod completions;
 mod connections;
 mod cover;
 mod displays;

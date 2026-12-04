@@ -16,6 +16,7 @@ use mikros_rt::interfaces::mikros::gpu::{
     ModeFlags, PlaneState, PlaneType, Rect,
 };
 
+use crate::completions::Completions;
 use crate::displays::CONFIG;
 use mikros_rt::sys;
 use std::cell::{Cell, RefCell};
@@ -80,8 +81,8 @@ pub struct Want<'a> {
 /// What the display reported and the output has not used yet.
 #[derive(Default)]
 pub struct Events {
-    /// The commits that the display has shown.
-    completed: RefCell<Vec<u64>>,
+    /// The commits that the display has shown and no commit has asked for.
+    completed: RefCell<Completions>,
     /// Whether the connectors or their modes changed (MIKSPEC-0029.R9).
     hotplug: Cell<bool>,
 
@@ -132,7 +133,7 @@ pub async fn pump(display: Rc<DisplayAsyncClient>, events: Rc<Events>, wake_fram
                 let late = mikros_rt::objects::now() - c.timestamp;
                 events.delivery.set(events.delivery.get().max(late));
                 events.read_at.set(mikros_rt::objects::now());
-                events.completed.borrow_mut().push(c.commit_id);
+                events.completed.borrow_mut().add(c.commit_id);
                 events.wake.notify();
             }
             Some(Ok(DisplayEvent::OnHotplug(_))) => {
@@ -584,6 +585,10 @@ impl Output {
 
     /// Commits `commit` and returns once the display shows it.
     async fn commit(&self, commit: Commit) -> Result<(), Status> {
+        // Commits are made one at a time, so what the display showed
+        // until now is of commits that nothing waits for.
+        self.events.completed.borrow_mut().clear();
+
         let asked = mikros_rt::objects::now();
         let id = match self.display.commit(commit).await {
             Ok(Ok(r)) => r.commit_id,
@@ -594,15 +599,7 @@ impl Output {
             .set(self.asking.get() + (mikros_rt::objects::now() - asked));
 
         loop {
-            let done = {
-                let mut completed = self.events.completed.borrow_mut();
-                completed
-                    .iter()
-                    .position(|c| *c == id)
-                    .map(|at| completed.remove(at))
-            };
-
-            if done.is_some() {
+            if self.events.completed.borrow_mut().take(id) {
                 let woken = mikros_rt::objects::now() - self.events.read_at.get();
                 self.events.woken.set(self.events.woken.get().max(woken));
                 return Ok(());
