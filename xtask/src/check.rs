@@ -2,6 +2,7 @@
 //! the commit rules.
 
 use anyhow::{Context, Result, bail};
+use std::io::Write;
 use std::process::Command;
 
 /// Commits may change at most this many lines.
@@ -139,34 +140,112 @@ fn git(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+/// Runs git with `args` in the workspace, giving it `input` on its standard
+/// input, and returns its output.
+fn git_with_input(args: &[&str], input: &str) -> Result<String> {
+    let mut child = Command::new("git")
+        .current_dir(crate::workspace_root())
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .context("failed to run git")?;
+
+    child
+        .stdin
+        .take()
+        .context("git has no standard input")?
+        .write_all(input.as_bytes())?;
+    let output = child.wait_with_output().context("failed to run git")?;
+    if !output.status.success() {
+        bail!("`git {}` failed", args.join(" "));
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+/// The trailers of the message of `commit` as `git interpret-trailers
+/// --parse` reads them, as pairs of key and value, in order.
+fn commit_trailers(commit: &str) -> Result<Vec<(String, String)>> {
+    let message = git(&["log", "-1", "--format=%B", commit])?;
+    let parsed = git_with_input(&["interpret-trailers", "--parse", "--unfold"], &message)?;
+
+    Ok(parsed
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(key, value)| (key.trim().to_owned(), value.trim().to_owned()))
+        .collect())
+}
+
+/// The values of the trailers of `key`, which must match it exactly.
+fn values_of<'a>(trailers: &'a [(String, String)], key: &str) -> Vec<&'a str> {
+    trailers
+        .iter()
+        .filter(|(k, _)| k == key)
+        .map(|(_, value)| value.as_str())
+        .collect()
+}
+
+/// Whether `id` is a document ID such as `MIKSPEC-0012`.
+fn is_document_id(id: &str) -> bool {
+    id.strip_prefix("MIKSPEC-")
+        .is_some_and(|digits| digits.len() >= 4 && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Whether `id` is a document ID such as `MIKSPEC-0012` or a requirement ID
 /// such as `MIKSPEC-0012.R4`.
 fn is_spec_id(id: &str) -> bool {
-    let Some(rest) = id.strip_prefix("MIKSPEC-") else {
-        return false;
-    };
-
-    let (document, requirement) = match rest.split_once(".R") {
+    let (document, requirement) = match id.split_once(".R") {
         Some((document, requirement)) => (document, Some(requirement)),
-        None => (rest, None),
+        None => (id, None),
     };
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    document.len() == 4
-        && digits(document)
-        && requirement.is_none_or(|r| digits(r) && !r.starts_with('0'))
+    is_document_id(document) && requirement.is_none_or(|r| digits(r) && !r.starts_with('0'))
 }
 
-/// Checks the values of a commit's `Spec` trailers, one per trailer.
-fn check_trailers(values: &[&str]) -> Result<(), String> {
-    if values.is_empty() {
-        return Err("has no Spec: trailer".to_owned());
+/// Whether the text of a `Spec-search` trailer names at least one document
+/// and has at least one other word (MIKSPEC-0023.R70).
+fn is_search_text(text: &str) -> bool {
+    let words = text
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| ",;:.()".contains(c)))
+        .filter(|word| !word.is_empty());
+
+    let (mut named, mut other) = (false, false);
+    for word in words {
+        if is_document_id(word) {
+            named = true;
+        } else {
+            other = true;
+        }
+    }
+    named && other
+}
+
+/// Checks the `Spec` and `Spec-search` trailers of a commit, given their
+/// values, one per trailer (MIKSPEC-0000.R25, MIKSPEC-0023.R70). The check
+/// is of their form: it cannot know that a search was made.
+fn check_trailers(specs: &[&str], searches: &[&str]) -> Result<(), String> {
+    match specs {
+        [] => return Err("has no Spec: trailer".to_owned()),
+        [_] => {}
+        _ => return Err("has more than one Spec: trailer".to_owned()),
     }
 
-    for value in values {
-        for id in value.split(',').map(str::trim) {
-            if !is_spec_id(id) {
-                return Err(format!("has a malformed ID `{id}` in its Spec: trailer"));
-            }
+    if specs[0] == "none" {
+        return if searches.iter().any(|text| is_search_text(text)) {
+            Ok(())
+        } else {
+            Err(
+                "has `Spec: none` without a Spec-search: trailer that names a \
+                 specification and says what the change does"
+                    .to_owned(),
+            )
+        };
+    }
+
+    for id in specs[0].split(", ") {
+        if !is_spec_id(id) {
+            return Err(format!("has a malformed ID `{id}` in its Spec: trailer"));
         }
     }
     Ok(())
@@ -261,15 +340,11 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
         let paths = git(&["diff-tree", "--no-commit-id", "-r", "--name-only", commit])?;
         let submodule_only = paths.lines().eq(["spec"]);
 
-        let trailers = git(&[
-            "log",
-            "-1",
-            "--format=%(trailers:key=Spec,valueonly,unfold)",
-            commit,
-        ])?;
-        let values: Vec<&str> = trailers.lines().filter(|l| !l.trim().is_empty()).collect();
-        if !(submodule_only && values.is_empty())
-            && let Err(problem) = check_trailers(&values)
+        let trailers = commit_trailers(commit)?;
+        let specs = values_of(&trailers, "Spec");
+        let searches = values_of(&trailers, "Spec-search");
+        if !(submodule_only && specs.is_empty())
+            && let Err(problem) = check_trailers(&specs, &searches)
         {
             problems.push(format!("{subject}: {problem}"));
         }
@@ -473,6 +548,7 @@ mod tests {
         assert!(is_spec_id("MIKSPEC-0012"));
         assert!(is_spec_id("MIKSPEC-0012.R4"));
         assert!(is_spec_id("MIKSPEC-0073.R21"));
+        assert!(is_spec_id("MIKSPEC-12345.R2"));
 
         for bad in [
             "MIKSPEC-12",
@@ -489,13 +565,64 @@ mod tests {
     #[test]
     fn checks_trailer_values() {
         assert_eq!(
-            check_trailers(&["MIKSPEC-0023.R7, MIKSPEC-0045.R5"]),
+            check_trailers(&["MIKSPEC-0023.R7, MIKSPEC-0045.R5"], &[]),
             Ok(())
         );
-        assert_eq!(check_trailers(&["MIKSPEC-0023.R7", "MIKSPEC-0004"]), Ok(()));
-        assert!(check_trailers(&[]).unwrap_err().contains("no Spec"));
-        assert!(check_trailers(&["MIKSPEC-0023.R7 MIKSPEC-0045.R5"]).is_err());
-        assert!(check_trailers(&["none"]).is_err());
+        assert_eq!(check_trailers(&["MIKSPEC-0004"], &[]), Ok(()));
+        assert!(check_trailers(&[], &[]).unwrap_err().contains("no Spec"));
+        assert!(check_trailers(&["MIKSPEC-0023.R7 MIKSPEC-0045.R5"], &[]).is_err());
+        assert!(check_trailers(&["MIKSPEC-0023.R7,MIKSPEC-0045.R5"], &[]).is_err());
+        assert!(check_trailers(&["MIKSPEC-0023.R7,  MIKSPEC-0045.R5"], &[]).is_err());
+        assert!(check_trailers(&["MIKSPEC-0023.R7, MIKSPEC-0045.R5,"], &[]).is_err());
+        assert!(
+            check_trailers(&["MIKSPEC-0023.R7", "MIKSPEC-0004"], &[])
+                .unwrap_err()
+                .contains("more than one")
+        );
+    }
+
+    #[test]
+    fn accepts_none_only_with_a_search_that_names_a_document() {
+        let search = "MIKSPEC-0066, MIKSPEC-0074; this only moves code";
+        assert_eq!(check_trailers(&["none"], &[search]), Ok(()));
+        assert_eq!(
+            check_trailers(&["none"], &["no", "MIKSPEC-0023 moves code"]),
+            Ok(())
+        );
+
+        assert!(check_trailers(&["none"], &[]).is_err());
+        assert!(check_trailers(&["none"], &["moves code"]).is_err());
+        assert!(check_trailers(&["none"], &["MIKSPEC-0066"]).is_err());
+        assert!(check_trailers(&["none"], &["MIKSPEC-0066, MIKSPEC-0074"]).is_err());
+        assert!(check_trailers(&["none"], &["MIKSPEC-66 moves code"]).is_err());
+    }
+
+    #[test]
+    fn refuses_none_together_with_an_id_or_another_spec_trailer() {
+        let search = ["MIKSPEC-0066 moves code"];
+        assert!(check_trailers(&["None"], &search).is_err());
+        assert!(check_trailers(&["NONE"], &search).is_err());
+        assert!(check_trailers(&["none, MIKSPEC-0066.R1"], &search).is_err());
+        assert!(check_trailers(&["MIKSPEC-0066.R1, none"], &search).is_err());
+        assert!(check_trailers(&["none", "MIKSPEC-0066.R1"], &search).is_err());
+        assert!(check_trailers(&["none", "none"], &search).is_err());
+    }
+
+    #[test]
+    fn a_search_trailer_does_not_make_an_id_list_wrong() {
+        let search = ["MIKSPEC-0066 moves code"];
+        assert_eq!(check_trailers(&["MIKSPEC-0066.R1"], &search), Ok(()));
+    }
+
+    #[test]
+    fn reads_the_trailers_by_exact_key() {
+        let trailers = [
+            ("Spec".to_owned(), "none".to_owned()),
+            ("Spec-search".to_owned(), "MIKSPEC-0023 moves".to_owned()),
+            ("spec".to_owned(), "other".to_owned()),
+        ];
+        assert_eq!(values_of(&trailers, "Spec"), ["none"]);
+        assert_eq!(values_of(&trailers, "Spec-search").len(), 1);
     }
 
     #[test]
