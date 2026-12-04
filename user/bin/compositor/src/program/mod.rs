@@ -27,6 +27,7 @@ mod themes;
 use crate::connections;
 use crate::fills;
 use crate::haze;
+use crate::notify::Notify;
 use crate::restarts::{LIMIT, Restarts};
 use crate::server::{
     BufferId, ClientId, Cursor, Point, Rect, Rounded, Server, SurfaceId, shape_name,
@@ -52,7 +53,7 @@ use std::future::{Future, poll_fn};
 use std::os::mikros::startup;
 use std::pin::{Pin, pin};
 use std::rc::Rc;
-use std::task::{Poll, Waker};
+use std::task::Poll;
 use std::time::Duration;
 
 /// The `USER` startup handles: the `Login` channel of greeter mode, and
@@ -72,39 +73,6 @@ const BACKGROUND: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 
 /// The time between the frames of a haze that fades in, in nanoseconds.
 const FADE_FRAME: i64 = 16_000_000;
-
-/// Completes the wait of `changed` after the next `notify`, or at once
-/// when one came since the last wait.
-#[derive(Default)]
-struct Notify {
-    waiters: RefCell<Vec<Waker>>,
-    pending: Cell<bool>,
-}
-
-impl Notify {
-    async fn changed(&self) {
-        poll_fn(|cx| {
-            if self.pending.replace(false) {
-                return Poll::Ready(());
-            }
-            let mut waiters = self.waiters.borrow_mut();
-
-            // A task that polls again before a notice keeps one waker.
-            if !waiters.iter().any(|w| w.will_wake(cx.waker())) {
-                waiters.push(cx.waker().clone());
-            }
-            Poll::Pending
-        })
-        .await
-    }
-
-    fn notify(&self) {
-        self.pending.set(true);
-        for waker in self.waiters.take() {
-            waker.wake();
-        }
-    }
-}
 
 pub struct Compositor {
     /// Whether the compositor runs in greeter mode, and the app IDs of the

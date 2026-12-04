@@ -19,6 +19,7 @@ mod displays;
 mod fills;
 mod haze;
 mod keyboard;
+mod notify;
 #[cfg(target_os = "mikros")]
 mod program;
 mod restarts;
