@@ -265,7 +265,14 @@ impl Server {
             }
 
             KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT if super_keys => {
-                if let Some(surface) = window {
+                // Nothing changes for a fullscreen window (MIKSPEC-0110.R7).
+                let fullscreen = window.is_some_and(|w| {
+                    self.surfaces
+                        .get(&w)
+                        .and_then(|s| s.xdg.as_ref())
+                        .is_some_and(|x| x.fullscreen)
+                });
+                if let Some(surface) = window.filter(|_| !fullscreen) {
                     match key {
                         KEY_UP => self.super_up(surface),
                         KEY_DOWN => self.super_down(surface),

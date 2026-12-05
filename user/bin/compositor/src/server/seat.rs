@@ -1161,6 +1161,35 @@ mod tests {
     }
 
     #[test]
+    fn super_and_an_arrow_change_nothing_for_a_fullscreen_window() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        server
+            .surfaces
+            .get_mut(&surface)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .fullscreen = true;
+        let before = frame(&server);
+
+        // The four arrows, alone and with Shift (MIKSPEC-0110.R7).
+        for arrow in [103, 108, 105, 106] {
+            chord(&mut server, &[125, arrow]);
+            chord(&mut server, &[125, 42, arrow]);
+        }
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(xdg.fullscreen && !xdg.maximized);
+        assert_eq!(
+            server.with_window(surface, |w| w.place.slot()).flatten(),
+            None
+        );
+        assert_eq!(server.windows.tiles.count(), 0);
+        assert_eq!(frame(&server), before);
+    }
+
+    #[test]
     fn snapping_to_the_half_that_the_window_is_in_changes_nothing() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
