@@ -200,7 +200,9 @@ impl Server {
 
         // A window that has the pointer takes the part of its frame that
         // lies within 6 pixels of an edge, and at a rounded corner the band
-        // along the arc; otherwise the window has the press.
+        // along the arc; otherwise the window has the press. The windows
+        // above the one that has it keep the area outside their frames,
+        // where it lies over the one that has it.
         let over_a_window = self.pointer_is_over_the_windows();
         let over_another = self
             .pointer_root()
@@ -219,6 +221,14 @@ impl Server {
                         return Some((window.surface, edges));
                     }
                     break;
+                }
+                // What the rounded corner clips passes to what lies beneath,
+                // and the rest of the area outside the frame is the window's.
+                if shape.clipped_corner_at(px, py) {
+                    continue;
+                }
+                if let Some(edges) = band_edges(window.frame, (x, y), 0) {
+                    return Some((window.surface, edges));
                 }
             }
         }
@@ -357,7 +367,79 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use super::super::windows::tests::toplevel;
+    use super::super::xdg::XdgState;
     use super::*;
+    use crate::server::Rect;
+
+    /// A server with the windows `ids`, bottom first, whose frames are
+    /// `frames`, and the pointer at `point`.
+    fn stacked(frames: &[(SurfaceId, Rect)], point: (f64, f64)) -> Server {
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for &(id, _) in frames {
+            toplevel(&mut server, id, 10 + id, (400, 300));
+            let xdg = XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        for &(id, frame) in frames {
+            server.set_frame(id, frame);
+        }
+        server.pointer_motion(point.0, point.1, 1);
+        server
+    }
+
+    fn rect(x: i32, y: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width: 400,
+            height: 300,
+        }
+    }
+
+    #[test]
+    fn the_area_outside_a_window_is_its_own_over_a_window_that_lies_below_it() {
+        // The window 2 lies over the window 1, which has the pointer 5
+        // pixels left of the window 2's edge, outside it
+        // (MIKSPEC-0074.R41).
+        let server = stacked(&[(1, rect(100, 100)), (2, rect(300, 150))], (295.0, 250.0));
+        assert_eq!(server.pointer_root(), Some(1));
+        assert_eq!(server.band_at(295, 250), Some((2, LEFT)));
+
+        // The area inside the frame, 3 pixels in, is the window's too.
+        let server = stacked(&[(1, rect(100, 100)), (2, rect(300, 150))], (303.0, 250.0));
+        assert_eq!(server.band_at(303, 250), Some((2, LEFT)));
+    }
+
+    #[test]
+    fn a_clipped_corner_over_a_window_passes_to_it_and_its_arc_band_resizes() {
+        let frames = [(1, rect(100, 100)), (2, rect(300, 150))];
+
+        // 12 pixels out of the window 2's corner on both axes is far from
+        // its arc: what lies beneath, the window 1, has the point.
+        let server = stacked(&frames, (288.0, 138.0));
+        assert_eq!(server.pointer_root(), Some(1));
+        assert_eq!(server.band_at(288, 138), None);
+
+        // Near the arc, still outside the frame, the window 2 has it.
+        let server = stacked(&frames, (296.0, 146.0));
+        assert_eq!(server.band_at(296, 146), Some((2, LEFT | TOP)));
+    }
+
+    #[test]
+    fn the_area_gives_way_to_a_window_that_lies_above_it() {
+        // The window 3 lies over the window 2 and covers the point 5
+        // pixels left of the window 2's edge: the window 3's body has it.
+        let frames = [
+            (1, rect(100, 100)),
+            (2, rect(300, 150)),
+            (3, rect(250, 200)),
+        ];
+        let server = stacked(&frames, (295.0, 250.0));
+        assert_eq!(server.pointer_root(), Some(3));
+        assert_eq!(server.band_at(295, 250), None);
+    }
 
     #[test]
     fn only_the_layers_below_the_windows_leave_the_band_free() {
