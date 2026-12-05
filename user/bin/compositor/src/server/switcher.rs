@@ -1,4 +1,4 @@
-//! The window switcher and the Super key (MIKSPEC-0074.R68): the compositor
+//! The window switcher and the Super key (MIKSPEC-0110.R7): the compositor
 //! keeps the windows in order of last focus; Alt and Tab, or with Shift
 //! backwards, start the switcher, which keeps the keyboard focus itself
 //! while Alt is held, moves its selection with Tab and Shift and Tab, and
@@ -49,6 +49,9 @@ struct Open {
     items: Vec<SurfaceId>,
     selected: usize,
     before: Option<SurfaceId>,
+    /// Whether the entries are the windows of one group, which Alt and the
+    /// grave key started and only that key moves the selection of.
+    group: bool,
 }
 
 /// What the switcher keeps: the windows in order of last focus, the
@@ -82,7 +85,7 @@ impl Server {
 
     /// The windows in order of last focus, then the others from the top of
     /// the stack down, each window being one entry, those of a tile group
-    /// too (MIKSPEC-0074.R68).
+    /// too (MIKSPEC-0110.R7).
     pub(super) fn switch_order(&self) -> Vec<SurfaceId> {
         let windows: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
         let mut order: Vec<SurfaceId> = self
@@ -198,10 +201,32 @@ impl Server {
         (out, own)
     }
 
+    /// The windows of the tile group of the window that has the keyboard, in
+    /// the order of `switch_order`; none when no window has it or it holds no
+    /// slot (MIKSPEC-0110.R7).
+    fn group_switch_order(&self) -> Vec<SurfaceId> {
+        let Some(focused) = self.keyboard_focus() else {
+            return Vec::new();
+        };
+        let Some(slot) = self.with_window(focused, |w| w.place.slot()).flatten() else {
+            return Vec::new();
+        };
+        let members = self.windows.tiles.members(slot.group);
+        self.switch_order()
+            .into_iter()
+            .filter(|s| members.contains(s))
+            .collect()
+    }
+
     /// Starts the switcher, or moves its selection when it is open, to the
-    /// next window or, `backwards`, the previous.
-    pub(super) fn switch_windows(&mut self, backwards: bool) {
+    /// next window or, `backwards`, the previous. With `group` its entries
+    /// are the windows of the group of the focused window, and a switcher of
+    /// the other kind that is open does not move.
+    pub(super) fn switch_windows(&mut self, backwards: bool, group: bool) {
         if let Some(open) = self.switching.open.as_mut() {
+            if open.group != group {
+                return;
+            }
             let n = open.items.len();
             open.selected = if backwards {
                 (open.selected + n - 1) % n
@@ -216,7 +241,11 @@ impl Server {
             return;
         }
 
-        let items = self.switch_order();
+        let items = if group {
+            self.group_switch_order()
+        } else {
+            self.switch_order()
+        };
         if items.is_empty() {
             return;
         }
@@ -236,6 +265,7 @@ impl Server {
             items,
             selected,
             before,
+            group,
         });
 
         self.tell_role_versioned("switcher", &|out, shell, _, version| {
@@ -449,6 +479,106 @@ mod tests {
             [3, 4, 5, 5, 15, 4, 5, 5, 15, 4, 6],
             "events: {shown:?}"
         );
+    }
+
+    const GRAVE: u32 = 41;
+
+    /// The windows 1 and 2 in the two slots of a group, the window 3 free,
+    /// and the window 1 with the keyboard.
+    fn group_of_two_and_a_free_window() -> (Server, TestClient) {
+        use super::super::layout::Place;
+        let (mut server, client) = setup();
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+        server.focus_keyboard(Some(3));
+        server.focus_keyboard(Some(2));
+        server.focus_keyboard(Some(1));
+        events(&mut server, &client);
+        (server, client)
+    }
+
+    #[test]
+    fn alt_and_the_grave_key_list_only_the_windows_of_the_group_of_the_focused_window() {
+        let (mut server, client) = group_of_two_and_a_free_window();
+        press(&mut server, &[ALT, GRAVE]);
+        let sent = events(&mut server, &client);
+        let kinds: Vec<u16> = sent.iter().map(|e| e.0).collect();
+
+        // show, the two windows of the group each with its two members and
+        // its own, and the selection of the next one; the window 3 is no
+        // entry (MIKSPEC-0110.R7).
+        assert_eq!(kinds, [3, 4, 5, 5, 15, 4, 5, 5, 15, 6], "events: {kinds:?}");
+        assert_eq!(sent[1].1[1], Arg::String(Some("window 1".into())));
+        assert_eq!(sent[5].1[1], Arg::String(Some("window 2".into())));
+        assert_eq!(sent[9].1, [Arg::Uint(1)]);
+
+        // The compositor holds the keyboard while Alt is held, and Alt
+        // let go focuses and raises the selected window with its group.
+        assert_eq!(server.keyboard_focus(), None);
+        release(&mut server, &[GRAVE, ALT]);
+        assert_eq!(server.keyboard_focus(), Some(2));
+        let stack: Vec<SurfaceId> = server.windows().iter().map(|w| w.surface).collect();
+        assert_eq!(stack.last(), Some(&2));
+        assert_eq!(stack[stack.len() - 2], 1);
+    }
+
+    #[test]
+    fn alt_and_the_grave_key_do_nothing_for_a_window_that_holds_no_slot() {
+        let (mut server, client) = group_of_two_and_a_free_window();
+        server.focus_keyboard(Some(3));
+        events(&mut server, &client);
+
+        press(&mut server, &[ALT, GRAVE]);
+        assert!(events(&mut server, &client).is_empty());
+        assert!(!server.switching.is_open());
+        assert_eq!(server.keyboard_focus(), Some(3));
+        press(&mut server, &[SHIFT, GRAVE]);
+        assert!(events(&mut server, &client).is_empty());
+        assert!(!server.switching.is_open());
+    }
+
+    #[test]
+    fn in_a_session_only_its_own_key_moves_the_selection() {
+        let (mut server, client) = group_of_two_and_a_free_window();
+        press(&mut server, &[ALT, GRAVE]);
+        events(&mut server, &client);
+
+        // The grave key moves it, forward and with Shift backward, and Tab
+        // does nothing in this session.
+        release(&mut server, &[GRAVE]);
+        press(&mut server, &[GRAVE]);
+        assert_eq!(events(&mut server, &client)[0].1, [Arg::Uint(0)]);
+        press(&mut server, &[TAB]);
+        assert!(events(&mut server, &client).is_empty());
+        release(&mut server, &[TAB]);
+        press(&mut server, &[SHIFT, GRAVE]);
+        assert_eq!(events(&mut server, &client)[0].1, [Arg::Uint(1)]);
+        release(&mut server, &[GRAVE, SHIFT, ALT]);
+        assert_eq!(server.keyboard_focus(), Some(2));
+
+        // In a session that Alt and Tab started the grave key does nothing.
+        server.focus_keyboard(Some(1));
+        events(&mut server, &client);
+        press(&mut server, &[ALT, TAB]);
+        events(&mut server, &client);
+        release(&mut server, &[TAB]);
+        press(&mut server, &[GRAVE]);
+        assert!(events(&mut server, &client).is_empty());
+        release(&mut server, &[GRAVE, ALT]);
+    }
+
+    #[test]
+    fn escape_closes_the_group_switcher_without_changing_the_focus() {
+        let (mut server, client) = group_of_two_and_a_free_window();
+        press(&mut server, &[ALT, GRAVE]);
+        events(&mut server, &client);
+        release(&mut server, &[GRAVE]);
+        press(&mut server, &[ESC]);
+        release(&mut server, &[ESC, ALT]);
+        assert!(!server.switching.is_open());
+        assert_eq!(server.keyboard_focus(), Some(1));
     }
 
     #[test]

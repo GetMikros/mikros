@@ -11,6 +11,9 @@ use super::{Server, SurfaceId};
 /// The evdev codes of the keys of the shortcuts (MIKSPEC-0074.R68).
 const KEY_ESC: u32 = 1;
 const KEY_TAB: u32 = 15;
+/// The key at the place of the grave accent key of a US keyboard, whatever the
+/// layout (MIKSPEC-0110.R7).
+const KEY_GRAVE: u32 = 41;
 const KEY_LEFTSHIFT: u32 = 42;
 const KEY_RIGHTSHIFT: u32 = 54;
 const KEY_LEFTMETA: u32 = 125;
@@ -177,6 +180,24 @@ impl Server {
         self.keyboard_pressed(KEY_LEFTALT) || self.keyboard_pressed(KEY_RIGHTALT)
     }
 
+    /// Alt and Tab start the window switcher or move its selection, and so
+    /// do Alt and the grave key, with the windows of one group; Shift goes
+    /// backwards. It says whether `key` was one of them, which no client gets
+    /// (MIKSPEC-0110.R7).
+    fn switcher_shortcut(&mut self, key: u32) -> bool {
+        let group = key == KEY_GRAVE;
+        let ctrl = self.keyboard_pressed(KEY_LEFTCTRL) || self.keyboard_pressed(KEY_RIGHTCTRL);
+        if (key != KEY_TAB && !group) || !self.alt_held() || ctrl {
+            return false;
+        }
+
+        let backwards =
+            self.keyboard_pressed(KEY_LEFTSHIFT) || self.keyboard_pressed(KEY_RIGHTSHIFT);
+        self.switch_windows(backwards, group);
+        self.keyboard.swallowed.insert(key);
+        true
+    }
+
     /// Handles the press or release of `key` as a shortcut of the compositor
     /// (MIKSPEC-0074.R68), and says whether it was one, which no client
     /// gets: Super and an arrow snap the focused window, Super and F maximize
@@ -213,16 +234,7 @@ impl Server {
             return true;
         }
 
-        if pressed
-            && key == KEY_TAB
-            && self.alt_held()
-            && !self.keyboard_pressed(KEY_LEFTCTRL)
-            && !self.keyboard_pressed(KEY_RIGHTCTRL)
-        {
-            let backwards =
-                self.keyboard_pressed(KEY_LEFTSHIFT) || self.keyboard_pressed(KEY_RIGHTSHIFT);
-            self.switch_windows(backwards);
-            self.keyboard.swallowed.insert(key);
+        if pressed && self.switcher_shortcut(key) {
             return true;
         }
 
