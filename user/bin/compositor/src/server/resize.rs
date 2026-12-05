@@ -200,37 +200,41 @@ impl Server {
 
         // A window that has the pointer takes the part of its frame that
         // lies within 6 pixels of an edge, and at a rounded corner the band
-        // along the arc; otherwise the window has the press. The windows
-        // above the one that has it keep the area outside their frames,
-        // where it lies over the one that has it.
+        // along the arc; otherwise the window has the press. Where it has no
+        // part of its own, the area outside the frame of the highest window
+        // above it that has one there is that window's.
         let over_a_window = self.pointer_is_over_the_windows();
         let over_another = self
             .pointer_root()
             .is_some_and(|root| !windows.iter().any(|w| w.surface == root));
 
         if over_a_window && !over_another {
+            let mut outside = None;
             for window in windows.iter().rev().filter(|w| !w.minimized) {
                 let shape = self.shape_of(window);
                 if let Some((left, top)) = shape.corner_band_at(px, py) {
                     return Some((window.surface, corner_edges(left, top)));
                 }
+
                 if shape.takes_input_at(px, py) {
                     // A fullscreen window has no part of the area inside it.
                     let fullscreen = self.is_fullscreen(window);
                     if !fullscreen && let Some(edges) = band_edges(window.frame, (x, y), INSIDE) {
                         return Some((window.surface, edges));
                     }
-                    break;
+                    return outside;
                 }
-                // What the rounded corner clips passes to what lies beneath,
-                // and the rest of the area outside the frame is the window's.
+
+                // What the rounded corner clips passes to what lies beneath.
                 if shape.clipped_corner_at(px, py) {
                     continue;
                 }
-                if let Some(edges) = band_edges(window.frame, (x, y), 0) {
-                    return Some((window.surface, edges));
+
+                if outside.is_none() {
+                    outside = band_edges(window.frame, (x, y), 0).map(|e| (window.surface, e));
                 }
             }
+            return outside;
         }
         if over_a_window {
             return None;
@@ -410,6 +414,24 @@ mod tests {
         // The area inside the frame, 3 pixels in, is the window's too.
         let server = stacked(&[(1, rect(100, 100)), (2, rect(300, 150))], (303.0, 250.0));
         assert_eq!(server.band_at(303, 250), Some((2, LEFT)));
+    }
+
+    #[test]
+    fn the_inside_strip_of_the_window_that_has_the_pointer_keeps_its_press() {
+        // The window 1 lies below the window 2, and the point 499 is inside
+        // the strip along the right edge of the window 1 and in the area
+        // outside the left edge of the window 2: the window that has the
+        // pointer keeps the press, and the window 2 has it where the window
+        // 1 has no part of its own.
+        let frames = [(1, rect(100, 100)), (2, rect(510, 150))];
+        let server = stacked(&frames, (499.0, 250.0));
+        assert_eq!(server.pointer_root(), Some(1));
+        assert_eq!(server.band_at(499, 250), Some((1, RIGHT)));
+
+        let server = stacked(&frames, (480.0, 250.0));
+        assert_eq!(server.band_at(480, 250), None);
+        let server = stacked(&[(1, rect(100, 100)), (2, rect(500, 150))], (490.0, 250.0));
+        assert_eq!(server.band_at(490, 250), Some((2, LEFT)));
     }
 
     #[test]
