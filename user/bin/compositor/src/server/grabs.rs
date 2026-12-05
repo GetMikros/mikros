@@ -17,9 +17,6 @@ const KEY_RIGHTMETA: u32 = 126;
 pub(super) const BTN_LEFT: u32 = 0x110;
 pub(super) const BTN_RIGHT: u32 = 0x111;
 
-/// How much of a window's top edge stays inside the work area.
-const KEPT: i32 = 32;
-
 /// The edges of a window that a resize moves, as xdg_toplevel's resize
 /// edges name them.
 pub(super) const TOP: u32 = 1;
@@ -63,19 +60,26 @@ impl Server {
     /// it where it is now, until `button` is released. The client of the
     /// window gets `leave`, and no more pointer events.
     pub(super) fn start_move(&mut self, surface: SurfaceId, button: u32) {
+        // A fullscreen window is not moved by the user, and nothing changes:
+        // not another grab, not a probe of the window (MIKSPEC-0110.R17).
+        let fullscreen = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.fullscreen);
+        if fullscreen {
+            return;
+        }
+
         self.end_grabs();
         self.drop_restore_probe(surface);
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return self.start_move_of_frame(surface, button);
         };
 
-        // A fullscreen window does not move. A maximized one is restored, with
-        // the pointer at the same relative horizontal place in it, and a
-        // snapped one keeps its frame and its size and moves with the pointer
-        // (MIKSPEC-0074.R58).
-        if xdg.fullscreen {
-            return;
-        }
+        // A maximized window is restored, with the pointer at the same
+        // relative horizontal place in it, and a snapped one keeps its frame
+        // and its size and moves with the pointer (MIKSPEC-0074.R58).
         let asks = xdg.maximized && self.restore_maximized_for_move(surface);
         self.start_move_of_frame(surface, button);
         // The probe goes out once the window is moved, so that its answer
@@ -216,12 +220,11 @@ impl Server {
             return false;
         };
 
-        let (moving, frame) = self.tear_at_distance(moving, window);
-        let (x, y) = (
-            self.pointer.x as i32 - moving.offset.0,
-            self.pointer.y as i32 - moving.offset.1,
-        );
-        let (x, y) = keep_in(frame, (x, y), self.work_area());
+        // The anchor is the one that the move has now: the tear gives a
+        // window another size, and the anchor follows it.
+        let (moving, _) = self.tear_at_distance(moving, window);
+        let pointer = (self.pointer.x as i32, self.pointer.y as i32);
+        let (x, y) = clamp_to_anchor(pointer, moving.offset, self.work_area());
         self.move_window(moving.surface, x, y);
         true
     }
@@ -395,19 +398,25 @@ fn scaled_offset(offset: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
     )
 }
 
-/// Where a window of `frame`'s size that is to have its top-left corner at
-/// `to` goes instead, so that at least 32 pixels of its top edge, or all of
-/// it when it is narrower, stay in `area`.
-fn keep_in(frame: Rect, to: (i32, i32), area: Rect) -> (i32, i32) {
-    let kept = KEPT.min(frame.width.max(1));
-    let low = i64::from(area.x) + i64::from(kept) - i64::from(frame.width);
-
-    let high = i64::from(area.x) + i64::from(area.width) - i64::from(kept);
-    let x = i64::from(to.0).clamp(low.min(high), high.max(low));
-    let top = i64::from(area.y);
-    let bottom = (i64::from(area.y) + i64::from(area.height) - 1).max(top);
-    let y = i64::from(to.1).clamp(top, bottom);
-    (x as i32, y as i32)
+/// Where the window goes when the pointer is at `pointer` and holds it at
+/// `anchor` from its origin: on each axis the position that puts the pointer
+/// there, but not so far that the anchor leaves the work area `area`, so that
+/// the window stops along an axis at the boundary and still moves along the
+/// other one (MIKSPEC-0110.R3). Without a work area, as before an output is
+/// set, nothing is clamped.
+fn clamp_to_anchor(pointer: (i32, i32), anchor: (i32, i32), area: Rect) -> (i32, i32) {
+    if area.width <= 0 || area.height <= 0 {
+        return (pointer.0 - anchor.0, pointer.1 - anchor.1);
+    }
+    let on_axis = |at: i32, held: i32, low: i32, length: i32| {
+        let (at, held) = (i64::from(at), i64::from(held));
+        let (low, high) = (i64::from(low), i64::from(low) + i64::from(length));
+        (at - held).clamp(low - held, high - held) as i32
+    };
+    (
+        on_axis(pointer.0, anchor.0, area.x, area.width),
+        on_axis(pointer.1, anchor.1, area.y, area.height),
+    )
 }
 
 /// The frame that a resize of `start` by `edges` gives when the pointer
@@ -638,20 +647,33 @@ mod tests {
     }
 
     #[test]
-    fn a_window_keeps_32_pixels_of_its_top_edge_in_the_work_area() {
+    fn the_anchor_stays_in_the_work_area_on_each_axis_on_its_own() {
+        // A work area with a panel above it: its edges are 0, 32, 1280, 800.
         let area = rect(0, 32, 1280, 768);
-        let frame = rect(10, 40, 400, 300);
-        assert_eq!(keep_in(frame, (100, 200), area), (100, 200));
-        // Too far left or right: 32 pixels remain.
-        assert_eq!(keep_in(frame, (-1000, 200), area), (-368, 200));
-        assert_eq!(keep_in(frame, (5000, 200), area), (1248, 200));
+        let anchor = (30, 10);
 
-        // Not above the work area, and its top edge not below it.
-        assert_eq!(keep_in(frame, (100, -50), area), (100, 32));
-        assert_eq!(keep_in(frame, (100, 5000), area), (100, 799));
-        // A window narrower than 32 pixels stays whole.
-        let narrow = rect(0, 40, 20, 20);
-        assert_eq!(keep_in(narrow, (-1000, 40), area), (0, 40));
-        assert_eq!(keep_in(narrow, (5000, 40), area), (1260, 40));
+        // Inside it the window follows the pointer.
+        assert_eq!(clamp_to_anchor((400, 300), anchor, area), (370, 290));
+        // At each edge the anchor may be on the edge itself, and the rest of
+        // the window beyond it.
+        assert_eq!(clamp_to_anchor((0, 300), anchor, area), (-30, 290));
+        assert_eq!(clamp_to_anchor((1280, 300), anchor, area), (1250, 290));
+        assert_eq!(clamp_to_anchor((400, 32), anchor, area), (370, 22));
+        assert_eq!(clamp_to_anchor((400, 800), anchor, area), (370, 790));
+
+        // Beyond an edge, as when the pointer is over the panel or past the
+        // output, the window stops along that axis only.
+        assert_eq!(clamp_to_anchor((-500, 300), anchor, area), (-30, 290));
+        assert_eq!(clamp_to_anchor((5000, 300), anchor, area), (1250, 290));
+        assert_eq!(clamp_to_anchor((400, 5), anchor, area), (370, 22));
+        assert_eq!(clamp_to_anchor((-500, 5), anchor, area), (-30, 22));
+        assert_eq!(clamp_to_anchor((5000, 5000), anchor, area), (1250, 790));
+    }
+
+    #[test]
+    fn nothing_is_clamped_before_an_output_is_set() {
+        let none = rect(0, 0, 0, 0);
+        assert_eq!(clamp_to_anchor((400, 300), (30, 10), none), (370, 290));
+        assert_eq!(clamp_to_anchor((-50, -50), (30, 10), none), (-80, -60));
     }
 }

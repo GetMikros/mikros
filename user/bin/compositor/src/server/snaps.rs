@@ -1035,6 +1035,53 @@ mod tests {
     }
 
     #[test]
+    fn a_move_stops_the_window_at_the_work_area_along_one_axis_only() {
+        use super::super::panel::Edge;
+        let mut server = server(&[1]);
+        super::super::windows::tests::panel(&mut server, 90, Edge::Bottom, 48, true);
+        let start = frame(&server, 1);
+        server.pointer_motion(f64::from(start.x) + 40.0, f64::from(start.y) + 12.0, 1);
+        server.start_move(1, 0x110);
+        let area = server.work_area();
+        assert_eq!(area.height, 752);
+
+        // The pointer goes down over the panel and to the right: the window
+        // stops with its anchor at the bottom of the work area, and goes on
+        // along the other axis (MIKSPEC-0110.R3).
+        server.pointer_motion(900.0, 790.0, 2);
+        let moved = frame(&server, 1);
+        assert_eq!(moved.y, 752 - 12);
+        assert_eq!(moved.x, 900 - 40);
+
+        // Above the work area, over the panel at the top, the same holds.
+        server.pointer_motion(900.0, 0.0, 3);
+        assert_eq!(frame(&server, 1).y, area.y - 12);
+    }
+
+    #[test]
+    fn a_fullscreen_window_is_not_moved_and_nothing_else_changes() {
+        let mut server = server(&[1, 2]);
+        server.pointer_motion(200.0, 200.0, 1);
+        server.start_move(1, 0x110);
+        assert_eq!(server.pointer.moving().map(|m| m.surface), Some(1));
+
+        // A move of the fullscreen window 2 ends no other grab
+        // (MIKSPEC-0110.R17).
+        server
+            .surfaces
+            .get_mut(&2)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .fullscreen = true;
+        let before = frame(&server, 2);
+        server.start_move(2, 0x110);
+        assert_eq!(server.pointer.moving().map(|m| m.surface), Some(1));
+        assert_eq!(frame(&server, 2), before);
+    }
+
+    #[test]
     fn a_window_without_a_slot_keeps_its_size_when_moved_96_pixels() {
         let mut server = server(&[1]);
         let before = frame(&server, 1);
