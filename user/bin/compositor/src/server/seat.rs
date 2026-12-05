@@ -1113,12 +1113,33 @@ mod tests {
 
         server.pointer_button(0x110, false, 5);
         assert_eq!(frame(&server), (6, 6, 631, 788));
-        // Dragged again to the top edge: maximized.
+        // Dragged again to the middle of the top edge: maximized.
         server.pointer_motion(100.0, 300.0, 6);
         server.pointer_button(0x110, true, 7);
-        server.pointer_motion(100.0, 0.0, 8);
+        server.pointer_motion(640.0, 0.0, 8);
         server.pointer_button(0x110, false, 9);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
+    }
+
+    #[test]
+    fn a_window_dragged_to_the_outer_part_of_the_top_edge_takes_a_quarter() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        server.move_window(surface, 200, 100);
+        server.pointer_motion(250.0, 120.0, 1);
+        server.keyboard_key(125, true, 2, Default::default());
+        server.pointer_button(0x110, true, 3);
+        // The first quarter of the top edge is the corner's, the maximization
+        // starts at 320 of 1280 (MIKSPEC-0110.R10).
+        server.pointer_motion(100.0, 0.0, 4);
+        server.pointer_button(0x110, false, 5);
+
+        let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
+        assert!(!xdg.maximized);
+        assert_eq!(
+            server.place_of(surface),
+            Some(super::super::layout::Place::UpperLeft)
+        );
     }
 
     #[test]

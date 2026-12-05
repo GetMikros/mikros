@@ -8,9 +8,8 @@ use super::windows::Placement;
 use super::{Rect, Server, SurfaceId};
 use std::cell::{Cell, RefCell};
 
-/// The squares at the corners of an output, and the zones along its edges,
-/// to which a released window snaps, in logical pixels (MIKSPEC-0074.R65).
-const CORNER: i32 = 32;
+/// The depth of the zones along the edges of an output in which a moved
+/// window has a snap target, in logical pixels (MIKSPEC-0110.R10).
 const ZONE: i32 = 8;
 
 /// A slot of a group: the number of the group and of the slot in the order
@@ -401,35 +400,55 @@ pub enum Target {
     Top,
 }
 
-/// The snap target at `point` of an output of `screen` size: the squares at
-/// its corners, which belong to the zones that they touch, and the zones
-/// along its left, right and top edges (MIKSPEC-0074.R65).
+/// Where along an edge of `length` pixels a place at `at` lies: in its first
+/// quarter, its last quarter or the half between them.
+#[derive(PartialEq)]
+enum Along {
+    First,
+    Middle,
+    Last,
+}
+
+fn along(at: i64, length: i64) -> Along {
+    if 4 * at < length {
+        Along::First
+    } else if 4 * at >= 3 * length {
+        Along::Last
+    } else {
+        Along::Middle
+    }
+}
+
+/// The snap target at `point` of an output of `screen` size, in the zones of
+/// `ZONE` pixels along its edges: along the left and the right edge the half
+/// between the first and the last quarter, along the top edge the maximization
+/// in the same part, and the quarter of a corner along the first or the last
+/// quarter of each of the two edges that meet there, which takes precedence;
+/// the bottom edge gives no other target (MIKSPEC-0110.R10).
 pub fn target_at(point: (i32, i32), screen: (i32, i32)) -> Option<Target> {
-    let (x, y) = point;
-    let (width, height) = screen;
+    let (x, y) = (i64::from(point.0), i64::from(point.1));
+    let (width, height) = (i64::from(screen.0), i64::from(screen.1));
     if width <= 0 || height <= 0 {
         return None;
     }
 
-    let (left, right) = (x < ZONE, x >= width - ZONE);
-    let top = y < ZONE;
-    let (near_left, near_right) = (x < CORNER, x >= width - CORNER);
-    let (near_top, near_bottom) = (y < CORNER, y >= height - CORNER);
+    let zone = i64::from(ZONE);
+    let (left, right) = (x < zone, x >= width - zone);
+    let (top, bottom) = (y < zone, y >= height - zone);
+    let (across, down) = (along(x, width), along(y, height));
+    let (first_x, last_x) = (across == Along::First, across == Along::Last);
+    let (first_y, last_y) = (down == Along::First, down == Along::Last);
 
-    // A corner square is a target of its own, and part of the zones that it
-    // touches.
-    let corner = |near_x: bool, near_y: bool| near_x && near_y;
-
-    if corner(near_left, near_top) {
+    if (top && first_x) || (left && first_y) {
         return Some(Target::Place(Place::UpperLeft));
     }
-    if corner(near_right, near_top) {
+    if (top && last_x) || (right && first_y) {
         return Some(Target::Place(Place::UpperRight));
     }
-    if corner(near_left, near_bottom) {
+    if (bottom && first_x) || (left && last_y) {
         return Some(Target::Place(Place::LowerLeft));
     }
-    if corner(near_right, near_bottom) {
+    if (bottom && last_x) || (right && last_y) {
         return Some(Target::Place(Place::LowerRight));
     }
 
@@ -703,34 +722,84 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn snap_targets_are_the_zones_and_the_corner_squares() {
+    fn the_middle_half_of_an_edge_is_the_half_or_the_maximization() {
         let place = |p| Some(Target::Place(p));
+        // The zone is 8 pixels deep along the left and the right edge.
         assert_eq!(target_at((0, 400), SCREEN), place(Place::Left));
         assert_eq!(target_at((7, 400), SCREEN), place(Place::Left));
         assert_eq!(target_at((8, 400), SCREEN), None);
         assert_eq!(target_at((1279, 400), SCREEN), place(Place::Right));
         assert_eq!(target_at((1272, 400), SCREEN), place(Place::Right));
+        assert_eq!(target_at((1271, 400), SCREEN), None);
+        // Along the top edge the middle half, from 320 to 959, maximizes.
         assert_eq!(target_at((640, 0), SCREEN), Some(Target::Top));
+        assert_eq!(target_at((320, 7), SCREEN), Some(Target::Top));
+        assert_eq!(target_at((959, 7), SCREEN), Some(Target::Top));
         assert_eq!(target_at((640, 8), SCREEN), None);
+        // The bottom edge gives no target away from the corners.
         assert_eq!(target_at((640, 799), SCREEN), None);
+        assert_eq!(target_at((320, 799), SCREEN), None);
+        assert_eq!(target_at((959, 799), SCREEN), None);
     }
 
     #[test]
-    fn a_corner_square_is_part_of_the_zones_that_it_touches() {
+    fn the_first_and_the_last_quarter_of_an_edge_are_the_quarter_of_its_corner() {
         let place = |p| Some(Target::Place(p));
-        assert_eq!(target_at((0, 0), SCREEN), place(Place::UpperLeft));
-        assert_eq!(target_at((31, 3), SCREEN), place(Place::UpperLeft));
-        assert_eq!(target_at((3, 31), SCREEN), place(Place::UpperLeft));
-        assert_eq!(target_at((1279, 0), SCREEN), place(Place::UpperRight));
-        assert_eq!(target_at((2, 799), SCREEN), place(Place::LowerLeft));
+        // Along the left edge the quarters end at 200 and 600.
+        assert_eq!(target_at((3, 0), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((3, 199), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((3, 200), SCREEN), place(Place::Left));
+        assert_eq!(target_at((3, 599), SCREEN), place(Place::Left));
+        assert_eq!(target_at((3, 600), SCREEN), place(Place::LowerLeft));
+        assert_eq!(target_at((3, 799), SCREEN), place(Place::LowerLeft));
+
+        // The right edge, the same.
+        assert_eq!(target_at((1276, 199), SCREEN), place(Place::UpperRight));
+        assert_eq!(target_at((1276, 200), SCREEN), place(Place::Right));
+        assert_eq!(target_at((1276, 599), SCREEN), place(Place::Right));
+        assert_eq!(target_at((1276, 600), SCREEN), place(Place::LowerRight));
+
+        // Along the top edge they end at 320 and 960, and the corner's
+        // quarter takes precedence over the maximization there.
+        assert_eq!(target_at((0, 3), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((319, 3), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((320, 3), SCREEN), Some(Target::Top));
+        assert_eq!(target_at((960, 3), SCREEN), place(Place::UpperRight));
+        assert_eq!(target_at((1279, 3), SCREEN), place(Place::UpperRight));
+
+        // Along the bottom edge only the quarters at the corners are targets.
+        assert_eq!(target_at((0, 799), SCREEN), place(Place::LowerLeft));
+        assert_eq!(target_at((319, 799), SCREEN), place(Place::LowerLeft));
+        assert_eq!(target_at((960, 799), SCREEN), place(Place::LowerRight));
         assert_eq!(target_at((1279, 799), SCREEN), place(Place::LowerRight));
-        assert_eq!(target_at((1250, 799), SCREEN), place(Place::LowerRight));
-        // Inside a square but not at an edge zone.
-        assert_eq!(target_at((20, 20), SCREEN), place(Place::UpperLeft));
-        assert_eq!(target_at((20, 790), SCREEN), place(Place::LowerLeft));
-        // Away from the corner squares the top edge is the top target.
-        assert_eq!(target_at((33, 3), SCREEN), Some(Target::Top));
-        assert_eq!(target_at((33, 799), SCREEN), None);
+        assert_eq!(target_at((319, 792), SCREEN), place(Place::LowerLeft));
+        assert_eq!(target_at((319, 791), SCREEN), None);
+    }
+
+    #[test]
+    fn a_place_inside_the_output_is_no_target() {
+        // The squares at the corners that the earlier rules had are gone: only
+        // the 8 pixels along the edges count.
+        assert_eq!(target_at((20, 20), SCREEN), None);
+        assert_eq!(target_at((31, 31), SCREEN), None);
+        assert_eq!(target_at((20, 790), SCREEN), None);
+        assert_eq!(target_at((640, 400), SCREEN), None);
+        assert_eq!(target_at((0, 0), (0, 0)), None);
+    }
+
+    #[test]
+    fn the_quarters_of_an_edge_follow_its_length_also_where_it_does_not_divide() {
+        let place = |p| Some(Target::Place(p));
+        // 1001 wide: the first quarter is below 250.25 and the last starts at
+        // 750.75.
+        let screen = (1001, 801);
+        assert_eq!(target_at((250, 3), screen), place(Place::UpperLeft));
+        assert_eq!(target_at((251, 3), screen), Some(Target::Top));
+        assert_eq!(target_at((750, 3), screen), Some(Target::Top));
+        assert_eq!(target_at((751, 3), screen), place(Place::UpperRight));
+        // On a screen as small as the zones the corners still win.
+        assert_eq!(target_at((3, 6), (16, 16)), place(Place::UpperLeft));
+        assert_eq!(target_at((12, 6), (16, 16)), place(Place::UpperRight));
     }
 
     #[test]
