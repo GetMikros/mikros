@@ -770,26 +770,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_that_loses_its_slot_to_a_dropped_window_keeps_its_frame() {
-        let mut server = server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
-        server.raise(1);
-        server.place_window(2, Place::Right);
-        server.raise(2);
-        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
-
-        // The window 3 is dropped on the top of the slot of the window 2,
-        // which has no slot to take and leaves the group where it is.
-        server.drop_on_slots(3, (900, 10), false);
-        assert_eq!(frame(&server, 3), rect(643, 6, 631, 788));
-        assert_eq!(server.with_window(2, |w| w.place.slot()).flatten(), None);
-        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
-        assert_eq!(server.windows.tiles.count(), 1);
-        // The windows of the group are next to each other in the stack.
-        assert!(server.groups_are_contiguous());
-    }
-
-    #[test]
     fn a_held_half_is_not_split_for_another_window() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Top);
@@ -879,23 +859,23 @@ mod tests {
     }
 
     #[test]
-    fn an_untorn_member_released_outside_every_slot_returns_to_its_slot() {
+    fn a_move_that_ends_at_no_target_keeps_an_untorn_member_and_floats_a_torn_one() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Left);
         server.raise(1);
         server.place_window(2, Place::Right);
         server.raise(2);
 
-        // Moved a little and released where no slot is, the window keeps its
-        // slot, and a torn one leaves its group with the frame that it has
-        // (MIKSPEC-0074.R63).
+        // Moved a little, the window is in its slot again, and a torn one
+        // leaves its group with the frame that it has (MIKSPEC-0110.R5).
         server.move_window(2, 700, 40);
-        server.drop_on_slots(2, (3, 3), false);
+        server.end_in_place(2, false);
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+        assert_eq!(server.group_mates(2), vec![1]);
 
         server.move_window(2, 700, 40);
-        server.drop_on_slots(2, (3, 3), true);
+        server.end_in_place(2, true);
         assert_eq!(frame(&server, 2).x, 700);
         assert_eq!(server.group_mates(2), Vec::<SurfaceId>::new());
         assert_eq!(server.group_mates(1), Vec::<SurfaceId>::new());
@@ -933,50 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn the_release_that_a_point_gives_is_known_without_changing_anything() {
-        use super::super::drops::{Part, Release};
-        let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
-        server.raise(1);
-        server.place_window(2, Place::Right);
-        server.raise(2);
-        let slot = |id| {
-            server
-                .with_window(id, |w| w.place.slot())
-                .flatten()
-                .unwrap()
-        };
-        let (left, right) = (slot(1), slot(2));
-        let before = (frame(&server, 1), frame(&server, 2));
-
-        // The window 2 holds the right slot: its top keeps it, the top of
-        // the left slot takes it, a band of the left slot divides it, and
-        // the middle of the left slot and a place outside every slot keep
-        // it for an untorn window and take it out of its group when torn.
-        assert_eq!(server.release_at(2, (950, 10), true), Release::Keep);
-        assert_eq!(server.release_at(2, (300, 10), false), Release::Take(left));
-        assert_eq!(
-            server.release_at(2, (20, 400), false),
-            Release::Divide(left, Part::Left)
-        );
-        assert_eq!(server.release_at(2, (320, 400), false), Release::Keep);
-        assert_eq!(server.release_at(2, (320, 400), true), Release::Leave);
-        assert_eq!(server.release_at(2, (3, 3), false), Release::Keep);
-        assert_eq!(server.release_at(2, (3, 3), true), Release::Leave);
-        assert_ne!(left, right);
-
-        // A window that holds no slot never keeps one.
-        let mut other = self::server(&[1, 2, 3]);
-        other.place_window(1, Place::Left);
-        other.raise(1);
-        other.place_window(2, Place::Right);
-        other.raise(2);
-        assert_eq!(other.release_at(3, (320, 400), false), Release::Leave);
-        assert_eq!((frame(&server, 1), frame(&server, 2)), before);
-    }
-
-    #[test]
-    fn a_member_released_over_its_own_slot_is_next_to_its_group_in_the_stack() {
+    fn a_member_that_ends_its_move_in_its_slot_is_next_to_its_group_in_the_stack() {
         let mut server = server(&[1, 2, 3]);
         server.place_window(1, Place::Left);
         server.raise(1);
@@ -988,7 +925,7 @@ mod tests {
         // (MIKSPEC-0074.R66).
         server.raise(3);
         server.raise(2);
-        server.drop_on_slots(2, (950, 10), false);
+        server.end_in_place(2, false);
         assert!(server.groups_are_contiguous());
         assert_eq!(server.group_mates(2), vec![1]);
     }
@@ -1070,20 +1007,31 @@ mod tests {
     }
 
     #[test]
-    fn a_torn_move_that_is_cancelled_returns_the_window_to_its_slot() {
+    fn a_move_that_ends_without_a_release_ends_where_the_window_is() {
         let mut server = server(&[1, 2]);
         server.place_window(1, Place::Left);
         server.raise(1);
         server.place_window(2, Place::Right);
         server.raise(2);
 
+        // Short of the tear the window is in its slot again.
         server.pointer_motion(900.0, 400.0, 1);
         server.start_move(2, 0x110);
-        server.pointer_motion(900.0, 500.0, 2);
-        assert_ne!(frame(&server, 2).width, 631);
+        server.pointer_motion(860.0, 400.0, 2);
         server.end_grabs();
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
         assert_eq!(server.group_mates(2), vec![1]);
+
+        // Past it the window floats, with its free size, and snaps to
+        // nothing (MIKSPEC-0074.R31).
+        server.pointer_motion(900.0, 400.0, 3);
+        server.start_move(2, 0x110);
+        server.pointer_motion(900.0, 500.0, 4);
+        let floating = frame(&server, 2);
+        assert_ne!(floating.width, 631);
+        server.end_grabs();
+        assert_eq!(frame(&server, 2), floating);
+        assert_eq!(server.group_mates(2), Vec::<SurfaceId>::new());
     }
 
     #[test]
@@ -1100,7 +1048,7 @@ mod tests {
     }
 
     #[test]
-    fn a_torn_member_released_on_the_middle_of_its_own_slot_leaves_its_group() {
+    fn a_torn_member_that_ends_its_move_floats_with_its_free_size() {
         let mut server = server(&[1, 2]);
         let free = frame(&server, 2);
         server.place_window(1, Place::Left);
@@ -1108,15 +1056,6 @@ mod tests {
         server.place_window(2, Place::Right);
         server.raise(2);
 
-        // The middle of the slot that it holds keeps it only for a window
-        // that is untorn; the top of it keeps it for both.
-        server.drop_on_slots(2, (950, 400), false);
-        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
-        server.drop_on_slots(2, (950, 10), true);
-        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
-        assert_eq!(server.group_mates(2), vec![1]);
-
-        server.move_window(2, 650, 20);
         server.set_frame(
             2,
             Rect {
@@ -1125,12 +1064,78 @@ mod tests {
                 ..free
             },
         );
-        server.drop_on_slots(2, (950, 400), true);
+        server.end_in_place(2, true);
         assert_eq!(server.group_mates(1), Vec::<SurfaceId>::new());
         assert_eq!(
             (frame(&server, 2).width, frame(&server, 2).height),
             (free.width, free.height)
         );
+    }
+
+    #[test]
+    fn a_window_that_holds_no_slot_stays_where_a_move_ends() {
+        let mut server = server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+
+        server.move_window(3, 500, 300);
+        let before = frame(&server, 3);
+        server.end_in_place(3, false);
+        server.end_in_place(3, true);
+        assert_eq!(frame(&server, 3), before);
+        assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn a_release_over_a_slot_of_a_group_snaps_to_nothing() {
+        let mut server = server(&[1, 2, 3]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+
+        // The window 3 is released over the top of the slot of the window 2,
+        // and over the middle of the slot of the window 1: no snap target is
+        // there, so it stays where it is and the group is as it was.
+        for point in [(950.0, 10.0), (320.0, 400.0)] {
+            server.move_window(3, 400, 300);
+            let before = frame(&server, 3);
+            server.pointer_motion(450.0, 320.0, 1);
+            server.start_move(3, 0x110);
+            server.pointer_motion(point.0, point.1, 2);
+            assert!(server.end_move(0x110));
+            assert_eq!(server.group_mates(1), vec![2]);
+            assert_eq!(server.group_mates(3), Vec::<SurfaceId>::new());
+            assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+            assert_ne!(frame(&server, 3), before);
+        }
+    }
+
+    #[test]
+    fn a_member_released_away_from_every_target_is_in_its_slot_again() {
+        let mut server = server(&[1, 2]);
+        server.place_window(1, Place::Left);
+        server.raise(1);
+        server.place_window(2, Place::Right);
+        server.raise(2);
+
+        // Moved 60 pixels, short of the tear, and released in the middle.
+        server.pointer_motion(900.0, 400.0, 1);
+        server.start_move(2, 0x110);
+        server.pointer_motion(840.0, 400.0, 2);
+        assert!(server.end_move(0x110));
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+        assert_eq!(server.group_mates(2), vec![1]);
+
+        // Moved past the tear it floats where it is released.
+        server.pointer_motion(900.0, 400.0, 3);
+        server.start_move(2, 0x110);
+        server.pointer_motion(500.0, 500.0, 4);
+        assert!(server.end_move(0x110));
+        assert_eq!(server.group_mates(2), Vec::<SurfaceId>::new());
+        assert_eq!(server.group_mates(1), Vec::<SurfaceId>::new());
     }
 
     #[test]

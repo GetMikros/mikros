@@ -1,92 +1,12 @@
-//! Where a window goes when the user releases it after a move
-//! (MIKSPEC-0074.R63): into its own slot again, into the slot of a tile group
-//! under the pointer, into half of such a slot, or nowhere.
+//! Where a window goes when a move ends where no snap target gives it a
+//! placement (MIKSPEC-0110.R5): into its own slot again, or out of its
+//! group.
 
 use super::layout::Direction;
 use super::tiles::Slot;
-use super::{Rect, Server, SurfaceId};
-
-/// The height of the top of a slot over which a released window takes the
-/// slot, in logical pixels.
-const TOP: i32 = 32;
-
-/// A group of the output has at most this many slots to be divided.
-const DIVIDABLE_BELOW: usize = 4;
-
-/// Where in a slot a point lies, for the rules of a release.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Part {
-    /// The top 32 pixels of the slot, or the slot when it is empty.
-    Take,
-    /// The left, right or lower band, which divide the slot.
-    Left,
-    Right,
-    Lower,
-    /// Nowhere that a rule covers.
-    Elsewhere,
-}
-
-/// The part of the slot `rect` that `point` lies in, when the slot has a
-/// window (`empty` false) or none: the top, then the bands of the left and
-/// right quarter of its width over its whole height and the lower quarter of
-/// its height between them.
-pub(super) fn part_at(rect: Rect, point: (i32, i32), empty: bool) -> Part {
-    let (x, y) = (point.0 - rect.x, point.1 - rect.y);
-    if empty || y < TOP {
-        return Part::Take;
-    }
-    if x < rect.width / 4 {
-        Part::Left
-    } else if x >= rect.width - rect.width / 4 {
-        Part::Right
-    } else if y >= rect.height - rect.height / 4 {
-        Part::Lower
-    } else {
-        Part::Elsewhere
-    }
-}
-
-/// What the release of a moved window does where no snap target is
-/// (MIKSPEC-0074.R63).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Release {
-    /// The window keeps the slot that it holds.
-    Keep,
-    /// The window leaves its group, keeping the frame that it has.
-    Leave,
-    /// The window takes the slot, exchanging with the window that holds it.
-    Take(Slot),
-    /// The window splits the slot and takes the part given by `Part`.
-    Divide(Slot, Part),
-}
+use super::{Server, SurfaceId};
 
 impl Server {
-    /// The slot of a tile group at `point` and its rectangle, the one of the
-    /// group whose window lies highest first.
-    fn slot_at(&self, point: (i32, i32)) -> Option<(Slot, Rect)> {
-        let area = self.work_area();
-        let order: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
-        let height = |slot: Slot| {
-            let members = self.windows.tiles.members(slot.group);
-            order.iter().rposition(|s| members.contains(s))
-        };
-
-        let mut found: Vec<(Slot, Rect)> = self
-            .windows
-            .tiles
-            .all(area)
-            .into_iter()
-            .filter(|(_, r)| {
-                point.0 >= r.x
-                    && point.0 < r.x + r.width
-                    && point.1 >= r.y
-                    && point.1 < r.y + r.height
-            })
-            .collect();
-        found.sort_by_key(|(slot, _)| std::cmp::Reverse(height(*slot)));
-        found.into_iter().next()
-    }
-
     /// Fits the window of `surface` to the slot that it holds: its frame
     /// and its client's size.
     pub(super) fn fit_to_slot(&mut self, surface: SurfaceId) {
@@ -149,19 +69,6 @@ impl Server {
         self.fit_to_slot(surface);
     }
 
-    /// Divides the slot `slot`, which has a window, by the band `part`: the
-    /// window of `surface` takes the part on the side of the band, which is
-    /// the first part for the left band and the second for the others, and
-    /// the slot that it held stays empty. The other part is kept for the
-    /// window that held `slot` (MIKSPEC-0074.R63).
-    fn divide_slot(&mut self, surface: SurfaceId, slot: Slot, part: Part) {
-        let direction = match part {
-            Part::Lower => Direction::Horizontal,
-            _ => Direction::Vertical,
-        };
-        self.carve_slot(surface, slot, direction, part == Part::Left);
-    }
-
     /// Divides the slot `slot` in two by `direction`, and the window of
     /// `surface` takes the first part when `first` is set and the second
     /// otherwise. The slot that it held stays empty, and the other part is
@@ -208,50 +115,22 @@ impl Server {
         }
     }
 
-    /// Applies the rules of a release of the window of `surface` with the
-    /// pointer at `point` where no snap target is (MIKSPEC-0074.R63).
-    pub(super) fn drop_on_slots(&mut self, surface: SurfaceId, point: (i32, i32), torn: bool) {
-        match self.release_at(surface, point, torn) {
-            Release::Keep => self.fit_to_slot(surface),
-            Release::Leave => self.leave_group(surface),
-            Release::Take(slot) => self.take_slot(surface, slot),
-            Release::Divide(slot, part) => self.divide_slot(surface, slot, part),
+    /// Ends the move of the window of `surface` where no snap target gives it
+    /// a placement: a window that was not torn and holds a slot is in it
+    /// again, and a torn one is a floating window with the frame that it has
+    /// and leaves its group (MIKSPEC-0110.R5). A window that holds no slot
+    /// stays where it is.
+    pub(super) fn end_in_place(&mut self, surface: SurfaceId, torn: bool) {
+        let holds = self.with_window(surface, |w| w.place.slot().is_some());
+        if holds != Some(true) {
+            return;
         }
-        // A window that got a slot goes next to the windows of its group
-        // (MIKSPEC-0074.R66).
-        self.gather_group(surface);
-    }
-
-    /// What a release of the window of `surface` with the pointer at
-    /// `point` does where no snap target is, without doing it
-    /// (MIKSPEC-0074.R63).
-    pub(super) fn release_at(&self, surface: SurfaceId, point: (i32, i32), torn: bool) -> Release {
-        let held = self.with_window(surface, |w| w.place.slot()).flatten();
-        let stays = if held.is_some() && !torn {
-            Release::Keep
+        if torn {
+            self.leave_group(surface);
         } else {
-            Release::Leave
-        };
-        let Some((slot, rect)) = self.slot_at(point) else {
-            return stays;
-        };
-
-        // Over the top or a band of the slot that it holds, the window keeps
-        // it. Over the middle, an untorn window keeps it and a torn one
-        // leaves its group.
-        if Some(slot) == held {
-            let keep = part_at(rect, point, false) != Part::Elsewhere || !torn;
-            return if keep { Release::Keep } else { Release::Leave };
+            self.fit_to_slot(surface);
         }
-        let occupant = self.windows.tiles.occupant(slot);
-        let part = part_at(rect, point, occupant.is_none());
-        let dividable = self.windows.tiles.slot_count(slot.group) < DIVIDABLE_BELOW;
-
-        match part {
-            Part::Take => Release::Take(slot),
-            Part::Left | Part::Right | Part::Lower if dividable => Release::Divide(slot, part),
-            _ => stays,
-        }
+        self.gather_group(surface);
     }
 
     /// The window of `surface` leaves its tile group and becomes a free
@@ -261,38 +140,5 @@ impl Server {
         // where it was before it was snapped.
         self.take_restore(surface);
         self.unsnap(surface);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rect() -> Rect {
-        Rect {
-            x: 100,
-            y: 50,
-            width: 400,
-            height: 300,
-        }
-    }
-
-    #[test]
-    fn the_top_of_a_slot_and_an_empty_slot_are_taken() {
-        assert_eq!(part_at(rect(), (300, 50), false), Part::Take);
-        assert_eq!(part_at(rect(), (300, 82), false), Part::Elsewhere);
-        assert_eq!(part_at(rect(), (300, 200), true), Part::Take);
-        // The top comes before the bands.
-        assert_eq!(part_at(rect(), (101, 60), false), Part::Take);
-    }
-
-    #[test]
-    fn the_bands_are_the_outer_quarters_and_the_lower_quarter_between() {
-        assert_eq!(part_at(rect(), (150, 200), false), Part::Left);
-        assert_eq!(part_at(rect(), (199, 349), false), Part::Left);
-        assert_eq!(part_at(rect(), (200, 200), false), Part::Elsewhere);
-        assert_eq!(part_at(rect(), (400, 200), false), Part::Right);
-        assert_eq!(part_at(rect(), (300, 280), false), Part::Lower);
-        assert_eq!(part_at(rect(), (300, 270), false), Part::Elsewhere);
     }
 }

@@ -1236,16 +1236,17 @@ mod tests {
     }
 
     #[test]
-    fn a_window_released_over_an_empty_slot_takes_it_and_joins_the_group() {
+    fn a_window_released_at_the_left_edge_takes_the_empty_left_slot_of_its_group() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         chord(&mut server, &[125, 106]);
         assert_eq!(frame(&server), (643, 6, 631, 788));
-        // The left slot of its group is empty: a move there takes it.
+        // The left slot of its group is empty: the target of the left edge
+        // gives it that slot (MIKSPEC-0110.R10).
         server.pointer_motion(900.0, 400.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
-        server.pointer_motion(300.0, 400.0, 4);
+        server.pointer_motion(0.0, 400.0, 4);
         server.pointer_button(0x110, false, 5);
 
         assert_eq!(frame(&server), (6, 6, 631, 788));
@@ -1254,6 +1255,28 @@ mod tests {
             Some(super::super::layout::Place::Left)
         );
         assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn a_window_released_over_the_empty_slot_of_its_group_away_from_the_edges_floats() {
+        let mut server = Server::new();
+        let (_, surface) = with_focused_window(&mut server);
+        chord(&mut server, &[125, 106]);
+        // No snap target lies over the empty slot, and the move is long
+        // enough to tear the window: it floats where it is released
+        // (MIKSPEC-0110.R5).
+        server.pointer_motion(900.0, 400.0, 1);
+        server.keyboard_key(125, true, 2, Default::default());
+        server.pointer_button(0x110, true, 3);
+        server.pointer_motion(300.0, 400.0, 4);
+        server.pointer_button(0x110, false, 5);
+
+        assert_eq!(server.place_of(surface), None);
+        assert_eq!(
+            server.with_window(surface, |w| w.place.slot()).flatten(),
+            None
+        );
+        assert_ne!(frame(&server), (6, 6, 631, 788));
     }
 
     #[test]

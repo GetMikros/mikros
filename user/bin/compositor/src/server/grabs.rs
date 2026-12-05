@@ -184,13 +184,12 @@ impl Server {
         }
     }
 
-    /// A move ends without a release: a torn window of a slot goes back to
-    /// it (MIKSPEC-0074.R63), and the probe of its tear ends
-    /// (MIKSPEC-0074.R70).
+    /// A move ends without a release, because its pointer went away: the
+    /// window is where it is and snaps to nothing, so that a window that was
+    /// not torn is in its slot and a torn one floats (MIKSPEC-0074.R31,
+    /// MIKSPEC-0110.R5), and the probe of its tear ends (MIKSPEC-0074.R70).
     fn cancel_move(&mut self, moving: Move) {
-        if moving.torn {
-            self.fit_to_slot(moving.surface);
-        }
+        self.end_in_place(moving.surface, moving.torn);
         self.end_move_probe(moving.surface, false);
     }
 
@@ -338,18 +337,26 @@ impl Server {
         self.pointer.grab = None;
         let sent_before = self.last_sent(moving.surface);
         // A window released at a snap target of the output is snapped or
-        // maximized (MIKSPEC-0074.R65).
+        // maximized (MIKSPEC-0110.R10).
         let screen = self.screen.unwrap_or((0, 0));
 
         match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
             Some(Target::Place(place)) => {
+                let held = self
+                    .with_window(moving.surface, |w| w.place.slot())
+                    .flatten();
                 self.place_window_with(moving.surface, place, moving.torn);
+                // A target that gives no placement leaves a window that was
+                // not torn in its slot (MIKSPEC-0110.R5).
+                let now = self
+                    .with_window(moving.surface, |w| w.place.slot())
+                    .flatten();
+                if !moving.torn && held.is_some() && now == held {
+                    self.end_in_place(moving.surface, false);
+                }
             }
             Some(Target::Top) => self.maximize_window(moving.surface),
-            None => {
-                let point = (self.pointer.x as i32, self.pointer.y as i32);
-                self.drop_on_slots(moving.surface, point, moving.torn);
-            }
+            None => self.end_in_place(moving.surface, moving.torn),
         }
         self.end_move_probe(
             moving.surface,
