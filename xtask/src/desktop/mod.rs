@@ -955,11 +955,10 @@ pub fn run_with(
             what,
         )?;
 
-        // The layout picker: a move of this window, which accepts every slot,
-        // with Super and the primary button, to the middle of the top edge
-        // shows the panel below it, 8 pixels from the edge, and Escape ends
-        // the move with the window back in the right slot (MIKSPEC-0110.R21,
-        // MIKSPEC-0110.R22). Super is held by the same command as Escape,
+        // The layout picker (MIKSPEC-0110.R21, MIKSPEC-0110.R22): this window
+        // is moved with Super and the primary button to the middle of the top
+        // edge, the screen is checked for the panel, and Escape ends the move
+        // with the window back in the right slot. Super is held by the same command as Escape,
         // which comes after HOLD; a key sent in another command would wait
         // behind the hold, and Super comes up at 3 HOLD.
         const PICKER_HOLD: u64 = 2000;
@@ -967,6 +966,8 @@ pub fn run_with(
         scenario::monitor(&socket, &format!("sendkey meta_l-esc {PICKER_HOLD}"))?;
         let pressed = Instant::now();
         std::thread::sleep(Duration::from_millis(300));
+        let before = scenario::screen_dump(&socket, &dump)?;
+        fs::write(dir.join("before-picker.ppm"), &before)?;
         scenario::monitor(&socket, "mouse_button 1")?;
         pointer_by(
             &socket,
@@ -977,11 +978,20 @@ pub fn run_with(
 
         let held = scenario::screen_dump(&socket, &dump)?;
         fs::write(dir.join("picker.ppm"), &held)?;
-        // Inside the padding of the panel, away from the pointer's arrow and
-        // from the thumbnails and the line around the panel.
-        let shown = pixel(&held, (width / 2 - 100, 12));
-        if shown.is_none_or(|p| near(p, WALLPAPER, TOLERANCE)) {
-            bail!("the layout picker is not shown at the top edge during a move: {shown:?}");
+        // The panel is 728 pixels wide at 1280, centred, so its left edge is at
+        // width / 2 - 364; the sample is 4 pixels in, in the padding beside the
+        // first thumbnail and below the rounded corner. The dragged window
+        // follows the pointer and its frame starts at about x 325, so the
+        // sample is outside it. The pixel must differ from the one before the
+        // move and from the wallpaper.
+        const PICKER_SAMPLE_DX: usize = 364 - 4;
+        let sample = (width / 2 - PICKER_SAMPLE_DX, 40);
+        let (was, shown) = (pixel(&before, sample), pixel(&held, sample));
+        let differs = |a: Option<[u8; 3]>, b: [u8; 3]| a.is_some_and(|p| !near(p, b, 8));
+        if !differs(shown, WALLPAPER) || was.is_none_or(|w| !differs(shown, w)) {
+            bail!(
+                "the layout picker is not shown at the top edge during a move: {was:?} then {shown:?}"
+            );
         }
 
         // Escape comes down at HOLD; the button is let go after it, and the
