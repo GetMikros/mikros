@@ -1252,15 +1252,13 @@ mod tests {
         commit_buffer(&mut server, surface, (700, 500));
         server.probe_committed(surface);
 
-        // The pointer keeps its relative place in the frame, along its width
-        // and along its height (MIKSPEC-0110.R18). It was 14 of 788 pixels
-        // down the maximized frame.
+        // The pointer keeps its relative place along the width and its
+        // distance from the top edge (MIKSPEC-0074.R70).
         let frame = server.windows()[0].frame;
         assert_eq!((frame.width, frame.height), (700, 500));
         let (was, now) = (640 - before.x, 640 - frame.x);
         assert!((now * before.width - was * frame.width).abs() <= before.width);
-        assert!((8..=9).contains(&(20 - frame.y)), "{}", 20 - frame.y);
-        assert!((20 - before.y) >= 9);
+        assert_eq!(20 - frame.y, 20 - before.y);
         assert!(
             server.surfaces[&surface]
                 .xdg
@@ -1272,36 +1270,36 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_keeps_its_fraction_of_the_height_in_a_frame_that_is_shorter() {
+    fn the_pointer_keeps_its_distance_from_the_top_of_a_frame_that_is_shorter() {
         let mut server = Server::new();
         server.set_clock(1_000);
         let (client, surface) = maximized_with_buffer(&mut server);
 
-        // The pointer is 14 of 788 pixels down the maximized frame; the
-        // answer is a frame only 15 pixels high, so that the pointer is at
-        // the same fraction of it (MIKSPEC-0110.R18).
+        // The pointer is 20 pixels down a title bar; the answer is a frame
+        // only 15 pixels high, so that the pointer is kept at its last row
+        // (MIKSPEC-0074.R70).
         let serial = moved_from_maximized(&mut server, &client, surface);
         client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
         commit_buffer(&mut server, surface, (700, 15));
         server.probe_committed(surface);
         let frame = server.windows()[0].frame;
         assert_eq!(frame.height, 15);
-        assert_eq!(20 - frame.y, 0);
+        assert_eq!(20 - frame.y, 14);
     }
 
     #[test]
-    fn a_move_from_low_in_a_maximized_window_keeps_the_fraction_of_the_height() {
+    fn a_move_from_low_in_a_maximized_window_starts_with_the_pointer_in_its_frame() {
         let mut server = Server::new();
         server.set_clock(1_000);
         let (_client, surface) = maximized_with_buffer(&mut server);
 
-        // The grab is 694 of 788 pixels down the maximized frame, and the
-        // first frame is 533 high (MIKSPEC-0110.R18).
+        // The grab is 700 pixels down a frame of 788, below the first frame
+        // of 533: the pointer is kept at its last row (MIKSPEC-0074.R70).
         server.pointer_motion(640.0, 700.0, 1);
         server.start_move(surface, 0x110);
         let frame = server.windows()[0].frame;
         assert_eq!(frame.height, 533);
-        assert_eq!(700 - frame.y, 469);
+        assert_eq!(700 - frame.y, 532);
         assert!(
             server
                 .pointer

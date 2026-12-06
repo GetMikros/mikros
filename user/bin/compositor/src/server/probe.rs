@@ -233,7 +233,8 @@ impl Server {
                 self.restore_window(surface);
             }
             Case::LeaveFullscreen => self.leave_fullscreen(surface),
-            Case::Tear | Case::MoveStart => self.answer_in_move(surface, size),
+            Case::Tear => self.answer_in_move(surface, size, true),
+            Case::MoveStart => self.answer_in_move(surface, size, false),
         }
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.free_size = None;
