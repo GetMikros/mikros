@@ -132,6 +132,18 @@ pub(super) struct Handle {
     offset: i32,
 }
 
+impl Handle {
+    /// The axis of the line that the drag moves.
+    pub(super) fn axis(&self) -> Axis {
+        self.axis
+    }
+
+    /// The number of the line that the drag moves.
+    pub(super) fn index(&self) -> usize {
+        self.index
+    }
+}
+
 /// The rectangle of a gap widened to `across` pixels across and centered on
 /// it, along its whole length.
 fn widened(rect: Rect, vertical: bool, across: i32) -> Rect {

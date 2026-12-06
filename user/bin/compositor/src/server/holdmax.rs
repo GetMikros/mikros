@@ -367,4 +367,48 @@ mod tests {
         server.keyboard_key(ESCAPE, true, 0, Default::default());
         assert!(!server.keyboard.swallowed.contains(&ESCAPE));
     }
+
+    #[test]
+    fn a_handle_drag_holds_only_the_windows_that_the_moved_line_changes() {
+        let mut server = server();
+        // Window 3 takes the lower right quarter and window 2 the upper
+        // right one, so that the horizontal line has two windows at it and
+        // window 1, which has the whole left half, none.
+        server.snap(2, cell::UR);
+        server.raise(2);
+        server.snap(3, cell::LR);
+        let horizontal = server.windows.tiles.handles(server.work_area());
+        assert!(!horizontal.is_empty());
+        let mut line = horizontal
+            .iter()
+            .find(|(_, l)| l.axis == super::super::grid::Axis::Horizontal)
+            .map(|(_, l)| l.rect)
+            .expect("a horizontal handle");
+        line.x += line.width / 2;
+        server.pointer_motion(f64::from(line.x), f64::from(line.y + line.height / 2), 1);
+        server.pointer_button(BTN_LEFT, true, 2);
+        assert!(server.pointer.handle().is_some());
+
+        assert!(server.moved_or_resized(2));
+        assert!(server.moved_or_resized(3));
+        assert!(!server.moved_or_resized(1));
+        server.maximize_requested(1, true);
+        assert!(maximized(&server, 1));
+    }
+
+    #[test]
+    fn a_resize_of_a_slot_holds_only_the_window_and_the_windows_at_the_line_it_moves() {
+        let mut server = server();
+        server.snap(2, cell::UR);
+        server.raise(2);
+        server.snap(3, cell::LR);
+        // The lower right window resized at its top edge moves the horizontal
+        // line: window 2 is above it, window 1 has no edge on it.
+        server.pointer_motion(900.0, 600.0, 1);
+        server.start_resize(3, 1, BTN_LEFT);
+        assert!(server.pointer.resizing().is_some());
+        assert!(server.moved_or_resized(3));
+        assert!(server.moved_or_resized(2));
+        assert!(!server.moved_or_resized(1));
+    }
 }

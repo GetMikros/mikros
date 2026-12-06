@@ -84,7 +84,7 @@ impl Tiled {
 
 /// The lines along the edges `edges` of the region `cells` of `grid`: an
 /// edge of the bounds has none (MIKSPEC-0110.R25).
-fn lines_of_edges(grid: &Grid, cells: Cells, edges: u32) -> Vec<(Axis, usize)> {
+pub(super) fn lines_of_edges(grid: &Grid, cells: Cells, edges: u32) -> Vec<(Axis, usize)> {
     let wanted = [
         (LEFT, stretch::line_left(grid, cells)),
         (RIGHT, stretch::line_right(grid, cells)),

@@ -123,6 +123,16 @@ fn extent(grid: &Grid, cells: Cells) -> (usize, usize, usize, usize) {
     )
 }
 
+/// Whether the region of `cells` has an edge on the line `index` of `axis`,
+/// so that the region changes when the line moves.
+pub fn has_edge_on(grid: &Grid, cells: Cells, axis: Axis, index: usize) -> bool {
+    let (left, right, top, bottom) = extent(grid, cells);
+    match axis {
+        Axis::Vertical => right == index || left == index + 1,
+        Axis::Horizontal => bottom == index || top == index + 1,
+    }
+}
+
 /// The line that lies along the left edge of the region of `cells`, none
 /// when that edge is an edge of the bounds.
 pub fn line_left(grid: &Grid, cells: Cells) -> Option<(Axis, usize)> {

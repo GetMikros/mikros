@@ -5,6 +5,7 @@
 
 use super::grabs::{BOTTOM, RIGHT, resize_frame};
 use super::grid::Axis;
+use super::resize::lines_of_edges;
 use super::solve::Arrow;
 use super::stretch;
 use super::{Server, SurfaceId};
@@ -200,20 +201,43 @@ impl Server {
         }
     }
 
-    /// Whether the pointer grab that goes on holds the window of `surface`:
-    /// it resizes it, or moves a line of the group whose region it holds.
-    pub(super) fn grab_holds(&self, surface: SurfaceId) -> bool {
-        let group = match &self.pointer.grab {
+    /// The group whose lines the pointer grab that goes on moves, and the
+    /// lines, for a handle drag or a resize of a window of a group.
+    fn grab_lines(&self) -> Option<(u32, Vec<(Axis, usize)>)> {
+        match &self.pointer.grab {
             Some(super::seat::Grab::Resize(r)) => {
-                if r.surface == surface {
-                    return true;
-                }
-                r.tiled.map(|t| t.group)
+                let t = r.tiled?;
+                Some((t.group, lines_of_edges(&t.grid, t.cells, r.edges)))
             }
-            Some(super::seat::Grab::Handle(h)) => Some(h.group),
+            Some(super::seat::Grab::Handle(h)) => Some((h.group, vec![(h.axis(), h.index())])),
             _ => None,
+        }
+    }
+
+    /// Whether the pointer grab that goes on holds the window of `surface`:
+    /// it resizes it, or moves a line that the window's region has an edge
+    /// on (MIKSPEC-0110.R30).
+    pub(super) fn grab_holds(&self, surface: SurfaceId) -> bool {
+        if self
+            .pointer
+            .resizing()
+            .is_some_and(|r| r.surface == surface)
+        {
+            return true;
+        }
+        let Some((group, lines)) = self.grab_lines() else {
+            return false;
         };
-        group.is_some_and(|g| self.windows.tiles.members(g).contains(&surface))
+        let Some(grid) = self.windows.tiles.grid(group) else {
+            return false;
+        };
+        let seats = self.windows.tiles.seats(group);
+        seats.iter().any(|&(window, cells)| {
+            window == surface
+                && lines
+                    .iter()
+                    .any(|&(axis, index)| stretch::has_edge_on(&grid, cells, axis, index))
+        })
     }
 
     /// Whether a keyboard resize that goes on has resized the window of `id`.
