@@ -4,6 +4,7 @@
 //! (MIKSPEC-0110.R13) and which the ghost of a hovered slot shows through
 //! `preview::preview_of` (MIKSPEC-0110.R22).
 
+use super::Rect;
 use super::grid::Kind;
 use super::solve::{self, Intent, Lines, State, Want, WindowId, cell::*};
 
@@ -83,6 +84,178 @@ pub fn shown_slots(state: &State, window: WindowId) -> Vec<(usize, Vec<usize>)> 
         .collect()
 }
 
+/// How far below the top edge of the output the panel is, its padding, and
+/// the radius of its corners, in logical pixels (MIKSPEC-0110.R29).
+const PANEL_TOP: i32 = 8;
+const PADDING: i32 = 8;
+pub const PANEL_RADIUS: i32 = 12;
+
+/// The size of a thumbnail, and the space between thumbnails and between the
+/// slots in one (MIKSPEC-0110.R29).
+const THUMB: (i32, i32) = (64, 40);
+const THUMB_GAP: i32 = 8;
+const SLOT_GAP: i32 = 2;
+
+/// How far a point may lie outside a slot and still be over it.
+const SLOP: i32 = 1;
+
+// TODO(MIKSPEC-0110.R29): the radius of the corners of a slot is not fixed.
+pub const SLOT_RADIUS: i32 = 3;
+
+/// A slot of the picker as drawn: its number in its arrangement and where it
+/// is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlotRect {
+    pub slot: usize,
+    pub rect: Rect,
+}
+
+/// A thumbnail of the picker: its arrangement, where it is and the slots in
+/// it that the window can have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thumb {
+    pub arrangement: usize,
+    pub rect: Rect,
+    pub slots: Vec<SlotRect>,
+}
+
+/// The panel of the picker: where it is, and its thumbnails.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Panel {
+    pub rect: Rect,
+    pub thumbs: Vec<Thumb>,
+}
+
+/// Where the column and row edges of an arrangement of `kind` lie in a
+/// thumbnail of `size`, by cell numbers: the edges across and down.
+fn edges(want: &Want, size: (i32, i32)) -> (Vec<i32>, Vec<i32>) {
+    let cut = |total: i32, ratio: f64| (f64::from(total) * ratio).round() as i32;
+    match want.kind {
+        Kind::Thirds => (
+            vec![0, cut(size.0, 1.0 / 3.0), cut(size.0, 2.0 / 3.0), size.0],
+            vec![0, size.1],
+        ),
+        _ => {
+            let first = match want.lines {
+                Lines::First(f) => f,
+                Lines::Even => 0.5,
+            };
+            (
+                vec![0, cut(size.0, first), size.0],
+                vec![0, size.1 / 2, size.1],
+            )
+        }
+    }
+}
+
+/// The rectangle of the slot `want` in the thumbnail at `thumb`, which has
+/// `SLOT_GAP` pixels to the slots beside it and none to the thumbnail's edge.
+pub fn slot_rect(thumb: Rect, want: &Want) -> Rect {
+    let (across, down) = edges(want, (thumb.width, thumb.height));
+    let columns = across.len() - 1;
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for c in (0..columns * (down.len() - 1)).filter(|c| want.cells & (1 << c) != 0) {
+        let (column, row) = (c % columns, c / columns);
+        x0 = x0.min(across[column]);
+        x1 = x1.max(across[column + 1]);
+        y0 = y0.min(down[row]);
+        y1 = y1.max(down[row + 1]);
+    }
+
+    // Half of the gap is taken from each side that another slot lies on.
+    let half = SLOT_GAP / 2;
+    let (left, top) = (if x0 > 0 { half } else { 0 }, if y0 > 0 { half } else { 0 });
+    let right = if x1 < thumb.width { half } else { 0 };
+    let bottom = if y1 < thumb.height { half } else { 0 };
+    Rect {
+        x: thumb.x + x0 + left,
+        y: thumb.y + y0 + top,
+        width: (x1 - x0 - left - right).max(1),
+        height: (y1 - y0 - top - bottom).max(1),
+    }
+}
+
+/// The panel for the arrangements `shown` (see `shown_slots`) in an output of
+/// `output` size, or none when nothing is shown: centered, `PANEL_TOP` below
+/// the top edge, with the thumbnails in a row that wraps when the panel would
+/// be wider than 80 percent of the output (MIKSPEC-0110.R29).
+pub fn panel(output: (i32, i32), shown: &[(usize, Vec<usize>)]) -> Option<Panel> {
+    if shown.is_empty() || output.0 <= 0 {
+        return None;
+    }
+    let limit = output.0 * 4 / 5;
+    let per_row = ((limit - 2 * PADDING + THUMB_GAP) / (THUMB.0 + THUMB_GAP)).max(1) as usize;
+    let (columns, rows) = (
+        shown.len().min(per_row) as i32,
+        shown.len().div_ceil(per_row) as i32,
+    );
+    // TODO(MIKSPEC-0110.R29): the distance between rows is not fixed, and
+    // nor is where a short last row starts; it starts at the left.
+    let width = 2 * PADDING + columns * THUMB.0 + (columns - 1) * THUMB_GAP;
+    let height = 2 * PADDING + rows * THUMB.1 + (rows - 1) * THUMB_GAP;
+    // TODO(MIKSPEC-0110.R29): a panel wider than the output is not placed.
+    let rect = Rect {
+        x: (output.0 - width) / 2,
+        y: PANEL_TOP,
+        width,
+        height,
+    };
+
+    let thumbs = shown
+        .iter()
+        .enumerate()
+        .map(|(n, (arrangement, slots))| {
+            let (column, row) = ((n % per_row) as i32, (n / per_row) as i32);
+            let at = Rect {
+                x: rect.x + PADDING + column * (THUMB.0 + THUMB_GAP),
+                y: rect.y + PADDING + row * (THUMB.1 + THUMB_GAP),
+                width: THUMB.0,
+                height: THUMB.1,
+            };
+            thumb_of(*arrangement, slots, at)
+        })
+        .collect();
+    Some(Panel { rect, thumbs })
+}
+
+/// The thumbnail of `arrangement` at `at`, with the slots `slots` of it.
+fn thumb_of(arrangement: usize, slots: &[usize], at: Rect) -> Thumb {
+    let wants = ARRANGEMENTS[arrangement].slots;
+    let slots = slots.iter().map(|&slot| SlotRect {
+        slot,
+        rect: slot_rect(at, &wants[slot]),
+    });
+    Thumb {
+        arrangement,
+        rect: at,
+        slots: slots.collect(),
+    }
+}
+
+impl Panel {
+    /// Whether `point` is over the panel.
+    pub fn contains(&self, point: (i32, i32)) -> bool {
+        within(self.rect, point, 0)
+    }
+
+    /// The arrangement and slot that `point` is over: within the rectangle of
+    /// a slot widened by `SLOP` (MIKSPEC-0110.R29).
+    pub fn slot_at(&self, point: (i32, i32)) -> Option<(usize, usize)> {
+        self.thumbs.iter().find_map(|thumb| {
+            let hit = thumb.slots.iter().find(|s| within(s.rect, point, SLOP));
+            hit.map(|s| (thumb.arrangement, s.slot))
+        })
+    }
+}
+
+/// Whether `point` is within `rect` widened by `by` on every side.
+fn within(rect: Rect, point: (i32, i32), by: i32) -> bool {
+    point.0 >= rect.x - by
+        && point.0 < rect.x + rect.width + by
+        && point.1 >= rect.y - by
+        && point.1 < rect.y + rect.height + by
+}
+
 /// How long the pointer rests on the maximize button before the picker
 /// shows, in the units of the server's clock (MIKSPEC-0110.R21).
 const REST: u64 = 1000;
@@ -128,6 +301,20 @@ pub struct Visibility {
 }
 
 impl Visibility {
+    /// Hides the picker, and starts the rest on the button again.
+    pub fn dismiss(&mut self) {
+        self.cause = None;
+        self.resting_since = None;
+    }
+
+    /// When the rest on the button that is under way shows the picker, in
+    /// the units of the server's clock.
+    pub fn rest_ends(&self) -> Option<u64> {
+        self.resting_since
+            .filter(|_| self.cause.is_none())
+            .map(|since| since + REST)
+    }
+
     /// Takes the state of the pointer at `now` and says whether the picker
     /// shows.
     pub fn step(&mut self, input: Input, now: u64) -> bool {
@@ -251,6 +438,107 @@ mod tests {
         assert!(shown.contains(&(6, vec![0])));
     }
 
+    fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn all_shown() -> Vec<(usize, Vec<usize>)> {
+        (0..ARRANGEMENTS.len())
+            .map(|a| (a, (0..ARRANGEMENTS[a].slots.len()).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn the_panel_is_centered_8_pixels_below_the_top_with_a_padding_of_8() {
+        let panel = panel((1280, 800), &all_shown()).unwrap();
+        // Ten thumbnails of 64 with 8 between and 8 padding on both sides.
+        assert_eq!(panel.rect, rect(276, 8, 728, 56));
+        assert_eq!(panel.thumbs[0].rect, rect(284, 16, 64, 40));
+        assert_eq!(panel.thumbs[1].rect, rect(356, 16, 64, 40));
+        assert_eq!(panel.thumbs[9].rect, rect(284 + 9 * 72, 16, 64, 40));
+        assert_eq!(super::super::picker::panel((1280, 800), &[]), None);
+    }
+
+    #[test]
+    fn the_row_wraps_when_the_panel_would_be_wider_than_80_percent_of_the_output() {
+        // 80 percent of 800 is 640: eight thumbnails fit, two go below.
+        let panel = panel((800, 600), &all_shown()).unwrap();
+        assert_eq!(panel.rect, rect(108, 8, 584, 104));
+        assert_eq!(panel.thumbs[7].rect.y, 16);
+        assert_eq!(panel.thumbs[8].rect, rect(116, 64, 64, 40));
+        assert_eq!(panel.thumbs[9].rect, rect(188, 64, 64, 40));
+        // A panel of exactly 80 percent does not wrap: 16 + 8 * 64 + 7 * 8.
+        let eight: Vec<_> = all_shown().into_iter().take(8).collect();
+        assert_eq!(
+            super::super::picker::panel((730, 600), &eight)
+                .unwrap()
+                .rect
+                .height,
+            56
+        );
+        assert_eq!(
+            super::super::picker::panel((729, 600), &eight)
+                .unwrap()
+                .rect
+                .height,
+            104
+        );
+    }
+
+    #[test]
+    fn the_slots_of_a_thumbnail_are_2_pixels_apart_and_fill_its_edges() {
+        let thumb = rect(100, 50, 64, 40);
+        let at = |a: usize, s: usize| slot_rect(thumb, &ARRANGEMENTS[a].slots[s]);
+        assert_eq!(at(0, 0), rect(100, 50, 31, 40));
+        assert_eq!(at(0, 1), rect(133, 50, 31, 40));
+        assert_eq!(at(1, 0), rect(100, 50, 64, 19));
+        assert_eq!(at(1, 1), rect(100, 71, 64, 19));
+        // 70 percent of 64 is at 45.
+        assert_eq!(at(2, 0), rect(100, 50, 44, 40));
+        assert_eq!(at(2, 1), rect(146, 50, 18, 40));
+        // Four quarters.
+        assert_eq!(at(8, 0), rect(100, 50, 31, 19));
+        assert_eq!(at(8, 3), rect(133, 71, 31, 19));
+        // Thirds: cuts at 21 and 43.
+        assert_eq!(at(9, 0), rect(100, 50, 20, 40));
+        assert_eq!(at(9, 1), rect(122, 50, 20, 40));
+        assert_eq!(at(9, 2), rect(144, 50, 20, 40));
+    }
+
+    #[test]
+    fn a_slot_is_hit_within_one_pixel_of_its_rectangle() {
+        let panel = panel((1280, 800), &all_shown()).unwrap();
+        let first = panel.thumbs[0].slots[0].rect;
+        assert_eq!(panel.slot_at((first.x, first.y)), Some((0, 0)));
+        assert_eq!(panel.slot_at((first.x - 1, first.y - 1)), Some((0, 0)));
+        assert_eq!(panel.slot_at((first.x - 2, first.y)), None);
+        // The right edge is one pixel past the slot, and the gap's other
+        // half belongs to the slot on the right.
+        let edge = first.x + first.width;
+        assert_eq!(panel.slot_at((edge, first.y + 5)), Some((0, 0)));
+        assert_eq!(panel.slot_at((edge + 1, first.y + 5)), Some((0, 1)));
+        assert!(panel.contains((first.x, first.y)));
+        assert!(!panel.contains((panel.rect.x - 1, first.y)));
+        assert_eq!(panel.slot_at((0, 0)), None);
+    }
+
+    #[test]
+    fn a_thumbnail_has_only_the_slots_that_are_shown() {
+        let shown = vec![(2, vec![1]), (8, vec![0, 3])];
+        let panel = panel((1280, 800), &shown).unwrap();
+        assert_eq!(panel.thumbs.len(), 2);
+        assert_eq!(panel.thumbs[0].slots.len(), 1);
+        assert_eq!(panel.thumbs[0].slots[0].slot, 1);
+        assert_eq!(panel.thumbs[1].slots.len(), 2);
+        let point = (panel.thumbs[1].rect.x + 60, panel.thumbs[1].rect.y + 35);
+        assert_eq!(panel.slot_at(point), Some((8, 3)));
+    }
+
     fn input(moving: bool, at_top: bool, over_picker: bool, over_button: bool) -> Input {
         Input {
             moving,
@@ -288,6 +576,19 @@ mod tests {
         // Over the picker it stays, and over neither it goes.
         assert!(picker.step(input(false, false, true, false), 1200));
         assert!(!picker.step(input(false, false, false, false), 1300));
+    }
+
+    #[test]
+    fn a_dismissed_picker_goes_and_the_rest_starts_again() {
+        let mut picker = Visibility::default();
+        picker.step(input(false, false, false, true), 0);
+        assert_eq!(picker.rest_ends(), Some(1000));
+        assert!(picker.step(input(false, false, false, true), 1000));
+        assert_eq!(picker.rest_ends(), None);
+        picker.dismiss();
+        assert!(!picker.step(input(false, false, true, false), 1100));
+        assert!(!picker.step(input(false, false, false, true), 1200));
+        assert_eq!(picker.rest_ends(), Some(2200));
     }
 
     #[test]
