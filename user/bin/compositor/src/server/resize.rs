@@ -718,4 +718,18 @@ mod tests {
         server.pointer_button(BTN_LEFT, false, 4);
         assert!(!resizing(&server, 1) && !resizing(&server, 2));
     }
+
+    #[test]
+    fn super_and_the_secondary_button_move_the_lines_of_the_nearest_corner() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::UL)], (600.0, 350.0));
+        let slot = slot_of(&server, 1);
+        server.keyboard_key(125, true, 0, Default::default());
+        server.pointer_button(super::super::grabs::BTN_RIGHT, true, 2);
+        assert!(server.pointer.resizing().is_some());
+        server.pointer_motion(650.0, 390.0, 3);
+        server.pointer_button(super::super::grabs::BTN_RIGHT, false, 4);
+        assert_eq!(frame_of(&server, 1), area(6, 6, 681, 431));
+        assert_eq!(slot_of(&server, 1), slot);
+    }
 }

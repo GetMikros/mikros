@@ -653,6 +653,27 @@ mod tests {
     }
 
     #[test]
+    fn a_torn_member_released_at_the_target_of_its_own_region_is_in_its_slot_again() {
+        let mut server = server(&[1, 2]);
+        server.snap(1, cell::LEFT);
+        server.raise(1);
+        server.snap(2, cell::RIGHT);
+        server.raise(2);
+
+        // The move tears the window, and the right edge gives the region that
+        // it holds: it keeps it, with the frame of its slot.
+        server.pointer_motion(900.0, 400.0, 1);
+        server.start_move(2, 0x110);
+        server.pointer_motion(1200.0, 300.0, 2);
+        assert_ne!(frame(&server, 2).width, 631);
+        server.pointer_motion(1279.0, 400.0, 3);
+        assert!(server.end_move(0x110));
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+        assert_eq!(server.group_mates(2), vec![1]);
+        assert_consistent(&server);
+    }
+
+    #[test]
     fn a_member_dragged_to_the_other_edge_exchanges_with_its_mate() {
         let mut server = server(&[1, 2]);
         server.snap(1, cell::LEFT);
