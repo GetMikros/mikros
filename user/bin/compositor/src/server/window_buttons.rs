@@ -256,7 +256,7 @@ impl Server {
 mod tests {
     use super::super::tests::TestClient;
     use super::*;
-    use crate::wayland::protocols::{wl_compositor, wl_registry};
+    use crate::wayland::protocols::{wl_compositor, wl_pointer, wl_registry, wl_seat};
     use crate::wayland::wire::NewId;
 
     fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
@@ -677,5 +677,56 @@ mod tests {
             Some(super::super::solve::cell::LEFT)
         );
         assert!(server.picker().is_none());
+    }
+
+    /// The buttons that the client of the window 7 got from its pointer 12,
+    /// as pairs of the button and its state.
+    fn buttons_got(server: &mut Server, client: &TestClient) -> Vec<(u32, u32)> {
+        let events = client.events(server, &|id| match id {
+            11 => &wl_seat::EVENTS,
+            12 => &wl_pointer::EVENTS,
+            7 => &xdg_toplevel::EVENTS,
+            6 => &crate::wayland::protocols::xdg_surface::EVENTS,
+            9 => &mikros_toplevel_buttons_v1::EVENTS,
+            _ => &wl_registry::EVENTS,
+        });
+        let number = |a: &Arg| match a {
+            Arg::Uint(n) => *n,
+            _ => u32::MAX,
+        };
+        events
+            .iter()
+            .filter(|e| (e.0, e.1) == (12, 3))
+            .map(|e| (number(&e.2[2]), number(&e.2[3])))
+            .collect()
+    }
+
+    #[test]
+    fn the_release_of_a_press_on_the_picker_is_not_the_clients() {
+        let (mut server, client, surface) = with_buttons();
+        client.bind(&mut server, 2, &wl_seat::INTERFACE, 11);
+        client.send(&mut server, 11, 0, vec![Arg::NewId(NewId(12))]);
+        server.set_clock(10_000);
+        server.pointer_motion(118.0, 80.0, 1);
+        assert!(server.picker().is_none());
+        server.set_clock(11_000);
+        let slot = server.picker().unwrap().panel.thumbs[0].slots[0].rect;
+        // The window lies under the panel, so that the client has the pointer
+        // over it.
+        server.set_frame(surface, rect(0, 0, 1280, 800));
+        server.pointer_motion(f64::from(slot.x + 2), f64::from(slot.y + 2), 2);
+        client.drain(&mut server);
+
+        server.pointer_button(0x110, true, 3);
+        server.pointer_button(0x110, false, 4);
+        assert_eq!(buttons_got(&mut server, &client), vec![]);
+
+        // The next click is the client's.
+        server.pointer_button(0x110, true, 6);
+        server.pointer_button(0x110, false, 7);
+        assert_eq!(
+            buttons_got(&mut server, &client),
+            vec![(0x110, 1), (0x110, 0)]
+        );
     }
 }

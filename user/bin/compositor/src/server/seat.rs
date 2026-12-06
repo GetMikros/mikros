@@ -83,6 +83,9 @@ pub struct Pointer {
     /// The button of a window over its content that the primary button holds
     /// down, as the window and the index of the button.
     pub(super) button_down: Option<(SurfaceId, u32)>,
+    /// The button whose press over the layout picker the compositor took,
+    /// until its release, which is the compositor's too.
+    picker_button: Option<u32>,
     /// What the pointer holds: a window that it moves, a window that it
     /// resizes or the handle of a tile group that it drags. It holds at most
     /// one of them, and it ends in `Server::finish_grab`.
@@ -603,6 +606,9 @@ impl Server {
         }
 
         self.pointer.pressed.retain(|&b| b != button);
+        if self.pointer.picker_button == Some(button) {
+            self.pointer.picker_button = None;
+        }
         let to = self.pointer.press_client.remove(&button).flatten();
         if self
             .pointer
@@ -645,8 +651,14 @@ impl Server {
             self.other_key_pressed();
         }
 
-        // A press over the layout picker is the compositor's.
+        // A press over the layout picker is the compositor's, and so is the
+        // release that ends it.
         if pressed && self.press_picker(button) {
+            self.pointer.picker_button = Some(button);
+            return;
+        }
+        if !pressed && self.pointer.picker_button == Some(button) {
+            self.pointer.picker_button = None;
             return;
         }
         // A press on a button over the content of a window is the compositor's
