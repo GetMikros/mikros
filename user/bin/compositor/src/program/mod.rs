@@ -640,6 +640,14 @@ impl Compositor {
                 let server = self.server.borrow();
                 (server.fills(), server.fills_animating())
             };
+            // The outlines of the ghosts of pending intents, in the accent,
+            // and whether frames must follow each other while they fade
+            // (MIKSPEC-0110.R22).
+            let (outlines, accent, previews_animating) = {
+                let server = self.server.borrow();
+                let outlines = server.outlines();
+                (outlines, server.theme().accent, server.previews_animating())
+            };
 
             {
                 let mut store = self.store.borrow_mut();
@@ -656,6 +664,20 @@ impl Compositor {
                     .collect();
                 if drawn != store.fills_drawn {
                     store.fills_drawn = drawn;
+                    store.damaged_all = true;
+                }
+
+                let wanted: Vec<_> = outlines
+                    .iter()
+                    .map(|o| (o.rect.width, o.rect.height, o.radius, accent))
+                    .collect();
+                store.ensure_outlines(&self.renderer, &wanted);
+                let drawn: Vec<(Rect, i32, u32)> = outlines
+                    .iter()
+                    .map(|o| (o.rect, o.radius, o.opacity.to_bits()))
+                    .collect();
+                if drawn != store.outlines_drawn {
+                    store.outlines_drawn = drawn;
                     store.damaged_all = true;
                 }
             }
@@ -937,6 +959,30 @@ impl Compositor {
                 let last_of = |root| surfaces.iter().rposition(|(r, _)| *r == root);
                 let placed: Vec<Option<usize>> =
                     gap_fills.iter().map(|f| last_of(f.above)).collect();
+                let placed_outlines: Vec<Option<usize>> =
+                    outlines.iter().map(|o| last_of(o.above)).collect();
+
+                // The outline of a preview is a picture of its own size, in
+                // the accent, drawn over the windows (MIKSPEC-0110.R22).
+                let outline_layer = |i: usize| {
+                    let o = &outlines[i];
+                    let key = (o.rect.width, o.rect.height, o.radius, accent);
+                    let pixels = store.outlines.get(&key)?.pixels()?;
+                    let size = (o.rect.width, o.rect.height);
+                    Some(Layer {
+                        pixels,
+                        x: o.rect.x,
+                        y: o.rect.y,
+                        size,
+                        extent: size,
+                        source: None,
+                        under: Under::Haze,
+                        haze: &[],
+                        blur: &[],
+                        opacity: o.opacity,
+                        clip: None,
+                    })
+                };
 
                 for (i, (_, layer)) in surfaces.into_iter().enumerate() {
                     layers.push(layer);
@@ -945,6 +991,13 @@ impl Compositor {
                             && let Some(fill) = fill_layers(n)
                         {
                             layers.extend(fill);
+                        }
+                    }
+                    for (n, at) in placed_outlines.iter().enumerate() {
+                        if *at == Some(i)
+                            && let Some(outline) = outline_layer(n)
+                        {
+                            layers.push(outline);
                         }
                     }
                 }
@@ -969,7 +1022,9 @@ impl Compositor {
                     flat: haze::flat(store.look.scheme),
                     translucent: haze::translucent(store.look.scheme),
                 };
-                let fading = haze.as_ref().is_some_and(|h| h.fade < 1.0) || fills_animating;
+                let fading = haze.as_ref().is_some_and(|h| h.fade < 1.0)
+                    || fills_animating
+                    || previews_animating;
 
                 // The image is drawn and shown where it lacks something,
                 // which a new output lacks all of; an image that lacks

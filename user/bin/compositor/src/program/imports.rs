@@ -23,6 +23,10 @@ const LINEAR: u64 = 0;
 /// The kernel's object type of a timeline.
 const OBJECT_TIMELINE: u32 = 14;
 
+/// How many pictures of outlines of previews are kept before those that a
+/// frame does not want are forgotten.
+const OUTLINES_KEPT: usize = 12;
+
 /// The imported buffers and timelines, by the IDs the server knows them by,
 /// and the output's wallpaper and haze.
 #[derive(Default)]
@@ -39,6 +43,11 @@ pub struct Store {
     /// The fills that the last frame drew, which a frame draws all of the
     /// output again when they change.
     pub fills_drawn: Vec<(Rect, u32)>,
+    /// The pictures of the outlines of previews, by size, radius and colour.
+    pub outlines: BTreeMap<(i32, i32, i32, [u8; 3]), HostBuffer>,
+    /// The outlines that the last frame drew, which a frame draws all of the
+    /// output again when they change.
+    pub outlines_drawn: Vec<(Rect, i32, u32)>,
     /// Whether the haze changed, which changes all of the output.
     pub damaged_all: bool,
     /// The size of the mode of the output, which the wallpaper is scaled
@@ -199,6 +208,45 @@ impl Store {
                 self.fills.insert(key, picture);
             }
             Err(e) => mikros_rt::log!(Error, "compositor: making a fill: {e:?}"),
+        }
+    }
+
+    /// Makes the pictures of the outlines `wanted`, which are the size, the
+    /// radius and the colour of each, where there are none yet, and forgets
+    /// those that a frame does not want when many are kept: a drag shows
+    /// outlines of a few sizes, but the output and the accent change them
+    /// over time.
+    pub fn ensure_outlines(&mut self, renderer: &Renderer, wanted: &[(i32, i32, i32, [u8; 3])]) {
+        for &key in wanted {
+            if self.outlines.contains_key(&key) {
+                continue;
+            }
+            let (width, height, radius, colour) = key;
+            let pixels = crate::fills::outline(width, height, radius, colour);
+            match renderer.host_picture(&pixels, width as u32, height as u32, true) {
+                Ok(picture) => {
+                    self.outlines.insert(key, picture);
+                }
+                Err(e) => mikros_rt::log!(Error, "compositor: making an outline: {e:?}"),
+            }
+        }
+        if self.outlines.len() > OUTLINES_KEPT {
+            self.forget_outlines_but(renderer, wanted);
+        }
+    }
+
+    /// Forgets the pictures of outlines that are not `wanted`.
+    fn forget_outlines_but(&mut self, renderer: &Renderer, wanted: &[(i32, i32, i32, [u8; 3])]) {
+        let old: Vec<_> = self
+            .outlines
+            .keys()
+            .filter(|k| !wanted.contains(k))
+            .copied()
+            .collect();
+        for key in old {
+            if let Some(picture) = self.outlines.remove(&key) {
+                renderer.forget_host(picture);
+            }
         }
     }
 

@@ -76,9 +76,105 @@ pub fn pixels(width: i32, height: i32, vertical: bool) -> Vec<u32> {
     out
 }
 
+/// The width of the line of the outline of a preview, in logical pixels.
+/// The width of the line, and the radii of the outlines, are choices of the
+/// compositor.
+pub const OUTLINE: i32 = 2;
+
+/// The pixels of the outline of a rectangle of `width` by `height` pixels
+/// whose corners have the radius `radius`, drawn in `colour`: premultiplied
+/// ARGB8888, rows of `width`, a line of `OUTLINE` pixels along the edge, the
+/// inside and the outside see-through.
+pub fn outline(width: i32, height: i32, radius: i32, colour: [u8; 3]) -> Vec<u32> {
+    let radius = (radius as f32).min(width.min(height) as f32 / 2.0);
+    let half = (width as f32 / 2.0, height as f32 / 2.0);
+    let mut out = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
+
+    for y in 0..height {
+        for x in 0..width {
+            // The signed distance from the centre of the pixel to the
+            // rounded rectangle: negative inside.
+            let q = (
+                (x as f32 + 0.5 - half.0).abs() - (half.0 - radius),
+                (y as f32 + 0.5 - half.1).abs() - (half.1 - radius),
+            );
+            let d = q.0.max(0.0).hypot(q.1.max(0.0)) + q.0.max(q.1).min(0.0) - radius;
+
+            // The line lies between `OUTLINE` pixels inside the edge and the
+            // edge, with a pixel's width of coverage at each side.
+            let inner = (d + OUTLINE as f32 + 0.5).clamp(0.0, 1.0);
+            let outer = (0.5 - d).clamp(0.0, 1.0);
+            let alpha = inner * outer;
+
+            let channel = |c: u8| (f32::from(c) * alpha).round() as u32;
+            let byte = (alpha * 255.0).round() as u32;
+            out.push(
+                (byte << 24)
+                    | (channel(colour[0]) << 16)
+                    | (channel(colour[1]) << 8)
+                    | channel(colour[2]),
+            );
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_outline_is_a_line_along_the_edge_with_rounded_corners() {
+        let (w, h) = (40, 30);
+        let pixels = outline(w, h, 10, [200, 100, 50]);
+        assert_eq!(pixels.len() as i32, w * h);
+        let at = |x: i32, y: i32| pixels[(y * w + x) as usize];
+
+        // The middle of each edge is the colour, whole.
+        for (x, y) in [
+            (20, 0),
+            (20, 1),
+            (20, 28),
+            (20, 29),
+            (0, 15),
+            (1, 15),
+            (38, 15),
+        ] {
+            let pixel = at(x, y);
+            assert_eq!(pixel >> 24, 255, "{x},{y}: {pixel:x}");
+            assert_eq!((pixel >> 16) & 0xff, 200);
+        }
+        // The inside is see-through, and so is the very corner, which the
+        // radius cuts off.
+        assert_eq!(at(20, 15), 0);
+        assert_eq!(at(20, 3), 0);
+        assert_eq!(at(0, 0), 0);
+        assert_eq!(at(w - 1, h - 1), 0);
+        // The curve is on the way: a pixel on the arc is partly covered.
+        let arc = at(2, 2);
+        assert!(
+            arc >> 24 > 0 && arc >> 24 < 255 || at(3, 3) >> 24 > 0,
+            "{arc:x}"
+        );
+    }
+
+    #[test]
+    fn the_outline_is_premultiplied_and_never_brighter_than_its_colour() {
+        for pixel in outline(24, 24, 6, [10, 20, 30]) {
+            let alpha = pixel >> 24;
+            for shift in [16, 8, 0] {
+                assert!((pixel >> shift) & 0xff <= alpha, "{pixel:x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rectangle_smaller_than_its_radius_is_still_an_outline() {
+        let pixels = outline(8, 6, 10, [255, 255, 255]);
+        assert!(pixels.iter().any(|p| p >> 24 == 255));
+        assert_eq!(pixels[(3 * 8 + 4) as usize], 0);
+        assert!(outline(0, 0, 6, [1, 2, 3]).is_empty());
+    }
 
     fn at(pixels: &[u32], width: i32, x: i32, y: i32) -> u32 {
         pixels[(y * (width + 2 * MARGIN) + x) as usize]
