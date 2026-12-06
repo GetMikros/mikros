@@ -3027,6 +3027,23 @@ mod tests {
     }
 
     #[test]
+    fn the_pages_of_the_settings_app_come_from_the_shared_folder_alone() {
+        let root = crate::workspace_root();
+        let manifest = std::fs::read_to_string(root.join("user/services/settingsvc/Cargo.toml"));
+        assert!(!manifest.unwrap().contains("share"), "a second copy");
+
+        let members = settings_share(&root).unwrap();
+        let pages: Vec<_> = members
+            .iter()
+            .filter(|(name, _)| name.ends_with("pages.yaml"))
+            .collect();
+
+        assert_eq!(pages.len(), 1, "{pages:?}");
+        assert_eq!(pages[0].0, "system/share/settings/pages.yaml");
+        assert!(pages[0].1.is_file());
+    }
+
+    #[test]
     fn the_libraries_of_the_sdk_are_members_under_their_sonames() {
         let library = |name: &str, major: u32| crate::components::SdkLibrary {
             package: format!("mikros-{name}"),

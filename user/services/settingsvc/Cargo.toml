@@ -17,7 +17,6 @@ mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
 kind = "service"
 image = "system"
 manifest = "settingsvc.yaml"
-share = ["settings/pages.yaml"]
 
 # The parts that only run on Mikros are left out of the host's tests.
 [lints.rust]
