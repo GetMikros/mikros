@@ -29,12 +29,31 @@ pub(crate) fn write_if_changed(path: &Path, contents: &[u8]) -> Result<()> {
     fs::create_dir_all(dir)?;
 
     // Written beside the file and renamed, so that a run that stops half
-    // way leaves no partial file.
+    // way leaves no partial file. The name of the file written is the
+    // process's and the count's, so that two writers of the same path do
+    // not share it.
+    let part = part_name(path);
+    let written = fs::write(&part, contents)
+        .with_context(|| format!("writing {}", part.display()))
+        .and_then(|()| {
+            fs::rename(&part, path).with_context(|| format!("writing {}", path.display()))
+        });
+    if written.is_err() {
+        // A failed write leaves no file of this name behind.
+        let _ = fs::remove_file(&part);
+    }
+    written
+}
+
+/// The name of the file that is written beside `path` before it is renamed
+/// to `path`, which differs between calls and processes.
+fn part_name(path: &Path) -> std::path::PathBuf {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
     let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = std::path::PathBuf::from(part);
-    fs::write(&part, contents).with_context(|| format!("writing {}", part.display()))?;
-    fs::rename(&part, path).with_context(|| format!("writing {}", path.display()))
+    part.push(format!(".{}.{count}.part", std::process::id()));
+    std::path::PathBuf::from(part)
 }
 
 /// Copies the files below `from` to `to`, keeping their layout.
@@ -335,6 +354,39 @@ mikros_settings_next
         more.push("memcpy");
         let other = library(Some(name), &["libc.dlib"], &more);
         assert!(check_shared_library(name, &other, &declared).is_err());
+    }
+
+    #[test]
+    fn two_writers_of_one_file_do_not_share_the_file_they_write_first() {
+        let path = Path::new("/x/libs/lib.dlib");
+        let (one, two) = (part_name(path), part_name(path));
+
+        assert_ne!(one, two);
+        for part in [&one, &two] {
+            assert_eq!(part.parent(), path.parent());
+            let name = part.file_name().unwrap().to_str().unwrap();
+            assert!(name.starts_with("lib.dlib."), "{name}");
+            assert!(name.ends_with(".part"), "{name}");
+        }
+    }
+
+    #[test]
+    fn writes_a_file_once_and_leaves_no_part_behind() {
+        let dir = std::env::temp_dir().join(format!("write-if-changed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let file = dir.join("a/b/file.txt");
+
+        write_if_changed(&file, b"one").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"one");
+        write_if_changed(&file, b"two").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"two");
+        let names: Vec<_> = fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["file.txt"]);
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
