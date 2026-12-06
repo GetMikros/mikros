@@ -3,7 +3,11 @@
 //! tested without a server. This part holds the cells and the shapes of the
 //! regions that windows hold.
 
-use super::grid::{Cells, Kind};
+use super::grid::{Cells, Grid, Kind};
+use super::{Rect, SurfaceId};
+
+pub type WindowId = SurfaceId;
+pub type GroupId = u32;
 
 /// The regions of a group of the type Quarters, as sets of cells, the cell
 /// of the row `r` and the column `c` being the bit `2 * r + c`.
@@ -105,6 +109,152 @@ pub fn arrangement_valid(kind: Kind, regions: &[Cells]) -> bool {
     true
 }
 
+/// The least and the greatest size that a window takes for its frame, where
+/// zero is no limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub min: (i32, i32),
+    pub max: (i32, i32),
+}
+
+impl Limits {
+    pub const NONE: Limits = Limits {
+        min: (0, 0),
+        max: (0, 0),
+    };
+
+    /// Whether a window with these limits can have `rect` for its frame
+    /// (MIKSPEC-0110.R2).
+    pub fn allows(&self, rect: Rect) -> bool {
+        let within = |size: i32, min: i32, max: i32| size >= min && (max == 0 || size <= max);
+        within(rect.width, self.min.0, self.max.0) && within(rect.height, self.min.1, self.max.1)
+    }
+}
+
+/// The region that a window holds in a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seat {
+    pub window: WindowId,
+    pub cells: Cells,
+}
+
+/// A tile group of an output: its grid and the regions that windows hold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub id: GroupId,
+    pub grid: Grid,
+    pub seats: Vec<Seat>,
+}
+
+impl Group {
+    /// Whether the regions that the windows hold can be held together.
+    pub fn valid(&self) -> bool {
+        let regions: Vec<Cells> = self.seats.iter().map(|s| s.cells).collect();
+        regions.len() <= 4 && arrangement_valid(self.grid.kind, &regions)
+    }
+
+    /// The region that `window` holds.
+    pub fn cells_of(&self, window: WindowId) -> Option<Cells> {
+        self.seats
+            .iter()
+            .find(|s| s.window == window)
+            .map(|s| s.cells)
+    }
+
+    /// The cells that the windows other than `window` hold.
+    pub fn held_except(&self, window: WindowId) -> Cells {
+        self.seats
+            .iter()
+            .filter(|s| s.window != window)
+            .fold(0, |all, s| all | s.cells)
+    }
+}
+
+/// What the solver needs to know of a window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowState {
+    pub id: WindowId,
+    pub frame: Rect,
+    pub limits: Limits,
+    /// The group whose region the window holds, which can be one that lies
+    /// on another output and is not in `State::groups`.
+    pub group: Option<GroupId>,
+    pub minimized: bool,
+    pub maximized: bool,
+    pub fullscreen: bool,
+}
+
+/// One output: its work area, its tile groups and its windows, lowest first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    pub area: Rect,
+    pub groups: Vec<Group>,
+    pub stack: Vec<WindowState>,
+}
+
+impl State {
+    pub fn window(&self, id: WindowId) -> Option<&WindowState> {
+        self.stack.iter().find(|w| w.id == id)
+    }
+
+    pub fn group(&self, id: GroupId) -> Option<&Group> {
+        self.groups.iter().find(|g| g.id == id)
+    }
+}
+
+/// How a change of the placement of a window is classified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// The window is where the intent puts it.
+    Keep,
+    Initial,
+    Expansion,
+    Contraction,
+    Relocation,
+    Exchange,
+    Transition,
+    Maximization,
+}
+
+/// The form of a maximization (MIKSPEC-0110.R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Standalone,
+    Local,
+}
+
+/// The group in which a window ends.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Home {
+    /// A group as it is, which the window joins or already is in.
+    Group(GroupId),
+    /// A new group with this grid.
+    New(Grid),
+    /// The group that the window is alone in, with another grid.
+    Remake(GroupId, Grid),
+}
+
+/// What a change of placement does, worked out in full before it is done.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub class: Class,
+    pub window: WindowId,
+    /// The group whose region the window gives up, which ends when no window
+    /// is left in it.
+    pub leaves: Option<GroupId>,
+    pub home: Home,
+    /// Every region of the home group that changes, the window's first.
+    pub seats: Vec<Seat>,
+    pub maximize: Option<Form>,
+}
+
+impl Plan {
+    /// Whether the window is neither maximized nor fullscreen after it.
+    pub fn ends_covering(&self) -> bool {
+        self.maximize.is_none()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::cell::*;
@@ -160,5 +310,55 @@ mod tests {
         assert!(!arrangement_valid(Kind::Quarters, &[UL | LR]));
         assert!(arrangement_valid(Kind::Thirds, &[third(0), third(2)]));
         assert!(!arrangement_valid(Kind::Thirds, &[third(1), third(1)]));
+    }
+
+    fn rect(width: i32, height: i32) -> Rect {
+        Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn limits_allow_a_frame_that_is_within_them() {
+        let limits = Limits {
+            min: (100, 50),
+            max: (400, 0),
+        };
+        assert!(limits.allows(rect(100, 50)));
+        assert!(limits.allows(rect(400, 5000)));
+        assert!(!limits.allows(rect(99, 60)));
+        assert!(!limits.allows(rect(401, 60)));
+        assert!(!limits.allows(rect(200, 49)));
+        assert!(Limits::NONE.allows(rect(1, 1)));
+    }
+
+    #[test]
+    fn a_group_knows_what_its_windows_hold() {
+        let group = Group {
+            id: 1,
+            grid: Grid::new(Kind::Quarters, rect(1000, 600)),
+            seats: vec![
+                Seat {
+                    window: 10,
+                    cells: LEFT,
+                },
+                Seat {
+                    window: 11,
+                    cells: UR,
+                },
+            ],
+        };
+        assert!(group.valid());
+        assert_eq!(group.cells_of(11), Some(UR));
+        assert_eq!(group.cells_of(12), None);
+        assert_eq!(group.held_except(10), UR);
+        assert_eq!(group.held_except(12), LEFT | UR);
+
+        let mut overlap = group.clone();
+        overlap.seats[1].cells = UL;
+        assert!(!overlap.valid());
     }
 }
