@@ -308,6 +308,8 @@ int panel(void)
 		mikros_shell_v1_get_panel(b.shell, surface, b.output, BOTTOM);
 	mikros_panel_v1_add_listener(panel, &panel_listener, &b);
 	mikros_panel_v1_set_thickness(panel, THICKNESS);
+	/* The bar keeps windows out of the space that it covers. */
+	mikros_panel_v1_set_exclusive(panel, 1);
 	wl_surface_commit(surface);
 	if (wl_display_roundtrip(display) < 0 || !b.configured || b.width == 0 ||
 	    b.height != THICKNESS)
