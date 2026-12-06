@@ -479,6 +479,19 @@ impl Server {
         stack.insert(to, window);
     }
 
+    /// Puts the window of `surface` directly below the window `above` in the
+    /// stacking order (MIKSPEC-0110.R11).
+    pub(super) fn place_below(&self, surface: SurfaceId, above: SurfaceId) {
+        self.windows();
+        let mut stack = self.windows.stack.borrow_mut();
+        let Some(at) = stack.iter().position(|w| w.surface == surface) else {
+            return;
+        };
+        let window = stack.remove(at);
+        let to = stack.iter().position(|w| w.surface == above);
+        stack.insert(to.unwrap_or(at), window);
+    }
+
     /// Gives the keyboard focus to the newest of the windows that were
     /// mapped with a right to it since the last call.
     pub(super) fn focus_new_windows(&mut self) {

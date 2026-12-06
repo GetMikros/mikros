@@ -117,6 +117,14 @@ impl Server {
             }
         }
 
+        // A window that the plan evicts is floating with its frame, and is
+        // directly below the window that took its place (MIKSPEC-0110.R11).
+        let evicted = plan.evicts.map(|(other, frame)| {
+            self.take_restore(other);
+            self.set_frame(other, frame);
+            other
+        });
+
         if covering && plan.ends_covering() {
             if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
                 xdg.maximized = false;
@@ -127,6 +135,9 @@ impl Server {
         }
 
         self.gather_group(surface);
+        if let Some(other) = evicted {
+            self.place_below(other, surface);
+        }
         self.fit_plan(plan, covering);
     }
 
@@ -304,6 +315,32 @@ mod tests {
         }
 
         assert!(server.groups_are_contiguous());
+    }
+
+    #[test]
+    fn a_swap_of_a_floating_window_evicts_the_window_of_the_slot() {
+        let mut server = server(&[1, 2, 3]);
+        server.snap(1, cell::LEFT);
+        server.raise(1);
+        server.snap(2, cell::RIGHT);
+        let own = frame(&server, 2);
+        server.set_frame(3, rect(700, 500, 100, 100));
+        let intent = Intent::Swap {
+            with: 2,
+            from: (40, 50),
+        };
+        assert!(server.apply_intent(3, intent));
+
+        let slot = |id| server.with_window(id, |w| w.place.slot()).flatten();
+        assert_eq!(slot(2), None);
+        assert_eq!(slot(3).map(|s| s.cells), Some(cell::RIGHT));
+        assert_eq!(frame(&server, 3), own);
+        assert_eq!(frame(&server, 2), rect(40, 50, own.width, own.height));
+        assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
+        let order: Vec<_> = server.windows().iter().map(|w| w.surface).collect();
+        let at = |id| order.iter().position(|&w| w == id).unwrap();
+        assert_eq!(at(2) + 1, at(3));
+        assert_eq!(server.windows.tiles.count(), 1);
     }
 
     #[test]
