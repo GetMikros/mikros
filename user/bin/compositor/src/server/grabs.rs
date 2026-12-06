@@ -192,6 +192,7 @@ impl Server {
             Some(Grab::Move(moving)) => self.cancel_move(moving),
             None => {}
         }
+        self.release_held_key_resizes();
     }
 
     /// Maximizes the window of `surface` for a snap target when that gives

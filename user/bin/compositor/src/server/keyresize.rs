@@ -19,8 +19,11 @@ const END_AFTER: u64 = 1_000;
 /// it ends.
 #[derive(Debug, Default)]
 pub(super) struct KeyResize {
-    until: u64,
+    until: Option<u64>,
     windows: Vec<SurfaceId>,
+    /// The windows that a pointer grab held when the deadline came; they get
+    /// their final sizes when the grab ends.
+    held: Vec<SurfaceId>,
 }
 
 impl Server {
@@ -55,7 +58,7 @@ impl Server {
 
         let until = self.clock() + END_AFTER;
         let key = self.key_resize.get_or_insert_with(KeyResize::default);
-        key.until = until;
+        key.until = Some(until);
         for id in moved {
             if !key.windows.contains(&id) {
                 key.windows.push(id);
@@ -138,24 +141,59 @@ impl Server {
         let due = self
             .key_resize
             .as_ref()
-            .is_some_and(|k| k.until <= self.clock());
-        if !due {
-            return;
+            .is_some_and(|k| k.until.is_some_and(|u| u <= self.clock()));
+        if due {
+            let windows = self
+                .key_resize
+                .as_mut()
+                .map(|k| {
+                    k.until = None;
+                    std::mem::take(&mut k.windows)
+                })
+                .unwrap_or_default();
+            // A window that a grab holds waits for the end of the grab.
+            let (held, free): (Vec<_>, Vec<_>) =
+                windows.into_iter().partition(|&id| self.grab_holds(id));
+            for id in free {
+                self.end_key_resizing(id);
+            }
+            if let Some(key) = self.key_resize.as_mut() {
+                for id in held {
+                    if !key.held.contains(&id) {
+                        key.held.push(id);
+                    }
+                }
+            }
         }
-        let Some(key) = self.key_resize.take() else {
-            return;
-        };
+        self.release_held_key_resizes();
+    }
 
-        // A grab that holds a window ends its resize itself; the other
-        // windows get their final configure now.
-        for id in key.windows {
-            if self.grab_holds(id) {
-                continue;
+    /// Tells the client of the window `id`, if it is alive and has the state
+    /// `resizing`, its final size without it.
+    fn end_key_resizing(&mut self, id: SurfaceId) {
+        let xdg = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut());
+        if xdg.is_some_and(|x| std::mem::take(&mut x.resizing)) {
+            self.send_final_size(id);
+        }
+    }
+
+    /// When no pointer grab goes on, gives the windows that one held their
+    /// final sizes, and forgets the key resize when nothing is left of it.
+    pub(super) fn release_held_key_resizes(&mut self) {
+        if self.pointer.grab.is_none()
+            && let Some(key) = self.key_resize.as_mut()
+        {
+            let held = std::mem::take(&mut key.held);
+            for id in held {
+                self.end_key_resizing(id);
             }
-            let xdg = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut());
-            if xdg.is_some_and(|x| std::mem::take(&mut x.resizing)) {
-                self.send_final_size(id);
-            }
+        }
+        let empty = self
+            .key_resize
+            .as_ref()
+            .is_some_and(|k| k.until.is_none() && k.windows.is_empty() && k.held.is_empty());
+        if empty {
+            self.key_resize = None;
         }
     }
 
@@ -178,7 +216,7 @@ impl Server {
     /// When, in milliseconds of the monotonic clock, the keyboard resize
     /// that goes on ends, if one does.
     pub fn next_key_resize_end(&self) -> Option<u64> {
-        self.key_resize.as_ref().map(|k| k.until)
+        self.key_resize.as_ref().and_then(|k| k.until)
     }
 }
 
@@ -339,6 +377,55 @@ mod tests {
         server.set_clock(6_000);
         server.expire_key_resizes();
         assert!(!resizing(&server, 2));
+    }
+
+    /// Starts a handle drag at the line of the group of the windows 1 and 3
+    /// and presses Right, so that both windows are in the key resize, and
+    /// lets the deadline pass.
+    fn held_by_a_handle(server: &mut Server) {
+        server.focus_keyboard(Some(1));
+        server.pointer_motion(640.0, 400.0, 1);
+        server.pointer_button(0x110, true, 2);
+        assert!(server.pointer.handle().is_some());
+        press(server, RIGHT_KEY);
+        assert!(resizing(server, 1) && resizing(server, 3));
+        server.set_clock(6_000);
+        server.expire_key_resizes();
+    }
+
+    #[test]
+    fn a_window_held_by_a_handle_drag_gets_its_final_configure_when_the_drag_ends() {
+        let mut server = fitted();
+        held_by_a_handle(&mut server);
+        assert!(resizing(&server, 1) && resizing(&server, 3));
+        assert_eq!(server.next_key_resize_end(), None);
+
+        server.pointer_button(0x110, false, 3);
+        assert!(!resizing(&server, 1) && !resizing(&server, 3));
+        assert!(server.key_resize.is_none());
+    }
+
+    #[test]
+    fn a_held_window_that_leaves_its_group_gets_its_final_configure_after_the_release() {
+        let mut server = fitted();
+        held_by_a_handle(&mut server);
+        let slot = server.with_window(3, |w| w.place.slot()).flatten().unwrap();
+        server.windows.tiles.vacate(slot, 3);
+
+        server.pointer_button(0x110, false, 3);
+        assert!(!resizing(&server, 1) && !resizing(&server, 3));
+        assert!(server.key_resize.is_none());
+    }
+
+    #[test]
+    fn a_held_window_that_is_closed_does_not_keep_the_key_resize() {
+        let mut server = fitted();
+        held_by_a_handle(&mut server);
+        server.surfaces.remove(&3);
+
+        server.pointer_button(0x110, false, 3);
+        assert!(!resizing(&server, 1));
+        assert!(server.key_resize.is_none());
     }
 
     #[test]
