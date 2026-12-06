@@ -30,6 +30,7 @@ mod layer;
 mod material;
 mod panel;
 mod pending;
+mod picker;
 mod popup;
 mod presentation;
 mod preview;
