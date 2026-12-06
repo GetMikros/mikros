@@ -1014,15 +1014,13 @@ pub fn run_with(
         // width / 2 plus or minus 364; each sample is 4 pixels in, in the
         // padding beside the first or last thumbnail and below the rounded
         // corner, and outside the frame of the dragged window. The pixel must
-        // differ from the one before the move and from the wallpaper.
+        // differ from the one before the move and from the wallpaper (the
+        // dragged window has left its slot, so the wallpaper is undimmed).
         const PICKER_SAMPLE_DX: usize = 364 - 4;
         for x in [width / 2 - PICKER_SAMPLE_DX, width / 2 + PICKER_SAMPLE_DX] {
             let (was, shown) = (pixel(&before, (x, 40)), pixel(&held, (x, 40)));
             let differs = |a: Option<[u8; 3]>, b: [u8; 3]| a.is_some_and(|p| !near(p, b, 8));
-            if !differs(shown, WALLPAPER)
-                || !differs(shown, DIMMED)
-                || was.is_none_or(|w| !differs(shown, w))
-            {
+            if !differs(shown, WALLPAPER) || was.is_none_or(|w| !differs(shown, w)) {
                 bail!(
                     "the layout picker is not shown at x {x} during a move: {was:?} then {shown:?}"
                 );
@@ -1176,6 +1174,7 @@ pub fn run_with(
         std::thread::sleep(Duration::from_secs(3));
         scenario::monitor(&socket, "sendkey ctrl-alt-f1")?;
         let what = "the desktop showed for the protocols client";
+        // Its window floats, so the wallpaper is not dimmed.
         screen.until(&mut qemu, WALLPAPER, &|share: f64| share > GONE, what)?;
 
         // The client says that it waits for the keyboard once its shortcuts
