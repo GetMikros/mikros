@@ -18,6 +18,7 @@ mod layers;
 mod mouse;
 mod output;
 mod parts;
+mod pickerdraw;
 mod pipeline;
 mod pointer;
 mod render;
@@ -643,7 +644,7 @@ impl Compositor {
             // The outlines of the ghosts of pending intents, in the accent,
             // and whether frames must follow each other while they fade
             // (MIKSPEC-0110.R22).
-            let (outlines, swap_targets, accent, previews_animating) = {
+            let (outlines, swap_targets, accent, previews_animating, picker) = {
                 let server = self.server.borrow();
                 let outlines = server.outlines();
                 let targets = server.swap_targets();
@@ -652,6 +653,7 @@ impl Compositor {
                     targets,
                     server.theme().accent,
                     server.previews_animating(),
+                    server.picker(),
                 )
             };
 
@@ -683,8 +685,10 @@ impl Compositor {
                             .iter()
                             .map(|t| (t.rect.width, t.rect.height, t.radius, accent)),
                     )
+                    .chain(picker.iter().flat_map(|v| pickerdraw::wanted(v, accent)))
                     .collect();
                 store.ensure_outlines(&self.renderer, &wanted);
+
                 // A swap target is drawn whole, which an opacity of 2 stands
                 // for, so that it is told from an outline of the same size.
                 let drawn: Vec<(Rect, i32, u32)> = outlines
@@ -695,7 +699,9 @@ impl Compositor {
                             .iter()
                             .map(|t| (t.rect, t.radius, 2.0_f32.to_bits())),
                     )
+                    .chain(picker.iter().flat_map(|v| pickerdraw::drawn(v, accent)))
                     .collect();
+
                 if drawn != store.outlines_drawn {
                     store.outlines_drawn = drawn;
                     store.damaged_all = true;
@@ -1039,6 +1045,16 @@ impl Compositor {
                     })
                 };
 
+                // The panel of the layout picker takes the haze under it.
+                let picker_area = picker.as_ref().map(|v| {
+                    [Rounded::plain(Rect {
+                        x: 0,
+                        y: 0,
+                        width: v.panel.rect.width,
+                        height: v.panel.rect.height,
+                    })]
+                });
+
                 for (i, (_, layer)) in surfaces.into_iter().enumerate() {
                     layers.push(layer);
                     for (n, at) in placed.iter().enumerate() {
@@ -1056,8 +1072,15 @@ impl Compositor {
                         }
                     }
                 }
+
                 // The swap targets lie above all windows and their outlines.
                 layers.extend((0..swap_targets.len()).filter_map(target_layer));
+
+                // The layout picker lies above them.
+                if let (Some(view), Some(area)) = (&picker, &picker_area) {
+                    layers.extend(pickerdraw::layers(view, &store, accent, area));
+                }
+
                 if let Some((pixels, (x, y), _)) = cursor_part {
                     layers.push(Layer {
                         pixels,
@@ -1227,6 +1250,7 @@ impl Compositor {
                     server.next_size_wait_end(),
                     server.next_probe_deadline(),
                     server.next_key_resize_end(),
+                    server.next_picker_rest(),
                 ]
                 .into_iter()
                 .flatten()

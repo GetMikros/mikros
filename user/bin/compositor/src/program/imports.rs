@@ -222,7 +222,12 @@ impl Store {
                 continue;
             }
             let (width, height, radius, colour) = key;
-            let pixels = crate::fills::outline(width, height, radius, colour);
+            // A negative radius stands for the picture filled with the colour.
+            let pixels = if radius < 0 {
+                crate::fills::filled(width, height, -radius, colour)
+            } else {
+                crate::fills::outline(width, height, radius, colour)
+            };
             match renderer.host_picture(&pixels, width as u32, height as u32, true) {
                 Ok(picture) => {
                     self.outlines.insert(key, picture);

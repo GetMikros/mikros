@@ -119,9 +119,56 @@ pub fn outline(width: i32, height: i32, radius: i32, colour: [u8; 3]) -> Vec<u32
     out
 }
 
+/// How opaque the fill of a hovered slot of the layout picker is.
+const FILLED: f32 = 0.5;
+
+/// The pixels of a rounded rectangle of `width` by `height` pixels with the
+/// corner radius `radius`, filled with `colour` at the opacity `FILLED`:
+/// premultiplied ARGB8888, rows of `width`, the outside see-through.
+pub fn filled(width: i32, height: i32, radius: i32, colour: [u8; 3]) -> Vec<u32> {
+    let radius = (radius as f32).min(width.min(height) as f32 / 2.0);
+    let half = (width as f32 / 2.0, height as f32 / 2.0);
+    let mut out = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
+
+    for y in 0..height {
+        for x in 0..width {
+            let q = (
+                (x as f32 + 0.5 - half.0).abs() - (half.0 - radius),
+                (y as f32 + 0.5 - half.1).abs() - (half.1 - radius),
+            );
+            let d = q.0.max(0.0).hypot(q.1.max(0.0)) + q.0.max(q.1).min(0.0) - radius;
+            let alpha = (0.5 - d).clamp(0.0, 1.0) * FILLED;
+
+            let channel = |c: u8| (f32::from(c) * alpha).round() as u32;
+            let byte = (alpha * 255.0).round() as u32;
+            out.push(
+                (byte << 24)
+                    | (channel(colour[0]) << 16)
+                    | (channel(colour[1]) << 8)
+                    | channel(colour[2]),
+            );
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_filled_rectangle_is_half_opaque_inside_and_see_through_at_its_corner() {
+        let pixels = filled(30, 20, 8, [200, 100, 50]);
+        let at = |x: i32, y: i32| pixels[(y * 30 + x) as usize];
+        assert_eq!(at(15, 10) >> 24, 128);
+        assert_eq!((at(15, 10) >> 16) & 0xff, 100);
+        assert_eq!(at(0, 0), 0);
+        assert_eq!(at(29, 19), 0);
+        // Premultiplied: no channel is above the alpha.
+        for p in &pixels {
+            assert!((p >> 16) & 0xff <= p >> 24);
+        }
+    }
 
     #[test]
     fn the_outline_is_a_line_along_the_edge_with_rounded_corners() {

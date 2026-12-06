@@ -68,6 +68,10 @@ pub use cursor_shape::shape_name;
 pub use keyboard::Modifiers;
 pub use material::Rounded;
 #[cfg(target_os = "mikros")]
+pub use picker::{PANEL_RADIUS, SLOT_RADIUS};
+#[cfg(target_os = "mikros")]
+pub use picking::View as PickerView;
+#[cfg(target_os = "mikros")]
 pub use seat::Cursor;
 pub use surface::{Rect, Role, Surface, SurfaceId};
 pub use viewport::Viewport;
