@@ -438,6 +438,32 @@ pub fn corner_intent(held: Option<Held>, horizontal: Arrow, vertical: Arrow) -> 
     Some(Intent::Place(Want::quarters(cells)))
 }
 
+/// The intent that the arrows held together give to `window` as a vector: the
+/// sum of +1 for Right and Down and -1 for Left and Up on each axis, so that
+/// two opposite arrows cancel (MIKSPEC-0110.R22). It is the intent of the arrow
+/// of the axis whose value is not 0 when the other is 0, none when both are 0,
+/// and the corner quarter when neither is. A fullscreen window gets none
+/// (MIKSPEC-0110.R7).
+pub fn vector_intent(
+    state: &State,
+    window: WindowId,
+    horizontal: i32,
+    vertical: i32,
+) -> Option<Intent> {
+    if state.window(window)?.fullscreen {
+        return None;
+    }
+    let held = held_of(state, window);
+    let across = [Arrow::Left, Arrow::Right][usize::from(horizontal > 0)];
+    let down = [Arrow::Up, Arrow::Down][usize::from(vertical > 0)];
+    match (horizontal != 0, vertical != 0) {
+        (false, false) => None,
+        (true, false) => key_intent(held, across),
+        (false, true) => key_intent(held, down),
+        (true, true) => corner_intent(held, across, down),
+    }
+}
+
 /// What the own group of a window makes of an intent.
 #[derive(Debug, PartialEq)]
 pub enum Resolved {
@@ -944,6 +970,35 @@ mod tests {
             corner_intent(held(UL, false), Arrow::Right, Arrow::Down),
             None
         );
+    }
+
+    #[test]
+    fn arrows_held_together_are_a_vector_per_axis() {
+        let state = state_of(group_of(&[seat(1, UL)]));
+        let mut free = state.clone();
+        free.stack[0].group = None;
+        let quarters = |cells| Some(Intent::Place(Want::quarters(cells)));
+
+        // One axis gives the intent of its arrow, opposite arrows cancel.
+        assert_eq!(
+            vector_intent(&free, 1, -1, 0),
+            key_intent(None, Arrow::Left)
+        );
+        assert_eq!(vector_intent(&free, 1, 0, 1), key_intent(None, Arrow::Down));
+        assert_eq!(vector_intent(&free, 1, 0, 0), None);
+        // Two axes give the corner quarter for a free window.
+        assert_eq!(vector_intent(&free, 1, 1, 1), quarters(LR));
+        assert_eq!(vector_intent(&free, 1, -1, -1), quarters(UL));
+        // A window that holds a slot has none for two axes.
+        assert_eq!(vector_intent(&state, 1, 1, 1), None);
+        assert_eq!(
+            vector_intent(&state, 1, 1, 0),
+            key_intent(held_of(&state, 1), Arrow::Right)
+        );
+        // A fullscreen window has none, and so has a window that is not there.
+        free.stack[0].fullscreen = true;
+        assert_eq!(vector_intent(&free, 1, 1, 0), None);
+        assert_eq!(vector_intent(&free, 9, 1, 0), None);
     }
 
     #[test]
