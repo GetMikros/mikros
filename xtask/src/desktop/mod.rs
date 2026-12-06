@@ -89,6 +89,9 @@ const DRAG: i32 = 100;
 /// between the slots of a layout and the edges (MIKSPEC-0074.R58,
 /// MIKSPEC-0110.R24).
 const MAXIMIZED_GAP: usize = 6;
+/// The rows at the bottom of the screen that the taskbar of the shell probe
+/// reserves, so that the first window is centred above them.
+const TASKBAR_ROWS: usize = 48;
 /// A pixel of the line of the ghost of the empty left slot of two columns,
 /// whose left edge is a gap from the screen's: the second pixel of its line
 /// (MIKSPEC-0110.R22).
@@ -264,8 +267,9 @@ fn colour_share(ppm: &[u8], colour: [u8; 3], part: f64) -> Option<f64> {
 }
 
 /// The share of the pixels of the `width` by `height` rectangle in the
-/// middle of the screen dump `ppm`, where the compositor places the first
-/// window of a screen whose work area is all of it, that show `colour`,
+/// middle of the work area of the screen dump `ppm`, which is the screen
+/// less the `reserved` rows at its bottom, where the compositor places the
+/// first window, that show `colour`,
 /// or None when it is not a PPM image or has no such rectangle. With
 /// `arrow` the pixels in the pointer's arrow area, which has its hotspot
 /// in the middle of the screen, do not count.
@@ -274,6 +278,7 @@ fn window_share(
     colour: [u8; 3],
     (width, height): (usize, usize),
     arrow: bool,
+    reserved: usize,
 ) -> Option<f64> {
     let head = &ppm[..ppm.len().min(32)];
 
@@ -284,11 +289,14 @@ fn window_share(
         return None;
     }
     let screen_height = all.len() / screen_width;
-    if width > screen_width || height > screen_height {
+    if width > screen_width || height + reserved > screen_height {
         return None;
     }
 
-    let (left, top) = ((screen_width - width) / 2, (screen_height - height) / 2);
+    let (left, top) = (
+        (screen_width - width) / 2,
+        (screen_height - reserved - height) / 2,
+    );
     let (hotspot_x, hotspot_y) = ((screen_width / 2) as isize, (screen_height / 2) as isize);
     let (from_x, from_y, to_x, to_y) = ARROW_AREA;
     let in_arrow = |x: usize, y: usize| {
@@ -634,7 +642,7 @@ impl Screen<'_> {
         loop {
             let ppm = scenario::screen_dump(self.socket, self.dump)?;
 
-            let share = window_share(&ppm, colour, window, true)
+            let share = window_share(&ppm, colour, window, true, TASKBAR_ROWS)
                 .context("the screen dump is not a PPM image with that window")?;
 
             // The client draws all of its window in one colour, so a pixel
@@ -1271,13 +1279,19 @@ mod tests {
 
         let mut screen = b"P6\n6 4\n255\n".to_vec();
         screen.extend(rows.iter().flatten().flatten());
-        assert_eq!(window_share(&screen, SDL.colour, (2, 2), false), Some(0.75));
-        assert_eq!(window_share(&screen, WALLPAPER, (2, 2), false), Some(0.25));
-        assert_eq!(window_share(&screen, SDL.colour, (7, 1), false), None);
-        assert_eq!(window_share(&screen, SDL.colour, (2, 5), false), None);
-        assert_eq!(window_share(&screen, SDL.colour, (0, 2), false), None);
         assert_eq!(
-            window_share(b"not a picture", SDL.colour, (1, 1), false),
+            window_share(&screen, SDL.colour, (2, 2), false, 0),
+            Some(0.75)
+        );
+        assert_eq!(
+            window_share(&screen, WALLPAPER, (2, 2), false, 0),
+            Some(0.25)
+        );
+        assert_eq!(window_share(&screen, SDL.colour, (7, 1), false, 0), None);
+        assert_eq!(window_share(&screen, SDL.colour, (2, 5), false, 0), None);
+        assert_eq!(window_share(&screen, SDL.colour, (0, 2), false, 0), None);
+        assert_eq!(
+            window_share(b"not a picture", SDL.colour, (1, 1), false, 0),
             None
         );
     }
@@ -1301,16 +1315,19 @@ mod tests {
         };
 
         write(&pixels, &mut screen);
-        assert_eq!(window_share(&screen, c, (10, 6), true), Some(1.0));
+        assert_eq!(window_share(&screen, c, (10, 6), true, 0), Some(1.0));
         // A wrong pixel in the arrow's area does not count, and a wrong
         // pixel outside it, next to the hotspot's side of the window, does.
         pixels[15 * 40 + 20] = [0, 0, 0];
         write(&pixels, &mut screen);
 
-        assert_eq!(window_share(&screen, c, (10, 6), true), Some(1.0));
-        assert_eq!(window_share(&screen, c, (10, 6), false), Some(59.0 / 60.0));
+        assert_eq!(window_share(&screen, c, (10, 6), true, 0), Some(1.0));
+        assert_eq!(
+            window_share(&screen, c, (10, 6), false, 0),
+            Some(59.0 / 60.0)
+        );
         pixels[12 * 40 + 16] = [0, 0, 0];
         write(&pixels, &mut screen);
-        assert!(window_share(&screen, c, (10, 6), true).unwrap() < 1.0);
+        assert!(window_share(&screen, c, (10, 6), true, 0).unwrap() < 1.0);
     }
 }
