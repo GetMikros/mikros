@@ -117,8 +117,8 @@ impl Server {
             }
         }
 
-        // A window that the plan evicts is floating with its frame, and is
-        // directly below the window that took its place (MIKSPEC-0110.R11).
+        // The evicted window gets its frame and is stacked directly below the
+        // window that took its place (MIKSPEC-0110.R11).
         let evicted = plan.evicts.map(|(other, frame)| {
             self.take_restore(other);
             self.set_frame(other, frame);

@@ -1,8 +1,6 @@
-//! The operation that Super and the arrows start (MIKSPEC-0110.R22): the
-//! arrows that are held make one intent as a vector, which the ghost shows
-//! and every press or release of an arrow recomputes. The release of the
-//! last arrow commits the intent that the ghost showed just before it,
-//! solved again against the state at that moment. Escape cancels it.
+//! The operation that Super and the arrows start (MIKSPEC-0110.R22). The
+//! held arrows are summed into a vector, which is turned into an intent on
+//! every press and release; the last release commits it, and Escape cancels.
 
 use super::solve::{self, Arrow, Intent};
 use super::{Server, SurfaceId};
@@ -18,8 +16,8 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    /// The vector of the operation: the sum of the arrows that are held now
-    /// on each axis, +1 for Right and Down and -1 for Left and Up.
+    /// The sum of the held arrows per axis; Right and Down count +1, Left
+    /// and Up -1.
     fn vector(&self) -> (i32, i32) {
         let step = |(across, down): (i32, i32), arrow| match arrow {
             Arrow::Left => (across - 1, down),
@@ -54,9 +52,9 @@ impl Server {
         pending.arrows.push(arrow);
     }
 
-    /// An arrow was released. The release of the last one commits the
-    /// intent of the vector of the arrows held just before it, as it solves
-    /// against the state now, unless the operation was canceled (MIKSPEC-0110.R22).
+    /// An arrow was released. The last release commits the intent of the
+    /// vector held just before it, solved against the current state, unless
+    /// the operation was canceled (MIKSPEC-0110.R22).
     pub(super) fn arrow_released(&mut self, arrow: Arrow) {
         let pending = &mut self.keyboard.pending;
         let shown = pending.vector();

@@ -198,11 +198,9 @@ impl Server {
         self.release_held_key_resizes();
     }
 
-    /// The intent of the target at `point` of the output for the window that
-    /// `moving` moves, which the release commits and the ghost shows: the
-    /// snap target of an edge or a corner, which takes precedence, and else
-    /// the swap target that the point is over (MIKSPEC-0110.R11,
-    /// MIKSPEC-0110.R21, MIKSPEC-0110.R22).
+    /// The intent of the target at `point` for the window that `moving`
+    /// moves: the snap target if there is one, else the swap target under the
+    /// point (MIKSPEC-0110.R11, MIKSPEC-0110.R21, MIKSPEC-0110.R22).
     pub(super) fn target_intent(&self, moving: &Move, point: (i32, i32)) -> Option<Intent> {
         let screen = self.screen.unwrap_or((0, 0));
         let Some(target) = target_at(point, screen) else {

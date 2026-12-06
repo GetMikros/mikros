@@ -37,11 +37,9 @@ const fn thirds(column: usize) -> Want {
     }
 }
 
-/// The arrangements that the picker shows, in this order: two columns of equal
-/// width, two rows of equal height, two columns of 70 and 30 percent and of
-/// 30 and 70 percent, one half with two quarters in each of its four
-/// positions, four quarters, and three columns of equal width. The 70 and 30
-/// percent give the first vertical line of a new group.
+/// The arrangements that the picker shows, in this order: two columns, two
+/// rows, 70/30 and 30/70 columns, a half with two quarters in each of its
+/// four positions, four quarters, and three columns.
 pub const ARRANGEMENTS: [Arrangement; 10] = [
     arrangement(&[even(LEFT), even(RIGHT)]),
     arrangement(&[even(TOP), even(BOTTOM)]),
@@ -85,9 +83,8 @@ pub fn shown_slots(state: &State, window: WindowId) -> Vec<(usize, Vec<usize>)> 
         .collect()
 }
 
-/// How long the pointer must rest on the maximize button of a window before
-/// the picker shows, in the units of the server's clock
-/// (MIKSPEC-0110.R21).
+/// How long the pointer rests on the maximize button before the picker
+/// shows, in the units of the server's clock (MIKSPEC-0110.R21).
 const REST: u64 = 1000;
 
 /// What the picker was shown for.
@@ -121,12 +118,9 @@ impl Input {
     }
 }
 
-/// Whether the picker shows (MIKSPEC-0110.R21): it shows while a window is
-/// moved and the pointer is at the part of the top edge that maximizes, and
-/// stays while the pointer is over it; and it shows when the pointer has
-/// rested on a maximize button for `REST`, and stays while the pointer is
-/// over the button or it. It goes when the pointer has left both, and when
-/// the move ends.
+/// Whether the picker shows (MIKSPEC-0110.R21). A `Cause` starts it, either
+/// the top edge during a move or a rest of `REST` on the button, and `keeps`
+/// decides whether it stays; it goes when its cause no longer holds.
 #[derive(Debug, Default)]
 pub struct Visibility {
     cause: Option<Cause>,

@@ -64,10 +64,8 @@ impl Fading {
     }
 }
 
-/// What the compositor shows of the release while a window is moved, and the
-/// fades of it: the preview that the release would give, which fades in, and
-/// those that it replaced, which fade out while it does, so that what is
-/// shown appears and disappears with a fade (MIKSPEC-0110.R22).
+/// The previews that show while a window is moved, with their opacities: the
+/// wanted one fades in and the ones it replaced fade out (MIKSPEC-0110.R22).
 #[derive(Debug, Default)]
 pub(super) struct Shown {
     fading: Vec<Fading>,

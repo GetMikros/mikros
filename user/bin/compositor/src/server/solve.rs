@@ -449,12 +449,10 @@ pub fn corner_intent(held: Option<Held>, horizontal: Arrow, vertical: Arrow) -> 
     Some(Intent::Place(Want::quarters(cells)))
 }
 
-/// The intent that the arrows held together give to `window` as a vector: the
-/// sum of +1 for Right and Down and -1 for Left and Up on each axis, so that
-/// two opposite arrows cancel (MIKSPEC-0110.R22). It is the intent of the arrow
-/// of the axis whose value is not 0 when the other is 0, none when both are 0,
-/// and the corner quarter when neither is. A fullscreen window gets none
-/// (MIKSPEC-0110.R7).
+/// The intent for `window` from the vector `(across, down)` of the arrows held
+/// (MIKSPEC-0110.R22, MIKSPEC-0110.R7): the arrow intent when one axis is 0,
+/// the corner quarter when neither is, and none when both are 0 or the window
+/// is fullscreen.
 pub fn vector_intent(
     state: &State,
     window: WindowId,
@@ -757,14 +755,12 @@ pub fn maximize(state: &State, window: WindowId) -> Option<Plan> {
     })
 }
 
-/// What the swap of `window`, which is moved, with the window `with` makes
-/// (MIKSPEC-0110.R11): in one group the two exchange their regions, as an
-/// exchange of `solve::exchange`; a floating window takes the region of a window
-/// of the top group, which leaves the group as a floating window whose frame has
-/// its own size and its upper left corner at `from`. It gives none when no
-/// window of the group is maximized, when a window would not get a frame that
-/// satisfies its limits (MIKSPEC-0110.R2), or when the group is
-/// not one that the swap is for.
+/// The plan of swapping the moved `window` with `with` (MIKSPEC-0110.R11).
+/// Within one group the two exchange regions, as `exchange` does; a floating
+/// window takes the region of a window of the top group, and that window
+/// becomes floating with its own size and its upper left corner at `from`.
+/// It gives none when a frame would break its limits (MIKSPEC-0110.R2) or
+/// the group is not one that can swap.
 pub fn swap(state: &State, window: WindowId, with: WindowId, from: (i32, i32)) -> Option<Plan> {
     let other = state.window(with)?;
     let group = state.group(other.group?)?;
