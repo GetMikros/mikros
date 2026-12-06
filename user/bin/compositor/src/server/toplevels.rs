@@ -228,6 +228,7 @@ impl Server {
     /// is no more.
     pub fn update_toplevel_lists(&mut self) {
         self.update_previews();
+        self.update_offer();
         if self.toplevels.lists.is_empty() {
             return;
         }

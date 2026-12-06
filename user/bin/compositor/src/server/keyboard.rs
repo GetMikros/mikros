@@ -247,6 +247,7 @@ impl Server {
         }
 
         self.keyboard.focus = new;
+        self.focus_ends_offer(new.map(|n| n.surface));
         if let Some(new) = new {
             self.clear_attention(new.surface);
             self.end_local_maximization_beside(new.surface);

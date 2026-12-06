@@ -362,6 +362,11 @@ impl Server {
         self.objects_of(client, Resource::Pointer)
     }
 
+    /// The client whose surface is under the pointer.
+    pub(super) fn pointer_client(&self) -> Option<ClientId> {
+        self.pointer.focus.map(|f| f.client)
+    }
+
     /// The objects of `client` that are `resource`, with their versions.
     pub(super) fn objects_of(&self, client: ClientId, resource: Resource) -> Vec<(ObjectId, u32)> {
         self.clients.get(&client).map_or_else(Vec::new, |c| {
@@ -649,6 +654,12 @@ impl Server {
         // A Super key before a button was not alone.
         if pressed {
             self.other_key_pressed();
+        }
+
+        // A press elsewhere than on the part's surface ends the offer of the
+        // empty slots, and goes on (MIKSPEC-0110.R26).
+        if pressed {
+            self.press_ends_offer();
         }
 
         // A press over the layout picker is the compositor's, and so is the

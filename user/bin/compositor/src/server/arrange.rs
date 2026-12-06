@@ -279,6 +279,12 @@ impl Server {
             return true;
         }
 
+        // Escape ends the offer of the empty slots (MIKSPEC-0110.R26).
+        if pressed && key == KEY_ESC && self.escape_offer() {
+            self.keyboard.swallowed.insert(key);
+            return true;
+        }
+
         if pressed && self.switcher_shortcut(key) {
             return true;
         }

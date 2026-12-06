@@ -29,7 +29,6 @@ struct Stamp {
 
 /// The offer that is open.
 #[derive(Debug)]
-#[cfg_attr(target_os = "mikros", allow(dead_code))]
 pub(super) struct Offer {
     serial: u32,
     /// The part's client and its `mikros_snap_offer_v1` object.
@@ -227,6 +226,46 @@ impl Server {
         let rects: Vec<Rect> = offer.slots.iter().map(|&c| rect(c)).collect();
         self.send_offer(&offer, output, &rects);
         self.offers.current = Some(offer);
+    }
+
+    /// Escape ends the offer and is the compositor's, which says whether an
+    /// offer was open.
+    pub(super) fn escape_offer(&mut self) -> bool {
+        self.end_offer()
+    }
+
+    /// A press of a pointer button ends the offer unless the surface under
+    /// the pointer is one of the part's.
+    pub(super) fn press_ends_offer(&mut self) {
+        let part = self.offers.current.as_ref().map(|o| o.client);
+        let under = self.pointer_client();
+        if part.is_some() && under != part {
+            self.end_offer();
+        }
+    }
+
+    /// A change of the keyboard focus to `focus` ends the offer when it is
+    /// another than the one that the offer began with.
+    pub(super) fn focus_ends_offer(&mut self, focus: Option<SurfaceId>) {
+        if self
+            .offers
+            .current
+            .as_ref()
+            .is_some_and(|o| o.focus != focus)
+        {
+            self.end_offer();
+        }
+    }
+
+    /// Ends the offer when its group or one of the windows of its group
+    /// changed, closed or was minimized, or the output went.
+    pub(super) fn update_offer(&mut self) {
+        let Some(offer) = self.offers.current.as_ref() else {
+            return;
+        };
+        if self.screen.is_none() || self.offer_stamp(offer.group) != offer.stamp {
+            self.end_offer();
+        }
     }
 
     /// Sends the events of `offer`, which has the slots `rects` and the
@@ -652,5 +691,115 @@ mod tests {
 
         server.disconnect(&mut super::super::tests::FakeImports::default(), part.id);
         assert!(server.offers.current.is_none());
+    }
+
+    /// An open offer of the windows 2 and 3 to the group of 1 on the left.
+    fn open_offer() -> (Server, TestClient, u32) {
+        let (mut server, part) = setup();
+        server.focus_keyboard(Some(1));
+        server.snap(1, cell::LEFT);
+        let serial = serial_of(&events(&mut server, &part));
+        (server, part, serial)
+    }
+
+    fn ended(server: &mut Server, part: &TestClient, serial: u32) -> bool {
+        let sent = events(server, part);
+        sent.iter()
+            .any(|e| e.0 == END && e.1 == [Arg::Uint(serial)])
+            && server.offers.current.is_none()
+    }
+
+    #[test]
+    fn escape_ends_the_offer_and_is_the_compositors_only_while_one_is_open() {
+        let (mut server, part, serial) = open_offer();
+        assert!(server.shortcut(1, true));
+        assert!(ended(&mut server, &part, serial));
+        // The release of the key that was consumed is not a client's either,
+        // and a later Escape is the keyboard's.
+        assert!(server.shortcut(1, false));
+        assert!(!server.shortcut(1, true));
+        assert!(events(&mut server, &part).is_empty());
+    }
+
+    /// A panel of 32 at the top, which is a surface of the part.
+    fn part_panel(server: &mut Server) {
+        use super::super::panel::Edge;
+        super::super::windows::tests::panel(server, 50, Edge::Top, 32, false);
+        server.surfaces.get_mut(&50).unwrap().client = 2;
+        server.surfaces.get_mut(&50).unwrap().current.buffer = Some(60);
+        server.buffer_sizes.insert(60, (1280, 32));
+    }
+
+    #[test]
+    fn a_press_ends_the_offer_unless_it_is_on_a_surface_of_the_part() {
+        let (mut server, part, serial) = open_offer();
+        part_panel(&mut server);
+        server.pointer_motion(300.0, 10.0, 0);
+        server.pointer_button(272, true, 0);
+        server.pointer_button(272, false, 0);
+        assert!(server.offers.current.is_some());
+        assert!(events(&mut server, &part).is_empty());
+
+        // On the empty desktop, away from every surface.
+        server.pointer_motion(1100.0, 700.0, 0);
+        server.pointer_button(272, true, 0);
+        assert!(ended(&mut server, &part, serial));
+    }
+
+    #[test]
+    fn a_press_on_a_window_of_another_client_ends_the_offer() {
+        let (mut server, part, serial) = open_offer();
+        let at = frame(&server, 2);
+        server.pointer_motion(f64::from(at.x + 20), f64::from(at.y + 20), 0);
+        server.pointer_button(272, true, 0);
+        assert!(ended(&mut server, &part, serial));
+    }
+
+    #[test]
+    fn a_change_of_keyboard_focus_ends_the_offer_and_the_part_gets_no_focus() {
+        let (mut server, part, serial) = open_offer();
+        assert_eq!(server.keyboard_focus(), Some(1));
+        // The same focus changes nothing.
+        server.focus_keyboard(Some(1));
+        assert!(server.offers.current.is_some());
+
+        server.focus_keyboard(Some(2));
+        assert!(ended(&mut server, &part, serial));
+        assert_eq!(server.keyboard_focus(), Some(2));
+    }
+
+    #[test]
+    fn the_offer_ends_when_a_window_of_its_group_changes_closes_or_is_minimized() {
+        for change in 0..3 {
+            let (mut server, part, serial) = open_offer();
+            server.update_toplevel_lists();
+            assert!(server.offers.current.is_some());
+            match change {
+                0 => server.set_minimized(1, true),
+                1 => {
+                    server.surfaces.remove(&1);
+                }
+                _ => {
+                    // The group changes: its window takes another region.
+                    use super::super::grid::{Grid, Kind};
+                    let area = server.work_area();
+                    let grid = Grid::with_first_line(Kind::Quarters, area, 0.3);
+                    server.windows.tiles.set_grid(1, grid);
+                }
+            }
+            server.update_toplevel_lists();
+            assert!(ended(&mut server, &part, serial), "change {change}");
+        }
+    }
+
+    #[test]
+    fn the_offer_ends_when_the_output_goes_and_a_window_of_another_group_changes_nothing() {
+        let (mut server, part, serial) = open_offer();
+        server.set_minimized(3, true);
+        server.update_toplevel_lists();
+        assert!(server.offers.current.is_some());
+        server.screen = None;
+        server.update_toplevel_lists();
+        assert!(ended(&mut server, &part, serial));
     }
 }
