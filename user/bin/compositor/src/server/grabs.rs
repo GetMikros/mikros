@@ -288,10 +288,11 @@ impl Server {
         true
     }
 
-    /// Maximizes the window of `surface` again in the form that it had,
-    /// with the placement `placed` that it had, when the move that restored
-    /// it was cancelled (MIKSPEC-0110.R22, MIKSPEC-0110.R30): a window of a
-    /// slot keeps it, and a free one gets the frame it goes back to again.
+    /// Maximizes the window of `moving` again after Escape ended the move
+    /// that restored it: `placed` is its placement from before the move, a
+    /// slot is kept, and a free window gets its free placement back. When
+    /// the maximize is refused, `put_back` runs
+    /// (MIKSPEC-0110.R22, MIKSPEC-0110.R30).
     fn maximize_again(&mut self, moving: Move, placed: Placement) {
         let surface = moving.surface;
         if placed.slot().is_none() {

@@ -416,9 +416,9 @@ impl Server {
         Ok(())
     }
 
-    /// Sets the minimum size, or the maximum size when `min` is false, of the
-    /// window `id`. A window that holds a slot gets the frame that its new
-    /// limits give and no other window moves (MIKSPEC-0110.R2).
+    /// Stores the minimum size, or the maximum size when `min` is false, of
+    /// the window `id` and fits it to its slot, or marks it for that when a
+    /// grab holds it or it is minimized (MIKSPEC-0110.R2).
     pub(super) fn set_size_limit(&mut self, id: SurfaceId, min: bool, size: (i32, i32)) {
         let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
             return;

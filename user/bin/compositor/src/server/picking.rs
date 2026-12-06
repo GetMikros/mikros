@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_that_refuses_every_slot_still_gets_the_panel_without_a_target() {
+    fn a_window_with_equal_min_and_max_sizes_gets_an_empty_panel_and_no_target() {
         let mut server = moving();
         let xdg = server.surfaces.get_mut(&3).unwrap().xdg.as_mut().unwrap();
         xdg.min_size = (128, 96);

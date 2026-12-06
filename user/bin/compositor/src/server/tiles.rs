@@ -164,11 +164,9 @@ impl Tiles {
 /// The bounds of a group and the rectangles of the regions of its windows.
 pub(super) type GroupRects = (Rect, Vec<(SurfaceId, Rect)>);
 
-/// The frame of a window in the slot `slot`: the region itself, or, in a
-/// dimension in which the region is smaller than the minimum size or larger
-/// than the maximum size that the client set (zero is no limit), that size.
-/// The frame has the upper left corner of the region and may extend beyond the
-/// work area (MIKSPEC-0110.R2).
+/// The frame for the region `region` of a slot: per dimension, the region's
+/// size clamped to `min` and `max` (zero means no limit), with the region's
+/// upper left corner, so it can extend past the work area (MIKSPEC-0110.R2).
 pub(super) fn frame_in(region: Rect, min: (i32, i32), max: (i32, i32)) -> Rect {
     let fit = |size: i32, lo: i32, hi: i32| {
         if size < lo {
