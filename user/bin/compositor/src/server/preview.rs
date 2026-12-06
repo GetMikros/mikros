@@ -135,7 +135,7 @@ impl Shown {
 
 /// The radius of the corners of an outline, in logical pixels: the compositor's
 /// choice.
-const RADIUS: i32 = 10;
+pub(super) const RADIUS: i32 = 10;
 
 /// An outline to draw for a frame: its rectangle, the radius of its corners,
 /// how much of it shows, and the window that it is drawn above

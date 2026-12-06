@@ -5,6 +5,7 @@
 //! (`solve::swap`), so that the targets, the ghost and the release agree.
 
 use super::grabs::Move;
+use super::preview::RADIUS;
 use super::solve::{self, Intent, State, WindowId};
 use super::{Rect, Server};
 
@@ -16,6 +17,9 @@ const SIDE: i32 = 96;
 pub struct SwapTarget {
     pub window: WindowId,
     pub rect: Rect,
+    /// The radius of the corners that it is drawn with, the one of the
+    /// outlines of previews.
+    pub radius: i32,
 }
 
 /// The swap targets for the window `moved`, which began its move with its
@@ -36,6 +40,7 @@ pub fn swap_targets(state: &State, moved: WindowId, began: (i32, i32)) -> Vec<Sw
                     width: SIDE,
                     height: SIDE,
                 },
+                radius: RADIUS,
             });
         }
     }
@@ -158,6 +163,12 @@ mod tests {
                 height: 96
             }
         );
+    }
+
+    #[test]
+    fn a_target_is_drawn_with_the_radius_of_the_previews() {
+        let targets = swap_targets(&state(), 9, (0, 0));
+        assert!(targets.iter().all(|t| t.radius == RADIUS && t.radius > 0));
     }
 
     #[test]

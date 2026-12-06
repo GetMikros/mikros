@@ -643,10 +643,16 @@ impl Compositor {
             // The outlines of the ghosts of pending intents, in the accent,
             // and whether frames must follow each other while they fade
             // (MIKSPEC-0110.R22).
-            let (outlines, accent, previews_animating) = {
+            let (outlines, swap_targets, accent, previews_animating) = {
                 let server = self.server.borrow();
                 let outlines = server.outlines();
-                (outlines, server.theme().accent, server.previews_animating())
+                let targets = server.swap_targets();
+                (
+                    outlines,
+                    targets,
+                    server.theme().accent,
+                    server.previews_animating(),
+                )
             };
 
             {
@@ -667,14 +673,28 @@ impl Compositor {
                     store.damaged_all = true;
                 }
 
+                // The swap targets are drawn with the picture of an outline
+                // of their size and radius.
                 let wanted: Vec<_> = outlines
                     .iter()
                     .map(|o| (o.rect.width, o.rect.height, o.radius, accent))
+                    .chain(
+                        swap_targets
+                            .iter()
+                            .map(|t| (t.rect.width, t.rect.height, t.radius, accent)),
+                    )
                     .collect();
                 store.ensure_outlines(&self.renderer, &wanted);
+                // A swap target is drawn whole, which an opacity of 2 stands
+                // for, so that it is told from an outline of the same size.
                 let drawn: Vec<(Rect, i32, u32)> = outlines
                     .iter()
                     .map(|o| (o.rect, o.radius, o.opacity.to_bits()))
+                    .chain(
+                        swap_targets
+                            .iter()
+                            .map(|t| (t.rect, t.radius, 2.0_f32.to_bits())),
+                    )
                     .collect();
                 if drawn != store.outlines_drawn {
                     store.outlines_drawn = drawn;
@@ -984,6 +1004,41 @@ impl Compositor {
                     })
                 };
 
+                // A swap target is two layers of the picture of an outline of
+                // its size: the picture, and over it the haze, whose corners
+                // are rounded like the fills' (MIKSPEC-0110.R11).
+                let target_areas: Vec<[Rounded; 1]> = swap_targets
+                    .iter()
+                    .map(|t| {
+                        [Rounded::plain(Rect {
+                            x: 0,
+                            y: 0,
+                            width: t.rect.width,
+                            height: t.rect.height,
+                        })]
+                    })
+                    .collect();
+
+                let target_layer = |i: usize| {
+                    let t = &swap_targets[i];
+                    let key = (t.rect.width, t.rect.height, t.radius, accent);
+                    let pixels = store.outlines.get(&key)?.pixels()?;
+                    let size = (t.rect.width, t.rect.height);
+                    Some(Layer {
+                        pixels,
+                        x: t.rect.x,
+                        y: t.rect.y,
+                        size,
+                        extent: size,
+                        source: None,
+                        under: Under::Haze,
+                        haze: &target_areas[i],
+                        blur: &[],
+                        opacity: 1.0,
+                        clip: Some((t.rect, t.radius)),
+                    })
+                };
+
                 for (i, (_, layer)) in surfaces.into_iter().enumerate() {
                     layers.push(layer);
                     for (n, at) in placed.iter().enumerate() {
@@ -1001,6 +1056,8 @@ impl Compositor {
                         }
                     }
                 }
+                // The swap targets lie above all windows and their outlines.
+                layers.extend((0..swap_targets.len()).filter_map(target_layer));
                 if let Some((pixels, (x, y), _)) = cursor_part {
                     layers.push(Layer {
                         pixels,
