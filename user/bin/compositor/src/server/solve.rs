@@ -491,7 +491,7 @@ impl Resolved {
 }
 
 /// Whether the window `window` can have `rect` for its frame.
-fn fits(state: &State, window: WindowId, rect: Rect) -> bool {
+pub fn fits(state: &State, window: WindowId, rect: Rect) -> bool {
     state.window(window).is_none_or(|w| w.limits.allows(rect))
 }
 

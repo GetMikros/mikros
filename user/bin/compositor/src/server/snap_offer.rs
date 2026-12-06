@@ -1,0 +1,464 @@
+//! `mikros_snap_offer_v1` (MIKSPEC-0076.R40): after a window was given a
+//! slot and its group has slots with no window, the part of the shell with
+//! the role `snap-offer` is told the empty slots and the windows that fit
+//! them, and may pick one pair. This module keeps the offer that is open,
+//! which is at most one, builds it from the solver's state and gives the
+//! picked window its slot (MIKSPEC-0110.R26).
+
+use super::grid::Cells;
+use super::solve::{self, GroupId, WindowId};
+use super::{ClientId, ProtocolError, Rect, Request, Resource, Server, SurfaceId};
+use crate::wayland::protocols::mikros_snap_offer_v1;
+use crate::wayland::wire::{Arg, ObjectId};
+use std::collections::BTreeSet;
+
+pub const VERSION: u32 = 1;
+/// The role of the client that sees the global.
+pub const ROLES: &[&str] = &["snap-offer"];
+/// The most bytes of a title that an offer tells.
+const TITLE_MAX: usize = 256;
+
+/// What an offer looked like when it began, which tells whether the group
+/// or one of its windows changed since.
+#[derive(Clone, Debug, PartialEq)]
+struct Stamp {
+    group: Option<solve::Group>,
+    windows: Vec<(SurfaceId, bool)>,
+    area: Rect,
+}
+
+/// The offer that is open.
+#[derive(Debug)]
+#[cfg_attr(target_os = "mikros", allow(dead_code))]
+pub(super) struct Offer {
+    serial: u32,
+    /// The part's client and its `mikros_snap_offer_v1` object.
+    client: ClientId,
+    object: ObjectId,
+    group: GroupId,
+    /// The cells of each slot by its index, and each candidate by its id.
+    slots: Vec<Cells>,
+    candidates: Vec<WindowId>,
+    /// The pairs of a slot's index and a candidate's id that fit.
+    fits: BTreeSet<(u32, u32)>,
+    stamp: Stamp,
+    /// The window that had the keyboard focus when the offer began.
+    focus: Option<SurfaceId>,
+}
+
+/// The offer of the server.
+#[derive(Debug, Default)]
+pub(super) struct Offers {
+    current: Option<Offer>,
+}
+
+/// `title` cut at a character boundary to at most `TITLE_MAX` bytes.
+fn cut(title: &str) -> &str {
+    let mut end = title.len().min(TITLE_MAX);
+    while !title.is_char_boundary(end) {
+        end -= 1;
+    }
+    &title[..end]
+}
+
+impl Server {
+    pub(super) fn snap_offer_request(
+        &mut self,
+        request: Request,
+        args: Vec<Arg>,
+    ) -> Result<(), ProtocolError> {
+        let decoded = mikros_snap_offer_v1::Request::decode(request.opcode, args)
+            .map_err(|e| ProtocolError::invalid_method(request.object, format!("{e:?}")))?;
+
+        match decoded {
+            mikros_snap_offer_v1::Request::Pick { .. }
+            | mikros_snap_offer_v1::Request::Dismiss { .. } => {}
+
+            mikros_snap_offer_v1::Request::Destroy => {
+                // The object goes, so nothing is sent to it.
+                if self
+                    .offers
+                    .current
+                    .as_ref()
+                    .is_some_and(|o| o.client == request.client && o.object == request.object)
+                {
+                    self.offers.current = None;
+                }
+                self.client_mut(request).destroy(request.object);
+            }
+        }
+        Ok(())
+    }
+
+    /// Forgets the offer of `client`, which went.
+    pub(super) fn forget_client_offer(&mut self, client: ClientId) {
+        if self
+            .offers
+            .current
+            .as_ref()
+            .is_some_and(|o| o.client == client)
+        {
+            self.offers.current = None;
+        }
+    }
+
+    /// Ends the offer that is open, if one is, and tells its part.
+    pub(super) fn end_offer(&mut self) -> bool {
+        let Some(offer) = self.offers.current.take() else {
+            return false;
+        };
+        if let Some(c) = self.clients.get_mut(&offer.client) {
+            mikros_snap_offer_v1::send_end(&mut c.out, offer.object, offer.serial);
+        }
+        true
+    }
+
+    /// The part to offer to: the first client with the role that bound the
+    /// offer global and the output, with the object and the output.
+    fn offer_part(&self) -> Option<(ClientId, ObjectId, ObjectId)> {
+        self.clients
+            .iter()
+            .filter(|(_, c)| c.has_role("snap-offer"))
+            .find_map(|(&id, _)| {
+                let object = self.objects_of(id, Resource::SnapOffer).first()?.0;
+                let output = self.objects_of(id, Resource::Output).first()?.0;
+                Some((id, object, output))
+            })
+    }
+
+    /// What the group `group` and its windows look like now.
+    fn offer_stamp(&self, group: GroupId) -> Stamp {
+        let state = self.solver_state();
+        let windows = state.stack.iter().map(|w| (w.id, w.minimized));
+        let members = state.group(group).map_or_else(Vec::new, |g| {
+            g.seats.iter().map(|s| s.window).collect::<Vec<_>>()
+        });
+
+        Stamp {
+            group: state.group(group).cloned(),
+            windows: windows.filter(|(id, _)| members.contains(id)).collect(),
+            area: state.area,
+        }
+    }
+
+    /// Makes the offer of the empty slots of the group of `window`, which
+    /// was just given a slot, to the part that provides the role, and ends
+    /// an offer that was open. It does nothing when no part is there to
+    /// offer to or the group has no empty slot (MIKSPEC-0110.R26).
+    pub(super) fn offer_after_snap(&mut self, window: SurfaceId) {
+        self.end_offer();
+        let Some((client, object, output)) = self.offer_part() else {
+            return;
+        };
+
+        let state = self.solver_state();
+        let group = state
+            .window(window)
+            .and_then(|w| w.group)
+            .and_then(|id| state.group(id))
+            .filter(|g| g.grid.kind != super::grid::Kind::Maximized);
+        let Some(group) = group else {
+            return;
+        };
+
+        let held = group.seats.iter().fold(0, |all, s| all | s.cells);
+        let slots: Vec<Cells> = (0..group.grid.cells())
+            .map(|c| 1 << c)
+            .filter(|c| held & c == 0)
+            .collect();
+        if slots.is_empty() {
+            return;
+        }
+
+        let candidates: Vec<WindowId> = state
+            .stack
+            .iter()
+            .filter(|w| w.id != window && !w.minimized)
+            .map(|w| w.id)
+            .collect();
+        let rect = |cells| group.grid.region_rect(cells, state.area);
+        let mut fits = BTreeSet::new();
+
+        for (i, &cells) in slots.iter().enumerate() {
+            for (j, &candidate) in candidates.iter().enumerate() {
+                if solve::fits(&state, candidate, rect(cells)) {
+                    fits.insert((i as u32, j as u32));
+                }
+            }
+        }
+
+        let serial = self.next_serial();
+        let offer = Offer {
+            serial,
+            client,
+            object,
+            group: group.id,
+            slots,
+            candidates,
+            fits,
+            stamp: self.offer_stamp(group.id),
+            focus: self.keyboard_focus(),
+        };
+        let rects: Vec<Rect> = offer.slots.iter().map(|&c| rect(c)).collect();
+        self.send_offer(&offer, output, &rects);
+        self.offers.current = Some(offer);
+    }
+
+    /// Sends the events of `offer`, which has the slots `rects` and the
+    /// output `output` of its part.
+    fn send_offer(&mut self, offer: &Offer, output: ObjectId, rects: &[Rect]) {
+        let described: Vec<(String, String)> = offer
+            .candidates
+            .iter()
+            .map(|&id| {
+                let s = self.surfaces.get(&id);
+                let title = s.and_then(|s| s.xdg.as_ref()).map(|x| x.title.clone());
+                let app_id = s.and_then(|s| self.clients.get(&s.client)?.app_id.clone());
+                (title.unwrap_or_default(), app_id.unwrap_or_default())
+            })
+            .collect();
+        let Some(c) = self.clients.get_mut(&offer.client) else {
+            return;
+        };
+
+        let (o, serial) = (offer.object, offer.serial);
+        mikros_snap_offer_v1::send_begin(&mut c.out, o, serial, output);
+        for (i, r) in rects.iter().enumerate() {
+            let size = (r.width.max(0) as u32, r.height.max(0) as u32);
+            mikros_snap_offer_v1::send_slot(
+                &mut c.out, o, serial, i as u32, r.x, r.y, size.0, size.1,
+            );
+        }
+
+        for (id, (title, app_id)) in described.iter().enumerate() {
+            let title = cut(title);
+            mikros_snap_offer_v1::send_candidate(&mut c.out, o, serial, id as u32, title, app_id);
+        }
+        for &(index, id) in &offer.fits {
+            mikros_snap_offer_v1::send_fit(&mut c.out, o, serial, index, id);
+        }
+        mikros_snap_offer_v1::send_done(&mut c.out, o, serial);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::solve::cell;
+    use super::super::tests::TestClient;
+    use super::super::windows::tests::toplevel;
+    use super::super::xdg::XdgState;
+    use super::*;
+    use crate::wayland::protocols::{wl_display, wl_output, wl_registry};
+    use crate::wayland::wire::NewId;
+
+    /// The server with the windows 1, 2 and 3 of the client 1, titled
+    /// "one", "two" and "three", and the part, the client 2, with the
+    /// registry 2, the output 4 and the offer object 10.
+    fn setup() -> (Server, TestClient) {
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        server.connect();
+        for (id, title) in [(1, "one"), (2, "two"), (3, "three")] {
+            toplevel(&mut server, id, 10 + id, (400, 300));
+            let mut xdg = XdgState::windowed(None, false);
+            xdg.title = title.into();
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        let part = TestClient {
+            id: server.connect_component(vec!["snap-offer".into()], "test.snap".into()),
+            imports: Default::default(),
+        };
+        part.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
+        part.bind(&mut server, 2, &wl_output::INTERFACE, 4);
+        part.bind(&mut server, 2, &mikros_snap_offer_v1::INTERFACE, 10);
+        part.drain(&mut server);
+        (server, part)
+    }
+
+    fn events(server: &mut Server, part: &TestClient) -> Vec<(u16, Vec<Arg>)> {
+        let all = part.events(server, &|id| match id {
+            1 => &wl_display::EVENTS,
+            4 => &wl_output::EVENTS,
+            10 => &mikros_snap_offer_v1::EVENTS,
+            _ => &wl_registry::EVENTS,
+        });
+        all.into_iter()
+            .filter(|e| e.0 == 10)
+            .map(|e| (e.1, e.2))
+            .collect()
+    }
+
+    const BEGIN: u16 = 0;
+    const SLOT: u16 = 1;
+    const CANDIDATE: u16 = 2;
+    const FIT: u16 = 3;
+    const DONE: u16 = 4;
+    const END: u16 = 5;
+
+    fn opcodes(events: &[(u16, Vec<Arg>)]) -> Vec<u16> {
+        events.iter().map(|e| e.0).collect()
+    }
+
+    /// The serial of the first `begin` in `events`.
+    fn serial_of(events: &[(u16, Vec<Arg>)]) -> u32 {
+        let begin = events.iter().find(|e| e.0 == BEGIN).unwrap();
+        match begin.1[0] {
+            Arg::Uint(s) => s,
+            _ => panic!("a serial"),
+        }
+    }
+
+    /// The id of the candidate with the title `title` in `events`.
+    fn candidate(events: &[(u16, Vec<Arg>)], title: &str) -> u32 {
+        let found = events
+            .iter()
+            .find(|e| e.0 == CANDIDATE && e.1[2] == Arg::String(Some(title.into())));
+        match found.unwrap().1[1] {
+            Arg::Uint(id) => id,
+            _ => panic!("an id"),
+        }
+    }
+
+    #[test]
+    fn offers_the_empty_slots_and_the_other_windows_after_a_snap() {
+        let (mut server, part) = setup();
+        server.snap(1, cell::LEFT);
+        let sent = events(&mut server, &part);
+
+        // begin, the two slots of the right half, two windows that each fit
+        // both, and done.
+        assert_eq!(
+            opcodes(&sent),
+            [
+                BEGIN, SLOT, SLOT, CANDIDATE, CANDIDATE, FIT, FIT, FIT, FIT, DONE
+            ]
+        );
+        let serial = serial_of(&sent);
+        assert_eq!(sent[0].1, [Arg::Uint(serial), Arg::Object(Some(4))]);
+
+        let rect = |i: usize, r: [i32; 4]| {
+            let want = [Arg::Uint(i as u32), Arg::Int(r[0]), Arg::Int(r[1])]
+                .into_iter()
+                .chain([Arg::Uint(r[2] as u32), Arg::Uint(r[3] as u32)]);
+            assert!(
+                sent[1 + i].1[1..]
+                    .iter()
+                    .eq(want.collect::<Vec<_>>().iter())
+            );
+        };
+        rect(0, [643, 6, 631, 391]);
+        rect(1, [643, 403, 631, 391]);
+        let (two, three) = (candidate(&sent, "two"), candidate(&sent, "three"));
+        assert_ne!(two, three);
+        assert!(sent.iter().all(|e| e.1[0] == Arg::Uint(serial)));
+        assert_eq!(sent[3].1[3], Arg::String(Some(String::new())));
+    }
+
+    #[test]
+    fn makes_no_offer_without_a_part_that_bound_the_global_and_the_output() {
+        let (mut server, part) = setup();
+        let nothing = TestClient {
+            id: server.connect_component(vec!["taskbar".into()], "x".into()),
+            imports: Default::default(),
+        };
+        server.snap(1, cell::LEFT);
+        assert!(events(&mut server, &nothing).is_empty());
+        assert!(server.offers.current.is_some());
+        drop(part);
+
+        // A part that did not bind the output or the global.
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        server.connect();
+        for id in [1, 2] {
+            toplevel(&mut server, id, 10 + id, (400, 300));
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(XdgState::windowed(None, false));
+        }
+        let id = server.connect_component(vec!["snap-offer".into()], "p".into());
+        let lazy = TestClient {
+            id,
+            imports: Default::default(),
+        };
+        lazy.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
+        server.snap(1, cell::LEFT);
+        assert!(server.offers.current.is_none());
+        lazy.bind(&mut server, 2, &mikros_snap_offer_v1::INTERFACE, 10);
+        server.snap(2, cell::RIGHT);
+        assert!(server.offers.current.is_none());
+    }
+
+    #[test]
+    fn offers_the_global_only_to_the_part_of_the_role() {
+        let mut server = Server::new();
+        let listed = |server: &mut Server, id: ClientId| {
+            let client = TestClient {
+                id,
+                imports: Default::default(),
+            };
+            client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
+            let name = Arg::String(Some("mikros_snap_offer_v1".into()));
+            let events = client.events(server, &|_| &wl_registry::EVENTS);
+            events.iter().any(|e| e.2.get(1) == Some(&name))
+        };
+        let part = server.connect_component(vec!["snap-offer".into()], "a".into());
+        let taskbar = server.connect_component(vec!["taskbar".into()], "b".into());
+        let bare = server.connect_component(vec![], "c".into());
+        let app = server.connect_client("org.example.app".into());
+        assert!(listed(&mut server, part));
+        assert!(
+            ![taskbar, bare, app]
+                .into_iter()
+                .any(|id| listed(&mut server, id))
+        );
+    }
+
+    #[test]
+    fn makes_no_offer_after_an_exchange_a_swap_or_a_maximization() {
+        use super::super::solve::{Intent, Want};
+        let (mut server, part) = setup();
+        // 1 in the upper left, 2 in the lower left: the right half is empty.
+        server.snap(1, cell::UL);
+        server.raise(1);
+        server.snap(2, cell::LL);
+        events(&mut server, &part);
+
+        // An exchange of the two.
+        assert!(server.apply_intent(1, Intent::Place(Want::quarters(cell::LL))));
+        assert!(events(&mut server, &part).is_empty());
+        // The window keeps the slot that it holds.
+        assert!(server.apply_intent(1, Intent::Place(Want::quarters(cell::LL))));
+        assert!(events(&mut server, &part).is_empty());
+        // A swap with the window of the other slot.
+        let swap = Intent::Swap {
+            with: 2,
+            from: (0, 0),
+        };
+        assert!(server.apply_intent(1, swap));
+        assert!(events(&mut server, &part).is_empty());
+        // A maximization.
+        assert!(server.apply_intent(1, Intent::Maximize));
+        assert!(events(&mut server, &part).is_empty());
+    }
+
+    #[test]
+    fn lists_only_the_windows_that_are_not_minimized_and_fit_each_slot() {
+        let (mut server, part) = setup();
+        server.set_minimized(2, true);
+        // 3 needs more width than a quarter has.
+        server
+            .surfaces
+            .get_mut(&3)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .min_size = (700, 0);
+        server.snap(1, cell::LEFT);
+        let sent = events(&mut server, &part);
+        let titles: Vec<_> = sent.iter().filter(|e| e.0 == CANDIDATE).collect();
+        assert_eq!(titles.len(), 1);
+        assert_eq!(titles[0].1[2], Arg::String(Some("three".into())));
+        // The right half is two slots of 631 by 391, narrower than 700.
+        assert!(sent.iter().all(|e| e.0 != FIT));
+    }
+}

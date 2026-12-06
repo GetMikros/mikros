@@ -42,6 +42,7 @@ mod scene;
 mod seat;
 mod shape;
 mod shell;
+mod snap_offer;
 mod snaps;
 mod solve;
 mod swaps;
@@ -78,11 +79,12 @@ pub use surface::{Rect, Role, Surface, SurfaceId};
 pub use viewport::Viewport;
 
 use crate::wayland::protocols::{
-    mikros_buffer_v1, mikros_material_v1, mikros_settings_v1, mikros_shell_v1, mikros_theme_v1,
-    mikros_window_buttons_v1, mikros_window_preview_manager_v1, wl_callback, wl_compositor,
-    wl_data_device_manager, wl_display, wl_output, wl_registry, wl_seat, wl_subcompositor,
-    wp_cursor_shape_manager_v1, wp_fractional_scale_manager_v1, wp_presentation, wp_viewporter,
-    xdg_activation_v1, xdg_wm_base, zwlr_layer_shell_v1, zwp_keyboard_shortcuts_inhibit_manager_v1,
+    mikros_buffer_v1, mikros_material_v1, mikros_settings_v1, mikros_shell_v1,
+    mikros_snap_offer_v1, mikros_theme_v1, mikros_window_buttons_v1,
+    mikros_window_preview_manager_v1, wl_callback, wl_compositor, wl_data_device_manager,
+    wl_display, wl_output, wl_registry, wl_seat, wl_subcompositor, wp_cursor_shape_manager_v1,
+    wp_fractional_scale_manager_v1, wp_presentation, wp_viewporter, xdg_activation_v1, xdg_wm_base,
+    zwlr_layer_shell_v1, zwp_keyboard_shortcuts_inhibit_manager_v1,
 };
 use crate::wayland::wire::{self, Fd, Interface, NewId, ObjectId, Outgoing};
 use std::collections::BTreeSet;
@@ -129,6 +131,7 @@ pub enum Resource {
     ToplevelButtons(SurfaceId),
     PreviewManager,
     Preview,
+    SnapOffer,
     Panel(SurfaceId),
     Seat,
     Pointer,
@@ -395,6 +398,8 @@ pub struct Server {
     key_resize: Option<keyresize::KeyResize>,
     /// The previews of windows in rectangles of the parts' surfaces.
     previews: window_preview::Previews,
+    /// The offer of the empty slots that is open (MIKSPEC-0110.R26).
+    offers: snap_offer::Offers,
     /// The layout picker (MIKSPEC-0110.R21).
     picker: std::cell::RefCell<picking::State>,
 
@@ -466,6 +471,13 @@ impl Server {
             window_preview::VERSION,
             Resource::PreviewManager,
             window_preview::ROLES,
+        );
+
+        server.add_role_global(
+            &mikros_snap_offer_v1::INTERFACE,
+            snap_offer::VERSION,
+            Resource::SnapOffer,
+            snap_offer::ROLES,
         );
         server.add_app_global(
             &mikros_settings_v1::INTERFACE,
@@ -625,6 +637,7 @@ impl Server {
         self.forget_client_layers(client);
         self.forget_client_popups(client);
         self.forget_client_previews(client);
+        self.forget_client_offer(client);
         self.collect(imports);
     }
 
@@ -814,6 +827,7 @@ impl Server {
             Resource::WindowButtons | Resource::ToplevelButtons(_) => {
                 self.window_buttons_request(request, resource, args)?
             }
+            Resource::SnapOffer => self.snap_offer_request(request, args)?,
             Resource::PreviewManager | Resource::Preview => {
                 self.window_preview_request(request, resource, args)?
             }

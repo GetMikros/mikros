@@ -4,7 +4,7 @@
 //! committed here, all at once: the groups, the slots, the frames and the
 //! stacking.
 
-use super::solve::{self, Home, Intent, Limits, Plan, State, Want, WindowState};
+use super::solve::{self, Class, Home, Intent, Limits, Plan, State, Want, WindowState};
 use super::tiles::Slot;
 use super::{Server, SurfaceId};
 
@@ -54,6 +54,14 @@ impl Server {
             return false;
         };
         self.commit_plan(&plan);
+
+        // A window that was given a slot has the empty slots of its group
+        // offered, unless it only exchanged places, kept its slot or was
+        // maximized (MIKSPEC-0110.R26).
+        let gives = matches!(intent, Intent::Place(_)) && plan.maximize.is_none();
+        if gives && !matches!(plan.class, Class::Exchange | Class::Keep) {
+            self.offer_after_snap(surface);
+        }
         true
     }
 
