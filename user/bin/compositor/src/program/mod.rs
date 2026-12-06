@@ -31,7 +31,8 @@ use crate::haze;
 use crate::notify::Notify;
 use crate::restarts::{LIMIT, Restarts};
 use crate::server::{
-    BufferId, ClientId, Cursor, Point, Rect, Rounded, Server, SurfaceId, shape_name,
+    BufferId, ClientId, Cursor, GHOST_GREY, Ghost, Point, Rect, Rounded, Server, SurfaceId,
+    shape_name,
 };
 use crate::wayland::wire::{CHANNEL_BYTES, CHANNEL_HANDLES, Fd};
 use imports::{Importer, Store};
@@ -74,6 +75,14 @@ const BACKGROUND: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 
 /// The time between the frames of a haze that fades in, in nanoseconds.
 const FADE_FRAME: i64 = 16_000_000;
+
+/// The mark of a ghost of a preview in the list of drawn outlines.
+const GHOST_MARK: f32 = 7.0;
+
+/// The key of the picture of a ghost: a filled rounded rectangle in grey.
+fn ghost_key(g: &Ghost) -> (i32, i32, i32, [u8; 3]) {
+    (g.rect.width, g.rect.height, -g.radius, GHOST_GREY)
+}
 
 pub struct Compositor {
     /// Whether the compositor runs in greeter mode, and the app IDs of the
@@ -634,7 +643,7 @@ impl Compositor {
             self.watch_acquires();
             // What the frame shows, and the cursor of the client under the
             // pointer.
-            let shown = self.server.borrow().shown_with_previews();
+            let (shown, ghosts) = self.server.borrow().shown_with_ghosts();
             // The fills over the gaps of tile groups, whose pictures are made
             // now, and whether frames must follow each other for them.
             let (gap_fills, fills_animating) = {
@@ -686,6 +695,7 @@ impl Compositor {
                             .map(|t| (t.rect.width, t.rect.height, t.radius, accent)),
                     )
                     .chain(picker.iter().flat_map(|v| pickerdraw::wanted(v, accent)))
+                    .chain(ghosts.iter().map(ghost_key))
                     .collect();
                 store.ensure_outlines(&self.renderer, &wanted);
                 let shadows: Vec<_> = picker.iter().map(pickerdraw::wanted_shadow).collect();
@@ -702,6 +712,11 @@ impl Compositor {
                             .map(|t| (t.rect, t.radius, 2.0_f32.to_bits())),
                     )
                     .chain(picker.iter().flat_map(|v| pickerdraw::drawn(v, accent)))
+                    .chain(
+                        ghosts
+                            .iter()
+                            .map(|g| (g.rect, g.radius, GHOST_MARK.to_bits())),
+                    )
                     .collect();
 
                 if drawn != store.outlines_drawn {
@@ -920,6 +935,9 @@ impl Compositor {
 
                 // Every toplevel is told that it is activated, so each
                 // shows the haze, as panels do.
+                let kept: Vec<usize> = (0..shown.len())
+                    .filter(|&i| store.buffers.contains_key(&shown[i].buffer))
+                    .collect();
                 let surfaces: Vec<(SurfaceId, Layer)> = shown
                     .iter()
                     .filter_map(|s| {
@@ -989,6 +1007,34 @@ impl Compositor {
                     gap_fills.iter().map(|f| last_of(f.above)).collect();
                 let placed_outlines: Vec<Option<usize>> =
                     outlines.iter().map(|o| last_of(o.above)).collect();
+
+                // A ghost goes after the last layer that was made from an
+                // entry up to the one that it follows.
+                let placed_ghosts: Vec<Option<usize>> = ghosts
+                    .iter()
+                    .map(|g| kept.iter().rposition(|&k| k <= g.after))
+                    .collect();
+
+                // A ghost is a filled picture of its size and radius in the
+                // grey, clipped to the rectangle of its preview.
+                let ghost_layer = |i: usize| {
+                    let g = &ghosts[i];
+                    let pixels = store.outlines.get(&ghost_key(g))?.pixels()?;
+                    let size = (g.rect.width, g.rect.height);
+                    Some(Layer {
+                        pixels,
+                        x: g.rect.x,
+                        y: g.rect.y,
+                        size,
+                        extent: size,
+                        source: None,
+                        under: Under::Haze,
+                        haze: &[],
+                        blur: &[],
+                        opacity: 1.0,
+                        clip: Some(g.clip),
+                    })
+                };
 
                 // The outline of a preview is a picture of its own size, in
                 // the accent, drawn over the windows (MIKSPEC-0110.R22).
@@ -1064,6 +1110,13 @@ impl Compositor {
                             && let Some(fill) = fill_layers(n)
                         {
                             layers.extend(fill);
+                        }
+                    }
+                    for (n, at) in placed_ghosts.iter().enumerate() {
+                        if *at == Some(i)
+                            && let Some(ghost) = ghost_layer(n)
+                        {
+                            layers.push(ghost);
                         }
                     }
                     for (n, at) in placed_outlines.iter().enumerate() {
