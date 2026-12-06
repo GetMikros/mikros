@@ -553,6 +553,34 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_group_local_maximization_ends_when_the_focus_moves_to_another_window_of_the_group() {
+        let mut server = grouped();
+        for id in [1, 3] {
+            server.fit_to_slot(id);
+        }
+        let slot = |server: &Server| server.windows().into_iter().find(|w| w.surface == 1);
+        let region = slot(&server).unwrap().frame;
+        server.focus_keyboard(Some(1));
+        server.maximize_window(1);
+        let maximized = |server: &Server, id| server.surfaces[&id].xdg.as_ref().unwrap().maximized;
+        assert!(maximized(&server, 1));
+
+        // The focus moving to a window outside the group changes nothing.
+        server.focus_keyboard(Some(2));
+        assert!(maximized(&server, 1));
+
+        server.focus_keyboard(Some(3));
+        assert!(!maximized(&server, 1));
+        assert_eq!(slot(&server).unwrap().frame, region);
+        assert!(
+            server
+                .with_window(1, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
+    }
+
+    #[test]
     fn put_says_whether_the_group_exists() {
         let server = grouped();
         let tiles = &server.windows.tiles;

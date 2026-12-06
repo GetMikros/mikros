@@ -247,6 +247,7 @@ impl Server {
         self.keyboard.focus = new;
         if let Some(new) = new {
             self.clear_attention(new.surface);
+            self.end_local_maximization_beside(new.surface);
         }
 
         if let Some(old) = old.filter(|old| self.surfaces.contains_key(&old.surface)) {

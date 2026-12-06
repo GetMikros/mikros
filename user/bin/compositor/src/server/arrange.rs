@@ -52,6 +52,25 @@ impl Server {
         self.configure_now(surface, None);
     }
 
+    /// Ends the group-local maximization of every other window of the group
+    /// of `surface` when keyboard focus has moved to `surface`, so that
+    /// those windows are in their regions again (MIKSPEC-0110.R24).
+    pub(super) fn end_local_maximization_beside(&mut self, surface: SurfaceId) {
+        let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
+            return;
+        };
+        for other in self.windows.tiles.members(slot.group) {
+            let covering = self
+                .surfaces
+                .get(&other)
+                .and_then(|s| s.xdg.as_ref())
+                .is_some_and(|x| x.maximized && !x.fullscreen);
+            if other != surface && covering {
+                self.unmaximize_now(other);
+            }
+        }
+    }
+
     /// Ends the maximizing of the window of `surface`: it is in its slot
     /// again, with the frame of the slot, when it holds one, and otherwise it
     /// gets the frame that it had before, or, when it has none, its client
