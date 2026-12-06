@@ -438,6 +438,168 @@ pub fn corner_intent(held: Option<Held>, horizontal: Arrow, vertical: Arrow) -> 
     Some(Intent::Place(Want::quarters(cells)))
 }
 
+/// What the own group of a window makes of an intent.
+#[derive(Debug, PartialEq)]
+pub enum Resolved {
+    /// The group does it, with this plan.
+    Done(Plan),
+    /// Nothing changes and the window stays in its group.
+    Refused,
+    /// The group cannot do it, and the window is resolved on its own.
+    Pass,
+}
+
+impl Resolved {
+    #[cfg(test)]
+    fn is_done(&self) -> bool {
+        matches!(self, Resolved::Done(_))
+    }
+}
+
+/// Whether the window `window` can have `rect` for its frame.
+fn fits(state: &State, window: WindowId, rect: Rect) -> bool {
+    state.window(window).is_none_or(|w| w.limits.allows(rect))
+}
+
+/// Whether `window` fits the region `cells` of `group`, in its grid.
+fn fits_in(state: &State, group: &Group, window: WindowId, cells: Cells) -> bool {
+    fits(state, window, group.grid.region_rect(cells, state.area))
+}
+
+/// The seats that change when `window` takes the region `to`, which is
+/// equivalent to the one it holds and has no cell in common with it, and the
+/// windows that hold cells of `to` move into the region that it leaves
+/// (MIKSPEC-0110.R9). The lines stay. It gives none when the exchange is not
+/// valid.
+pub fn exchange(state: &State, group: &Group, window: WindowId, to: Cells) -> Option<Vec<Seat>> {
+    let kind = group.grid.kind;
+    let from = group.cells_of(window)?;
+    if !equivalent(kind, from, to) || from & to != 0 {
+        return None;
+    }
+    let (a, b) = (first_cell(kind, from), first_cell(kind, to));
+
+    let mut seats = vec![Seat { window, cells: to }];
+    for seat in group.seats.iter().filter(|s| s.window != window) {
+        if seat.cells & to == 0 {
+            continue;
+        }
+        if seat.cells & !to != 0 {
+            return None;
+        }
+
+        let cells = shift(kind, seat.cells, a.0 - b.0, a.1 - b.1)?;
+        seats.push(Seat {
+            window: seat.window,
+            cells,
+        });
+    }
+    seats
+        .iter()
+        .all(|s| fits_in(state, group, s.window, s.cells))
+        .then_some(seats)
+}
+
+/// How an intent changes the regions that the windows of a group hold.
+fn class_of(kind: Kind, from: Cells, to: Cells) -> Class {
+    if from == to {
+        Class::Keep
+    } else if from & !to == 0 {
+        Class::Expansion
+    } else if to & !from == 0 {
+        Class::Contraction
+    } else if from & to == 0 && equivalent(kind, from, to) {
+        Class::Relocation
+    } else {
+        Class::Initial
+    }
+}
+
+/// A plan in which the window stays in `group` and its seats change.
+fn plan_in(group: &Group, window: WindowId, class: Class, seats: Vec<Seat>) -> Plan {
+    Plan {
+        class,
+        window,
+        leaves: None,
+        home: Home::Group(group.id),
+        seats,
+        maximize: None,
+    }
+}
+
+/// What the group of the window `window` makes of the intent that it takes
+/// the region `want` (MIKSPEC-0110.R13).
+pub fn in_group(state: &State, group: &Group, window: WindowId, want: Want) -> Resolved {
+    let Some(from) = group.cells_of(window) else {
+        return Resolved::Pass;
+    };
+    let others = group.held_except(window);
+
+    if others == 0 && (want.kind != group.grid.kind || want.lines != Lines::Even) {
+        return remake(state, group, window, want);
+    }
+    if want.kind != group.grid.kind {
+        return Resolved::Pass;
+    }
+
+    if want.cells == from {
+        return Resolved::Done(plan_in(group, window, Class::Keep, Vec::new()));
+    }
+    if want.cells & others != 0 {
+        return held_region(state, group, window, want.cells);
+    }
+
+    let class = class_of(group.grid.kind, from, want.cells);
+    if !fits_in(state, group, window, want.cells) {
+        return if class == Class::Relocation {
+            Resolved::Refused
+        } else {
+            Resolved::Pass
+        };
+    }
+
+    let seat = Seat {
+        window,
+        cells: want.cells,
+    };
+    Resolved::Done(plan_in(group, window, class, vec![seat]))
+}
+
+/// The window is alone in its group, which is made again with the type and
+/// the lines that `want` gives, and keeps its identity.
+fn remake(state: &State, group: &Group, window: WindowId, want: Want) -> Resolved {
+    let grid = want.grid(state.area);
+    if !fits(state, window, grid.region_rect(want.cells, state.area)) {
+        return Resolved::Pass;
+    }
+    let class = if want.kind == group.grid.kind {
+        Class::Initial
+    } else {
+        Class::Transition
+    };
+    let seat = Seat {
+        window,
+        cells: want.cells,
+    };
+    let mut plan = plan_in(group, window, class, vec![seat]);
+    plan.home = Home::Remake(group.id, grid);
+    Resolved::Done(plan)
+}
+
+/// The region that the window wants has cells that other windows hold: they
+/// exchange, or nothing changes.
+fn held_region(state: &State, group: &Group, window: WindowId, to: Cells) -> Resolved {
+    let kind = group.grid.kind;
+    let from = group.cells_of(window).unwrap_or(0);
+    if !equivalent(kind, from, to) || from & to != 0 {
+        return Resolved::Pass;
+    }
+    match exchange(state, group, window, to) {
+        Some(seats) => Resolved::Done(plan_in(group, window, Class::Exchange, seats)),
+        None => Resolved::Refused,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::cell::*;
@@ -639,5 +801,163 @@ mod tests {
             ..Want::quarters(LEFT)
         };
         assert_eq!(wide.grid(area).column_spans(area)[0].1, 687);
+    }
+
+    const AREA: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 600,
+    };
+
+    fn seat(window: WindowId, cells: Cells) -> Seat {
+        Seat { window, cells }
+    }
+
+    fn group_of(seats: &[Seat]) -> Group {
+        Group {
+            id: 1,
+            grid: Grid::new(Kind::Quarters, AREA),
+            seats: seats.to_vec(),
+        }
+    }
+
+    fn window(id: WindowId, limits: Limits) -> WindowState {
+        WindowState {
+            id,
+            frame: rect(300, 300),
+            limits,
+            group: Some(1),
+            minimized: false,
+            maximized: false,
+            fullscreen: false,
+        }
+    }
+
+    /// The group with a window for each of its seats.
+    fn state_of(group: Group) -> State {
+        let stack = group
+            .seats
+            .iter()
+            .map(|s| window(s.window, Limits::NONE))
+            .collect();
+        State {
+            area: AREA,
+            groups: vec![group],
+            stack,
+        }
+    }
+
+    fn wants(state: &State, window: WindowId, want: Want) -> Resolved {
+        in_group(state, &state.groups[0], window, want)
+    }
+
+    fn done(resolved: Resolved) -> Plan {
+        match resolved {
+            Resolved::Done(plan) => plan,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_window_that_takes_the_region_of_its_mate_exchanges_with_it() {
+        let state = state_of(group_of(&[seat(1, UL), seat(2, UR)]));
+        let plan = done(wants(&state, 1, Want::quarters(UR)));
+        assert_eq!(plan.class, Class::Exchange);
+        assert_eq!(plan.seats, [seat(1, UR), seat(2, UL)]);
+        assert_eq!(plan.leaves, None);
+        assert_eq!(plan.home, Home::Group(1));
+    }
+
+    #[test]
+    fn the_windows_of_a_half_move_together_into_the_region_left_behind() {
+        let state = state_of(group_of(&[seat(1, LEFT), seat(2, UR), seat(3, LR)]));
+        let plan = done(wants(&state, 1, Want::quarters(RIGHT)));
+        assert_eq!(plan.seats, [seat(1, RIGHT), seat(2, UL), seat(3, LL)]);
+    }
+
+    #[test]
+    fn an_exchange_with_a_window_that_is_not_wholly_in_the_region_is_refused() {
+        let state = state_of(group_of(&[seat(1, UL), seat(2, RIGHT)]));
+        assert_eq!(wants(&state, 1, Want::quarters(UR)), Resolved::Refused);
+    }
+
+    #[test]
+    fn an_exchange_that_breaks_the_limits_of_a_window_is_refused() {
+        let mut state = state_of(group_of(&[seat(1, UL), seat(2, LR)]));
+        state.stack[1].limits.min = (600, 0);
+        // The window 2 does not fit the upper left quarter, 491 wide.
+        assert_eq!(wants(&state, 1, Want::quarters(LR)), Resolved::Refused);
+    }
+
+    #[test]
+    fn an_intent_that_changes_nothing_is_kept() {
+        let state = state_of(group_of(&[seat(1, LEFT), seat(2, UR)]));
+        let plan = done(wants(&state, 1, Want::quarters(LEFT)));
+        assert_eq!((plan.class, plan.seats.len()), (Class::Keep, 0));
+        assert!(plan.ends_covering());
+    }
+
+    #[test]
+    fn a_window_takes_a_free_region_by_the_class_of_the_change() {
+        let state = state_of(group_of(&[seat(1, UL), seat(2, LR)]));
+        let class = |window, cells| done(wants(&state, window, Want::quarters(cells))).class;
+        assert_eq!(class(1, TOP), Class::Expansion);
+        assert_eq!(class(1, LL), Class::Relocation);
+        assert_eq!(class(2, UR), Class::Relocation);
+
+        let state = state_of(group_of(&[seat(1, LEFT)]));
+        let class = |cells| done(wants(&state, 1, Want::quarters(cells))).class;
+        assert_eq!(class(UL), Class::Contraction);
+        assert_eq!(class(RIGHT), Class::Relocation);
+        assert_eq!(class(UR), Class::Initial);
+    }
+
+    #[test]
+    fn an_expansion_over_a_held_cell_is_not_done_in_the_group() {
+        let state = state_of(group_of(&[seat(1, UL), seat(2, UR)]));
+        assert_eq!(wants(&state, 1, Want::quarters(TOP)), Resolved::Pass);
+        assert_eq!(wants(&state, 1, Want::quarters(RIGHT)), Resolved::Pass);
+    }
+
+    #[test]
+    fn limits_stop_a_relocation_but_pass_an_expansion_on() {
+        let mut state = state_of(group_of(&[seat(1, UL)]));
+        state.stack[0].limits.max = (500, 0);
+        assert_eq!(wants(&state, 1, Want::quarters(TOP)), Resolved::Pass);
+        assert!(wants(&state, 1, Want::quarters(LL)).is_done());
+
+        state.stack[0].limits.min = (600, 0);
+        state.stack[0].limits.max = (0, 0);
+        assert_eq!(wants(&state, 1, Want::quarters(LR)), Resolved::Refused);
+    }
+
+    #[test]
+    fn a_window_alone_changes_the_type_of_its_group() {
+        let state = state_of(group_of(&[seat(1, LEFT)]));
+        let plan = done(wants(&state, 1, Want::thirds(0)));
+        assert_eq!(plan.class, Class::Transition);
+        let Home::Remake(1, grid) = plan.home else {
+            panic!("{:?}", plan.home);
+        };
+        assert_eq!(grid.kind, Kind::Thirds);
+        assert_eq!(plan.seats, [seat(1, cell::third(0))]);
+
+        let state = state_of(group_of(&[seat(1, LEFT), seat(2, UR)]));
+        assert_eq!(wants(&state, 1, Want::thirds(0)), Resolved::Pass);
+    }
+
+    #[test]
+    fn a_window_alone_makes_its_group_again_with_the_lines_of_a_layout() {
+        let state = state_of(group_of(&[seat(1, LEFT)]));
+        let want = Want {
+            lines: Lines::First(0.7),
+            ..Want::quarters(LEFT)
+        };
+        let plan = done(wants(&state, 1, want));
+        let Home::Remake(1, grid) = plan.home else {
+            panic!("{:?}", plan.home);
+        };
+        assert_eq!(grid.column_spans(AREA)[0].1, 687);
     }
 }
