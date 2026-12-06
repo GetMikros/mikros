@@ -33,6 +33,17 @@ const KEY_RIGHTCTRL: u32 = 97;
 const KEY_LEFTALT: u32 = 56;
 const KEY_RIGHTALT: u32 = 100;
 
+/// The arrow that the key `key` is, if it is one.
+fn arrow_of(key: u32) -> Option<Arrow> {
+    match key {
+        KEY_UP => Some(Arrow::Up),
+        KEY_DOWN => Some(Arrow::Down),
+        KEY_LEFT => Some(Arrow::Left),
+        KEY_RIGHT => Some(Arrow::Right),
+        _ => None,
+    }
+}
+
 impl Server {
     /// Maximizes the window of `surface`: its client is asked for the work
     /// area's size, and the frame it had is kept to restore. A fullscreen
@@ -241,6 +252,7 @@ impl Server {
         // A client that inhibited them has the keys, and the release of a
         // key whose press was a shortcut is still not its own.
         if self.shortcuts_inhibited() {
+            self.forget_pending();
             return !pressed && self.keyboard.swallowed.remove(&key);
         }
 
@@ -272,7 +284,17 @@ impl Server {
             return true;
         }
 
+        // Escape cancels the operation of the arrows, and is the keyboard's
+        // again when none is pending (MIKSPEC-0110.R22).
+        if pressed && key == KEY_ESC && self.cancel_pending() {
+            self.keyboard.swallowed.insert(key);
+            return true;
+        }
+
         if !pressed {
+            if let Some(arrow) = arrow_of(key) {
+                self.arrow_released(arrow);
+            }
             // The release of a key whose press was a shortcut is not a
             // client's either.
             return self.keyboard.swallowed.remove(&key);
@@ -325,14 +347,10 @@ impl Server {
                         .and_then(|s| s.xdg.as_ref())
                         .is_some_and(|x| x.fullscreen)
                 });
-                if let Some(surface) = window.filter(|_| !fullscreen) {
-                    let arrow = match key {
-                        KEY_UP => Arrow::Up,
-                        KEY_DOWN => Arrow::Down,
-                        KEY_LEFT => Arrow::Left,
-                        _ => Arrow::Right,
-                    };
-                    self.snap_key(surface, arrow);
+                // The operation starts here and ends with the release of the
+                // last arrow (MIKSPEC-0110.R22).
+                if let Some(arrow) = arrow_of(key) {
+                    self.arrow_pressed(window.filter(|_| !fullscreen), arrow);
                 }
                 true
             }

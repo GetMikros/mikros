@@ -4,7 +4,7 @@
 //! committed here, all at once: the groups, the slots, the frames and the
 //! stacking.
 
-use super::solve::{self, Arrow, Home, Intent, Limits, Plan, State, Want, WindowState};
+use super::solve::{self, Home, Intent, Limits, Plan, State, Want, WindowState};
 use super::tiles::Slot;
 use super::{Server, SurfaceId};
 
@@ -61,18 +61,6 @@ impl Server {
     /// (MIKSPEC-0110.R13), and says whether it had a valid placement.
     pub fn place_window(&mut self, surface: SurfaceId, want: Want) -> bool {
         self.apply_intent(surface, Intent::Place(want))
-    }
-
-    /// The effect of Super and an arrow on the window of `surface`
-    /// (MIKSPEC-0110.R8).
-    pub(super) fn snap_key(&mut self, surface: SurfaceId, key: Arrow) {
-        let state = self.solver_state();
-        let Some(intent) = solve::for_key(&state, surface, key) else {
-            return;
-        };
-        if let Some(plan) = solve::solve(&state, surface, intent) {
-            self.commit_plan(&plan);
-        }
     }
 
     /// Does what `plan` says, all of it: the window leaves its group, the

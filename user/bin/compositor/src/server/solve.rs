@@ -453,14 +453,13 @@ pub fn vector_intent(
     if state.window(window)?.fullscreen {
         return None;
     }
-    let held = held_of(state, window);
     let across = [Arrow::Left, Arrow::Right][usize::from(horizontal > 0)];
     let down = [Arrow::Up, Arrow::Down][usize::from(vertical > 0)];
     match (horizontal != 0, vertical != 0) {
         (false, false) => None,
-        (true, false) => key_intent(held, across),
-        (false, true) => key_intent(held, down),
-        (true, true) => corner_intent(held, across, down),
+        (true, false) => for_key(state, window, across),
+        (false, true) => for_key(state, window, down),
+        (true, true) => corner_intent(held_of(state, window), across, down),
     }
 }
 

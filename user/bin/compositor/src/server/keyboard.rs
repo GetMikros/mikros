@@ -50,6 +50,8 @@ pub struct Keyboard {
     /// The keys whose press was a shortcut of the compositor, which no
     /// client gets the release of.
     pub(super) swallowed: std::collections::BTreeSet<u32>,
+    /// The operation that Super and arrows started (MIKSPEC-0110.R22).
+    pub(super) pending: super::pending::Pending,
 }
 
 impl Server {

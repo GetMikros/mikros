@@ -29,6 +29,7 @@ mod layer;
 
 mod material;
 mod panel;
+mod pending;
 mod popup;
 mod presentation;
 mod preview;

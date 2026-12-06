@@ -145,12 +145,17 @@ pub struct Outline {
 impl Server {
     /// What the commitment of the pending operation would give: for a
     /// window that is moved, the intent of the snap target under the pointer,
-    /// as the release resolves it (MIKSPEC-0110.R21, MIKSPEC-0110.R22).
+    /// as the release resolves it, and otherwise the intent of the arrows
+    /// that are held (MIKSPEC-0110.R21, MIKSPEC-0110.R22).
     fn wanted_preview(&self) -> Option<Preview> {
-        let moving = self.pointer.moving()?;
-        let point = (self.pointer.x as i32, self.pointer.y as i32);
-        let intent = self.target_intent(point)?;
-        preview_of(&self.solver_state(), moving.surface, intent)
+        let (surface, intent) = match self.pointer.moving() {
+            Some(moving) => {
+                let point = (self.pointer.x as i32, self.pointer.y as i32);
+                (moving.surface, self.target_intent(point)?)
+            }
+            None => self.pending_intent()?,
+        };
+        preview_of(&self.solver_state(), surface, intent)
     }
 
     /// The ghosts that show for a frame: the one that the pending operation

@@ -777,6 +777,8 @@ mod tests {
         server.focus_keyboard(Some(1));
         server.keyboard_key(125, true, 0, Default::default());
         server.keyboard_key(105, true, 0, Default::default());
+        // The release of the arrow commits the intent (MIKSPEC-0110.R22).
+        server.keyboard_key(105, false, 0, Default::default());
         let thirds = server.windows.tiles.grid(group).unwrap();
         assert_eq!(thirds.kind, Kind::Thirds);
 
