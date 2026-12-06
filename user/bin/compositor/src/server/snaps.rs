@@ -173,6 +173,7 @@ impl Server {
             home: Home::New(want.grid(state.area)),
             seats: vec![seat],
             maximize: None,
+            evicts: None,
         };
         self.commit_plan(&plan);
     }

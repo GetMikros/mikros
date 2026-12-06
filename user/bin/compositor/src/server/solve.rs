@@ -246,6 +246,10 @@ pub struct Plan {
     /// Every region of the home group that changes, the window's first.
     pub seats: Vec<Seat>,
     pub maximize: Option<Form>,
+    /// A window that leaves the home group and becomes floating with this
+    /// frame, which the window of the plan takes the place of
+    /// (MIKSPEC-0110.R11).
+    pub evicts: Option<(WindowId, Rect)>,
 }
 
 impl Plan {
@@ -313,6 +317,13 @@ impl Want {
 pub enum Intent {
     Place(Want),
     Maximize,
+    /// Swap with the window `with`, which a floating window that is moved
+    /// replaces by leaving that window where its own frame began, at `from`
+    /// (MIKSPEC-0110.R11).
+    Swap {
+        with: WindowId,
+        from: (i32, i32),
+    },
 }
 
 /// What a window holds, which the keys go by.
@@ -549,6 +560,7 @@ fn plan_in(group: &Group, window: WindowId, class: Class, seats: Vec<Seat>) -> P
         home: Home::Group(group.id),
         seats,
         maximize: None,
+        evicts: None,
     }
 }
 
@@ -685,6 +697,7 @@ fn plan_joining(state: &State, window: WindowId, home: Home, seat: Seat) -> Plan
         home,
         seats: vec![seat],
         maximize: None,
+        evicts: None,
     }
 }
 
@@ -740,7 +753,45 @@ pub fn maximize(state: &State, window: WindowId) -> Option<Plan> {
         home,
         seats,
         maximize: Some(form),
+        evicts: None,
     })
+}
+
+/// What the swap of `window`, which is moved, with the window `with` makes
+/// (MIKSPEC-0110.R11): in one group the two exchange their regions, as an
+/// exchange of `solve::exchange`; a floating window takes the region of a window
+/// of the top group, which leaves the group as a floating window whose frame has
+/// its own size and its upper left corner at `from`. It gives none when no
+/// window of the group is maximized, when a window would not get a frame that
+/// satisfies its limits (MIKSPEC-0110.R2), or when the group is
+/// not one that the swap is for.
+pub fn swap(state: &State, window: WindowId, with: WindowId, from: (i32, i32)) -> Option<Plan> {
+    let other = state.window(with)?;
+    let group = state.group(other.group?)?;
+    let maximized = |s: &Seat| state.window(s.window).is_some_and(|w| w.maximized);
+    if window == with || group.grid.kind == Kind::Maximized || group.seats.iter().any(maximized) {
+        return None;
+    }
+    let cells = group.cells_of(with)?;
+    let moved = state.window(window)?;
+    if moved.group.is_some() {
+        let seats =
+            exchange(state, group, window, cells).filter(|_| moved.group == Some(group.id))?;
+        return Some(plan_in(group, window, Class::Exchange, seats));
+    }
+
+    if top_group(state, window)?.id != group.id || !fits_in(state, group, window, cells) {
+        return None;
+    }
+    let frame = Rect {
+        x: from.0,
+        y: from.1,
+        ..other.frame
+    };
+    other.limits.allows(frame).then_some(())?;
+    let mut plan = plan_in(group, window, Class::Exchange, vec![Seat { window, cells }]);
+    plan.evicts = Some((with, frame));
+    Some(plan)
 }
 
 /// What the intent `intent` of the window `window` does (MIKSPEC-0110.R13),
@@ -749,6 +800,7 @@ pub fn maximize(state: &State, window: WindowId) -> Option<Plan> {
 pub fn solve(state: &State, window: WindowId, intent: Intent) -> Option<Plan> {
     let want = match intent {
         Intent::Maximize => return maximize(state, window),
+        Intent::Swap { with, from } => return swap(state, window, with, from),
         Intent::Place(want) => want,
     };
     let own = state.window(window)?.group.and_then(|id| state.group(id));
@@ -773,9 +825,11 @@ impl Plan {
         let Some(grid) = grid else {
             return Vec::new();
         };
+        let evicted = self.evicts.iter().map(|&(window, frame)| (window, frame));
         self.seats
             .iter()
             .map(|s| (s.window, grid.region_rect(s.cells, state.area)))
+            .chain(evicted)
             .collect()
     }
 }
@@ -1477,5 +1531,97 @@ mod tests {
             }
         }
         assert!(solved > 1000, "{solved}");
+    }
+
+    /// A floating window 9 and the group 1 with the windows of `seats`.
+    fn with_floating(seats: &[Seat]) -> State {
+        let mut state = state_of(group_of(seats));
+        let mut floating = window(9, Limits::NONE);
+        floating.group = None;
+        floating.frame = Rect {
+            x: 900,
+            y: 500,
+            width: 50,
+            height: 50,
+        };
+        state.stack.push(floating);
+        state
+    }
+
+    fn swapped(state: &State, window: WindowId, with: WindowId) -> Option<Plan> {
+        swap(state, window, with, (40, 30))
+    }
+
+    #[test]
+    fn a_swap_in_one_group_is_the_exchange_of_the_solver() {
+        let state = state_of(group_of(&[seat(1, UL), seat(2, UR), seat(3, BOTTOM)]));
+        let plan = swapped(&state, 1, 2).unwrap();
+        let group = &state.groups[0];
+        assert_eq!(plan.class, Class::Exchange);
+        assert_eq!(Some(plan.seats.clone()), exchange(&state, group, 1, UR));
+        assert_eq!((plan.evicts, plan.leaves), (None, None));
+        // A region that is not equivalent to the one held gives no swap.
+        assert_eq!(swapped(&state, 1, 3), None);
+        assert_eq!(swapped(&state, 1, 1), None);
+    }
+
+    #[test]
+    fn a_swap_that_breaks_a_limit_or_meets_a_maximized_window_is_not_valid() {
+        let mut state = state_of(group_of(&[seat(1, UL), seat(2, LR)]));
+        assert!(swapped(&state, 1, 2).is_some());
+        state.stack[1].limits.min = (600, 0);
+        assert_eq!(swapped(&state, 1, 2), None);
+        state.stack[1].limits.min = (0, 0);
+        state.stack[0].maximized = true;
+        assert_eq!(swapped(&state, 1, 2), None);
+    }
+
+    #[test]
+    fn a_floating_window_takes_the_slot_and_the_other_leaves_the_group() {
+        let state = with_floating(&[seat(1, LEFT), seat(2, UR)]);
+        let plan = swapped(&state, 9, 2).unwrap();
+        assert_eq!(plan.seats, [seat(9, UR)]);
+        assert_eq!(plan.home, Home::Group(1));
+        let frame = Rect {
+            x: 40,
+            y: 30,
+            ..rect(300, 300)
+        };
+        assert_eq!(plan.evicts, Some((2, frame)));
+        let frames = plan.frames(&state);
+        assert_eq!(frames[1], (2, frame));
+        assert_eq!(frames[0].0, 9);
+    }
+
+    #[test]
+    fn a_floating_swap_needs_the_top_group_and_frames_within_the_limits() {
+        let mut state = with_floating(&[seat(1, LEFT), seat(2, UR)]);
+        state.stack[2].limits.min = (700, 0);
+        assert_eq!(swapped(&state, 9, 2), None);
+        state.stack[2].limits.min = (0, 0);
+        // The other window must be allowed its own size at the new place.
+        state.stack[1].limits.max = (200, 0);
+        assert_eq!(swapped(&state, 9, 2), None);
+        state.stack[1].limits.max = (0, 0);
+        state.stack[0].maximized = true;
+        assert_eq!(swapped(&state, 9, 2), None);
+        // A window of another group is not swapped by a window of this one.
+        let mut grouped = state_of(group_of(&[seat(1, UL)]));
+        grouped.groups[0].id = 2;
+        grouped.stack[0].group = Some(2);
+        let mut third = window(3, Limits::NONE);
+        third.group = Some(1);
+        grouped.stack.push(third);
+        assert_eq!(swapped(&grouped, 3, 1), None);
+    }
+
+    #[test]
+    fn solve_resolves_a_swap_intent() {
+        let state = state_of(group_of(&[seat(1, UL), seat(2, UR)]));
+        let intent = Intent::Swap {
+            with: 2,
+            from: (0, 0),
+        };
+        assert_eq!(solve(&state, 1, intent), swapped(&state, 1, 2));
     }
 }
