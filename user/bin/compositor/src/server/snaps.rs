@@ -1047,9 +1047,10 @@ mod tests {
         server.raise(2);
 
         // The window 3 is released over the top of the slot of the window 2,
-        // and over the middle of the slot of the window 1: no snap target is
-        // there, so it stays where it is and the group is as it was.
-        for point in [(950.0, 10.0), (320.0, 400.0)] {
+        // and over the left part of the slot of the window 1: no snap target
+        // or swap target is there, so it stays where it is and the group is
+        // as it was.
+        for point in [(950.0, 10.0), (200.0, 400.0)] {
             server.move_window(3, 400, 300);
             let before = frame(&server, 3);
             server.pointer_motion(450.0, 320.0, 1);

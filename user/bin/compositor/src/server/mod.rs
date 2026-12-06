@@ -41,6 +41,7 @@ mod shape;
 mod shell;
 mod snaps;
 mod solve;
+mod swaps;
 
 mod settings;
 mod stretch;

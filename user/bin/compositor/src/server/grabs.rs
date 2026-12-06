@@ -46,6 +46,9 @@ pub(super) struct Move {
     /// Where the pointer was when the move started, from which a window of a
     /// tile group is torn at 96 pixels (MIKSPEC-0110.R25).
     from: (i32, i32),
+    /// Where the upper left corner of the frame of the window was when the
+    /// move started (MIKSPEC-0110.R11).
+    pub(super) began: (i32, i32),
     /// Whether the window has been torn: from the moment that the pointer
     /// was 96 pixels from `from` until the move ends (MIKSPEC-0110.R25).
     torn: bool,
@@ -104,6 +107,7 @@ impl Server {
             offset,
             button,
             from: (self.pointer.x as i32, self.pointer.y as i32),
+            began: (window.frame.x, window.frame.y),
             torn: false,
         }));
         self.leave_pointer_focus();
@@ -194,12 +198,17 @@ impl Server {
         self.release_held_key_resizes();
     }
 
-    /// The intent of the snap target at `point` of the output, which the
-    /// release of a moved window commits and the ghost shows
-    /// (MIKSPEC-0110.R21, MIKSPEC-0110.R22).
-    pub(super) fn target_intent(&self, point: (i32, i32)) -> Option<Intent> {
+    /// The intent of the target at `point` of the output for the window that
+    /// `moving` moves, which the release commits and the ghost shows: the
+    /// snap target of an edge or a corner, which takes precedence, and else
+    /// the swap target that the point is over (MIKSPEC-0110.R11,
+    /// MIKSPEC-0110.R21, MIKSPEC-0110.R22).
+    pub(super) fn target_intent(&self, moving: &Move, point: (i32, i32)) -> Option<Intent> {
         let screen = self.screen.unwrap_or((0, 0));
-        match target_at(point, screen)? {
+        let Some(target) = target_at(point, screen) else {
+            return self.swap_intent(moving, point);
+        };
+        match target {
             Target::Place(cells) => Some(Intent::Place(Want::quarters(cells))),
             Target::Top => Some(Intent::Maximize),
         }
@@ -361,7 +370,7 @@ impl Server {
         // maximized (MIKSPEC-0110.R21).
         let point = (self.pointer.x as i32, self.pointer.y as i32);
         let placed = self
-            .target_intent(point)
+            .target_intent(&moving, point)
             .is_some_and(|intent| self.apply_intent(moving.surface, intent));
         // A target that gives no placement leaves a window that was not torn
         // in its slot, and a torn one floats (MIKSPEC-0110.R25).

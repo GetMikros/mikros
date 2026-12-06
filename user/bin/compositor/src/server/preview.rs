@@ -151,7 +151,7 @@ impl Server {
         let (surface, intent) = match self.pointer.moving() {
             Some(moving) => {
                 let point = (self.pointer.x as i32, self.pointer.y as i32);
-                (moving.surface, self.target_intent(point)?)
+                (moving.surface, self.target_intent(&moving, point)?)
             }
             None => self.pending_intent()?,
         };
