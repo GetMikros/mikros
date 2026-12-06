@@ -40,6 +40,13 @@ pub(super) struct Tiled {
     pub group: u32,
     pub cells: Cells,
     pub grid: Grid,
+    /// The grid that the grab wrote last, and where the pointer was then. A
+    /// group whose grid differs from it was changed by the keyboard, and the
+    /// next motion goes on from that grid and that place.
+    pub written: Grid,
+    pub last: (i32, i32),
+    /// Where the pointer was when `grid` was the grid of the group.
+    pub origin: (i32, i32),
 }
 
 /// The lines along the edges `edges` of the region `cells` of `grid`: an
@@ -103,6 +110,9 @@ impl Server {
                 group: s.group,
                 cells: s.cells,
                 grid,
+                written: grid,
+                last: (self.pointer.x as i32, self.pointer.y as i32),
+                origin: (self.pointer.x as i32, self.pointer.y as i32),
             })
         });
         // A resize that moves no line is rejected, and changes nothing.
@@ -162,10 +172,20 @@ impl Server {
         }
 
         let area = self.work_area();
-        let delta = (
-            self.pointer.x as i32 - resize.pointer.0,
-            self.pointer.y as i32 - resize.pointer.1,
-        );
+        let at = (self.pointer.x as i32, self.pointer.y as i32);
+        // A line that the keyboard moved since the last motion stays there:
+        // the resize goes on from the group's grid and the pointer's last place.
+        let mut tiled = tiled;
+        if let Some(current) = self
+            .windows
+            .tiles
+            .grid(tiled.group)
+            .filter(|g| *g != tiled.written)
+        {
+            tiled.grid = current;
+            tiled.origin = tiled.last;
+        }
+        let delta = (at.0 - tiled.origin.0, at.1 - tiled.origin.1);
         let lines: Vec<(Axis, usize, i32)> = lines_of_edges(&tiled.grid, tiled.cells, resize.edges)
             .into_iter()
             .map(|(axis, index)| {
@@ -182,6 +202,11 @@ impl Server {
             })
             .collect();
         self.move_group_line(tiled.group, &tiled.grid, &lines);
+        tiled.written = self.windows.tiles.grid(tiled.group).unwrap_or(tiled.grid);
+        tiled.last = at;
+        if let Some(Grab::Resize(r)) = self.pointer.grab.as_mut() {
+            r.tiled = Some(tiled);
+        }
     }
 
     /// Gives the window that is resized the frame that the pointer's place
@@ -642,6 +667,35 @@ mod tests {
         assert_eq!(slot_of(&server, 1), Some(held));
         server.pointer_button(BTN_LEFT, false, 4);
         assert_eq!(server.windows.tiles.grid(slot.group), Some(thirds));
+    }
+
+    #[test]
+    fn a_keyboard_line_move_during_a_tiled_resize_is_not_undone_by_the_next_motion() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::LEFT)], (640.0, 400.0));
+        let slot = slot_of(&server, 1).unwrap();
+        let width = |server: &Server| {
+            let grid = server.windows.tiles.grid(slot.group).unwrap();
+            grid.column_spans(server.work_area())[0].1
+        };
+        server.focus_keyboard(Some(1));
+        server.pointer_button(BTN_LEFT, true, 2);
+        server.pointer_motion(660.0, 400.0, 3);
+        let before = width(&server);
+
+        // Super, Shift and Right move the line by 12 pixels.
+        for k in [125, 42, 106] {
+            server.keyboard_key(k, true, 0, Default::default());
+        }
+        for k in [106, 42, 125] {
+            server.keyboard_key(k, false, 0, Default::default());
+        }
+        assert_eq!(width(&server), before + 12);
+
+        // The next motion moves the line on by the pointer's step only.
+        server.pointer_motion(665.0, 400.0, 4);
+        assert_eq!(width(&server), before + 12 + 5);
+        server.pointer_button(BTN_LEFT, false, 5);
     }
 
     #[test]

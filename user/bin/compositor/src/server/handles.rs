@@ -128,6 +128,13 @@ pub(super) struct Handle {
     index: usize,
     start: Grid,
     pub button: u32,
+    /// The grid that the drag wrote last, and the pointer's place then. A
+    /// group whose grid differs from it was changed by the keyboard, and the
+    /// drag goes on from that grid, with the line where it is.
+    written: Grid,
+    last: i32,
+    /// What the pointer's place adds to the line's target.
+    offset: i32,
 }
 
 /// The rectangle of a gap widened to `across` pixels across and centered on
@@ -306,6 +313,12 @@ impl Server {
             index,
             start,
             button,
+            written: start,
+            last: match axis {
+                Axis::Vertical => point.0,
+                Axis::Horizontal => point.1,
+            },
+            offset: 0,
         }));
         self.leave_pointer_focus();
         true
@@ -391,13 +404,13 @@ impl Server {
         let Some(handle) = self.pointer.handle().cloned() else {
             return false;
         };
+        let area = self.work_area();
+        let Some(current) = self.windows.tiles.grid(handle.group) else {
+            self.finish_grab();
+            return true;
+        };
         // A group whose kind changed since the press has other lines now.
-        if self
-            .windows
-            .tiles
-            .grid(handle.group)
-            .is_none_or(|g| g.kind != handle.start.kind)
-        {
+        if current.kind != handle.start.kind {
             self.finish_grab();
             return true;
         }
@@ -406,10 +419,25 @@ impl Server {
             Axis::Horizontal => self.pointer.y,
         } as i32;
 
+        // A line that the keyboard moved since the last motion stays there:
+        // the drag goes on from the group's grid.
+        let mut handle = handle;
+        if current != handle.written {
+            handle.start = current;
+            let gap = stretch::gap_of(&current, handle.axis, handle.index, area);
+            let at = current.line_position(handle.axis, handle.index, area);
+            handle.offset = at - (handle.last + gap / 2);
+        }
+
         // The slot after the line starts half a gap after the pointer.
-        let gap = stretch::gap_of(&handle.start, handle.axis, handle.index, self.work_area());
-        let line = (handle.axis, handle.index, to + gap / 2);
+        let gap = stretch::gap_of(&handle.start, handle.axis, handle.index, area);
+        let line = (handle.axis, handle.index, to + gap / 2 + handle.offset);
         self.move_group_line(handle.group, &handle.start, &[line]);
+        handle.written = self.windows.tiles.grid(handle.group).unwrap_or(current);
+        handle.last = to;
+        if let Some(Grab::Handle(h)) = self.pointer.grab.as_mut() {
+            *h = handle;
+        }
         true
     }
 
@@ -502,6 +530,33 @@ mod tests {
             server.pointer_button(BTN_LEFT, false, 3);
             assert!(server.pointer.handle().is_none());
         }
+    }
+
+    #[test]
+    fn a_keyboard_line_move_during_a_handle_drag_is_not_undone_by_the_next_motion() {
+        let mut server = fitted();
+        let slot = server.with_window(1, |w| w.place.slot()).flatten().unwrap();
+        let line = |server: &Server| {
+            let grid = server.windows.tiles.grid(slot.group).unwrap();
+            grid.line_position(Axis::Vertical, 0, server.work_area())
+        };
+        server.focus_keyboard(Some(1));
+        server.pointer_motion(640.0, 400.0, 1);
+        server.pointer_button(BTN_LEFT, true, 2);
+        server.pointer_motion(660.0, 400.0, 3);
+        let before = line(&server);
+
+        for k in [125, 42, 106] {
+            server.keyboard_key(k, true, 0, Default::default());
+        }
+        for k in [106, 42, 125] {
+            server.keyboard_key(k, false, 0, Default::default());
+        }
+        assert_eq!(line(&server), before + 12);
+
+        server.pointer_motion(665.0, 400.0, 4);
+        assert_eq!(line(&server), before + 12 + 5);
+        server.pointer_button(BTN_LEFT, false, 5);
     }
 
     #[test]
