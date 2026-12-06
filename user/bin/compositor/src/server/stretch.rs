@@ -97,6 +97,16 @@ pub fn handles(grid: &Grid, seats: &[(SurfaceId, Cells)], area: Rect) -> Vec<Han
     out
 }
 
+/// The gap that the line `index` of `axis` leaves between its two slots in
+/// a work area of `area`.
+pub fn gap_of(grid: &Grid, axis: Axis, index: usize, area: Rect) -> i32 {
+    let spans = match axis {
+        Axis::Vertical => grid.column_spans(area),
+        Axis::Horizontal => grid.row_spans(area),
+    };
+    spans[index + 1].0 - (spans[index].0 + spans[index].1)
+}
+
 /// The first and the last column and row of the region of `cells`.
 fn extent(grid: &Grid, cells: Cells) -> (usize, usize, usize, usize) {
     let n = grid.columns();

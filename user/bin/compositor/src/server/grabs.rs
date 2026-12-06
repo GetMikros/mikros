@@ -6,6 +6,7 @@
 
 use super::probe::Case;
 use super::seat::Grab;
+use super::solve::{Intent, Want};
 use super::tiles::{Target, target_at};
 use super::windows::Window;
 use super::{ClientId, Role, Server, SurfaceId};
@@ -176,16 +177,19 @@ impl Server {
                 }
                 self.send_final_size(resize.surface);
             }
-            Some(Grab::Handle(handle)) => {
-                for id in self.windows.tiles.members(handle.group) {
-                    self.send_final_size(id);
-                }
-            }
+            Some(Grab::Handle(handle)) => self.end_resizing_of(handle.group),
             // A move that ends without a release: a torn window of a slot
             // goes back to it (MIKSPEC-0110.R25).
             Some(Grab::Move(moving)) => self.cancel_move(moving),
             None => {}
         }
+    }
+
+    /// Maximizes the window of `surface` for a snap target when that gives
+    /// it a frame within its constraints, and says whether it did
+    /// (MIKSPEC-0110.R24).
+    fn maximize_by_target(&mut self, surface: SurfaceId) -> bool {
+        self.apply_intent(surface, Intent::Maximize)
     }
 
     /// A move ends without a release, because its pointer went away: the
@@ -343,23 +347,15 @@ impl Server {
         // maximized (MIKSPEC-0110.R21).
         let screen = self.screen.unwrap_or((0, 0));
 
-        match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
-            Some(Target::Place(place)) => {
-                let held = self
-                    .with_window(moving.surface, |w| w.place.slot())
-                    .flatten();
-                self.place_window_with(moving.surface, place, moving.torn);
-                // A target that gives no placement leaves a window that was
-                // not torn in its slot (MIKSPEC-0110.R25).
-                let now = self
-                    .with_window(moving.surface, |w| w.place.slot())
-                    .flatten();
-                if !moving.torn && held.is_some() && now == held {
-                    self.end_in_place(moving.surface, false);
-                }
-            }
-            Some(Target::Top) => self.maximize_window(moving.surface),
-            None => self.end_in_place(moving.surface, moving.torn),
+        let placed = match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
+            Some(Target::Place(cells)) => self.place_window(moving.surface, Want::quarters(cells)),
+            Some(Target::Top) => self.maximize_by_target(moving.surface),
+            None => false,
+        };
+        // A target that gives no placement leaves a window that was not torn
+        // in its slot, and a torn one floats (MIKSPEC-0110.R25).
+        if !placed {
+            self.end_in_place(moving.surface, moving.torn);
         }
         self.end_move_probe(
             moving.surface,

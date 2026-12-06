@@ -12,7 +12,6 @@ mod arrange;
 mod buffer;
 mod cursor_shape;
 mod damage;
-mod drops;
 #[cfg(target_os = "mikros")]
 pub use damage::coalesce as coalesce_damage;
 
@@ -21,13 +20,11 @@ pub use damage::join as join_damage;
 mod data;
 mod fractional;
 mod grabs;
-#[allow(dead_code)]
 mod grid;
 mod handles;
 mod inhibit;
 mod keyboard;
 mod layer;
-mod layout;
 
 mod material;
 mod panel;
@@ -40,11 +37,9 @@ mod seat;
 mod shape;
 mod shell;
 mod snaps;
-#[allow(dead_code)]
 mod solve;
 
 mod settings;
-#[allow(dead_code)]
 mod stretch;
 mod subsurface;
 mod surface;

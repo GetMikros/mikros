@@ -439,7 +439,10 @@ mod tests {
         let (mut server, client) = setup();
         server.update_toplevel_lists();
         events(&mut server, &client);
-        server.snap_window(1, super::super::layout::Place::Left);
+        server.snap_window(
+            1,
+            super::super::solve::Want::quarters(super::super::solve::cell::LEFT),
+        );
         server.update_toplevel_lists();
 
         let all = events(&mut server, &client);

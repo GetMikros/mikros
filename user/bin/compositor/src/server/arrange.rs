@@ -4,8 +4,9 @@
 //! output use them. A maximized or snapped window gives back the frame it had
 //! before when it is restored.
 
-use super::layout::{Direction, Place};
+use super::grid::Axis;
 use super::probe::Case;
+use super::solve::Arrow;
 use super::{Server, SurfaceId};
 
 /// The evdev codes of the keys of the shortcuts (MIKSPEC-0110.R7).
@@ -255,11 +256,11 @@ impl Server {
                 // Super, Ctrl and an arrow move a split of the group of the
                 // focused window (MIKSPEC-0110.R25).
                 if let Some(surface) = window {
-                    let direction = match key {
-                        KEY_LEFT | KEY_RIGHT => Direction::Vertical,
-                        _ => Direction::Horizontal,
+                    let axis = match key {
+                        KEY_LEFT | KEY_RIGHT => Axis::Vertical,
+                        _ => Axis::Horizontal,
                     };
-                    self.move_split(surface, direction, matches!(key, KEY_LEFT | KEY_UP));
+                    self.move_split(surface, axis, matches!(key, KEY_LEFT | KEY_UP));
                 }
                 true
             }
@@ -273,12 +274,13 @@ impl Server {
                         .is_some_and(|x| x.fullscreen)
                 });
                 if let Some(surface) = window.filter(|_| !fullscreen) {
-                    match key {
-                        KEY_UP => self.super_up(surface),
-                        KEY_DOWN => self.super_down(surface),
-                        KEY_LEFT => self.super_side(surface, Place::Left),
-                        _ => self.super_side(surface, Place::Right),
-                    }
+                    let arrow = match key {
+                        KEY_UP => Arrow::Up,
+                        KEY_DOWN => Arrow::Down,
+                        KEY_LEFT => Arrow::Left,
+                        _ => Arrow::Right,
+                    };
+                    self.snap_key(surface, arrow);
                 }
                 true
             }

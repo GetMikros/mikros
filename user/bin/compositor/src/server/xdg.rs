@@ -996,11 +996,11 @@ mod tests {
 
     #[test]
     fn a_snapped_window_that_appeared_maximized_is_probed_when_torn() {
-        use super::super::layout::Place;
+        use super::super::solve::{Want, cell};
         let mut server = Server::new();
         server.set_clock(1_000);
         let (client, surface) = maximized_with_buffer(&mut server);
-        server.snap_window(surface, Place::Left);
+        server.snap_window(surface, Want::quarters(cell::LEFT));
         let snapped = configures(&events(&client, &mut server));
         client.send(
             &mut server,
@@ -1099,11 +1099,11 @@ mod tests {
 
     #[test]
     fn a_move_that_starts_during_a_restore_tells_the_client_what_the_window_keeps() {
-        use super::super::layout::Place;
+        use super::super::solve::{Want, cell};
         let mut server = Server::new();
         server.set_clock(1_000);
         let (client, surface) = maximized_with_buffer(&mut server);
-        server.snap_window(surface, Place::Left);
+        server.snap_window(surface, Want::quarters(cell::LEFT));
         let snapped = configures(&events(&client, &mut server));
         client.send(
             &mut server,
@@ -1307,11 +1307,11 @@ mod tests {
 
     #[test]
     fn the_fallback_for_a_snapped_window_goes_out_at_once_behind_an_outstanding_configure() {
-        use super::super::layout::Place;
+        use super::super::solve::{Want, cell};
         let mut server = Server::new();
         server.set_clock(1_000);
         let (client, surface) = maximized_with_buffer(&mut server);
-        server.snap_window(surface, Place::Left);
+        server.snap_window(surface, Want::quarters(cell::LEFT));
         let snapped = configures(&events(&client, &mut server));
         client.send(
             &mut server,
@@ -1337,14 +1337,14 @@ mod tests {
 
     #[test]
     fn a_snap_ends_the_probe_of_a_restore_at_once() {
-        use super::super::layout::Place;
+        use super::super::solve::{Want, cell};
         let mut server = Server::new();
         server.set_clock(1_000);
         let (client, surface) = maximized_with_buffer(&mut server);
         client.send(&mut server, 7, 10, vec![]);
         assert!(probe_in(&events(&client, &mut server)).is_some());
 
-        server.snap_window(surface, Place::Left);
+        server.snap_window(surface, Want::quarters(cell::LEFT));
         let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
         assert!(xdg.probe.is_none());
         assert_eq!(server.next_probe_deadline(), None);

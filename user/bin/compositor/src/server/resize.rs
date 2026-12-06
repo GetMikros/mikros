@@ -101,7 +101,7 @@ impl Server {
             })
             .flatten();
         if let Some(slot) = slot {
-            self.windows.tiles.vacate(slot);
+            self.windows.tiles.vacate(slot, surface);
         }
     }
 

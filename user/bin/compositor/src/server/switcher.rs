@@ -171,20 +171,14 @@ impl Server {
             let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
                 continue;
             };
-            let slots = self.windows.tiles.slots_of(slot.group, area);
-            let Some(bounds) = super::tiles::bounds_of(slots.iter().map(|(_, r)| *r)) else {
+            let Some((bounds, slots)) = self.windows.tiles.member_rects(slot.group, area) else {
                 continue;
             };
 
-            let mut number = 0;
-            for (window, rect) in slots {
-                let Some(window) = window else {
-                    continue;
-                };
+            for (number, (window, rect)) in slots.into_iter().enumerate() {
                 if window == surface {
-                    own.push((index, number));
+                    own.push((index, number as u32));
                 }
-                number += 1;
                 let (app_id, title) = self.switcher_item(window);
                 // In thousandths of the group's rectangle, not of the work area.
                 let of =
@@ -456,11 +450,11 @@ mod tests {
 
     #[test]
     fn a_window_of_a_group_is_an_entry_with_its_group_and_its_own_member() {
-        use super::super::layout::Place;
+        use super::super::solve::cell;
         let (mut server, client) = setup();
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
         server.focus_keyboard(Some(2));
         server.focus_keyboard(Some(1));
@@ -486,11 +480,11 @@ mod tests {
     /// The windows 1 and 2 in the two slots of a group, the window 3 free,
     /// and the window 1 with the keyboard.
     fn group_of_two_and_a_free_window() -> (Server, TestClient) {
-        use super::super::layout::Place;
+        use super::super::solve::cell;
         let (mut server, client) = setup();
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
         server.focus_keyboard(Some(3));
         server.focus_keyboard(Some(2));

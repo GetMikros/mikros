@@ -1,10 +1,12 @@
-//! The handles on the gaps of tile groups (MIKSPEC-0110.R25): a press at a
-//! gap, or within a few pixels of it, drags the handle, which changes the
-//! ratio of the split that the gap belongs to, so that the windows beside it
-//! are resized together.
+//! The handles on the lines of tile groups (MIKSPEC-0110.R25): a press at a
+//! gap, or within a few pixels of it, drags the handle, which moves the line
+//! that the gap belongs to, so that the windows beside it are resized
+//! together.
 
-use super::layout::Direction;
+use super::grabs::{BOTTOM, LEFT, RIGHT, TOP};
+use super::grid::{Axis, GAP, Grid};
 use super::seat::Grab;
+use super::stretch;
 use super::{Rect, Server, SurfaceId};
 
 /// How wide the area of a handle is across its gap, in logical pixels
@@ -17,7 +19,7 @@ const FILL: i32 = 16;
 
 /// How near to a gap a press starts the drag of its handle: the distance
 /// that widens a gap to `AREA` across, on each side of it.
-const NEAR: i32 = (AREA - super::layout::GAP) / 2;
+const NEAR: i32 = (AREA - GAP) / 2;
 
 /// How far a keyboard move of a split goes, in logical pixels.
 const STEP: i32 = 24;
@@ -33,8 +35,9 @@ const KEYBOARD: u64 = 1_000;
 /// The evdev code of the primary button.
 const BTN_LEFT: u32 = 0x110;
 
-/// The gap that a fill covers: the group and the path of its split.
-pub(super) type Key = (u32, Vec<bool>);
+/// The line that a fill covers: the group, the axis and the number of the
+/// line.
+pub(super) type Key = (u32, Axis, usize);
 
 /// What the fill over a gap is doing: which gap it is over, whether the
 /// trigger holds, and the fade between not shown and shown.
@@ -98,7 +101,7 @@ impl Hover {
         if !self.target && settled && !self.trigger {
             self.key = None;
         }
-        self.key.clone().map(|k| (k, opacity))
+        self.key.map(|k| (k, opacity))
     }
 }
 
@@ -115,12 +118,15 @@ pub struct Fill {
     pub opacity: f32,
 }
 
-/// A handle that the pointer drags.
+/// A handle that the pointer drags: the line that it moves, and the grid
+/// that its group had when the drag began, from which every position of the
+/// pointer is worked out.
 #[derive(Clone, Debug)]
 pub(super) struct Handle {
     pub group: u32,
-    path: Vec<bool>,
-    direction: Direction,
+    axis: Axis,
+    index: usize,
+    start: Grid,
     pub button: u32,
 }
 
@@ -152,20 +158,21 @@ fn near(rect: Rect, point: (i32, i32), slop: i32) -> bool {
         && point.1 < rect.y + rect.height + slop
 }
 
-impl Server {
-    /// The gap of a tile group within `slop` of `point`, with the group and
-    /// the path of its split, unless a window that is not of the group lies
-    /// above the group at `point` (MIKSPEC-0110.R25).
-    fn handle_at(&self, point: (i32, i32), slop: i32) -> Option<(u32, Vec<bool>, Direction)> {
-        let stack = self.windows();
+/// A handle whose area holds a point: how far its centre line is from the
+/// point (doubled), the handle of a vertical line before the one of a
+/// horizontal line, and the handle.
+type Candidate = (i32, u8, (u32, Axis, usize));
 
-        // Where the areas of two handles overlap, as at a crossing or a
-        // junction of splits, the handle whose centre line is nearest to the
-        // point has it, and of two equally near the one of the split
-        // nearest the root (MIKSPEC-0110.R25).
-        let mut best: Option<(i32, usize, u32, Vec<bool>, Direction)> = None;
-        for (group, gap) in self.windows.tiles.handle_gaps(self.work_area()) {
-            if !near(gap.rect, point, slop) {
+impl Server {
+    /// The handles of tile groups within `slop` of `point`, unless a window
+    /// that is not of the group lies above the group at `point`
+    /// (MIKSPEC-0110.R25).
+    fn handles_at(&self, point: (i32, i32), slop: i32) -> Vec<Candidate> {
+        let stack = self.windows();
+        let mut out = Vec::new();
+
+        for (group, line) in self.windows.tiles.handles(self.work_area()) {
+            if !near(line.rect, point, slop) {
                 continue;
             }
             let members = self.windows.tiles.members(group);
@@ -190,17 +197,23 @@ impl Server {
                 continue;
             }
 
-            // Twice the distance from the point to the centre line.
-            let away = match gap.direction {
-                Direction::Vertical => (2 * point.0 - (2 * gap.rect.x + gap.rect.width)).abs(),
-                Direction::Horizontal => (2 * point.1 - (2 * gap.rect.y + gap.rect.height)).abs(),
+            let rect = line.rect;
+            let (away, rank) = match line.axis {
+                Axis::Vertical => ((2 * point.0 - (2 * rect.x + rect.width)).abs(), 0),
+                Axis::Horizontal => ((2 * point.1 - (2 * rect.y + rect.height)).abs(), 1),
             };
-            let key = (away, gap.path.len());
-            if best.as_ref().is_none_or(|b| key < (b.0, b.1)) {
-                best = Some((away, gap.path.len(), group, gap.path, gap.direction));
-            }
+            out.push((away, rank, (group, line.axis, line.index)));
         }
-        best.map(|(_, _, group, path, direction)| (group, path, direction))
+        out
+    }
+
+    /// The handle of a tile group within `slop` of `point`. Where the areas
+    /// of two handles overlap, the handle whose centre line is nearest to
+    /// the point has it, and of two equally near the one of the vertical
+    /// line (MIKSPEC-0110.R25).
+    fn handle_at(&self, point: (i32, i32), slop: i32) -> Option<(u32, Axis, usize)> {
+        let found = self.handles_at(point, slop);
+        found.into_iter().min_by_key(|c| (c.0, c.1)).map(|c| c.2)
     }
 
     /// The fills over the gaps of tile groups for a frame, which are drawn
@@ -212,13 +225,11 @@ impl Server {
 
         let mut hover = self.windows.tiles.hover.borrow_mut();
         let trigger = if let Some(h) = self.pointer.handle() {
-            Some(((h.group, h.path.clone()), true))
-        } else if let Some((key, until)) = hover.keyboard.clone().filter(|(_, u)| *u > now) {
-            let _ = until;
+            Some(((h.group, h.axis, h.index), true))
+        } else if let Some((key, _)) = hover.keyboard.filter(|(_, until)| *until > now) {
             Some((key, true))
         } else {
-            self.handle_at(point, NEAR)
-                .map(|(group, path, _)| ((group, path), false))
+            self.handle_at(point, NEAR).map(|key| (key, false))
         };
         let Some((key, opacity)) = hover.step(trigger, now) else {
             return Vec::new();
@@ -227,12 +238,13 @@ impl Server {
             return Vec::new();
         }
 
-        let area = self.work_area();
-        let gaps = self.windows.tiles.gaps(area);
-        let Some((_, gap)) = gaps
+        let found = self
+            .windows
+            .tiles
+            .handles(self.work_area())
             .into_iter()
-            .find(|(g, gap)| *g == key.0 && gap.path == key.1)
-        else {
+            .find(|(group, line)| (*group, line.axis, line.index) == key);
+        let Some((_, line)) = found else {
             return Vec::new();
         };
 
@@ -241,9 +253,10 @@ impl Server {
         let Some(top) = stack.iter().rev().find(|w| members.contains(&w.surface)) else {
             return Vec::new();
         };
+        let vertical = line.axis == Axis::Vertical;
         vec![Fill {
-            rect: widened(gap.rect, gap.direction == Direction::Vertical, FILL),
-            vertical: gap.direction == Direction::Vertical,
+            rect: widened(line.rect, vertical, FILL),
+            vertical,
             above: top.surface,
             opacity,
         }]
@@ -255,6 +268,18 @@ impl Server {
         self.windows.tiles.hover.borrow().animating
     }
 
+    /// Whether the press at `point` is at a corner of a window of the group
+    /// `group`, where it moves the lines along both edges of the corner and
+    /// not the one handle (MIKSPEC-0110.R25).
+    fn at_corner_of(&self, point: (i32, i32), group: u32) -> bool {
+        let Some((surface, edges)) = self.band_at(point.0, point.1) else {
+            return false;
+        };
+        let corner = edges & (LEFT | RIGHT) != 0 && edges & (TOP | BOTTOM) != 0;
+        let held = self.with_window(surface, |w| w.place.slot()).flatten();
+        corner && held.is_some_and(|s| s.group == group)
+    }
+
     /// Starts the drag of the handle that a press of `button` is at, and
     /// says whether it did, which no client gets.
     pub(super) fn press_handle(&mut self, button: u32) -> bool {
@@ -262,24 +287,101 @@ impl Server {
             return false;
         }
         let point = (self.pointer.x as i32, self.pointer.y as i32);
-        let Some((group, path, direction)) = self.handle_at(point, NEAR) else {
+        let found = self.handles_at(point, NEAR);
+        let Some(&(_, _, (group, axis, index))) = found.iter().min_by_key(|c| (c.0, c.1)) else {
+            return false;
+        };
+        // At a corner of a window where two areas overlap, the resize of the
+        // window has the press.
+        if found.len() > 1 && self.at_corner_of(point, group) {
+            return false;
+        }
+        let Some(start) = self.windows.tiles.grid(group) else {
             return false;
         };
 
         self.pointer.grab = Some(Grab::Handle(Handle {
             group,
-            path,
-            direction,
+            axis,
+            index,
+            start,
             button,
         }));
         self.leave_pointer_focus();
         true
     }
 
-    /// The minimum size that the client of `surface` set.
-    fn min_size_of(&self, surface: SurfaceId) -> (i32, i32) {
-        let xdg = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref());
-        xdg.map_or((0, 0), |x| x.min_size)
+    /// Whether every window of the group `group` that has another size in
+    /// `grid` than in `start` keeps its size constraints, a window that is
+    /// outside them already getting no further outside
+    /// (MIKSPEC-0110.R25).
+    pub(super) fn grid_fits(&self, group: u32, start: &Grid, grid: &Grid) -> bool {
+        let area = self.work_area();
+        self.windows.tiles.seats(group).iter().all(|&(id, cells)| {
+            let before = start.region_rect(cells, area);
+            let after = grid.region_rect(cells, area);
+            stretch::limits_ok(self.limits_of(id), before, after)
+        })
+    }
+
+    /// Gives the group `group` the grid `grid`, and the windows whose region
+    /// changes their frames and the state `resizing`. It returns them.
+    pub(super) fn set_group_grid(&mut self, group: u32, grid: Grid) -> Vec<SurfaceId> {
+        let area = self.work_area();
+        let Some(before) = self.windows.tiles.grid(group) else {
+            return Vec::new();
+        };
+        self.windows.tiles.set_grid(group, grid);
+
+        let mut changed = Vec::new();
+        for (id, cells) in self.windows.tiles.seats(group) {
+            if before.region_rect(cells, area) == grid.region_rect(cells, area) {
+                continue;
+            }
+            if let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) {
+                xdg.resizing = true;
+            }
+            self.fit_to_slot(id);
+            changed.push(id);
+        }
+        changed
+    }
+
+    /// Ends the resizing state of the windows of the group `group` that have
+    /// it, and tells their clients their final sizes at once
+    /// (MIKSPEC-0074.R30).
+    pub(super) fn end_resizing_of(&mut self, group: u32) {
+        for id in self.windows.tiles.members(group) {
+            let xdg = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut());
+            if xdg.is_some_and(|x| std::mem::take(&mut x.resizing)) {
+                self.send_final_size(id);
+            }
+        }
+    }
+
+    /// Moves the line `index` of `axis` of the grid `start` of the group
+    /// `group` so that the first slot after it starts at `wanted`, as far as
+    /// the windows keep their constraints, and gives the group the grid that
+    /// results. It returns the windows that changed.
+    pub(super) fn move_group_line(
+        &mut self,
+        group: u32,
+        start: &Grid,
+        lines: &[(Axis, usize, i32)],
+    ) -> Vec<SurfaceId> {
+        let area = self.work_area();
+        let Some(current) = self.windows.tiles.grid(group) else {
+            return Vec::new();
+        };
+        let mut grid = *start;
+        let fits = |g: &Grid| self.grid_fits(group, start, g);
+        for &(axis, index, wanted) in lines {
+            grid.move_line(axis, index, wanted, area, &fits);
+        }
+        if grid == current {
+            return Vec::new();
+        }
+        self.set_group_grid(group, grid)
     }
 
     /// Moves the gap that the pointer drags to the pointer, and resizes the
@@ -289,51 +391,56 @@ impl Server {
         let Some(handle) = self.pointer.handle().cloned() else {
             return false;
         };
-        let to = match handle.direction {
-            Direction::Vertical => self.pointer.x,
-            Direction::Horizontal => self.pointer.y,
-        };
+        let to = match handle.axis {
+            Axis::Vertical => self.pointer.x,
+            Axis::Horizontal => self.pointer.y,
+        } as i32;
 
-        let area = self.work_area();
-        let min = |surface| self.min_size_of(surface);
-        let changed = self
-            .windows
-            .tiles
-            .drag(handle.group, &handle.path, to, area, &min);
-        if changed {
-            for id in self.windows.tiles.members(handle.group) {
-                self.fit_to_slot(id);
-            }
-        }
+        // The slot after the line starts half a gap after the pointer.
+        let gap = stretch::gap_of(&handle.start, handle.axis, handle.index, self.work_area());
+        let line = (handle.axis, handle.index, to + gap / 2);
+        self.move_group_line(handle.group, &handle.start, &[line]);
         true
     }
 
-    /// Moves the split around the window of `surface` by 24 logical pixels
-    /// toward the start of the group for Left and Up and toward its end for
-    /// Right and Down, and says whether it changed (MIKSPEC-0110.R25).
-    pub(super) fn move_split(
-        &mut self,
-        surface: SurfaceId,
-        direction: Direction,
-        back: bool,
-    ) -> bool {
+    /// Moves the line along an edge of the region of the window of `surface`,
+    /// which is on the side of the key and where it has none the other one,
+    /// by 24 logical pixels toward the start of the group for Left and Up and
+    /// toward its end for Right and Down, and says whether it changed
+    /// (MIKSPEC-0110.R25).
+    pub(super) fn move_split(&mut self, surface: SurfaceId, axis: Axis, back: bool) -> bool {
         let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
             return false;
         };
-        let area = self.work_area();
-        let min = |id| self.min_size_of(id);
-        let delta = if back { -STEP } else { STEP };
-
-        let Some((group, path)) = self.windows.tiles.nudge(slot, direction, delta, area, &min)
-        else {
+        let Some(grid) = self.windows.tiles.grid(slot.group) else {
             return false;
         };
-        let until = self.clock() + KEYBOARD;
-        self.windows.tiles.hover.borrow_mut().keyboard = Some(((group, path), until));
-        for id in self.windows.tiles.members(group) {
-            self.fit_to_slot(id);
-            self.send_final_size(id);
+        let area = self.work_area();
+        let (first, last) = match axis {
+            Axis::Vertical => (
+                stretch::line_left(&grid, slot.cells),
+                stretch::line_right(&grid, slot.cells),
+            ),
+            Axis::Horizontal => (
+                stretch::line_top(&grid, slot.cells),
+                stretch::line_bottom(&grid, slot.cells),
+            ),
+        };
+        let found = if back { first.or(last) } else { last.or(first) };
+        let Some((axis, index)) = found else {
+            return false;
+        };
+
+        let delta = if back { -STEP } else { STEP };
+        let wanted = grid.line_position(axis, index, area) + delta;
+        let changed = self.move_group_line(slot.group, &grid, &[(axis, index, wanted)]);
+        if changed.is_empty() {
+            return false;
         }
+
+        let until = self.clock() + KEYBOARD;
+        self.windows.tiles.hover.borrow_mut().keyboard = Some(((slot.group, axis, index), until));
+        self.end_resizing_of(slot.group);
         true
     }
 
@@ -351,6 +458,7 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use super::super::grid::Kind;
     use super::super::tiles::tests::grouped;
     use super::*;
 
@@ -402,7 +510,7 @@ mod tests {
     fn a_gap_next_to_an_empty_slot_has_no_handle() {
         let mut server = fitted();
         let slot = server.with_window(3, |w| w.place.slot()).flatten().unwrap();
-        server.windows.tiles.vacate(slot);
+        server.windows.tiles.vacate(slot, 3);
 
         server.pointer_motion(640.0, 400.0, 1);
         server.pointer_button(BTN_LEFT, true, 2);
@@ -412,7 +520,7 @@ mod tests {
 
     #[test]
     fn at_a_junction_the_handle_whose_centre_line_is_nearest_has_the_press() {
-        use super::super::layout::{Layout, Preset};
+        use super::super::solve::cell;
         use super::super::tiles::Slot;
         use super::super::windows::tests::toplevel;
         let mut server = Server::new();
@@ -423,35 +531,26 @@ mod tests {
             server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
         }
         let area = server.work_area();
-        let group = server
-            .windows
-            .tiles
-            .create(Layout::new(Preset::Quarters, area));
-        for (id, index) in [(1, 0), (2, 1), (3, 2), (4, 3)] {
-            let slot = Slot { group, index };
+        let group = server.windows.tiles.create(Grid::new(Kind::Quarters, area));
+        for (id, cells) in [(1, cell::UL), (2, cell::UR), (3, cell::LL), (4, cell::LR)] {
+            let slot = Slot { group, cells };
             server.windows.tiles.put(slot, id);
             server.with_window(id, |w| w.place.tile(slot, w.frame));
             server.fit_to_slot(id);
         }
 
-        let gaps = server.windows.tiles.gaps(area);
-        let vertical = gaps
-            .iter()
-            .find(|(_, g)| g.direction == Direction::Vertical)
-            .unwrap();
-        let horizontal = gaps
-            .iter()
-            .find(|(_, g)| g.direction == Direction::Horizontal && g.rect.x < vertical.1.rect.x)
-            .unwrap();
-        let x = vertical.1.rect.x + vertical.1.rect.width / 2;
-        let y = horizontal.1.rect.y + horizontal.1.rect.height / 2;
+        // The vertical gap is at 637 to 643 and the horizontal one at 397 to
+        // 403.
+        let (x, y) = (640, 400);
 
         // 2 pixels from the horizontal centre line and 8 from the vertical
-        // one, the horizontal gap's handle has it; the other way round, the
-        // vertical gap's.
-        let hit = |server: &Server, x, y| server.handle_at((x, y), NEAR).map(|h| h.2);
-        assert_eq!(hit(&server, x - 8, y + 2), Some(Direction::Horizontal));
-        assert_eq!(hit(&server, x - 2, y + 8), Some(Direction::Vertical));
+        // one, the horizontal line's handle has it; the other way round, the
+        // vertical line's.
+        let hit = |server: &Server, x, y| server.handle_at((x, y), NEAR).map(|h| h.1);
+        assert_eq!(hit(&server, x - 8, y + 2), Some(Axis::Horizontal));
+        assert_eq!(hit(&server, x - 2, y + 8), Some(Axis::Vertical));
+        // Equally near, the vertical line's handle has it.
+        assert_eq!(hit(&server, x - 5, y + 5), Some(Axis::Vertical));
     }
 
     #[test]
@@ -479,9 +578,9 @@ mod tests {
 
     #[test]
     fn a_fill_waits_200_ms_and_then_fades_in_over_200_ms() {
-        let key: Key = (1, vec![]);
+        let key: Key = (1, Axis::Vertical, 0);
         let mut hover = Hover::default();
-        let at = |hover: &mut Hover, now| hover.step(Some((key.clone(), false)), now).map(|k| k.1);
+        let at = |hover: &mut Hover, now| hover.step(Some((key, false)), now).map(|k| k.1);
         assert_eq!(at(&mut hover, 1_000), Some(0.0));
         assert_eq!(at(&mut hover, 1_199), Some(0.0));
         assert!(hover.animating);
@@ -495,10 +594,10 @@ mod tests {
 
     #[test]
     fn a_drag_shows_the_fill_at_once_and_a_lapsed_trigger_fades_it_out() {
-        let key: Key = (1, vec![]);
+        let key: Key = (1, Axis::Vertical, 0);
         let mut hover = Hover::default();
-        hover.step(Some((key.clone(), true)), 5_000);
-        let shown = hover.step(Some((key.clone(), true)), 5_200).unwrap().1;
+        hover.step(Some((key, true)), 5_000);
+        let shown = hover.step(Some((key, true)), 5_200).unwrap().1;
         assert_eq!(shown, 1.0);
         // No trigger: no waiting, the fade out starts and the gap is forgotten.
         let fading = hover.step(None, 5_300).unwrap().1;

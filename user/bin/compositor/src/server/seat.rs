@@ -1038,13 +1038,13 @@ mod tests {
         chord(&mut server, &[125, 106]);
 
         assert_eq!(frame(&server), (643, 6, 631, 788));
-        // Down on a half gives the lower quarter, and Down on that changes
-        // nothing; Super and R put the window back where it was before the
-        // first snap.
+        // Down on a half gives the lower quarter, and Down on that the
+        // bottom half, which the window holds alone; Super and R put the
+        // window back where it was before the first snap.
         chord(&mut server, &[125, 108]);
         assert_eq!(frame(&server), (643, 403, 631, 391));
         chord(&mut server, &[125, 108]);
-        assert_eq!(frame(&server), (643, 403, 631, 391));
+        assert_eq!(frame(&server), (6, 403, 1268, 391));
         chord(&mut server, &[125, 19]);
         assert_eq!(frame(&server), (200, 100, 100, 50));
         // And Super and M minimize it.
@@ -1091,11 +1091,11 @@ mod tests {
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 105]);
-        // Up on a half gives its upper quarter, and Up on that nothing.
+        // Up on a half gives its upper quarter, and Up on that the top half.
         chord(&mut server, &[125, 103]);
         assert_eq!(frame(&server), (6, 6, 631, 391));
         chord(&mut server, &[125, 103]);
-        assert_eq!(frame(&server), (6, 6, 631, 391));
+        assert_eq!(frame(&server), (6, 6, 1268, 391));
         chord(&mut server, &[125, 33]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         chord(&mut server, &[125, 19]);
@@ -1138,8 +1138,8 @@ mod tests {
         let xdg = server.surfaces[&surface].xdg.as_ref().unwrap();
         assert!(!xdg.maximized);
         assert_eq!(
-            server.place_of(surface),
-            Some(super::super::layout::Place::UpperLeft)
+            server.cells_of(surface),
+            Some(super::super::solve::cell::UL)
         );
     }
 
@@ -1156,8 +1156,8 @@ mod tests {
         server.pointer_button(0x110, false, 5);
         assert_eq!(frame(&server), (643, 403, 631, 391));
         assert_eq!(
-            server.place_of(surface),
-            Some(super::super::layout::Place::LowerRight)
+            server.cells_of(surface),
+            Some(super::super::solve::cell::LR)
         );
     }
 
@@ -1191,7 +1191,7 @@ mod tests {
     }
 
     #[test]
-    fn snapping_to_the_half_that_the_window_is_in_changes_nothing() {
+    fn left_on_the_left_half_of_a_window_alone_in_its_group_gives_the_first_third() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         chord(&mut server, &[125, 105]);
@@ -1199,11 +1199,11 @@ mod tests {
         assert!(slot.is_some());
 
         chord(&mut server, &[125, 105]);
-        assert_eq!(
-            server.with_window(surface, |w| w.place.slot()).flatten(),
-            slot
-        );
-        assert_eq!(frame(&server), (6, 6, 631, 788));
+        let thirds = server.with_window(surface, |w| w.place.slot()).flatten();
+        assert_eq!(thirds.map(|s| s.cells), Some(1));
+        assert_eq!(thirds.map(|s| s.group), slot.map(|s| s.group));
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert_eq!(frame(&server), (6, 6, 418, 788));
     }
 
     #[test]
@@ -1281,8 +1281,8 @@ mod tests {
 
         assert_eq!(frame(&server), (6, 6, 631, 788));
         assert_eq!(
-            server.place_of(surface),
-            Some(super::super::layout::Place::Left)
+            server.cells_of(surface),
+            Some(super::super::solve::cell::LEFT)
         );
         assert_eq!(server.windows.tiles.count(), 1);
     }
@@ -1301,7 +1301,7 @@ mod tests {
         server.pointer_motion(300.0, 400.0, 4);
         server.pointer_button(0x110, false, 5);
 
-        assert_eq!(server.place_of(surface), None);
+        assert_eq!(server.cells_of(surface), None);
         assert_eq!(
             server.with_window(surface, |w| w.place.slot()).flatten(),
             None

@@ -365,7 +365,7 @@ impl Server {
             None => {
                 // A closed window leaves its slot empty (MIKSPEC-0110.R25).
                 if let Some(slot) = w.place.slot() {
-                    self.windows.tiles.vacate(slot);
+                    self.windows.tiles.vacate(slot, w.surface);
                 }
                 false
             }
@@ -590,7 +590,7 @@ impl Server {
         let mut stack = self.windows.stack.borrow_mut();
         let window = stack.iter_mut().find(|w| w.surface == surface)?;
         if let Some(slot) = window.place.untile() {
-            self.windows.tiles.vacate(slot);
+            self.windows.tiles.vacate(slot, surface);
         }
         window.place.reset()
     }
@@ -740,19 +740,19 @@ pub(super) mod tests {
             width: 100,
             height: 50,
         };
-        let slot = Slot { group: 1, index: 0 };
+        let slot = Slot { group: 1, cells: 1 };
         let mut place = Placement::default();
         assert_eq!((place.slot(), place.free()), (None, None));
 
         // A window that holds a slot goes back to the frame it had then,
         // and holding another slot does not change that.
         place.tile(slot, rect(1));
-        place.tile(Slot { group: 1, index: 1 }, rect(2));
+        place.tile(Slot { group: 1, cells: 2 }, rect(2));
         assert_eq!(place.free(), Some(rect(1)));
-        assert_eq!(place.slot().map(|s| s.index), Some(1));
+        assert_eq!(place.slot().map(|s| s.cells), Some(2));
 
         // Leaving the slot keeps the frame, and so does keeping another.
-        assert_eq!(place.untile().map(|s| s.index), Some(1));
+        assert_eq!(place.untile().map(|s| s.cells), Some(2));
         place.keep(rect(3));
         assert_eq!((place.slot(), place.free()), (None, Some(rect(1))));
 
@@ -773,7 +773,7 @@ pub(super) mod tests {
             width: 100,
             height: 50,
         };
-        let slot = Slot { group: 1, index: 0 };
+        let slot = Slot { group: 1, cells: 1 };
 
         // Keeping a frame does nothing for a window that is covered, and
         // holding a slot does not make the frame it has one to go back to

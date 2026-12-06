@@ -1,10 +1,11 @@
 //! The slots of tile groups (MIKSPEC-0110.R24, MIKSPEC-0110.R25): which window
-//! holds which slot of which layout, and the snapping of a window to a slot
+//! holds which region of which grid, and the snapping of a window to a region
 //! by the shortcuts of Super and an arrow and by a drag to an edge or a
 //! corner of the output.
 
-use super::layout::{Layout, Place};
-use super::windows::Placement;
+use super::grid::{Cells, Grid};
+use super::solve::{self, cell};
+use super::stretch::{self, HandleLine};
 use super::{Rect, Server, SurfaceId};
 use std::cell::{Cell, RefCell};
 
@@ -12,20 +13,20 @@ use std::cell::{Cell, RefCell};
 /// window has a snap target, in logical pixels (MIKSPEC-0110.R21).
 const ZONE: i32 = 8;
 
-/// A slot of a group: the number of the group and of the slot in the order
-/// of the layout's slots.
+/// The region that a window holds in a group: the number of the group and
+/// the cells of the region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     pub group: u32,
-    pub index: usize,
+    pub cells: Cells,
 }
 
-/// A layout and the windows in its slots.
+/// A grid and the windows in its regions.
 #[derive(Debug)]
 struct Group {
     id: u32,
-    layout: Layout,
-    slots: Vec<Option<SurfaceId>>,
+    grid: Grid,
+    seats: Vec<(SurfaceId, Cells)>,
 }
 
 /// The tile groups of an output.
@@ -38,13 +39,16 @@ pub(super) struct Tiles {
 }
 
 impl Tiles {
-    /// A new group of `layout`, whose slots are all empty.
-    pub(super) fn create(&self, layout: Layout) -> u32 {
+    /// A new group with `grid`, whose regions are all empty.
+    pub(super) fn create(&self, grid: Grid) -> u32 {
         let id = self.next.get() + 1;
         self.next.set(id);
-        let slots = vec![None; layout.slots()];
 
-        self.groups.borrow_mut().push(Group { id, layout, slots });
+        self.groups.borrow_mut().push(Group {
+            id,
+            grid,
+            seats: Vec::new(),
+        });
         id
     }
 
@@ -54,289 +58,107 @@ impl Tiles {
         self.groups.borrow().len()
     }
 
+    /// The window `surface` holds the region of `slot`, and no other region
+    /// of its group.
     pub(super) fn put(&self, slot: Slot, surface: SurfaceId) {
         let mut groups = self.groups.borrow_mut();
-        if let Some(entry) = groups
-            .iter_mut()
-            .find(|g| g.id == slot.group)
-            .and_then(|g| g.slots.get_mut(slot.index))
-        {
-            *entry = Some(surface);
+        if let Some(group) = groups.iter_mut().find(|g| g.id == slot.group) {
+            group.seats.retain(|(s, _)| *s != surface);
+            group.seats.push((surface, slot.cells));
         }
     }
 
-    /// Empties `slot`; a group without a window ends (MIKSPEC-0110.R25).
-    pub(super) fn vacate(&self, slot: Slot) {
+    /// The window `surface` gives up the region that it holds in the group of
+    /// `slot`; a group without a window ends (MIKSPEC-0110.R25).
+    pub(super) fn vacate(&self, slot: Slot, surface: SurfaceId) {
         let mut groups = self.groups.borrow_mut();
-        if let Some(group) = groups.iter_mut().find(|g| g.id == slot.group)
-            && let Some(entry) = group.slots.get_mut(slot.index)
-        {
-            *entry = None;
+        if let Some(group) = groups.iter_mut().find(|g| g.id == slot.group) {
+            group.seats.retain(|(s, _)| *s != surface);
         }
-        groups.retain(|g| g.slots.iter().any(Option::is_some));
+        groups.retain(|g| !g.seats.is_empty());
     }
 
-    /// The gaps of every group, with the number of the group.
-    pub(super) fn gaps(&self, area: Rect) -> Vec<(u32, super::layout::Gap)> {
+    /// The grid of the group `group`.
+    pub(super) fn grid(&self, group: u32) -> Option<Grid> {
         let groups = self.groups.borrow();
-        let mut out = Vec::new();
-        for group in groups.iter() {
-            out.extend(group.layout.gaps(area).into_iter().map(|g| (group.id, g)));
-        }
-        out
+        groups.iter().find(|g| g.id == group).map(|g| g.grid)
     }
 
-    /// The gaps of every group that have a handle: those whose two parts
-    /// both hold a window in some slot, with the number of the group. A gap
-    /// that lies next to nothing but empty slots has none
-    /// (MIKSPEC-0110.R25).
-    pub(super) fn handle_gaps(&self, area: Rect) -> Vec<(u32, super::layout::Gap)> {
-        let groups = self.groups.borrow();
-        let mut out = Vec::new();
-        for group in groups.iter() {
-            let placed = group.layout.rects(area);
-            let holds = |part: &[bool]| {
-                placed.iter().enumerate().any(|(i, p)| {
-                    p.path.starts_with(part) && group.slots.get(i).copied().flatten().is_some()
-                })
-            };
-
-            for gap in group.layout.gaps(area) {
-                let (mut first, mut second) = (gap.path.clone(), gap.path.clone());
-                first.push(false);
-                second.push(true);
-                if holds(&first) && holds(&second) {
-                    out.push((group.id, gap));
-                }
-            }
-        }
-        out
-    }
-
-    /// Drags the gap of the split at `path` of the group `group` to `to`,
-    /// as far as every window keeps the minimum size that `min` gives for it
-    /// (MIKSPEC-0110.R25). It says whether the layout changed.
-    pub(super) fn drag(
-        &self,
-        group: u32,
-        path: &[bool],
-        to: f64,
-        area: Rect,
-        min: &dyn Fn(SurfaceId) -> (i32, i32),
-    ) -> bool {
+    /// Gives the group `group` another grid.
+    pub(super) fn set_grid(&self, group: u32, grid: Grid) {
         let mut groups = self.groups.borrow_mut();
-        let Some(group) = groups.iter_mut().find(|g| g.id == group) else {
-            return false;
-        };
-        let placed = group.layout.rects(area);
-        let of_slot = |at: &[bool]| {
-            let index = placed.iter().position(|p| p.path == at);
-            let window = index.and_then(|i| group.slots.get(i).copied().flatten());
-            window.map_or((0, 0), min)
-        };
-
-        let mut layout = group.layout.clone();
-        let changed = layout.drag_split(path, to, area, &of_slot);
-        group.layout = layout;
-        changed
-    }
-
-    /// Moves the gap of the innermost split of direction `direction` around
-    /// the slot `slot` by `delta` pixels, as far as every window keeps the
-    /// minimum size that `min` gives (MIKSPEC-0110.R25). It returns the group
-    /// when the layout changed.
-    pub(super) fn nudge(
-        &self,
-        slot: Slot,
-        direction: super::layout::Direction,
-        delta: i32,
-        area: Rect,
-        min: &dyn Fn(SurfaceId) -> (i32, i32),
-    ) -> Option<(u32, Vec<bool>)> {
-        let (path, to) = {
-            let groups = self.groups.borrow();
-
-            let group = groups.iter().find(|g| g.id == slot.group)?;
-            let placed = group.layout.rects(area);
-            let at = placed.get(slot.index)?.path.clone();
-            let split = group.layout.innermost_split(&at, direction)?;
-            let gap = group
-                .layout
-                .gaps(area)
-                .into_iter()
-                .find(|g| g.path == split)?;
-            let middle = match direction {
-                super::layout::Direction::Vertical => gap.rect.x + gap.rect.width / 2,
-                super::layout::Direction::Horizontal => gap.rect.y + gap.rect.height / 2,
-            };
-            (split, f64::from(middle + delta))
-        };
-
-        self.drag(slot.group, &path, to, area, min)
-            .then_some((slot.group, path))
-    }
-
-    /// The window in `slot`, if there is one.
-    pub(super) fn occupant(&self, slot: Slot) -> Option<SurfaceId> {
-        let groups = self.groups.borrow();
-        let group = groups.iter().find(|g| g.id == slot.group)?;
-        (*group.slots.get(slot.index)?)?.into()
-    }
-
-    /// The slots of every group, with their rectangles for a work area of
-    /// `area`, those of the group most recently made last.
-    pub(super) fn all(&self, area: Rect) -> Vec<(Slot, Rect)> {
-        let groups = self.groups.borrow();
-        let mut out = Vec::new();
-        for group in groups.iter() {
-            for (index, placed) in group.layout.rects(area).into_iter().enumerate() {
-                out.push((
-                    Slot {
-                        group: group.id,
-                        index,
-                    },
-                    placed.rect,
-                ));
-            }
+        if let Some(found) = groups.iter_mut().find(|g| g.id == group) {
+            found.grid = grid;
         }
-        out
     }
 
-    /// How many slots the group `group` has.
-    pub(super) fn slot_count(&self, group: u32) -> usize {
+    /// The windows of the group `group` with the cells they hold, the one
+    /// of the first cells first.
+    pub(super) fn seats(&self, group: u32) -> Vec<(SurfaceId, Cells)> {
         let groups = self.groups.borrow();
-        groups
+        let mut seats = groups
             .iter()
             .find(|g| g.id == group)
-            .map_or(0, |g| g.slots.len())
+            .map_or_else(Vec::new, |g| g.seats.clone());
+        seats.sort_by_key(|(_, cells)| cells.trailing_zeros());
+        seats
     }
 
-    /// Divides the slot `slot` in two (`Layout::split_slot`), which makes the
-    /// slots `index` and `index + 1`, and moves the windows of the later
-    /// slots on by one. It returns the windows with their new slots.
-    pub(super) fn split(
-        &self,
-        slot: Slot,
-        direction: super::layout::Direction,
-    ) -> Option<Vec<(SurfaceId, Slot)>> {
-        let mut groups = self.groups.borrow_mut();
-        let group = groups.iter_mut().find(|g| g.id == slot.group)?;
-        if !group.layout.split_slot(slot.index, direction) {
-            return None;
-        }
-        group.slots.insert(slot.index + 1, None);
-
-        Some(
-            group
-                .slots
-                .iter()
-                .enumerate()
-                .filter_map(|(index, s)| {
-                    Some((
-                        (*s)?,
-                        Slot {
-                            group: slot.group,
-                            index,
-                        },
-                    ))
-                })
-                .collect(),
-        )
+    /// The windows in the regions of the group `group`.
+    pub(super) fn members(&self, group: u32) -> Vec<SurfaceId> {
+        self.seats(group).into_iter().map(|(s, _)| s).collect()
     }
 
-    /// What the rules for a snap see of every group, for a work area of
-    /// `area` (MIKSPEC-0110.R7).
-    pub(super) fn infos(&self, area: Rect) -> Vec<super::snaps::GroupInfo> {
-        use super::snaps::{GroupInfo, SlotInfo};
+    /// Every group as the solver sees it.
+    pub(super) fn solver_groups(&self) -> Vec<solve::Group> {
         let groups = self.groups.borrow();
         groups
             .iter()
-            .map(|g| GroupInfo {
+            .map(|g| solve::Group {
                 id: g.id,
-                slots: g
-                    .slots
+                grid: g.grid,
+                seats: g
+                    .seats
                     .iter()
-                    .enumerate()
-                    .map(|(index, holder)| SlotInfo {
-                        index,
-                        role: g.layout.place_of(index, area),
-                        holder: *holder,
-                        sibling: g.layout.sibling_of(index),
-                    })
+                    .map(|&(window, cells)| solve::Seat { window, cells })
                     .collect(),
             })
             .collect()
     }
 
-    /// Merges the slot `slot` and the other part of its split into one slot
-    /// (`Layout::collapse`), when that other part holds no window. The window
-    /// of `slot`, if any, holds the merged slot, and the windows of the later
-    /// slots move on by one. It returns the windows with their new slots.
-    pub(super) fn collapse(&self, slot: Slot) -> Option<Vec<(SurfaceId, Slot)>> {
-        let mut groups = self.groups.borrow_mut();
-        let group = groups.iter_mut().find(|g| g.id == slot.group)?;
-        let other = group.layout.sibling_of(slot.index)?;
-        if group.slots.get(other)?.is_some() {
-            return None;
+    /// The lines of every group that have a handle, with the number of the
+    /// group (MIKSPEC-0110.R25).
+    pub(super) fn handles(&self, area: Rect) -> Vec<(u32, HandleLine)> {
+        let groups = self.groups.borrow();
+        let mut out = Vec::new();
+        for group in groups.iter() {
+            let lines = stretch::handles(&group.grid, &group.seats, area);
+            out.extend(lines.into_iter().map(|l| (group.id, l)));
         }
-        let merged = group.layout.collapse(slot.index)?;
-
-        let held = group.slots[slot.index];
-        group.slots[merged] = held;
-        group.slots.remove(merged + 1);
-        Some(
-            group
-                .slots
-                .iter()
-                .enumerate()
-                .filter_map(|(index, s)| {
-                    Some((
-                        (*s)?,
-                        Slot {
-                            group: slot.group,
-                            index,
-                        },
-                    ))
-                })
-                .collect(),
-        )
+        out
     }
 
-    /// The windows in the slots of the group `group`.
-    pub(super) fn members(&self, group: u32) -> Vec<SurfaceId> {
-        let groups = self.groups.borrow();
-        let found = groups.iter().find(|g| g.id == group);
-        found.map_or_else(Vec::new, |g| g.slots.iter().flatten().copied().collect())
-    }
-
-    /// The slots of the group `group` for a work area of `area`: the window
-    /// in each, if any, and its rectangle.
-    pub(super) fn slots_of(&self, group: u32, area: Rect) -> Vec<(Option<SurfaceId>, Rect)> {
-        let groups = self.groups.borrow();
-        let Some(group) = groups.iter().find(|g| g.id == group) else {
-            return Vec::new();
-        };
-        let placed = group.layout.rects(area);
-        placed
+    /// The bounds of the group `group` for a work area of `area` and the
+    /// rectangle of the region of each of its windows, the window of the
+    /// first cells first.
+    pub(super) fn member_rects(&self, group: u32, area: Rect) -> Option<GroupRects> {
+        let grid = self.grid(group)?;
+        let rects = self
+            .seats(group)
             .into_iter()
-            .enumerate()
-            .map(|(i, p)| (group.slots.get(i).copied().flatten(), p.rect))
-            .collect()
+            .map(|(window, cells)| (window, grid.region_rect(cells, area)))
+            .collect();
+        Some((grid.bounds(area), rects))
     }
 
     /// The rectangle of `slot` for a work area of `area`.
-    fn rect(&self, slot: Slot, area: Rect) -> Option<Rect> {
-        let groups = self.groups.borrow();
-        let group = groups.iter().find(|g| g.id == slot.group)?;
-        Some(group.layout.rects(area).get(slot.index)?.rect)
-    }
-
-    fn place(&self, slot: Slot, area: Rect) -> Option<Place> {
-        let groups = self.groups.borrow();
-        let group = groups.iter().find(|g| g.id == slot.group)?;
-        group.layout.place_of(slot.index, area)
+    pub(super) fn rect(&self, slot: Slot, area: Rect) -> Option<Rect> {
+        Some(self.grid(slot.group)?.region_rect(slot.cells, area))
     }
 }
+
+/// The bounds of a group and the rectangles of the regions of its windows.
+pub(super) type GroupRects = (Rect, Vec<(SurfaceId, Rect)>);
 
 /// The frame of a window in the slot `slot`: the slot itself, or, when the
 /// minimum size that the client set is larger, as large as that in each
@@ -360,27 +182,6 @@ pub(super) fn frame_in(slot: Rect, min: (i32, i32), area: Rect) -> Rect {
     frame
 }
 
-/// The smallest rectangle that holds all of `rects`.
-pub(super) fn bounds_of(rects: impl IntoIterator<Item = Rect>) -> Option<Rect> {
-    let mut rects = rects.into_iter();
-    let first = rects.next()?;
-    let (mut left, mut top) = (first.x, first.y);
-    let (mut right, mut bottom) = (first.x + first.width, first.y + first.height);
-
-    for r in rects {
-        left = left.min(r.x);
-        top = top.min(r.y);
-        right = right.max(r.x + r.width);
-        bottom = bottom.max(r.y + r.height);
-    }
-    Some(Rect {
-        x: left,
-        y: top,
-        width: right - left,
-        height: bottom - top,
-    })
-}
-
 /// `rect`, in thousandths of `area`, as x, y, width and height.
 fn thousandths(rect: Rect, area: Rect) -> [u32; 4] {
     let of = |v: i32, total: i32| (i64::from(v) * 1000 / i64::from(total.max(1))).max(0) as u32;
@@ -395,7 +196,8 @@ fn thousandths(rect: Rect, area: Rect) -> [u32; 4] {
 /// What a window released at a place of an output snaps to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
-    Place(Place),
+    /// The region of a layout of Quarters with these cells.
+    Place(Cells),
     /// The top edge away from the corners.
     Top,
 }
@@ -440,22 +242,22 @@ pub fn target_at(point: (i32, i32), screen: (i32, i32)) -> Option<Target> {
     let (first_y, last_y) = (down == Along::First, down == Along::Last);
 
     if (top && first_x) || (left && first_y) {
-        return Some(Target::Place(Place::UpperLeft));
+        return Some(Target::Place(cell::UL));
     }
     if (top && last_x) || (right && first_y) {
-        return Some(Target::Place(Place::UpperRight));
+        return Some(Target::Place(cell::UR));
     }
     if (bottom && first_x) || (left && last_y) {
-        return Some(Target::Place(Place::LowerLeft));
+        return Some(Target::Place(cell::LL));
     }
     if (bottom && last_x) || (right && last_y) {
-        return Some(Target::Place(Place::LowerRight));
+        return Some(Target::Place(cell::LR));
     }
 
     if left {
-        Some(Target::Place(Place::Left))
+        Some(Target::Place(cell::LEFT))
     } else if right {
-        Some(Target::Place(Place::Right))
+        Some(Target::Place(cell::RIGHT))
     } else if top {
         Some(Target::Top)
     } else {
@@ -468,7 +270,7 @@ impl Server {
     /// snapped (MIKSPEC-0110.R24).
     pub(super) fn unsnap(&self, surface: SurfaceId) {
         if let Some(slot) = self.with_window(surface, |w| w.place.untile()).flatten() {
-            self.windows.tiles.vacate(slot);
+            self.windows.tiles.vacate(slot, surface);
         }
     }
 
@@ -550,81 +352,13 @@ impl Server {
         Some(frame_in(rect, min, area))
     }
 
-    /// Where the window of `surface` lies in its layout, when it holds a
-    /// slot.
-    pub(super) fn place_of(&self, surface: SurfaceId) -> Option<Place> {
-        let slot = self.with_window(surface, |w| w.place.slot()).flatten()?;
-        self.windows.tiles.place(slot, self.work_area())
-    }
-
-    /// Snaps the window of `surface` to `place`, a slot of a new layout of
-    /// two columns or of four quarters, which keeps the frame it had to
-    /// restore (MIKSPEC-0110.R24, MIKSPEC-0110.R7). It leaves the group it
-    /// was in.
-    pub fn snap_window(&mut self, surface: SurfaceId, place: Place) {
-        self.snap_to_layout(surface, place);
-    }
-
-    /// Snaps the window of `surface` to `place` of a layout of a preset,
-    /// which forms a new group.
-    pub(super) fn snap_to_layout(&mut self, surface: SurfaceId, place: Place) {
-        let (preset, index) = place.slot();
-        let area = self.work_area();
-        let layout = Layout::new(preset, area);
-
-        let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
-            return;
-        };
-        let min = xdg.min_size;
-        let Some(rect) = layout.rects(area).get(index).map(|p| p.rect) else {
-            return;
-        };
-
-        if rect.width < 1 || rect.height < 1 {
-            return;
-        }
-        let was_maximized = xdg.maximized || xdg.fullscreen;
-
-        // What it had before it was maximized or snapped is what it goes
-        // back to. It is read while the window is still maximized: the window
-        // layer gives a window that is no longer maximized its old place and
-        // forgets the frame whenever it looks.
-        // A window that appeared maximized or fullscreen has none, which it
-        // keeps in its slot (MIKSPEC-0074.R70).
-        let kept = self.with_window(surface, |w| {
-            if was_maximized || w.place.slot().is_some() {
-                w.place.free()
-            } else {
-                Some(w.frame)
-            }
-        });
-        let Some(kept) = kept else {
-            return;
-        };
-        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
-            xdg.maximized = false;
-            xdg.fullscreen = false;
-            xdg.fullscreen_from_maximized = false;
-        }
-        self.forget_restore_probe(surface);
-
-        self.unsnap(surface);
-        let group = self.windows.tiles.create(layout);
-        let slot = Slot { group, index };
-        self.windows.tiles.put(slot, surface);
-        self.with_window(surface, |w| w.place = Placement::Tiled { slot, free: kept });
-
-        let frame = self
-            .slot_frame(slot, min)
-            .unwrap_or_else(|| frame_in(rect, min, area));
-        self.set_frame(surface, frame);
-        // A configure that drops the maximized state goes out at once
-        // (MIKSPEC-0074.R30).
-        if was_maximized {
-            self.configure_now(surface, Some((frame.width, frame.height)));
-        } else {
-            self.ask_size(surface, (frame.width, frame.height));
-        }
+    /// The cells of the region that the window of `surface` holds, when it
+    /// holds one.
+    #[cfg(test)]
+    pub(super) fn cells_of(&self, surface: SurfaceId) -> Option<Cells> {
+        self.with_window(surface, |w| w.place.slot())
+            .flatten()
+            .map(|s| s.cells)
     }
 
     /// Gives the windows that hold slots their frames again, as for a
@@ -657,57 +391,12 @@ impl Server {
             }
         }
     }
-
-    /// The half or the quarter that the window of `surface` is in, when it
-    /// is in a slot and not maximized or fullscreen; for the shortcuts of
-    /// Super and an arrow any other window is in none (MIKSPEC-0110.R7).
-    fn role_for_keys(&self, surface: SurfaceId) -> Option<Place> {
-        let state = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref())?;
-        if state.maximized || state.fullscreen {
-            return None;
-        }
-        self.place_of(surface)
-    }
-
-    /// The effect of Super and Up on the window of `surface`: nothing in the
-    /// top half or an upper quarter, the upper quarter for a window in a
-    /// half on a side, the half for one in a lower quarter, and the top
-    /// half for any other window (MIKSPEC-0110.R7).
-    pub(super) fn super_up(&mut self, surface: SurfaceId) {
-        let target = match self.role_for_keys(surface) {
-            Some(Place::Top | Place::UpperLeft | Place::UpperRight) => return,
-            Some(Place::Left) => Place::UpperLeft,
-            Some(Place::Right) => Place::UpperRight,
-            Some(p @ (Place::LowerLeft | Place::LowerRight)) => p.half(),
-            _ => Place::Top,
-        };
-        self.place_window(surface, target);
-    }
-
-    /// The effect of Super and Down: nothing in the bottom half or a lower
-    /// quarter, the lower quarter for a window in a half on a side, the half
-    /// for one in an upper quarter, and the bottom half for any other window
-    /// (MIKSPEC-0110.R7).
-    pub(super) fn super_down(&mut self, surface: SurfaceId) {
-        let target = match self.role_for_keys(surface) {
-            Some(Place::Bottom | Place::LowerLeft | Place::LowerRight) => return,
-            Some(Place::Left) => Place::LowerLeft,
-            Some(Place::Right) => Place::LowerRight,
-            Some(p @ (Place::UpperLeft | Place::UpperRight)) => p.half(),
-            _ => Place::Bottom,
-        };
-        self.place_window(surface, target);
-    }
-
-    /// The effect of Super and Left or Right: the window snaps to that half
-    /// (MIKSPEC-0110.R7).
-    pub(super) fn super_side(&mut self, surface: SurfaceId, place: Place) {
-        self.place_window(surface, place);
-    }
 }
 
 #[cfg(test)]
 pub(super) mod tests {
+    use super::super::grid::Kind;
+    use super::super::solve::Want;
     use super::*;
 
     const SCREEN: (i32, i32) = (1280, 800);
@@ -725,11 +414,11 @@ pub(super) mod tests {
     fn the_middle_half_of_an_edge_is_the_half_or_the_maximization() {
         let place = |p| Some(Target::Place(p));
         // The zone is 8 pixels deep along the left and the right edge.
-        assert_eq!(target_at((0, 400), SCREEN), place(Place::Left));
-        assert_eq!(target_at((7, 400), SCREEN), place(Place::Left));
+        assert_eq!(target_at((0, 400), SCREEN), place(cell::LEFT));
+        assert_eq!(target_at((7, 400), SCREEN), place(cell::LEFT));
         assert_eq!(target_at((8, 400), SCREEN), None);
-        assert_eq!(target_at((1279, 400), SCREEN), place(Place::Right));
-        assert_eq!(target_at((1272, 400), SCREEN), place(Place::Right));
+        assert_eq!(target_at((1279, 400), SCREEN), place(cell::RIGHT));
+        assert_eq!(target_at((1272, 400), SCREEN), place(cell::RIGHT));
         assert_eq!(target_at((1271, 400), SCREEN), None);
         // Along the top edge the middle half, from 320 to 959, maximizes.
         assert_eq!(target_at((640, 0), SCREEN), Some(Target::Top));
@@ -746,33 +435,33 @@ pub(super) mod tests {
     fn the_first_and_the_last_quarter_of_an_edge_are_the_quarter_of_its_corner() {
         let place = |p| Some(Target::Place(p));
         // Along the left edge the quarters end at 200 and 600.
-        assert_eq!(target_at((3, 0), SCREEN), place(Place::UpperLeft));
-        assert_eq!(target_at((3, 199), SCREEN), place(Place::UpperLeft));
-        assert_eq!(target_at((3, 200), SCREEN), place(Place::Left));
-        assert_eq!(target_at((3, 599), SCREEN), place(Place::Left));
-        assert_eq!(target_at((3, 600), SCREEN), place(Place::LowerLeft));
-        assert_eq!(target_at((3, 799), SCREEN), place(Place::LowerLeft));
+        assert_eq!(target_at((3, 0), SCREEN), place(cell::UL));
+        assert_eq!(target_at((3, 199), SCREEN), place(cell::UL));
+        assert_eq!(target_at((3, 200), SCREEN), place(cell::LEFT));
+        assert_eq!(target_at((3, 599), SCREEN), place(cell::LEFT));
+        assert_eq!(target_at((3, 600), SCREEN), place(cell::LL));
+        assert_eq!(target_at((3, 799), SCREEN), place(cell::LL));
 
         // The right edge, the same.
-        assert_eq!(target_at((1276, 199), SCREEN), place(Place::UpperRight));
-        assert_eq!(target_at((1276, 200), SCREEN), place(Place::Right));
-        assert_eq!(target_at((1276, 599), SCREEN), place(Place::Right));
-        assert_eq!(target_at((1276, 600), SCREEN), place(Place::LowerRight));
+        assert_eq!(target_at((1276, 199), SCREEN), place(cell::UR));
+        assert_eq!(target_at((1276, 200), SCREEN), place(cell::RIGHT));
+        assert_eq!(target_at((1276, 599), SCREEN), place(cell::RIGHT));
+        assert_eq!(target_at((1276, 600), SCREEN), place(cell::LR));
 
         // Along the top edge they end at 320 and 960, and the corner's
         // quarter takes precedence over the maximization there.
-        assert_eq!(target_at((0, 3), SCREEN), place(Place::UpperLeft));
-        assert_eq!(target_at((319, 3), SCREEN), place(Place::UpperLeft));
+        assert_eq!(target_at((0, 3), SCREEN), place(cell::UL));
+        assert_eq!(target_at((319, 3), SCREEN), place(cell::UL));
         assert_eq!(target_at((320, 3), SCREEN), Some(Target::Top));
-        assert_eq!(target_at((960, 3), SCREEN), place(Place::UpperRight));
-        assert_eq!(target_at((1279, 3), SCREEN), place(Place::UpperRight));
+        assert_eq!(target_at((960, 3), SCREEN), place(cell::UR));
+        assert_eq!(target_at((1279, 3), SCREEN), place(cell::UR));
 
         // Along the bottom edge only the quarters at the corners are targets.
-        assert_eq!(target_at((0, 799), SCREEN), place(Place::LowerLeft));
-        assert_eq!(target_at((319, 799), SCREEN), place(Place::LowerLeft));
-        assert_eq!(target_at((960, 799), SCREEN), place(Place::LowerRight));
-        assert_eq!(target_at((1279, 799), SCREEN), place(Place::LowerRight));
-        assert_eq!(target_at((319, 792), SCREEN), place(Place::LowerLeft));
+        assert_eq!(target_at((0, 799), SCREEN), place(cell::LL));
+        assert_eq!(target_at((319, 799), SCREEN), place(cell::LL));
+        assert_eq!(target_at((960, 799), SCREEN), place(cell::LR));
+        assert_eq!(target_at((1279, 799), SCREEN), place(cell::LR));
+        assert_eq!(target_at((319, 792), SCREEN), place(cell::LL));
         assert_eq!(target_at((319, 791), SCREEN), None);
     }
 
@@ -793,13 +482,13 @@ pub(super) mod tests {
         // 1001 wide: the first quarter is below 250.25 and the last starts at
         // 750.75.
         let screen = (1001, 801);
-        assert_eq!(target_at((250, 3), screen), place(Place::UpperLeft));
+        assert_eq!(target_at((250, 3), screen), place(cell::UL));
         assert_eq!(target_at((251, 3), screen), Some(Target::Top));
         assert_eq!(target_at((750, 3), screen), Some(Target::Top));
-        assert_eq!(target_at((751, 3), screen), place(Place::UpperRight));
+        assert_eq!(target_at((751, 3), screen), place(cell::UR));
         // On a screen as small as the zones the corners still win.
-        assert_eq!(target_at((3, 6), (16, 16)), place(Place::UpperLeft));
-        assert_eq!(target_at((12, 6), (16, 16)), place(Place::UpperRight));
+        assert_eq!(target_at((3, 6), (16, 16)), place(cell::UL));
+        assert_eq!(target_at((12, 6), (16, 16)), place(cell::UR));
     }
 
     #[test]
@@ -819,15 +508,24 @@ pub(super) mod tests {
     fn a_group_ends_when_its_last_window_leaves() {
         let tiles = Tiles::default();
         let area = rect(0, 0, 1280, 752);
-        let group = tiles.create(Layout::new(super::super::layout::Preset::Halves, area));
-        let (a, b) = (Slot { group, index: 0 }, Slot { group, index: 1 });
+        let group = tiles.create(Grid::new(Kind::Quarters, area));
+        let (a, b) = (
+            Slot {
+                group,
+                cells: cell::LEFT,
+            },
+            Slot {
+                group,
+                cells: cell::RIGHT,
+            },
+        );
         tiles.put(a, 4);
         tiles.put(b, 5);
         assert_eq!(tiles.rect(b, area), Some(rect(643, 6, 631, 740)));
 
-        tiles.vacate(a);
+        tiles.vacate(a, 4);
         assert_eq!(tiles.rect(b, area), Some(rect(643, 6, 631, 740)));
-        tiles.vacate(b);
+        tiles.vacate(b, 5);
         assert_eq!(tiles.rect(b, area), None);
     }
 
@@ -843,12 +541,9 @@ pub(super) mod tests {
             server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
         }
         let area = server.work_area();
-        let group = server
-            .windows
-            .tiles
-            .create(Layout::new(super::super::layout::Preset::Halves, area));
-        for (id, index) in [(1, 0), (3, 1)] {
-            let slot = Slot { group, index };
+        let group = server.windows.tiles.create(Grid::new(Kind::Quarters, area));
+        for (id, cells) in [(1, cell::LEFT), (3, cell::RIGHT)] {
+            let slot = Slot { group, cells };
             server.windows.tiles.put(slot, id);
             server.with_window(id, |w| w.place.tile(slot, w.frame));
         }
@@ -865,8 +560,8 @@ pub(super) mod tests {
             let xdg = super::super::xdg::XdgState::windowed(None, false);
             server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
         }
-        server.place_window(1, Place::Left);
-        server.place_window(2, Place::Right);
+        server.snap(1, cell::LEFT);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
 
         // The gap lies at 637 to 643, and its handle takes the press.
@@ -874,37 +569,6 @@ pub(super) mod tests {
         server.pointer_button(0x110, true, 2);
         assert!(server.pointer.handle().is_some());
         server.pointer_button(0x110, false, 3);
-    }
-
-    #[test]
-    fn collapsing_a_slot_with_an_empty_sibling_keeps_the_windows_in_order() {
-        use super::super::layout::Preset;
-        let tiles = Tiles::default();
-        let area = Rect {
-            x: 0,
-            y: 0,
-            width: 1280,
-            height: 800,
-        };
-        let group = tiles.create(Layout::new(Preset::Quarters, area));
-        // The upper left quarter and the upper right quarter hold windows.
-        tiles.put(Slot { group, index: 0 }, 1);
-        tiles.put(Slot { group, index: 2 }, 3);
-
-        // The lower left quarter is empty: the left half is the merged slot.
-        let moved = tiles.collapse(Slot { group, index: 0 }).unwrap();
-        assert_eq!(
-            moved,
-            [(1, Slot { group, index: 0 }), (3, Slot { group, index: 1 })]
-        );
-        assert_eq!(tiles.slot_count(group), 3);
-        // The lower right quarter is empty, and the window of its sibling
-        // takes the right half; the other way round nothing is merged.
-        assert!(tiles.collapse(Slot { group, index: 2 }).is_none());
-        assert!(tiles.collapse(Slot { group, index: 1 }).is_some());
-        assert_eq!(tiles.slot_count(group), 2);
-        // The halves are the parts of the root, which is not merged.
-        assert!(tiles.collapse(Slot { group, index: 0 }).is_none());
     }
 
     #[test]
@@ -920,9 +584,9 @@ pub(super) mod tests {
 
         // A half on the left and two quarters on the right: two groups,
         // and no gap between them that has a handle.
-        server.snap_window(1, Place::Left);
-        server.snap_window(2, Place::UpperRight);
-        server.place_window(3, Place::LowerRight);
+        server.snap_window(1, Want::quarters(cell::LEFT));
+        server.snap_window(2, Want::quarters(cell::UR));
+        server.snap(3, cell::LR);
         assert_eq!(server.windows.tiles.count(), 2);
 
         let frame = |server: &Server, id| {

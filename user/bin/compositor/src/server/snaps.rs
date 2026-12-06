@@ -1,486 +1,249 @@
-//! Where a window that is snapped to a half or a quarter gets its slot
-//! (MIKSPEC-0110.R7): the first of seven rules that fits, which joins the
-//! tile group of the window or of another window instead of making a group
-//! of every snap.
-//!
-//! `decide` is a pure function of what the groups look like, and
-//! `Server::place_window` collects that, runs the choice and fits the
-//! windows to their slots.
+//! Where a window gets its slot (MIKSPEC-0110.R13): every shortcut and every
+//! release of a moved window is an intent that the solver of `solve.rs`
+//! resolves against the state of the output, and the plan that it gives is
+//! committed here, all at once: the groups, the slots, the frames and the
+//! stacking.
 
-use super::layout::{Layout, MAX_SLOTS, Place};
+use super::solve::{self, Arrow, Home, Intent, Limits, Plan, State, Want, WindowState};
 use super::tiles::Slot;
-use super::windows::Placement;
-use super::{Rect, Server, SurfaceId};
-use crate::server::layout::Direction;
-
-/// A slot of a tile group, as the rules see it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct SlotInfo {
-    pub index: usize,
-    /// Where the slot lies in a layout of default bounds, if it is a half or
-    /// a quarter (MIKSPEC-0110.R24).
-    pub role: Option<Place>,
-    pub holder: Option<SurfaceId>,
-    /// The slot that is the other part of its split, when that part is a
-    /// slot.
-    pub sibling: Option<usize>,
-}
-
-/// A tile group, as the rules see it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct GroupInfo {
-    pub id: u32,
-    pub slots: Vec<SlotInfo>,
-}
-
-impl GroupInfo {
-    fn slot(&self, index: usize) -> Option<&SlotInfo> {
-        self.slots.iter().find(|s| s.index == index)
-    }
-
-    fn has_other_window_than(&self, window: SurfaceId) -> bool {
-        self.slots
-            .iter()
-            .any(|s| s.holder.is_some_and(|h| h != window))
-    }
-}
-
-/// What a snap does, the first of the rules of MIKSPEC-0110.R7 that fits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Choice {
-    /// Nothing changes: a member with mates that no rule of its group fits.
-    Nothing,
-    /// The window keeps the slot that it holds.
-    Keep,
-    /// It splits its own half in two, and takes the upper part, or the
-    /// lower when `first` is not set.
-    CarveOwn { slot: Slot, first: bool },
-    /// It takes the whole of the split that its quarter is a part of.
-    CollapseOwn { slot: Slot },
-    /// It takes an empty slot.
-    Take { slot: Slot },
-    /// It exchanges slots with another window of its group.
-    Exchange { with: Slot },
-    /// It splits the slot of a group that is not its own in two by
-    /// `direction`, takes the first part or the second, and leaves the other
-    /// part to the window that held the slot.
-    CarveOther {
-        slot: Slot,
-        direction: Direction,
-        first: bool,
-    },
-    /// It gets the slot of a new layout, which is a new group.
-    NewLayout,
-}
-
-/// The slots that split in two give a part with the role `target`, a quarter:
-/// the role of the slot, the direction of the split and whether the part is
-/// the first (MIKSPEC-0110.R7).
-fn splits_into(target: Place) -> [(Place, Direction, bool); 2] {
-    use Direction::{Horizontal as H, Vertical as V};
-    match target {
-        Place::UpperLeft => [(Place::Left, H, true), (Place::Top, V, true)],
-        Place::LowerLeft => [(Place::Left, H, false), (Place::Bottom, V, true)],
-        Place::UpperRight => [(Place::Right, H, true), (Place::Top, V, false)],
-        _ => [(Place::Right, H, false), (Place::Bottom, V, false)],
-    }
-}
-
-/// Whether `place` is an upper quarter.
-fn upper(place: Place) -> bool {
-    matches!(place, Place::UpperLeft | Place::UpperRight)
-}
-
-/// Whether `place` is a quarter.
-fn quarter(place: Place) -> bool {
-    !matches!(
-        place,
-        Place::Left | Place::Right | Place::Top | Place::Bottom
-    )
-}
-
-/// The rules for the slot that a window holds, when the group has its
-/// default bounds (MIKSPEC-0110.R7): a half is split for a quarter of it,
-/// a quarter is merged into its half when the other part is empty, and is
-/// kept when the other part holds a window.
-fn own_rules(target: Place, group: &GroupInfo, slot: &SlotInfo) -> Option<Choice> {
-    let at = Slot {
-        group: group.id,
-        index: slot.index,
-    };
-    let role = slot.role?;
-
-    match role {
-        Place::Left | Place::Right
-            if quarter(target) && target.half() == role && group.slots.len() < MAX_SLOTS =>
-        {
-            Some(Choice::CarveOwn {
-                slot: at,
-                first: upper(target),
-            })
-        }
-        role if quarter(role) && !quarter(target) && target == role.half() => {
-            let other = group.slot(slot.sibling?)?;
-            Some(match other.holder {
-                None => Choice::CollapseOwn { slot: at },
-                Some(_) => Choice::Keep,
-            })
-        }
-        _ => None,
-    }
-}
-
-/// The quarters that a half holds, upper before lower and left before right
-/// (MIKSPEC-0110.R7).
-fn inside(target: Place) -> &'static [Place] {
-    match target {
-        Place::Left => &[Place::UpperLeft, Place::LowerLeft],
-        Place::Right => &[Place::UpperRight, Place::LowerRight],
-        Place::Top => &[Place::UpperLeft, Place::UpperRight],
-        Place::Bottom => &[Place::LowerLeft, Place::LowerRight],
-        _ => &[],
-    }
-}
-
-/// The first rule of MIKSPEC-0110.R7 that fits for `window`, which gets a
-/// slot with the role `target`. `groups` are the candidate groups: the group
-/// of the window first, when it has one, and the top group. A window that is
-/// `maximized` is given no rule for its own slot, and one that is `torn` by a
-/// drag is no member with mates, which stays in its own group.
-pub(super) fn decide(
-    target: Place,
-    window: SurfaceId,
-    groups: &[GroupInfo],
-    own: Option<Slot>,
-    maximized: bool,
-    torn: bool,
-) -> Choice {
-    let held = own.and_then(|slot| {
-        let group = groups.iter().find(|g| g.id == slot.group)?;
-        Some((group, group.slot(slot.index)?))
-    });
-    let mates = !torn && held.is_some_and(|(group, _)| group.has_other_window_than(window));
-    let pool: Vec<&GroupInfo> = groups
-        .iter()
-        .filter(|g| !mates || Some(g.id) == own.map(|s| s.group))
-        .collect();
-
-    // (a) The slot that it holds has the role.
-    if let Some((_, slot)) = held
-        && slot.role == Some(target)
-    {
-        return Choice::Keep;
-    }
-
-    // (b) The rules for its own slot, when its group holds another window.
-    if let Some((group, slot)) = held
-        && !maximized
-        && group.has_other_window_than(window)
-        && let Some(choice) = own_rules(target, group, slot)
-    {
-        return choice;
-    }
-
-    // (c) An empty slot with the role, or else one inside it, in a candidate
-    // group, or in its own group for a member with mates.
-    let wanted = std::iter::once(target).chain(inside(target).iter().copied());
-    for role in wanted {
-        for group in &pool {
-            let found = group
-                .slots
-                .iter()
-                .find(|s| s.role == Some(role) && s.holder.is_none());
-            if let Some(slot) = found {
-                return Choice::Take {
-                    slot: Slot {
-                        group: group.id,
-                        index: slot.index,
-                    },
-                };
-            }
-        }
-    }
-
-    // (d) A slot with the role that another window of its group holds.
-    if let Some((group, _)) = held
-        && let Some(slot) = group
-            .slots
-            .iter()
-            .find(|s| s.role == Some(target) && s.holder.is_some_and(|h| h != window))
-    {
-        return Choice::Exchange {
-            with: Slot {
-                group: group.id,
-                index: slot.index,
-            },
-        };
-    }
-    if mates {
-        return Choice::Nothing;
-    }
-
-    // (e) An empty slot of another group that gives a part with the role
-    // when it is split in two, which moves no window.
-    if quarter(target) {
-        let own_group = held.map(|(g, _)| g.id);
-        for group in groups {
-            if Some(group.id) == own_group || group.slots.len() >= MAX_SLOTS {
-                continue;
-            }
-            for slot in group.slots.iter().filter(|s| s.holder.is_none()) {
-                let split = splits_into(target)
-                    .into_iter()
-                    .find(|(role, ..)| slot.role == Some(*role));
-                if let Some((_, direction, first)) = split {
-                    return Choice::CarveOther {
-                        slot: Slot {
-                            group: group.id,
-                            index: slot.index,
-                        },
-                        direction,
-                        first,
-                    };
-                }
-            }
-        }
-    }
-
-    // (f) The rules for its own slot, when it is alone in its group.
-    if let Some((group, slot)) = held
-        && !maximized
-        && !group.has_other_window_than(window)
-        && let Some(choice) = own_rules(target, group, slot)
-    {
-        return choice;
-    }
-
-    // (g) The slot of a new layout.
-    Choice::NewLayout
-}
+use super::{Server, SurfaceId};
 
 impl Server {
-    /// The groups that a window of `surface` may be given a slot of
-    /// (MIKSPEC-0110.R7): the group of the window first, when it has one, and
-    /// the top group, which is the group, other than that, with no minimized,
-    /// maximized or fullscreen window and the highest window among such
-    /// groups, when no window above that one overlaps its bounds, the window
-    /// itself and the windows of its group aside.
-    fn candidate_groups(&self, surface: SurfaceId) -> Vec<GroupInfo> {
-        let area = self.work_area();
-        let bounds = Layout::bounds(area);
-        let stack = self.windows();
-        let height = |id: SurfaceId| stack.iter().position(|w| w.surface == id);
-        let own = stack
-            .iter()
-            .find(|w| w.surface == surface)
-            .and_then(|w| w.place.slot())
-            .map(|s| s.group);
-
-        let state = |id: SurfaceId| {
-            self.surfaces
-                .get(&id)
-                .and_then(|s| s.xdg.as_ref())
-                .map(|x| (x.minimized, x.maximized, x.fullscreen))
-                .unwrap_or_default()
-        };
-        let members = |info: &GroupInfo| -> Vec<SurfaceId> {
-            info.slots.iter().filter_map(|s| s.holder).collect()
-        };
-
-        let infos = self.windows.tiles.infos(area);
-        let mut out: Vec<GroupInfo> = Vec::new();
-        if let Some(info) = infos.iter().find(|g| Some(g.id) == own) {
-            out.push(info.clone());
-        }
-        let own_members = out.first().map(members).unwrap_or_default();
-
-        // The top group among those that have no such window.
-        let top = infos
-            .iter()
-            .filter(|g| Some(g.id) != own)
-            .filter(|g| {
-                members(g).iter().all(|&m| {
-                    let (minimized, maximized, fullscreen) = state(m);
-                    !(minimized || maximized || fullscreen)
-                })
-            })
-            .filter_map(|g| {
-                let highest = members(g).iter().filter_map(|&m| height(m)).max()?;
-                Some((highest, g))
-            })
-            .max_by_key(|(highest, _)| *highest);
-
-        if let Some((highest, group)) = top {
-            let covered = stack[highest + 1..].iter().any(|w| {
-                !w.minimized
-                    && w.surface != surface
-                    && !own_members.contains(&w.surface)
-                    && overlaps(w.frame, bounds)
-            });
-            if !covered {
-                out.push(group.clone());
-            }
-        }
-        out
+    /// The size limits that the client of `surface` set.
+    pub(super) fn limits_of(&self, surface: SurfaceId) -> Limits {
+        let xdg = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref());
+        xdg.map_or(Limits::NONE, |x| Limits {
+            min: x.min_size,
+            max: x.max_size,
+        })
     }
 
-    /// Gives the window of `surface` a slot with the role `target`, by the
-    /// rules of MIKSPEC-0110.R7: it joins a group instead of making a new
-    /// one wherever a rule allows it.
-    pub fn place_window(&mut self, surface: SurfaceId, target: Place) {
-        self.place_window_with(surface, target, false);
+    /// What the solver needs to know of the output: its work area, its tile
+    /// groups and its windows, lowest first.
+    pub(super) fn solver_state(&self) -> State {
+        let stack = self
+            .windows()
+            .into_iter()
+            .map(|w| {
+                let xdg = self.surfaces.get(&w.surface).and_then(|s| s.xdg.as_ref());
+                WindowState {
+                    id: w.surface,
+                    frame: w.frame,
+                    limits: self.limits_of(w.surface),
+                    group: w.place.slot().map(|s| s.group),
+                    minimized: w.minimized,
+                    maximized: xdg.is_some_and(|x| x.maximized),
+                    fullscreen: xdg.is_some_and(|x| x.fullscreen),
+                }
+            })
+            .collect();
+
+        State {
+            area: self.work_area(),
+            groups: self.windows.tiles.solver_groups(),
+            stack,
+        }
     }
 
-    /// Does `place_window` for a window that was `torn` by a drag, which is
-    /// no member with mates (MIKSPEC-0110.R25).
-    pub fn place_window_with(&mut self, surface: SurfaceId, target: Place, torn: bool) {
+    /// Resolves `intent` for the window of `surface` and commits the plan,
+    /// and says whether the intent had a valid placement. A placement that
+    /// is not valid changes nothing.
+    pub(super) fn apply_intent(&mut self, surface: SurfaceId, intent: Intent) -> bool {
+        let state = self.solver_state();
+        let Some(plan) = solve::solve(&state, surface, intent) else {
+            return false;
+        };
+        self.commit_plan(&plan);
+        true
+    }
+
+    /// Gives the window of `surface` the region `want` as the solver says
+    /// (MIKSPEC-0110.R13), and says whether it had a valid placement.
+    pub fn place_window(&mut self, surface: SurfaceId, want: Want) -> bool {
+        self.apply_intent(surface, Intent::Place(want))
+    }
+
+    /// The effect of Super and an arrow on the window of `surface`
+    /// (MIKSPEC-0110.R8).
+    pub(super) fn snap_key(&mut self, surface: SurfaceId, key: Arrow) {
+        let state = self.solver_state();
+        let Some(intent) = solve::for_key(&state, surface, key) else {
+            return;
+        };
+        if let Some(plan) = solve::solve(&state, surface, intent) {
+            self.commit_plan(&plan);
+        }
+    }
+
+    /// Does what `plan` says, all of it: the window leaves its group, the
+    /// home group is made or changes, the windows of the plan get their
+    /// regions and then their frames, and the window is placed above its
+    /// group (MIKSPEC-0110.R6, MIKSPEC-0110.R13).
+    pub(super) fn commit_plan(&mut self, plan: &Plan) {
+        let surface = plan.window;
+        // A maximization of either form is the maximization of the window,
+        // which keeps its slot when it holds one.
+        if plan.maximize.is_some() {
+            self.maximize_window(surface);
+            return;
+        }
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return;
         };
-        // A snap ends the maximized or the fullscreen state of a window
-        // (MIKSPEC-0110.R7).
-        let maximized = xdg.maximized || xdg.fullscreen;
-
+        let covering = xdg.maximized || xdg.fullscreen;
         let own = self.with_window(surface, |w| w.place.slot()).flatten();
-        let groups = self.candidate_groups(surface);
-        match decide(target, surface, &groups, own, maximized, torn) {
-            Choice::Nothing => {}
-            Choice::Keep => {
-                if maximized {
-                    self.leave_maximized(surface, own);
-                } else {
-                    self.fit_to_slot(surface);
-                }
+
+        let tiles = &self.windows.tiles;
+        // The window gives up its region in the group that it leaves first,
+        // which ends that group when no window is left in it.
+        let stays = match &plan.home {
+            Home::Group(id) | Home::Remake(id, _) => Some(*id),
+            Home::New(_) => None,
+        };
+        if let Some(own) = own.filter(|s| Some(s.group) != stays) {
+            tiles.vacate(own, surface);
+        }
+        let home = match &plan.home {
+            Home::Group(id) => *id,
+            Home::New(grid) => tiles.create(*grid),
+            Home::Remake(id, grid) => {
+                tiles.set_grid(*id, *grid);
+                *id
             }
-            Choice::NewLayout => self.snap_to_layout(surface, target),
-            choice => self.run_choice_of(surface, choice, maximized),
+        };
+        // What it had before it was maximized or snapped is what it goes back
+        // to, read while it is still maximized (MIKSPEC-0074.R70).
+        for seat in &plan.seats {
+            let slot = Slot {
+                group: home,
+                cells: seat.cells,
+            };
+            tiles.put(slot, seat.window);
+            self.with_window(seat.window, |w| w.place.tile(slot, w.frame));
+        }
+
+        if covering && plan.ends_covering() {
+            if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
+                xdg.maximized = false;
+                xdg.fullscreen = false;
+                xdg.fullscreen_from_maximized = false;
+            }
+            self.forget_restore_probe(surface);
+        }
+
+        self.gather_group(surface);
+        self.fit_plan(plan, covering);
+    }
+
+    /// Gives the windows that the plan puts in regions the frames of their
+    /// regions. The configure of a window that was maximized or fullscreen
+    /// goes out at once (MIKSPEC-0074.R30).
+    fn fit_plan(&mut self, plan: &Plan, was_covering: bool) {
+        let mut ids: Vec<SurfaceId> = plan.seats.iter().map(|s| s.window).collect();
+        if !ids.contains(&plan.window) {
+            ids.push(plan.window);
+        }
+
+        for id in ids {
+            if id != plan.window || !was_covering {
+                self.fit_to_slot(id);
+                continue;
+            }
+            let slot = self.with_window(id, |w| w.place.slot()).flatten();
+            let min = self.limits_of(id).min;
+            let frame = slot.and_then(|s| self.slot_frame(s, min));
+            if let Some(frame) = frame {
+                self.set_frame(id, frame);
+                self.configure_now(id, Some((frame.width, frame.height)));
+            }
+        }
+    }
+
+    /// Gives the window of `surface` a new group of the region `want`, as a
+    /// snap that joins no group.
+    #[cfg(test)]
+    pub fn snap_window(&mut self, surface: SurfaceId, want: Want) {
+        let state = self.solver_state();
+        let Some(window) = state.window(surface) else {
+            return;
+        };
+        let seat = solve::Seat {
+            window: surface,
+            cells: want.cells,
+        };
+        let plan = Plan {
+            class: solve::Class::Initial,
+            window: surface,
+            leaves: window.group,
+            home: Home::New(want.grid(state.area)),
+            seats: vec![seat],
+            maximize: None,
+        };
+        self.commit_plan(&plan);
+    }
+
+    /// Gives the window of `surface` the quarters or halves region `cells`.
+    #[cfg(test)]
+    pub(super) fn snap(&mut self, surface: SurfaceId, cells: super::grid::Cells) -> bool {
+        self.place_window(surface, Want::quarters(cells))
+    }
+
+    /// Fits the window of `surface` to the slot that it holds: its frame
+    /// and its client's size.
+    pub(super) fn fit_to_slot(&mut self, surface: SurfaceId) {
+        let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
+            return;
+        };
+        // A maximized or fullscreen window keeps its slot, not its frame.
+        let covering = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.maximized || x.fullscreen);
+        if covering {
+            return;
+        }
+        let min = self.limits_of(surface).min;
+
+        if let Some(frame) = self.slot_frame(slot, min) {
+            self.set_frame(surface, frame);
+            self.ask_size(surface, (frame.width, frame.height));
+        }
+    }
+
+    /// Ends the move of the window of `surface` where no snap target gives it
+    /// a placement: a window that was not torn and holds a slot is in it
+    /// again, and a torn one is a floating window with the frame that it has
+    /// and leaves its group (MIKSPEC-0110.R25). A window that holds no slot
+    /// stays where it is.
+    pub(super) fn end_in_place(&mut self, surface: SurfaceId, torn: bool) {
+        let holds = self.with_window(surface, |w| w.place.slot().is_some());
+        if holds != Some(true) {
+            return;
+        }
+        if torn {
+            self.leave_group(surface);
+        } else {
+            self.fit_to_slot(surface);
         }
         self.gather_group(surface);
     }
 
-    /// Runs `choice` for a window that may be `maximized`: the frame that it
-    /// goes back to is read while it is maximized, and given to the slot it
-    /// gets.
-    fn run_choice_of(&mut self, surface: SurfaceId, choice: Choice, maximized: bool) {
-        let free = maximized
-            .then(|| self.with_window(surface, |w| w.place.free()))
-            .flatten()
-            .flatten();
-        if maximized {
-            self.windows_leave_maximized(surface);
-        }
-        self.run_choice(surface, choice);
-
-        if let Some(free) = free {
-            self.with_window(surface, |w| {
-                if let Some(slot) = w.place.slot() {
-                    w.place = Placement::Tiled {
-                        slot,
-                        free: Some(free),
-                    };
-                }
-            });
-        }
-        if maximized {
-            self.finish_leaving_maximized(surface);
-        }
+    /// The window of `surface` leaves its tile group and becomes a free
+    /// window with the frame that it has.
+    fn leave_group(&mut self, surface: SurfaceId) {
+        // The frame to restore goes first, or the window would be put back
+        // where it was before it was snapped.
+        self.take_restore(surface);
+        self.unsnap(surface);
     }
-
-    /// The window of `surface` is no longer maximized, and is fitted to the
-    /// slot that it holds.
-    fn leave_maximized(&mut self, surface: SurfaceId, own: Option<Slot>) {
-        self.windows_leave_maximized(surface);
-        if own.is_some() {
-            self.fit_to_slot(surface);
-        }
-        self.finish_leaving_maximized(surface);
-    }
-
-    fn windows_leave_maximized(&mut self, surface: SurfaceId) {
-        if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
-            xdg.maximized = false;
-            xdg.fullscreen = false;
-            xdg.fullscreen_from_maximized = false;
-        }
-        self.forget_restore_probe(surface);
-    }
-
-    /// A configure that drops the maximized state goes out at once
-    /// (MIKSPEC-0074.R30).
-    fn finish_leaving_maximized(&mut self, surface: SurfaceId) {
-        let frame = self
-            .windows()
-            .into_iter()
-            .find(|w| w.surface == surface)
-            .map(|w| w.frame);
-        if let Some(frame) = frame {
-            self.configure_now(surface, Some((frame.width, frame.height)));
-        }
-    }
-
-    /// Does what `choice` says for the window of `surface`.
-    fn run_choice(&mut self, surface: SurfaceId, choice: Choice) {
-        match choice {
-            Choice::Nothing | Choice::Keep | Choice::NewLayout => {}
-            Choice::CarveOwn { slot, first } => {
-                self.carve_own(surface, slot, first);
-            }
-
-            Choice::CollapseOwn { slot } => {
-                if let Some(moved) = self.windows.tiles.collapse(slot) {
-                    for (id, at) in moved {
-                        self.with_window(id, |w| w.place.tile(at, w.frame));
-                    }
-                    self.fit_group(slot.group);
-                }
-            }
-            Choice::Take { slot } => self.take_slot(surface, slot),
-            Choice::Exchange { with } => self.take_slot(surface, with),
-            Choice::CarveOther {
-                slot,
-                direction,
-                first,
-            } => {
-                self.carve_slot(surface, slot, direction, first);
-            }
-        }
-    }
-
-    /// The window of `surface` splits its slot `slot` in two, takes the
-    /// first part or the second, and leaves the other part empty.
-    fn carve_own(&mut self, surface: SurfaceId, slot: Slot, first: bool) {
-        let Some(moved) = self.windows.tiles.split(slot, Direction::Horizontal) else {
-            return;
-        };
-        for (id, at) in moved {
-            self.with_window(id, |w| w.place.tile(at, w.frame));
-        }
-        if !first {
-            let lower = Slot {
-                group: slot.group,
-                index: slot.index + 1,
-            };
-            self.hold(surface, lower);
-            self.windows.tiles.vacate(slot);
-        }
-        self.fit_group(slot.group);
-    }
-
-    /// Fits every window of the group `group` to its slot.
-    fn fit_group(&mut self, group: u32) {
-        for id in self.windows.tiles.members(group) {
-            self.fit_to_slot(id);
-        }
-    }
-}
-
-/// Whether the rectangles `a` and `b` share an area of more than 0 pixels.
-fn overlaps(a: Rect, b: Rect) -> bool {
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::solve::cell;
+    use super::super::tiles::Slot;
+    use super::super::windows::Placement;
     use super::super::windows::tests::toplevel;
     use super::super::xdg::XdgState;
     use super::*;
@@ -515,35 +278,80 @@ mod tests {
         }
     }
 
+    /// Every window that holds a slot is a seat of its group, with the same
+    /// cells, and every seat belongs to a window that holds it.
+    fn assert_consistent(server: &Server) {
+        for w in server.windows() {
+            let Some(slot) = w.place.slot() else {
+                continue;
+            };
+            assert!(
+                server
+                    .windows
+                    .tiles
+                    .seats(slot.group)
+                    .contains(&(w.surface, slot.cells))
+            );
+        }
+        for group in server.windows.tiles.solver_groups() {
+            for seat in group.seats {
+                let held = server
+                    .with_window(seat.window, |w| w.place.slot())
+                    .flatten();
+                let slot = Slot {
+                    group: group.id,
+                    cells: seat.cells,
+                };
+                assert_eq!(held, Some(slot));
+            }
+        }
+        assert!(server.groups_are_contiguous());
+    }
+
     #[test]
     fn windows_snapped_one_after_the_other_end_in_one_group() {
         let mut server = server(&[1, 2, 3]);
         // A on the left, B on the right, B to its upper quarter, C on the
         // right and then to its lower quarter.
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
-        server.place_window(2, Place::UpperRight);
+        server.snap(2, cell::UR);
         assert_eq!(server.windows.tiles.count(), 1);
-        // C takes the empty lower right quarter, which is inside the half
-        // that it asked for.
+        // C takes the empty lower right quarter, which matches exactly.
         server.raise(2);
-        server.place_window(3, Place::Right);
+        server.snap(3, cell::LR);
 
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 391));
         assert_eq!(frame(&server, 3), rect(643, 403, 631, 391));
+        assert_consistent(&server);
+    }
+
+    #[test]
+    fn a_region_that_holds_a_window_is_not_taken_by_the_half_around_it() {
+        let mut server = server(&[1, 2, 3]);
+        server.snap(1, cell::LEFT);
+        server.raise(1);
+        server.snap(2, cell::UR);
+        server.raise(2);
+        // The right half has no exact match free: the window 3 gets a group
+        // of its own, and the first group stays as it is.
+        server.snap(3, cell::RIGHT);
+        assert_eq!(server.windows.tiles.count(), 2);
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 391));
+        assert_eq!(frame(&server, 3), rect(643, 6, 631, 788));
     }
 
     #[test]
     fn a_window_snapped_to_the_other_side_joins_the_group_of_the_first() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Right);
+        server.snap(1, cell::RIGHT);
         assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
 
-        server.place_window(2, Place::Left);
+        server.snap(2, cell::LEFT);
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 2), rect(6, 6, 631, 788));
         assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
@@ -552,7 +360,7 @@ mod tests {
     #[test]
     fn a_window_dragged_to_an_edge_joins_the_group_that_has_the_slot_empty() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Right);
+        server.snap(1, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
 
         // The window 2 is moved to the left edge of the output and let go.
@@ -569,12 +377,12 @@ mod tests {
     #[test]
     fn a_quarter_is_merged_back_into_its_half_when_the_other_part_is_empty() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
-        server.place_window(2, Place::Right);
-        server.place_window(2, Place::UpperRight);
+        server.snap(1, cell::LEFT);
+        server.snap(2, cell::RIGHT);
+        server.snap(2, cell::UR);
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 391));
 
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
     }
@@ -582,23 +390,23 @@ mod tests {
     #[test]
     fn a_rule_that_makes_a_new_layout_makes_a_new_group() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         // The group has a minimized window, so it is no candidate, though
         // its right slot is empty.
         server.set_minimized(1, true);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 2);
     }
 
     #[test]
     fn a_window_that_joins_a_group_goes_directly_above_it() {
         let mut server = server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
         // The window 2 joins the group, and the window 3 lies between it and
         // the group: the window 2 goes directly above the window 1, so no
         // window lies between the windows of the group (MIKSPEC-0110.R6).
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
         assert!(server.groups_are_contiguous());
         let order: Vec<_> = server.windows().iter().map(|w| w.surface).collect();
@@ -608,9 +416,9 @@ mod tests {
     #[test]
     fn a_window_mapped_below_a_member_goes_below_the_whole_group() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
         // A window that does not get the focus goes below the focused window,
         // which would be between the two windows of the group.
@@ -631,7 +439,7 @@ mod tests {
         server.move_window(1, 200, 100);
         let free = frame(&server, 1);
         server.maximize_window(1);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         assert!(!maximized(&server));
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
         assert!(server.restore_window(1));
@@ -639,12 +447,12 @@ mod tests {
 
         // A group on top has the slot empty: the window takes it.
         let mut server = self::server(&[1, 2]);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
         server.move_window(1, 200, 100);
         let free = frame(&server, 1);
         server.maximize_window(1);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         assert!(!maximized(&server));
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
@@ -655,9 +463,9 @@ mod tests {
     #[test]
     fn a_maximized_member_leaves_the_other_windows_of_its_group_where_they_are() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         server.maximize_window(2);
@@ -675,9 +483,9 @@ mod tests {
     #[test]
     fn moving_a_maximized_member_puts_it_in_its_slot_under_the_pointer() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
         server.maximize_window(2);
         // The client draws at the size of the work area.
@@ -727,9 +535,9 @@ mod tests {
 
         // A member keeps its slot and its group while it is fullscreen, and
         // is in its slot again, not maximized, when it ends.
-        server.place_window(2, Place::Left);
+        server.snap(2, cell::LEFT);
         server.raise(2);
-        server.place_window(1, Place::Right);
+        server.snap(1, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
         server.maximize_window(1);
         server.fullscreen_by_request(1, true);
@@ -754,7 +562,7 @@ mod tests {
         // while the window is fullscreen.
         assert!(!server.unmaximize_window(1));
 
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         assert!(!server.surfaces[&1].xdg.as_ref().unwrap().fullscreen);
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
         assert!(server.restore_window(1));
@@ -772,13 +580,13 @@ mod tests {
     #[test]
     fn a_held_half_is_not_split_for_another_window() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Top);
+        server.snap(1, cell::TOP);
         server.raise(1);
         assert_eq!(frame(&server, 1), rect(6, 6, 1268, 391));
 
         // No empty slot gives the upper right quarter: the window gets the
         // slot of a new layout, and the first window stays as it is.
-        server.place_window(2, Place::UpperRight);
+        server.snap(2, cell::UR);
         assert_eq!(server.windows.tiles.count(), 2);
         assert_eq!(frame(&server, 1), rect(6, 6, 1268, 391));
     }
@@ -786,10 +594,10 @@ mod tests {
     #[test]
     fn an_empty_half_is_split_for_a_quarter_without_moving_a_window() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
 
-        server.place_window(2, Place::UpperRight);
+        server.snap(2, cell::UR);
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
         assert_eq!(frame(&server, 2), rect(643, 6, 631, 391));
@@ -799,51 +607,55 @@ mod tests {
     fn a_window_above_the_group_separates_it_from_a_new_snap() {
         // A free window above the group is a barrier (MIKSPEC-0110.R7).
         let mut server = server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
         server.raise(3);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 2);
 
         // A maximized window is one too.
         let mut server = self::server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.maximize_window(3);
         server.raise(3);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 2);
     }
 
     #[test]
-    fn a_member_with_mates_stays_in_its_group() {
+    fn a_member_exchanges_with_its_mate_and_leaves_for_a_region_that_nothing_matches() {
         let mut server = server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
         server.raise(2);
 
         // Left on the window at the left changes nothing, and Right on it
         // exchanges the two windows: they never share a slot.
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
-        server.place_window(1, Place::Right);
+        server.snap(1, cell::RIGHT);
         assert_eq!(server.windows.tiles.count(), 1);
         assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
         assert_eq!(frame(&server, 2), rect(6, 6, 631, 788));
 
-        // No slot of its group has the role of the top half: nothing.
-        server.place_window(1, Place::Top);
-        assert_eq!(server.windows.tiles.count(), 1);
-        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+        // No region of its group matches the top half and the window cannot
+        // take it where the other window holds cells: it gets a group of its
+        // own, and the other window stays in the first.
+        server.snap(1, cell::TOP);
+        assert_eq!(server.windows.tiles.count(), 2);
+        assert_eq!(frame(&server, 1), rect(6, 6, 1268, 391));
+        assert_eq!(frame(&server, 2), rect(6, 6, 631, 788));
+        assert_consistent(&server);
     }
 
     #[test]
     fn a_member_dragged_to_the_other_edge_exchanges_with_its_mate() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         // The window 2 starts near the left edge and goes less than 96
@@ -861,9 +673,9 @@ mod tests {
     #[test]
     fn a_move_that_ends_at_no_target_keeps_an_untorn_member_and_floats_a_torn_one() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         // Moved a little, the window is in its slot again, and a torn one
@@ -886,9 +698,9 @@ mod tests {
         let mut server = server(&[1, 2]);
         let free = frame(&server, 2);
         assert_ne!((free.width, free.height), (631, 788));
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         server.pointer_motion(900.0, 400.0, 1);
@@ -915,9 +727,9 @@ mod tests {
     #[test]
     fn a_member_that_ends_its_move_in_its_slot_is_next_to_its_group_in_the_stack() {
         let mut server = server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         // A free window is raised between the two members, and the member
@@ -975,7 +787,7 @@ mod tests {
     #[test]
     fn a_window_that_appeared_maximized_can_be_snapped_and_has_still_no_free_frame() {
         let mut server = covered_server();
-        server.snap_window(1, Place::Left);
+        server.snap_window(1, Want::quarters(cell::LEFT));
         let place = server.with_window(1, |w| w.place).unwrap();
         assert!(place.slot().is_some());
         assert_eq!(place.free(), None);
@@ -991,7 +803,7 @@ mod tests {
     #[test]
     fn a_snapped_window_that_appeared_maximized_takes_the_same_size_when_torn() {
         let mut server = covered_server();
-        server.snap_window(1, Place::Left);
+        server.snap_window(1, Want::quarters(cell::LEFT));
         server.pointer_motion(300.0, 300.0, 1);
         server.start_move(1, 0x110);
         server.pointer_motion(300.0, 420.0, 2);
@@ -1009,9 +821,9 @@ mod tests {
     #[test]
     fn a_move_that_ends_without_a_release_ends_where_the_window_is() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         // Short of the tear the window is in its slot again.
@@ -1098,9 +910,9 @@ mod tests {
     fn a_torn_member_that_ends_its_move_floats_with_its_free_size() {
         let mut server = server(&[1, 2]);
         let free = frame(&server, 2);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         server.set_frame(
@@ -1122,9 +934,9 @@ mod tests {
     #[test]
     fn a_window_that_holds_no_slot_stays_where_a_move_ends() {
         let mut server = server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         server.move_window(3, 500, 300);
@@ -1138,9 +950,9 @@ mod tests {
     #[test]
     fn a_release_over_a_slot_of_a_group_snaps_to_nothing() {
         let mut server = server(&[1, 2, 3]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         // The window 3 is released over the top of the slot of the window 2,
@@ -1163,9 +975,9 @@ mod tests {
     #[test]
     fn a_member_released_away_from_every_target_is_in_its_slot_again() {
         let mut server = server(&[1, 2]);
-        server.place_window(1, Place::Left);
+        server.snap(1, cell::LEFT);
         server.raise(1);
-        server.place_window(2, Place::Right);
+        server.snap(2, cell::RIGHT);
         server.raise(2);
 
         // Moved 60 pixels, short of the tear, and released in the middle.
@@ -1191,17 +1003,17 @@ mod tests {
         // Two groups of different layouts, made by the snaps of the new
         // layouts: two columns with a window on the left, and four quarters
         // with the window 2 on the upper right.
-        server.snap_window(1, Place::Left);
-        server.snap_window(2, Place::UpperRight);
+        server.snap_window(1, Want::quarters(cell::LEFT));
+        server.snap_window(2, Want::quarters(cell::UR));
         assert_eq!(server.windows.tiles.count(), 2);
         server.raise(2);
 
         // The group of the quarters is on top, and it has the lower right
         // and the lower left quarter empty.
-        server.place_window(3, Place::LowerRight);
+        server.snap(3, cell::LR);
         assert_eq!(server.windows.tiles.count(), 2);
         assert_eq!(frame(&server, 3), rect(643, 403, 631, 391));
-        server.place_window(4, Place::LowerLeft);
+        server.snap(4, cell::LL);
         assert_eq!(server.windows.tiles.count(), 2);
         assert_eq!(frame(&server, 4), rect(6, 403, 631, 391));
     }
