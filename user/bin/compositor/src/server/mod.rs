@@ -77,6 +77,8 @@ pub use picking::View as PickerView;
 pub use seat::Cursor;
 pub use surface::{Rect, Role, Surface, SurfaceId};
 pub use viewport::Viewport;
+#[cfg(target_os = "mikros")]
+pub use window_preview::{GHOST_GREY, Ghost};
 
 use crate::wayland::protocols::{
     mikros_buffer_v1, mikros_material_v1, mikros_settings_v1, mikros_shell_v1,

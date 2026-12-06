@@ -5,7 +5,9 @@
 //! `gone` when the window is unmapped, and tells the renderer what to draw
 //! with `window_previews`.
 
+use super::grid::Cells;
 use super::scene::Shown;
+use super::shape;
 use super::{ClientId, ProtocolError, Rect, Request, Resource, Server, SurfaceId};
 use crate::wayland::protocols::{
     mikros_window_preview_manager_v1, mikros_window_preview_v1, wl_surface,
@@ -39,9 +41,42 @@ struct Preview {
 #[derive(Debug, Default)]
 pub(super) struct Previews {
     list: BTreeMap<(ClientId, ObjectId), Preview>,
-    /// Where each preview was drawn at the last `take_damage`: its
-    /// rectangle on the output, the frame of its window and its radius.
-    drawn: BTreeMap<(ClientId, ObjectId), (Rect, Rect, i32)>,
+    /// Where each preview was drawn at the last `take_damage`.
+    drawn: BTreeMap<(ClientId, ObjectId), PreviewState>,
+}
+
+/// What a drawn preview showed: its rectangle on the output, the box that
+/// was fitted into it, its radius, and the frame and cells of every window
+/// of the group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PreviewState {
+    rect: Rect,
+    bounds: Rect,
+    radius: i32,
+    members: Vec<(SurfaceId, Rect, Cells)>,
+}
+
+/// The grey of a ghost, as red, green and blue.
+// TODO(MIKSPEC-0110.R15): the look of a ghost is not named by the pinned text.
+pub const GHOST_GREY: [u8; 3] = [150, 150, 158];
+
+/// The radius of the corners of a ghost on screen for a window of the group
+/// shown at the scale `scale`: the window radius scaled, at least 1.
+// TODO(MIKSPEC-0110.R15): the pinned text does not say whether it is scaled.
+fn ghost_radius(scale: f64, size: (i32, i32)) -> i32 {
+    let scaled = (f64::from(shape::RADIUS) * scale).round() as i32;
+    scaled.clamp(1, (size.0.min(size.1) / 2).max(1))
+}
+
+/// A ghost of another window of a group that is drawn after the entry
+/// `after` of the list that `shown_with_ghosts` returns, as a rounded
+/// rectangle without content, clipped to `clip`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ghost {
+    pub after: usize,
+    pub rect: Rect,
+    pub radius: i32,
+    pub clip: (Rect, i32),
 }
 
 /// A preview that is drawn now: the entries of its window, scaled to fit
@@ -51,8 +86,12 @@ pub(super) struct Placed {
     /// The rectangle on the output, and the radius.
     rect: Rect,
     radius: i32,
-    frame: Rect,
-    /// The surfaces of the window's tree and their scaled entries.
+    state: PreviewState,
+    /// The ghosts of the other windows of the group: their places on the
+    /// output and radii.
+    ghosts: Vec<(Rect, i32)>,
+    /// The surfaces of the window's tree and of the group's windows, and
+    /// the scaled entries of the window's tree.
     surfaces: Vec<SurfaceId>,
     entries: Vec<Shown>,
     /// The index of the entry that the entries go after.
@@ -248,80 +287,154 @@ impl Server {
     /// the entries of `shown`, of the surface that holds the rectangle.
     pub(super) fn preview_places(&self, base: &[Shown]) -> Vec<Placed> {
         let windows = self.windows();
-        let mut placed = Vec::new();
+        let draws = self.window_previews();
+        draws
+            .iter()
+            .filter_map(|draw| self.place_preview(draw, base, &windows))
+            .collect()
+    }
 
-        for draw in self.window_previews() {
-            let Some(after) = base.iter().position(|e| e.surface == draw.surface) else {
-                continue;
-            };
-            let Some(window) = windows.iter().find(|w| w.surface == draw.window) else {
-                continue;
-            };
-            let frame = window.frame;
-            let Some(s) = self.surfaces.get(&window.surface) else {
-                continue;
-            };
-            let Some(buffer) = s.current.buffer else {
-                continue;
-            };
-            if frame.width <= 0 || frame.height <= 0 {
-                continue;
-            }
+    /// The place of the preview `draw`, or none when its surface is not in
+    /// `base`, or its window is not in `windows`, has no buffer or no area.
+    fn place_preview(
+        &self,
+        draw: &PreviewDraw,
+        base: &[Shown],
+        windows: &[super::windows::Window],
+    ) -> Option<Placed> {
+        let after = base.iter().position(|e| e.surface == draw.surface)?;
+        let window = windows.iter().find(|w| w.surface == draw.window)?;
+        let frame = window.frame;
+        let tree = self.window_tree(window.surface, frame)?;
+        let rect = Rect {
+            x: base[after].x.saturating_add(draw.rect.x),
+            y: base[after].y.saturating_add(draw.rect.y),
+            ..draw.rect
+        };
+        let (bounds, members) = self.group_of(draw.window, frame);
+        let layout = Layout::new(bounds, rect)?;
+        let others: Vec<Rect> = members
+            .iter()
+            .filter(|m| m.0 != draw.window)
+            .map(|m| m.1)
+            .collect();
+        let ghosts = layout.ghosts(&others);
 
-            let make = |id, root, buffer, x, y, dest, s: &super::Surface| {
-                self.entry(id, root, buffer, (x, y), dest, s, None)
-            };
-            let dest = Some((frame.width, frame.height));
-            let own = make(
-                window.surface,
-                window.surface,
-                buffer,
-                frame.x,
-                frame.y,
-                dest,
-                s,
-            );
-            let mut tree = Vec::new();
-            self.push_tree(own, &make, &mut tree);
-
-            let rect = Rect {
-                x: base[after].x.saturating_add(draw.rect.x),
-                y: base[after].y.saturating_add(draw.rect.y),
-                ..draw.rect
-            };
-            let surfaces = tree.iter().map(|e| e.surface).collect();
-            let entries = fit(tree, frame, rect, draw.radius);
-            placed.push(Placed {
-                key: draw.object,
+        let mut surfaces: Vec<SurfaceId> = tree.iter().map(|e| e.surface).collect();
+        surfaces.extend(members.iter().map(|m| m.0));
+        let entries = fit(tree, &layout, rect, draw.radius);
+        Some(Placed {
+            key: draw.object,
+            rect,
+            radius: draw.radius,
+            state: PreviewState {
                 rect,
+                bounds,
                 radius: draw.radius,
-                frame,
-                surfaces,
-                entries,
-                after,
-            });
+                members,
+            },
+            ghosts,
+            surfaces,
+            entries,
+            after,
+        })
+    }
+
+    /// The entries of the tree of the window `window` of the frame `frame`
+    /// where it is, or none when it has no buffer or no area.
+    fn window_tree(&self, window: SurfaceId, frame: Rect) -> Option<Vec<Shown>> {
+        let buffer = self.surfaces.get(&window)?.current.buffer?;
+        if frame.width <= 0 || frame.height <= 0 {
+            return None;
         }
-        placed
+        let make = |id, root, buffer, x, y, dest, s: &super::Surface| {
+            self.entry(id, root, buffer, (x, y), dest, s, None)
+        };
+        let dest = Some((frame.width, frame.height));
+        let own = make(
+            window,
+            window,
+            buffer,
+            frame.x,
+            frame.y,
+            dest,
+            &self.surfaces[&window],
+        );
+        let mut tree = Vec::new();
+        self.push_tree(own, &make, &mut tree);
+        Some(tree)
+    }
+
+    /// The mapped windows of the group `group` with their frames and cells.
+    fn group_members(&self, group: u32) -> Vec<(SurfaceId, Rect, Cells)> {
+        let windows = self.windows();
+        let seats = self.windows.tiles.seats(group);
+        seats
+            .into_iter()
+            .filter_map(|(s, cells)| {
+                let w = windows.iter().find(|w| w.surface == s)?;
+                Some((s, w.frame, cells))
+            })
+            .filter(|m| m.1.width > 0 && m.1.height > 0)
+            .collect()
+    }
+
+    /// The box of the group of the window `window` of the frame `frame`,
+    /// which holds the whole group with its empty slots, and the frame and
+    /// cells of each of its windows. A window that holds no slot is a group
+    /// of its own frame, with no cells.
+    fn group_of(&self, window: SurfaceId, frame: Rect) -> (Rect, Vec<(SurfaceId, Rect, Cells)>) {
+        let slot = self.with_window(window, |w| w.place.slot()).flatten();
+        let Some(slot) = slot else {
+            return (frame, vec![(window, frame, 0)]);
+        };
+        let members = self.group_members(slot.group);
+        let region = self
+            .windows
+            .tiles
+            .grid(slot.group)
+            .map(|g| g.bounds(self.work_area()));
+        let frames: Vec<Rect> = members.iter().map(|m| m.1).chain(region).collect();
+        match union(&frames) {
+            Some(bounds) if members.iter().any(|m| m.0 == window) => (bounds, members),
+            _ => (frame, vec![(window, frame, 0)]),
+        }
     }
 
     /// `shown` with the windows of the previews drawn in their rectangles,
     /// above the content of the surface that holds each and below the
     /// subsurfaces above it.
     pub fn shown_with_previews(&self) -> Vec<Shown> {
+        self.shown_with_ghosts().0
+    }
+
+    /// `shown_with_previews` and the ghosts of the other windows of the
+    /// groups of the previewed windows, each after the last entry of its
+    /// preview.
+    pub fn shown_with_ghosts(&self) -> (Vec<Shown>, Vec<Ghost>) {
         let base = self.shown();
         let mut placed = self.preview_places(&base);
         if placed.is_empty() {
-            return base;
+            return (base, Vec::new());
         }
 
         let mut out = Vec::with_capacity(base.len());
+        let mut ghosts = Vec::new();
         for (i, entry) in base.into_iter().enumerate() {
             out.push(entry);
             for p in placed.iter_mut().filter(|p| p.after == i) {
                 out.append(&mut p.entries);
+                let clip = (p.rect, p.radius);
+                let after = out.len() - 1;
+                ghosts.extend(p.ghosts.iter().map(|&(rect, radius)| Ghost {
+                    after,
+                    rect,
+                    radius,
+                    clip,
+                }));
             }
         }
-        out
+        (out, ghosts)
     }
 
     /// The areas of the output to draw again for the previews, given the
@@ -333,20 +446,19 @@ impl Server {
         let mut now = BTreeMap::new();
 
         for p in self.preview_places(base) {
-            let state = (p.rect, p.frame, p.radius);
-            let changed = self.previews.drawn.get(&p.key) != Some(&state)
+            let changed = self.previews.drawn.get(&p.key) != Some(&p.state)
                 || p.surfaces.iter().any(|s| self.committed.contains_key(s));
 
             if changed {
                 damage.push(p.rect);
-                damage.extend(self.previews.drawn.get(&p.key).map(|d| d.0));
+                damage.extend(self.previews.drawn.get(&p.key).map(|d| d.rect));
             }
-            now.insert(p.key, state);
+            now.insert(p.key, p.state);
         }
 
         for (key, old) in &self.previews.drawn {
             if !now.contains_key(key) {
-                damage.push(old.0);
+                damage.push(old.rect);
             }
         }
         self.previews.drawn = now;
@@ -354,28 +466,99 @@ impl Server {
     }
 }
 
-/// `tree`, the entries of the window of `frame`, scaled by the same factor
-/// in both directions to fit `rect`, centered in it and clipped to it with
-/// the radius `radius`, without the areas of the haze.
-fn fit(mut tree: Vec<Shown>, frame: Rect, rect: Rect, radius: i32) -> Vec<Shown> {
-    let scale = (f64::from(rect.width) / f64::from(frame.width))
-        .min(f64::from(rect.height) / f64::from(frame.height));
-    let left = f64::from(rect.x) + (f64::from(rect.width) - f64::from(frame.width) * scale) / 2.0;
-    let top = f64::from(rect.y) + (f64::from(rect.height) - f64::from(frame.height) * scale) / 2.0;
-    let to = |at: i32, start: i32, origin: f64| origin + (f64::from(at) - f64::from(start)) * scale;
+/// The smallest rectangle that holds all of `rects`, or none for none.
+fn union(rects: &[Rect]) -> Option<Rect> {
+    let first = rects.first()?;
+    let end = |r: &Rect| (r.x.saturating_add(r.width), r.y.saturating_add(r.height));
+    let (mut x0, mut y0) = (first.x, first.y);
+    let (mut x1, mut y1) = end(first);
+    for r in &rects[1..] {
+        let (ex, ey) = end(r);
+        (x0, y0) = (x0.min(r.x), y0.min(r.y));
+        (x1, y1) = (x1.max(ex), y1.max(ey));
+    }
+    Some(Rect {
+        x: x0,
+        y: y0,
+        width: x1.saturating_sub(x0),
+        height: y1.saturating_sub(y0),
+    })
+}
 
-    for e in &mut tree {
+/// How the box `bounds` of a group goes into the rectangle `rect` of a
+/// preview: one scale for both directions, centered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
+    bounds: Rect,
+    scale: f64,
+    left: f64,
+    top: f64,
+}
+
+impl Layout {
+    /// The layout, or none when `bounds` has no area.
+    fn new(bounds: Rect, rect: Rect) -> Option<Layout> {
+        if bounds.width <= 0 || bounds.height <= 0 {
+            return None;
+        }
+        let scale = (f64::from(rect.width) / f64::from(bounds.width))
+            .min(f64::from(rect.height) / f64::from(bounds.height));
+        let free = |side: i32, used: i32| (f64::from(side) - f64::from(used) * scale) / 2.0;
+        Some(Layout {
+            bounds,
+            scale,
+            left: f64::from(rect.x) + free(rect.width, bounds.width),
+            top: f64::from(rect.y) + free(rect.height, bounds.height),
+        })
+    }
+
+    /// The place on the output of the rectangle `r` of the group's box, at
+    /// least 1 by 1.
+    fn place(&self, r: Rect) -> Rect {
+        let to = |at: i32, start: i32, origin: f64| {
+            origin + (f64::from(at) - f64::from(start)) * self.scale
+        };
         let (x0, y0) = (
-            to(e.x, frame.x, left).round(),
-            to(e.y, frame.y, top).round(),
+            to(r.x, self.bounds.x, self.left).round(),
+            to(r.y, self.bounds.y, self.top).round(),
         );
-        let x1 = to(e.x.saturating_add(e.width), frame.x, left).round();
-        let y1 = to(e.y.saturating_add(e.height), frame.y, top).round();
+        let x1 = to(r.x.saturating_add(r.width), self.bounds.x, self.left).round();
+        let y1 = to(r.y.saturating_add(r.height), self.bounds.y, self.top).round();
+        Rect {
+            x: x0 as i32,
+            y: y0 as i32,
+            width: ((x1 - x0) as i32).max(1),
+            height: ((y1 - y0) as i32).max(1),
+        }
+    }
 
-        e.x = x0 as i32;
-        e.y = y0 as i32;
-        e.width = ((x1 - x0) as i32).max(1);
-        e.height = ((y1 - y0) as i32).max(1);
+    /// The places and radii of the ghosts of windows of the frames `others`.
+    fn ghosts(&self, others: &[Rect]) -> Vec<(Rect, i32)> {
+        others
+            .iter()
+            .map(|&f| {
+                let at = self.place(f);
+                (at, ghost_radius(self.scale, (at.width, at.height)))
+            })
+            .collect()
+    }
+}
+
+/// `tree`, the entries of a window of the group in the layout `layout`,
+/// scaled and placed with it and clipped to `rect` with the radius `radius`,
+/// without the areas of the haze.
+fn fit(mut tree: Vec<Shown>, layout: &Layout, rect: Rect, radius: i32) -> Vec<Shown> {
+    for e in &mut tree {
+        let at = layout.place(Rect {
+            x: e.x,
+            y: e.y,
+            width: e.width,
+            height: e.height,
+        });
+        e.x = at.x;
+        e.y = at.y;
+        e.width = at.width;
+        e.height = at.height;
         e.haze.clear();
         e.blur.clear();
         e.clip = Some((rect, radius));
@@ -780,5 +963,142 @@ mod tests {
             e.x = i32::MAX - 10;
         }
         assert_eq!(server.preview_places(&base).len(), 1);
+    }
+
+    fn r(x: i32, y: i32, width: i32, height: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn the_box_of_two_three_and_four_windows_is_their_union() {
+        assert_eq!(union(&[]), None);
+        let two = [r(0, 0, 100, 100), r(100, 0, 100, 100)];
+        assert_eq!(union(&two), Some(r(0, 0, 200, 100)));
+        let three = [
+            r(0, 0, 100, 200),
+            r(100, 0, 100, 100),
+            r(100, 100, 100, 100),
+        ];
+        assert_eq!(union(&three), Some(r(0, 0, 200, 200)));
+        let four = [
+            r(10, 10, 50, 50),
+            r(60, 10, 50, 50),
+            r(10, 60, 50, 50),
+            r(60, 60, 50, 50),
+        ];
+        assert_eq!(union(&four), Some(r(10, 10, 100, 100)));
+        let far = [r(i32::MAX - 5, 0, 100, 1), r(0, 0, 1, 1)];
+        assert_eq!(union(&far).unwrap().width, i32::MAX);
+    }
+
+    #[test]
+    fn the_layout_scales_both_directions_alike_and_centers() {
+        let wide = Layout::new(r(0, 0, 400, 200), r(10, 20, 100, 100)).unwrap();
+        assert_eq!(wide.scale, 0.25);
+        assert_eq!(wide.place(r(0, 0, 400, 200)), r(10, 45, 100, 50));
+        assert_eq!(wide.place(r(200, 100, 200, 100)), r(60, 70, 50, 25));
+        assert!(Layout::new(r(0, 0, 0, 5), r(0, 0, 10, 10)).is_none());
+        // A part of the box that is smaller than a pixel keeps one.
+        assert_eq!(wide.place(r(0, 0, 1, 1)).width, 1);
+    }
+
+    #[test]
+    fn ghosts_are_the_other_windows_at_their_scaled_places_with_a_radius() {
+        let layout = Layout::new(r(0, 0, 400, 200), r(0, 0, 200, 100)).unwrap();
+        assert!(layout.ghosts(&[]).is_empty());
+        let ghosts = layout.ghosts(&[r(200, 0, 200, 200), r(0, 100, 200, 100)]);
+        assert_eq!(ghosts[0], (r(100, 0, 100, 100), 5));
+        assert_eq!(ghosts[1].0, r(0, 50, 100, 50));
+        // The radius is at least 1 and at most half the shorter side.
+        assert_eq!(ghost_radius(0.001, (2, 2)), 1);
+        assert_eq!(ghost_radius(1.0, (8, 40)), 4);
+    }
+
+    /// The windows 1 and 2 in the two slots of one group, each with its
+    /// frame fitted to its region, and a preview of the window 1 in the
+    /// rectangle `rect` of the surface 50.
+    fn group_part(rect: [u32; 4]) -> (Server, TestClient) {
+        let (mut server, client) = drawn_part(rect);
+        let area = server.work_area();
+        let grid = super::super::grid::Grid::new(super::super::grid::Kind::Quarters, area);
+        let group = server.windows.tiles.create(grid);
+        for (id, cells) in [
+            (1, super::super::solve::cell::LEFT),
+            (2, super::super::solve::cell::RIGHT),
+        ] {
+            let slot = super::super::tiles::Slot { group, cells };
+            server.windows.tiles.put(slot, id);
+            server.with_window(id, |w| w.place.tile(slot, w.frame));
+            server.fit_to_slot(id);
+        }
+        (server, client)
+    }
+
+    #[test]
+    fn a_window_that_holds_a_slot_is_drawn_with_the_whole_group_and_a_ghost() {
+        let (server, _) = group_part([0, 0, 300, 200]);
+        let (all, ghosts) = server.shown_with_ghosts();
+        let (own, mate) = (frame_of(&server, 1), frame_of(&server, 2));
+        let bounds = union(&[own, mate]).unwrap();
+        assert_eq!(ghosts.len(), 1);
+        let ghost = ghosts[0];
+        assert!(ghost.radius >= 1 && ghost.after < all.len());
+        assert_eq!(all[ghost.after].surface, 1);
+        assert_eq!(all[ghost.after].clip, Some(ghost.clip));
+
+        // One scale for the window and the ghost.
+        let inside = &all[ghost.after];
+        let scale = f64::from(inside.width) / f64::from(own.width);
+        let mate_width = (f64::from(mate.width) * scale).round() as i32;
+        assert!((ghost.rect.width - mate_width).abs() <= 1);
+        assert!(f64::from(bounds.width) * scale <= 300.5);
+        assert!(ghost.rect.x >= inside.x + inside.width - 1);
+    }
+
+    #[test]
+    fn a_floating_window_is_previewed_alone_without_ghosts() {
+        let (server, _) = drawn_part([10, 20, 200, 100]);
+        assert!(server.shown_with_ghosts().1.is_empty());
+    }
+
+    #[test]
+    fn damages_the_rectangle_when_a_window_of_the_group_changes() {
+        let (mut server, _) = group_part([10, 20, 300, 200]);
+        server.take_damage();
+        assert!(server.take_damage().is_empty());
+        let part = server
+            .shown()
+            .iter()
+            .find(|e| e.surface == 50)
+            .map(|e| (e.x, e.y))
+            .unwrap();
+        let rect = r(part.0 + 10, part.1 + 20, 300, 200);
+
+        // A commit of the other window.
+        server.committed.insert(2, vec![r(0, 0, 1, 1)]);
+        assert!(server.take_damage().contains(&rect));
+        assert!(server.take_damage().is_empty());
+
+        // A move of the other window's frame.
+        let mate = frame_of(&server, 2);
+        server.set_frame(
+            2,
+            Rect {
+                width: mate.width - 20,
+                ..mate
+            },
+        );
+        assert!(server.take_damage().contains(&rect));
+        assert!(server.take_damage().is_empty());
+
+        // Its end: the other window leaves the group.
+        server.unsnap(2);
+        assert!(server.take_damage().contains(&rect));
+        assert!(server.shown_with_ghosts().1.is_empty());
     }
 }
