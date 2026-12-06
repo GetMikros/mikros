@@ -40,6 +40,8 @@ mod seat;
 mod shape;
 mod shell;
 mod snaps;
+#[allow(dead_code)]
+mod solve;
 
 mod settings;
 mod subsurface;

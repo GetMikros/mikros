@@ -77,6 +77,7 @@ impl Grid {
                 f64::from(total / parts) / f64::from(total)
             }
         };
+
         let probe = |columns: i32| bounds.width - gap_in(area.width) * (columns - 1);
         let (v0, v1, h) = match kind {
             Kind::Maximized => (1.0, 1.0, 1.0),
@@ -89,11 +90,26 @@ impl Grid {
                 (r, 2.0 * r, 1.0)
             }
         };
+
         Grid {
             kind,
             vertical: [v0, v1],
             horizontal: h,
         }
+    }
+
+    /// The grid of `kind` for `area` with the first vertical line at the
+    /// fraction `ratio` of the width left after the gaps, kept so that no
+    /// column is lower than `MIN_SLOT`.
+    pub fn with_first_line(kind: Kind, area: Rect, ratio: f64) -> Grid {
+        let mut grid = Grid::new(kind, area);
+        let (bounds, gx, _) = Grid::bounds_of(area);
+        let total = bounds.width - gx;
+        if grid.columns() == 2 && total > 2 * MIN_SLOT {
+            let cut_at = cut(total, ratio).clamp(MIN_SLOT, total - MIN_SLOT);
+            grid.vertical[0] = f64::from(cut_at) / f64::from(total);
+        }
+        grid
     }
 
     /// The bounds of a group in a work area of `area`, which is the area
@@ -156,6 +172,7 @@ impl Grid {
     pub fn region_rect(&self, cells: Cells, area: Rect) -> Rect {
         let (columns, rows) = (self.column_spans(area), self.row_spans(area));
         let n = self.columns();
+
         let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         for cell in (0..self.cells()).filter(|c| cells & (1 << c) != 0) {
             let (c, r) = (cell % n, cell / n);
@@ -164,6 +181,7 @@ impl Grid {
             x1 = x1.max(columns[c].0 + columns[c].1);
             y1 = y1.max(rows[r].0 + rows[r].1);
         }
+
         if x0 > x1 {
             return Rect {
                 x: 0,
@@ -172,6 +190,7 @@ impl Grid {
                 height: 0,
             };
         }
+
         Rect {
             x: x0,
             y: y0,
@@ -343,6 +362,18 @@ mod tests {
         assert_eq!(widths, [325, 325, 327]);
         assert_eq!(grid.rows(), 1);
         assert_eq!(grid.region_rect(0b111, area), rect(6, 6, 989, 588));
+    }
+
+    #[test]
+    fn the_first_line_can_start_at_another_fraction() {
+        let grid = Grid::with_first_line(Kind::Quarters, AREA, 0.7);
+        let widths: Vec<i32> = grid.column_spans(AREA).iter().map(|c| c.1).collect();
+        // 982 pixels remain after the gap: 687 and 295.
+        assert_eq!(widths, [687, 295]);
+
+        let narrow = rect(0, 0, 100, 600);
+        let grid = Grid::with_first_line(Kind::Quarters, narrow, 0.01);
+        assert_eq!(grid.column_spans(narrow)[0].1, MIN_SLOT);
     }
 
     #[test]
