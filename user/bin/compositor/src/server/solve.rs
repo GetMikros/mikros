@@ -600,6 +600,161 @@ fn held_region(state: &State, group: &Group, window: WindowId, to: Cells) -> Res
     }
 }
 
+/// Whether the frame `a` shares a pixel with `b`.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+/// The position in the stack of the highest window of `group`.
+fn highest_in(state: &State, group: &Group) -> Option<usize> {
+    let held = |w: &WindowState| group.cells_of(w.id).is_some();
+    state.stack.iter().rposition(held)
+}
+
+/// Whether a window of `group` is minimized, maximized or fullscreen.
+fn covered(state: &State, group: &Group) -> bool {
+    let bad = |s: &Seat| {
+        state
+            .window(s.window)
+            .is_some_and(|w| w.minimized || w.maximized || w.fullscreen)
+    };
+    group.seats.iter().any(bad)
+}
+
+/// The group on top, which a window that holds no slot joins when it can
+/// (MIKSPEC-0110.R13): the tile group of another window whose highest window
+/// is the highest of all, unless a window above that one covers a part of its
+/// bounds. The window `window`, its own group and minimized windows do not
+/// count as covering.
+pub fn top_group(state: &State, window: WindowId) -> Option<&Group> {
+    let own = state.window(window)?.group;
+    let candidates = state.groups.iter().filter(|g| {
+        g.grid.kind != Kind::Maximized
+            && Some(g.id) != own
+            && !g.seats.is_empty()
+            && !covered(state, g)
+    });
+    let (top, at) = candidates
+        .filter_map(|g| Some((g, highest_in(state, g)?)))
+        .max_by_key(|(_, at)| *at)?;
+    let bounds = top.grid.bounds(state.area);
+    let covers = |w: &&WindowState| {
+        w.id != window
+            && (own.is_none() || w.group != own)
+            && !w.minimized
+            && overlaps(w.frame, bounds)
+    };
+    state.stack[at + 1..]
+        .iter()
+        .find(covers)
+        .is_none()
+        .then_some(top)
+}
+
+/// A plan for a window that ends in a group that it was not in.
+fn plan_joining(state: &State, window: WindowId, home: Home, seat: Seat) -> Plan {
+    Plan {
+        class: Class::Initial,
+        window,
+        leaves: state.window(window).and_then(|w| w.group),
+        home,
+        seats: vec![seat],
+        maximize: None,
+    }
+}
+
+/// What a window that holds no slot in a group of its output makes of the
+/// intent that it takes the region `want` (MIKSPEC-0110.R13): it joins the
+/// group on top when that has the same type and the region is free, and
+/// otherwise has a new group.
+pub fn on_its_own(state: &State, window: WindowId, want: Want) -> Option<Plan> {
+    let seat = Seat {
+        window,
+        cells: want.cells,
+    };
+    if let Some(top) = top_group(state, window) {
+        let free = top.held_except(window) & want.cells == 0;
+        if top.grid.kind == want.kind && free && fits_in(state, top, window, want.cells) {
+            return Some(plan_joining(state, window, Home::Group(top.id), seat));
+        }
+    }
+    let grid = want.grid(state.area);
+    fits(state, window, grid.region_rect(want.cells, state.area))
+        .then(|| plan_joining(state, window, Home::New(grid), seat))
+}
+
+/// What the maximization of a window makes (MIKSPEC-0110.R24).
+pub fn maximize(state: &State, window: WindowId) -> Option<Plan> {
+    let w = state.window(window)?;
+    let grid = Grid::new(Kind::Maximized, state.area);
+    if !fits(state, window, grid.region_rect(cell::WHOLE, state.area)) {
+        return None;
+    }
+
+    let held = held_of(state, window);
+    let own = w.group.and_then(|id| state.group(id));
+
+    let (home, form, seats, leaves) = match (held, own) {
+        (Some(_), Some(g)) => (Home::Group(g.id), Form::Local, Vec::new(), None),
+        (None, Some(g)) if g.grid.kind == Kind::Maximized => {
+            (Home::Group(g.id), Form::Standalone, Vec::new(), None)
+        }
+        _ => {
+            let seat = Seat {
+                window,
+                cells: cell::WHOLE,
+            };
+            (Home::New(grid), Form::Standalone, vec![seat], w.group)
+        }
+    };
+
+    Some(Plan {
+        class: Class::Maximization,
+        window,
+        leaves,
+        home,
+        seats,
+        maximize: Some(form),
+    })
+}
+
+/// What the intent `intent` of the window `window` does (MIKSPEC-0110.R13),
+/// worked out in full before anything changes, or none when it has no valid
+/// placement.
+pub fn solve(state: &State, window: WindowId, intent: Intent) -> Option<Plan> {
+    let want = match intent {
+        Intent::Maximize => return maximize(state, window),
+        Intent::Place(want) => want,
+    };
+    let own = state.window(window)?.group.and_then(|id| state.group(id));
+    let Some(group) = own.filter(|g| g.grid.kind != Kind::Maximized) else {
+        return on_its_own(state, window, want);
+    };
+    match in_group(state, group, window, want) {
+        Resolved::Done(plan) => Some(plan),
+        Resolved::Refused => None,
+        Resolved::Pass => on_its_own(state, window, want),
+    }
+}
+
+impl Plan {
+    /// The frames that the windows of the home group that change get in a
+    /// work area of `state`.
+    pub fn frames(&self, state: &State) -> Vec<(WindowId, Rect)> {
+        let grid = match &self.home {
+            Home::Group(id) => state.group(*id).map(|g| g.grid),
+            Home::New(grid) | Home::Remake(_, grid) => Some(*grid),
+        };
+        let Some(grid) = grid else {
+            return Vec::new();
+        };
+        self.seats
+            .iter()
+            .map(|s| (s.window, grid.region_rect(s.cells, state.area)))
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::cell::*;
@@ -959,5 +1114,144 @@ mod tests {
             panic!("{:?}", plan.home);
         };
         assert_eq!(grid.column_spans(AREA)[0].1, 687);
+    }
+
+    /// Two groups, 1 with the windows 1 and 2 and 2 with the window 3, a
+    /// floating window 4 and a window 5 above them all, as a stack.
+    fn two_groups() -> State {
+        let mut state = state_of(group_of(&[seat(1, LEFT), seat(2, UR)]));
+        let mut other = group_of(&[seat(3, LEFT)]);
+        other.id = 2;
+        state.groups.push(other);
+        state.stack.push(window(3, Limits::NONE));
+        state.stack[2].group = Some(2);
+        let mut floating = window(4, Limits::NONE);
+        floating.group = None;
+        floating.frame = Rect {
+            x: 900,
+            y: 500,
+            width: 50,
+            height: 50,
+        };
+        state.stack.insert(0, floating);
+        state
+    }
+
+    #[test]
+    fn the_group_with_the_highest_window_is_on_top() {
+        let state = two_groups();
+        assert_eq!(top_group(&state, 4).map(|g| g.id), Some(2));
+        // The window 3 is in the group 2 itself, so the group 1 is on top.
+        assert_eq!(top_group(&state, 3).map(|g| g.id), Some(1));
+    }
+
+    #[test]
+    fn a_window_above_the_group_over_its_bounds_means_no_group_on_top() {
+        let mut state = two_groups();
+        assert_eq!(top_group(&state, 3).map(|g| g.id), Some(1));
+        let mut other = window(5, Limits::NONE);
+        other.group = None;
+        other.frame = rect(100, 100);
+        state.stack.push(other);
+        assert_eq!(top_group(&state, 4), None);
+
+        state.stack[4].minimized = true;
+        assert_eq!(top_group(&state, 4).map(|g| g.id), Some(2));
+    }
+
+    #[test]
+    fn a_group_with_a_maximized_window_is_not_on_top() {
+        let mut state = two_groups();
+        state.stack[3].maximized = true;
+        // The group 1 is covered by the maximized window above it.
+        assert_eq!(top_group(&state, 4), None);
+        assert_eq!(top_group(&state, 3).map(|g| g.id), Some(1));
+    }
+
+    #[test]
+    fn a_floating_window_takes_the_free_region_of_the_group_on_top() {
+        let state = two_groups();
+        let plan = on_its_own(&state, 4, Want::quarters(RIGHT)).unwrap();
+        assert_eq!(plan.home, Home::Group(2));
+        assert_eq!(plan.seats, [seat(4, RIGHT)]);
+        assert_eq!(plan.leaves, None);
+        assert_eq!(plan.frames(&state)[0].1, rect_at(503, 6, 491, 588));
+    }
+
+    fn rect_at(x: i32, y: i32, width: i32, height: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_region_that_is_not_free_gives_a_new_group() {
+        let state = two_groups();
+        let plan = on_its_own(&state, 4, Want::quarters(LEFT)).unwrap();
+        let Home::New(grid) = plan.home else {
+            panic!("{:?}", plan.home);
+        };
+        assert_eq!(grid.kind, Kind::Quarters);
+
+        let plan = on_its_own(&state, 4, Want::thirds(1)).unwrap();
+        assert!(matches!(plan.home, Home::New(_)));
+    }
+
+    #[test]
+    fn a_window_that_does_not_fit_the_region_has_no_placement() {
+        let mut state = two_groups();
+        state.stack[0].limits.min = (1200, 0);
+        assert_eq!(on_its_own(&state, 4, Want::quarters(RIGHT)), None);
+        assert_eq!(maximize(&state, 4), None);
+    }
+
+    #[test]
+    fn a_window_of_a_group_that_asks_for_a_region_of_another_leaves_its_group() {
+        let state = two_groups();
+        // The window 1 asks for the upper right quarter, which the window 2
+        // holds, and it goes to the group 2, which is on top of it.
+        let plan = solve(&state, 1, Intent::Place(Want::quarters(UR))).unwrap();
+        assert_eq!(plan.leaves, Some(1));
+        assert_eq!(plan.home, Home::Group(2));
+        assert_eq!(plan.class, Class::Initial);
+    }
+
+    #[test]
+    fn a_window_in_its_group_does_what_the_group_makes_of_it() {
+        let state = two_groups();
+        let plan = solve(&state, 1, Intent::Place(Want::quarters(UL))).unwrap();
+        assert_eq!(
+            (plan.class, plan.home),
+            (Class::Contraction, Home::Group(1))
+        );
+
+        // A refused exchange changes nothing and does not take it out.
+        let state = state_of(group_of(&[seat(1, UL), seat(2, RIGHT)]));
+        assert_eq!(solve(&state, 1, Intent::Place(Want::quarters(UR))), None);
+    }
+
+    #[test]
+    fn a_window_of_a_group_on_another_output_holds_no_slot_here() {
+        let mut state = two_groups();
+        state.stack[0].group = Some(9);
+        let plan = solve(&state, 4, Intent::Place(Want::quarters(RIGHT))).unwrap();
+        assert_eq!(plan.leaves, Some(9));
+    }
+
+    #[test]
+    fn maximizing_has_two_forms() {
+        let state = two_groups();
+        let local = solve(&state, 1, Intent::Maximize).unwrap();
+        assert_eq!((local.maximize, local.seats.len()), (Some(Form::Local), 0));
+        assert_eq!(local.home, Home::Group(1));
+
+        let alone = solve(&state, 4, Intent::Maximize).unwrap();
+        assert_eq!(alone.maximize, Some(Form::Standalone));
+        assert_eq!(alone.seats, [seat(4, cell::WHOLE)]);
+        assert_eq!(alone.frames(&state)[0].1, rect_at(6, 6, 988, 588));
+        assert!(!alone.ends_covering());
     }
 }
