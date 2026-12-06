@@ -127,14 +127,8 @@ impl Server {
             self.pointer.y as i32 - resize.pointer.1,
         );
 
-        let mut frame = resize_frame(resize.frame, resize.edges, delta, min, max);
-        // The top edge stays in the work area (MIKSPEC-0074.R8).
-        let top = self.work_area().y;
-        if frame.y < top {
-            let cut = i64::from(top) - i64::from(frame.y);
-            frame.height = (i64::from(frame.height) - cut).clamp(1, i64::from(i32::MAX)) as i32;
-            frame.y = top;
-        }
+        // No work area limits the frame (MIKSPEC-0110.R18).
+        let frame = resize_frame(resize.frame, resize.edges, delta, min, max);
         if resize.held.is_some() && frame != resize.frame {
             self.leave_slot_by_resize(resize.surface);
             if let Some(Grab::Resize(r)) = self.pointer.grab.as_mut() {

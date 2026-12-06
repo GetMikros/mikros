@@ -970,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn a_resize_from_the_top_edge_keeps_the_top_edge_in_the_work_area() {
+    fn a_resize_from_the_top_edge_is_not_limited_by_the_work_area() {
         let mut server = Server::new();
         let client = with_window(&mut server);
         // A panel of 40 pixels at the top leaves the work area below it.
@@ -987,9 +987,10 @@ mod tests {
         pointer_events(&mut server, &client);
         server.pointer_motion(150.0, 95.0, 1);
         server.pointer_button(0x110, true, 2);
-        // Dragging the top edge up to y = 10 would put it above the work area.
+        // The top edge follows the pointer, 85 pixels up, above the work area
+        // (MIKSPEC-0110.R18).
         server.pointer_motion(150.0, 10.0, 3);
-        assert_eq!(frame(&server), (100, 40, 100, 110));
+        assert_eq!(frame(&server), (100, 15, 100, 135));
     }
 
     /// A client with a window that has an xdg state and the keyboard focus,
