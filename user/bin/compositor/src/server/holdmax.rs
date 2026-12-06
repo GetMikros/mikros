@@ -42,6 +42,18 @@ impl Server {
         }
     }
 
+    /// Fits the window `id` to its slot when a size limit that came while it
+    /// was held or minimized waits for it, and the window is neither now.
+    pub(super) fn refit_if_held(&mut self, id: SurfaceId) {
+        let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
+            return;
+        };
+        if xdg.minimized || !std::mem::take(&mut xdg.refit_held) {
+            return;
+        }
+        self.fit_to_slot(id);
+    }
+
     /// Handles the requests kept for the windows that nothing holds any
     /// more, once each, and clears their marks. A window that was restored
     /// from maximized as its move or resize began gets no handling.
@@ -50,9 +62,9 @@ impl Server {
             .surfaces
             .iter()
             .filter(|(_, s)| {
-                s.xdg
-                    .as_ref()
-                    .is_some_and(|x| x.held_maximize.is_some() || x.restored_for_grab)
+                s.xdg.as_ref().is_some_and(|x| {
+                    x.held_maximize.is_some() || x.restored_for_grab || x.refit_held
+                })
             })
             .map(|(&id, _)| id)
             .collect();
@@ -61,6 +73,7 @@ impl Server {
             if self.moved_or_resized(id) {
                 continue;
             }
+            self.refit_if_held(id);
             let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
                 continue;
             };
@@ -452,6 +465,35 @@ mod tests {
         assert!(server.pointer.moving().is_none());
         assert!(!maximized(&server, 3));
         assert_eq!(frame(&server, 3), began);
+    }
+
+    #[test]
+    fn a_size_limit_during_a_move_refits_the_slot_after_it() {
+        let mut server = server();
+        server.pointer_motion(200.0, 300.0, 1);
+        server.start_move(1, BTN_LEFT);
+        server.pointer_motion(220.0, 310.0, 2);
+        let during = frame(&server, 1);
+        let sent = server.surfaces[&1].xdg.as_ref().unwrap().latest;
+        server.set_size_limit(1, true, (900, 0));
+        assert_eq!(frame(&server, 1), during);
+        assert_eq!(server.surfaces[&1].xdg.as_ref().unwrap().latest, sent);
+        assert!(server.surfaces[&1].xdg.as_ref().unwrap().refit_held);
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert_eq!(server.cells_of(1), Some(cell::LEFT));
+        assert!(frame(&server, 1).width >= 900);
+        assert!(!server.surfaces[&1].xdg.as_ref().unwrap().refit_held);
+    }
+
+    #[test]
+    fn a_size_limit_of_a_minimized_window_refits_when_it_is_restored() {
+        let mut server = server();
+        server.set_minimized(1, true);
+        let before = frame(&server, 1);
+        server.set_size_limit(1, true, (900, 0));
+        assert_eq!(frame(&server, 1), before);
+        server.set_minimized(1, false);
+        assert!(frame(&server, 1).width >= 900);
     }
 
     #[test]

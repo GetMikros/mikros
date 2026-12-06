@@ -313,10 +313,15 @@ impl Server {
             if minimized {
                 self.end_probe(id);
             }
-            let mut order = self.windows.minimized.borrow_mut();
-            order.retain(|&m| m != id);
-            if minimized {
-                order.push(id);
+            {
+                let mut order = self.windows.minimized.borrow_mut();
+                order.retain(|&m| m != id);
+                if minimized {
+                    order.push(id);
+                }
+            }
+            if !minimized {
+                self.refit_if_held(id);
             }
         }
     }

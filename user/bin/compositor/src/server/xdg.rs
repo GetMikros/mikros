@@ -62,6 +62,10 @@ pub struct XdgState {
     /// the start of that move or resize.
     pub(super) held_maximize: Option<bool>,
     pub(super) restored_for_grab: bool,
+    /// Whether a new size limit waits for the end of the grab that holds the
+    /// window, or for the window to be restored from minimized, to fit it to
+    /// its slot.
+    pub(super) refit_held: bool,
     /// The buttons object of the window, whether it ever had one, which
     /// takes away its title bar (MIKSPEC-0074.R57), and whether a buffer
     /// was ever committed for it (MIKSPEC-0076.R35).
@@ -423,6 +427,13 @@ impl Server {
             xdg.min_size = size;
         } else {
             xdg.max_size = size;
+        }
+        let minimized = xdg.minimized;
+        if minimized || self.moved_or_resized(id) {
+            if let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) {
+                xdg.refit_held = true;
+            }
+            return;
         }
         self.fit_to_slot(id);
     }
