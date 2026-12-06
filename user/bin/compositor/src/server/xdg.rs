@@ -1615,7 +1615,7 @@ mod tests {
             pointer: (200, 125),
             button: 0x110,
             asked: (frame.width, frame.height),
-            held: None,
+            tiled: None,
         }));
 
         server

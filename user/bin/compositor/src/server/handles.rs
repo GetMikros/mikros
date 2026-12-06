@@ -554,6 +554,36 @@ mod tests {
     }
 
     #[test]
+    fn a_line_has_a_handle_only_along_the_stretch_with_a_window_on_each_side() {
+        use super::super::solve::cell;
+        use super::super::tiles::Slot;
+        use super::super::windows::tests::toplevel;
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for (id, buffer) in [(1, 10), (2, 11), (3, 12)] {
+            toplevel(&mut server, id, buffer, (400, 300));
+            let xdg = super::super::xdg::XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        let area = server.work_area();
+        let group = server.windows.tiles.create(Grid::new(Kind::Quarters, area));
+        for (id, cells) in [(1, cell::TOP), (2, cell::LL), (3, cell::LR)] {
+            let slot = Slot { group, cells };
+            server.windows.tiles.put(slot, id);
+            server.with_window(id, |w| w.place.tile(slot, w.frame));
+            server.fit_to_slot(id);
+        }
+
+        // The window 1 crosses the vertical line in the top row, which has
+        // no handle there, and the horizontal line has one all along.
+        let hit = |server: &Server, x, y| server.handle_at((x, y), NEAR).map(|h| h.1);
+        assert_eq!(hit(&server, 640, 150), None);
+        assert_eq!(hit(&server, 640, 450), Some(Axis::Vertical));
+        assert_eq!(hit(&server, 200, 400), Some(Axis::Horizontal));
+        assert_eq!(hit(&server, 900, 400), Some(Axis::Horizontal));
+    }
+
+    #[test]
     fn a_gap_is_widened_to_the_fill_across_and_centered() {
         let rect = |x, y, width, height| Rect {
             x,

@@ -176,6 +176,10 @@ impl Server {
                     xdg.resizing = false;
                 }
                 self.send_final_size(resize.surface);
+                // The windows beside it that the lines moved get theirs too.
+                if let Some(tiled) = resize.tiled {
+                    self.end_resizing_of(tiled.group);
+                }
             }
             Some(Grab::Handle(handle)) => self.end_resizing_of(handle.group),
             // A move that ends without a release: a torn window of a slot

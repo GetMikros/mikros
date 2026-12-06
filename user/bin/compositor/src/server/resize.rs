@@ -10,12 +10,14 @@
 use super::grabs::{
     BOTTOM, BTN_LEFT, INSIDE, LEFT, RIGHT, TOP, band_edges, nearest_corner, resize_frame,
 };
+use super::grid::{Axis, Cells, Grid};
 use super::seat::Grab;
+use super::stretch;
 use super::{ClientId, Rect, Role, Server, SurfaceId};
 
 /// A window that the pointer resizes: the frame it had, the pointer's
 /// place, the edges that move and the button that holds the resize.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Resize {
     pub surface: SurfaceId,
     pub edges: u32,
@@ -24,9 +26,36 @@ pub(super) struct Resize {
     pub button: u32,
     /// The size that the client was last asked for.
     pub asked: (i32, i32),
-    /// The slot that the window held at the press, which it keeps until the
-    /// first movement that changes its frame (MIKSPEC-0110.R25).
-    pub held: Option<super::tiles::Slot>,
+    /// The region that the window holds, when it holds one: a resize moves
+    /// the lines along its edges and keeps the window in it
+    /// (MIKSPEC-0110.R25).
+    pub tiled: Option<Tiled>,
+}
+
+/// The region of a tile group that a resized window holds, and the grid that
+/// its group had at the press, from which every position of the pointer is
+/// worked out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Tiled {
+    pub group: u32,
+    pub cells: Cells,
+    pub grid: Grid,
+}
+
+/// The lines along the edges `edges` of the region `cells` of `grid`: an
+/// edge of the bounds has none (MIKSPEC-0110.R25).
+fn lines_of_edges(grid: &Grid, cells: Cells, edges: u32) -> Vec<(Axis, usize)> {
+    let wanted = [
+        (LEFT, stretch::line_left(grid, cells)),
+        (RIGHT, stretch::line_right(grid, cells)),
+        (TOP, stretch::line_top(grid, cells)),
+        (BOTTOM, stretch::line_bottom(grid, cells)),
+    ];
+    wanted
+        .into_iter()
+        .filter(|(edge, _)| edges & edge != 0)
+        .filter_map(|(_, line)| line)
+        .collect()
 }
 
 /// The values of xdg_toplevel's resize edges.
@@ -65,9 +94,21 @@ impl Server {
             return;
         };
 
-        // A window that holds a slot keeps it until the first movement that
-        // changes its frame (MIKSPEC-0110.R25).
-        let held = self.with_window(surface, |w| w.place.slot()).flatten();
+        // A window that holds a slot keeps it and its group, and the resize
+        // moves the lines along the edges that it moves (MIKSPEC-0110.R25).
+        let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let tiled = slot.and_then(|s| {
+            let grid = self.windows.tiles.grid(s.group)?;
+            Some(Tiled {
+                group: s.group,
+                cells: s.cells,
+                grid,
+            })
+        });
+        // A resize that moves no line is rejected, and changes nothing.
+        if tiled.is_some_and(|t| lines_of_edges(&t.grid, t.cells, edges).is_empty()) {
+            return;
+        }
 
         self.pointer.grab = Some(Grab::Resize(Resize {
             surface,
@@ -76,7 +117,7 @@ impl Server {
             pointer: (self.pointer.x as i32, self.pointer.y as i32),
             button,
             asked: (window.frame.width, window.frame.height),
-            held,
+            tiled,
         }));
 
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
@@ -85,24 +126,46 @@ impl Server {
         self.leave_pointer_focus();
     }
 
-    /// The window of `surface` leaves its slot and its group because a resize
-    /// changed its frame, keeping the frame that it has. The slot is emptied
-    /// in the same step as the placement is cleared: the window layer puts a
-    /// window that is away from its slot back at its old place whenever it
-    /// looks.
-    fn leave_slot_by_resize(&mut self, surface: SurfaceId) {
-        let slot = self
-            .with_window(surface, |w| {
-                let slot = w.place.slot();
-                if slot.is_some() {
-                    w.place.reset();
-                }
-                slot
+    /// Whether a press that starts to resize the window of `surface` by
+    /// `edges` is rejected because it holds a slot and moves no line of its
+    /// group, which a maximized window does not, as it is restored first.
+    fn resize_is_rejected(&self, surface: SurfaceId, edges: u32) -> bool {
+        let maximized = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.maximized || x.fullscreen);
+        let slot = self.with_window(surface, |w| w.place.slot()).flatten();
+        let grid = slot.and_then(|s| Some((s, self.windows.tiles.grid(s.group)?)));
+        !maximized && grid.is_some_and(|(s, grid)| lines_of_edges(&grid, s.cells, edges).is_empty())
+    }
+
+    /// Moves the lines along the edges that the resize moves to where the
+    /// pointer is, from the grid that the group had at the press, as far as
+    /// the windows keep their constraints, and fits the windows whose
+    /// regions change.
+    fn resize_tiled(&mut self, resize: Resize, tiled: Tiled) {
+        let area = self.work_area();
+        let delta = (
+            self.pointer.x as i32 - resize.pointer.0,
+            self.pointer.y as i32 - resize.pointer.1,
+        );
+        let lines: Vec<(Axis, usize, i32)> = lines_of_edges(&tiled.grid, tiled.cells, resize.edges)
+            .into_iter()
+            .map(|(axis, index)| {
+                let by = if axis == Axis::Vertical {
+                    delta.0
+                } else {
+                    delta.1
+                };
+                (
+                    axis,
+                    index,
+                    tiled.grid.line_position(axis, index, area) + by,
+                )
             })
-            .flatten();
-        if let Some(slot) = slot {
-            self.windows.tiles.vacate(slot, surface);
-        }
+            .collect();
+        self.move_group_line(tiled.group, &tiled.grid, &lines);
     }
 
     /// Gives the window that is resized the frame that the pointer's place
@@ -118,6 +181,10 @@ impl Server {
             self.end_grabs();
             return false;
         };
+        if let Some(tiled) = resize.tiled {
+            self.resize_tiled(resize, tiled);
+            return true;
+        }
         let (min, max) = surface
             .xdg
             .as_ref()
@@ -129,12 +196,6 @@ impl Server {
 
         // No work area limits the frame (MIKSPEC-0110.R18).
         let frame = resize_frame(resize.frame, resize.edges, delta, min, max);
-        if resize.held.is_some() && frame != resize.frame {
-            self.leave_slot_by_resize(resize.surface);
-            if let Some(Grab::Resize(r)) = self.pointer.grab.as_mut() {
-                r.held = None;
-            }
-        }
         self.set_frame(resize.surface, frame);
 
         let size = (frame.width, frame.height);
@@ -277,6 +338,10 @@ impl Server {
         if button == BTN_LEFT
             && let Some((surface, edges)) = self.band_at(at.0, at.1)
         {
+            // A rejected resize takes the press and changes nothing.
+            if self.resize_is_rejected(surface, edges) {
+                return true;
+            }
             // A press in the band raises the window, and leaves the focus.
             self.raise(surface);
             self.start_resize(surface, edges, button);
@@ -365,6 +430,7 @@ impl Server {
 
 #[cfg(test)]
 mod tests {
+    use super::super::grid::Grid;
     use super::super::windows::tests::toplevel;
     use super::super::xdg::XdgState;
     use super::*;
@@ -463,5 +529,193 @@ mod tests {
         assert!(is_below_the_windows(1));
         assert!(!is_below_the_windows(2));
         assert!(!is_below_the_windows(3));
+    }
+
+    /// A server with the windows of `held`, which hold the cells that go with
+    /// them in one group of Quarters, fitted, and the pointer
+    /// moved to `point`.
+    fn tiled(held: &[(SurfaceId, super::super::grid::Cells)], point: (f64, f64)) -> Server {
+        use super::super::grid::Kind;
+        use super::super::tiles::Slot;
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for &(id, _) in held {
+            toplevel(&mut server, id, 10 + id, (400, 300));
+            let xdg = XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        let area = server.work_area();
+        let group = server.windows.tiles.create(Grid::new(Kind::Quarters, area));
+        for &(id, cells) in held {
+            let slot = Slot { group, cells };
+            server.windows.tiles.put(slot, id);
+            server.with_window(id, |w| w.place.tile(slot, w.frame));
+            server.fit_to_slot(id);
+        }
+        server.pointer_motion(point.0, point.1, 1);
+        server
+    }
+
+    fn area(x: i32, y: i32, width: i32, height: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn frame_of(server: &Server, id: SurfaceId) -> Rect {
+        server
+            .windows()
+            .into_iter()
+            .find(|w| w.surface == id)
+            .unwrap()
+            .frame
+    }
+
+    fn slot_of(server: &Server, id: SurfaceId) -> Option<super::super::tiles::Slot> {
+        server.with_window(id, |w| w.place.slot()).flatten()
+    }
+
+    fn drag(server: &mut Server, to: (f64, f64)) {
+        server.pointer_button(BTN_LEFT, true, 2);
+        server.pointer_motion(to.0, to.1, 3);
+        server.pointer_button(BTN_LEFT, false, 4);
+    }
+
+    #[test]
+    fn an_edge_resize_of_a_tiled_window_moves_the_line_and_keeps_the_slot() {
+        use super::super::solve::cell;
+        // The right edge of the left half, which has no handle: nothing is
+        // on its other side.
+        let mut server = tiled(&[(1, cell::LEFT)], (640.0, 400.0));
+        let slot = slot_of(&server, 1);
+        drag(&mut server, (740.0, 400.0));
+        assert_eq!(frame_of(&server, 1), area(6, 6, 731, 788));
+        assert_eq!(slot_of(&server, 1), slot);
+        assert_eq!(server.windows.tiles.count(), 1);
+        // The line stays where it was put for a window that joins later.
+        let grid = server.windows.tiles.grid(slot.unwrap().group).unwrap();
+        assert_eq!(grid.column_spans(server.work_area())[0].1, 731);
+    }
+
+    #[test]
+    fn a_corner_resize_moves_both_lines() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::UL)], (640.0, 400.0));
+        let slot = slot_of(&server, 1);
+        drag(&mut server, (690.0, 440.0));
+        assert_eq!(frame_of(&server, 1), area(6, 6, 681, 431));
+        assert_eq!(slot_of(&server, 1), slot);
+    }
+
+    #[test]
+    fn a_corner_resize_beats_the_areas_of_two_handles_that_overlap_there() {
+        use super::super::solve::cell;
+        let held = [(1, cell::UL), (2, cell::UR), (3, cell::LL), (4, cell::LR)];
+        // The corner of the window 1 is 6 pixels from the point, which is in
+        // the areas of both handles.
+        let mut server = tiled(&held, (631.0, 391.0));
+        server.pointer_button(BTN_LEFT, true, 2);
+        assert!(server.pointer.handle().is_none());
+        assert!(server.pointer.resizing().is_some());
+        server.pointer_motion(651.0, 411.0, 3);
+        server.pointer_button(BTN_LEFT, false, 4);
+        assert_eq!(frame_of(&server, 1), area(6, 6, 651, 411));
+        assert_eq!(frame_of(&server, 2).x, 663);
+        assert_eq!(frame_of(&server, 3).y, 423);
+        assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn an_edge_of_the_bounds_has_no_line_and_the_resize_is_rejected() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::LEFT)], (9.0, 400.0));
+        let before = frame_of(&server, 1);
+        server.pointer_button(BTN_LEFT, true, 2);
+        assert!(server.pointer.resizing().is_none());
+        server.pointer_motion(100.0, 400.0, 3);
+        server.pointer_button(BTN_LEFT, false, 4);
+        assert_eq!(frame_of(&server, 1), before);
+        assert!(slot_of(&server, 1).is_some());
+    }
+
+    #[test]
+    fn a_resize_that_cannot_move_a_line_changes_nothing() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::LEFT)], (640.0, 400.0));
+        server
+            .surfaces
+            .get_mut(&1)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .min_size = (631, 0);
+        let before = frame_of(&server, 1);
+        let slot = slot_of(&server, 1);
+        drag(&mut server, (590.0, 400.0));
+        assert_eq!(frame_of(&server, 1), before);
+        assert_eq!(slot_of(&server, 1), slot);
+    }
+
+    #[test]
+    fn a_resize_stops_where_a_window_keeps_its_size_limits() {
+        use super::super::solve::cell;
+        // The window 2 is in the lower right quarter: no handle lies along
+        // the right edge of the window 1 in the upper left one.
+        let mut server = tiled(&[(1, cell::UL), (2, cell::LR)], (640.0, 200.0));
+        server
+            .surfaces
+            .get_mut(&2)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .min_size = (600, 0);
+        drag(&mut server, (740.0, 200.0));
+        // The window 2 stops at 600 wide: 31 pixels from where it was.
+        assert_eq!(frame_of(&server, 1).width, 662);
+        assert_eq!(frame_of(&server, 2).width, 600);
+
+        let mut server = tiled(&[(1, cell::LEFT)], (640.0, 400.0));
+        server
+            .surfaces
+            .get_mut(&1)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .max_size = (700, 0);
+        drag(&mut server, (940.0, 400.0));
+        assert_eq!(frame_of(&server, 1).width, 700);
+    }
+
+    #[test]
+    fn a_press_and_a_release_without_a_movement_change_nothing_for_a_tiled_window() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::LEFT)], (640.0, 400.0));
+        let before = frame_of(&server, 1);
+        let slot = slot_of(&server, 1);
+        server.pointer_button(BTN_LEFT, true, 2);
+        assert!(server.pointer.resizing().is_some());
+        server.pointer_button(BTN_LEFT, false, 3);
+        assert_eq!(frame_of(&server, 1), before);
+        assert_eq!(slot_of(&server, 1), slot);
+        assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn the_windows_beside_a_moved_line_are_resized_with_it() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::UL), (2, cell::LR)], (640.0, 200.0));
+        server.pointer_button(BTN_LEFT, true, 2);
+        server.pointer_motion(690.0, 200.0, 3);
+        let resizing = |server: &Server, id| server.surfaces[&id].xdg.as_ref().unwrap().resizing;
+        assert!(resizing(&server, 1) && resizing(&server, 2));
+        assert_eq!(frame_of(&server, 2).x, 693);
+        server.pointer_button(BTN_LEFT, false, 4);
+        assert!(!resizing(&server, 1) && !resizing(&server, 2));
     }
 }

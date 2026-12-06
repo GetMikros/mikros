@@ -1363,20 +1363,27 @@ mod tests {
     }
 
     #[test]
-    fn resizing_a_snapped_window_ends_the_snap() {
+    fn a_resize_that_moves_no_line_is_rejected_and_the_window_keeps_its_slot() {
         let mut server = Server::new();
         let (_, surface) = with_focused_window(&mut server);
         server.move_window(surface, 200, 100);
         chord(&mut server, &[125, 105]);
-        // The snapped frame is (6, 6, 631, 788): its bottom band is at 794.
+        // The snapped frame is (6, 6, 631, 788): its bottom band is at 794,
+        // and the bottom edge of the half is an edge of the bounds.
         server.pointer_motion(300.0, 796.0, 1);
 
         server.pointer_button(0x110, true, 2);
+        assert!(server.pointer.resizing().is_none());
         server.pointer_motion(300.0, 700.0, 3);
         server.pointer_button(0x110, false, 4);
-        assert_eq!(frame(&server), (6, 6, 631, 692));
-        // The window left its slot, which no group holds any more.
-        assert_eq!(server.windows.tiles.count(), 0);
+        assert_eq!(frame(&server), (6, 6, 631, 788));
+        assert_eq!(server.windows.tiles.count(), 1);
+        assert!(
+            server
+                .with_window(surface, |w| w.place.slot())
+                .flatten()
+                .is_some()
+        );
         chord(&mut server, &[125, 50]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().minimized);
     }

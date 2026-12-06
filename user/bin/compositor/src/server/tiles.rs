@@ -572,7 +572,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_press_on_the_edge_of_a_tile_keeps_the_frame_of_the_window() {
+    fn a_press_on_the_edge_of_a_tile_moves_its_line_and_keeps_the_window_in_its_slot() {
         use super::super::windows::tests::toplevel;
         let mut server = Server::new();
         server.set_screen((1280, 800));
@@ -613,19 +613,16 @@ pub(super) mod tests {
         );
         assert_eq!(frame(&server, 2), before);
 
-        // The first movement that changes the frame takes the window out of
-        // its slot, and it stays where the resize left it.
+        // The first movement moves the line along the edge, and the window
+        // stays in its slot and its group (MIKSPEC-0110.R25).
+        let slot = server.with_window(2, |w| w.place.slot()).flatten();
         server.pointer_button(0x110, true, 4);
-        assert!(
-            server
-                .with_window(2, |w| w.place.slot())
-                .flatten()
-                .is_some()
-        );
         server.pointer_motion(600.0, 300.0, 5);
-        assert_eq!(server.with_window(2, |w| w.place.slot()).flatten(), None);
+        assert_eq!(server.with_window(2, |w| w.place.slot()).flatten(), slot);
         server.pointer_button(0x110, false, 6);
         assert_eq!(frame(&server, 2).x, 603);
+        assert_eq!(frame(&server, 3).x, 603);
+        assert_eq!(server.windows.tiles.count(), 2);
     }
 
     fn order(server: &Server) -> Vec<SurfaceId> {

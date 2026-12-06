@@ -293,6 +293,7 @@ mod tests {
                     .contains(&(w.surface, slot.cells))
             );
         }
+
         for group in server.windows.tiles.solver_groups() {
             for seat in group.seats {
                 let held = server
@@ -305,6 +306,7 @@ mod tests {
                 assert_eq!(held, Some(slot));
             }
         }
+
         assert!(server.groups_are_contiguous());
     }
 
