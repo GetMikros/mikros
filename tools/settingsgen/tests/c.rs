@@ -149,6 +149,16 @@ fn a_list_of_options_is_read_only_when_it_fits_the_buffer() {
     let first_read = text[check..].find("_valid(at)").unwrap();
     assert!(first_read > 0);
     assert!(text.contains("size_t needed = mikros_settings_get_list("));
+
+    // The loop that reads the items stops as soon as one is not valid,
+    // and does not run at all when the buffer was too small, which is what
+    // keeps it from reading past the end of the buffer.
+    let after = &text[check..];
+    let loop_head = after.find("for (size_t i = 0; known && i < count; i++) {");
+    assert!(loop_head.is_some(), "{after}");
+    let fallback = after.find("if (!known) {").unwrap();
+    assert!(loop_head.unwrap() < first_read && first_read < fallback);
+    assert!(after[fallback..].contains("_default(items, max)"));
 }
 
 #[test]
