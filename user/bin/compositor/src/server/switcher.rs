@@ -59,7 +59,7 @@ struct Open {
 /// key since.
 #[derive(Debug, Default)]
 pub(super) struct Switching {
-    recent: Vec<SurfaceId>,
+    pub(super) recent: Vec<SurfaceId>,
     open: Option<Open>,
     super_alone: bool,
 }

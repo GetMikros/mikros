@@ -12,6 +12,7 @@ mod arrange;
 mod buffer;
 mod cursor_shape;
 mod damage;
+mod dim;
 #[cfg(target_os = "mikros")]
 pub use damage::coalesce as coalesce_damage;
 
@@ -396,6 +397,8 @@ pub struct Server {
     presentation: presentation::Presentation,
     /// The windows in order of last focus, and the window switcher.
     switching: switcher::Switching,
+    /// The fade of the dim of the wallpaper (MIKSPEC-0074.R48).
+    dim: std::cell::RefCell<dim::Fade>,
     /// The keyboard resize that goes on (MIKSPEC-0110.R23).
     key_resize: Option<keyresize::KeyResize>,
     /// The previews of windows in rectangles of the parts' surfaces.
