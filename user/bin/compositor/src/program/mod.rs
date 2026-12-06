@@ -711,7 +711,11 @@ impl Compositor {
                             .iter()
                             .map(|t| (t.rect, t.radius, 2.0_f32.to_bits())),
                     )
-                    .chain(picker.iter().flat_map(|v| pickerdraw::drawn(v, accent)))
+                    .chain(
+                        picker
+                            .iter()
+                            .flat_map(|v| pickerdraw::drawn(v, accent, &store)),
+                    )
                     .chain(
                         ghosts
                             .iter()

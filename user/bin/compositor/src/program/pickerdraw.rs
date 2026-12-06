@@ -105,11 +105,15 @@ pub fn wanted_shadow(view: &PickerView) -> ShadowKey {
 }
 
 /// The rectangles of the picker as the list of drawn outlines holds them, so
-/// that a frame is drawn again when they change.
-pub fn drawn(view: &PickerView, accent: [u8; 3]) -> Vec<(Rect, i32, u32)> {
+/// that a frame is drawn again when they change. The shadow counts only when
+/// `store` has its picture, so that a frame is drawn again once a picture
+/// that could not be made is made.
+pub fn drawn(view: &PickerView, accent: [u8; 3], store: &Store) -> Vec<(Rect, i32, u32)> {
     let radius = |p: &Part| p.key.2;
     let shadow = (shadow_rect(view), PANEL_RADIUS, SHADOW_MARK.to_bits());
-    std::iter::once(shadow)
+    let made = store.shadows.contains_key(&shadow_key(view));
+    made.then_some(shadow)
+        .into_iter()
         .chain(
             parts(view, accent)
                 .iter()
