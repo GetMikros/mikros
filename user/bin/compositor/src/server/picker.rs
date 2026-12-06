@@ -85,6 +85,78 @@ pub fn shown_slots(state: &State, window: WindowId) -> Vec<(usize, Vec<usize>)> 
         .collect()
 }
 
+/// How long the pointer must rest on the maximize button of a window before
+/// the picker shows, in the units of the server's clock
+/// (MIKSPEC-0110.R21).
+const REST: u64 = 1000;
+
+/// What the picker was shown for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cause {
+    /// A window is moved and the pointer is at the part of the top edge that
+    /// maximizes.
+    Move,
+    /// The pointer has rested on the maximize button.
+    Button,
+}
+
+/// Where the pointer is, and whether a window is moved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Input {
+    pub moving: bool,
+    /// The pointer is at the part of the top edge that gives the
+    /// maximization.
+    pub at_top: bool,
+    pub over_picker: bool,
+    pub over_button: bool,
+}
+
+impl Input {
+    /// Whether the picker that `cause` showed stays.
+    fn keeps(&self, cause: Cause) -> bool {
+        match cause {
+            Cause::Move => self.moving && (self.at_top || self.over_picker),
+            Cause::Button => !self.moving && (self.over_button || self.over_picker),
+        }
+    }
+}
+
+/// Whether the picker shows (MIKSPEC-0110.R21): it shows while a window is
+/// moved and the pointer is at the part of the top edge that maximizes, and
+/// stays while the pointer is over it; and it shows when the pointer has
+/// rested on a maximize button for `REST`, and stays while the pointer is
+/// over the button or it. It goes when the pointer has left both, and when
+/// the move ends.
+#[derive(Debug, Default)]
+pub struct Visibility {
+    cause: Option<Cause>,
+    resting_since: Option<u64>,
+}
+
+impl Visibility {
+    /// Takes the state of the pointer at `now` and says whether the picker
+    /// shows.
+    pub fn step(&mut self, input: Input, now: u64) -> bool {
+        let rests = input.over_button && !input.moving;
+        self.resting_since = match (rests, self.resting_since) {
+            (true, since) => since.or(Some(now)),
+            (false, _) => None,
+        };
+        self.cause = self.cause.filter(|&c| input.keeps(c));
+        if self.cause.is_none() {
+            let rested = self
+                .resting_since
+                .is_some_and(|s| now.saturating_sub(s) >= REST);
+            self.cause = if input.moving && input.at_top {
+                Some(Cause::Move)
+            } else {
+                rested.then_some(Cause::Button)
+            };
+        }
+        self.cause.is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::preview::preview_of;
@@ -183,5 +255,54 @@ mod tests {
         assert!(shown.contains(&(2, vec![0])));
         assert!(!shown.iter().any(|(a, _)| *a == 8 || *a == 9));
         assert!(shown.contains(&(6, vec![0])));
+    }
+
+    fn input(moving: bool, at_top: bool, over_picker: bool, over_button: bool) -> Input {
+        Input {
+            moving,
+            at_top,
+            over_picker,
+            over_button,
+        }
+    }
+
+    #[test]
+    fn the_picker_shows_at_the_top_while_moving_and_stays_over_it() {
+        let mut picker = Visibility::default();
+        assert!(!picker.step(input(true, false, false, false), 0));
+        assert!(picker.step(input(true, true, false, false), 10));
+        // Away from the top part and over the picker it stays.
+        assert!(picker.step(input(true, false, true, false), 20));
+        // Over neither, it goes, and does not come back below the top.
+        assert!(!picker.step(input(true, false, false, false), 30));
+        assert!(!picker.step(input(true, false, true, false), 40));
+    }
+
+    #[test]
+    fn the_picker_goes_when_the_move_ends() {
+        let mut picker = Visibility::default();
+        assert!(picker.step(input(true, true, false, false), 0));
+        assert!(!picker.step(input(false, true, true, false), 10));
+    }
+
+    #[test]
+    fn the_picker_shows_after_the_rest_on_the_button_and_goes_when_left() {
+        let mut picker = Visibility::default();
+        assert!(!picker.step(input(false, false, false, true), 100));
+        assert!(!picker.step(input(false, false, false, true), 1099));
+        assert!(picker.step(input(false, false, false, true), 1100));
+        // Over the picker it stays, and over neither it goes.
+        assert!(picker.step(input(false, false, true, false), 1200));
+        assert!(!picker.step(input(false, false, false, false), 1300));
+    }
+
+    #[test]
+    fn leaving_the_button_before_the_rest_starts_it_again() {
+        let mut picker = Visibility::default();
+        picker.step(input(false, false, false, true), 0);
+        picker.step(input(false, false, false, false), 600);
+        assert!(!picker.step(input(false, false, false, true), 700));
+        assert!(!picker.step(input(false, false, false, true), 1500));
+        assert!(picker.step(input(false, false, false, true), 1700));
     }
 }
