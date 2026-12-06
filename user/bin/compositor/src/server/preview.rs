@@ -156,10 +156,13 @@ impl Server {
     fn wanted_preview(&self) -> Option<Preview> {
         let (surface, intent) = match self.pointer.moving() {
             Some(moving) => {
+                self.update_picker();
                 let point = (self.pointer.x as i32, self.pointer.y as i32);
                 (moving.surface, self.target_intent(&moving, point)?)
             }
-            None => self.pending_intent()?,
+            None => self
+                .pending_intent()
+                .or_else(|| self.picker_button_intent())?,
         };
         preview_of(&self.solver_state(), surface, intent)
     }

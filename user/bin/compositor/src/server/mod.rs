@@ -32,6 +32,7 @@ mod material;
 mod panel;
 mod pending;
 mod picker;
+mod picking;
 mod popup;
 mod presentation;
 mod preview;
@@ -380,6 +381,8 @@ pub struct Server {
     switching: switcher::Switching,
     /// The keyboard resize that goes on (MIKSPEC-0110.R23).
     key_resize: Option<keyresize::KeyResize>,
+    /// The layout picker (MIKSPEC-0110.R21).
+    picker: std::cell::RefCell<picking::State>,
 
     /// The rectangles of each client's regions, added or, when false,
     /// taken away, in order.

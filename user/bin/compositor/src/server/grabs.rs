@@ -4,6 +4,8 @@
 //! events, and the compositor keeps at least 32 pixels of the window's top
 //! edge inside the work area.
 
+use super::picker::slot_intent;
+use super::picking::Hit;
 use super::probe::Case;
 use super::seat::Grab;
 use super::solve::{Intent, Want};
@@ -207,6 +209,13 @@ impl Server {
     /// moves: the snap target if there is one, else the swap target under the
     /// point (MIKSPEC-0110.R27, MIKSPEC-0110.R21, MIKSPEC-0110.R22).
     pub(super) fn target_intent(&self, moving: &Move, point: (i32, i32)) -> Option<Intent> {
+        // Over the picker the slot is the target, and no other one is
+        // (MIKSPEC-0110.R29).
+        match self.picker_hit(moving.surface) {
+            Hit::Slot(arrangement, slot) => return slot_intent(arrangement, slot),
+            Hit::Panel => return None,
+            Hit::Outside => {}
+        }
         let screen = self.screen.unwrap_or((0, 0));
         let Some(target) = target_at(point, screen) else {
             return self.swap_intent(moving, point);
@@ -367,6 +376,7 @@ impl Server {
         let Some(moving) = self.pointer.moving().filter(|m| m.button == button) else {
             return false;
         };
+        self.update_picker();
         self.pointer.grab = None;
         let sent_before = self.last_sent(moving.surface);
         // A window released at a snap target of the output is snapped or
@@ -387,6 +397,7 @@ impl Server {
             sent_before != self.last_sent(moving.surface),
         );
         self.release_held_maximize();
+        self.update_picker();
         true
     }
 

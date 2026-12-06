@@ -652,4 +652,30 @@ mod tests {
         );
         assert_eq!(state(&mut server, surface), (false, before));
     }
+
+    #[test]
+    fn a_rest_on_the_maximize_button_shows_the_picker_and_a_click_on_a_slot_places_the_window() {
+        let (mut server, _client, surface) = with_buttons();
+        server.set_clock(10_000);
+        server.pointer_motion(118.0, 80.0, 1);
+        assert!(server.picker().is_none());
+        assert_eq!(server.next_picker_rest(), Some(11_000));
+        server.set_clock(10_999);
+        assert!(server.picker().is_none());
+        server.set_clock(11_000);
+        let view = server.picker().unwrap();
+
+        // Over the panel it stays, and the slot under the pointer is the ghost.
+        let slot = view.panel.thumbs[0].slots[0].rect;
+        let (x, y) = (f64::from(slot.x + 2), f64::from(slot.y + 2));
+        server.pointer_motion(x, y, 2);
+        assert_eq!(server.picker().unwrap().hovered, Some((0, 0)));
+        server.pointer_button(0x110, true, 3);
+        server.pointer_button(0x110, false, 4);
+        assert_eq!(
+            server.cells_of(surface),
+            Some(super::super::solve::cell::LEFT)
+        );
+        assert!(server.picker().is_none());
+    }
 }

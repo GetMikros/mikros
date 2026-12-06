@@ -645,6 +645,10 @@ impl Server {
             self.other_key_pressed();
         }
 
+        // A press over the layout picker is the compositor's.
+        if pressed && self.press_picker(button) {
+            return;
+        }
         // A press on a button over the content of a window is the compositor's
         // and does its work when released over the same button.
         if self.press_window_button(button, pressed) {
