@@ -1616,6 +1616,37 @@ mod tests {
     }
 
     #[test]
+    fn a_size_that_waited_survives_an_answer_to_an_older_configure() {
+        let mut server = Server::new();
+        server.screen = Some((1280, 800));
+        let client = with_toplevel(&mut server);
+        client.send(&mut server, 4, 6, vec![]);
+        let first = configures(&events(&client, &mut server));
+        client.send(&mut server, 6, 4, vec![Arg::Uint(first[0].1)]);
+        let surface = *server.surfaces().next().unwrap().0;
+        server.surfaces.get_mut(&surface).unwrap().current.buffer = Some(99);
+
+        server.ask_size(surface, (300, 200));
+        let older = configures(&events(&client, &mut server));
+        server.configure_now(surface, Some((310, 210)));
+        let last = configures(&events(&client, &mut server));
+        server.ask_size(surface, (320, 220));
+        assert!(events(&client, &mut server).is_empty());
+
+        // An answer to the older configure and a commit send nothing, and
+        // keep the size that waits.
+        client.send(&mut server, 6, 4, vec![Arg::Uint(older[0].1)]);
+        client.send(&mut server, 4, 6, vec![]);
+        assert!(configures(&events(&client, &mut server)).is_empty());
+        // The answer to the last one and a commit send it.
+        client.send(&mut server, 6, 4, vec![Arg::Uint(last[0].1)]);
+        client.send(&mut server, 4, 6, vec![]);
+        let sent = configures(&events(&client, &mut server));
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, (320, 220));
+    }
+
+    #[test]
     fn a_client_that_does_not_answer_is_waited_for_without_a_limit() {
         let mut server = Server::new();
         server.screen = Some((1280, 800));
