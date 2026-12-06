@@ -243,7 +243,7 @@ impl Server {
 
     /// Whether the state or the slot of the window of `surface` is no longer
     /// what it was when its probe was sent, by another rule.
-    fn probe_outgrown(&self, surface: SurfaceId) -> bool {
+    pub(super) fn probe_outgrown(&self, surface: SurfaceId) -> bool {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return false;
         };
@@ -259,7 +259,7 @@ impl Server {
             Case::Unmaximize => xdg.maximized && !xdg.fullscreen,
             Case::Restore => xdg.maximized || probe.slot.is_some(),
             Case::LeaveFullscreen => xdg.fullscreen,
-            Case::Tear | Case::MoveStart => moving,
+            Case::Tear | Case::MoveStart => moving && !xdg.fullscreen,
         };
         !state || slot != probe.slot
     }

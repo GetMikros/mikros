@@ -1241,6 +1241,33 @@ mod tests {
     }
 
     #[test]
+    fn the_answer_to_the_probe_of_a_move_is_ignored_when_the_window_became_fullscreen() {
+        let mut server = Server::new();
+        server.set_clock(1_000);
+        let (client, surface) = maximized_with_buffer(&mut server);
+        let serial = moved_from_maximized(&mut server, &client, surface);
+        let xdg = |server: &mut Server| {
+            server
+                .surfaces
+                .get_mut(&surface)
+                .and_then(|s| s.xdg.as_mut())
+                .map(|x| (x.probe.is_some(), x.free_size))
+        };
+        server
+            .surfaces
+            .get_mut(&surface)
+            .and_then(|s| s.xdg.as_mut())
+            .unwrap()
+            .fullscreen = true;
+        assert!(server.probe_outgrown(surface));
+
+        client.send(&mut server, 6, 4, vec![Arg::Uint(serial)]);
+        commit_buffer(&mut server, surface, (700, 500));
+        server.probe_committed(surface);
+        assert_eq!(xdg(&mut server), Some((false, None)));
+    }
+
+    #[test]
     fn a_window_that_appeared_maximized_takes_the_size_that_is_answered_in_a_move() {
         let mut server = Server::new();
         server.set_clock(1_000);
@@ -1253,7 +1280,7 @@ mod tests {
         server.probe_committed(surface);
 
         // The pointer keeps its relative place along the width and its
-        // distance from the top edge (MIKSPEC-0074.R70).
+        // distance from the top edge in this case (MIKSPEC-0074.R70).
         let frame = server.windows()[0].frame;
         assert_eq!((frame.width, frame.height), (700, 500));
         let (was, now) = (640 - before.x, 640 - frame.x);
