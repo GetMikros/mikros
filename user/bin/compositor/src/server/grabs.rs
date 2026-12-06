@@ -141,14 +141,13 @@ impl Server {
         let x = i64::from(self.pointer.x as i32)
             - along * i64::from(now.width) / i64::from(from.width.max(1));
         let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        // MIKSPEC-0110.R18 and MIKSPEC-0074.R70 both place the pointer
-        // vertically and the text does not settle which wins; the chosen
-        // reading: a window that was free keeps the fraction of the height,
-        // one with no frame in which it was free keeps the pointer's
-        // distance from the top edge, at most the height less one pixel.
+        // (MIKSPEC-0110.R18, MIKSPEC-0074.R70) A window that was free keeps
+        // the fraction of the height; one with no frame in which it was free
+        // keeps the pointer's distance from the top edge, at most the height
+        // less one pixel.
         let pointer_y = self.pointer.y as i32;
         let down = if asks {
-            (pointer_y - from.y).clamp(0, now.height - 1)
+            (pointer_y - from.y).clamp(0, (now.height - 1).max(0))
         } else {
             let down = i64::from(pointer_y - from.y) * i64::from(now.height)
                 / i64::from(from.height.max(1));
