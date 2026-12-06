@@ -194,11 +194,15 @@ impl Server {
         self.release_held_key_resizes();
     }
 
-    /// Maximizes the window of `surface` for a snap target when that gives
-    /// it a frame within its constraints, and says whether it did
-    /// (MIKSPEC-0110.R24).
-    fn maximize_by_target(&mut self, surface: SurfaceId) -> bool {
-        self.apply_intent(surface, Intent::Maximize)
+    /// The intent of the snap target at `point` of the output, which the
+    /// release of a moved window commits and the ghost shows
+    /// (MIKSPEC-0110.R21, MIKSPEC-0110.R22).
+    pub(super) fn target_intent(&self, point: (i32, i32)) -> Option<Intent> {
+        let screen = self.screen.unwrap_or((0, 0));
+        match target_at(point, screen)? {
+            Target::Place(cells) => Some(Intent::Place(Want::quarters(cells))),
+            Target::Top => Some(Intent::Maximize),
+        }
     }
 
     /// A move ends without a release, because its pointer went away: the
@@ -355,13 +359,10 @@ impl Server {
         let sent_before = self.last_sent(moving.surface);
         // A window released at a snap target of the output is snapped or
         // maximized (MIKSPEC-0110.R21).
-        let screen = self.screen.unwrap_or((0, 0));
-
-        let placed = match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
-            Some(Target::Place(cells)) => self.place_window(moving.surface, Want::quarters(cells)),
-            Some(Target::Top) => self.maximize_by_target(moving.surface),
-            None => false,
-        };
+        let point = (self.pointer.x as i32, self.pointer.y as i32);
+        let placed = self
+            .target_intent(point)
+            .is_some_and(|intent| self.apply_intent(moving.surface, intent));
         // A target that gives no placement leaves a window that was not torn
         // in its slot, and a torn one floats (MIKSPEC-0110.R25).
         if !placed {

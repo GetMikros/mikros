@@ -44,6 +44,14 @@ impl Server {
         self.publish(None);
     }
 
+    /// Whether the user asked for less motion: `reduce_motion` of
+    /// `accessibility.yaml` (MIKSPEC-0102.R6), which makes what is animated
+    /// take its end at once.
+    pub fn reduce_motion(&self) -> bool {
+        settings::find("reduce_motion")
+            .is_some_and(|key| self.settings.layers.value(key).0 == "true")
+    }
+
     /// Whether a request of the Settings app wrote a file since the last
     /// call.
     pub fn take_settings_written(&mut self) -> bool {

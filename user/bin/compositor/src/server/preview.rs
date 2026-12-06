@@ -5,7 +5,7 @@
 
 use super::handles::{FADE, ease_out};
 use super::solve::{self, Class, Intent, State, WindowId};
-use super::{Rect, Server};
+use super::{Rect, Server, SurfaceId};
 
 /// The frames that a commitment would give: the region of the window and
 /// those of the other windows that it moves (MIKSPEC-0110.R22).
@@ -124,6 +124,81 @@ impl Shown {
             })
             .filter(|(_, opacity)| *opacity > 0.0)
             .collect()
+    }
+}
+
+/// The radius of the corners of an outline, in logical pixels: the compositor's
+/// choice.
+const RADIUS: i32 = 10;
+
+/// An outline to draw for a frame: its rectangle, the radius of its corners,
+/// how much of it shows, and the window that it is drawn above
+/// (MIKSPEC-0110.R22).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outline {
+    pub rect: Rect,
+    pub radius: i32,
+    pub opacity: f32,
+    pub above: SurfaceId,
+}
+
+impl Server {
+    /// What the commitment of the pending operation would give: for a
+    /// window that is moved, the intent of the snap target under the pointer,
+    /// as the release resolves it (MIKSPEC-0110.R21, MIKSPEC-0110.R22).
+    fn wanted_preview(&self) -> Option<Preview> {
+        let moving = self.pointer.moving()?;
+        let point = (self.pointer.x as i32, self.pointer.y as i32);
+        let intent = self.target_intent(point)?;
+        preview_of(&self.solver_state(), moving.surface, intent)
+    }
+
+    /// The ghosts that show for a frame: the one that the pending operation
+    /// gives and the one that it replaced, each with how much of it shows,
+    /// and nothing while no operation is pending and the ghosts have gone.
+    pub fn previews(&self) -> Vec<(Preview, f32)> {
+        let wanted = self.wanted_preview();
+        let mut shown = self.windows.tiles.preview.borrow_mut();
+        shown.step(wanted, self.clock(), self.reduce_motion())
+    }
+
+    /// The outlines that the frame draws for the ghosts: one for each frame
+    /// of each, drawn directly above the topmost window, so over all windows
+    /// and below panels and layer surfaces. A frame that two ghosts share is
+    /// drawn once, with the more of the two.
+    pub fn outlines(&self) -> Vec<Outline> {
+        let previews = self.previews();
+        let Some(above) = self
+            .windows()
+            .iter()
+            .rev()
+            .find(|w| !w.minimized)
+            .map(|w| w.surface)
+        else {
+            return Vec::new();
+        };
+
+        let mut out: Vec<Outline> = Vec::new();
+        for (preview, opacity) in previews {
+            for rect in preview.frames {
+                match out.iter_mut().find(|o| o.rect == rect) {
+                    Some(same) => same.opacity = same.opacity.max(opacity),
+                    None => out.push(Outline {
+                        rect,
+                        radius: RADIUS,
+                        opacity,
+                        above,
+                    }),
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a ghost waits to appear or is fading, so that frames must
+    /// follow each other.
+    pub fn previews_animating(&self) -> bool {
+        self.windows.tiles.preview.borrow().animating
     }
 }
 
@@ -345,5 +420,134 @@ mod tests {
         assert_eq!(opacity(&mut shown, 1_001, Some(2), true), vec![(2, 1.0)]);
         assert!(opacity(&mut shown, 1_002, None, true).is_empty());
         assert!(shown.fading.is_empty() && !shown.animating);
+    }
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::super::windows::tests::toplevel;
+    use super::super::xdg::XdgState;
+    use super::*;
+    use crate::settings::{File, Layers, User};
+
+    fn server(windows: &[SurfaceId]) -> Server {
+        let mut server = Server::new();
+        server.set_screen((1280, 800));
+        for &id in windows {
+            toplevel(&mut server, id, 10 + id, (400, 300));
+            let xdg = XdgState::windowed(None, false);
+            server.surfaces.get_mut(&id).unwrap().xdg = Some(xdg);
+        }
+        server
+    }
+
+    fn frame(server: &Server, id: SurfaceId) -> Rect {
+        let windows = server.windows();
+        windows.iter().find(|w| w.surface == id).unwrap().frame
+    }
+
+    /// The window 2 is held over the left edge of the output, where the
+    /// window 1 holds the right half.
+    fn over_the_left_edge() -> Server {
+        let mut server = server(&[1, 2]);
+        server.snap(1, super::super::solve::cell::RIGHT);
+        server.set_clock(1_000);
+        server.pointer_motion(500.0, 300.0, 1);
+        server.start_move(2, 0x110);
+        server.pointer_motion(0.0, 400.0, 2);
+        server
+    }
+
+    #[test]
+    fn a_ghost_shows_the_frame_that_the_release_gives() {
+        let mut server = over_the_left_edge();
+        assert!(server.previews().is_empty());
+        assert!(server.previews_animating());
+        server.set_clock(1_200);
+        let shown = server.previews();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].1, 1.0);
+        assert!(!server.previews_animating());
+
+        assert!(server.end_move(0x110));
+        assert_eq!(shown[0].0.frames, vec![frame(&server, 2)]);
+    }
+
+    #[test]
+    fn the_ghost_is_drawn_above_the_top_window_as_an_outline() {
+        let mut server = over_the_left_edge();
+        server.outlines();
+        server.set_clock(1_200);
+        let outlines = server.outlines();
+        assert_eq!(outlines.len(), 1);
+        let top = server.windows().last().unwrap().surface;
+        assert_eq!(outlines[0].above, top);
+        assert_eq!(outlines[0].opacity, 1.0);
+        assert_eq!(outlines[0].radius, RADIUS);
+    }
+
+    #[test]
+    fn the_ghost_fades_when_the_pointer_leaves_the_target_and_when_the_move_ends() {
+        let mut server = over_the_left_edge();
+        server.previews();
+        server.set_clock(1_200);
+        assert_eq!(server.previews().len(), 1);
+
+        // Away from every target nothing is wanted: the ghost goes down
+        // from the moment that a frame sees it.
+        server.pointer_motion(500.0, 300.0, 3);
+        server.previews();
+        server.set_clock(1_300);
+        let going = server.previews();
+        assert!(going[0].1 < 1.0 && going[0].1 > 0.0);
+        server.set_clock(1_400);
+        assert!(server.previews().is_empty() && !server.previews_animating());
+
+        // The end of the move does the same.
+        server.pointer_motion(0.0, 400.0, 4);
+        server.previews();
+        server.set_clock(1_600);
+        assert_eq!(server.previews().len(), 1);
+        assert!(server.end_move(0x110));
+        server.previews();
+        server.set_clock(1_700);
+        assert!(server.previews()[0].1 < 1.0);
+        server.set_clock(1_800);
+        assert!(server.previews().is_empty());
+    }
+
+    #[test]
+    fn nothing_shows_while_no_window_is_moved() {
+        let mut server = server(&[1]);
+        server.set_clock(1_000);
+        server.pointer_motion(0.0, 400.0, 1);
+        assert!(server.previews().is_empty() && server.outlines().is_empty());
+        assert!(!server.previews_animating());
+    }
+
+    #[test]
+    fn the_ghost_of_a_window_that_holds_the_target_slot_is_not_shown() {
+        let mut server = server(&[1]);
+        server.snap(1, super::super::solve::cell::LEFT);
+        server.set_clock(1_000);
+        server.pointer_motion(500.0, 300.0, 1);
+        server.start_move(1, 0x110);
+        server.pointer_motion(0.0, 400.0, 2);
+        assert!(server.previews().is_empty());
+        assert!(!server.previews_animating());
+    }
+
+    #[test]
+    fn with_reduce_motion_the_ghost_shows_at_once() {
+        let mut server = over_the_left_edge();
+        let mut layers = Layers::default();
+        layers.set_user(
+            File::Accessibility,
+            User::Present([("reduce_motion", "true".to_string())].into()),
+        );
+        server.set_settings(layers, &[]);
+        assert!(server.reduce_motion());
+        assert_eq!(server.previews()[0].1, 1.0);
+        assert!(!server.previews_animating());
     }
 }

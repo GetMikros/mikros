@@ -36,6 +36,8 @@ pub(super) struct Tiles {
     next: Cell<u32>,
     /// What the fill over a gap is doing.
     pub(super) hover: RefCell<super::handles::Hover>,
+    /// What the ghosts of pending intents are doing.
+    pub(super) preview: RefCell<super::preview::Shown>,
 }
 
 impl Tiles {
