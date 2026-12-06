@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mikros_snap_offer_v1">
-  <description summary="MIKSPEC-0076.R40"/>
+  <description summary="MIKSPEC-0076.R43"/>
 
   <interface name="mikros_snap_offer_v1" version="1">
-    <description summary="MIKSPEC-0076.R40"/>
+    <description summary="MIKSPEC-0076.R43"/>
 
     <request name="pick">
       <arg name="serial" type="uint"/>
