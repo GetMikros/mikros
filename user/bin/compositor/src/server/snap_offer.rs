@@ -69,10 +69,35 @@ impl Server {
     ) -> Result<(), ProtocolError> {
         let decoded = mikros_snap_offer_v1::Request::decode(request.opcode, args)
             .map_err(|e| ProtocolError::invalid_method(request.object, format!("{e:?}")))?;
+        let is_current = |o: &Offer, serial| {
+            o.client == request.client && o.object == request.object && o.serial == serial
+        };
 
         match decoded {
-            mikros_snap_offer_v1::Request::Pick { .. }
-            | mikros_snap_offer_v1::Request::Dismiss { .. } => {}
+            mikros_snap_offer_v1::Request::Pick { serial, index, id } => {
+                let offer = self.offers.current.as_ref();
+                let chosen = offer
+                    .filter(|o| is_current(o, serial) && o.fits.contains(&(index, id)))
+                    .map(|o| (o.group, o.slots[index as usize], o.candidates[id as usize]));
+                if let Some((group, cells, window)) = chosen {
+                    let plan = solve::into_slot(&self.solver_state(), window, group, cells);
+                    if let Some(plan) = plan {
+                        self.commit_plan(&plan);
+                    }
+                    self.end_offer();
+                }
+            }
+
+            mikros_snap_offer_v1::Request::Dismiss { serial } => {
+                if self
+                    .offers
+                    .current
+                    .as_ref()
+                    .is_some_and(|o| is_current(o, serial))
+                {
+                    self.end_offer();
+                }
+            }
 
             mikros_snap_offer_v1::Request::Destroy => {
                 // The object goes, so nothing is sent to it.
@@ -319,6 +344,19 @@ mod tests {
         }
     }
 
+    fn pick(server: &mut Server, part: &TestClient, args: [u32; 3]) {
+        part.send(server, 10, 0, args.into_iter().map(Arg::Uint).collect());
+    }
+
+    fn frame(server: &Server, id: SurfaceId) -> Rect {
+        server
+            .windows()
+            .iter()
+            .find(|w| w.surface == id)
+            .unwrap()
+            .frame
+    }
+
     #[test]
     fn offers_the_empty_slots_and_the_other_windows_after_a_snap() {
         let (mut server, part) = setup();
@@ -413,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn makes_no_offer_after_an_exchange_a_swap_or_a_maximization() {
+    fn makes_no_offer_after_an_exchange_a_swap_or_a_maximization_or_when_nothing_is_empty() {
         use super::super::solve::{Intent, Want};
         let (mut server, part) = setup();
         // 1 in the upper left, 2 in the lower left: the right half is empty.
@@ -438,6 +476,17 @@ mod tests {
         // A maximization.
         assert!(server.apply_intent(1, Intent::Maximize));
         assert!(events(&mut server, &part).is_empty());
+
+        // A group with no empty slot.
+        let (mut server, part) = setup();
+        server.snap(1, cell::LEFT);
+        server.raise(1);
+        server.snap(2, cell::RIGHT);
+        let sent = events(&mut server, &part);
+        assert_eq!(opcodes(&sent).iter().filter(|&&o| o == BEGIN).count(), 1);
+        let ended = opcodes(&sent).iter().filter(|&&o| o == END).count();
+        assert_eq!(ended, 1);
+        assert!(server.offers.current.is_none());
     }
 
     #[test]
@@ -460,5 +509,148 @@ mod tests {
         assert_eq!(titles[0].1[2], Arg::String(Some("three".into())));
         // The right half is two slots of 631 by 391, narrower than 700.
         assert!(sent.iter().all(|e| e.0 != FIT));
+    }
+
+    #[test]
+    fn cuts_a_title_at_a_character_boundary() {
+        assert_eq!(cut("abc"), "abc");
+        let long = "é".repeat(300);
+        assert_eq!(cut(&long).len(), 256);
+        let odd = format!("a{}", "é".repeat(200));
+        assert_eq!(cut(&odd).len(), 255);
+
+        let (mut server, part) = setup();
+        server
+            .surfaces
+            .get_mut(&2)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .title = long;
+        server.snap(1, cell::LEFT);
+        let sent = events(&mut server, &part);
+        let told = sent
+            .iter()
+            .find(|e| e.0 == CANDIDATE && e.1[1] == Arg::Uint(0));
+        let Some((_, args)) = told else {
+            panic!("a candidate")
+        };
+        let Arg::String(Some(title)) = &args[2] else {
+            panic!("a title")
+        };
+        assert!(title.len() <= 256 && title.starts_with('é'));
+    }
+
+    #[test]
+    fn a_pick_of_a_pair_that_fit_gives_the_window_the_slot_and_ends_the_offer() {
+        let (mut server, part) = setup();
+        server.snap(1, cell::LEFT);
+        let sent = events(&mut server, &part);
+        let serial = serial_of(&sent);
+        let (before1, before3) = (frame(&server, 1), frame(&server, 3));
+        let two = candidate(&sent, "two");
+
+        pick(&mut server, &part, [serial, 1, two]);
+        assert_eq!(
+            frame(&server, 2),
+            Rect {
+                x: 643,
+                y: 403,
+                width: 631,
+                height: 391
+            }
+        );
+        assert_eq!((frame(&server, 1), frame(&server, 3)), (before1, before3));
+        let after = events(&mut server, &part);
+        assert_eq!(opcodes(&after), [END]);
+        assert_eq!(after[0].1, [Arg::Uint(serial)]);
+        assert!(server.offers.current.is_none());
+        // The group holds both windows and no offer follows the pick.
+        assert_eq!(server.windows.tiles.count(), 1);
+    }
+
+    #[test]
+    fn a_pick_gives_a_maximized_window_of_another_group_the_slot_and_leaves_its_slot_empty() {
+        use super::super::solve::Want;
+        let (mut server, part) = setup();
+        // 3 alone in a group of thirds, 2 maximized, then 1 on the left.
+        server.place_window(3, Want::thirds(0));
+        server.maximize_window(2);
+        events(&mut server, &part);
+        server.snap(1, cell::LEFT);
+        let sent = events(&mut server, &part);
+        let serial = serial_of(&sent);
+        let three = candidate(&sent, "three");
+        let groups = server.windows.tiles.count();
+
+        pick(&mut server, &part, [serial, 0, three]);
+        let in_group = |server: &Server, id| server.with_window(id, |w| w.place.slot()).flatten();
+        let slot = in_group(&server, 3).unwrap();
+        assert_eq!(slot.cells, cell::UR);
+        assert_eq!(in_group(&server, 1).unwrap().group, slot.group);
+        // The group of thirds ended with its only window.
+        assert_eq!(server.windows.tiles.count(), groups - 1);
+
+        // The maximized window is picked as well: it is no longer maximized.
+        events(&mut server, &part);
+        server.snap(1, cell::UL);
+        let sent = events(&mut server, &part);
+        let (serial, two) = (serial_of(&sent), candidate(&sent, "two"));
+        pick(&mut server, &part, [serial, 1, two]);
+        let xdg = server.surfaces[&2].xdg.as_ref().unwrap();
+        assert!(!xdg.maximized);
+        assert_eq!(in_group(&server, 2).unwrap().cells, cell::LR);
+    }
+
+    #[test]
+    fn ignores_a_pick_or_a_dismissal_with_another_serial_or_a_pair_that_did_not_fit() {
+        let (mut server, part) = setup();
+        server
+            .surfaces
+            .get_mut(&3)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .min_size = (700, 0);
+        server.snap(1, cell::LEFT);
+        let sent = events(&mut server, &part);
+        let serial = serial_of(&sent);
+        let (two, three) = (candidate(&sent, "two"), candidate(&sent, "three"));
+        let before = frame(&server, 2);
+
+        pick(&mut server, &part, [serial + 1, 0, two]);
+        pick(&mut server, &part, [serial, 0, three]);
+        pick(&mut server, &part, [serial, 5, two]);
+        pick(&mut server, &part, [serial, 0, 9]);
+        part.send(&mut server, 10, 1, vec![Arg::Uint(serial + 1)]);
+        assert_eq!(part.error(&mut server), None);
+        assert!(events(&mut server, &part).is_empty());
+        assert_eq!(frame(&server, 2), before);
+        assert!(server.offers.current.is_some());
+
+        part.send(&mut server, 10, 1, vec![Arg::Uint(serial)]);
+        let ended = events(&mut server, &part);
+        assert_eq!(opcodes(&ended), [END]);
+        assert!(server.offers.current.is_none());
+        // Nothing is open, so a pick with the old serial changes nothing.
+        pick(&mut server, &part, [serial, 0, two]);
+        assert!(events(&mut server, &part).is_empty());
+    }
+
+    #[test]
+    fn a_new_offer_ends_the_open_one_first_and_the_part_exiting_drops_it() {
+        let (mut server, part) = setup();
+        server.snap(1, cell::UL);
+        let first = serial_of(&events(&mut server, &part));
+        server.snap(2, cell::UR);
+        let sent = events(&mut server, &part);
+        assert_eq!(opcodes(&sent)[..2], [END, BEGIN]);
+        assert_eq!(sent[0].1, [Arg::Uint(first)]);
+        assert_ne!(serial_of(&sent[1..]), first);
+
+        server.disconnect(&mut super::super::tests::FakeImports::default(), part.id);
+        assert!(server.offers.current.is_none());
     }
 }

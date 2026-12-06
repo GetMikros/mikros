@@ -719,6 +719,35 @@ pub fn on_its_own(state: &State, window: WindowId, want: Want) -> Option<Plan> {
         .then(|| plan_joining(state, window, Home::New(grid), seat))
 }
 
+/// What it takes for the window `window` to hold the region `cells` of the
+/// group `group`, whatever lies above that group and whatever group or state
+/// the window has (MIKSPEC-0110.R26): the window leaves its own group and
+/// joins `group`, or moves within it, and no other window moves. It gives
+/// none when the region is held or is not one of the group's type, or when
+/// the window cannot have its frame (MIKSPEC-0110.R2).
+pub fn into_slot(state: &State, window: WindowId, group: GroupId, cells: Cells) -> Option<Plan> {
+    let target = state.group(group)?;
+    let kind = target.grid.kind;
+    let free = target.held_except(window) & cells == 0;
+    if kind == Kind::Maximized || shape(kind, cells).is_none() || !free {
+        return None;
+    }
+    if !fits_in(state, target, window, cells) {
+        return None;
+    }
+
+    let seat = Seat { window, cells };
+    match target.cells_of(window) {
+        Some(from) => Some(plan_in(
+            target,
+            window,
+            class_of(kind, from, cells),
+            vec![seat],
+        )),
+        None => Some(plan_joining(state, window, Home::Group(group), seat)),
+    }
+}
+
 /// What the maximization of a window makes (MIKSPEC-0110.R24).
 pub fn maximize(state: &State, window: WindowId) -> Option<Plan> {
     let w = state.window(window)?;
@@ -1364,6 +1393,54 @@ mod tests {
         let mut group = group_of(&seats);
         group.grid = Grid::new(Kind::Thirds, AREA);
         state_of(group)
+    }
+
+    #[test]
+    fn a_window_takes_a_free_slot_of_a_group_whatever_group_or_state_it_has() {
+        let mut state = thirds_state(&[(1, 0)]);
+        // 2 floats, 3 is maximized with no group, 4 is alone in another group.
+        let mut floating = window(2, Limits::NONE);
+        floating.group = None;
+        let mut covering = window(3, Limits::NONE);
+        covering.group = None;
+        covering.maximized = true;
+        let mut other = window(4, Limits::NONE);
+        other.group = Some(2);
+        state.stack.extend([floating, covering, other]);
+        let own = Group {
+            id: 2,
+            grid: Grid::new(Kind::Quarters, AREA),
+            seats: vec![seat(4, cell::LEFT)],
+        };
+        state.groups.push(own);
+
+        for window in [2, 3, 4] {
+            let plan = into_slot(&state, window, 1, cell::third(2)).unwrap();
+            assert_eq!(plan.home, Home::Group(1));
+            assert_eq!(plan.seats, [seat(window, cell::third(2))]);
+            assert_eq!(plan.evicts, None);
+            assert_eq!(plan.leaves, state.window(window).and_then(|w| w.group));
+        }
+        // A held slot, a region of another type and a group that is not there are not
+        // slots to take.
+        assert!(into_slot(&state, 2, 1, cell::third(0)).is_none());
+        assert!(into_slot(&state, 2, 1, cell::UL).is_none());
+        assert!(into_slot(&state, 2, 7, cell::third(1)).is_none());
+    }
+
+    #[test]
+    fn a_window_that_does_not_fit_a_slot_does_not_take_it_and_a_member_relocates() {
+        let mut state = thirds_state(&[(1, 0), (2, 1)]);
+        state.stack[1].limits = Limits {
+            min: (0, 0),
+            max: (10, 0),
+        };
+        assert!(into_slot(&state, 2, 1, cell::third(2)).is_none());
+
+        let state = thirds_state(&[(1, 0), (2, 1)]);
+        let plan = into_slot(&state, 2, 1, cell::third(2)).unwrap();
+        assert_eq!(plan.class, Class::Relocation);
+        assert_eq!(plan.leaves, None);
     }
 
     #[test]
