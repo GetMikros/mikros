@@ -255,6 +255,189 @@ impl Plan {
     }
 }
 
+/// A key of the arrows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrow {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Where the lines of a new group lie.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lines {
+    /// Equal divisions.
+    Even,
+    /// The first vertical line at this fraction of the width after the
+    /// gaps.
+    First(f64),
+}
+
+/// A region of a layout that a window is to hold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Want {
+    pub kind: Kind,
+    pub cells: Cells,
+    pub lines: Lines,
+}
+
+impl Want {
+    pub const fn quarters(cells: Cells) -> Want {
+        Want {
+            kind: Kind::Quarters,
+            cells,
+            lines: Lines::Even,
+        }
+    }
+
+    pub const fn thirds(column: usize) -> Want {
+        Want {
+            kind: Kind::Thirds,
+            cells: cell::third(column),
+            lines: Lines::Even,
+        }
+    }
+
+    /// The grid of a new group that is made for this want.
+    pub fn grid(&self, area: Rect) -> Grid {
+        match self.lines {
+            Lines::Even => Grid::new(self.kind, area),
+            Lines::First(ratio) => Grid::with_first_line(self.kind, area, ratio),
+        }
+    }
+}
+
+/// What a window is to do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Intent {
+    Place(Want),
+    Maximize,
+}
+
+/// What a window holds, which the keys go by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub kind: Kind,
+    pub cells: Cells,
+    /// Whether it is the only window of its group.
+    pub alone: bool,
+}
+
+/// What the window `window` holds, or none when it is floating, maximized as
+/// a standalone or in a group that is not on this output.
+pub fn held_of(state: &State, window: WindowId) -> Option<Held> {
+    let group = state.group(state.window(window)?.group?)?;
+    if group.grid.kind == Kind::Maximized {
+        return None;
+    }
+    Some(Held {
+        kind: group.grid.kind,
+        cells: group.cells_of(window)?,
+        alone: group.seats.len() == 1,
+    })
+}
+
+/// The intent that an arrow gives to a window that holds `held`
+/// (MIKSPEC-0110.R8), or none when the key does nothing.
+pub fn key_intent(held: Option<Held>, key: Arrow) -> Option<Intent> {
+    use cell::*;
+    let place = |cells| Some(Intent::Place(Want::quarters(cells)));
+    let Some(held) = held else {
+        return place(match key {
+            Arrow::Up => TOP,
+            Arrow::Down => BOTTOM,
+            Arrow::Left => LEFT,
+            Arrow::Right => RIGHT,
+        });
+    };
+    match held.kind {
+        Kind::Thirds => thirds_key(held.cells.trailing_zeros() as usize, key),
+        _ => quarters_key(held, key),
+    }
+}
+
+/// The keys of a window in a group of the type Thirds, which move it from
+/// one column to the next, and out of the group at the ends.
+fn thirds_key(column: usize, key: Arrow) -> Option<Intent> {
+    let place = |want| Some(Intent::Place(want));
+    match key {
+        Arrow::Up | Arrow::Down => None,
+        Arrow::Left if column == 0 => place(Want::quarters(cell::LEFT)),
+        Arrow::Left => place(Want::thirds(column - 1)),
+        Arrow::Right if column == 2 => place(Want::quarters(cell::RIGHT)),
+        Arrow::Right => place(Want::thirds(column + 1)),
+    }
+}
+
+/// The keys of a window in a group of the type Quarters.
+fn quarters_key(held: Held, key: Arrow) -> Option<Intent> {
+    use Arrow::*;
+    use cell::*;
+    let place = |cells| Some(Intent::Place(Want::quarters(cells)));
+    // The columns of the group to the left and right of the whole bounds
+    // become the ends of a group of the type Thirds, when it is alone.
+    let thirds = |column| held.alone.then_some(Intent::Place(Want::thirds(column)));
+    match (held.cells, key) {
+        (LEFT, Up) => place(UL),
+        (LEFT, Down) => place(LL),
+        (LEFT, Left) => thirds(0),
+        (LEFT, Right) => place(RIGHT),
+        (RIGHT, Up) => place(UR),
+        (RIGHT, Down) => place(LR),
+        (RIGHT, Left) => place(LEFT),
+        (RIGHT, Right) => thirds(2),
+
+        (TOP, Up) | (BOTTOM, Down) => None,
+        (TOP, Down) => place(BOTTOM),
+        (BOTTOM, Up) => place(TOP),
+        (TOP, Left) => place(UL),
+        (TOP, Right) => place(UR),
+        (BOTTOM, Left) => place(LL),
+        (BOTTOM, Right) => place(LR),
+
+        (UL, Up) | (UR, Up) => place(TOP),
+        (LL, Down) | (LR, Down) => place(BOTTOM),
+        (UL, Down) => place(LL),
+        (UR, Down) => place(LR),
+        (LL, Up) => place(UL),
+        (LR, Up) => place(UR),
+
+        (UL, Left) | (LL, Left) => place(LEFT),
+        (UR, Right) | (LR, Right) => place(RIGHT),
+        (UL, Right) => place(UR),
+        (UR, Left) => place(UL),
+        (LL, Right) => place(LR),
+        (LR, Left) => place(LL),
+        _ => None,
+    }
+}
+
+/// The intent that an arrow gives to `window`, or none when the window is
+/// fullscreen or the key does nothing.
+pub fn for_key(state: &State, window: WindowId, key: Arrow) -> Option<Intent> {
+    if state.window(window)?.fullscreen {
+        return None;
+    }
+    key_intent(held_of(state, window), key)
+}
+
+/// The intent that two arrows held together give to `window`, which is the
+/// quarter at that corner for a window that holds no slot, and nothing for
+/// any other (MIKSPEC-0110.R22).
+pub fn corner_intent(held: Option<Held>, horizontal: Arrow, vertical: Arrow) -> Option<Intent> {
+    use cell::*;
+    held.is_none().then_some(())?;
+    let cells = match (horizontal, vertical) {
+        (Arrow::Left, Arrow::Up) => UL,
+        (Arrow::Right, Arrow::Up) => UR,
+        (Arrow::Left, Arrow::Down) => LL,
+        (Arrow::Right, Arrow::Down) => LR,
+        _ => return None,
+    };
+    Some(Intent::Place(Want::quarters(cells)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::cell::*;
@@ -360,5 +543,101 @@ mod tests {
         let mut overlap = group.clone();
         overlap.seats[1].cells = UL;
         assert!(!overlap.valid());
+    }
+
+    fn held(cells: Cells, alone: bool) -> Option<Held> {
+        Some(Held {
+            kind: Kind::Quarters,
+            cells,
+            alone,
+        })
+    }
+
+    fn goes_to(held: Option<Held>, key: Arrow, cells: Cells) {
+        let want = Want::quarters(cells);
+        assert_eq!(key_intent(held, key), Some(Intent::Place(want)), "{key:?}");
+    }
+
+    #[test]
+    fn a_window_that_holds_nothing_goes_to_the_half_of_the_key() {
+        goes_to(None, Arrow::Up, TOP);
+        goes_to(None, Arrow::Down, BOTTOM);
+        goes_to(None, Arrow::Left, LEFT);
+        goes_to(None, Arrow::Right, RIGHT);
+    }
+
+    #[test]
+    fn the_keys_of_a_half_go_to_a_quarter_or_the_other_half() {
+        goes_to(held(LEFT, false), Arrow::Up, UL);
+        goes_to(held(LEFT, false), Arrow::Down, LL);
+        goes_to(held(LEFT, false), Arrow::Right, RIGHT);
+        goes_to(held(RIGHT, false), Arrow::Left, LEFT);
+        goes_to(held(TOP, false), Arrow::Down, BOTTOM);
+        goes_to(held(TOP, false), Arrow::Left, UL);
+        goes_to(held(BOTTOM, false), Arrow::Right, LR);
+        assert_eq!(key_intent(held(TOP, false), Arrow::Up), None);
+        assert_eq!(key_intent(held(LEFT, false), Arrow::Left), None);
+    }
+
+    #[test]
+    fn the_keys_of_a_quarter_expand_it_or_move_it_to_the_next() {
+        goes_to(held(UL, false), Arrow::Up, TOP);
+        goes_to(held(UL, false), Arrow::Left, LEFT);
+        goes_to(held(UL, false), Arrow::Right, UR);
+        goes_to(held(UL, false), Arrow::Down, LL);
+        goes_to(held(LR, false), Arrow::Down, BOTTOM);
+        goes_to(held(LR, false), Arrow::Right, RIGHT);
+        goes_to(held(LR, false), Arrow::Left, LL);
+        goes_to(held(LR, false), Arrow::Up, UR);
+        goes_to(held(UR, false), Arrow::Left, UL);
+        goes_to(held(LL, false), Arrow::Up, UL);
+    }
+
+    #[test]
+    fn a_half_that_is_alone_goes_to_the_thirds_past_the_edge() {
+        let thirds = |column| Some(Intent::Place(Want::thirds(column)));
+        assert_eq!(key_intent(held(LEFT, true), Arrow::Left), thirds(0));
+        assert_eq!(key_intent(held(RIGHT, true), Arrow::Right), thirds(2));
+        assert_eq!(key_intent(held(LEFT, false), Arrow::Left), None);
+    }
+
+    #[test]
+    fn the_keys_of_thirds_move_to_the_next_column_or_out_to_a_half() {
+        let at = |column: usize| {
+            Some(Held {
+                kind: Kind::Thirds,
+                cells: cell::third(column),
+                alone: false,
+            })
+        };
+        let thirds = |column| Some(Intent::Place(Want::thirds(column)));
+        assert_eq!(key_intent(at(1), Arrow::Left), thirds(0));
+        assert_eq!(key_intent(at(1), Arrow::Right), thirds(2));
+        goes_to(at(0), Arrow::Left, LEFT);
+        goes_to(at(2), Arrow::Right, RIGHT);
+        assert_eq!(key_intent(at(1), Arrow::Up), None);
+    }
+
+    #[test]
+    fn two_arrows_give_a_quarter_to_a_window_that_holds_nothing() {
+        let quarter = Some(Intent::Place(Want::quarters(LR)));
+        assert_eq!(corner_intent(None, Arrow::Right, Arrow::Down), quarter);
+        assert_eq!(corner_intent(None, Arrow::Left, Arrow::Right), None);
+        assert_eq!(
+            corner_intent(held(UL, false), Arrow::Right, Arrow::Down),
+            None
+        );
+    }
+
+    #[test]
+    fn a_new_group_has_its_lines_where_the_want_says() {
+        let area = rect(1000, 600);
+        let even = Want::quarters(LEFT).grid(area);
+        assert_eq!(even.column_spans(area)[0].1, 491);
+        let wide = Want {
+            lines: Lines::First(0.7),
+            ..Want::quarters(LEFT)
+        };
+        assert_eq!(wide.grid(area).column_spans(area)[0].1, 687);
     }
 }
