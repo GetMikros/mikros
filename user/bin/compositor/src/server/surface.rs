@@ -665,6 +665,7 @@ impl Server {
         surface.brought = brought;
         self.committed(client, id);
         self.panel_committed(id);
+        self.preview_committed(id);
         self.layer_committed(id);
         self.commit_damage(id, changed, waits);
         self.presentation_committed(id, replaced, asked, discarded);

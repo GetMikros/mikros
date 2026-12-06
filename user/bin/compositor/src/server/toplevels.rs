@@ -227,6 +227,7 @@ impl Server {
     /// window's handle, a changed property, and `closed` for a window that
     /// is no more.
     pub fn update_toplevel_lists(&mut self) {
+        self.update_previews();
         if self.toplevels.lists.is_empty() {
             return;
         }
