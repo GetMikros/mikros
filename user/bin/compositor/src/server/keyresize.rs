@@ -146,14 +146,33 @@ impl Server {
             return;
         };
 
-        // A grab that holds a window ends its resize itself.
-        let grabbing = self.grabbing();
-        for id in key.windows.into_iter().filter(|_| !grabbing) {
+        // A grab that holds a window ends its resize itself; the other
+        // windows get their final configure now.
+        for id in key.windows {
+            if self.grab_holds(id) {
+                continue;
+            }
             let xdg = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut());
             if xdg.is_some_and(|x| std::mem::take(&mut x.resizing)) {
                 self.send_final_size(id);
             }
         }
+    }
+
+    /// Whether the pointer grab that goes on holds the window of `surface`:
+    /// it resizes it, or moves a line of the group whose region it holds.
+    fn grab_holds(&self, surface: SurfaceId) -> bool {
+        let group = match &self.pointer.grab {
+            Some(super::seat::Grab::Resize(r)) => {
+                if r.surface == surface {
+                    return true;
+                }
+                r.tiled.map(|t| t.group)
+            }
+            Some(super::seat::Grab::Handle(h)) => Some(h.group),
+            _ => None,
+        };
+        group.is_some_and(|g| self.windows.tiles.members(g).contains(&surface))
     }
 
     /// When, in milliseconds of the monotonic clock, the keyboard resize
@@ -306,6 +325,20 @@ mod tests {
         server.set_clock(6_000);
         server.expire_key_resizes();
         assert!(!resizing(&server, 1) && !resizing(&server, 3));
+    }
+
+    #[test]
+    fn a_grab_on_another_window_does_not_hold_back_the_final_configure() {
+        let mut server = fitted();
+        server.focus_keyboard(Some(2));
+        press(&mut server, RIGHT_KEY);
+        assert!(resizing(&server, 2));
+        server.start_move(1, 0x110);
+        assert!(server.grabbing());
+
+        server.set_clock(6_000);
+        server.expire_key_resizes();
+        assert!(!resizing(&server, 2));
     }
 
     #[test]
