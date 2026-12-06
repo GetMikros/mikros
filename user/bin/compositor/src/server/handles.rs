@@ -21,16 +21,11 @@ const FILL: i32 = 16;
 /// that widens a gap to `AREA` across, on each side of it.
 const NEAR: i32 = (AREA - GAP) / 2;
 
-/// How far a keyboard move of a split goes, in logical pixels.
-const STEP: i32 = 24;
-
 /// How long a pointer must stay near a gap before the fill over it fades in,
-/// the time of the fade, and how long a keyboard rearrangement of a split
-/// lasts after its last key, in milliseconds (MIKSPEC-0110.R25,
+/// and the time of the fade, in milliseconds (MIKSPEC-0110.R25,
 /// MIKSPEC-0074.R24).
 const DELAY: u64 = 200;
 pub(super) const FADE: u64 = 200;
-const KEYBOARD: u64 = 1_000;
 
 /// The evdev code of the primary button.
 const BTN_LEFT: u32 = 0x110;
@@ -441,47 +436,6 @@ impl Server {
         true
     }
 
-    /// Moves the line along an edge of the region of the window of `surface`,
-    /// which is on the side of the key and where it has none the other one,
-    /// by 24 logical pixels toward the start of the group for Left and Up and
-    /// toward its end for Right and Down, and says whether it changed
-    /// (MIKSPEC-0110.R25).
-    pub(super) fn move_split(&mut self, surface: SurfaceId, axis: Axis, back: bool) -> bool {
-        let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
-            return false;
-        };
-        let Some(grid) = self.windows.tiles.grid(slot.group) else {
-            return false;
-        };
-        let area = self.work_area();
-        let (first, last) = match axis {
-            Axis::Vertical => (
-                stretch::line_left(&grid, slot.cells),
-                stretch::line_right(&grid, slot.cells),
-            ),
-            Axis::Horizontal => (
-                stretch::line_top(&grid, slot.cells),
-                stretch::line_bottom(&grid, slot.cells),
-            ),
-        };
-        let found = if back { first.or(last) } else { last.or(first) };
-        let Some((axis, index)) = found else {
-            return false;
-        };
-
-        let delta = if back { -STEP } else { STEP };
-        let wanted = grid.line_position(axis, index, area) + delta;
-        let changed = self.move_group_line(slot.group, &grid, &[(axis, index, wanted)]);
-        if changed.is_empty() {
-            return false;
-        }
-
-        let until = self.clock() + KEYBOARD;
-        self.windows.tiles.hover.borrow_mut().keyboard = Some(((slot.group, axis, index), until));
-        self.end_resizing_of(slot.group);
-        true
-    }
-
     /// Ends the drag of a handle when `button` is the button that dragged it,
     /// and says whether it did. The clients of the windows are told their
     /// final sizes at once (MIKSPEC-0074.R30).
@@ -736,26 +690,6 @@ mod tests {
         for &key in keys.iter().rev() {
             server.keyboard_key(key, false, 0, Default::default());
         }
-    }
-
-    #[test]
-    fn super_ctrl_and_an_arrow_move_the_split_of_the_focused_window_by_24_pixels() {
-        let mut server = fitted();
-        server.focus_keyboard(Some(1));
-        chord(&mut server, &[125, 29, 106]);
-        assert_eq!(frame(&server, 1).width, 631 + 24);
-        assert_eq!(frame(&server, 3).x, 643 + 24);
-        chord(&mut server, &[125, 29, 105]);
-        chord(&mut server, &[125, 29, 105]);
-        assert_eq!(frame(&server, 1).width, 631 - 24);
-        // The window on the other side moves the same split the same way.
-        server.focus_keyboard(Some(3));
-        chord(&mut server, &[125, 29, 106]);
-        assert_eq!(frame(&server, 1).width, 631);
-        // Up and Down have no horizontal split to move here.
-        chord(&mut server, &[125, 29, 108]);
-        assert_eq!(frame(&server, 1).width, 631);
-        assert_eq!(frame(&server, 1).height, 788);
     }
 
     #[test]

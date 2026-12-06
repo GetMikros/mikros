@@ -4,7 +4,6 @@
 //! output use them. A maximized or snapped window gives back the frame it had
 //! before when it is restored.
 
-use super::grid::Axis;
 use super::probe::Case;
 use super::solve::{self, Arrow};
 use super::{Server, SurfaceId};
@@ -303,23 +302,6 @@ impl Server {
         let window = self.keyboard_focus();
 
         let handled = match key {
-            KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT
-                if super_keys
-                    && (self.keyboard_pressed(KEY_LEFTCTRL)
-                        || self.keyboard_pressed(KEY_RIGHTCTRL)) =>
-            {
-                // Super, Ctrl and an arrow move a split of the group of the
-                // focused window (MIKSPEC-0110.R25).
-                if let Some(surface) = window {
-                    let axis = match key {
-                        KEY_LEFT | KEY_RIGHT => Axis::Vertical,
-                        _ => Axis::Horizontal,
-                    };
-                    self.move_split(surface, axis, matches!(key, KEY_LEFT | KEY_UP));
-                }
-                true
-            }
-
             KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT
                 if super_keys
                     && (self.keyboard_pressed(KEY_LEFTSHIFT)

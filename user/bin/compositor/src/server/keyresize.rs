@@ -326,6 +326,24 @@ mod tests {
     }
 
     #[test]
+    fn the_fill_over_the_line_of_a_keyboard_resize_shows_until_a_second_after_the_last_press() {
+        let mut server = fitted();
+        assert!(server.fills().is_empty());
+        press(&mut server, RIGHT_KEY);
+        server.fills();
+        server.set_clock(5_300);
+        assert!(!server.fills().is_empty());
+        press(&mut server, RIGHT_KEY);
+        server.set_clock(6_200);
+        assert!(!server.fills().is_empty());
+        // A second after the last press the fill fades out.
+        server.set_clock(6_300);
+        server.fills();
+        server.set_clock(6_700);
+        assert!(server.fills().is_empty());
+    }
+
+    #[test]
     fn a_window_in_a_slot_moves_the_line_on_its_side_or_the_opposite_one() {
         let mut server = fitted();
         // The left half: Right moves the line on its right edge to the right.
