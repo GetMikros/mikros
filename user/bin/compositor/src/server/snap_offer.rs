@@ -79,7 +79,10 @@ impl Server {
                     .filter(|o| is_current(o, serial) && o.fits.contains(&(index, id)))
                     .map(|o| (o.group, o.slots[index as usize], o.candidates[id as usize]));
                 if let Some((group, cells, window)) = chosen {
-                    let plan = solve::into_slot(&self.solver_state(), window, group, cells);
+                    let state = self.solver_state();
+                    // A window that closed or was minimized since is not placed.
+                    let present = state.window(window).is_some_and(|w| !w.minimized);
+                    let plan = solve::into_slot(&state, window, group, cells).filter(|_| present);
                     if let Some(plan) = plan {
                         self.commit_plan(&plan);
                     }
@@ -150,13 +153,14 @@ impl Server {
             })
     }
 
-    /// What the group `group` and its windows look like now.
-    fn offer_stamp(&self, group: GroupId) -> Stamp {
+    /// What the group `group`, its windows and the `candidates` look like now.
+    fn offer_stamp(&self, group: GroupId, candidates: &[WindowId]) -> Stamp {
         let state = self.solver_state();
         let windows = state.stack.iter().map(|w| (w.id, w.minimized));
-        let members = state.group(group).map_or_else(Vec::new, |g| {
+        let mut members = state.group(group).map_or_else(Vec::new, |g| {
             g.seats.iter().map(|s| s.window).collect::<Vec<_>>()
         });
+        members.extend_from_slice(candidates);
 
         Stamp {
             group: state.group(group).cloned(),
@@ -212,6 +216,7 @@ impl Server {
         }
 
         let serial = self.next_serial();
+        let stamp = self.offer_stamp(group.id, &candidates);
         let offer = Offer {
             serial,
             client,
@@ -220,7 +225,7 @@ impl Server {
             slots,
             candidates,
             fits,
-            stamp: self.offer_stamp(group.id),
+            stamp,
             focus: self.keyboard_focus(),
         };
         let rects: Vec<Rect> = offer.slots.iter().map(|&c| rect(c)).collect();
@@ -263,7 +268,8 @@ impl Server {
         let Some(offer) = self.offers.current.as_ref() else {
             return;
         };
-        if self.screen.is_none() || self.offer_stamp(offer.group) != offer.stamp {
+        if self.screen.is_none() || self.offer_stamp(offer.group, &offer.candidates) != offer.stamp
+        {
             self.end_offer();
         }
     }
@@ -702,6 +708,12 @@ mod tests {
         (server, part, serial)
     }
 
+    /// The id that the open offer gives the window `window`.
+    fn index_of(server: &Server, window: SurfaceId) -> u32 {
+        let offer = server.offers.current.as_ref().unwrap();
+        offer.candidates.iter().position(|&c| c == window).unwrap() as u32
+    }
+
     fn ended(server: &mut Server, part: &TestClient, serial: u32) -> bool {
         let sent = events(server, part);
         sent.iter()
@@ -793,13 +805,83 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_ends_when_the_output_goes_and_a_window_of_another_group_changes_nothing() {
+    fn the_offer_ends_when_the_output_goes() {
         let (mut server, part, serial) = open_offer();
-        server.set_minimized(3, true);
         server.update_toplevel_lists();
         assert!(server.offers.current.is_some());
         server.screen = None;
         server.update_toplevel_lists();
         assert!(ended(&mut server, &part, serial));
+    }
+
+    #[test]
+    fn a_pick_of_a_candidate_that_closed_or_was_minimized_places_nothing_and_ends_the_offer() {
+        for minimize in [false, true] {
+            let (mut server, part, serial) = open_offer();
+            // No update runs between the change and the pick.
+            let two = index_of(&server, 2);
+            if minimize {
+                server.set_minimized(2, true);
+            } else {
+                server.surfaces.remove(&2);
+            }
+            let before = frame(&server, 3);
+            pick(&mut server, &part, [serial, 0, two]);
+            assert!(ended(&mut server, &part, serial), "minimize {minimize}");
+            assert_eq!(frame(&server, 3), before);
+            let in_slot = server.with_window(2, |w| w.place.slot()).flatten();
+            assert!(in_slot.is_none());
+        }
+    }
+
+    #[test]
+    fn the_offer_ends_when_a_candidate_closes_or_is_minimized() {
+        for minimize in [false, true] {
+            let (mut server, part, serial) = open_offer();
+            // Window 3 is a candidate, and in no group.
+            if minimize {
+                server.set_minimized(3, true);
+            } else {
+                server.surfaces.remove(&3);
+            }
+            server.update_toplevel_lists();
+            assert!(ended(&mut server, &part, serial), "minimize {minimize}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_the_group_ends_the_offer_without_a_refocus() {
+        use super::super::grid::{Grid, Kind};
+        let (mut server, part, serial) = open_offer();
+        server.take_damage();
+        assert!(server.offers.current.is_some());
+        let area = server.work_area();
+        let grid = Grid::with_first_line(Kind::Quarters, area, 0.3);
+        server.windows.tiles.set_grid(1, grid);
+        server.take_damage();
+        assert!(ended(&mut server, &part, serial));
+    }
+
+    #[test]
+    fn an_expansion_offers_nothing_and_a_contraction_offers_the_slot_it_leaves() {
+        use super::super::solve::Want;
+        let (mut server, part, serial) = open_offer();
+        let two = index_of(&server, 2);
+        // 2 takes the upper right, 1 the left half, the lower right is empty.
+        pick(&mut server, &part, [serial, 0, two]);
+        events(&mut server, &part);
+        assert!(server.offers.current.is_none());
+
+        // 2 expands over the lower right: no slot is empty.
+        server.place_window(2, Want::quarters(cell::RIGHT));
+        assert!(events(&mut server, &part).is_empty());
+        assert!(server.offers.current.is_none());
+
+        // 2 contracts: the lower right is empty again and is offered.
+        server.place_window(2, Want::quarters(cell::UR));
+        let sent = events(&mut server, &part);
+        assert_eq!(opcodes(&sent)[..2], [BEGIN, SLOT]);
+        assert_eq!(opcodes(&sent).iter().filter(|&&o| o == SLOT).count(), 1);
+        assert!(server.offers.current.is_some());
     }
 }

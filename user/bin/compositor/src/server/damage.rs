@@ -145,6 +145,8 @@ impl Server {
 
     /// The damage since the last call, in output coordinates.
     pub fn take_damage(&mut self) -> Vec<Rect> {
+        // An offer ends as soon as what it was made for changed.
+        self.update_offer();
         let mut damage = Vec::new();
         let mut now = std::collections::BTreeMap::new();
 
