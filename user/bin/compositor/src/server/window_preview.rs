@@ -17,6 +17,13 @@ pub const VERSION: u32 = 1;
 /// The roles of the clients that see the manager.
 pub const ROLES: &[&str] = &["taskbar", "switcher", "snap-offer"];
 
+/// The largest distance of a preview's position from the origin of its
+/// surface, and the factors of the output's longer side and the least size
+/// that bound its size.
+const COORD_MAX: i32 = 1 << 24;
+const SIZE_FACTOR: i32 = 4;
+const SIZE_MIN: i32 = 4096;
+
 /// One preview, with the rectangle and the radius that its surface's last
 /// commit applied and those that the requests since gave.
 #[derive(Debug)]
@@ -205,7 +212,7 @@ impl Server {
             .iter()
             .filter(|(_, p)| !p.gone && self.surfaces.contains_key(&p.surface))
             .filter_map(|(key, p)| {
-                let rect = p.applied.0.filter(|r| r.width > 0 && r.height > 0)?;
+                let rect = self.clamp_preview(p.applied.0?)?;
                 let most = rect.width.min(rect.height) / 2;
                 Some(PreviewDraw {
                     surface: p.surface,
@@ -216,6 +223,23 @@ impl Server {
                 })
             })
             .collect()
+    }
+
+    /// `rect` as asked for by a part, with the position kept within
+    /// `COORD_MAX` and the size within a few times the output, or none when
+    /// it has no area.
+    fn clamp_preview(&self, rect: Rect) -> Option<Rect> {
+        if rect.width <= 0 || rect.height <= 0 {
+            return None;
+        }
+        let side = self.screen.map_or(0, |(w, h)| w.max(h));
+        let cap = side.saturating_mul(SIZE_FACTOR).max(SIZE_MIN);
+        Some(Rect {
+            x: rect.x.clamp(-COORD_MAX, COORD_MAX),
+            y: rect.y.clamp(-COORD_MAX, COORD_MAX),
+            width: rect.width.min(cap),
+            height: rect.height.min(cap),
+        })
     }
 
     /// The previews that are drawn, each with the entries of its window
@@ -261,8 +285,8 @@ impl Server {
             self.push_tree(own, &make, &mut tree);
 
             let rect = Rect {
-                x: base[after].x + draw.rect.x,
-                y: base[after].y + draw.rect.y,
+                x: base[after].x.saturating_add(draw.rect.x),
+                y: base[after].y.saturating_add(draw.rect.y),
                 ..draw.rect
             };
             let surfaces = tree.iter().map(|e| e.surface).collect();
@@ -338,15 +362,15 @@ fn fit(mut tree: Vec<Shown>, frame: Rect, rect: Rect, radius: i32) -> Vec<Shown>
         .min(f64::from(rect.height) / f64::from(frame.height));
     let left = f64::from(rect.x) + (f64::from(rect.width) - f64::from(frame.width) * scale) / 2.0;
     let top = f64::from(rect.y) + (f64::from(rect.height) - f64::from(frame.height) * scale) / 2.0;
-    let to = |at: i32, start: i32, origin: f64| origin + f64::from(at - start) * scale;
+    let to = |at: i32, start: i32, origin: f64| origin + (f64::from(at) - f64::from(start)) * scale;
 
     for e in &mut tree {
         let (x0, y0) = (
             to(e.x, frame.x, left).round(),
             to(e.y, frame.y, top).round(),
         );
-        let x1 = to(e.x + e.width, frame.x, left).round();
-        let y1 = to(e.y + e.height, frame.y, top).round();
+        let x1 = to(e.x.saturating_add(e.width), frame.x, left).round();
+        let y1 = to(e.y.saturating_add(e.height), frame.y, top).round();
 
         e.x = x0 as i32;
         e.y = y0 as i32;
@@ -722,5 +746,39 @@ mod tests {
         // Its end damages the place.
         client.send(&mut server, 11, 2, vec![]);
         assert!(server.take_damage().contains(&rect(30, 40)));
+    }
+
+    #[test]
+    fn keeps_a_rectangle_with_extreme_numbers_in_bounds() {
+        let rects = [
+            [i32::MAX as u32, i32::MAX as u32, 100, 50],
+            [i32::MIN as u32, i32::MIN as u32, 100, 50],
+            [(-5i32) as u32, (-7i32) as u32, u32::MAX, u32::MAX],
+            [0, 0, 100, 50],
+        ];
+        for r in rects {
+            let (mut server, client) = drawn_part(r);
+            client.send(&mut server, 11, 1, vec![Arg::Uint(u32::MAX)]);
+            server.preview_committed(50);
+            let drawn = server.window_previews();
+            assert_eq!(drawn.len(), 1);
+            let d = &drawn[0];
+            assert!(d.rect.x.abs() <= COORD_MAX && d.rect.y.abs() <= COORD_MAX);
+            assert!(d.rect.width <= 4 * 1280 && d.rect.height <= 4 * 1280);
+            assert!(d.radius <= d.rect.width.min(d.rect.height) / 2);
+            // Neither the places nor the damage overflow.
+            assert_eq!(server.preview_places(&server.shown()).len(), 1);
+            let _ = server.take_damage();
+        }
+    }
+
+    #[test]
+    fn a_part_surface_far_right_with_a_far_rectangle_does_not_overflow() {
+        let (server, _) = drawn_part([i32::MAX as u32, 3, 100, 50]);
+        let mut base = server.shown();
+        for e in base.iter_mut().filter(|e| e.surface == 50) {
+            e.x = i32::MAX - 10;
+        }
+        assert_eq!(server.preview_places(&base).len(), 1);
     }
 }
