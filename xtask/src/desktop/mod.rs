@@ -957,33 +957,48 @@ pub fn run_with(
         // window would take, once the fade has run, and Escape cancels the
         // operation: when the keys are let go the window is still in the
         // right slot and the outline is gone (MIKSPEC-0110.R22).
-        const KEYS_HELD: u64 = 5;
+        //
+        // QEMU waits HOLD after pressing each key and after releasing each,
+        // the last first: Super goes down at once, Left after HOLD and Escape
+        // after 2 HOLD, and Escape, Left and Super come up at 3, 4 and 5
+        // HOLD. A key sent in another command waits behind all of them, so
+        // Escape is one of these keys.
+        const HOLD: u64 = 2000;
         let before = pixel(&scenario::screen_dump(&socket, &dump)?, GHOST_PIXEL);
-        scenario::monitor(
-            &socket,
-            &format!("sendkey meta_l-left {}", KEYS_HELD * 1000),
-        )?;
+        scenario::monitor(&socket, &format!("sendkey meta_l-left-esc {HOLD}"))?;
         let pressed = Instant::now();
+        let wait_until = |ms: u64| {
+            std::thread::sleep(Duration::from_millis(ms).saturating_sub(pressed.elapsed()));
+        };
 
-        std::thread::sleep(Duration::from_millis(1500));
+        // Left has been down for a second and Escape is not down yet.
+        wait_until(HOLD + 1000);
         let held = scenario::screen_dump(&socket, &dump)?;
         fs::write(dir.join("ghost.ppm"), &held)?;
         let outlined = pixel(&held, GHOST_PIXEL);
-        scenario::monitor(&socket, "sendkey esc")?;
 
-        // The keys are let go after their hold, which the next keys wait for.
-        std::thread::sleep(Duration::from_secs(KEYS_HELD + 1).saturating_sub(pressed.elapsed()));
+        // Escape has been down for a second, with Super and Left still held.
+        wait_until(2 * HOLD + 1000);
+        let canceled = pixel(&scenario::screen_dump(&socket, &dump)?, GHOST_PIXEL);
+
+        // Left is let go at 4 HOLD and Super at 5 HOLD; the next keys wait
+        // until 6 HOLD.
+        wait_until(6 * HOLD + 500);
+        let after = pixel(&scenario::screen_dump(&socket, &dump)?, GHOST_PIXEL);
+
         if before.zip(outlined).is_none_or(|(a, b)| near(a, b, 40)) {
             bail!(
                 "the empty slot shows no outline while Super and Left are held: \
                  {before:?} before, {outlined:?} during"
             );
         }
-        let after = pixel(&scenario::screen_dump(&socket, &dump)?, GHOST_PIXEL);
+        if before.zip(canceled).is_none_or(|(a, b)| !near(a, b, 40)) {
+            bail!("the outline stayed after Escape: {before:?} before, {canceled:?} after");
+        }
         if before.zip(after).is_none_or(|(a, b)| !near(a, b, 40)) {
             bail!(
-                "the outline stayed after Escape: {before:?} before, {after:?} after the keys \
-                 were let go"
+                "the window left the right slot or the outline came back when the keys \
+                 were let go: {before:?} before, {after:?} after"
             );
         }
 
