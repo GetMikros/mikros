@@ -89,6 +89,10 @@ const DRAG: i32 = 100;
 /// between the slots of a layout and the edges (MIKSPEC-0074.R32,
 /// MIKSPEC-0074.R34).
 const MAXIMIZED_GAP: usize = 6;
+/// A pixel of the line of the ghost of the empty left slot of two columns,
+/// whose left edge is a gap from the screen's: the second pixel of its line
+/// (MIKSPEC-0110.R22).
+const GHOST_PIXEL: (usize, usize) = (MAXIMIZED_GAP + 1, 400);
 /// An ordinary client's window, which the run starts in the user's text
 /// session, a rectangle of one colour that the compositor places in the
 /// middle of the work area, and then resizes with the pointer at its
@@ -947,6 +951,40 @@ pub fn run_with(
         let hovered = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
         if !hovered.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
             bail!("the gap beside an empty slot shows a fill at the pointer: {hovered:?}");
+        }
+
+        // Super and Left held show the outline of the left slot that the
+        // window would take, once the fade has run, and Escape cancels the
+        // operation: when the keys are let go the window is still in the
+        // right slot and the outline is gone (MIKSPEC-0110.R22).
+        const KEYS_HELD: u64 = 5;
+        let before = pixel(&scenario::screen_dump(&socket, &dump)?, GHOST_PIXEL);
+        scenario::monitor(
+            &socket,
+            &format!("sendkey meta_l-left {}", KEYS_HELD * 1000),
+        )?;
+        let pressed = Instant::now();
+
+        std::thread::sleep(Duration::from_millis(1500));
+        let held = scenario::screen_dump(&socket, &dump)?;
+        fs::write(dir.join("ghost.ppm"), &held)?;
+        let outlined = pixel(&held, GHOST_PIXEL);
+        scenario::monitor(&socket, "sendkey esc")?;
+
+        // The keys are let go after their hold, which the next keys wait for.
+        std::thread::sleep(Duration::from_secs(KEYS_HELD + 1).saturating_sub(pressed.elapsed()));
+        if before.zip(outlined).is_none_or(|(a, b)| near(a, b, 40)) {
+            bail!(
+                "the empty slot shows no outline while Super and Left are held: \
+                 {before:?} before, {outlined:?} during"
+            );
+        }
+        let after = pixel(&scenario::screen_dump(&socket, &dump)?, GHOST_PIXEL);
+        if before.zip(after).is_none_or(|(a, b)| !near(a, b, 40)) {
+            bail!(
+                "the outline stayed after Escape: {before:?} before, {after:?} after the keys \
+                 were let go"
+            );
         }
 
         // Super and Left, then Super and Down, which gives the quarter below
