@@ -8,7 +8,7 @@ use super::render::{Layer, Under};
 use crate::server::{PANEL_RADIUS, PickerView, Rect, Rounded, SLOT_RADIUS};
 
 /// The colour of the outline of the panel and of the slots.
-// TODO(MIKSPEC-0110.R29): the colours of the picker are not fixed.
+// TODO(MIKSPEC-0110.R29): this colour is a placeholder.
 const LINE: [u8; 3] = [235, 235, 235];
 
 /// The picture that a drawn rectangle is.

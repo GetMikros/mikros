@@ -99,7 +99,7 @@ const SLOT_GAP: i32 = 2;
 /// How far a point may lie outside a slot and still be over it.
 const SLOP: i32 = 1;
 
-// TODO(MIKSPEC-0110.R29): the radius of the corners of a slot is not fixed.
+// TODO(MIKSPEC-0110.R29): this radius is a placeholder.
 pub const SLOT_RADIUS: i32 = 3;
 
 /// A slot of the picker as drawn: its number in its arrangement and where it
@@ -189,11 +189,12 @@ pub fn panel(output: (i32, i32), shown: &[(usize, Vec<usize>)]) -> Option<Panel>
         shown.len().min(per_row) as i32,
         shown.len().div_ceil(per_row) as i32,
     );
-    // TODO(MIKSPEC-0110.R29): the distance between rows is not fixed, and
-    // nor is where a short last row starts; it starts at the left.
+    // TODO(MIKSPEC-0110.R29): the gap between rows is a placeholder, and a
+    // short last row starts at the left.
     let width = 2 * PADDING + columns * THUMB.0 + (columns - 1) * THUMB_GAP;
     let height = 2 * PADDING + rows * THUMB.1 + (rows - 1) * THUMB_GAP;
-    // TODO(MIKSPEC-0110.R29): a panel wider than the output is not placed.
+    // TODO(MIKSPEC-0110.R29): a panel wider than the output is not handled
+    // here.
     let rect = Rect {
         x: (output.0 - width) / 2,
         y: PANEL_TOP,
