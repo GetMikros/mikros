@@ -145,6 +145,14 @@ const GREETER_BACKGROUND: [u8; 3] = [27, 34, 48];
 
 const GREETER_USER: [u8; 3] = [66, 74, 92];
 const WALLPAPER: [u8; 3] = [40, 90, 160];
+/// The wallpaper while a window in a slot has the focus: black at 20 percent
+/// over it (MIKSPEC-0074.R48), in the bytes of the display.
+const DIMMED: [u8; 3] = [32, 72, 128];
+/// A pixel of the empty left slot of the two columns, which shows the
+/// wallpaper.
+const WALLPAPER_PIXEL: (usize, usize) = (100, 400);
+/// How long the dim takes to run its fade and to show, in milliseconds.
+const DIM_SETTLE: u64 = 800;
 /// The share of the screen that the greeter's background must cover when
 /// the greeter shows, with its date, time, users and buttons on it, and the
 /// share that the discs behind the users' initials must cover once it
@@ -938,6 +946,12 @@ pub fn run_with(
         pointer_to(&socket, app_left + 50, app_top + 50)?;
         scenario::monitor(&socket, "mouse_button 1")?;
         scenario::monitor(&socket, "mouse_button 0")?;
+        // While the window is free the wallpaper shows as it is.
+        let free = scenario::screen_dump(&socket, &dump)?;
+        let undimmed = pixel(&free, WALLPAPER_PIXEL);
+        if !undimmed.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
+            bail!("the wallpaper is not as it is while the window is free: {undimmed:?}");
+        }
         scenario::monitor(&socket, "sendkey meta_l-right")?;
 
         let width = screen_width_of(&fs::read(&dump)?).unwrap_or(1280);
@@ -954,6 +968,17 @@ pub fn run_with(
             },
             what,
         )?;
+
+        // The window holds a slot and has the focus, so the wallpaper in the
+        // empty slot is the dimmed one once the fade has run
+        // (MIKSPEC-0074.R48).
+        std::thread::sleep(Duration::from_millis(DIM_SETTLE));
+        let dim = scenario::screen_dump(&socket, &dump)?;
+        fs::write(dir.join("dim.ppm"), &dim)?;
+        let dimmed = pixel(&dim, WALLPAPER_PIXEL);
+        if !dimmed.is_some_and(|p| near(p, DIMMED, TOLERANCE)) {
+            bail!("the wallpaper is not dimmed while a window holds a slot: {dimmed:?}");
+        }
 
         // The layout picker (MIKSPEC-0110.R21, MIKSPEC-0110.R22): this window
         // is moved with Super and the primary button to the middle of the top
@@ -995,7 +1020,10 @@ pub fn run_with(
         for x in [width / 2 - PICKER_SAMPLE_DX, width / 2 + PICKER_SAMPLE_DX] {
             let (was, shown) = (pixel(&before, (x, 40)), pixel(&held, (x, 40)));
             let differs = |a: Option<[u8; 3]>, b: [u8; 3]| a.is_some_and(|p| !near(p, b, 8));
-            if !differs(shown, WALLPAPER) || was.is_none_or(|w| !differs(shown, w)) {
+            if !differs(shown, WALLPAPER)
+                || !differs(shown, DIMMED)
+                || was.is_none_or(|w| !differs(shown, w))
+            {
                 bail!(
                     "the layout picker is not shown at x {x} during a move: {was:?} then {shown:?}"
                 );
@@ -1023,7 +1051,8 @@ pub fn run_with(
             what,
         )?;
 
-        // The gap between the slots shows the wallpaper. Beside an empty slot
+        // The gap between the slots shows the wallpaper, dimmed while the
+        // window holds a slot. Beside an empty slot
         // it has no handle, so the pointer resting at it shows no fill
         // either (MIKSPEC-0110.R25).
         // The pointer rests at the top of the gap, and a pixel lower down the
@@ -1032,14 +1061,14 @@ pub fn run_with(
         let gap = (rests.0, 250);
         let ppm = fs::read(&dump)?;
         let shown = pixel(&ppm, gap);
-        if !shown.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
+        if !shown.is_some_and(|p| near(p, DIMMED, TOLERANCE)) {
             bail!("the gap between the slots does not show the wallpaper: {shown:?}");
         }
         pointer_to(&socket, rests.0, rests.1)?;
         std::thread::sleep(Duration::from_millis(1500));
 
         let hovered = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
-        if !hovered.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
+        if !hovered.is_some_and(|p| near(p, DIMMED, TOLERANCE)) {
             bail!("the gap beside an empty slot shows a fill at the pointer: {hovered:?}");
         }
 
@@ -1303,6 +1332,12 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    #[test]
+    fn the_dimmed_wallpaper_is_the_wallpaper_with_20_percent_black() {
+        let dim = |c: u8| (f64::from(c) * 0.8).round() as u8;
+        assert_eq!(DIMMED, WALLPAPER.map(dim));
     }
 
     #[test]
