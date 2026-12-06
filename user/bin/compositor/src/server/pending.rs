@@ -1,35 +1,26 @@
 //! The operation that Super and the arrows start (MIKSPEC-0110.R22): the
 //! arrows that are held make one intent as a vector, which the ghost shows
-//! while any arrow is held, and which the release of the last arrow commits,
+//! and every press or release of an arrow recomputes. The release of the
+//! last arrow commits the intent that the ghost showed just before it,
 //! solved again against the state at that moment. Escape cancels it.
 
 use super::solve::{self, Arrow, Intent};
 use super::{Server, SurfaceId};
 
 /// The arrows that are held for an operation, the window that it is for,
-/// the vector that stays once an arrow has been released, and whether Escape
-/// canceled the operation, which holds until every arrow is released.
+/// and whether Escape canceled the operation, which holds until every arrow
+/// is released.
 #[derive(Default)]
 pub(super) struct Pending {
     surface: Option<SurfaceId>,
     arrows: Vec<Arrow>,
-    /// The vector of the arrows at the first release since the last press:
-    /// the arrows of a corner are released one after the other, and the
-    /// ghost and the commitment keep what they showed.
-    frozen: Option<(i32, i32)>,
     canceled: bool,
 }
 
 impl Pending {
-    /// The vector of the operation: the sum of the arrows that are held on
-    /// each axis, +1 for Right and Down and -1 for Left and Up, as it was at
-    /// the first release since the last press when an arrow has been
-    /// released.
+    /// The vector of the operation: the sum of the arrows that are held now
+    /// on each axis, +1 for Right and Down and -1 for Left and Up.
     fn vector(&self) -> (i32, i32) {
-        self.frozen.unwrap_or_else(|| self.held())
-    }
-
-    fn held(&self) -> (i32, i32) {
         let step = |(across, down): (i32, i32), arrow| match arrow {
             Arrow::Left => (across - 1, down),
             Arrow::Right => (across + 1, down),
@@ -61,15 +52,14 @@ impl Server {
             pending.surface = surface;
         }
         pending.arrows.push(arrow);
-        pending.frozen = None;
     }
 
     /// An arrow was released. The release of the last one commits the
-    /// intent of the vector, as it solves against the state now, unless the
-    /// operation was canceled (MIKSPEC-0110.R22).
+    /// intent of the vector of the arrows held just before it, as it solves
+    /// against the state now, unless the operation was canceled (MIKSPEC-0110.R22).
     pub(super) fn arrow_released(&mut self, arrow: Arrow) {
         let pending = &mut self.keyboard.pending;
-        pending.frozen = Some(pending.vector());
+        let shown = pending.vector();
         pending.arrows.retain(|&a| a != arrow);
         if !pending.arrows.is_empty() {
             return;
@@ -78,7 +68,7 @@ impl Server {
         let Some(surface) = ended.surface.filter(|_| !ended.canceled) else {
             return;
         };
-        let (across, down) = ended.vector();
+        let (across, down) = shown;
         let intent = solve::vector_intent(&self.solver_state(), surface, across, down);
         if let Some(intent) = intent {
             self.apply_intent(surface, intent);
@@ -216,19 +206,35 @@ mod tests {
         release(&mut server, &[LEFT]);
         assert_eq!(cells(&server), None);
         release(&mut server, &[UP]);
-        assert_eq!(cells(&server), Some(cell::UL));
-        assert_eq!(ghost, vec![frame(&server)]);
+        assert_eq!(cells(&server), Some(cell::TOP));
+        assert_ne!(ghost, vec![frame(&server)]);
     }
 
     #[test]
-    fn opposite_arrows_cancel_and_give_no_ghost_and_no_change() {
+    fn the_ghost_follows_the_arrows_that_are_held() {
+        let mut server = server();
+        press(&mut server, &[SUPER, LEFT, UP]);
+        let corner = ghost(&mut server);
+        release(&mut server, &[LEFT]);
+        let up = ghost(&mut server);
+        assert_eq!(up.len(), 1);
+        assert_ne!(up, corner);
+        assert_eq!((up[0].width, up[0].height), (1268, 391));
+        press(&mut server, &[LEFT]);
+        assert_eq!(ghost(&mut server), corner);
+    }
+
+    #[test]
+    fn opposite_arrows_give_no_ghost_while_both_are_held() {
         let mut server = server();
         let before = frame(&server);
         press(&mut server, &[SUPER, LEFT, RIGHT]);
         assert!(ghost(&mut server).is_empty());
-        release(&mut server, &[RIGHT, LEFT]);
-        assert_eq!(cells(&server), None);
         assert_eq!(frame(&server), before);
+        release(&mut server, &[RIGHT]);
+        assert_eq!(ghost(&mut server).len(), 1);
+        release(&mut server, &[LEFT]);
+        assert_eq!(cells(&server), Some(cell::LEFT));
     }
 
     #[test]
