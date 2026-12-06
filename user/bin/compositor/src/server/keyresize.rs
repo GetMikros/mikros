@@ -1,7 +1,7 @@
 //! Resizing the focused window with Super, Shift and an arrow
-//! (MIKSPEC-0110.R23): each press moves one edge by 12 logical pixels, and
-//! the clients of the windows that it resized are told their final sizes
-//! one second after the last press.
+//! (MIKSPEC-0110.R23): each press moves one edge by `STEP` logical pixels and
+//! sets a deadline `END_AFTER` milliseconds later; when the clock reaches
+//! it, the clients of the windows that were resized get their final sizes.
 
 use super::grabs::{BOTTOM, RIGHT, resize_frame};
 use super::grid::Axis;
@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn the_final_configure_goes_one_second_after_the_last_press() {
+    fn the_deadline_moves_to_1000_ms_after_each_press_and_the_final_configure_goes_at_it() {
         let mut server = fitted();
         server.focus_keyboard(Some(2));
         press(&mut server, RIGHT_KEY);
