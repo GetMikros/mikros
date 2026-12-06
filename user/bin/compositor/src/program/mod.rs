@@ -611,6 +611,7 @@ impl Compositor {
                 // A window that its client did not answer in time gets the
                 // fallback size (MIKSPEC-0074.R70).
                 server.expire_probes();
+                server.expire_key_resizes();
                 server.refocus();
                 server.pointer_frame();
             }
@@ -1110,10 +1111,14 @@ impl Compositor {
             // shown when the wait ends (MIKSPEC-0074.R58).
             let due = {
                 let server = self.server.borrow();
-                [server.next_size_wait_end(), server.next_probe_deadline()]
-                    .into_iter()
-                    .flatten()
-                    .min()
+                [
+                    server.next_size_wait_end(),
+                    server.next_probe_deadline(),
+                    server.next_key_resize_end(),
+                ]
+                .into_iter()
+                .flatten()
+                .min()
             };
             let now_ms = mikros_rt::objects::now().max(0) as u64 / 1_000_000;
             let sized = due.map(|at| at.saturating_sub(now_ms) as i64 * 1_000_000);

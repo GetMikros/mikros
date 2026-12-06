@@ -284,6 +284,25 @@ impl Server {
                 true
             }
 
+            KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT
+                if super_keys
+                    && (self.keyboard_pressed(KEY_LEFTSHIFT)
+                        || self.keyboard_pressed(KEY_RIGHTSHIFT)) =>
+            {
+                // Super, Shift and an arrow resize the focused window
+                // (MIKSPEC-0110.R23).
+                if let Some(surface) = window {
+                    let arrow = match key {
+                        KEY_UP => Arrow::Up,
+                        KEY_DOWN => Arrow::Down,
+                        KEY_LEFT => Arrow::Left,
+                        _ => Arrow::Right,
+                    };
+                    self.resize_by_key(surface, arrow);
+                }
+                true
+            }
+
             KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT if super_keys => {
                 // Nothing changes for a fullscreen window (MIKSPEC-0110.R7).
                 let fullscreen = window.is_some_and(|w| {

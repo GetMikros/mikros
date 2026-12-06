@@ -24,6 +24,7 @@ mod grid;
 mod handles;
 mod inhibit;
 mod keyboard;
+mod keyresize;
 mod layer;
 
 mod material;
@@ -372,6 +373,8 @@ pub struct Server {
     presentation: presentation::Presentation,
     /// The windows in order of last focus, and the window switcher.
     switching: switcher::Switching,
+    /// The keyboard resize that goes on (MIKSPEC-0110.R23).
+    key_resize: Option<keyresize::KeyResize>,
 
     /// The rectangles of each client's regions, added or, when false,
     /// taken away, in order.
