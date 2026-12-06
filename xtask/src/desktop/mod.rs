@@ -29,6 +29,7 @@
 //! a user whose login mode is `DESKTOP`, and logs in with the same
 //! password. It keeps the last screen dump in `desktop.ppm`.
 
+mod drag;
 mod shell;
 
 pub use shell::run as run_shell;
@@ -842,9 +843,15 @@ pub fn run_with(
         scenario::monitor(&socket, &format!("mouse_move {DRAG} 0"))?;
         scenario::monitor(&socket, "mouse_button 0")?;
         let what = "the window was dragged with Super";
-        screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
+        let (at_x, at_y) =
+            screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
         // Super is let go after its hold.
         std::thread::sleep(Duration::from_secs(4));
+
+        // The window dragged to the middle of the top edge shows the layout
+        // picker, and is dragged back (MIKSPEC-0110.R21).
+        let inside = (at_x + size.0 / 2, at_y + size.1 / 2);
+        drag::picker_shown(&socket, &dump, dir, inside)?;
 
         // Super and F leave the window where it was dragged: its client
         // gives it a minimum and a maximum size of 128 by 96, which no
