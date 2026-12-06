@@ -34,7 +34,7 @@ pub struct Shown {
 }
 
 /// How to make the entry of a surface that lies at a place.
-type MakeShown<'a> = &'a dyn Fn(
+pub(super) type MakeShown<'a> = &'a dyn Fn(
     SurfaceId,
     SurfaceId,
     BufferId,
@@ -49,7 +49,7 @@ impl Server {
     /// `out`, bottom first: each surface between its subsurfaces below it
     /// and those above it. A subsurface without a buffer hides its own
     /// subsurfaces too.
-    fn push_tree(&self, own: Shown, make: MakeShown<'_>, out: &mut Vec<Shown>) {
+    pub(super) fn push_tree(&self, own: Shown, make: MakeShown<'_>, out: &mut Vec<Shown>) {
         enum Work {
             Visit(SurfaceId, (i32, i32)),
             Emit(Shown),
@@ -110,6 +110,38 @@ impl Server {
         }
     }
 
+    /// The entry of the surface `id` of the tree of `root`, which lies at
+    /// `at` and is drawn at `dest` or its own size, clipped by `clip`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn entry(
+        &self,
+        id: SurfaceId,
+        root: SurfaceId,
+        buffer: BufferId,
+        at: (i32, i32),
+        dest: Option<(i32, i32)>,
+        s: &super::Surface,
+        clip: Option<(Rect, i32)>,
+    ) -> Shown {
+        let extent = self.extent(s);
+        let (width, height) = dest.unwrap_or(extent);
+
+        Shown {
+            surface: id,
+            root,
+            buffer,
+            x: at.0,
+            y: at.1,
+            width,
+            height,
+            extent,
+            source: s.current.viewport.source,
+            haze: s.current.materials.haze_rects(),
+            blur: s.current.materials.blur_rects(),
+            clip,
+        }
+    }
+
     /// The windows, bottom first, then the configured panels.
     pub fn shown(&self) -> Vec<Shown> {
         let screen = self.screen.unwrap_or((0, 0));
@@ -125,25 +157,8 @@ impl Server {
             .collect();
 
         let shown = |id, root, buffer, x, y, dest: Option<(i32, i32)>, s: &super::Surface| {
-            let extent = self.extent(s);
-            let (width, height) = dest.unwrap_or(extent);
             let clip = clips.get(&root).copied().filter(|_| s.role != Role::Popup);
-
-            Shown {
-                surface: id,
-                root,
-                buffer,
-                x,
-                y,
-                width,
-
-                height,
-                extent,
-                source: s.current.viewport.source,
-                haze: s.current.materials.haze_rects(),
-                blur: s.current.materials.blur_rects(),
-                clip,
-            }
+            self.entry(id, root, buffer, (x, y), dest, s, clip)
         };
 
         // The layers, bottom to top: those of the layer surfaces below the

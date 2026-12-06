@@ -634,7 +634,7 @@ impl Compositor {
             self.watch_acquires();
             // What the frame shows, and the cursor of the client under the
             // pointer.
-            let shown = self.server.borrow().shown();
+            let shown = self.server.borrow().shown_with_previews();
             // The fills over the gaps of tile groups, whose pictures are made
             // now, and whether frames must follow each other for them.
             let (gap_fills, fills_animating) = {

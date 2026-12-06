@@ -148,7 +148,8 @@ impl Server {
         let mut damage = Vec::new();
         let mut now = std::collections::BTreeMap::new();
 
-        for shown in self.shown() {
+        let list = self.shown();
+        for shown in &list {
             let Some(&buffer) = self.buffer_sizes.get(&shown.buffer) else {
                 continue;
             };
@@ -188,6 +189,7 @@ impl Server {
                 .map(|(_, &old)| old),
         );
         damage.append(&mut self.restacked);
+        damage.extend(self.preview_damage(&list));
         self.drawn = now;
         self.committed.clear();
         damage

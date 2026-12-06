@@ -5,6 +5,7 @@
 //! `gone` when the window is unmapped, and tells the renderer what to draw
 //! with `window_previews`.
 
+use super::scene::Shown;
 use super::{ClientId, ProtocolError, Rect, Request, Resource, Server, SurfaceId};
 use crate::wayland::protocols::{
     mikros_window_preview_manager_v1, mikros_window_preview_v1, wl_surface,
@@ -31,11 +32,28 @@ struct Preview {
 #[derive(Debug, Default)]
 pub(super) struct Previews {
     list: BTreeMap<(ClientId, ObjectId), Preview>,
+    /// Where each preview was drawn at the last `take_damage`: its
+    /// rectangle on the output, the frame of its window and its radius.
+    drawn: BTreeMap<(ClientId, ObjectId), (Rect, Rect, i32)>,
+}
+
+/// A preview that is drawn now: the entries of its window, scaled to fit
+/// its rectangle, and where in the entries of the shown surfaces they go.
+pub(super) struct Placed {
+    key: (ClientId, ObjectId),
+    /// The rectangle on the output, and the radius.
+    rect: Rect,
+    radius: i32,
+    frame: Rect,
+    /// The surfaces of the window's tree and their scaled entries.
+    surfaces: Vec<SurfaceId>,
+    entries: Vec<Shown>,
+    /// The index of the entry that the entries go after.
+    after: usize,
 }
 
 /// A window to draw in a rectangle of a surface of a part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(target_os = "mikros", allow(dead_code))]
 pub struct PreviewDraw {
     /// The surface of the part, and the rectangle in its coordinates.
     pub surface: SurfaceId,
@@ -181,7 +199,6 @@ impl Server {
     /// The windows to draw in rectangles of surfaces, in the order of the
     /// previews: those with a rectangle that has an area, whose window is
     /// mapped and whose surface exists.
-    #[cfg_attr(target_os = "mikros", allow(dead_code))]
     pub fn window_previews(&self) -> Vec<PreviewDraw> {
         self.previews
             .list
@@ -200,6 +217,146 @@ impl Server {
             })
             .collect()
     }
+
+    /// The previews that are drawn, each with the entries of its window
+    /// scaled uniformly to fit its rectangle, centered, clipped to the
+    /// rectangle with the radius of the preview, and the index in `base`,
+    /// the entries of `shown`, of the surface that holds the rectangle.
+    pub(super) fn preview_places(&self, base: &[Shown]) -> Vec<Placed> {
+        let windows = self.windows();
+        let mut placed = Vec::new();
+
+        for draw in self.window_previews() {
+            let Some(after) = base.iter().position(|e| e.surface == draw.surface) else {
+                continue;
+            };
+            let Some(window) = windows.iter().find(|w| w.surface == draw.window) else {
+                continue;
+            };
+            let frame = window.frame;
+            let Some(s) = self.surfaces.get(&window.surface) else {
+                continue;
+            };
+            let Some(buffer) = s.current.buffer else {
+                continue;
+            };
+            if frame.width <= 0 || frame.height <= 0 {
+                continue;
+            }
+
+            let make = |id, root, buffer, x, y, dest, s: &super::Surface| {
+                self.entry(id, root, buffer, (x, y), dest, s, None)
+            };
+            let dest = Some((frame.width, frame.height));
+            let own = make(
+                window.surface,
+                window.surface,
+                buffer,
+                frame.x,
+                frame.y,
+                dest,
+                s,
+            );
+            let mut tree = Vec::new();
+            self.push_tree(own, &make, &mut tree);
+
+            let rect = Rect {
+                x: base[after].x + draw.rect.x,
+                y: base[after].y + draw.rect.y,
+                ..draw.rect
+            };
+            let surfaces = tree.iter().map(|e| e.surface).collect();
+            let entries = fit(tree, frame, rect, draw.radius);
+            placed.push(Placed {
+                key: draw.object,
+                rect,
+                radius: draw.radius,
+                frame,
+                surfaces,
+                entries,
+                after,
+            });
+        }
+        placed
+    }
+
+    /// `shown` with the windows of the previews drawn in their rectangles,
+    /// above the content of the surface that holds each and below the
+    /// subsurfaces above it.
+    pub fn shown_with_previews(&self) -> Vec<Shown> {
+        let base = self.shown();
+        let mut placed = self.preview_places(&base);
+        if placed.is_empty() {
+            return base;
+        }
+
+        let mut out = Vec::with_capacity(base.len());
+        for (i, entry) in base.into_iter().enumerate() {
+            out.push(entry);
+            for p in placed.iter_mut().filter(|p| p.after == i) {
+                out.append(&mut p.entries);
+            }
+        }
+        out
+    }
+
+    /// The areas of the output to draw again for the previews, given the
+    /// entries `base` that `shown` returned: where a preview or its window
+    /// moved, changed size or went, and where a surface of its window was
+    /// committed. Call it before the commits are forgotten.
+    pub(super) fn preview_damage(&mut self, base: &[Shown]) -> Vec<Rect> {
+        let mut damage = Vec::new();
+        let mut now = BTreeMap::new();
+
+        for p in self.preview_places(base) {
+            let state = (p.rect, p.frame, p.radius);
+            let changed = self.previews.drawn.get(&p.key) != Some(&state)
+                || p.surfaces.iter().any(|s| self.committed.contains_key(s));
+
+            if changed {
+                damage.push(p.rect);
+                damage.extend(self.previews.drawn.get(&p.key).map(|d| d.0));
+            }
+            now.insert(p.key, state);
+        }
+
+        for (key, old) in &self.previews.drawn {
+            if !now.contains_key(key) {
+                damage.push(old.0);
+            }
+        }
+        self.previews.drawn = now;
+        damage
+    }
+}
+
+/// `tree`, the entries of the window of `frame`, scaled by the same factor
+/// in both directions to fit `rect`, centered in it and clipped to it with
+/// the radius `radius`, without the areas of the haze.
+fn fit(mut tree: Vec<Shown>, frame: Rect, rect: Rect, radius: i32) -> Vec<Shown> {
+    let scale = (f64::from(rect.width) / f64::from(frame.width))
+        .min(f64::from(rect.height) / f64::from(frame.height));
+    let left = f64::from(rect.x) + (f64::from(rect.width) - f64::from(frame.width) * scale) / 2.0;
+    let top = f64::from(rect.y) + (f64::from(rect.height) - f64::from(frame.height) * scale) / 2.0;
+    let to = |at: i32, start: i32, origin: f64| origin + f64::from(at - start) * scale;
+
+    for e in &mut tree {
+        let (x0, y0) = (
+            to(e.x, frame.x, left).round(),
+            to(e.y, frame.y, top).round(),
+        );
+        let x1 = to(e.x + e.width, frame.x, left).round();
+        let y1 = to(e.y + e.height, frame.y, top).round();
+
+        e.x = x0 as i32;
+        e.y = y0 as i32;
+        e.width = ((x1 - x0) as i32).max(1);
+        e.height = ((y1 - y0) as i32).max(1);
+        e.haze.clear();
+        e.blur.clear();
+        e.clip = Some((rect, radius));
+    }
+    tree
 }
 
 #[cfg(test)]
@@ -448,5 +605,122 @@ mod tests {
             assert!(!lists_manager(Some(roles)), "{roles:?}");
         }
         assert!(!lists_manager(None));
+    }
+
+    /// A part whose preview 11 of the window 1 lies in the rectangle `r` of
+    /// its surface 50, a panel at the top.
+    fn drawn_part(r: [u32; 4]) -> (Server, TestClient) {
+        let (mut server, client, handles) = setup(&["taskbar"]);
+        manager(&mut server, &client);
+        super::super::windows::tests::panel(
+            &mut server,
+            50,
+            super::super::panel::Edge::Top,
+            32,
+            false,
+        );
+        let c = server.client(client.id).unwrap();
+        c.objects.get_mut(&9).unwrap().resource = Resource::Surface(50);
+        create(&mut server, &client, 11, handles[0]);
+        set_rectangle(&mut server, &client, 11, r);
+        server.preview_committed(50);
+        (server, client)
+    }
+
+    fn frame_of(server: &Server, surface: SurfaceId) -> Rect {
+        server
+            .windows()
+            .iter()
+            .find(|w| w.surface == surface)
+            .unwrap()
+            .frame
+    }
+
+    #[test]
+    fn draws_the_window_scaled_to_fit_the_rectangle_after_the_surface_that_holds_it() {
+        let (server, _) = drawn_part([10, 20, 200, 100]);
+        let frame = frame_of(&server, 1);
+        let all = server.shown_with_previews();
+        let at = all.iter().position(|e| e.surface == 50).unwrap();
+        let part = &all[at];
+        let inside = &all[at + 1];
+        assert_eq!(inside.surface, 1);
+
+        let rect = Rect {
+            x: part.x + 10,
+            y: part.y + 20,
+            width: 200,
+            height: 100,
+        };
+        assert_eq!(inside.clip, Some((rect, 0)));
+        // 400 by 300 into 200 by 100 is a third, centered.
+        let scale = 100.0 / f64::from(frame.height);
+        let width = (f64::from(frame.width) * scale).round() as i32;
+        assert!((inside.width - width).abs() <= 1 && inside.height == 100);
+        assert!((inside.x - (rect.x + (200 - width) / 2)).abs() <= 1);
+        assert_eq!(inside.y, rect.y);
+        assert!(inside.haze.is_empty() && inside.blur.is_empty());
+        // The window itself is drawn where it was, too.
+        assert!(all.iter().filter(|e| e.surface == 1).count() >= 2);
+    }
+
+    #[test]
+    fn still_draws_a_minimized_window_and_nothing_without_a_rectangle() {
+        let (mut server, _) = drawn_part([0, 0, 100, 100]);
+        server.set_minimized(1, true);
+        assert!(server.shown().iter().all(|e| e.surface != 1));
+        assert_eq!(
+            server
+                .shown_with_previews()
+                .iter()
+                .filter(|e| e.surface == 1)
+                .count(),
+            1
+        );
+
+        let (server, _) = drawn_part([0, 0, 0, 100]);
+        assert_eq!(server.shown_with_previews().len(), server.shown().len());
+    }
+
+    #[test]
+    fn damages_the_rectangle_when_the_window_changes_or_the_preview_moves() {
+        let (mut server, client) = drawn_part([10, 20, 200, 100]);
+        server.take_damage();
+        assert!(server.take_damage().is_empty());
+        let part = server
+            .shown()
+            .iter()
+            .find(|e| e.surface == 50)
+            .map(|e| (e.x, e.y))
+            .unwrap();
+        let rect = |x, y| Rect {
+            x: part.0 + x,
+            y: part.1 + y,
+            width: 200,
+            height: 100,
+        };
+
+        // A commit of the window damages the rectangle.
+        server.committed.insert(
+            1,
+            vec![Rect {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            }],
+        );
+        assert!(server.take_damage().contains(&rect(10, 20)));
+        assert!(server.take_damage().is_empty());
+
+        // A move damages the old and the new place.
+        set_rectangle(&mut server, &client, 11, [30, 40, 200, 100]);
+        server.preview_committed(50);
+        let damage = server.take_damage();
+        assert!(damage.contains(&rect(10, 20)) && damage.contains(&rect(30, 40)));
+
+        // Its end damages the place.
+        client.send(&mut server, 11, 2, vec![]);
+        assert!(server.take_damage().contains(&rect(30, 40)));
     }
 }
