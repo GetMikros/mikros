@@ -31,6 +31,7 @@ mod material;
 mod panel;
 mod popup;
 mod presentation;
+mod preview;
 mod probe;
 mod resize;
 mod scene;
