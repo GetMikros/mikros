@@ -46,6 +46,10 @@ const GLOBAL_STATUS: &str = "i f spc shift-4 s t a t u s spc shift-1 equal spc 0
      shift-bracket_left spc e x i t spc shift-9 1 0 0 spc shift-equal spc shift-4 s t a t u s \
      shift-0 spc shift-bracket_right ret";
 
+/// What the service manager logs when the settings service ends by its own
+/// exit after the stop, and not by the signal (MIKSPEC-0108.R19).
+const SETTINGSVC_STOPPED: &str = "service settingsvc exited with code 0";
+
 const GLOBAL_DONE: &str = "the service org.example.daemon.idle of a package was removed";
 /// How many times the run's timeout the setup run may take. Its msh
 /// session also pages with less, asks for authorization twelve times,
@@ -104,7 +108,11 @@ const QUESTION: Duration = Duration::from_secs(1);
 // `services stop idle-service`, `services start idle-service` and
 // `services restart idle-service`, each with ada's password and
 // `if $status != 0 { exit 16 }`, 17 and 18: the start succeeds only when
-// the stopped service, which always restarts, stayed stopped.
+// the stopped service, which always restarts, stayed stopped; then
+// `services restart settingsvc` with ada's password and
+// `if $status != 0 { exit 21 }`, after which the runner waits for the
+// service manager to log that the settings service exited with code 0, and
+// not that it ended by a signal (MIKSPEC-0108.R19).
 
 // Then `permissions allow system.example user.camera.use` with ada's
 // password and `if $status != 0 { exit 19 }`; then `accounts add bob`,
@@ -132,7 +140,7 @@ const QUESTION: Duration = Duration::from_secs(1);
 /// What the runner types in ada's msh, each with what it then waits for;
 /// the comments above say what the keys do, in order.
 #[rustfmt::skip]
-const MSH_KEYS: [(&str, Then); 51] = [
+const MSH_KEYS: [(&str, Then); 54] = [
     ("y e s ret", Then::Job),
     ("ctrl-c", Then::Prompt),
     ("ctrl-l", Then::Free),
@@ -222,6 +230,17 @@ const MSH_KEYS: [(&str, Then); 51] = [
     ),
 
     (
+        "s e r v i c e s spc r e s t a r t spc s e t t i n g s v c ret",
+        Then::Asks,
+    ),
+    ("a d a minus p w ret", Then::Answer),
+    (
+        "i f spc shift-4 s t a t u s spc shift-1 equal spc 0 spc \
+         shift-bracket_left spc e x i t spc 2 1 spc shift-bracket_right ret",
+        Then::Logs(SETTINGSVC_STOPPED),
+    ),
+
+    (
         "p e r m i s s i o n s spc a l l o w spc s y s t e m dot e x a m p l e spc \
          u s e r dot c a m e r a dot u s e ret",
         Then::Asks,
@@ -308,6 +327,9 @@ const MSH_KEYS: [(&str, Then); 51] = [
 enum Then {
     /// A line that runs to its end: msh reports it, and waits for the next.
     Line,
+    /// Like `Line`, and then the runner waits for this record of the
+    /// service manager in the serial output.
+    Logs(&'static str),
     /// A line that starts a job that keeps the terminal.
     Job,
     /// A line that makes the console show the authorization screen.
@@ -431,6 +453,12 @@ impl Typing {
             Then::Line => {
                 self.line(keys);
                 self.ready();
+            }
+
+            Then::Logs(record) => {
+                self.line(keys);
+                self.ready();
+                self.steps.push(Step::Wait(record));
             }
 
             Then::Job => {
@@ -843,19 +871,41 @@ mod tests {
         let numbers: Vec<u32> = (1..=lines.len() as u32).collect();
         assert_eq!(lines, numbers, "the lines are numbered one after the other");
 
-        for n in 1..=12 {
+        for n in 1..=13 {
             let shown = markers.iter().position(|m| **m == Marker::shown(n));
             let ended = markers.iter().position(|m| **m == Marker::ended(n));
             assert!(shown < ended && shown.is_some(), "screen {n}");
         }
-        assert!(!markers.contains(&&Marker::shown(13)));
+        assert!(!markers.contains(&&Marker::shown(14)));
         assert_eq!(markers[0], &Marker::ready(0));
+    }
+
+    #[test]
+    fn the_runner_waits_for_the_exit_of_the_settings_service_after_its_restart() {
+        let steps = msh_steps();
+        let at = steps
+            .iter()
+            .position(|s| matches!(s, Step::Wait(line) if *line == SETTINGSVC_STOPPED))
+            .expect("a wait for the record");
+
+        // It follows the line that restarts the service and its status.
+        let restart = "s e r v i c e s spc r e s t a r t spc s e t t i n g s v c ret";
+        let keyed = steps[..at]
+            .iter()
+            .rposition(|s| matches!(s, Step::Keys(k) if *k == restart))
+            .expect("the restart line");
+        assert!(keyed < at && at - keyed <= 12, "{keyed} {at}");
+        assert!(SETTINGSVC_STOPPED.ends_with("exited with code 0"));
+        assert!(!SETTINGSVC_STOPPED.contains("signal"));
     }
 
     #[test]
     fn the_entries_that_are_lines_end_with_enter_and_the_last_one_ends_the_run() {
         for (keys, then) in MSH_KEYS {
-            let line = matches!(then, Then::Line | Then::Job | Then::Asks | Then::Last);
+            let line = matches!(
+                then,
+                Then::Line | Then::Logs(_) | Then::Job | Then::Asks | Then::Last
+            );
             assert!(!line || keys.ends_with(" ret"), "{keys}");
             assert!(!line || keys.contains("tab") || line_bytes(keys).is_some());
         }
