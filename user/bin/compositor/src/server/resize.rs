@@ -25,7 +25,7 @@ pub(super) struct Resize {
     /// The size that the client was last asked for.
     pub asked: (i32, i32),
     /// The slot that the window held at the press, which it keeps until the
-    /// first movement that changes its frame (MIKSPEC-0074.R63).
+    /// first movement that changes its frame (MIKSPEC-0110.R25).
     pub held: Option<super::tiles::Slot>,
 }
 
@@ -66,7 +66,7 @@ impl Server {
         };
 
         // A window that holds a slot keeps it until the first movement that
-        // changes its frame (MIKSPEC-0074.R63).
+        // changes its frame (MIKSPEC-0110.R25).
         let held = self.with_window(surface, |w| w.place.slot()).flatten();
 
         self.pointer.grab = Some(Grab::Resize(Resize {

@@ -1,4 +1,4 @@
-//! The layouts of the work area of an output (MIKSPEC-0074.R65): a tree of
+//! The layouts of the work area of an output (MIKSPEC-0110.R24): a tree of
 //! splits that divides the work area into at most four slots, with a gap
 //! between slots and at the edges. This module only works out rectangles;
 //! which window holds which slot is the business of the server.
@@ -50,7 +50,7 @@ impl Preset {
     ];
 }
 
-/// Where a slot lies in a layout, in the terms of MIKSPEC-0074.R65: the left
+/// Where a slot lies in a layout, in the terms of MIKSPEC-0110.R24: the left
 /// or right half, which is the first or the second part of a vertical split
 /// at the root when that part is a slot, the top or bottom half, which is
 /// the first or the second part of a horizontal split at the root when that
@@ -70,7 +70,7 @@ pub enum Place {
 
 impl Place {
     /// The preset that a window snapped to this place gets a new layout of,
-    /// and the number of its slot there (MIKSPEC-0074.R68).
+    /// and the number of its slot there (MIKSPEC-0110.R7).
     pub fn slot(self) -> (Preset, usize) {
         match self {
             Place::Left => (Preset::Halves, 0),
@@ -193,7 +193,7 @@ impl Layout {
     }
 
     /// The bounds of a group of default bounds for a work area of `area`:
-    /// the area inset by the gap at its edges (MIKSPEC-0074.R65).
+    /// the area inset by the gap at its edges (MIKSPEC-0110.R24).
     pub fn bounds(area: Rect) -> Rect {
         let (gx, gy) = (gap_in(area.width), gap_in(area.height));
         Rect {
@@ -290,7 +290,7 @@ impl Layout {
 
     /// Divides the slot number `index` in two at the ratio 1/2, side by side
     /// or one above the other, which makes the slots `index` and `index + 1`
-    /// of it (MIKSPEC-0074.R63). It says whether a slot was divided.
+    /// of it (MIKSPEC-0110.R25). It says whether a slot was divided.
     pub fn split_slot(&mut self, index: usize, direction: Direction) -> bool {
         fn find(node: &mut Node, index: &mut usize, direction: Direction) -> bool {
             match node {
@@ -397,7 +397,7 @@ impl Layout {
     /// Moves the gap of the split at `path` so that the middle of it is at
     /// `to`, along the axis of the split, as far as every window keeps the
     /// minimum size that `min` gives for the slot at a path
-    /// (MIKSPEC-0074.R63). It says whether the ratio changed.
+    /// (MIKSPEC-0110.R25). It says whether the ratio changed.
     pub fn drag_split(
         &mut self,
         path: &[bool],
@@ -581,7 +581,7 @@ fn min_extent(
 }
 
 /// The rectangle of a logical position and size, with each edge at the
-/// pixel nearest to it (MIKSPEC-0074.R65).
+/// pixel nearest to it (MIKSPEC-0110.R24).
 fn round(((x, y), (w, h)): Extent) -> Rect {
     let (left, top) = (x.round(), y.round());
     let (right, bottom) = ((x + w).round(), (y + h).round());

@@ -1,5 +1,5 @@
 //! Where a window that is snapped to a half or a quarter gets its slot
-//! (MIKSPEC-0074.R68): the first of seven rules that fits, which joins the
+//! (MIKSPEC-0110.R7): the first of seven rules that fits, which joins the
 //! tile group of the window or of another window instead of making a group
 //! of every snap.
 //!
@@ -18,7 +18,7 @@ use crate::server::layout::Direction;
 pub(super) struct SlotInfo {
     pub index: usize,
     /// Where the slot lies in a layout of default bounds, if it is a half or
-    /// a quarter (MIKSPEC-0074.R65).
+    /// a quarter (MIKSPEC-0110.R24).
     pub role: Option<Place>,
     pub holder: Option<SurfaceId>,
     /// The slot that is the other part of its split, when that part is a
@@ -45,7 +45,7 @@ impl GroupInfo {
     }
 }
 
-/// What a snap does, the first of the rules of MIKSPEC-0074.R68 that fits.
+/// What a snap does, the first of the rules of MIKSPEC-0110.R7 that fits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Choice {
     /// Nothing changes: a member with mates that no rule of its group fits.
@@ -75,7 +75,7 @@ pub(super) enum Choice {
 
 /// The slots that split in two give a part with the role `target`, a quarter:
 /// the role of the slot, the direction of the split and whether the part is
-/// the first (MIKSPEC-0074.R68).
+/// the first (MIKSPEC-0110.R7).
 fn splits_into(target: Place) -> [(Place, Direction, bool); 2] {
     use Direction::{Horizontal as H, Vertical as V};
     match target {
@@ -100,7 +100,7 @@ fn quarter(place: Place) -> bool {
 }
 
 /// The rules for the slot that a window holds, when the group has its
-/// default bounds (MIKSPEC-0074.R68): a half is split for a quarter of it,
+/// default bounds (MIKSPEC-0110.R7): a half is split for a quarter of it,
 /// a quarter is merged into its half when the other part is empty, and is
 /// kept when the other part holds a window.
 fn own_rules(target: Place, group: &GroupInfo, slot: &SlotInfo) -> Option<Choice> {
@@ -131,7 +131,7 @@ fn own_rules(target: Place, group: &GroupInfo, slot: &SlotInfo) -> Option<Choice
 }
 
 /// The quarters that a half holds, upper before lower and left before right
-/// (MIKSPEC-0074.R68).
+/// (MIKSPEC-0110.R7).
 fn inside(target: Place) -> &'static [Place] {
     match target {
         Place::Left => &[Place::UpperLeft, Place::LowerLeft],
@@ -142,7 +142,7 @@ fn inside(target: Place) -> &'static [Place] {
     }
 }
 
-/// The first rule of MIKSPEC-0074.R68 that fits for `window`, which gets a
+/// The first rule of MIKSPEC-0110.R7 that fits for `window`, which gets a
 /// slot with the role `target`. `groups` are the candidate groups: the group
 /// of the window first, when it has one, and the top group. A window that is
 /// `maximized` is given no rule for its own slot, and one that is `torn` by a
@@ -260,7 +260,7 @@ pub(super) fn decide(
 
 impl Server {
     /// The groups that a window of `surface` may be given a slot of
-    /// (MIKSPEC-0074.R68): the group of the window first, when it has one, and
+    /// (MIKSPEC-0110.R7): the group of the window first, when it has one, and
     /// the top group, which is the group, other than that, with no minimized,
     /// maximized or fullscreen window and the highest window among such
     /// groups, when no window above that one overlaps its bounds, the window
@@ -325,20 +325,20 @@ impl Server {
     }
 
     /// Gives the window of `surface` a slot with the role `target`, by the
-    /// rules of MIKSPEC-0074.R68: it joins a group instead of making a new
+    /// rules of MIKSPEC-0110.R7: it joins a group instead of making a new
     /// one wherever a rule allows it.
     pub fn place_window(&mut self, surface: SurfaceId, target: Place) {
         self.place_window_with(surface, target, false);
     }
 
     /// Does `place_window` for a window that was `torn` by a drag, which is
-    /// no member with mates (MIKSPEC-0074.R63).
+    /// no member with mates (MIKSPEC-0110.R25).
     pub fn place_window_with(&mut self, surface: SurfaceId, target: Place, torn: bool) {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return;
         };
         // A snap ends the maximized or the fullscreen state of a window
-        // (MIKSPEC-0074.R68).
+        // (MIKSPEC-0110.R7).
         let maximized = xdg.maximized || xdg.fullscreen;
 
         let own = self.with_window(surface, |w| w.place.slot()).flatten();
@@ -597,7 +597,7 @@ mod tests {
         server.raise(1);
         // The window 2 joins the group, and the window 3 lies between it and
         // the group: the window 2 goes directly above the window 1, so no
-        // window lies between the windows of the group (MIKSPEC-0074.R66).
+        // window lies between the windows of the group (MIKSPEC-0110.R6).
         server.place_window(2, Place::Right);
         assert_eq!(server.windows.tiles.count(), 1);
         assert!(server.groups_are_contiguous());
@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn a_window_above_the_group_separates_it_from_a_new_snap() {
-        // A free window above the group is a barrier (MIKSPEC-0074.R68).
+        // A free window above the group is a barrier (MIKSPEC-0110.R7).
         let mut server = server(&[1, 2, 3]);
         server.place_window(1, Place::Left);
         server.raise(1);
@@ -867,7 +867,7 @@ mod tests {
         server.raise(2);
 
         // Moved a little, the window is in its slot again, and a torn one
-        // leaves its group with the frame that it has (MIKSPEC-0110.R5).
+        // leaves its group with the frame that it has (MIKSPEC-0110.R25).
         server.move_window(2, 700, 40);
         server.end_in_place(2, false);
         assert_eq!(server.windows.tiles.count(), 1);
@@ -922,7 +922,7 @@ mod tests {
 
         // A free window is raised between the two members, and the member
         // released over the top of its own slot is next to its group again
-        // (MIKSPEC-0074.R66).
+        // (MIKSPEC-0110.R6).
         server.raise(3);
         server.raise(2);
         server.end_in_place(2, false);
@@ -1047,7 +1047,7 @@ mod tests {
 
         // The pointer goes down over the panel and to the right: the window
         // stops with its anchor at the bottom of the work area, and goes on
-        // along the other axis (MIKSPEC-0110.R3).
+        // along the other axis (MIKSPEC-0110.R18).
         server.pointer_motion(900.0, 790.0, 2);
         let moved = frame(&server, 1);
         assert_eq!(moved.y, 752 - 12);

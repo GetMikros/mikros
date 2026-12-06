@@ -1,4 +1,4 @@
-//! The slots of tile groups (MIKSPEC-0074.R65, MIKSPEC-0074.R63): which window
+//! The slots of tile groups (MIKSPEC-0110.R24, MIKSPEC-0110.R25): which window
 //! holds which slot of which layout, and the snapping of a window to a slot
 //! by the shortcuts of Super and an arrow and by a drag to an edge or a
 //! corner of the output.
@@ -9,7 +9,7 @@ use super::{Rect, Server, SurfaceId};
 use std::cell::{Cell, RefCell};
 
 /// The depth of the zones along the edges of an output in which a moved
-/// window has a snap target, in logical pixels (MIKSPEC-0110.R10).
+/// window has a snap target, in logical pixels (MIKSPEC-0110.R21).
 const ZONE: i32 = 8;
 
 /// A slot of a group: the number of the group and of the slot in the order
@@ -65,7 +65,7 @@ impl Tiles {
         }
     }
 
-    /// Empties `slot`; a group without a window ends (MIKSPEC-0074.R63).
+    /// Empties `slot`; a group without a window ends (MIKSPEC-0110.R25).
     pub(super) fn vacate(&self, slot: Slot) {
         let mut groups = self.groups.borrow_mut();
         if let Some(group) = groups.iter_mut().find(|g| g.id == slot.group)
@@ -89,7 +89,7 @@ impl Tiles {
     /// The gaps of every group that have a handle: those whose two parts
     /// both hold a window in some slot, with the number of the group. A gap
     /// that lies next to nothing but empty slots has none
-    /// (MIKSPEC-0074.R63).
+    /// (MIKSPEC-0110.R25).
     pub(super) fn handle_gaps(&self, area: Rect) -> Vec<(u32, super::layout::Gap)> {
         let groups = self.groups.borrow();
         let mut out = Vec::new();
@@ -115,7 +115,7 @@ impl Tiles {
 
     /// Drags the gap of the split at `path` of the group `group` to `to`,
     /// as far as every window keeps the minimum size that `min` gives for it
-    /// (MIKSPEC-0074.R63). It says whether the layout changed.
+    /// (MIKSPEC-0110.R25). It says whether the layout changed.
     pub(super) fn drag(
         &self,
         group: u32,
@@ -143,7 +143,7 @@ impl Tiles {
 
     /// Moves the gap of the innermost split of direction `direction` around
     /// the slot `slot` by `delta` pixels, as far as every window keeps the
-    /// minimum size that `min` gives (MIKSPEC-0074.R63). It returns the group
+    /// minimum size that `min` gives (MIKSPEC-0110.R25). It returns the group
     /// when the layout changed.
     pub(super) fn nudge(
         &self,
@@ -245,7 +245,7 @@ impl Tiles {
     }
 
     /// What the rules for a snap see of every group, for a work area of
-    /// `area` (MIKSPEC-0074.R68).
+    /// `area` (MIKSPEC-0110.R7).
     pub(super) fn infos(&self, area: Rect) -> Vec<super::snaps::GroupInfo> {
         use super::snaps::{GroupInfo, SlotInfo};
         let groups = self.groups.borrow();
@@ -342,7 +342,7 @@ impl Tiles {
 /// minimum size that the client set is larger, as large as that in each
 /// dimension in which it is, with the slot's upper left corner, moved toward
 /// the upper left as far as it needs so that it stays in `area`
-/// (MIKSPEC-0074.R65).
+/// (MIKSPEC-0110.R24).
 pub(super) fn frame_in(slot: Rect, min: (i32, i32), area: Rect) -> Rect {
     let mut frame = Rect {
         width: slot.width.max(min.0),
@@ -424,7 +424,7 @@ fn along(at: i64, length: i64) -> Along {
 /// between the first and the last quarter, along the top edge the maximization
 /// in the same part, and the quarter of a corner along the first or the last
 /// quarter of each of the two edges that meet there, which takes precedence;
-/// the bottom edge gives no other target (MIKSPEC-0110.R10).
+/// the bottom edge gives no other target (MIKSPEC-0110.R21).
 pub fn target_at(point: (i32, i32), screen: (i32, i32)) -> Option<Target> {
     let (x, y) = (i64::from(point.0), i64::from(point.1));
     let (width, height) = (i64::from(screen.0), i64::from(screen.1));
@@ -465,7 +465,7 @@ pub fn target_at(point: (i32, i32), screen: (i32, i32)) -> Option<Target> {
 
 impl Server {
     /// Takes the window of `surface` out of its slot, so that it is no longer
-    /// snapped (MIKSPEC-0074.R65).
+    /// snapped (MIKSPEC-0110.R24).
     pub(super) fn unsnap(&self, surface: SurfaceId) {
         if let Some(slot) = self.with_window(surface, |w| w.place.untile()).flatten() {
             self.windows.tiles.vacate(slot);
@@ -483,7 +483,7 @@ impl Server {
     }
 
     /// The other windows of the tile group of the window of `surface`
-    /// (MIKSPEC-0074.R63).
+    /// (MIKSPEC-0110.R25).
     pub(super) fn group_mates(&self, surface: SurfaceId) -> Vec<SurfaceId> {
         let Some(slot) = self.with_window(surface, |w| w.place.slot()).flatten() else {
             return Vec::new();
@@ -494,7 +494,7 @@ impl Server {
     }
 
     /// Minimizes or restores the window of `surface` and every window of its
-    /// tile group (MIKSPEC-0074.R63).
+    /// tile group (MIKSPEC-0110.R25).
     pub fn set_minimized(&mut self, surface: SurfaceId, minimized: bool) {
         let mut all = self.group_mates(surface);
         all.push(surface);
@@ -517,7 +517,7 @@ impl Server {
 
     /// Restores the window that was minimized last of those that still are,
     /// with every window of its tile group, raises it and gives it the
-    /// keyboard focus, and says whether there was one (MIKSPEC-0074.R68).
+    /// keyboard focus, and says whether there was one (MIKSPEC-0110.R7).
     pub(super) fn restore_last_minimized(&mut self) -> bool {
         let last = self
             .windows
@@ -559,7 +559,7 @@ impl Server {
 
     /// Snaps the window of `surface` to `place`, a slot of a new layout of
     /// two columns or of four quarters, which keeps the frame it had to
-    /// restore (MIKSPEC-0074.R65, MIKSPEC-0074.R68). It leaves the group it
+    /// restore (MIKSPEC-0110.R24, MIKSPEC-0110.R7). It leaves the group it
     /// was in.
     pub fn snap_window(&mut self, surface: SurfaceId, place: Place) {
         self.snap_to_layout(surface, place);
@@ -660,7 +660,7 @@ impl Server {
 
     /// The half or the quarter that the window of `surface` is in, when it
     /// is in a slot and not maximized or fullscreen; for the shortcuts of
-    /// Super and an arrow any other window is in none (MIKSPEC-0074.R68).
+    /// Super and an arrow any other window is in none (MIKSPEC-0110.R7).
     fn role_for_keys(&self, surface: SurfaceId) -> Option<Place> {
         let state = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref())?;
         if state.maximized || state.fullscreen {
@@ -672,7 +672,7 @@ impl Server {
     /// The effect of Super and Up on the window of `surface`: nothing in the
     /// top half or an upper quarter, the upper quarter for a window in a
     /// half on a side, the half for one in a lower quarter, and the top
-    /// half for any other window (MIKSPEC-0074.R68).
+    /// half for any other window (MIKSPEC-0110.R7).
     pub(super) fn super_up(&mut self, surface: SurfaceId) {
         let target = match self.role_for_keys(surface) {
             Some(Place::Top | Place::UpperLeft | Place::UpperRight) => return,
@@ -687,7 +687,7 @@ impl Server {
     /// The effect of Super and Down: nothing in the bottom half or a lower
     /// quarter, the lower quarter for a window in a half on a side, the half
     /// for one in an upper quarter, and the bottom half for any other window
-    /// (MIKSPEC-0074.R68).
+    /// (MIKSPEC-0110.R7).
     pub(super) fn super_down(&mut self, surface: SurfaceId) {
         let target = match self.role_for_keys(surface) {
             Some(Place::Bottom | Place::LowerLeft | Place::LowerRight) => return,
@@ -700,7 +700,7 @@ impl Server {
     }
 
     /// The effect of Super and Left or Right: the window snaps to that half
-    /// (MIKSPEC-0074.R68).
+    /// (MIKSPEC-0110.R7).
     pub(super) fn super_side(&mut self, surface: SurfaceId, place: Place) {
         self.place_window(surface, place);
     }
@@ -936,7 +936,7 @@ pub(super) mod tests {
         let before = frame(&server, 2);
 
         // A press on the left edge of the window 2, and its release without
-        // a movement: nothing changes (MIKSPEC-0074.R63).
+        // a movement: nothing changes (MIKSPEC-0110.R25).
         server.pointer_motion(640.0, 300.0, 1);
         server.pointer_button(0x110, true, 2);
         assert!(server.pointer.handle().is_none());
@@ -1003,7 +1003,7 @@ pub(super) mod tests {
         for id in [1, 2, 3] {
             server.remember_focus(id);
         }
-        // Last focus 3, 2, 1: each window is an entry (MIKSPEC-0074.R68).
+        // Last focus 3, 2, 1: each window is an entry (MIKSPEC-0110.R7).
         assert_eq!(server.switch_order(), [3, 2, 1]);
         server.remember_focus(1);
         assert_eq!(server.switch_order(), [1, 3, 2]);

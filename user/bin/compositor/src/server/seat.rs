@@ -1131,7 +1131,7 @@ mod tests {
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
         // The first quarter of the top edge is the corner's, the maximization
-        // starts at 320 of 1280 (MIKSPEC-0110.R10).
+        // starts at 320 of 1280 (MIKSPEC-0110.R21).
         server.pointer_motion(100.0, 0.0, 4);
         server.pointer_button(0x110, false, 5);
 
@@ -1220,7 +1220,7 @@ mod tests {
         assert_eq!(frame(&server), (643, 6, 631, 391));
 
         // Maximizing keeps the slot and the group, and the same key puts the
-        // window back in its slot (MIKSPEC-0074.R68).
+        // window back in its slot (MIKSPEC-0110.R7).
         chord(&mut server, &[125, 33]);
         assert!(server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(server.windows.tiles.count(), 1);
@@ -1255,7 +1255,7 @@ mod tests {
         // its free frame, the pointer keeping its relative place in it, and
         // is released in the gap between the slots, so that it leaves its
         // group and is a free window with the frame that it has
-        // (MIKSPEC-0074.R63).
+        // (MIKSPEC-0110.R25).
         server.pointer_motion(640.0, 300.0, 4);
         assert_eq!(frame(&server), (590, 275, 100, 50));
         server.pointer_button(0x110, false, 5);
@@ -1272,7 +1272,7 @@ mod tests {
         chord(&mut server, &[125, 106]);
         assert_eq!(frame(&server), (643, 6, 631, 788));
         // The left slot of its group is empty: the target of the left edge
-        // gives it that slot (MIKSPEC-0110.R10).
+        // gives it that slot (MIKSPEC-0110.R21).
         server.pointer_motion(900.0, 400.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
@@ -1294,7 +1294,7 @@ mod tests {
         chord(&mut server, &[125, 106]);
         // No snap target lies over the empty slot, and the move is long
         // enough to tear the window: it floats where it is released
-        // (MIKSPEC-0110.R5).
+        // (MIKSPEC-0110.R25).
         server.pointer_motion(900.0, 400.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);

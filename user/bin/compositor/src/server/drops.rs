@@ -1,5 +1,5 @@
 //! Where a window goes when a move ends where no snap target gives it a
-//! placement (MIKSPEC-0110.R5): into its own slot again, or out of its
+//! placement (MIKSPEC-0110.R25): into its own slot again, or out of its
 //! group.
 
 use super::layout::Direction;
@@ -37,7 +37,7 @@ impl Server {
     /// Takes the window of `surface` out of its slot without ending the
     /// slot's hold, which another window has taken: it keeps the frame that
     /// it has, and not the one that it had before it was snapped
-    /// (MIKSPEC-0074.R65).
+    /// (MIKSPEC-0110.R24).
     fn free_from_slot(&mut self, surface: SurfaceId) {
         self.with_window(surface, |w| w.place.reset());
     }
@@ -51,7 +51,7 @@ impl Server {
 
     /// The window of `surface` takes `slot`, and the window that was in it,
     /// if any, the slot that the first held or, if it held none, leaves its
-    /// group (MIKSPEC-0074.R63).
+    /// group (MIKSPEC-0110.R25).
     pub(super) fn take_slot(&mut self, surface: SurfaceId, slot: Slot) {
         let held = self.with_window(surface, |w| w.place.slot()).flatten();
         let occupant = self.windows.tiles.occupant(slot).filter(|&o| o != surface);
@@ -118,7 +118,7 @@ impl Server {
     /// Ends the move of the window of `surface` where no snap target gives it
     /// a placement: a window that was not torn and holds a slot is in it
     /// again, and a torn one is a floating window with the frame that it has
-    /// and leaves its group (MIKSPEC-0110.R5). A window that holds no slot
+    /// and leaves its group (MIKSPEC-0110.R25). A window that holds no slot
     /// stays where it is.
     pub(super) fn end_in_place(&mut self, surface: SurfaceId, torn: bool) {
         let holds = self.with_window(surface, |w| w.place.slot().is_some());

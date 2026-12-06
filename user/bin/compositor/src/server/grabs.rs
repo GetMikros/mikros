@@ -1,4 +1,4 @@
-//! Moving windows with the pointer (MIKSPEC-0074.R8): by dragging with the
+//! Moving windows with the pointer (MIKSPEC-0110.R18): by dragging with the
 //! primary button while Super is held, and through `xdg_toplevel.move`. While
 //! a window is moved, the pointer moves it and its client gets no pointer
 //! events, and the compositor keeps at least 32 pixels of the window's top
@@ -31,7 +31,7 @@ pub(super) const INSIDE: i32 = 6;
 
 /// How far in a straight line a window of a tile group that is moved must
 /// go from where the move started to be torn, in logical pixels
-/// (MIKSPEC-0074.R63).
+/// (MIKSPEC-0110.R25).
 const TEAR: i64 = 96;
 const CORNER: i32 = 24;
 
@@ -43,10 +43,10 @@ pub(super) struct Move {
     offset: (i32, i32),
     pub button: u32,
     /// Where the pointer was when the move started, from which a window of a
-    /// tile group is torn at 96 pixels (MIKSPEC-0074.R63).
+    /// tile group is torn at 96 pixels (MIKSPEC-0110.R25).
     from: (i32, i32),
     /// Whether the window has been torn: from the moment that the pointer
-    /// was 96 pixels from `from` until the move ends (MIKSPEC-0074.R63).
+    /// was 96 pixels from `from` until the move ends (MIKSPEC-0110.R25).
     torn: bool,
 }
 
@@ -182,7 +182,7 @@ impl Server {
                 }
             }
             // A move that ends without a release: a torn window of a slot
-            // goes back to it (MIKSPEC-0074.R63).
+            // goes back to it (MIKSPEC-0110.R25).
             Some(Grab::Move(moving)) => self.cancel_move(moving),
             None => {}
         }
@@ -191,7 +191,7 @@ impl Server {
     /// A move ends without a release, because its pointer went away: the
     /// window is where it is and snaps to nothing, so that a window that was
     /// not torn is in its slot and a torn one floats (MIKSPEC-0074.R31,
-    /// MIKSPEC-0110.R5), and the probe of its tear ends (MIKSPEC-0074.R70).
+    /// MIKSPEC-0110.R25), and the probe of its tear ends (MIKSPEC-0074.R70).
     fn cancel_move(&mut self, moving: Move) {
         self.end_in_place(moving.surface, moving.torn);
         self.end_move_probe(moving.surface, false);
@@ -233,7 +233,7 @@ impl Server {
     /// from where the move started, and keeps it torn until the move ends.
     /// A window that holds a slot then gets the size of its frame when it
     /// was last free, with the pointer at the same relative place in it
-    /// (MIKSPEC-0074.R63). It says the move and the frame of the window.
+    /// (MIKSPEC-0110.R25). It says the move and the frame of the window.
     fn tear_at_distance(&mut self, moving: Move, window: Window) -> (Move, Rect) {
         let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
         let (dx, dy) = (i64::from(px - moving.from.0), i64::from(py - moving.from.1));
@@ -297,7 +297,7 @@ impl Server {
 
     /// Gives the window that `moving` moves the size of `free`, with the
     /// pointer at the same relative place in it as in its frame `from`, and
-    /// asks its client for the size (MIKSPEC-0074.R63).
+    /// asks its client for the size (MIKSPEC-0110.R25).
     fn take_free_size(
         &mut self,
         mut moving: Move,
@@ -340,7 +340,7 @@ impl Server {
         self.pointer.grab = None;
         let sent_before = self.last_sent(moving.surface);
         // A window released at a snap target of the output is snapped or
-        // maximized (MIKSPEC-0110.R10).
+        // maximized (MIKSPEC-0110.R21).
         let screen = self.screen.unwrap_or((0, 0));
 
         match target_at((self.pointer.x as i32, self.pointer.y as i32), screen) {
@@ -350,7 +350,7 @@ impl Server {
                     .flatten();
                 self.place_window_with(moving.surface, place, moving.torn);
                 // A target that gives no placement leaves a window that was
-                // not torn in its slot (MIKSPEC-0110.R5).
+                // not torn in its slot (MIKSPEC-0110.R25).
                 let now = self
                     .with_window(moving.surface, |w| w.place.slot())
                     .flatten();
@@ -402,7 +402,7 @@ fn scaled_offset(offset: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
 /// `anchor` from its origin: on each axis the position that puts the pointer
 /// there, but not so far that the anchor leaves the work area `area`, so that
 /// the window stops along an axis at the boundary and still moves along the
-/// other one (MIKSPEC-0110.R3). Without a work area, as before an output is
+/// other one (MIKSPEC-0110.R18). Without a work area, as before an output is
 /// set, nothing is clamped.
 fn clamp_to_anchor(pointer: (i32, i32), anchor: (i32, i32), area: Rect) -> (i32, i32) {
     if area.width <= 0 || area.height <= 0 {

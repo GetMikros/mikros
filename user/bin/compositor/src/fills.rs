@@ -1,8 +1,8 @@
 //! The pictures of the fills over the gaps of tile groups
-//! (MIKSPEC-0074.R63): around the gap a soft shadow, over it nothing, so
+//! (MIKSPEC-0110.R25): around the gap a soft shadow, over it nothing, so
 //! that the haze that the shader puts under it shows, and in its middle the
 //! indicator of the handle, 3 logical pixels wide and 60 long
-//! (MIKSPEC-0074.R63).
+//! (MIKSPEC-0110.R25).
 
 /// How far the shadow reaches beyond the fill, in pixels.
 pub const MARGIN: i32 = 12;

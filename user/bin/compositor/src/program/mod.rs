@@ -893,7 +893,7 @@ impl Compositor {
                     .collect();
 
                 // The fill over a gap lies directly above the last layer of
-                // the window that it is above (MIKSPEC-0074.R63).
+                // the window that it is above (MIKSPEC-0110.R25).
                 let margin = fills::MARGIN;
                 let fill_areas: Vec<[Rounded; 1]> = gap_fills
                     .iter()

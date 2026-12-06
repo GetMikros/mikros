@@ -34,7 +34,7 @@ pub(super) enum Placement {
     /// Not in a slot, but maximized or fullscreen, with the frame in which
     /// it was last free, which it goes back to.
     Away { free: Option<Rect> },
-    /// In `slot` of a layout (MIKSPEC-0074.R65), with the frame in which it
+    /// In `slot` of a layout (MIKSPEC-0110.R24), with the frame in which it
     /// was last free.
     Tiled {
         slot: super::tiles::Slot,
@@ -107,7 +107,7 @@ pub struct Window {
     pub minimized: bool,
     /// The slot that the window holds, until it is moved, resized,
     /// maximized or restored, and the frame that it goes back to
-    /// (MIKSPEC-0074.R65).
+    /// (MIKSPEC-0110.R24).
     pub(super) place: Placement,
     /// Whether the window demands attention: it was mapped below the
     /// focused window, and has not had the keyboard focus since.
@@ -130,13 +130,13 @@ pub(super) struct Windows {
     /// The windows that were mapped and are to get the keyboard focus.
     to_focus: RefCell<Vec<SurfaceId>>,
     /// The windows that were minimized, in the order of the minimizing, the
-    /// last one last (MIKSPEC-0074.R68).
+    /// last one last (MIKSPEC-0110.R7).
     pub(super) minimized: RefCell<Vec<SurfaceId>>,
 }
 
 /// The place at which a window may be put into `stack`, which is `at` unless
 /// that lies between two windows of a tile group: a window goes below the
-/// whole group, never between its windows (MIKSPEC-0074.R66).
+/// whole group, never between its windows (MIKSPEC-0110.R6).
 fn outside_group(stack: &[Window], at: usize) -> usize {
     let group_of = |i: usize| stack.get(i)?.place.slot().map(|s| s.group);
     let between = at > 0 && group_of(at - 1).is_some() && group_of(at - 1) == group_of(at);
@@ -350,7 +350,7 @@ impl Server {
                 if let Some(corner) = corner {
                     // A window that holds a slot keeps it and its group
                     // while it is maximized or fullscreen
-                    // (MIKSPEC-0074.R68, MIKSPEC-0074.R67).
+                    // (MIKSPEC-0110.R7, MIKSPEC-0074.R67).
                     w.place.keep(before);
                     (w.frame.x, w.frame.y) = corner;
                     // The size is the buffer's, which the client draws
@@ -363,7 +363,7 @@ impl Server {
                 true
             }
             None => {
-                // A closed window leaves its slot empty (MIKSPEC-0074.R63).
+                // A closed window leaves its slot empty (MIKSPEC-0110.R25).
                 if let Some(slot) = w.place.slot() {
                     self.windows.tiles.vacate(slot);
                 }
@@ -438,7 +438,7 @@ impl Server {
     }
 
     /// Whether the windows of every tile group are next to each other in the
-    /// stacking order (MIKSPEC-0074.R66).
+    /// stacking order (MIKSPEC-0110.R6).
     pub(super) fn groups_are_contiguous(&self) -> bool {
         let stack = self.windows.stack.borrow();
         let groups: Vec<Option<u32>> = stack
@@ -457,7 +457,7 @@ impl Server {
 
     /// Puts the window of `surface` directly above the highest of the other
     /// windows of the tile group that it holds a slot of, when it has mates
-    /// (MIKSPEC-0074.R66).
+    /// (MIKSPEC-0110.R6).
     pub(super) fn gather_group(&self, surface: SurfaceId) {
         self.windows();
         let mut stack = self.windows.stack.borrow_mut();
@@ -541,7 +541,7 @@ impl Server {
         let before: Vec<SurfaceId> = self.windows().iter().map(|w| w.surface).collect();
 
         // The windows of its tile group go up with it, below it, in the order
-        // they had (MIKSPEC-0074.R63).
+        // they had (MIKSPEC-0110.R25).
         let mates = self.group_mates(surface);
         let in_group = |w: &Window| {
             mates.contains(&w.surface) || mates.iter().any(|&m| self.is_descendant(w.surface, m))

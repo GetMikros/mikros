@@ -15,12 +15,12 @@ pub(super) enum Case {
     /// The end of the maximized state (MIKSPEC-0074.R58).
     Unmaximize,
     /// Super and R, which takes a window out of its slot or maximized state
-    /// (MIKSPEC-0074.R68).
+    /// (MIKSPEC-0110.R7).
     Restore,
     /// The end of the fullscreen state of a window that holds no slot
     /// (MIKSPEC-0074.R67).
     LeaveFullscreen,
-    /// The tear of a window that holds a slot (MIKSPEC-0074.R63).
+    /// The tear of a window that holds a slot (MIKSPEC-0110.R25).
     Tear,
     /// The start of a move of a maximized window (MIKSPEC-0074.R58).
     MoveStart,
