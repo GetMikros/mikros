@@ -49,6 +49,39 @@ pub(super) struct Tiled {
     pub origin: (i32, i32),
 }
 
+impl Tiled {
+    /// The lines along the edges `edges` with the positions that a pointer
+    /// `delta` from the origin gives them.
+    fn targets(&self, edges: u32, delta: (i32, i32), area: Rect) -> Vec<(Axis, usize, i32)> {
+        let by = |axis| {
+            if axis == Axis::Vertical {
+                delta.0
+            } else {
+                delta.1
+            }
+        };
+        lines_of_edges(&self.grid, self.cells, edges)
+            .into_iter()
+            .map(|(axis, index)| {
+                (
+                    axis,
+                    index,
+                    self.grid.line_position(axis, index, area) + by(axis),
+                )
+            })
+            .collect()
+    }
+
+    /// Goes on from `current`, the grid of the group, when it is not the
+    /// one that the grab wrote last, from the pointer's last place.
+    fn rebase(&mut self, current: Option<Grid>) {
+        if let Some(current) = current.filter(|g| *g != self.written) {
+            self.grid = current;
+            self.origin = self.last;
+        }
+    }
+}
+
 /// The lines along the edges `edges` of the region `cells` of `grid`: an
 /// edge of the bounds has none (MIKSPEC-0110.R25).
 fn lines_of_edges(grid: &Grid, cells: Cells, edges: u32) -> Vec<(Axis, usize)> {
@@ -177,31 +210,9 @@ impl Server {
         // A line that the keyboard moved since the last motion stays there:
         // the resize goes on from the group's grid and the pointer's last place.
         let mut tiled = tiled;
-        if let Some(current) = self
-            .windows
-            .tiles
-            .grid(tiled.group)
-            .filter(|g| *g != tiled.written)
-        {
-            tiled.grid = current;
-            tiled.origin = tiled.last;
-        }
+        tiled.rebase(self.windows.tiles.grid(tiled.group));
         let delta = (at.0 - tiled.origin.0, at.1 - tiled.origin.1);
-        let lines: Vec<(Axis, usize, i32)> = lines_of_edges(&tiled.grid, tiled.cells, resize.edges)
-            .into_iter()
-            .map(|(axis, index)| {
-                let by = if axis == Axis::Vertical {
-                    delta.0
-                } else {
-                    delta.1
-                };
-                (
-                    axis,
-                    index,
-                    tiled.grid.line_position(axis, index, area) + by,
-                )
-            })
-            .collect();
+        let lines = tiled.targets(resize.edges, delta, area);
         self.move_group_line(tiled.group, &tiled.grid, &lines);
         tiled.written = self.windows.tiles.grid(tiled.group).unwrap_or(tiled.grid);
         tiled.last = at;
