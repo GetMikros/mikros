@@ -9,6 +9,7 @@ mod memory;
 mod preferences;
 mod registry;
 mod state;
+mod stop;
 
 use crate::disk::Disk;
 use mikros_prefs::engine::{Engine, Persist, WriteError};
@@ -169,6 +170,11 @@ async fn maintain(state: Shared, reactor: Reactor) {
 }
 
 pub fn main() -> ExitCode {
+    // The first thing that the service does, before any other thread could
+    // exist: `TERM` stays pending for the stop task instead of ending the
+    // process wherever it is (MIKSPEC-0108.R19).
+    stop::hold_term();
+
     let Some(provider) = startup::take_handle(PROVIDER, 0) else {
         return ExitCode::FAILURE;
     };
@@ -197,6 +203,7 @@ pub fn main() -> ExitCode {
     let asker = Rc::new(broker::Asker::new(directory, reactor.clone()));
 
     spawner.spawn(maintain(state.clone(), reactor.clone()));
+    spawner.spawn(stop::wait(reactor.clone()));
     let provider = ProviderAsyncServer::new(ServerEnd::<Provider>::new(provider), reactor.clone());
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
