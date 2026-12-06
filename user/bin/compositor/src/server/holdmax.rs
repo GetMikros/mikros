@@ -311,4 +311,60 @@ mod tests {
         server.end_grabs();
         assert!(!server.surfaces.contains_key(&3));
     }
+
+    const ESCAPE: u32 = 1;
+
+    fn frame(server: &Server, id: SurfaceId) -> super::super::Rect {
+        server
+            .windows()
+            .into_iter()
+            .find(|w| w.surface == id)
+            .unwrap()
+            .frame
+    }
+
+    #[test]
+    fn escape_during_a_move_ends_it_and_handles_the_request() {
+        let mut server = server();
+        moving(&mut server);
+        server.maximize_requested(3, true);
+        server.pointer_motion(500.0, 450.0, 2);
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert!(server.pointer.moving().is_none());
+        assert!(maximized(&server, 3));
+    }
+
+    #[test]
+    fn escape_during_a_move_puts_a_floating_window_back_where_it_began() {
+        let mut server = server();
+        let began = frame(&server, 3);
+        moving(&mut server);
+        server.pointer_motion(500.0, 450.0, 2);
+        assert_ne!(frame(&server, 3), began);
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert_eq!(frame(&server, 3), began);
+        // The release of the key is the compositor's too.
+        assert!(server.keyboard.swallowed.contains(&ESCAPE));
+    }
+
+    #[test]
+    fn escape_during_a_move_puts_a_torn_window_back_in_its_slot() {
+        let mut server = server();
+        let began = frame(&server, 1);
+        server.pointer_motion(200.0, 300.0, 1);
+        server.start_move(1, BTN_LEFT);
+        server.pointer_motion(600.0, 500.0, 2);
+        server.pointer_motion(900.0, 600.0, 3);
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert!(server.pointer.moving().is_none());
+        assert_eq!(server.cells_of(1), Some(cell::LEFT));
+        assert_eq!(frame(&server, 1), began);
+    }
+
+    #[test]
+    fn escape_without_a_move_is_not_swallowed() {
+        let mut server = server();
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert!(!server.keyboard.swallowed.contains(&ESCAPE));
+    }
 }

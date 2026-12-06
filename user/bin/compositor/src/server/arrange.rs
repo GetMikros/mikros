@@ -283,6 +283,12 @@ impl Server {
             return true;
         }
 
+        // Escape cancels a move of the pointer (MIKSPEC-0110.R22).
+        if pressed && key == KEY_ESC && self.cancel_pointer_move() {
+            self.keyboard.swallowed.insert(key);
+            return true;
+        }
+
         // Escape cancels the operation of the arrows, and is the keyboard's
         // again when none is pending (MIKSPEC-0110.R22).
         if pressed && key == KEY_ESC && self.cancel_pending() {

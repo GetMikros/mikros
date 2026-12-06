@@ -235,6 +235,35 @@ impl Server {
         self.end_move_probe(moving.surface, false);
     }
 
+    /// Escape ends the pointer move that goes on, and says whether one did:
+    /// the window has the frame, the slot and the group that it had when the
+    /// move began, and the request kept for it is handled as for a move that
+    /// ends without a release (MIKSPEC-0110.R22, MIKSPEC-0110.R30).
+    pub(super) fn cancel_pointer_move(&mut self) -> bool {
+        let Some(moving) = self.pointer.moving() else {
+            return false;
+        };
+        self.pointer.grab = None;
+        let frame = self
+            .windows()
+            .into_iter()
+            .find(|w| w.surface == moving.surface)
+            .map(|w| w.frame);
+        // A window of a slot is fitted to it, torn or not; a floating one
+        // goes back to where it began.
+        let slotted = self.with_window(moving.surface, |w| w.place.slot().is_some());
+        if slotted == Some(true) {
+            self.end_in_place(moving.surface, false);
+        } else if let Some(frame) = frame {
+            let (x, y) = moving.began;
+            self.set_frame(moving.surface, Rect { x, y, ..frame });
+        }
+        self.end_move_probe(moving.surface, false);
+        self.update_picker();
+        self.release_held_grab_requests();
+        true
+    }
+
     /// Whether the pointer holds a window that it moves or resizes, or a
     /// handle.
     pub(super) fn grabbing(&self) -> bool {
@@ -396,9 +425,16 @@ impl Server {
             moving.surface,
             sent_before != self.last_sent(moving.surface),
         );
-        self.release_held_maximize();
+        self.release_held_grab_requests();
         self.update_picker();
         true
+    }
+
+    /// Gives the windows that a keyboard resize held their final sizes and
+    /// handles the maximize requests kept while a grab went on.
+    fn release_held_grab_requests(&mut self) {
+        self.release_held_key_resizes();
+        self.release_held_maximize();
     }
 
     /// `xdg_toplevel.move` of the toplevel `surface` of `client`, after the
