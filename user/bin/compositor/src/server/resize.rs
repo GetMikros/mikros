@@ -137,14 +137,15 @@ impl Server {
     }
 
     /// Whether a press that starts to resize the window of `surface` by
-    /// `edges` is rejected because it holds a slot and moves no line of its
-    /// group, which a maximized window does not, as it is restored first.
+    /// `edges` is rejected: it is fullscreen, which is not resized by hand,
+    /// or it holds a slot and moves no line of its group, which a maximized
+    /// window does not, as it is restored first.
     fn resize_is_rejected(&self, surface: SurfaceId, edges: u32) -> bool {
-        let maximized = self
-            .surfaces
-            .get(&surface)
-            .and_then(|s| s.xdg.as_ref())
-            .is_some_and(|x| x.maximized || x.fullscreen);
+        let state = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref());
+        if state.is_some_and(|x| x.fullscreen) {
+            return true;
+        }
+        let maximized = state.is_some_and(|x| x.maximized);
         let slot = self.with_window(surface, |w| w.place.slot()).flatten();
         let grid = slot.and_then(|s| Some((s, self.windows.tiles.grid(s.group)?)));
         !maximized && grid.is_some_and(|(s, grid)| lines_of_edges(&grid, s.cells, edges).is_empty())
@@ -696,6 +697,30 @@ mod tests {
         server.pointer_motion(665.0, 400.0, 4);
         assert_eq!(width(&server), before + 12 + 5);
         server.pointer_button(BTN_LEFT, false, 5);
+    }
+
+    #[test]
+    fn a_super_secondary_press_on_a_fullscreen_window_does_not_raise_it() {
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::UL), (2, cell::UR)], (300.0, 300.0));
+        server
+            .surfaces
+            .get_mut(&1)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .fullscreen = true;
+        let order = |server: &Server| -> Vec<SurfaceId> {
+            server.windows().iter().map(|w| w.surface).collect()
+        };
+        let before = order(&server);
+        assert_eq!(before.last(), Some(&2));
+        server.keyboard_key(125, true, 0, Default::default());
+        server.pointer_button(super::super::grabs::BTN_RIGHT, true, 2);
+        assert_eq!(order(&server), before);
+        assert!(server.pointer.resizing().is_none());
+        server.pointer_button(super::super::grabs::BTN_RIGHT, false, 3);
     }
 
     #[test]
