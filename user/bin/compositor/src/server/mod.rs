@@ -22,6 +22,7 @@ mod fractional;
 mod grabs;
 mod grid;
 mod handles;
+mod holdmax;
 mod inhibit;
 mod keyboard;
 mod keyresize;

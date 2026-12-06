@@ -56,6 +56,12 @@ pub struct XdgState {
     /// client has not answered with a commit yet and whether it
     /// acknowledged it, and the latest size asked since (MIKSPEC-0074.R30).
     pub resizing: bool,
+    /// The last `set_maximized` (true) or `unset_maximized` (false) that came
+    /// while the user moved or resized the window, which waits for the end of
+    /// it (`holdmax`), and whether the window was restored from maximized at
+    /// the start of that move or resize.
+    pub(super) held_maximize: Option<bool>,
+    pub(super) restored_for_grab: bool,
     /// The buttons object of the window, whether it ever had one, which
     /// takes away its title bar (MIKSPEC-0074.R57), and whether a buffer
     /// was ever committed for it (MIKSPEC-0076.R35).
@@ -360,7 +366,7 @@ impl Server {
         {
             self.xdg_mut(id)?;
             let set = matches!(decoded, xdg_toplevel::Request::SetMaximized);
-            self.maximize_by_request(id, set);
+            self.maximize_requested(id, set);
             return Ok(());
         }
         let xdg = self.xdg_mut(id)?;
@@ -369,6 +375,7 @@ impl Server {
             xdg_toplevel::Request::Destroy => {
                 xdg.toplevel = None;
                 xdg.probe = None;
+                xdg.held_maximize = None;
                 self.client_mut(request).destroy(request.object);
                 return Ok(());
             }

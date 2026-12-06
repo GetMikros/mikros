@@ -119,6 +119,7 @@ impl Server {
         self.end_grabs();
         self.drop_restore_probe(surface);
         let state = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref());
+        let was_maximized = state.is_some_and(|x| x.maximized);
 
         // Fullscreen windows are not resized by hand.
         if edges == 0 || state.is_some_and(|x| x.fullscreen) {
@@ -165,6 +166,9 @@ impl Server {
 
         if let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) {
             xdg.resizing = true;
+        }
+        if was_maximized {
+            self.mark_restored_for_grab(surface);
         }
         self.leave_pointer_focus();
     }

@@ -84,8 +84,12 @@ impl Server {
         // A maximized window is restored, with the pointer at the same
         // relative horizontal place in it, and a snapped one keeps its frame
         // and its size and moves with the pointer (MIKSPEC-0074.R58).
-        let asks = xdg.maximized && self.restore_maximized_for_move(surface);
+        let was_maximized = xdg.maximized;
+        let asks = was_maximized && self.restore_maximized_for_move(surface);
         self.start_move_of_frame(surface, button);
+        if was_maximized && self.pointer.moving().is_some_and(|m| m.surface == surface) {
+            self.mark_restored_for_grab(surface);
+        }
         // The probe goes out once the window is moved, so that its answer
         // finds the move (MIKSPEC-0074.R70).
         if asks {
@@ -196,6 +200,7 @@ impl Server {
             None => {}
         }
         self.release_held_key_resizes();
+        self.release_held_maximize();
     }
 
     /// The intent of the target at `point` for the window that `moving`
@@ -372,13 +377,16 @@ impl Server {
             .is_some_and(|intent| self.apply_intent(moving.surface, intent));
         // A target that gives no placement leaves a window that was not torn
         // in its slot, and a torn one floats (MIKSPEC-0110.R25).
-        if !placed {
+        if placed {
+            self.discard_held_maximize(moving.surface);
+        } else {
             self.end_in_place(moving.surface, moving.torn);
         }
         self.end_move_probe(
             moving.surface,
             sent_before != self.last_sent(moving.surface),
         );
+        self.release_held_maximize();
         true
     }
 

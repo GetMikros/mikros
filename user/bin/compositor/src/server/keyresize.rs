@@ -146,6 +146,7 @@ impl Server {
             self.end_key_resize_deadline();
         }
         self.release_held_key_resizes();
+        self.release_held_maximize();
     }
 
     /// The deadline has come: the windows that no grab holds get their final
@@ -201,7 +202,7 @@ impl Server {
 
     /// Whether the pointer grab that goes on holds the window of `surface`:
     /// it resizes it, or moves a line of the group whose region it holds.
-    fn grab_holds(&self, surface: SurfaceId) -> bool {
+    pub(super) fn grab_holds(&self, surface: SurfaceId) -> bool {
         let group = match &self.pointer.grab {
             Some(super::seat::Grab::Resize(r)) => {
                 if r.surface == surface {
@@ -213,6 +214,13 @@ impl Server {
             _ => None,
         };
         group.is_some_and(|g| self.windows.tiles.members(g).contains(&surface))
+    }
+
+    /// Whether a keyboard resize that goes on has resized the window of `id`.
+    pub(super) fn key_resizing(&self, id: SurfaceId) -> bool {
+        self.key_resize
+            .as_ref()
+            .is_some_and(|k| k.until.is_some() && k.windows.contains(&id))
     }
 
     /// When, in milliseconds of the monotonic clock, the keyboard resize
