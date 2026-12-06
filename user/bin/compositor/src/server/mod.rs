@@ -21,6 +21,8 @@ pub use damage::join as join_damage;
 mod data;
 mod fractional;
 mod grabs;
+#[allow(dead_code)]
+mod grid;
 mod handles;
 mod inhibit;
 mod keyboard;
