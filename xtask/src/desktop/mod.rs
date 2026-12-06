@@ -86,8 +86,8 @@ const LIST_ACTIVATED: &str = "greeter-probe: activated the window of system.mikr
 const MOVE_INTO_WINDOW: &str = "mouse_move -100 -377";
 const DRAG: i32 = 100;
 /// The gap between a maximized window and the edges of the work area, and
-/// between the slots of a layout and the edges (MIKSPEC-0074.R32,
-/// MIKSPEC-0074.R34).
+/// between the slots of a layout and the edges (MIKSPEC-0074.R58,
+/// MIKSPEC-0110.R24).
 const MAXIMIZED_GAP: usize = 6;
 /// A pixel of the line of the ghost of the empty left slot of two columns,
 /// whose left edge is a gap from the screen's: the second pixel of its line
@@ -127,7 +127,7 @@ const APP_COLOUR: [u8; 3] = [120, 60, 200];
 const APP_SIZE: (usize, usize) = (200, 150);
 /// From the corner of the window's frame to the arc of its bottom right
 /// corner, whose radius is 18 pixels: about 5 pixels in from both edges,
-/// where the resize area of a rounded corner is (MIKSPEC-0074.R38).
+/// where the resize area of a rounded corner is (MIKSPEC-0074.R56).
 const APP_ARC: (usize, usize) = (APP_SIZE.0 - 6, APP_SIZE.1 - 6);
 
 const GROW: (usize, usize) = (100, 60);
@@ -184,7 +184,7 @@ const SDL_EXITED: &str = "compositor: the part switcher of system.mikros.shell_p
 /// of the part that got it.
 const KEYBOARD_LEAVE: Duration = Duration::from_secs(3);
 const TOLERANCE: u8 = 2;
-/// The radius of the corners of a window, in pixels (MIKSPEC-0074.R38).
+/// The radius of the corners of a window, in pixels (MIKSPEC-0074.R56).
 const CORNER_RADIUS: usize = 18;
 /// How far a pixel of the haze may be from its colour: the noise of the
 /// materials adds up to 2% of the range, 5 of 255, to each pixel.
@@ -302,7 +302,7 @@ fn window_share(
     };
 
     // The corners of a window that holds no slot are rounded, with a radius
-    // of 18 pixels, and show what lies beneath (MIKSPEC-0074.R38), so the
+    // of 18 pixels, and show what lies beneath (MIKSPEC-0074.R56), so the
     // squares of the corners are not looked at in a window that is larger
     // than two of them.
     let rounded = width > 2 * CORNER_RADIUS && height > 2 * CORNER_RADIUS;
@@ -911,8 +911,8 @@ pub fn run_with(
 
         // A click in the client's window gives it the keyboard, and Super and
         // Right snap it to the right slot of a layout of two columns, a gap
-        // of 6 pixels from the edges and the other slot (MIKSPEC-0074.R34,
-        // MIKSPEC-0074.R36).
+        // of 6 pixels from the edges and the other slot (MIKSPEC-0110.R24,
+        // MIKSPEC-0110.R7).
         pointer_to(&socket, app_left + 50, app_top + 50)?;
         scenario::monitor(&socket, "mouse_button 1")?;
         scenario::monitor(&socket, "mouse_button 0")?;
@@ -935,7 +935,7 @@ pub fn run_with(
 
         // The gap between the slots shows the wallpaper. Beside an empty slot
         // it has no handle, so the pointer resting at it shows no fill
-        // either (MIKSPEC-0074.R50).
+        // either (MIKSPEC-0110.R25).
         // The pointer rests at the top of the gap, and a pixel lower down the
         // same gap, away from the pointer's arrow and from the handle's indicator in its middle, is looked at.
         let rests = (MAXIMIZED_GAP + slot + MAXIMIZED_GAP / 2, 100);
