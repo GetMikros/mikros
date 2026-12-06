@@ -1006,7 +1006,7 @@ impl Compositor {
 
                 // A swap target is two layers of the picture of an outline of
                 // its size: the picture, and over it the haze, whose corners
-                // are rounded like the fills' (MIKSPEC-0110.R11).
+                // are rounded like the fills' (MIKSPEC-0110.R27).
                 let target_areas: Vec<[Rounded; 1]> = swap_targets
                     .iter()
                     .map(|t| {

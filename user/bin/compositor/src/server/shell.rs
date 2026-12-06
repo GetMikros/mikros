@@ -50,7 +50,7 @@ impl Server {
     /// Sets the forms of the taskbar that the user chose while no window is
     /// maximized and while one is, each 1 for auto, 2 for filled, 3 for
     /// detached and 4 for floating, and tells the taskbars when they changed
-    /// (MIKSPEC-0075.R46). A form that does not exist changes nothing.
+    /// (MIKSPEC-0075.R49). A form that does not exist changes nothing.
     pub fn set_taskbar_forms(&mut self, form: u32, maximized: u32) {
         let forms = (form, maximized);
         if forms == self.taskbar_forms || ![form, maximized].iter().all(|f| (1..=4).contains(f)) {

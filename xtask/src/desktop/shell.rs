@@ -1,7 +1,7 @@
 //! The run of the real shell: the desktop run's system with the settings that
 //! name the Files app as the shell, so that the parts that run are the real
 //! ones and not the shell probe's. Each real part adds what it must show to
-//! this run (MIKSPEC-0075.R23); for now the `desktop` part shows the wallpaper
+//! this run (MIKSPEC-0075.R48); for now the `desktop` part shows the wallpaper
 //! that the settings name (MIKSPEC-0075.R44).
 
 use super::{Screen, log_in_to_desktop, near, pixel};

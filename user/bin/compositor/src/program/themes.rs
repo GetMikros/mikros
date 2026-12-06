@@ -75,7 +75,7 @@ fn settings(files: &Files, problems: &mut Vec<String>) -> (u32, Repeat, Layout) 
 }
 
 /// The forms of the taskbar that the files chose while no window is maximized
-/// and while one is, 1 for auto when they chose none (MIKSPEC-0075.R46), and the name of the wallpaper that the
+/// and while one is, 1 for auto when they chose none (MIKSPEC-0075.R49), and the name of the wallpaper that the
 /// files give, the user's key first, then the configuration's file or else
 /// the system's, empty for none (MIKSPEC-0075.R44).
 fn shell_settings(files: &Files, problems: &mut Vec<String>) -> ((u32, u32), String) {

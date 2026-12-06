@@ -1,4 +1,4 @@
-//! Moving windows with the pointer (MIKSPEC-0110.R18): by dragging with the
+//! Moving windows with the pointer (MIKSPEC-0110.R28): by dragging with the
 //! primary button while Super is held, and through `xdg_toplevel.move`. While
 //! a window is moved, the pointer moves it and its client gets no pointer
 //! events, and the compositor keeps at least 32 pixels of the window's top
@@ -47,7 +47,7 @@ pub(super) struct Move {
     /// tile group is torn at 96 pixels (MIKSPEC-0110.R25).
     from: (i32, i32),
     /// Where the upper left corner of the frame of the window was when the
-    /// move started (MIKSPEC-0110.R11).
+    /// move started (MIKSPEC-0110.R27).
     pub(super) began: (i32, i32),
     /// Whether the window has been torn: from the moment that the pointer
     /// was 96 pixels from `from` until the move ends (MIKSPEC-0110.R25).
@@ -115,7 +115,7 @@ impl Server {
 
     /// Restores the maximized window of `surface` as `unmaximize_now` says,
     /// moved so that the pointer is at the same relative place in its frame
-    /// as it was in the maximized one (MIKSPEC-0074.R58, MIKSPEC-0110.R18). It says
+    /// as it was in the maximized one (MIKSPEC-0074.R58, MIKSPEC-0110.R28). It says
     /// whether the window has no frame in which it was free, so that the
     /// client is asked for its size (MIKSPEC-0074.R70).
     fn restore_maximized_for_move(&mut self, surface: SurfaceId) -> bool {
@@ -145,7 +145,7 @@ impl Server {
         let x = i64::from(self.pointer.x as i32)
             - along * i64::from(now.width) / i64::from(from.width.max(1));
         let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        // (MIKSPEC-0110.R18, MIKSPEC-0074.R70) A window that was free keeps
+        // (MIKSPEC-0110.R28, MIKSPEC-0074.R70) A window that was free keeps
         // the fraction of the height; one with no frame in which it was free
         // keeps the pointer's distance from the top edge, at most the height
         // less one pixel.
@@ -200,7 +200,7 @@ impl Server {
 
     /// The intent of the target at `point` for the window that `moving`
     /// moves: the snap target if there is one, else the swap target under the
-    /// point (MIKSPEC-0110.R11, MIKSPEC-0110.R21, MIKSPEC-0110.R22).
+    /// point (MIKSPEC-0110.R27, MIKSPEC-0110.R21, MIKSPEC-0110.R22).
     pub(super) fn target_intent(&self, moving: &Move, point: (i32, i32)) -> Option<Intent> {
         let screen = self.screen.unwrap_or((0, 0));
         let Some(target) = target_at(point, screen) else {
@@ -294,7 +294,7 @@ impl Server {
     /// The client of the window of `surface`, which is moved, answered the
     /// probe that its tear or the start of its move sent: the window gets
     /// the size, with the pointer at the same relative place in it
-    /// (MIKSPEC-0074.R70, MIKSPEC-0110.R18).
+    /// (MIKSPEC-0074.R70, MIKSPEC-0110.R28).
     pub(super) fn answer_in_move(
         &mut self,
         surface: SurfaceId,
@@ -335,7 +335,7 @@ impl Server {
         // The start of a move of a window with no frame in which it was free
         // keeps the distance from the top edge, at most the height less one
         // pixel; see `restore_maximized_for_move` for the reading chosen
-        // between MIKSPEC-0110.R18 and MIKSPEC-0074.R70.
+        // between MIKSPEC-0110.R28 and MIKSPEC-0074.R70.
         let down = if scale_y {
             scaled.1
         } else {
@@ -416,7 +416,7 @@ fn scaled_offset(offset: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
 /// `anchor` from its origin: on each axis the position that puts the pointer
 /// there, but not so far that the anchor leaves the work area `area`, so that
 /// the window stops along an axis at the boundary and still moves along the
-/// other one (MIKSPEC-0110.R18). Without a work area, as before an output is
+/// other one (MIKSPEC-0110.R28). Without a work area, as before an output is
 /// set, nothing is clamped.
 fn clamp_to_anchor(pointer: (i32, i32), anchor: (i32, i32), area: Rect) -> (i32, i32) {
     if area.width <= 0 || area.height <= 0 {

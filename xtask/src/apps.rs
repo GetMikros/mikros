@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-/// The roles that a shell part provides (MIKSPEC-0075.R23).
+/// The roles that a shell part provides (MIKSPEC-0075.R48).
 const ROLES: [&str; 9] = [
     "menubar",
     "taskbar",

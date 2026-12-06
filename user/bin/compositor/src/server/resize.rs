@@ -247,7 +247,7 @@ impl Server {
             self.pointer.y as i32 - resize.pointer.1,
         );
 
-        // No work area limits the frame (MIKSPEC-0110.R18).
+        // No work area limits the frame (MIKSPEC-0110.R28).
         let frame = resize_frame(resize.frame, resize.edges, delta, min, max);
         self.set_frame(resize.surface, frame);
 

@@ -248,7 +248,7 @@ pub struct Plan {
     pub maximize: Option<Form>,
     /// A window that leaves the home group and becomes floating with this
     /// frame, which the window of the plan takes the place of
-    /// (MIKSPEC-0110.R11).
+    /// (MIKSPEC-0110.R27).
     pub evicts: Option<(WindowId, Rect)>,
 }
 
@@ -319,7 +319,7 @@ pub enum Intent {
     Maximize,
     /// Swap with the window `with`, which a floating window that is moved
     /// replaces by leaving that window where its own frame began, at `from`
-    /// (MIKSPEC-0110.R11).
+    /// (MIKSPEC-0110.R27).
     Swap {
         with: WindowId,
         from: (i32, i32),
@@ -755,7 +755,7 @@ pub fn maximize(state: &State, window: WindowId) -> Option<Plan> {
     })
 }
 
-/// The plan of swapping the moved `window` with `with` (MIKSPEC-0110.R11).
+/// The plan of swapping the moved `window` with `with` (MIKSPEC-0110.R27).
 /// Within one group the two exchange regions, as `exchange` does; a floating
 /// window takes the region of a window of the top group, and that window
 /// becomes floating with its own size and its upper left corner at `from`.

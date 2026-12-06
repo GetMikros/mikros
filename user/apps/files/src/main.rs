@@ -1,4 +1,4 @@
-//! Files, the default shell (MIKSPEC-0077.R9). For now it has one part, the
+//! Files, the default shell (MIKSPEC-0077.R13). For now it has one part, the
 //! `desktop` (MIKSPEC-0075.R22), which shows the wallpaper
 //! (MIKSPEC-0075.R44); started with `--desktop`.
 

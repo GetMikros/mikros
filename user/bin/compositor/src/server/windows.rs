@@ -494,7 +494,7 @@ impl Server {
     }
 
     /// Puts the window of `surface` directly below the window `above` in the
-    /// stacking order (MIKSPEC-0110.R11).
+    /// stacking order (MIKSPEC-0110.R27).
     pub(super) fn place_below(&self, surface: SurfaceId, above: SurfaceId) {
         self.windows();
         let mut stack = self.windows.stack.borrow_mut();

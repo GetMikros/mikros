@@ -109,7 +109,7 @@ const SHELL: [Key; 3] = [
     key("wallpaper", File::Shell, Kind::Wallpaper, ""),
 ];
 
-/// The values of the forms of the taskbar (MIKSPEC-0075.R46).
+/// The values of the forms of the taskbar (MIKSPEC-0075.R49).
 const FORMS: &[&str] = &["auto", "detached", "floating", "filled"];
 
 /// The keys of `accessibility.yaml` for the look of the desktop.

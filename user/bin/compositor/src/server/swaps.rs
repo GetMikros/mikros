@@ -1,4 +1,4 @@
-//! The swap targets that show while a window is moved (MIKSPEC-0110.R11): on
+//! The swap targets that show while a window is moved (MIKSPEC-0110.R27): on
 //! every region that a window holds in a group that the swap is valid for, a
 //! square centered on the region, over which a release swaps the moved window
 //! with the window of the region. Which swaps are valid is the solver's

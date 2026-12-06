@@ -988,7 +988,7 @@ mod tests {
         server.pointer_motion(150.0, 95.0, 1);
         server.pointer_button(0x110, true, 2);
         // The top edge follows the pointer, 85 pixels up, above the work area
-        // (MIKSPEC-0110.R18).
+        // (MIKSPEC-0110.R28).
         server.pointer_motion(150.0, 10.0, 3);
         assert_eq!(frame(&server), (100, 15, 100, 135));
     }
@@ -1462,7 +1462,7 @@ mod tests {
         server.pointer_button(0x110, true, 3);
         // The window is restored, 100 by 50 again, with the pointer at the
         // same fraction of its width and of its height as in the maximized
-        // frame (MIKSPEC-0074.R58, MIKSPEC-0110.R18): 14 of 800 pixels down
+        // frame (MIKSPEC-0074.R58, MIKSPEC-0110.R28): 14 of 800 pixels down
         // is the first row.
         assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
         assert_eq!(frame(&server), (591, 20, 100, 50));

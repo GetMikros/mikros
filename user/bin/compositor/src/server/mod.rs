@@ -352,7 +352,7 @@ pub struct Server {
     toplevels: toplevels::Lists,
     /// The forms of the taskbar that the user chose while no window is
     /// maximized and while one is: 1 for auto, 2 for filled, 3 for
-    /// detached and 4 for floating (MIKSPEC-0075.R46).
+    /// detached and 4 for floating (MIKSPEC-0075.R49).
     taskbar_forms: (u32, u32),
     /// The file name of the wallpaper that the settings name, empty for
     /// none (MIKSPEC-0075.R44).

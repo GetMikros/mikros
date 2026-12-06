@@ -1,6 +1,6 @@
 //! The keys of `shell.yaml` that the compositor reads itself (MIKSPEC-0075.R19):
 //! `taskbar_form` and `taskbar_form_maximized`, each `auto`, which is the
-//! default, `detached`, `floating` or `filled` (MIKSPEC-0075.R46), and
+//! default, `detached`, `floating` or `filled` (MIKSPEC-0075.R49), and
 //! `wallpaper`, the name of an image file (MIKSPEC-0075.R44). The other keys of the file belong to others.
 
 /// The system's file, the configuration's file that overrides it as a whole,

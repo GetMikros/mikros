@@ -118,7 +118,7 @@ impl Server {
         }
 
         // The evicted window gets its frame and is stacked below the whole
-        // group of the window that took its place (MIKSPEC-0110.R11,
+        // group of the window that took its place (MIKSPEC-0110.R27,
         // MIKSPEC-0110.R6).
         let evicted = plan.evicts.map(|(other, frame)| {
             self.take_restore(other);
@@ -955,7 +955,7 @@ mod tests {
 
         // The pointer goes down over the panel and to the right: the window
         // stops with its anchor at the bottom of the work area, and goes on
-        // along the other axis (MIKSPEC-0110.R18).
+        // along the other axis (MIKSPEC-0110.R28).
         server.pointer_motion(900.0, 790.0, 2);
         let moved = frame(&server, 1);
         assert_eq!(moved.y, 752 - 12);
