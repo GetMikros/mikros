@@ -119,6 +119,32 @@ pub fn outline(width: i32, height: i32, radius: i32, colour: [u8; 3]) -> Vec<u32
     out
 }
 
+/// The pixels of the drop shadow of a rounded rectangle of `width` by
+/// `height` pixels with the corner radius `radius`: premultiplied ARGB8888,
+/// black, rows of `width + 2 * blur`, so that the rectangle lies `blur`
+/// pixels in from each edge. The alpha is `strength` at the edge of the
+/// rectangle and falls off smoothly to nothing `blur` pixels outside it.
+pub fn shadow(width: i32, height: i32, radius: i32, blur: i32, strength: f32) -> Vec<u32> {
+    let (w, h) = (width + 2 * blur, height + 2 * blur);
+    let radius = (radius as f32).min(width.min(height) as f32 / 2.0);
+    let half = (width as f32 / 2.0, height as f32 / 2.0);
+    let mut out = Vec::with_capacity((w.max(0) * h.max(0)) as usize);
+
+    for y in 0..h {
+        for x in 0..w {
+            let q = (
+                (x as f32 + 0.5 - blur as f32 - half.0).abs() - (half.0 - radius),
+                (y as f32 + 0.5 - blur as f32 - half.1).abs() - (half.1 - radius),
+            );
+            let d = q.0.max(0.0).hypot(q.1.max(0.0)) + q.0.max(q.1).min(0.0) - radius;
+            let falloff = (1.0 - d.max(0.0) / blur.max(1) as f32).clamp(0.0, 1.0);
+            let alpha = strength * falloff * falloff;
+            out.push(((alpha * 255.0).round() as u32) << 24);
+        }
+    }
+    out
+}
+
 /// How opaque the fill of a hovered slot of the layout picker is.
 const FILLED: f32 = 0.5;
 
@@ -221,6 +247,44 @@ mod tests {
         assert!(pixels.iter().any(|p| p >> 24 == 255));
         assert_eq!(pixels[(3 * 8 + 4) as usize], 0);
         assert!(outline(0, 0, 6, [1, 2, 3]).is_empty());
+    }
+
+    #[test]
+    fn the_drop_shadow_is_strongest_at_the_edge_and_gone_far_outside() {
+        let (w, h, blur) = (40, 30, 10);
+        let pixels = shadow(w, h, 8, blur, 0.5);
+        let stride = w + 2 * blur;
+        assert_eq!(pixels.len() as i32, stride * (h + 2 * blur));
+        let at = |x: i32, y: i32| pixels[(y * stride + x) as usize] >> 24;
+
+        // Just outside the edge is nearly the strength, further out less.
+        let edge = at(blur + 20, blur - 1);
+        assert!(edge > 100, "{edge}");
+        assert!(at(blur + 20, blur - 5) < edge);
+        assert!(at(blur + 20, 0) < at(blur + 20, blur - 5));
+        // Far outside, at the corner of the picture, nothing.
+        assert_eq!(at(0, 0), 0);
+        // Black: no colour channel.
+        assert!(pixels.iter().all(|p| p & 0x00ff_ffff == 0));
+    }
+
+    #[test]
+    fn the_drop_shadow_is_symmetric() {
+        let (w, h, blur) = (40, 30, 10);
+        let pixels = shadow(w, h, 8, blur, 0.4);
+        let (sw, sh) = (w + 2 * blur, h + 2 * blur);
+        for y in 0..sh {
+            for x in 0..sw {
+                let a = pixels[(y * sw + x) as usize];
+                assert_eq!(a, pixels[(y * sw + (sw - 1 - x)) as usize]);
+                assert_eq!(a, pixels[((sh - 1 - y) * sw + x) as usize]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_shadow_without_blur_is_a_picture_of_the_rectangle_size() {
+        assert_eq!(shadow(6, 4, 2, 0, 0.5).len(), 24);
     }
 
     fn at(pixels: &[u32], width: i32, x: i32, y: i32) -> u32 {

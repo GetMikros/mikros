@@ -27,6 +27,14 @@ const OBJECT_TIMELINE: u32 = 14;
 /// frame does not want are forgotten.
 const OUTLINES_KEPT: usize = 12;
 
+/// How many pictures of drop shadows are kept before those that a frame
+/// does not want are forgotten.
+const SHADOWS_KEPT: usize = 4;
+
+/// What makes a picture of a drop shadow: width, height, corner radius,
+/// blur, and the strength in thousandths.
+pub type ShadowKey = (i32, i32, i32, i32, u32);
+
 /// The imported buffers and timelines, by the IDs the server knows them by,
 /// and the output's wallpaper and haze.
 #[derive(Default)]
@@ -48,6 +56,8 @@ pub struct Store {
     /// The outlines that the last frame drew, which a frame draws all of the
     /// output again when they change.
     pub outlines_drawn: Vec<(Rect, i32, u32)>,
+    /// The pictures of drop shadows, by size, radius, blur and strength.
+    pub shadows: BTreeMap<ShadowKey, HostBuffer>,
     /// Whether the haze changed, which changes all of the output.
     pub damaged_all: bool,
     /// The size of the mode of the output, which the wallpaper is scaled
@@ -237,6 +247,44 @@ impl Store {
         }
         if self.outlines.len() > OUTLINES_KEPT {
             self.forget_outlines_but(renderer, wanted);
+        }
+    }
+
+    /// Makes the pictures of the drop shadows `wanted`, where there are none
+    /// yet, and forgets those that a frame does not want when many are kept.
+    pub fn ensure_shadows(&mut self, renderer: &Renderer, wanted: &[ShadowKey]) {
+        for &key in wanted {
+            let (width, height, radius, blur, strength) = key;
+            if self.shadows.contains_key(&key) {
+                continue;
+            }
+            let pixels =
+                crate::fills::shadow(width, height, radius, blur, strength as f32 / 1000.0);
+            let size = ((width + 2 * blur) as u32, (height + 2 * blur) as u32);
+            match renderer.host_picture(&pixels, size.0, size.1, true) {
+                Ok(picture) => {
+                    self.shadows.insert(key, picture);
+                }
+                Err(e) => mikros_rt::log!(Error, "compositor: making a shadow: {e:?}"),
+            }
+        }
+        if self.shadows.len() > SHADOWS_KEPT {
+            self.forget_shadows_but(renderer, wanted);
+        }
+    }
+
+    /// Forgets the pictures of drop shadows that are not `wanted`.
+    fn forget_shadows_but(&mut self, renderer: &Renderer, wanted: &[ShadowKey]) {
+        let old: Vec<_> = self
+            .shadows
+            .keys()
+            .filter(|k| !wanted.contains(k))
+            .copied()
+            .collect();
+        for key in old {
+            if let Some(picture) = self.shadows.remove(&key) {
+                renderer.forget_host(picture);
+            }
         }
     }
 

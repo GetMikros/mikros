@@ -688,6 +688,8 @@ impl Compositor {
                     .chain(picker.iter().flat_map(|v| pickerdraw::wanted(v, accent)))
                     .collect();
                 store.ensure_outlines(&self.renderer, &wanted);
+                let shadows: Vec<_> = picker.iter().map(pickerdraw::wanted_shadow).collect();
+                store.ensure_shadows(&self.renderer, &shadows);
 
                 // A swap target is drawn whole, which an opacity of 2 stands
                 // for, so that it is told from an outline of the same size.

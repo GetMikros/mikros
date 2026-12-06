@@ -3,13 +3,25 @@
 //! filled in the accent. The pictures are those of outlines of previews, by
 //! size, radius and colour, and a negative radius is the filled picture.
 
-use super::imports::Store;
+use super::imports::{ShadowKey, Store};
 use super::render::{Layer, Under};
 use crate::server::{PANEL_RADIUS, PickerView, Rect, Rounded, SLOT_RADIUS};
 
 /// The colour of the outline of the panel and of the slots.
 // TODO(MIKSPEC-0110.R29): this colour is a placeholder.
 const LINE: [u8; 3] = [235, 235, 235];
+
+/// The drop shadow of the panel: how far it reaches, how far down it lies,
+/// how dark it is at the edge (in thousandths), and the mark that tells it
+/// in the list of drawn outlines.
+// TODO(MIKSPEC-0110.R29): the blur is a placeholder.
+const SHADOW_BLUR: i32 = 24;
+// TODO(MIKSPEC-0110.R29): the offset is a placeholder.
+const SHADOW_OFFSET: i32 = 8;
+// TODO(MIKSPEC-0110.R29): the strength is a placeholder.
+const SHADOW_STRENGTH: u32 = 350;
+// TODO(MIKSPEC-0110.R29): the colour is a placeholder; the shadow is black.
+const SHADOW_MARK: f32 = 6.0;
 
 /// The picture that a drawn rectangle is.
 type Key = (i32, i32, i32, [u8; 3]);
@@ -63,13 +75,46 @@ pub fn wanted(view: &PickerView, accent: [u8; 3]) -> Vec<Key> {
     parts(view, accent).into_iter().map(|p| p.key).collect()
 }
 
+/// The key of the picture of the drop shadow of the panel.
+fn shadow_key(view: &PickerView) -> ShadowKey {
+    let r = view.panel.rect;
+    (
+        r.width,
+        r.height,
+        PANEL_RADIUS,
+        SHADOW_BLUR,
+        SHADOW_STRENGTH,
+    )
+}
+
+/// The rectangle that the drop shadow covers, with its margin.
+fn shadow_rect(view: &PickerView) -> Rect {
+    let r = view.panel.rect;
+    Rect {
+        x: r.x - SHADOW_BLUR,
+        y: r.y - SHADOW_BLUR + SHADOW_OFFSET,
+        width: r.width + 2 * SHADOW_BLUR,
+        height: r.height + 2 * SHADOW_BLUR,
+    }
+}
+
+/// The picture of the drop shadow that the picker needs, for
+/// `Store::ensure_shadows`.
+pub fn wanted_shadow(view: &PickerView) -> ShadowKey {
+    shadow_key(view)
+}
+
 /// The rectangles of the picker as the list of drawn outlines holds them, so
 /// that a frame is drawn again when they change.
 pub fn drawn(view: &PickerView, accent: [u8; 3]) -> Vec<(Rect, i32, u32)> {
     let radius = |p: &Part| p.key.2;
-    parts(view, accent)
-        .iter()
-        .map(|p| (p.rect, radius(p), p.mark.to_bits()))
+    let shadow = (shadow_rect(view), PANEL_RADIUS, SHADOW_MARK.to_bits());
+    std::iter::once(shadow)
+        .chain(
+            parts(view, accent)
+                .iter()
+                .map(|p| (p.rect, radius(p), p.mark.to_bits())),
+        )
         .collect()
 }
 
@@ -81,9 +126,29 @@ pub fn layers<'a>(
     accent: [u8; 3],
     area: &'a [Rounded],
 ) -> Vec<Layer<'a>> {
-    parts(view, accent)
+    let rect = shadow_rect(view);
+    let shadow = store
+        .shadows
+        .get(&shadow_key(view))
+        .and_then(|b| b.pixels())
+        .map(|pixels| Layer {
+            pixels,
+            x: rect.x,
+            y: rect.y,
+            size: (rect.width, rect.height),
+            extent: (rect.width, rect.height),
+
+            source: None,
+            under: Under::Haze,
+            haze: &[],
+            blur: &[],
+            opacity: 1.0,
+            clip: None,
+        });
+
+    shadow
         .into_iter()
-        .filter_map(|part| {
+        .chain(parts(view, accent).into_iter().filter_map(|part| {
             let pixels = store.outlines.get(&part.key)?.pixels()?;
             let panel = part.mark == PANEL_MARK;
 
@@ -101,6 +166,6 @@ pub fn layers<'a>(
                 opacity: 1.0,
                 clip: panel.then_some((part.rect, PANEL_RADIUS)),
             })
-        })
+        }))
         .collect()
 }
