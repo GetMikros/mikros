@@ -386,14 +386,14 @@ impl Server {
                 if width < 0 || height < 0 {
                     return Err(error("a negative maximum size"));
                 }
-                xdg.max_size = (width, height);
+                self.set_size_limit(id, false, (width, height));
             }
 
             xdg_toplevel::Request::SetMinSize { width, height } => {
                 if width < 0 || height < 0 {
                     return Err(error("a negative minimum size"));
                 }
-                xdg.min_size = (width, height);
+                self.set_size_limit(id, true, (width, height));
             }
             xdg_toplevel::Request::SetMaximized => unreachable!("handled before"),
             xdg_toplevel::Request::UnsetMaximized => unreachable!("handled before"),
@@ -410,6 +410,21 @@ impl Server {
         }
 
         Ok(())
+    }
+
+    /// Sets the minimum size, or the maximum size when `min` is false, of the
+    /// window `id`. A window that holds a slot gets the frame that its new
+    /// limits give and no other window moves (MIKSPEC-0110.R2).
+    pub(super) fn set_size_limit(&mut self, id: SurfaceId, min: bool, size: (i32, i32)) {
+        let Some(xdg) = self.surfaces.get_mut(&id).and_then(|s| s.xdg.as_mut()) else {
+            return;
+        };
+        if min {
+            xdg.min_size = size;
+        } else {
+            xdg.max_size = size;
+        }
+        self.fit_to_slot(id);
     }
 
     /// `set_maximized` or `unset_maximized` of a window: both are ignored
@@ -479,7 +494,8 @@ impl Server {
         let Some(xdg) = self.surfaces.get(&surface).and_then(|s| s.xdg.as_ref()) else {
             return;
         };
-        let (min, was_maximized) = (xdg.min_size, xdg.fullscreen_from_maximized);
+        let was_maximized = xdg.fullscreen_from_maximized;
+        let limits = self.limits_of(surface);
 
         // The frame is read while the window is still fullscreen: the window
         // layer gives a window that is not fullscreen its old place and
@@ -503,7 +519,7 @@ impl Server {
             }
         }
 
-        let frame = slot.and_then(|s| self.slot_frame(s, min)).or(before);
+        let frame = slot.and_then(|s| self.slot_frame(s, limits)).or(before);
         match frame {
             Some(frame) => {
                 self.set_frame(surface, frame);

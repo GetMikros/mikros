@@ -158,8 +158,8 @@ impl Server {
                 continue;
             }
             let slot = self.with_window(id, |w| w.place.slot()).flatten();
-            let min = self.limits_of(id).min;
-            let frame = slot.and_then(|s| self.slot_frame(s, min));
+            let limits = self.limits_of(id);
+            let frame = slot.and_then(|s| self.slot_frame(s, limits));
             if let Some(frame) = frame {
                 self.set_frame(id, frame);
                 self.configure_now(id, Some((frame.width, frame.height)));
@@ -212,9 +212,9 @@ impl Server {
         if covering {
             return;
         }
-        let min = self.limits_of(surface).min;
+        let limits = self.limits_of(surface);
 
-        if let Some(frame) = self.slot_frame(slot, min) {
+        if let Some(frame) = self.slot_frame(slot, limits) {
             self.set_frame(surface, frame);
             self.ask_size(surface, (frame.width, frame.height));
         }
@@ -317,6 +317,51 @@ mod tests {
         }
 
         assert!(server.groups_are_contiguous());
+    }
+
+    #[test]
+    fn a_window_wider_than_its_maximum_gets_the_maximum_in_its_slot_corner() {
+        let mut server = server(&[1]);
+        server.snap(1, cell::RIGHT);
+        server.set_size_limit(1, false, (500, 0));
+        assert_eq!(frame(&server, 1), rect(643, 6, 500, 788));
+        assert_eq!(server.cells_of(1), Some(cell::RIGHT));
+        // Lifting the limit gives the region back.
+        server.set_size_limit(1, false, (0, 0));
+        assert_eq!(frame(&server, 1), rect(643, 6, 631, 788));
+    }
+
+    #[test]
+    fn a_minimum_that_the_region_cannot_hold_passes_the_work_area_without_a_shift() {
+        let mut server = server(&[1, 2]);
+        server.snap(1, cell::LEFT);
+        server.raise(1);
+        server.snap(2, cell::RIGHT);
+        let other = frame(&server, 1);
+        server.set_size_limit(2, true, (800, 0));
+        assert_eq!(frame(&server, 2), rect(643, 6, 800, 788));
+        assert_eq!(frame(&server, 1), other);
+        assert_eq!(server.cells_of(2), Some(cell::RIGHT));
+    }
+
+    #[test]
+    fn a_shrinking_work_area_keeps_a_window_at_its_minimum_and_moves_no_other() {
+        let mut server = server(&[1, 2]);
+        server.snap(1, cell::LEFT);
+        server.raise(1);
+        server.snap(2, cell::RIGHT);
+        server.set_size_limit(2, true, (600, 0));
+        assert_eq!(frame(&server, 2), rect(643, 6, 631, 788));
+
+        // A narrower output makes the right region 400 wide.
+        server.sync_maximized();
+        server.set_screen((800, 800));
+        server.sync_maximized();
+        let right = frame(&server, 2);
+        assert_eq!((right.x, right.width), (403, 600));
+        assert_eq!(server.cells_of(2), Some(cell::RIGHT));
+        let left = frame(&server, 1);
+        assert_eq!((left.x, left.width), (6, 391));
     }
 
     #[test]

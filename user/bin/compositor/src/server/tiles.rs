@@ -4,7 +4,7 @@
 //! corner of the output.
 
 use super::grid::{Cells, Grid};
-use super::solve::{self, cell};
+use super::solve::{self, Limits, cell};
 use super::stretch::{self, HandleLine};
 use super::{Rect, Server, SurfaceId};
 use std::cell::{Cell, RefCell};
@@ -164,26 +164,26 @@ impl Tiles {
 /// The bounds of a group and the rectangles of the regions of its windows.
 pub(super) type GroupRects = (Rect, Vec<(SurfaceId, Rect)>);
 
-/// The frame of a window in the slot `slot`: the slot itself, or, when the
-/// minimum size that the client set is larger, as large as that in each
-/// dimension in which it is, with the slot's upper left corner, moved toward
-/// the upper left as far as it needs so that it stays in `area`
-/// (MIKSPEC-0110.R24).
-pub(super) fn frame_in(slot: Rect, min: (i32, i32), area: Rect) -> Rect {
-    let mut frame = Rect {
-        width: slot.width.max(min.0),
-        height: slot.height.max(min.1),
-        ..slot
+/// The frame of a window in the slot `slot`: the region itself, or, in a
+/// dimension in which the region is smaller than the minimum size or larger
+/// than the maximum size that the client set (zero is no limit), that size.
+/// The frame has the upper left corner of the region and may extend beyond the
+/// work area (MIKSPEC-0110.R2).
+pub(super) fn frame_in(region: Rect, min: (i32, i32), max: (i32, i32)) -> Rect {
+    let fit = |size: i32, lo: i32, hi: i32| {
+        if size < lo {
+            lo
+        } else if hi > 0 && size > hi {
+            hi
+        } else {
+            size
+        }
     };
-    let over_x = frame.x + frame.width - (area.x + area.width);
-    if over_x > 0 {
-        frame.x = (frame.x - over_x).max(area.x);
+    Rect {
+        width: fit(region.width, min.0, max.0),
+        height: fit(region.height, min.1, max.1),
+        ..region
     }
-    let over_y = frame.y + frame.height - (area.y + area.height);
-    if over_y > 0 {
-        frame.y = (frame.y - over_y).max(area.y);
-    }
-    frame
 }
 
 /// `rect`, in thousandths of `area`, as x, y, width and height.
@@ -348,12 +348,11 @@ impl Server {
         true
     }
 
-    /// The frame that the slot `slot` gives a window that its client asked to
-    /// be at least `min` large.
-    pub(super) fn slot_frame(&self, slot: Slot, min: (i32, i32)) -> Option<Rect> {
-        let area = self.work_area();
-        let rect = self.windows.tiles.rect(slot, area)?;
-        Some(frame_in(rect, min, area))
+    /// The frame that the slot `slot` gives a window whose client set the
+    /// sizes `limits`.
+    pub(super) fn slot_frame(&self, slot: Slot, limits: Limits) -> Option<Rect> {
+        let rect = self.windows.tiles.rect(slot, self.work_area())?;
+        Some(frame_in(rect, limits.min, limits.max))
     }
 
     /// The cells of the region that the window of `surface` holds, when it
@@ -383,13 +382,9 @@ impl Server {
             if covering {
                 continue;
             }
-            let min = self
-                .surfaces
-                .get(&surface)
-                .and_then(|s| s.xdg.as_ref())
-                .map_or((0, 0), |x| x.min_size);
+            let limits = self.limits_of(surface);
 
-            if let Some(frame) = self.slot_frame(slot, min) {
+            if let Some(frame) = self.slot_frame(slot, limits) {
                 self.set_frame(surface, frame);
                 self.configure_now(surface, Some((frame.width, frame.height)));
             }
@@ -496,16 +491,20 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_frame_keeps_the_slot_unless_the_minimum_size_is_larger() {
-        let area = rect(0, 0, 1280, 752);
+    fn a_frame_keeps_the_region_unless_a_limit_of_the_client_excludes_its_size() {
         let slot = rect(6, 6, 631, 740);
-        assert_eq!(frame_in(slot, (100, 100), area), slot);
-        // Larger in one dimension only: that one grows.
-        assert_eq!(frame_in(slot, (700, 100), area), rect(6, 6, 700, 740));
-        // It stays in the work area by moving toward the upper left.
+        let none = (0, 0);
+        assert_eq!(frame_in(slot, (100, 100), none), slot);
+        // Smaller than the minimum in one dimension only: that one grows.
+        assert_eq!(frame_in(slot, (700, 100), none), rect(6, 6, 700, 740));
+        // Larger than the maximum: that one shrinks, and zero is no limit.
+        assert_eq!(frame_in(slot, none, (500, 0)), rect(6, 6, 500, 740));
+        assert_eq!(frame_in(slot, none, (0, 300)), rect(6, 6, 631, 300));
+        // The region at the right edge keeps its corner and passes the work
+        // area (1280 wide) instead of moving.
         let right = rect(643, 6, 631, 740);
-        assert_eq!(frame_in(right, (800, 100), area), rect(480, 6, 800, 740));
-        assert_eq!(frame_in(right, (2000, 100), area), rect(0, 6, 2000, 740));
+        assert_eq!(frame_in(right, (800, 100), none), rect(643, 6, 800, 740));
+        assert_eq!(frame_in(right, (2000, 100), none), rect(643, 6, 2000, 740));
     }
 
     #[test]

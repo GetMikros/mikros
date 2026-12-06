@@ -130,7 +130,7 @@ impl Server {
         if !xdg.maximized || xdg.fullscreen {
             return false;
         }
-        let min = xdg.min_size;
+        let limits = self.limits_of(surface);
 
         // The frame is read while the window is still maximized: the window
         // layer gives a window that is not maximized its old place and
@@ -150,7 +150,7 @@ impl Server {
             xdg.maximized = false;
         }
 
-        let frame = slot.and_then(|s| self.slot_frame(s, min)).or(before);
+        let frame = slot.and_then(|s| self.slot_frame(s, limits)).or(before);
         match frame {
             Some(frame) => {
                 self.set_frame(surface, frame);
