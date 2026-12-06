@@ -331,13 +331,18 @@ pub struct Global {
     pub components_only: bool,
     /// The app ID of the only client that sees it, if one does.
     pub app: Option<&'static str>,
+    /// The roles of which a client needs one to see it, none for any.
+    pub roles: &'static [&'static str],
 }
 
 impl Global {
-    /// Whether a client that is a shell component or not and has the app
-    /// ID `app_id` sees the global.
-    fn offered_to(&self, component: bool, app_id: Option<&str>) -> bool {
-        (component || !self.components_only) && self.app.is_none_or(|app| app_id == Some(app))
+    /// Whether `client` sees the global.
+    fn offered_to(&self, client: &Client) -> bool {
+        (client.roles.is_some() || !self.components_only)
+            && self
+                .app
+                .is_none_or(|app| client.app_id.as_deref() == Some(app))
+            && (self.roles.is_empty() || self.roles.iter().any(|r| client.has_role(r)))
     }
 }
 
@@ -527,7 +532,22 @@ impl Server {
             resource,
             components_only: resource == Resource::Shell,
             app: None,
+            roles: &[],
         });
+    }
+
+    /// Adds a global that only a client with one of `roles` sees.
+    pub fn add_role_global(
+        &mut self,
+        interface: &'static Interface,
+        version: u32,
+        resource: Resource,
+        roles: &'static [&'static str],
+    ) {
+        self.add_global(interface, version, resource);
+        if let Some(global) = self.globals.last_mut() {
+            global.roles = roles;
+        }
     }
 
     /// Adds a global that only the client of the app `app` sees.
@@ -812,12 +832,9 @@ impl Server {
 
             wl_display::Request::GetRegistry { registry } => {
                 c.create(registry, &wl_registry::INTERFACE, 1, Resource::Registry)?;
-                let (component, app_id) = (c.roles.is_some(), c.app_id.as_deref());
-                for global in self
-                    .globals
-                    .iter()
-                    .filter(|g| g.offered_to(component, app_id))
-                {
+                let offered: Vec<&Global> =
+                    self.globals.iter().filter(|g| g.offered_to(c)).collect();
+                for global in offered {
                     let name = global.interface.name;
 
                     wl_registry::send_global(
@@ -849,9 +866,7 @@ impl Server {
         let global = self
             .globals
             .iter()
-            .filter(|g| {
-                client.is_some_and(|c| g.offered_to(c.roles.is_some(), c.app_id.as_deref()))
-            })
+            .filter(|g| client.is_some_and(|c| g.offered_to(c)))
             .find(|g| g.name == name && g.interface.name == id_interface)
             .ok_or_else(|| {
                 ProtocolError::invalid_object(format!("invalid global {id_interface} ({name})"))
@@ -1141,6 +1156,57 @@ pub(crate) mod tests {
         assert_eq!(client.error(&mut server), None);
         let object = server.client(client.id).unwrap().object(3).unwrap();
         assert_eq!((object.version, object.resource), (6, Resource::Compositor));
+    }
+
+    #[test]
+    fn offers_a_global_of_roles_only_to_a_client_with_one() {
+        const ROLES: &[&str] = &["taskbar", "switcher"];
+        let mut server = Server::new();
+        server.add_role_global(&mikros_theme_v1::INTERFACE, 1, Resource::Theme, ROLES);
+        server.globals.last_mut().unwrap().name = 99;
+
+        let listed = |server: &mut Server, id: ClientId| {
+            let client = TestClient {
+                id,
+                imports: Default::default(),
+            };
+            client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
+            let events = client.events(server, &|_| &wl_registry::EVENTS);
+            events.iter().filter(|e| e.2[0] == Arg::Uint(99)).count()
+        };
+
+        let plain = server.connect();
+        let app = server.connect_client("org.example.app".into());
+        let other = server.connect_component(vec!["desktop".into()], "a".into());
+        let bare = server.connect_component(vec![], "b".into());
+        let taskbar = server.connect_component(vec!["taskbar".into()], "c".into());
+        let switcher = server.connect_component(vec!["x".into(), "switcher".into()], "d".into());
+
+        for id in [plain, app, other, bare] {
+            assert_eq!(listed(&mut server, id), 0);
+        }
+        for id in [taskbar, switcher] {
+            assert_eq!(listed(&mut server, id), 1);
+        }
+
+        // A client that does not see it cannot bind it either.
+        let client = TestClient {
+            id: other,
+            imports: Default::default(),
+        };
+        let args = vec![
+            Arg::Uint(99),
+            Arg::Untyped {
+                interface: "mikros_theme_v1".into(),
+                version: 1,
+                id: NewId(3),
+            },
+        ];
+        client.send(&mut server, 2, 0, args);
+        assert_eq!(
+            client.error(&mut server),
+            Some(wl_display::error::INVALID_OBJECT)
+        );
     }
 
     #[test]
