@@ -44,6 +44,8 @@ mod snaps;
 mod solve;
 
 mod settings;
+#[allow(dead_code)]
+mod stretch;
 mod subsurface;
 mod surface;
 mod switcher;
