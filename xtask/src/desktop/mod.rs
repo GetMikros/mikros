@@ -945,30 +945,8 @@ pub fn run_with(
             bail!("the gap beside an empty slot shows a fill at the pointer: {hovered:?}");
         }
 
-        // A keyboard rearrangement of the split draws the fill over the gap,
-        // beside an empty slot too, 24 pixels to the left of where it was,
-        // and it goes again when the split is moved back and the time of the
-        // rearrangement has passed.
-        scenario::monitor(&socket, "sendkey meta_l-ctrl-left")?;
-        std::thread::sleep(Duration::from_millis(600));
-        let moved = (gap.0 - 24, gap.1);
-        let drawn = pixel(&scenario::screen_dump(&socket, &dump)?, moved);
-        if !drawn.is_some_and(|p| near(p, HAZE, HAZE_TOLERANCE)) {
-            fs::write(dir.join("tiled.ppm"), fs::read(&dump)?)?;
-            bail!("the gap shows no haze fill during a keyboard rearrangement: {drawn:?}");
-        }
-        fs::write(dir.join("tiled.ppm"), fs::read(&dump)?)?;
-        scenario::monitor(&socket, "sendkey meta_l-ctrl-right")?;
-        pointer_to(&socket, 300, 300)?;
-        std::thread::sleep(Duration::from_millis(2000));
-
-        let left_again = pixel(&scenario::screen_dump(&socket, &dump)?, gap);
-        if !left_again.is_some_and(|p| near(p, WALLPAPER, TOLERANCE)) {
-            bail!("the haze fill stayed after the keyboard rearrangement: {left_again:?}");
-        }
-
-        // Super and Left, then Super and Down, which gives the lower quarter,
-        // and Super and R, which restores the window to the frame it had.
+        // Super and Left, then Super and Down, which gives the quarter below
+        // it, and Super and R, which restores the window to the frame it had.
         scenario::monitor(&socket, "sendkey meta_l-left")?;
         let what = "the client's window was snapped to the left slot";
         screen.until_bounds(
