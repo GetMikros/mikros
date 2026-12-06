@@ -369,8 +369,13 @@ impl Server {
             && let Some(surface) = self.toplevel_under_pointer()
             && let Some(window) = self.windows().into_iter().find(|w| w.surface == surface)
         {
-            self.raise(surface);
             let edges = nearest_corner(window.frame, at);
+            // A resize that is rejected takes the press, and neither
+            // raises the window nor changes anything.
+            if self.resize_is_rejected(surface, edges) {
+                return true;
+            }
+            self.raise(surface);
             self.start_resize(surface, edges, button);
             return true;
         }
@@ -770,5 +775,23 @@ mod tests {
         server.pointer_button(super::super::grabs::BTN_RIGHT, false, 4);
         assert_eq!(frame_of(&server, 1), area(6, 6, 681, 431));
         assert_eq!(slot_of(&server, 1), slot);
+    }
+
+    #[test]
+    fn a_rejected_resize_with_super_and_the_secondary_button_does_not_raise_the_window() {
+        use super::super::solve::cell;
+        // The window 1 holds the top half, and the pointer is by its top
+        // left corner, whose two edges are edges of the bounds.
+        let mut server = tiled(&[(1, cell::TOP), (2, cell::LR)], (100.0, 100.0));
+        let order = |server: &Server| -> Vec<_> {
+            server.windows().into_iter().map(|w| w.surface).collect()
+        };
+        assert_eq!(order(&server), vec![1, 2]);
+
+        server.keyboard_key(125, true, 0, Default::default());
+        server.pointer_button(super::super::grabs::BTN_RIGHT, true, 2);
+        assert!(server.pointer.resizing().is_none());
+        assert_eq!(order(&server), vec![1, 2]);
+        server.pointer_button(super::super::grabs::BTN_RIGHT, false, 3);
     }
 }
