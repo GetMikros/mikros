@@ -452,6 +452,20 @@ fn screen_width_of(ppm: &[u8]) -> Option<usize> {
         .ok()
 }
 
+/// Moves the pointer by `dx` and `dy` pixels in steps, as `pointer_to` does,
+/// without going to a corner first.
+fn pointer_by(socket: &Path, dx: i64, dy: i64) -> Result<()> {
+    const STEP: i64 = 60;
+    let (mut dx, mut dy) = (dx, dy);
+    while dx != 0 || dy != 0 {
+        let (sx, sy) = (dx.clamp(-STEP, STEP), dy.clamp(-STEP, STEP));
+        scenario::monitor(socket, &format!("mouse_move {sx} {sy}"))?;
+        (dx, dy) = (dx - sx, dy - sy);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    Ok(())
+}
+
 /// Puts the pointer at `(x, y)` of the screen: it goes to the corner, which
 /// stops it, and then to the place, in steps that one report of the mouse can
 /// carry, each given time to be reported.
@@ -846,9 +860,6 @@ pub fn run_with(
         // Super is let go after its hold.
         std::thread::sleep(Duration::from_secs(4));
 
-        // A step for the layout picker needs a client window that accepts a
-        // slot (to do later).
-
         // Super and F leave the window where it was dragged: its client
         // gives it a minimum and a maximum size of 128 by 96, which no
         // maximized frame fits (MIKSPEC-0110.R2, MIKSPEC-0110.R24). Super
@@ -933,6 +944,56 @@ pub fn run_with(
         let slot = (width - 3 * MAXIMIZED_GAP) / 2;
         let right = 2 * MAXIMIZED_GAP + slot;
         let what = "the client's window was snapped to the right slot";
+        screen.until_bounds(
+            &mut qemu,
+            APP_COLOUR,
+            &|(l, t, r, _)| {
+                l.abs_diff(right) <= 2
+                    && (r + 1 - l).abs_diff(slot) <= 2
+                    && t.abs_diff(MAXIMIZED_GAP) <= 2
+            },
+            what,
+        )?;
+
+        // The layout picker: a move of this window, which accepts every slot,
+        // with Super and the primary button, to the middle of the top edge
+        // shows the panel below it, 8 pixels from the edge, and Escape ends
+        // the move with the window back in the right slot (MIKSPEC-0110.R21,
+        // MIKSPEC-0110.R22). Super is held by the same command as Escape,
+        // which comes after HOLD; a key sent in another command would wait
+        // behind the hold, and Super comes up at 3 HOLD.
+        const PICKER_HOLD: u64 = 2000;
+        pointer_to(&socket, right + slot / 2, 300)?;
+        scenario::monitor(&socket, &format!("sendkey meta_l-esc {PICKER_HOLD}"))?;
+        let pressed = Instant::now();
+        std::thread::sleep(Duration::from_millis(300));
+        scenario::monitor(&socket, "mouse_button 1")?;
+        pointer_by(
+            &socket,
+            width as i64 / 2 - (right + slot / 2) as i64,
+            3 - 300,
+        )?;
+        std::thread::sleep(Duration::from_millis(1000));
+
+        let held = scenario::screen_dump(&socket, &dump)?;
+        fs::write(dir.join("picker.ppm"), &held)?;
+        // Inside the padding of the panel, away from the pointer's arrow and
+        // from the thumbnails and the line around the panel.
+        let shown = pixel(&held, (width / 2 - 100, 12));
+        if shown.is_none_or(|p| near(p, WALLPAPER, TOLERANCE)) {
+            bail!("the layout picker is not shown at the top edge during a move: {shown:?}");
+        }
+
+        // Escape comes down at HOLD; the button is let go after it, and the
+        // keys after that. The window is in the right slot again.
+        std::thread::sleep(
+            Duration::from_millis(PICKER_HOLD + 500).saturating_sub(pressed.elapsed()),
+        );
+        scenario::monitor(&socket, "mouse_button 0")?;
+        std::thread::sleep(
+            Duration::from_millis(3 * PICKER_HOLD + 500).saturating_sub(pressed.elapsed()),
+        );
+        let what = "the client's window was in the right slot after Escape ended its move";
         screen.until_bounds(
             &mut qemu,
             APP_COLOUR,
