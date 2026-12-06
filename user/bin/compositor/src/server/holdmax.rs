@@ -438,6 +438,23 @@ mod tests {
     }
 
     #[test]
+    fn escape_on_a_move_from_maximized_puts_the_window_back_when_maximizing_is_refused() {
+        let mut server = server();
+        server.maximize_window(3);
+        server.pointer_motion(640.0, 20.0, 1);
+        server.start_move(3, BTN_LEFT);
+        let began = frame(&server, 3);
+        server.pointer_motion(500.0, 450.0, 2);
+        assert_ne!(frame(&server, 3), began);
+        // A maximum size set during the move keeps the work area out of reach.
+        server.set_size_limit(3, false, (300, 200));
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert!(server.pointer.moving().is_none());
+        assert!(!maximized(&server, 3));
+        assert_eq!(frame(&server, 3), began);
+    }
+
+    #[test]
     fn escape_on_a_move_from_a_group_local_maximization_keeps_the_slot() {
         let mut server = server();
         server.maximize_window(1);

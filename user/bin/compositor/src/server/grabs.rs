@@ -255,7 +255,7 @@ impl Server {
         };
         self.pointer.grab = None;
         match moving.maximized_from {
-            Some(placed) => self.maximize_again(moving.surface, placed),
+            Some(placed) => self.maximize_again(moving, placed),
             None => self.put_back(moving),
         }
         self.end_move_probe(moving.surface, false);
@@ -292,11 +292,22 @@ impl Server {
     /// with the placement `placed` that it had, when the move that restored
     /// it was cancelled (MIKSPEC-0110.R22, MIKSPEC-0110.R30): a window of a
     /// slot keeps it, and a free one gets the frame it goes back to again.
-    fn maximize_again(&mut self, surface: SurfaceId, placed: Placement) {
+    fn maximize_again(&mut self, moving: Move, placed: Placement) {
+        let surface = moving.surface;
         if placed.slot().is_none() {
             self.with_window(surface, |w| w.place = placed);
         }
         self.maximize_window(surface);
+        // A maximize that the window's limits refuse leaves the window
+        // where the move dropped it: it goes back to where the move began.
+        let maximized = self
+            .surfaces
+            .get(&surface)
+            .and_then(|s| s.xdg.as_ref())
+            .is_some_and(|x| x.maximized);
+        if !maximized {
+            self.put_back(moving);
+        }
     }
 
     /// Whether the pointer holds a window that it moves or resizes, or a
