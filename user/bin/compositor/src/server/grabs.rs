@@ -110,8 +110,8 @@ impl Server {
     }
 
     /// Restores the maximized window of `surface` as `unmaximize_now` says,
-    /// moved so that the pointer is at the same relative horizontal place in
-    /// its frame as it was in the maximized one (MIKSPEC-0074.R58). It says
+    /// moved so that the pointer is at the same relative place in its frame
+    /// as it was in the maximized one (MIKSPEC-0074.R58, MIKSPEC-0110.R18). It says
     /// whether the window has no frame in which it was free, so that the
     /// client is asked for its size (MIKSPEC-0074.R70).
     fn restore_maximized_for_move(&mut self, surface: SurfaceId) -> bool {
@@ -141,15 +141,13 @@ impl Server {
         let x = i64::from(self.pointer.x as i32)
             - along * i64::from(now.width) / i64::from(from.width.max(1));
         let x = x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        // The first frame of such a window keeps the pointer's distance from
-        // the top edge, at most the height of the frame less one pixel, as
-        // the frame of the answer does (MIKSPEC-0074.R70).
+        // The pointer is at the same fraction of the height of the new frame
+        // as of the maximized one (MIKSPEC-0110.R18).
         let pointer_y = self.pointer.y as i32;
-        let y = if asks {
-            pointer_y - (pointer_y - from.y).clamp(0, now.height - 1)
-        } else {
-            now.y
-        };
+        let down =
+            i64::from(pointer_y - from.y) * i64::from(now.height) / i64::from(from.height.max(1));
+        let down = down.clamp(0, i64::from((now.height - 1).max(0))) as i32;
+        let y = pointer_y - down;
         self.set_frame(surface, Rect { x, y, ..now });
         asks
     }
@@ -268,7 +266,7 @@ impl Server {
         // told the size that the answer or the end of the wait gives
         // (MIKSPEC-0074.R70).
         let asks = window.place.free().is_none();
-        let taken = self.take_free_size(moving, window.frame, free, true, !asks);
+        let taken = self.take_free_size(moving, window.frame, free, !asks);
         if asks {
             self.start_probe(moving.surface, Case::Tear);
         }
@@ -277,15 +275,9 @@ impl Server {
 
     /// The client of the window of `surface`, which is moved, answered the
     /// probe that its tear or the start of its move sent: the window gets
-    /// the size, with the pointer at the same relative place in it, and for
-    /// the start of a move of a maximized window at the same place down
-    /// the title bar (MIKSPEC-0074.R70).
-    pub(super) fn answer_in_move(
-        &mut self,
-        surface: SurfaceId,
-        size: Option<(i32, i32)>,
-        scale_y: bool,
-    ) {
+    /// the size, with the pointer at the same relative place in it
+    /// (MIKSPEC-0074.R70, MIKSPEC-0110.R18).
+    pub(super) fn answer_in_move(&mut self, surface: SurfaceId, size: Option<(i32, i32)>) {
         let Some(size) = size else {
             // Nothing came: the client is told the fallback size.
             self.send_final_size(surface);
@@ -299,7 +291,7 @@ impl Server {
                 height: size.1,
                 ..window.frame
             };
-            self.take_free_size(moving, window.frame, free, scale_y, true);
+            self.take_free_size(moving, window.frame, free, true);
         }
     }
 
@@ -311,20 +303,12 @@ impl Server {
         mut moving: Move,
         from: Rect,
         free: Rect,
-        scale_y: bool,
         configure: bool,
     ) -> (Move, Rect) {
         let (px, py) = (self.pointer.x as i32, self.pointer.y as i32);
         let scaled = scaled_offset(moving.offset, from, free);
 
-        // The same distance from the top edge, at most the height of the
-        // frame less one pixel, when the vertical place is not scaled.
-        let down = if scale_y {
-            scaled.1
-        } else {
-            moving.offset.1.min(free.height - 1).max(0)
-        };
-        moving.offset = (scaled.0, down);
+        moving.offset = scaled;
 
         let frame = Rect {
             x: px - moving.offset.0,

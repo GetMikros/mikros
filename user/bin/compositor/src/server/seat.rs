@@ -1460,12 +1460,14 @@ mod tests {
         server.pointer_motion(640.0, 20.0, 1);
         server.keyboard_key(125, true, 2, Default::default());
         server.pointer_button(0x110, true, 3);
-        // The window is restored, 100 by 50 again, the pointer half way along
-        // it, and has the place it had before (MIKSPEC-0074.R58).
+        // The window is restored, 100 by 50 again, with the pointer at the
+        // same fraction of its width and of its height as in the maximized
+        // frame (MIKSPEC-0074.R58, MIKSPEC-0110.R18): 14 of 800 pixels down
+        // is the first row.
         assert!(!server.surfaces[&surface].xdg.as_ref().unwrap().maximized);
-        assert_eq!(frame(&server), (591, 100, 100, 50));
+        assert_eq!(frame(&server), (591, 20, 100, 50));
         server.pointer_motion(700.0, 60.0, 4);
-        assert_eq!(frame(&server), (651, 140, 100, 50));
+        assert_eq!(frame(&server), (651, 60, 100, 50));
     }
 
     /// The states, in the order of the button events in `events`.
