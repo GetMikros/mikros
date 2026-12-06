@@ -1254,4 +1254,174 @@ mod tests {
         assert_eq!(alone.frames(&state)[0].1, rect_at(6, 6, 988, 588));
         assert!(!alone.ends_covering());
     }
+
+    fn thirds_state(held: &[(WindowId, usize)]) -> State {
+        let seats: Vec<Seat> = held.iter().map(|&(w, c)| seat(w, cell::third(c))).collect();
+        let mut group = group_of(&seats);
+        group.grid = Grid::new(Kind::Thirds, AREA);
+        state_of(group)
+    }
+
+    #[test]
+    fn a_window_of_thirds_swaps_with_the_one_in_the_middle_slot() {
+        let state = thirds_state(&[(1, 0), (2, 1), (3, 2)]);
+        let plan = done(wants(&state, 1, Want::thirds(1)));
+        assert_eq!(plan.class, Class::Exchange);
+        assert_eq!(
+            plan.seats,
+            [seat(1, cell::third(1)), seat(2, cell::third(0))]
+        );
+
+        // The window in the middle takes the last slot, the same way.
+        let plan = done(wants(&state, 2, Want::thirds(2)));
+        assert_eq!(plan.class, Class::Exchange);
+        assert_eq!(
+            plan.seats,
+            [seat(2, cell::third(2)), seat(3, cell::third(1))]
+        );
+    }
+
+    #[test]
+    fn a_window_of_thirds_moves_into_an_empty_slot_and_leaves_its_own_empty() {
+        let state = thirds_state(&[(1, 0), (2, 1)]);
+        let plan = done(wants(&state, 1, Want::thirds(2)));
+        assert_eq!(plan.class, Class::Relocation);
+        assert_eq!(plan.seats, [seat(1, cell::third(2))]);
+        assert_eq!(plan.home, Home::Group(1));
+
+        let plan = done(wants(&state, 2, Want::thirds(2)));
+        assert_eq!(plan.seats, [seat(2, cell::third(2))]);
+    }
+
+    // Does what a plan says to the state, as the server does: the window
+    // leaves the group that it gives up, the home group is made or changes,
+    // and the windows of the plan hold their regions.
+    impl State {
+        /// The number of the group that `home` names, made when it is new.
+        fn home_group(&mut self, home: &Home) -> GroupId {
+            match home {
+                Home::Group(id) => *id,
+                Home::Remake(id, grid) => {
+                    self.groups.iter_mut().find(|g| g.id == *id).unwrap().grid = *grid;
+                    *id
+                }
+                Home::New(grid) => {
+                    let id = self.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+                    let seats = Vec::new();
+                    self.groups.push(Group {
+                        id,
+                        grid: *grid,
+                        seats,
+                    });
+                    id
+                }
+            }
+        }
+
+        fn apply(&mut self, plan: &Plan) {
+            let home = self.home_group(&plan.home);
+            let left = plan.leaves.filter(|&id| id != home);
+            for g in self.groups.iter_mut().filter(|g| Some(g.id) == left) {
+                g.seats.retain(|s| s.window != plan.window);
+            }
+
+            let group = self.groups.iter_mut().find(|g| g.id == home).unwrap();
+            for seat in &plan.seats {
+                group.seats.retain(|s| s.window != seat.window);
+                group.seats.push(*seat);
+            }
+            for seat in &plan.seats {
+                let held = self.stack.iter_mut().find(|w| w.id == seat.window);
+                held.unwrap().group = Some(home);
+            }
+
+            if plan.maximize.is_some() {
+                self.stack
+                    .iter_mut()
+                    .find(|w| w.id == plan.window)
+                    .unwrap()
+                    .maximized = true;
+            }
+            self.groups.retain(|g| !g.seats.is_empty());
+        }
+    }
+
+    /// Every ordered choice of up to four regions of Quarters that share no
+    /// cell, as the regions that the windows 1, 2, 3 and 4 hold.
+    fn arrangements() -> Vec<Vec<Cells>> {
+        let masks: Vec<Cells> = (1..16)
+            .filter(|&m| shape(Kind::Quarters, m).is_some())
+            .collect();
+        let mut out = Vec::new();
+        let mut stack = vec![Vec::new()];
+        while let Some(chosen) = stack.pop() {
+            if !chosen.is_empty() {
+                out.push(chosen.clone());
+            }
+            if chosen.len() == 4 {
+                continue;
+            }
+            for &m in &masks {
+                if chosen.iter().all(|c| c & m == 0) {
+                    let mut next = chosen.clone();
+                    next.push(m);
+                    stack.push(next);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether every group of `state` is valid, no window is in two groups
+    /// and each window's group is the one that holds its seat.
+    fn consistent(state: &State) -> bool {
+        let valid = state.groups.iter().all(|g| g.valid());
+        let seated = state.stack.iter().all(|w| {
+            let holding: Vec<&Group> = state
+                .groups
+                .iter()
+                .filter(|g| g.cells_of(w.id).is_some())
+                .collect();
+            match w.group {
+                Some(id) => holding.len() == 1 && holding[0].id == id,
+                None => holding.is_empty(),
+            }
+        });
+        valid && seated
+    }
+
+    #[test]
+    fn no_key_intent_breaks_a_valid_quarters_arrangement() {
+        let mut solved = 0;
+        for regions in arrangements() {
+            let seats: Vec<Seat> = regions
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| seat(i as WindowId + 1, c))
+                .collect();
+            let mut state = state_of(group_of(&seats));
+            // A floating window, which every key can place as well.
+            let mut floating = window(9, Limits::NONE);
+            floating.group = None;
+            state.stack.push(floating);
+            assert!(consistent(&state), "{regions:?}");
+
+            let ids: Vec<WindowId> = state.stack.iter().map(|w| w.id).collect();
+            for id in ids {
+                for key in [Arrow::Left, Arrow::Right, Arrow::Up, Arrow::Down] {
+                    let Some(intent) = for_key(&state, id, key) else {
+                        continue;
+                    };
+                    let Some(plan) = solve(&state, id, intent) else {
+                        continue;
+                    };
+                    let mut after = state.clone();
+                    after.apply(&plan);
+                    assert!(consistent(&after), "{regions:?} {id} {key:?} {plan:?}");
+                    solved += 1;
+                }
+            }
+        }
+        assert!(solved > 1000, "{solved}");
+    }
 }
