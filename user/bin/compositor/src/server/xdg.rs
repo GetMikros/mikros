@@ -423,6 +423,9 @@ impl Server {
             if xdg.initialized {
                 self.configure_now(id, None);
             }
+        } else if set && !self.maximize_fits(id) {
+            // The state stays as it was, and the client is told so.
+            self.configure_now(id, None);
         } else if set {
             self.maximize_window(id);
         } else {

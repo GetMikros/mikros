@@ -440,6 +440,41 @@ mod tests {
     }
 
     #[test]
+    fn a_maximization_that_gives_no_frame_within_the_limits_changes_nothing() {
+        let maximized = |server: &Server| server.surfaces[&1].xdg.as_ref().unwrap().maximized;
+        let mut server = server(&[1]);
+        server.move_window(1, 200, 100);
+        let before = frame(&server, 1);
+        server
+            .surfaces
+            .get_mut(&1)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .min_size = (2000, 0);
+
+        // Super and F, and the request and the button, which call these.
+        server.maximize_window(1);
+        assert!(!maximized(&server));
+        server.maximize_by_request(1, true);
+        assert!(!maximized(&server));
+        assert_eq!(frame(&server, 1), before);
+
+        // Limits that the bounds fit let it maximize.
+        server
+            .surfaces
+            .get_mut(&1)
+            .unwrap()
+            .xdg
+            .as_mut()
+            .unwrap()
+            .min_size = (100, 100);
+        server.maximize_by_request(1, true);
+        assert!(maximized(&server));
+    }
+
+    #[test]
     fn a_maximized_window_that_is_snapped_keeps_the_frame_it_goes_back_to() {
         let maximized = |server: &Server| server.surfaces[&1].xdg.as_ref().unwrap().maximized;
 

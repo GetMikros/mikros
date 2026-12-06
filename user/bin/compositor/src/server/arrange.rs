@@ -6,7 +6,7 @@
 
 use super::grid::Axis;
 use super::probe::Case;
-use super::solve::Arrow;
+use super::solve::{self, Arrow};
 use super::{Server, SurfaceId};
 
 /// The evdev codes of the keys of the shortcuts (MIKSPEC-0110.R7).
@@ -45,11 +45,25 @@ impl Server {
         if xdg.fullscreen || xdg.maximized {
             return;
         }
+        // A frame outside the window's limits changes nothing
+        // (MIKSPEC-0110.R24).
+        if !self.maximize_fits(surface) {
+            return;
+        }
+        let Some(xdg) = self.surfaces.get_mut(&surface).and_then(|s| s.xdg.as_mut()) else {
+            return;
+        };
         xdg.maximized = true;
         self.forget_restore_probe(surface);
         // The frame to restore is the one that the window layer keeps when it
         // sees the window maximized, and a window that holds a slot keeps it.
         self.configure_now(surface, None);
+    }
+
+    /// Whether the window of `surface` has a frame within its limits when
+    /// it is maximized (MIKSPEC-0110.R24).
+    pub(super) fn maximize_fits(&self, surface: SurfaceId) -> bool {
+        solve::maximize(&self.solver_state(), surface).is_some()
     }
 
     /// Ends the group-local maximization of every other window of the group
