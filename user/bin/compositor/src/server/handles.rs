@@ -29,7 +29,7 @@ const STEP: i32 = 24;
 /// lasts after its last key, in milliseconds (MIKSPEC-0110.R25,
 /// MIKSPEC-0074.R24).
 const DELAY: u64 = 200;
-const FADE: u64 = 200;
+pub(super) const FADE: u64 = 200;
 const KEYBOARD: u64 = 1_000;
 
 /// The evdev code of the primary button.
@@ -55,7 +55,7 @@ pub(super) struct Hover {
 }
 
 /// The ease-out curve of MIKSPEC-0074.R24 at `t`, from 0 to 1.
-fn ease_out(t: f32) -> f32 {
+pub(super) fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
