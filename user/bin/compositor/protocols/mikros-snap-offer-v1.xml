@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="mikros_snap_offer_v1">
+  <description summary="MIKSPEC-0076.R40"/>
+
+  <interface name="mikros_snap_offer_v1" version="1">
+    <description summary="MIKSPEC-0076.R40"/>
+
+    <request name="pick">
+      <arg name="serial" type="uint"/>
+      <arg name="index" type="uint"/>
+      <arg name="id" type="uint"/>
+    </request>
+
+    <request name="dismiss">
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="destroy" type="destructor"/>
+
+    <event name="begin">
+      <arg name="serial" type="uint"/>
+      <arg name="output" type="object" interface="wl_output"/>
+    </event>
+
+    <event name="slot">
+      <arg name="serial" type="uint"/>
+      <arg name="index" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+
+    <event name="candidate">
+      <arg name="serial" type="uint"/>
+      <arg name="id" type="uint"/>
+      <arg name="title" type="string"/>
+      <arg name="app_id" type="string"/>
+    </event>
+
+    <event name="fit">
+      <arg name="serial" type="uint"/>
+      <arg name="index" type="uint"/>
+      <arg name="id" type="uint"/>
+    </event>
+
+    <event name="done">
+      <arg name="serial" type="uint"/>
+    </event>
+
+    <event name="end">
+      <arg name="serial" type="uint"/>
+    </event>
+  </interface>
+</protocol>

@@ -1,5 +1,6 @@
 //! The Wayland protocols that the compositor serves.
 
+mod previews;
 pub mod wire;
 
 /// The code of each interface of the protocol files, which the build
