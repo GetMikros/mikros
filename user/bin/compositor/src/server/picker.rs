@@ -176,11 +176,11 @@ pub fn slot_rect(thumb: Rect, want: &Want) -> Rect {
 }
 
 /// The panel for the arrangements `shown` (see `shown_slots`) in an output of
-/// `output` size, or none when nothing is shown: centered, `PANEL_TOP` below
+/// `output` size, which has no thumbnails when nothing is shown: centered, `PANEL_TOP` below
 /// the top edge, with the thumbnails in a row that wraps when the panel would
 /// be wider than 80 percent of the output (MIKSPEC-0110.R29).
 pub fn panel(output: (i32, i32), shown: &[(usize, Vec<usize>)]) -> Option<Panel> {
-    if shown.is_empty() || output.0 <= 0 {
+    if output.0 <= 0 {
         return None;
     }
     let limit = output.0 * 4 / 5;
@@ -189,10 +189,11 @@ pub fn panel(output: (i32, i32), shown: &[(usize, Vec<usize>)]) -> Option<Panel>
         shown.len().min(per_row) as i32,
         shown.len().div_ceil(per_row) as i32,
     );
+    let between = |n: i32| (n - 1).max(0);
     // TODO(MIKSPEC-0110.R29): the gap between rows is a placeholder, and a
     // short last row starts at the left.
-    let width = 2 * PADDING + columns * THUMB.0 + (columns - 1) * THUMB_GAP;
-    let height = 2 * PADDING + rows * THUMB.1 + (rows - 1) * THUMB_GAP;
+    let width = 2 * PADDING + columns * THUMB.0 + between(columns) * THUMB_GAP;
+    let height = 2 * PADDING + rows * THUMB.1 + between(rows) * THUMB_GAP;
     // TODO(MIKSPEC-0110.R29): a panel wider than the output is not handled
     // here.
     let rect = Rect {
@@ -462,7 +463,16 @@ mod tests {
         assert_eq!(panel.thumbs[0].rect, rect(284, 16, 64, 40));
         assert_eq!(panel.thumbs[1].rect, rect(356, 16, 64, 40));
         assert_eq!(panel.thumbs[9].rect, rect(284 + 9 * 72, 16, 64, 40));
-        assert_eq!(super::super::picker::panel((1280, 800), &[]), None);
+        assert_eq!(super::super::picker::panel((0, 800), &all_shown()), None);
+    }
+
+    #[test]
+    fn a_panel_with_nothing_to_show_is_the_padding_box_with_no_hit_area() {
+        let empty = panel((1280, 800), &[]).unwrap();
+        assert_eq!(empty.rect, rect(632, 8, 16, 16));
+        assert!(empty.thumbs.is_empty());
+        assert!(empty.contains((640, 16)));
+        assert_eq!(empty.slot_at((640, 16)), None);
     }
 
     #[test]

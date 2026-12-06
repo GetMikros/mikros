@@ -318,4 +318,21 @@ mod tests {
         assert!(!panel.thumbs.iter().any(|t| t.arrangement == 0));
         assert!(!panel.thumbs.is_empty());
     }
+
+    #[test]
+    fn a_window_that_refuses_every_slot_still_gets_the_panel_without_a_target() {
+        let mut server = moving();
+        let xdg = server.surfaces.get_mut(&3).unwrap().xdg.as_mut().unwrap();
+        xdg.min_size = (128, 96);
+        xdg.max_size = (128, 96);
+        to_top(&mut server);
+        let panel = server.picker().unwrap().panel;
+        assert!(panel.thumbs.is_empty());
+        assert_eq!(panel.rect.y, 8);
+        assert_eq!(server.picker_hit(3), Hit::Outside);
+        let inside = (panel.rect.x + 2, panel.rect.y + 2);
+        server.pointer.x = f64::from(inside.0);
+        server.pointer.y = f64::from(inside.1);
+        assert_eq!(server.picker_hit(3), Hit::Panel);
+    }
 }
