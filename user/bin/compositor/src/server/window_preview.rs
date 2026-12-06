@@ -53,8 +53,12 @@ struct PreviewState {
     rect: Rect,
     bounds: Rect,
     radius: i32,
-    members: Vec<(SurfaceId, Rect, Cells)>,
+    members: Vec<Member>,
 }
+
+/// A window of a group: its surface, frame and cells, and whether it is
+/// minimized.
+type Member = (SurfaceId, Rect, Cells, bool);
 
 /// The grey of a ghost, as red, green and blue.
 // TODO(MIKSPEC-0110.R15): placeholder grey.
@@ -311,8 +315,11 @@ impl Server {
             y: base[after].y.saturating_add(draw.rect.y),
             ..draw.rect
         };
-        let (bounds, members) = self.group_of(draw.window, frame);
-        let layout = Layout::new(bounds, rect)?;
+
+        let (bounds, mut members) = self.group_of(draw.window, frame);
+        members.sort_by_key(|m| m.0 != draw.window);
+        let (layout, bounds, members) = Layout::of_group(bounds, members, rect)?;
+
         let others: Vec<Rect> = members
             .iter()
             .filter(|m| m.0 != draw.window)
@@ -365,16 +372,18 @@ impl Server {
         Some(tree)
     }
 
-    /// The mapped windows of the group `group` with their frames and cells.
-    fn group_members(&self, group: u32) -> Vec<(SurfaceId, Rect, Cells)> {
+    /// The mapped windows of the group `group` that are drawn, and `keep`
+    /// whatever it is, with their frames and cells.
+    fn group_members(&self, group: u32, keep: SurfaceId) -> Vec<Member> {
         let windows = self.windows();
         let seats = self.windows.tiles.seats(group);
         seats
             .into_iter()
             .filter_map(|(s, cells)| {
                 let w = windows.iter().find(|w| w.surface == s)?;
-                Some((s, w.frame, cells))
+                Some((s, w.frame, cells, w.minimized))
             })
+            .filter(|m| !m.3 || m.0 == keep)
             .filter(|m| m.1.width > 0 && m.1.height > 0)
             .collect()
     }
@@ -383,12 +392,14 @@ impl Server {
     /// which holds the whole group with its empty slots, and the frame and
     /// cells of each of its windows. A window that holds no slot is a group
     /// of its own frame, with no cells.
-    fn group_of(&self, window: SurfaceId, frame: Rect) -> (Rect, Vec<(SurfaceId, Rect, Cells)>) {
+    fn group_of(&self, window: SurfaceId, frame: Rect) -> (Rect, Vec<Member>) {
         let slot = self.with_window(window, |w| w.place.slot()).flatten();
+        let minimized = self.with_window(window, |w| w.minimized).unwrap_or(false);
+        let alone = || (frame, vec![(window, frame, 0, minimized)]);
         let Some(slot) = slot else {
-            return (frame, vec![(window, frame, 0)]);
+            return alone();
         };
-        let members = self.group_members(slot.group);
+        let members = self.group_members(slot.group, window);
         let region = self
             .windows
             .tiles
@@ -397,7 +408,7 @@ impl Server {
         let frames: Vec<Rect> = members.iter().map(|m| m.1).chain(region).collect();
         match union(&frames) {
             Some(bounds) if members.iter().any(|m| m.0 == window) => (bounds, members),
-            _ => (frame, vec![(window, frame, 0)]),
+            _ => alone(),
         }
     }
 
@@ -510,6 +521,25 @@ impl Layout {
             left: f64::from(rect.x) + free(rect.width, bounds.width),
             top: f64::from(rect.y) + free(rect.height, bounds.height),
         })
+    }
+
+    /// The layout of the group of `members`, whose first window is the
+    /// previewed one, in its box `bounds`, with the box and the members; when
+    /// the box has no area, that of the previewed window alone.
+    fn of_group(
+        bounds: Rect,
+        members: Vec<Member>,
+        rect: Rect,
+    ) -> Option<(Layout, Rect, Vec<Member>)> {
+        if let Some(layout) = Layout::new(bounds, rect) {
+            return Some((layout, bounds, members));
+        }
+        let own = *members.first()?;
+        Some((
+            Layout::new(own.1, rect)?,
+            own.1,
+            vec![(own.0, own.1, 0, own.3)],
+        ))
     }
 
     /// The place on the output of the rectangle `r` of the group's box, at
@@ -1100,5 +1130,47 @@ mod tests {
         server.unsnap(2);
         assert!(server.take_damage().contains(&rect));
         assert!(server.shown_with_ghosts().1.is_empty());
+    }
+
+    #[test]
+    fn a_minimized_member_gives_no_ghost_and_restoring_it_brings_it_back() {
+        let (mut server, _) = group_part([10, 20, 300, 200]);
+        server.take_damage();
+        let part = server
+            .shown()
+            .iter()
+            .find(|e| e.surface == 50)
+            .map(|e| (e.x, e.y));
+        let part = part.unwrap();
+        let rect = r(part.0 + 10, part.1 + 20, 300, 200);
+        assert_eq!(server.shown_with_ghosts().1.len(), 1);
+
+        server.set_minimized(2, true);
+        assert!(server.shown_with_ghosts().1.is_empty());
+        let base = server.shown();
+        let places = server.preview_places(&base);
+        assert_eq!(places[0].state.members.len(), 1);
+        assert_eq!(
+            places[0].state.bounds.width,
+            frame_of(&server, 1).width.max(places[0].state.bounds.width)
+        );
+        assert!(server.take_damage().contains(&rect));
+        assert!(server.take_damage().is_empty());
+
+        server.set_minimized(2, false);
+        assert_eq!(server.shown_with_ghosts().1.len(), 1);
+        assert!(server.take_damage().contains(&rect));
+    }
+
+    #[test]
+    fn a_box_without_an_area_previews_the_window_alone() {
+        let far = r(i32::MAX, i32::MAX, 1, 1);
+        let bounds = union(&[far]).unwrap();
+        assert_eq!((bounds.width, bounds.height), (0, 0));
+        let members = vec![(1, far, 3, false), (2, r(0, 0, 5, 5), 4, false)];
+        let (layout, box_, kept) = Layout::of_group(bounds, members, r(0, 0, 100, 100)).unwrap();
+        assert_eq!(box_, far);
+        assert_eq!(kept, vec![(1, far, 0, false)]);
+        assert_eq!(layout.bounds, far);
     }
 }
