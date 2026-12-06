@@ -391,6 +391,16 @@ impl Server {
         let Some(handle) = self.pointer.handle().cloned() else {
             return false;
         };
+        // A group whose kind changed since the press has other lines now.
+        if self
+            .windows
+            .tiles
+            .grid(handle.group)
+            .is_none_or(|g| g.kind != handle.start.kind)
+        {
+            self.finish_grab();
+            return true;
+        }
         let to = match handle.axis {
             Axis::Vertical => self.pointer.x,
             Axis::Horizontal => self.pointer.y,
@@ -691,6 +701,33 @@ mod tests {
         chord(&mut server, &[125, 29, 108]);
         assert_eq!(frame(&server, 1).width, 631);
         assert_eq!(frame(&server, 1).height, 788);
+    }
+
+    #[test]
+    fn a_super_arrow_during_a_handle_drag_ends_it_and_the_new_grid_stays() {
+        let mut server = fitted();
+        let group = server
+            .with_window(1, |w| w.place.slot())
+            .flatten()
+            .unwrap()
+            .group;
+        server.pointer_motion(640.0, 400.0, 1);
+        server.pointer_button(BTN_LEFT, true, 2);
+        assert!(server.pointer.handle().is_some());
+
+        // The other window leaves, and Super and Left turn the lone window's
+        // group into Thirds.
+        let other = server.with_window(3, |w| w.place.slot()).flatten().unwrap();
+        server.windows.tiles.vacate(other, 3);
+        server.focus_keyboard(Some(1));
+        server.keyboard_key(125, true, 0, Default::default());
+        server.keyboard_key(105, true, 0, Default::default());
+        let thirds = server.windows.tiles.grid(group).unwrap();
+        assert_eq!(thirds.kind, Kind::Thirds);
+
+        server.pointer_motion(400.0, 400.0, 3);
+        assert_eq!(server.windows.tiles.grid(group), Some(thirds));
+        server.pointer_button(BTN_LEFT, false, 4);
     }
 
     #[test]

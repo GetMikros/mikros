@@ -140,11 +140,27 @@ impl Server {
         !maximized && grid.is_some_and(|(s, grid)| lines_of_edges(&grid, s.cells, edges).is_empty())
     }
 
+    /// Whether the grid of the press is still that of the group, which it is
+    /// not when the group changed its kind or the window its cells.
+    fn tiled_is_current(&self, resize: &Resize, tiled: &Tiled) -> bool {
+        let slot = self
+            .with_window(resize.surface, |w| w.place.slot())
+            .flatten();
+        let current = self.windows.tiles.grid(tiled.group);
+        slot.is_some_and(|s| s.group == tiled.group && s.cells == tiled.cells)
+            && current.is_some_and(|g| g.kind == tiled.grid.kind)
+    }
+
     /// Moves the lines along the edges that the resize moves to where the
     /// pointer is, from the grid that the group had at the press, as far as
     /// the windows keep their constraints, and fits the windows whose
     /// regions change.
     fn resize_tiled(&mut self, resize: Resize, tiled: Tiled) {
+        if !self.tiled_is_current(&resize, &tiled) {
+            self.finish_grab();
+            return;
+        }
+
         let area = self.work_area();
         let delta = (
             self.pointer.x as i32 - resize.pointer.0,
@@ -598,6 +614,29 @@ mod tests {
         // The line stays where it was put for a window that joins later.
         let grid = server.windows.tiles.grid(slot.unwrap().group).unwrap();
         assert_eq!(grid.column_spans(server.work_area())[0].1, 731);
+    }
+
+    #[test]
+    fn a_super_arrow_during_a_tiled_resize_ends_it_and_the_new_grid_stays() {
+        use super::super::grid::Kind;
+        use super::super::solve::cell;
+        let mut server = tiled(&[(1, cell::LEFT)], (640.0, 400.0));
+        let slot = slot_of(&server, 1).unwrap();
+        server.pointer_button(BTN_LEFT, true, 2);
+        assert!(server.pointer.resizing().is_some());
+
+        // Super and Left turn the lone window's Quarters group into Thirds.
+        server.keyboard_key(125, true, 0, Default::default());
+        server.keyboard_key(105, true, 0, Default::default());
+        let thirds = server.windows.tiles.grid(slot.group).unwrap();
+        assert_eq!(thirds.kind, Kind::Thirds);
+        let held = slot_of(&server, 1).unwrap();
+
+        server.pointer_motion(740.0, 400.0, 3);
+        assert_eq!(server.windows.tiles.grid(slot.group), Some(thirds));
+        assert_eq!(slot_of(&server, 1), Some(held));
+        server.pointer_button(BTN_LEFT, false, 4);
+        assert_eq!(server.windows.tiles.grid(slot.group), Some(thirds));
     }
 
     #[test]

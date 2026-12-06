@@ -100,9 +100,15 @@ impl Server {
             Home::Group(id) | Home::Remake(id, _) => Some(*id),
             Home::New(_) => None,
         };
+
+        // A plan for a group that is gone changes nothing.
+        if stays.is_some_and(|id| tiles.grid(id).is_none()) {
+            return;
+        }
         if let Some(own) = own.filter(|s| Some(s.group) != stays) {
             tiles.vacate(own, surface);
         }
+
         let home = match &plan.home {
             Home::Group(id) => *id,
             Home::New(grid) => tiles.create(*grid),
@@ -118,8 +124,9 @@ impl Server {
                 group: home,
                 cells: seat.cells,
             };
-            tiles.put(slot, seat.window);
-            self.with_window(seat.window, |w| w.place.tile(slot, w.frame));
+            if tiles.put(slot, seat.window) {
+                self.with_window(seat.window, |w| w.place.tile(slot, w.frame));
+            }
         }
 
         if covering && plan.ends_covering() {

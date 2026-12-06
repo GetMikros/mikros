@@ -59,13 +59,15 @@ impl Tiles {
     }
 
     /// The window `surface` holds the region of `slot`, and no other region
-    /// of its group.
-    pub(super) fn put(&self, slot: Slot, surface: SurfaceId) {
+    /// of its group. It says whether the group exists.
+    pub(super) fn put(&self, slot: Slot, surface: SurfaceId) -> bool {
         let mut groups = self.groups.borrow_mut();
-        if let Some(group) = groups.iter_mut().find(|g| g.id == slot.group) {
-            group.seats.retain(|(s, _)| *s != surface);
-            group.seats.push((surface, slot.cells));
-        }
+        let Some(group) = groups.iter_mut().find(|g| g.id == slot.group) else {
+            return false;
+        };
+        group.seats.retain(|(s, _)| *s != surface);
+        group.seats.push((surface, slot.cells));
+        true
     }
 
     /// The window `surface` gives up the region that it holds in the group of
@@ -548,6 +550,16 @@ pub(super) mod tests {
             server.with_window(id, |w| w.place.tile(slot, w.frame));
         }
         server
+    }
+
+    #[test]
+    fn put_says_whether_the_group_exists() {
+        let server = grouped();
+        let tiles = &server.windows.tiles;
+        let cells = cell::LEFT;
+        assert!(!tiles.put(Slot { group: 99, cells }, 2));
+        let group = tiles.create(Grid::new(Kind::Quarters, server.work_area()));
+        assert!(tiles.put(Slot { group, cells }, 2));
     }
 
     #[test]
