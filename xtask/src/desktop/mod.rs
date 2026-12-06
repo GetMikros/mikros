@@ -834,14 +834,18 @@ pub fn run_with(
         // Super is let go after its hold.
         std::thread::sleep(Duration::from_secs(4));
 
-        // Super and F maximize the window, which goes to the corner of the
-        // work area, a gap from its edges, and Super and R give it back
-        // where it was dragged.
+        // Super and F leave the window where it was dragged: its client
+        // gives it a minimum and a maximum size of 128 by 96, which no
+        // maximized frame fits (MIKSPEC-0110.R2, MIKSPEC-0110.R24). Super
+        // and R then change nothing for a window that is neither maximized
+        // nor in a slot.
         scenario::monitor(&socket, "sendkey meta_l-f")?;
-        let what = "the window was maximized with Super and F";
-        screen.until_colour_at(&mut qemu, colour, size, MAXIMIZED_GAP, what)?;
+        std::thread::sleep(Duration::from_secs(2));
+        let what = "the window stayed where it was dragged after Super and F";
+        screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
         scenario::monitor(&socket, "sendkey meta_l-r")?;
-        let what = "the window was restored with Super and R";
+        std::thread::sleep(Duration::from_secs(1));
+        let what = "the window stayed where it was dragged after Super and R";
         screen.until_colour_at(&mut qemu, colour, size, left + DRAG as usize, what)?;
 
         // Alt and Tab take the keyboard from the window, which is a keyboard
