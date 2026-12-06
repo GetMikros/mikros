@@ -147,6 +147,7 @@ pub fn layers<'a>(
             haze: &[],
             blur: &[],
             opacity: 1.0,
+            dim: 0.0,
             clip: None,
         });
 
@@ -168,6 +169,7 @@ pub fn layers<'a>(
                 haze: if panel { area } else { &[] },
                 blur: &[],
                 opacity: 1.0,
+                dim: 0.0,
                 clip: panel.then_some((part.rect, PANEL_RADIUS)),
             })
         }))

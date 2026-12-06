@@ -31,8 +31,8 @@ use crate::haze;
 use crate::notify::Notify;
 use crate::restarts::{LIMIT, Restarts};
 use crate::server::{
-    BufferId, ClientId, Cursor, GHOST_GREY, Ghost, Point, Rect, Rounded, Server, SurfaceId,
-    shape_name,
+    BufferId, ClientId, Cursor, DIM_OPACITY, GHOST_GREY, Ghost, Point, Rect, Rounded, Server,
+    SurfaceId, shape_name,
 };
 use crate::wayland::wire::{CHANNEL_BYTES, CHANNEL_HANDLES, Fd};
 use imports::{Importer, Store};
@@ -653,7 +653,7 @@ impl Compositor {
             // The outlines of the ghosts of pending intents, in the accent,
             // and whether frames must follow each other while they fade
             // (MIKSPEC-0110.R22).
-            let (outlines, swap_targets, accent, previews_animating, picker) = {
+            let (outlines, swap_targets, accent, previews_animating, picker, dim) = {
                 let server = self.server.borrow();
                 let outlines = server.outlines();
                 let targets = server.swap_targets();
@@ -663,8 +663,10 @@ impl Compositor {
                     server.theme().accent,
                     server.previews_animating(),
                     server.picker(),
+                    server.wallpaper_dim(),
                 )
             };
+            let dim_animating = self.server.borrow().wallpaper_dim_animating();
 
             {
                 let mut store = self.store.borrow_mut();
@@ -679,6 +681,10 @@ impl Compositor {
                     .iter()
                     .map(|f| (f.rect, f.opacity.to_bits()))
                     .collect();
+                if dim != store.dim_drawn {
+                    store.dim_drawn = dim;
+                    store.damaged_all = true;
+                }
                 if drawn != store.fills_drawn {
                     store.fills_drawn = drawn;
                     store.damaged_all = true;
@@ -933,6 +939,7 @@ impl Compositor {
                         haze: &[],
                         blur: &[],
                         opacity: 1.0,
+                        dim: dim * DIM_OPACITY,
                         clip: None,
                     })
                 });
@@ -959,6 +966,7 @@ impl Compositor {
                                 haze: &s.haze,
                                 blur: &s.blur,
                                 opacity: 1.0,
+                                dim: 0.0,
                                 clip: s.clip,
                             },
                         ))
@@ -999,6 +1007,7 @@ impl Compositor {
                         haze,
                         blur: &[],
                         opacity: f.opacity,
+                        dim: 0.0,
                         clip,
                     };
                     let round = Some((f.rect, fills::RADIUS));
@@ -1036,6 +1045,7 @@ impl Compositor {
                         haze: &[],
                         blur: &[],
                         opacity: 1.0,
+                        dim: 0.0,
                         clip: Some(g.clip),
                     })
                 };
@@ -1058,6 +1068,7 @@ impl Compositor {
                         haze: &[],
                         blur: &[],
                         opacity: o.opacity,
+                        dim: 0.0,
                         clip: None,
                     })
                 };
@@ -1093,6 +1104,7 @@ impl Compositor {
                         haze: &target_areas[i],
                         blur: &[],
                         opacity: 1.0,
+                        dim: 0.0,
                         clip: Some((t.rect, t.radius)),
                     })
                 };
@@ -1153,6 +1165,7 @@ impl Compositor {
                         haze: &[],
                         blur: &[],
                         opacity: 1.0,
+                        dim: 0.0,
                         clip: None,
                     });
                 }
@@ -1163,7 +1176,8 @@ impl Compositor {
                 };
                 let fading = haze.as_ref().is_some_and(|h| h.fade < 1.0)
                     || fills_animating
-                    || previews_animating;
+                    || previews_animating
+                    || dim_animating;
 
                 // The image is drawn and shown where it lacks something,
                 // which a new output lacks all of; an image that lacks
@@ -1174,12 +1188,17 @@ impl Compositor {
                     Some(rects) => Some(Some(rects)),
                 };
 
+                // The colour behind the wallpaper, with the same dim over it.
+                let [r, g, b, a] = BACKGROUND;
+                let shade = 1.0 - dim * DIM_OPACITY;
+                let background = [r * shade, g * shade, b * shade, a];
+
                 let started = mikros_rt::objects::now();
                 let drawn = match &changed {
                     None => Ok(()),
                     Some(rects) => self.renderer.draw(
                         target,
-                        BACKGROUND,
+                        background,
                         &layers,
                         haze.as_ref(),
                         &look,

@@ -34,6 +34,8 @@ struct Layer {
     // width and height, and its radius; 0 for no clip.
     clip: vec4<f32>,
     radius: f32,
+    // How much black lies over the layer's colour, from 0 to 1.
+    dim: f32,
 }
 
 @group(0) @binding(0) var pixels: texture_2d<f32>;
@@ -117,7 +119,8 @@ fn coverage(l: Layer, at: vec2<f32>) -> f32 {
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     let l = layers[corner.layer];
-    return compose(corner) * l.opacity * coverage(l, corner.at.xy);
+    let c = compose(corner) * l.opacity * coverage(l, corner.at.xy);
+    return vec4<f32>(c.rgb * (1.0 - l.dim), c.a);
 }
 
 fn compose(corner: Corner) -> vec4<f32> {

@@ -68,6 +68,8 @@ pub use buffer::{Layout, Memory};
 #[cfg(target_os = "mikros")]
 pub use cursor_shape::shape_name;
 #[cfg(target_os = "mikros")]
+pub use dim::DIM_OPACITY;
+#[cfg(target_os = "mikros")]
 pub use keyboard::Modifiers;
 pub use material::Rounded;
 #[cfg(target_os = "mikros")]

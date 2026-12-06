@@ -51,6 +51,10 @@ pub struct Store {
     /// The fills that the last frame drew, which a frame draws all of the
     /// output again when they change.
     pub fills_drawn: Vec<(Rect, u32)>,
+    /// How far the dim of the wallpaper had come in the last frame
+    /// (MIKSPEC-0074.R48), which a frame draws all of the output again when
+    /// it changes.
+    pub dim_drawn: f32,
     /// The pictures of the outlines of previews, by size, radius and colour.
     pub outlines: BTreeMap<(i32, i32, i32, [u8; 3]), HostBuffer>,
     /// The outlines that the last frame drew, which a frame draws all of the

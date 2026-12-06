@@ -178,6 +178,9 @@ pub struct Layer<'a> {
     pub blur: &'a [Rounded],
     /// How much of the layer shows, from 0 to 1.
     pub opacity: f32,
+    /// How much black lies over the layer, from 0 to 1: its colour is
+    /// that much darker, its alpha as it is.
+    pub dim: f32,
     /// The rectangle, in output pixels, and the radius of the corners that
     /// clip the layer (MIKSPEC-0066.R50), or none.
     pub clip: Option<(Rect, i32)>,
@@ -232,7 +235,8 @@ struct LayerValues {
     /// output pixels, and its radius, 0 for no clip.
     clip: [f32; 4],
     radius: f32,
-    _padding: [f32; 3],
+    dim: f32,
+    _padding: [f32; 2],
 }
 
 // The shaders' `Layer` is 112 bytes, a multiple of its alignment.
@@ -1232,7 +1236,8 @@ impl Renderer {
                     [r.x, r.y, r.width, r.height].map(|v| v as f32)
                 }),
                 radius: layer.clip.map_or(0.0, |(_, radius)| radius as f32),
-                _padding: [0.0; 3],
+                dim: layer.dim,
+                _padding: [0.0; 2],
             });
         }
 
