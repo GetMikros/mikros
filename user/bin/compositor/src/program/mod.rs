@@ -676,7 +676,7 @@ impl Compositor {
                 }
 
                 // The swap targets are drawn with the picture of an outline
-                // of their size and radius.
+                // of their size and radius, one layer each.
                 let wanted: Vec<_> = outlines
                     .iter()
                     .map(|o| (o.rect.width, o.rect.height, o.radius, accent))
@@ -1010,9 +1010,9 @@ impl Compositor {
                     })
                 };
 
-                // A swap target is two layers of the picture of an outline of
-                // its size: the picture, and over it the haze, whose corners
-                // are rounded like the fills' (MIKSPEC-0110.R27).
+                // A swap target is one layer: the picture of an outline of its
+                // size, in the accent, drawn over the haze of its rounded
+                // rectangle (MIKSPEC-0110.R27).
                 let target_areas: Vec<[Rounded; 1]> = swap_targets
                     .iter()
                     .map(|t| {

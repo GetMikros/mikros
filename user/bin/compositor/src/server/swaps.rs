@@ -1,6 +1,7 @@
 //! The swap targets that show while a window is moved (MIKSPEC-0110.R27): on
 //! every region that a window holds in a group that the swap is valid for, a
-//! square centered on the region, over which a release swaps the moved window
+//! rounded rectangle centered on the region, whose hit area is the box of 96
+//! by 96 pixels around its center, over which a release swaps the moved window
 //! with the window of the region. Which swaps are valid is the solver's
 //! (`solve::swap`), so that the targets, the ghost and the release agree.
 
@@ -9,7 +10,8 @@ use super::preview::RADIUS;
 use super::solve::{self, Intent, State, WindowId};
 use super::{Rect, Server};
 
-/// The side of a swap target, in logical pixels.
+/// The side of the box of a swap target, which is its hit area, in logical
+/// pixels.
 const SIDE: i32 = 96;
 
 /// A swap target: the window whose region it is on, and where it is.
