@@ -145,8 +145,8 @@ const GREETER_BACKGROUND: [u8; 3] = [27, 34, 48];
 
 const GREETER_USER: [u8; 3] = [66, 74, 92];
 const WALLPAPER: [u8; 3] = [40, 90, 160];
-/// The wallpaper while a window in a slot has the focus: black at 20 percent
-/// over it (MIKSPEC-0074.R48), in the bytes of the display.
+/// The wallpaper with the dim of the compositor over it (DIM_OPACITY black,
+/// MIKSPEC-0074.R48), in the bytes of the display.
 const DIMMED: [u8; 3] = [32, 72, 128];
 /// A pixel of the empty left slot of the two columns, which shows the
 /// wallpaper.
@@ -969,9 +969,8 @@ pub fn run_with(
             what,
         )?;
 
-        // The window holds a slot and has the focus, so the wallpaper in the
-        // empty slot is the dimmed one once the fade has run
-        // (MIKSPEC-0074.R48).
+        // The window holds a slot and has the focus: the wallpaper in the
+        // empty slot is checked against DIMMED after the fade (MIKSPEC-0074.R48).
         std::thread::sleep(Duration::from_millis(DIM_SETTLE));
         let dim = scenario::screen_dump(&socket, &dump)?;
         fs::write(dir.join("dim.ppm"), &dim)?;
@@ -1051,9 +1050,8 @@ pub fn run_with(
             what,
         )?;
 
-        // The gap between the slots shows the wallpaper, dimmed while the
-        // window holds a slot. Beside an empty slot
-        // it has no handle, so the pointer resting at it shows no fill
+        // The gap between the slots shows the wallpaper, dimmed as above.
+        // Beside an empty slot it has no handle, so the pointer resting at it shows no fill
         // either (MIKSPEC-0110.R25).
         // The pointer rests at the top of the gap, and a pixel lower down the
         // same gap, away from the pointer's arrow and from the handle's indicator in its middle, is looked at.

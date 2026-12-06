@@ -1,12 +1,11 @@
-//! The dim of the wallpaper while a tile group, a maximized window or a
-//! fullscreen window has the focus (MIKSPEC-0074.R48): whether it is wanted,
-//! and the fade between not dimmed and dimmed.
+//! The dim of the wallpaper (MIKSPEC-0074.R48): whether it is wanted for the
+//! focused window, and the fade between not dimmed and dimmed.
 
 use super::handles::{FADE, ease_out};
 use super::{Server, SurfaceId};
 
 /// How much black the wallpaper has over it when the dim is fully on, from 0
-/// to 1: 20 percent (MIKSPEC-0074.R48).
+/// to 1 (MIKSPEC-0074.R48).
 pub const DIM_OPACITY: f32 = 0.2;
 
 /// The fade between the wallpaper as it is and the dimmed one.
@@ -48,9 +47,9 @@ impl Fade {
 }
 
 impl Server {
-    /// The focused window for the dim: the window that has the keyboard
-    /// focus or, while a surface that is not a window has it, the window
-    /// that had it last. None when nothing has the focus.
+    /// The window the dim follows: the one with the keyboard focus or, while
+    /// a surface that is not a window has it, the one that had it last.
+    /// None when there is none.
     fn dimming_window(&self) -> Option<SurfaceId> {
         let focus = self.keyboard_focus()?;
         let windows = self.windows();
@@ -61,8 +60,8 @@ impl Server {
         self.switching.recent.iter().copied().find(is_window)
     }
 
-    /// Whether the focused window holds a slot, is maximized or is
-    /// fullscreen, so that the wallpaper is to be dimmed.
+    /// Whether the dimming window holds a slot or its xdg state is maximized
+    /// or fullscreen (MIKSPEC-0074.R48).
     fn wallpaper_dim_wanted(&self) -> bool {
         let Some(focused) = self.dimming_window() else {
             return false;
