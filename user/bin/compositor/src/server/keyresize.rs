@@ -143,29 +143,31 @@ impl Server {
             .as_ref()
             .is_some_and(|k| k.until.is_some_and(|u| u <= self.clock()));
         if due {
-            let windows = self
-                .key_resize
-                .as_mut()
-                .map(|k| {
-                    k.until = None;
-                    std::mem::take(&mut k.windows)
-                })
-                .unwrap_or_default();
-            // A window that a grab holds waits for the end of the grab.
-            let (held, free): (Vec<_>, Vec<_>) =
-                windows.into_iter().partition(|&id| self.grab_holds(id));
-            for id in free {
-                self.end_key_resizing(id);
-            }
-            if let Some(key) = self.key_resize.as_mut() {
-                for id in held {
-                    if !key.held.contains(&id) {
-                        key.held.push(id);
-                    }
+            self.end_key_resize_deadline();
+        }
+        self.release_held_key_resizes();
+    }
+
+    /// The deadline has come: the windows that no grab holds get their final
+    /// sizes, and the others wait for the end of their grab.
+    fn end_key_resize_deadline(&mut self) {
+        let Some(key) = self.key_resize.as_mut() else {
+            return;
+        };
+        key.until = None;
+        let windows = std::mem::take(&mut key.windows);
+        let (held, free): (Vec<_>, Vec<_>) =
+            windows.into_iter().partition(|&id| self.grab_holds(id));
+        for id in free {
+            self.end_key_resizing(id);
+        }
+        if let Some(key) = self.key_resize.as_mut() {
+            for id in held {
+                if !key.held.contains(&id) {
+                    key.held.push(id);
                 }
             }
         }
-        self.release_held_key_resizes();
     }
 
     /// Tells the client of the window `id`, if it is alive and has the state
