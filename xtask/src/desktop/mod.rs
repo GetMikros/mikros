@@ -961,37 +961,45 @@ pub fn run_with(
         // with the window back in the right slot. Super is held by the same command as Escape,
         // which comes after HOLD; a key sent in another command would wait
         // behind the hold, and Super comes up at 3 HOLD.
-        const PICKER_HOLD: u64 = 2000;
+        const PICKER_HOLD: u64 = 5000;
         pointer_to(&socket, right + slot / 2, 300)?;
-        scenario::monitor(&socket, &format!("sendkey meta_l-esc {PICKER_HOLD}"))?;
-        let pressed = Instant::now();
-        std::thread::sleep(Duration::from_millis(300));
         let before = scenario::screen_dump(&socket, &dump)?;
         fs::write(dir.join("before-picker.ppm"), &before)?;
+        let pressed = Instant::now();
+        scenario::monitor(&socket, &format!("sendkey meta_l-esc {PICKER_HOLD}"))?;
+        std::thread::sleep(Duration::from_millis(300));
         scenario::monitor(&socket, "mouse_button 1")?;
-        pointer_by(
-            &socket,
-            width as i64 / 2 - (right + slot / 2) as i64,
-            3 - 300,
-        )?;
+        // The pointer goes further up than the top edge, where the compositor
+        // keeps it at the first row.
+        pointer_by(&socket, width as i64 / 2 - (right + slot / 2) as i64, -360)?;
         std::thread::sleep(Duration::from_millis(1000));
 
+        let late = pressed.elapsed();
+        if late + Duration::from_millis(1000) > Duration::from_millis(PICKER_HOLD) {
+            bail!("the drag took {late:?}; Escape at {PICKER_HOLD} ms would end the move first");
+        }
         let held = scenario::screen_dump(&socket, &dump)?;
         fs::write(dir.join("picker.ppm"), &held)?;
-        // The panel is 728 pixels wide at 1280, centred, so its left edge is at
-        // width / 2 - 364; the sample is 4 pixels in, in the padding beside the
-        // first thumbnail and below the rounded corner. The dragged window
-        // follows the pointer and its frame starts at about x 325, so the
-        // sample is outside it. The pixel must differ from the one before the
-        // move and from the wallpaper.
+
+        // The window follows the pointer out of its slot.
+        let slot_now = pixel(&held, (right + slot / 2, 500));
+        if slot_now.is_none_or(|p| near(p, APP_COLOUR, TOLERANCE)) {
+            bail!("the window did not follow the pointer out of its slot: {slot_now:?}");
+        }
+        // The panel is 728 pixels wide at 1280, centred, so its edges are at
+        // width / 2 plus or minus 364; each sample is 4 pixels in, in the
+        // padding beside the first or last thumbnail and below the rounded
+        // corner, and outside the frame of the dragged window. The pixel must
+        // differ from the one before the move and from the wallpaper.
         const PICKER_SAMPLE_DX: usize = 364 - 4;
-        let sample = (width / 2 - PICKER_SAMPLE_DX, 40);
-        let (was, shown) = (pixel(&before, sample), pixel(&held, sample));
-        let differs = |a: Option<[u8; 3]>, b: [u8; 3]| a.is_some_and(|p| !near(p, b, 8));
-        if !differs(shown, WALLPAPER) || was.is_none_or(|w| !differs(shown, w)) {
-            bail!(
-                "the layout picker is not shown at the top edge during a move: {was:?} then {shown:?}"
-            );
+        for x in [width / 2 - PICKER_SAMPLE_DX, width / 2 + PICKER_SAMPLE_DX] {
+            let (was, shown) = (pixel(&before, (x, 40)), pixel(&held, (x, 40)));
+            let differs = |a: Option<[u8; 3]>, b: [u8; 3]| a.is_some_and(|p| !near(p, b, 8));
+            if !differs(shown, WALLPAPER) || was.is_none_or(|w| !differs(shown, w)) {
+                bail!(
+                    "the layout picker is not shown at x {x} during a move: {was:?} then {shown:?}"
+                );
+            }
         }
 
         // Escape comes down at HOLD; the button is let go after it, and the
