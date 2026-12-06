@@ -57,12 +57,12 @@ struct PreviewState {
 }
 
 /// The grey of a ghost, as red, green and blue.
-// TODO(MIKSPEC-0110.R15): the look of a ghost is not named by the pinned text.
+// TODO(MIKSPEC-0110.R15): placeholder grey.
 pub const GHOST_GREY: [u8; 3] = [150, 150, 158];
 
 /// The radius of the corners of a ghost on screen for a window of the group
 /// shown at the scale `scale`: the window radius scaled, at least 1.
-// TODO(MIKSPEC-0110.R15): the pinned text does not say whether it is scaled.
+// TODO(MIKSPEC-0110.R15): placeholder radius scale.
 fn ghost_radius(scale: f64, size: (i32, i32)) -> i32 {
     let scaled = (f64::from(shape::RADIUS) * scale).round() as i32;
     scaled.clamp(1, (size.0.min(size.1) / 2).max(1))
