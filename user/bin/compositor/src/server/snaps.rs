@@ -117,8 +117,9 @@ impl Server {
             }
         }
 
-        // The evicted window gets its frame and is stacked directly below the
-        // window that took its place (MIKSPEC-0110.R11).
+        // The evicted window gets its frame and is stacked below the whole
+        // group of the window that took its place (MIKSPEC-0110.R11,
+        // MIKSPEC-0110.R6).
         let evicted = plan.evicts.map(|(other, frame)| {
             self.take_restore(other);
             self.set_frame(other, frame);
@@ -136,7 +137,8 @@ impl Server {
 
         self.gather_group(surface);
         if let Some(other) = evicted {
-            self.place_below(other, surface);
+            let below = self.lowest_of_group(surface).unwrap_or(surface);
+            self.place_below(other, below);
         }
         self.fit_plan(plan, covering);
     }
@@ -339,7 +341,10 @@ mod tests {
         assert_eq!(frame(&server, 1), rect(6, 6, 631, 788));
         let order: Vec<_> = server.windows().iter().map(|w| w.surface).collect();
         let at = |id| order.iter().position(|&w| w == id).unwrap();
-        assert_eq!(at(2) + 1, at(3));
+        // The evicted window is below both windows of the group, which stay
+        // next to each other.
+        assert!(at(2) < at(1) && at(2) < at(3));
+        assert_eq!(at(1).abs_diff(at(3)), 1);
         assert_eq!(server.windows.tiles.count(), 1);
     }
 

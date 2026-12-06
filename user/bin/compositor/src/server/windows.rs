@@ -479,6 +479,20 @@ impl Server {
         stack.insert(to, window);
     }
 
+    /// The lowest window in the stacking order of the tile group that the
+    /// window of `surface` holds a slot of.
+    pub(super) fn lowest_of_group(&self, surface: SurfaceId) -> Option<SurfaceId> {
+        let group = self
+            .with_window(surface, |w| w.place.slot())
+            .flatten()?
+            .group;
+        let members = self.windows.tiles.members(group);
+        self.windows()
+            .into_iter()
+            .map(|w| w.surface)
+            .find(|s| members.contains(s))
+    }
+
     /// Puts the window of `surface` directly below the window `above` in the
     /// stacking order (MIKSPEC-0110.R11).
     pub(super) fn place_below(&self, surface: SurfaceId, above: SurfaceId) {
