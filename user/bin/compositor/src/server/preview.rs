@@ -72,8 +72,9 @@ pub(super) struct Shown {
     animating: bool,
 }
 
-/// How many previews show at once: the one that is wanted and the one that
-/// it replaced.
+/// How many previews show at once when they replace each other slowly: the
+/// one that is wanted and the one that it replaced. Quicker changes show more
+/// until the older ones have faded out.
 const AT_ONCE: usize = 2;
 
 impl Shown {
@@ -101,12 +102,19 @@ impl Shown {
             });
         }
 
-        // What has gone is forgotten, and only the previews that are
-        // newest stay when more than two would show.
+        // What has gone is forgotten. Beyond `AT_ONCE` only the previews
+        // that show nothing are dropped, so that none pops out while it
+        // still shows; the rest leave by their own fade.
         self.fading
             .retain(|f| f.wanted || !(f.settled(now) || reduce_motion));
         while self.fading.len() > AT_ONCE {
-            let gone = self.fading.iter().position(|f| !f.wanted).unwrap_or(0);
+            let Some(gone) = self
+                .fading
+                .iter()
+                .position(|f| !f.wanted && f.opacity(now) <= 0.0)
+            else {
+                break;
+            };
             self.fading.remove(gone);
         }
         self.animating = !reduce_motion && self.fading.iter().any(|f| !f.settled(now));
@@ -390,15 +398,21 @@ mod tests {
     }
 
     #[test]
-    fn no_more_than_two_previews_show_at_once() {
+    fn a_preview_that_would_be_a_third_is_never_removed_while_it_shows() {
         let mut shown = Shown::default();
-        only(&mut shown, 0, Some(1));
-        only(&mut shown, 10, Some(2));
-        opacity(&mut shown, 20, Some(3), false);
-        assert_eq!(shown.fading.len(), 2);
-        assert!(shown.fading.iter().any(|f| f.preview == preview(3)));
-        let later = opacity(&mut shown, 120, Some(3), false);
-        assert_eq!(later.len(), 2, "{later:?}");
+        let mut last = Vec::new();
+        for (now, x) in [(0, 1), (60, 2), (120, 3), (180, 1)] {
+            let now_shown = opacity(&mut shown, now, Some(x), false);
+            for &(id, before) in &last {
+                // A preview that showed does not vanish before it is faded out.
+                let after = now_shown.iter().find(|&&(i, _)| i == id).map(|&(_, o)| o);
+                assert!(after.is_some() || before == 0.0, "{id} popped at {now}");
+            }
+            last = now_shown;
+        }
+        // Once the fades end, only the wanted one is left.
+        let later = opacity(&mut shown, 600, Some(1), false);
+        assert_eq!(later, vec![(1, 1.0)]);
     }
 
     #[test]
