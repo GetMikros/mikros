@@ -466,9 +466,9 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 only_tests.push(("system/bin/tests/vulkan-c".to_owned(), program));
 
                 // The shared library of the settings client, which is
-                // built and installed in the sysroot here, so that neither
-                // the program nor the image holds a stale one, and a C
-                // program that links it (MIKSPEC-0109.R13).
+                // built and installed in the sysroot here, before a C
+                // program links it (MIKSPEC-0109.R13). Every system image
+                // holds it, which `login_members` sees to.
                 crate::system_libraries::sdk_libraries()?;
                 let mut args = strict.to_vec();
                 args.push("-lsettings_client".into());
@@ -480,15 +480,6 @@ fn build_for_with(kind: Kind, boot: BootImage, dawn_test: Option<&DawnTest>) -> 
                 )?;
                 println!("built    {}", program.display());
                 only_tests.push(("system/bin/tests/settings-c".to_owned(), program));
-
-                // Only this test image holds the library
-                // (MIKSPEC-0068.R5, MIKSPEC-0023.R52): no system image and
-                // no boot image does.
-                let library = crate::sysroot::dir().join("libraries/libsettings_client.dlib");
-                only_tests.push((
-                    "system/libraries/libsettings_client.dlib".to_owned(),
-                    library,
-                ));
             }
 
             // The stand-ins that the image holds, built from their files
@@ -2396,6 +2387,14 @@ fn login_members(
     // (MIKSPEC-0109.R13).
     members.extend(settings_share(&crate::workspace_root())?);
 
+    // The libraries of the SDK, which every system image holds under their
+    // sonames (MIKSPEC-0109.R16), built in the sysroot first.
+    crate::system_libraries::sdk_libraries()?;
+    members.extend(sdk_members(
+        &crate::components::sdk_libraries()?,
+        &crate::sysroot::dir(),
+    ));
+
     #[rustfmt::skip]
     let libraries: [(String, PathBuf); 3] = [
         (
@@ -2430,6 +2429,23 @@ fn login_members(
         members.push((format!("system/share/X11/xkb/{relative}"), path.clone()));
     }
     Ok(members)
+}
+
+/// The members of the system image for the libraries of the SDK: each
+/// file `lib<name>.dlib` of the sysroot, as `lib<name>.<major>.dlib`.
+fn sdk_members(
+    libraries: &[crate::components::SdkLibrary],
+    sysroot: &Path,
+) -> Vec<(String, PathBuf)> {
+    libraries
+        .iter()
+        .map(|library| {
+            (
+                format!("system/libraries/{}", library.soname()),
+                sysroot.join("libraries").join(library.file()),
+            )
+        })
+        .collect()
 }
 
 /// The files of `user/share/settings/`, which the system image holds in
@@ -3008,6 +3024,36 @@ mod tests {
             expected.map(|n| format!("system/share/settings/{n}"))
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_libraries_of_the_sdk_are_members_under_their_sonames() {
+        let library = |name: &str, major: u32| crate::components::SdkLibrary {
+            package: format!("mikros-{name}"),
+            dir: PathBuf::from("/x"),
+            library: name.to_owned(),
+            major,
+            headers: Vec::new(),
+        };
+        let members = sdk_members(
+            &[library("settings_client", 1), library("other", 3)],
+            Path::new("/sysroot"),
+        );
+
+        assert_eq!(
+            members,
+            [
+                (
+                    "system/libraries/libsettings_client.1.dlib".to_owned(),
+                    PathBuf::from("/sysroot/libraries/libsettings_client.dlib")
+                ),
+                (
+                    "system/libraries/libother.3.dlib".to_owned(),
+                    PathBuf::from("/sysroot/libraries/libother.dlib")
+                ),
+            ]
+        );
+        assert!(sdk_members(&[], Path::new("/sysroot")).is_empty());
     }
 
     #[test]

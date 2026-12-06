@@ -255,8 +255,23 @@ pub struct SdkLibrary {
     pub dir: PathBuf,
     /// The name that `-l` takes.
     pub library: String,
+    /// The ABI major version of the library, 1 for the first.
+    pub major: u32,
     /// The paths of its headers in the package, below `include/`.
     pub headers: Vec<String>,
+}
+
+impl SdkLibrary {
+    /// The name of the library in the sysroot, which `-l` finds.
+    pub fn file(&self) -> String {
+        format!("lib{}.dlib", self.library)
+    }
+
+    /// The `DT_SONAME` of the library and its name in the system image
+    /// (MIKSPEC-0109.R16).
+    pub fn soname(&self) -> String {
+        format!("lib{}.{}.dlib", self.library, self.major)
+    }
 }
 
 /// The libraries that declare `sdk`, whose headers exist.
@@ -292,7 +307,7 @@ fn parse_sdk(metadata: &Value) -> Result<Vec<SdkLibrary>> {
             .with_context(|| format!("{name}: `sdk` is no table"))?;
         if let Some(key) = sdk
             .keys()
-            .find(|k| !["library", "headers"].contains(&k.as_str()))
+            .find(|k| !["library", "major", "headers"].contains(&k.as_str()))
         {
             bail!("{name}: unknown key `{key}` in `sdk`");
         }
@@ -303,6 +318,12 @@ fn parse_sdk(metadata: &Value) -> Result<Vec<SdkLibrary>> {
         if library.is_empty() || !library.chars().all(plain) {
             bail!("{name}: the library `{library}` of `sdk` is not a name for -l");
         }
+
+        let major = sdk.get("major").and_then(Value::as_u64);
+        let major = major.with_context(|| format!("{name}: `sdk` has no whole `major`"))?;
+        let major = u32::try_from(major).ok().filter(|m| *m >= 1);
+        let major =
+            major.with_context(|| format!("{name}: the `major` of `sdk` is not 1 or more"))?;
 
         let mut headers = Vec::new();
         let listed = sdk.get("headers").and_then(Value::as_array);
@@ -337,6 +358,7 @@ fn parse_sdk(metadata: &Value) -> Result<Vec<SdkLibrary>> {
             package: name.to_owned(),
             dir: dir.to_path_buf(),
             library: library.to_owned(),
+            major,
             headers,
         });
     }
@@ -582,12 +604,14 @@ mod tests {
 
     #[test]
     fn a_library_of_the_sdk_needs_no_kind_and_gives_its_headers() {
-        let sdk = serde_json::json!({"library": "settings_client", "headers": ["include/mikros/settings_client.h"]});
+        let sdk = serde_json::json!({"library": "settings_client", "major": 1, "headers": ["include/mikros/settings_client.h"]});
         let metadata = serde_json::json!({ "packages": [sdk_package(sdk)] });
 
         let found = parse_sdk(&metadata).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].library, "settings_client");
+        assert_eq!(found[0].file(), "libsettings_client.dlib");
+        assert_eq!(found[0].soname(), "libsettings_client.1.dlib");
         assert_eq!(found[0].headers, ["include/mikros/settings_client.h"]);
         assert!(found[0].dir.ends_with("x/settings"));
         assert!(parse(&metadata).unwrap().is_empty());
@@ -595,7 +619,7 @@ mod tests {
 
     #[test]
     fn two_packages_do_not_share_a_library_of_the_sdk() {
-        let sdk = serde_json::json!({"library": "same", "headers": ["include/a.h"]});
+        let sdk = serde_json::json!({"library": "same", "major": 1, "headers": ["include/a.h"]});
         let (one, two) = (
             sdk_package(sdk.clone()),
             package("other", {
@@ -607,26 +631,71 @@ mod tests {
         assert!(error.contains("that of settings"), "{error}");
     }
 
+    /// Parses a package whose `sdk` is `sdk`, which must be refused, and
+    /// checks that the error says `what`.
+    fn refused(sdk: Value, what: &str) {
+        let metadata = serde_json::json!({ "packages": [sdk_package(sdk)] });
+        let error = format!("{:#}", parse_sdk(&metadata).unwrap_err());
+        assert!(error.contains(what), "{error}");
+    }
+
     #[test]
     fn an_entry_of_the_sdk_that_is_not_valid_is_refused() {
         let header = "include/a.h";
-        let refused = |sdk: Value, what: &str| {
-            let metadata = serde_json::json!({ "packages": [sdk_package(sdk)] });
-            let error = format!("{:#}", parse_sdk(&metadata).unwrap_err());
-            assert!(error.contains(what), "{error}");
-        };
-
         refused(
-            serde_json::json!({"library": "a", "headers": [header], "x": 1}),
+            serde_json::json!({"library": "a", "major": 1, "headers": [header], "x": 1}),
             "unknown key",
         );
-        refused(serde_json::json!({"headers": [header]}), "no `library`");
         refused(
-            serde_json::json!({"library": "A-b", "headers": [header]}),
+            serde_json::json!({"major": 1, "headers": [header]}),
+            "no `library`",
+        );
+        refused(
+            serde_json::json!({"library": "A-b", "major": 1, "headers": [header]}),
             "not a name",
         );
-        refused(serde_json::json!({"library": ""}), "not a name");
-        refused(serde_json::json!({"library": "a"}), "no `headers`");
+        refused(serde_json::json!({"library": "", "major": 1}), "not a name");
+        refused(
+            serde_json::json!({"library": "a", "major": 1}),
+            "no `headers`",
+        );
+
+        let sdk = serde_json::json!({"library": "a", "major": 1, "headers": [header]});
+        let rt = package("rtlib", serde_json::json!({"runtime": "rt", "sdk": sdk}));
+        let metadata = serde_json::json!({ "packages": [rt] });
+        assert!(parse_sdk(&metadata).is_err());
+    }
+
+    #[test]
+    fn the_major_of_the_sdk_is_a_whole_number_of_one_or_more() {
+        let header = "include/a.h";
+        refused(
+            serde_json::json!({"library": "a", "headers": [header]}),
+            "no whole `major`",
+        );
+
+        for bad in [
+            serde_json::json!(1.5),
+            serde_json::json!("1"),
+            serde_json::json!(-1),
+            serde_json::json!(null),
+        ] {
+            refused(
+                serde_json::json!({"library": "a", "major": bad, "headers": [header]}),
+                "no whole `major`",
+            );
+        }
+
+        for bad in [0u64, 4_294_967_296] {
+            refused(
+                serde_json::json!({"library": "a", "major": bad, "headers": [header]}),
+                "is not 1 or more",
+            );
+        }
+    }
+
+    #[test]
+    fn a_header_of_the_sdk_is_a_path_below_include() {
         for bad in [
             "a.h",
             "include",
@@ -635,15 +704,10 @@ mod tests {
             "x/include/a.h",
         ] {
             refused(
-                serde_json::json!({"library": "a", "headers": [bad]}),
+                serde_json::json!({"library": "a", "major": 1, "headers": [bad]}),
                 "below include/",
             );
         }
-
-        let sdk = serde_json::json!({"library": "a", "headers": [header]});
-        let rt = package("rtlib", serde_json::json!({"runtime": "rt", "sdk": sdk}));
-        let metadata = serde_json::json!({ "packages": [rt] });
-        assert!(parse_sdk(&metadata).is_err());
     }
 
     #[test]

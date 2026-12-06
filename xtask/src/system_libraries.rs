@@ -89,13 +89,16 @@ pub fn install() -> Result<()> {
 
 /// Builds the libraries of the SDK that packages declare with `sdk`, with
 /// std, as shared libraries, checks them, and installs them and their
-/// headers in the sysroot (MIKSPEC-0109.R13).
+/// headers in the sysroot (MIKSPEC-0109.R13). The soname of a library is
+/// `lib<name>.<major>.dlib`, which is its name in the system image, and the
+/// file in the sysroot, which `-l` finds, is `lib<name>.dlib` with that
+/// soname (MIKSPEC-0109.R16).
 pub fn sdk_libraries() -> Result<()> {
     let sysroot = crate::sysroot::dir();
 
     for library in crate::components::sdk_libraries()? {
-        let file = format!("lib{}.dlib", library.library);
-        let built = crate::rust_std::cdylib(&library.package, &file)?;
+        let (file, soname) = (library.file(), library.soname());
+        let built = crate::rust_std::cdylib(&library.package, &soname)?;
         let data = fs::read(&built).with_context(|| format!("reading {}", built.display()))?;
 
         // The headers are read, and the library is checked against them,
@@ -109,8 +112,8 @@ pub fn sdk_libraries() -> Result<()> {
             declared.extend(declared_functions(&text));
             headers.push((header, text));
         }
-        check_shared_library(&file, &data, &declared)
-            .with_context(|| format!("the shared library {file} of {}", library.package))?;
+        check_shared_library(&soname, &data, &declared)
+            .with_context(|| format!("the shared library {soname} of {}", library.package))?;
 
         for (header, text) in headers {
             write_if_changed(&sysroot.join(header), text.as_bytes())?;
@@ -153,15 +156,15 @@ fn declared_functions(text: &str) -> Vec<String> {
     found
 }
 
-/// Checks the shared library `data` that is to be named `file`: its soname
-/// is its name, it needs the C library, it defines every function that its
+/// Checks the shared library `data` whose soname is to be `soname`: it has
+/// that soname, it needs the C library, it defines every function that its
 /// header declares, and it defines nothing else, which would take the place
 /// of a symbol of the C library or of another library in every process that
 /// loads it.
-fn check_shared_library(file: &str, data: &[u8], declared: &[String]) -> Result<()> {
+fn check_shared_library(soname: &str, data: &[u8], declared: &[String]) -> Result<()> {
     let dynamic = crate::elf::dynamic(data)?;
-    if dynamic.soname.as_deref() != Some(file) {
-        anyhow::bail!("has the soname {:?}, not {file}", dynamic.soname);
+    if dynamic.soname.as_deref() != Some(soname) {
+        anyhow::bail!("has the soname {:?}, not {soname}", dynamic.soname);
     }
     if !dynamic.needed.iter().any(|n| n == crate::musl::SONAME) {
         anyhow::bail!(
@@ -293,9 +296,16 @@ mikros_settings_next
             "mikros_settings_next",
             "mikros_settings_reset",
         ];
-        let name = "libsettings_client.dlib";
+        let name = "libsettings_client.1.dlib";
         let fine = library(Some(name), &["libc.dlib"], &all);
         assert!(check_shared_library(name, &fine, &declared).is_ok());
+
+        // The soname has the major, not the name of the file in the sysroot.
+        let bare = library(Some("libsettings_client.dlib"), &["libc.dlib"], &all);
+        let error = check_shared_library(name, &bare, &declared).unwrap_err();
+        assert!(error.to_string().contains(name), "{error}");
+        let major = library(Some("libsettings_client.2.dlib"), &["libc.dlib"], &all);
+        assert!(check_shared_library(name, &major, &declared).is_err());
 
         let other = library(Some("libx.dlib"), &["libc.dlib"], &all);
         assert!(check_shared_library(name, &other, &declared).is_err());
