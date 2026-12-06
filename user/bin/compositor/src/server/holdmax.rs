@@ -411,4 +411,53 @@ mod tests {
         assert!(server.moved_or_resized(2));
         assert!(!server.moved_or_resized(1));
     }
+
+    #[test]
+    fn escape_on_a_move_from_a_maximized_free_window_maximizes_it_again() {
+        let mut server = server();
+        let free = frame(&server, 3);
+        server.maximize_window(3);
+        let covering = frame(&server, 3);
+        server.pointer_motion(640.0, 20.0, 1);
+        server.start_move(3, BTN_LEFT);
+        assert!(!maximized(&server, 3));
+        // The request that comes during the move is for the window that was
+        // restored from maximized: Escape discards it.
+        server.maximize_requested(3, false);
+        server.pointer_motion(500.0, 450.0, 2);
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert!(server.pointer.moving().is_none());
+        assert!(maximized(&server, 3));
+        assert_eq!(frame(&server, 3), covering);
+        assert_eq!(server.cells_of(3), None);
+        let xdg = server.surfaces[&3].xdg.as_ref().unwrap();
+        assert_eq!((xdg.held_maximize, xdg.restored_for_grab), (None, false));
+        // It goes back to the frame that it was free in.
+        assert!(server.unmaximize_window(3));
+        assert_eq!(frame(&server, 3), free);
+    }
+
+    #[test]
+    fn escape_on_a_move_from_a_group_local_maximization_keeps_the_slot() {
+        let mut server = server();
+        server.maximize_window(1);
+        let covering = frame(&server, 1);
+        server.pointer_motion(640.0, 20.0, 1);
+        server.start_move(1, BTN_LEFT);
+        assert!(!maximized(&server, 1));
+        server.maximize_requested(1, false);
+        server.pointer_motion(700.0, 500.0, 2);
+        server.keyboard_key(ESCAPE, true, 0, Default::default());
+        assert!(maximized(&server, 1));
+        // The size follows the client's buffer; the corner is the work area's.
+        let now = frame(&server, 1);
+        assert_eq!((now.x, now.y), (covering.x, covering.y));
+        assert_eq!(server.cells_of(1), Some(cell::LEFT));
+        assert_eq!(
+            server.surfaces[&1].xdg.as_ref().unwrap().held_maximize,
+            None
+        );
+        // The other window of the group stays in its slot.
+        assert_eq!(server.cells_of(2), Some(cell::RIGHT));
+    }
 }

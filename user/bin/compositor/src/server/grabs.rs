@@ -10,7 +10,7 @@ use super::probe::Case;
 use super::seat::Grab;
 use super::solve::{Intent, Want};
 use super::tiles::{Target, target_at};
-use super::windows::Window;
+use super::windows::{Placement, Window};
 use super::{ClientId, Role, Server, SurfaceId};
 use crate::server::Rect;
 
@@ -54,6 +54,9 @@ pub(super) struct Move {
     /// Whether the window has been torn: from the moment that the pointer
     /// was 96 pixels from `from` until the move ends (MIKSPEC-0110.R25).
     torn: bool,
+    /// How the window was placed when the move began, when it was maximized
+    /// then and was restored for the move (MIKSPEC-0110.R22).
+    maximized_from: Option<Placement>,
 }
 
 impl Server {
@@ -87,10 +90,14 @@ impl Server {
         // relative horizontal place in it, and a snapped one keeps its frame
         // and its size and moves with the pointer (MIKSPEC-0074.R58).
         let was_maximized = xdg.maximized;
+        let placed = self.with_window(surface, |w| w.place);
         let asks = was_maximized && self.restore_maximized_for_move(surface);
         self.start_move_of_frame(surface, button);
         if was_maximized && self.pointer.moving().is_some_and(|m| m.surface == surface) {
             self.mark_restored_for_grab(surface);
+            if let Some(Grab::Move(m)) = self.pointer.grab.as_mut() {
+                m.maximized_from = placed;
+            }
         }
         // The probe goes out once the window is moved, so that its answer
         // finds the move (MIKSPEC-0074.R70).
@@ -115,6 +122,7 @@ impl Server {
             from: (self.pointer.x as i32, self.pointer.y as i32),
             began: (window.frame.x, window.frame.y),
             torn: false,
+            maximized_from: None,
         }));
         self.leave_pointer_focus();
     }
@@ -238,19 +246,31 @@ impl Server {
     /// Escape ends the pointer move that goes on, and says whether one did:
     /// the window has the frame, the slot and the group that it had when the
     /// move began, and the request kept for it is handled as for a move that
-    /// ends without a release (MIKSPEC-0110.R22, MIKSPEC-0110.R30).
+    /// ends without a release; a window that the move restored from
+    /// maximized is maximized again in the form it had, and the request kept
+    /// for it is discarded (MIKSPEC-0110.R22, MIKSPEC-0110.R30).
     pub(super) fn cancel_pointer_move(&mut self) -> bool {
         let Some(moving) = self.pointer.moving() else {
             return false;
         };
         self.pointer.grab = None;
+        match moving.maximized_from {
+            Some(placed) => self.maximize_again(moving.surface, placed),
+            None => self.put_back(moving),
+        }
+        self.end_move_probe(moving.surface, false);
+        self.finish_cancel()
+    }
+
+    /// Gives the window that `moving` moved what it had when the move began:
+    /// a window of a slot is fitted to it, torn or not, and a floating one
+    /// goes back to where it began.
+    fn put_back(&mut self, moving: Move) {
         let frame = self
             .windows()
             .into_iter()
             .find(|w| w.surface == moving.surface)
             .map(|w| w.frame);
-        // A window of a slot is fitted to it, torn or not; a floating one
-        // goes back to where it began.
         let slotted = self.with_window(moving.surface, |w| w.place.slot().is_some());
         if slotted == Some(true) {
             self.end_in_place(moving.surface, false);
@@ -258,10 +278,25 @@ impl Server {
             let (x, y) = moving.began;
             self.set_frame(moving.surface, Rect { x, y, ..frame });
         }
-        self.end_move_probe(moving.surface, false);
+    }
+
+    /// The end of a cancelled move: the picker is looked at again and the
+    /// requests kept for the windows that nothing holds any more are handled.
+    fn finish_cancel(&mut self) -> bool {
         self.update_picker();
         self.release_held_grab_requests();
         true
+    }
+
+    /// Maximizes the window of `surface` again in the form that it had,
+    /// with the placement `placed` that it had, when the move that restored
+    /// it was cancelled (MIKSPEC-0110.R22, MIKSPEC-0110.R30): a window of a
+    /// slot keeps it, and a free one gets the frame it goes back to again.
+    fn maximize_again(&mut self, surface: SurfaceId, placed: Placement) {
+        if placed.slot().is_none() {
+            self.with_window(surface, |w| w.place = placed);
+        }
+        self.maximize_window(surface);
     }
 
     /// Whether the pointer holds a window that it moves or resizes, or a
