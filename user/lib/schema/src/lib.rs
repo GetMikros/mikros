@@ -11,6 +11,7 @@ mod file;
 mod key;
 mod kinds;
 mod l10n;
+mod l10n_text;
 mod layout;
 mod members;
 mod options;
@@ -22,6 +23,8 @@ mod value;
 #[cfg(test)]
 mod l10n_tests;
 #[cfg(test)]
+mod l10n_text_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod tests;
@@ -29,6 +32,7 @@ mod tests;
 pub use file::{Parsed, Schema, Source, parse};
 pub use key::{Key, KeyError, MAX_KEY};
 pub use l10n::{Against, check as check_l10n};
+pub use l10n_text::{Selected, is_id_of, select as select_l10n};
 pub use layout::{Entry, Section};
 pub use options::{Choices, Opt};
 pub use problem::{Code, Problem};
