@@ -49,6 +49,19 @@ type Extra = table {
     3: third string<8>;
 };
 
+type Entry = table {
+    1: id string<8>;
+    2: order u32;
+    3: tags vector<string<4>, 3>;
+};
+
+type Book = table {
+    1: version u64;
+    2: entries vector<Entry, 4>;
+    3: languages vector<string<4>, 4>;
+    4: strict Strict;
+};
+
 type Holder = struct {
     any handle;
     event handle<Event, READ | WRITE>;

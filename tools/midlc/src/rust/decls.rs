@@ -295,6 +295,13 @@ impl Gen<'_> {
             "}}\n\nimpl {name} {{\n#[doc(hidden)]\npub fn __encode(self, e: &mut {rt}::Encoder, at: usize) -> Result<(), {rt}::Error> {{\nlet {name} {{ {fields} }} = self;\nlet mut count = 0usize;\n{count}e.vector(at, count, u64::MAX)?;\nlet envelopes = e.alloc(count * 16);\nlet _ = envelopes;\n{encode}Ok(())\n}}\n\n#[doc(hidden)]\npub fn __decode(d: &mut {rt}::Decoder<'_>, at: usize) -> Result<{name}, {rt}::Error> {{\nlet count = d.vector(at, u64::MAX)?.ok_or({rt}::Error::Invalid)?;\nlet envelopes = d.claim(count.checked_mul(16).ok_or({rt}::Error::Invalid)?)?;\nlet mut out = {name}::default();\nfor i in 0..count {{\nlet slot = envelopes + i * 16;\nlet bytes = d.u32(slot)?;\nlet handles = d.u32(slot + 4)?;\nif !d.presence(slot + 8)? {{\nif bytes != 0 || handles != 0 || i + 1 == count {{\nreturn Err({rt}::Error::Invalid);\n}}\ncontinue;\n}}\nlet start = d.begin_envelope();\nmatch i + 1 {{\n{decode}_ => {{\nd.skip(bytes, handles)?;\ncontinue;\n}}\n}}\nd.end_envelope(start, bytes, handles)?;\n}}\nOk(out)\n}}\n}}\n"
         )
         .unwrap();
+        if !carries {
+            writeln!(
+                out,
+                "impl {name} {{\n/// Encodes the value alone, with the header of a message that has no\n/// request: the txid and the ordinal are 0.\npub fn encode_value(self) -> Result<::alloc::vec::Vec<u8>, {rt}::Error> {{\nlet header = {rt}::Header {{ txid: 0, ordinal: 0, flags: 0 }};\nlet mut e = {rt}::Encoder::new(header, 16);\nself.__encode(&mut e, {rt}::HEADER_SIZE)?;\nOk(e.finish().0)\n}}\n\n/// Decodes a value that `encode_value` wrote, which must hold nothing else.\npub fn decode_value(bytes: &[u8]) -> Result<{name}, {rt}::Error> {{\nlet mut d = {rt}::Decoder::new(bytes, ::alloc::vec::Vec::new());\nd.header()?;\nlet at = d.claim(16)?;\nlet value = {name}::__decode(&mut d, at)?;\nd.finish()?;\nOk(value)\n}}\n}}\n"
+            )
+            .unwrap();
+        }
     }
 }
 

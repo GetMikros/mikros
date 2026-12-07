@@ -599,3 +599,77 @@ fn outstanding_requests_leave_room_once_fewer_than_the_most() {
     outstanding.replied();
     assert!(has_room(&outstanding, &mut cx));
 }
+
+fn book() -> Book {
+    Book {
+        version: Some(7),
+        entries: Some(vec![
+            Entry {
+                id: Some("first".into()),
+                order: Some(1),
+                tags: Some(vec!["a".into(), "bc".into()]),
+            },
+            Entry {
+                id: Some("second".into()),
+                order: None,
+                tags: None,
+            },
+        ]),
+        languages: Some(vec!["de".into(), "en".into()]),
+        strict: Some(Strict::Number(5)),
+    }
+}
+
+#[test]
+fn a_table_is_encoded_alone_and_decoded_again() {
+    let _s = serial();
+    let bytes = book().encode_value().unwrap();
+    assert_eq!(Book::decode_value(&bytes).unwrap(), book());
+
+    // The header of a message with no request, then the table.
+    assert_eq!(&bytes[..8], [0; 8]);
+    assert_eq!(bytes[8..10], 1u16.to_le_bytes());
+
+    let empty = Book::default().encode_value().unwrap();
+    assert_eq!(Book::decode_value(&empty).unwrap(), Book::default());
+    let extra = Extra {
+        first: Some(3),
+        third: None,
+    };
+    assert_eq!(
+        Extra::decode_value(&extra.encode_value().unwrap()).unwrap(),
+        Extra {
+            first: Some(3),
+            third: None
+        }
+    );
+}
+
+#[test]
+fn a_standalone_table_that_is_not_whole_is_refused() {
+    let _s = serial();
+    let bytes = book().encode_value().unwrap();
+
+    let mut longer = bytes.clone();
+    longer.extend_from_slice(&[0; 8]);
+    assert!(Book::decode_value(&longer).is_err());
+    for cut in [0, 8, 15, 16, 24, bytes.len() - 8, bytes.len() - 1] {
+        assert!(Book::decode_value(&bytes[..cut]).is_err(), "{cut}");
+    }
+
+    let mut magic = bytes.clone();
+    magic[8] = 9;
+    assert!(Book::decode_value(&magic).is_err());
+}
+
+#[test]
+fn a_table_over_its_bounds_is_not_encoded() {
+    let _s = serial();
+    let mut too_many = book();
+    too_many.entries = Some(vec![Entry::default(); 5]);
+    assert!(too_many.encode_value().is_err());
+
+    let mut long_tag = book();
+    long_tag.languages = Some(vec!["fivee".into()]);
+    assert!(long_tag.encode_value().is_err());
+}
