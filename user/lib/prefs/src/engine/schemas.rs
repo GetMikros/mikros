@@ -128,9 +128,9 @@ impl Engine {
     }
 
     /// The translation file of the language `tag` with the strings of the
-    /// ids of `owner` that applies to `user`, or none when there is no
-    /// file for the tag or it holds no string of the owner
-    /// (MIKSPEC-0108.R12).
+    /// ids of `owner` that applies to `user`, which has no strings when the
+    /// file holds none of the owner's, or none when there is no file for
+    /// the tag (MIKSPEC-0108.R22).
     pub fn l10n(&self, user: u32, owner: &str, tag: &str) -> Option<Vec<u8>> {
         let settings = owner == SETTINGS_APP;
         let record = self.schemas.get(owner).and_then(|list| {
@@ -154,8 +154,7 @@ impl Engine {
             mikros_schema::is_id_of(owner, id)
                 || root.is_some_and(|ids| ids.iter().any(|i| i == id))
         };
-        let selected = mikros_schema::select_l10n(source, &keep)?;
-        (selected.ids > 0).then_some(selected.text)
+        Some(mikros_schema::select_l10n(source, &keep)?.text)
     }
 
     /// Takes the schema file of the base copy of the system app `app`, which
@@ -696,13 +695,15 @@ strings:
     }
 
     #[test]
-    fn a_file_without_a_string_of_the_owner_is_none() {
+    fn a_file_without_a_string_of_the_owner_has_no_strings_and_no_file_is_none() {
         let (mut engine, _) = fresh();
         let only_b = "version: 1\nlocale: de\nstrings:\n  app.b/size:\n    label: x\n";
         let files = with_l10n(files(1, SIZE), "l10n/de.yaml", only_b);
         engine.register("app.a", ALL_USERS, files).unwrap();
 
-        assert_eq!(engine.l10n(1, "app.a", "de"), None);
+        let text = texts(engine.l10n(1, "app.a", "de"));
+        assert_eq!(text, "version: 1\nlocale: \"de\"\nstrings: {}\n");
+        assert_eq!(engine.l10n(1, "app.a", "fr"), None);
     }
 
     #[test]
