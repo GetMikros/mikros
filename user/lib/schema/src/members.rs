@@ -80,6 +80,12 @@ pub const EXPANDER: &[&str] = &[
 pub const NOTE: &[&str] = &["note", "level", "icon", "label", "place", "order"];
 pub const LINK: &[&str] = &["link", "label", "place", "order"];
 
+/// The lines of the members of `map` that are not in `allowed`.
+pub fn unknown_members(map: &Map<'_>, allowed: &[&str]) -> Vec<usize> {
+    let unknown = map.0.iter().filter(|e| !allowed.contains(&e.key.as_str()));
+    unknown.map(|e| e.line).collect()
+}
+
 impl Reader<'_> {
     /// Warns of each member of `map` that is not in `allowed`.
     pub fn check_members(&mut self, map: &Map<'_>, allowed: &[&str], key: Option<&str>) {

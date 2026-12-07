@@ -38,6 +38,9 @@ pub enum Code {
     L10nUnknownId,
     PageEntryInFirstParty,
     UnknownMember,
+    InvalidPageId,
+    InvalidSectionId,
+    SeveralAppsPages,
 }
 
 impl Code {
@@ -77,6 +80,10 @@ impl Code {
             Code::L10nUnknownId => "l10n_unknown_id",
             Code::PageEntryInFirstParty => "page_entry_in_first_party",
             Code::UnknownMember => "unknown_member",
+
+            Code::InvalidPageId => "invalid_page_id",
+            Code::InvalidSectionId => "invalid_section_id",
+            Code::SeveralAppsPages => "several_apps_pages",
         }
     }
 }

@@ -38,7 +38,7 @@ pub use l10n::{Against, check as check_l10n};
 pub use l10n_text::{Selected, is_id_of, select as select_l10n};
 pub use layout::{Entry, Section};
 pub use options::{Choices, Opt};
-pub use pages::{Page, PageSection, ids as page_ids, parse as parse_pages};
+pub use pages::{Page, PageSection, Pages, check as check_pages, ids as page_ids};
 pub use problem::{Code, Problem};
 pub use setting::{Condition, OwnerMethod, Setting, View};
 pub use value::{Definition, Invalid, Kind, Options, Protection, Scope, Value};

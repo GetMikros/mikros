@@ -84,9 +84,24 @@ fn engine() -> Engine {
 fn load_system_translations(engine: &mut Engine) {
     let pages = Path::new(SHARE_FOLDER).join("pages.yaml");
     if let Ok(bytes) = std::fs::read(pages) {
-        match mikros_schema::parse_pages(&bytes) {
-            Some(pages) => engine.set_root_pages(mikros_schema::page_ids(&pages)),
-            None => mikros_rt::log!(Warning, "settingsvc: pages.yaml is not valid"),
+        let found = mikros_schema::check_pages(&bytes);
+        for p in &found.problems {
+            let level = if p.warning { "warning" } else { "error" };
+            let key = p
+                .key
+                .as_deref()
+                .map_or(String::new(), |k| format!(" key {k}"));
+            let (code, line) = (p.code.name(), p.line);
+            mikros_rt::log!(
+                Warning,
+                "settingsvc: pages.yaml: {level} {code} at line {line}{key}"
+            );
+        }
+
+        // A file with an error is ignored as a whole, and no root page is
+        // served (MIKSPEC-0107.R18).
+        if !found.failed() {
+            engine.set_root_pages(mikros_schema::page_ids(&found.pages));
         }
     }
 
