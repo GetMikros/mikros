@@ -221,6 +221,53 @@ fn is_search_text(text: &str) -> bool {
     named && other
 }
 
+/// Whether `date` is a calendar date written `YYYY-MM-DD`.
+fn is_date(date: &str) -> bool {
+    let parts: Vec<&str> = date.split('-').collect();
+    let [year, month, day] = parts[..] else {
+        return false;
+    };
+    let digits = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+    if !(digits(year, 4) && digits(month, 2) && digits(day, 2)) {
+        return false;
+    }
+
+    let (year, month, day): (u32, u32, u32) = (
+        year.parse().unwrap_or(0),
+        month.parse().unwrap_or(0),
+        day.parse().unwrap_or(0),
+    );
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+/// Checks the `Reviewed-on` trailers of a commit that changes only files
+/// under `reviews/`, which it carries in place of `Spec`
+/// (MIKSPEC-0000.R25).
+fn check_review(values: &[&str]) -> Result<(), String> {
+    match values {
+        [] => Err("has no Reviewed-on: trailer".to_owned()),
+        [date] if is_date(date) => Ok(()),
+        [date] => Err(format!(
+            "has `{date}` in its Reviewed-on: trailer, not YYYY-MM-DD"
+        )),
+        _ => Err("has more than one Reviewed-on: trailer".to_owned()),
+    }
+}
+
+/// Whether a commit that changes `paths` changes only files under
+/// `reviews/`.
+fn reviews_only(paths: &[&str]) -> bool {
+    !paths.is_empty() && paths.iter().all(|p| p.starts_with("reviews/"))
+}
+
 /// Checks the `Spec` and `Spec-search` trailers of a commit, given their
 /// values, one per trailer (MIKSPEC-0000.R25, MIKSPEC-0023.R70). The check
 /// is of their form: it cannot know that a search was made.
@@ -340,16 +387,21 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
         let paths = git(&["diff-tree", "--no-commit-id", "-r", "--name-only", commit])?;
         let submodule_only = paths.lines().eq(["spec"]);
 
+        let changed: Vec<&str> = paths.lines().collect();
         let trailers = commit_trailers(commit)?;
         let specs = values_of(&trailers, "Spec");
         let searches = values_of(&trailers, "Spec-search");
-        if !(submodule_only && specs.is_empty())
-            && let Err(problem) = check_trailers(&specs, &searches)
-        {
+        let reviewed = values_of(&trailers, "Reviewed-on");
+
+        let found = match reviews_only(&changed) {
+            true => check_review(&reviewed),
+            false if submodule_only && specs.is_empty() => Ok(()),
+            false => check_trailers(&specs, &searches),
+        };
+        if let Err(problem) = found {
             problems.push(format!("{subject}: {problem}"));
         }
 
-        let changed: Vec<&str> = paths.lines().collect();
         range_needs_tested |= needs_tested(&changed);
 
         let generated = generated_paths(commit)?;
@@ -595,6 +647,34 @@ mod tests {
         assert!(check_trailers(&["none"], &["MIKSPEC-0066"]).is_err());
         assert!(check_trailers(&["none"], &["MIKSPEC-0066, MIKSPEC-0074"]).is_err());
         assert!(check_trailers(&["none"], &["MIKSPEC-66 moves code"]).is_err());
+    }
+
+    #[test]
+    fn a_commit_of_reviews_alone_has_a_date_in_place_of_a_spec() {
+        assert!(reviews_only(&["reviews/a.md", "reviews/x/b.md"]));
+        assert!(!reviews_only(&["reviews/a.md", "README.md"]));
+        assert!(!reviews_only(&["spec"]));
+        assert!(!reviews_only(&[]));
+
+        assert_eq!(check_review(&["2026-12-07"]), Ok(()));
+        assert_eq!(check_review(&["2024-02-29"]), Ok(()));
+        assert!(check_review(&[]).unwrap_err().contains("no Reviewed-on"));
+        assert!(check_review(&["2026-12-07", "2026-12-08"]).is_err());
+
+        for bad in [
+            "2026-12-7",
+            "26-12-07",
+            "2026/12/07",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-02-29",
+            "2026-04-31",
+            "2026-12-00",
+            "yesterday",
+            "",
+        ] {
+            assert!(check_review(&[bad]).is_err(), "{bad}");
+        }
     }
 
     #[test]
