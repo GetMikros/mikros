@@ -133,6 +133,8 @@ fn the_ids_of_an_owner_are_its_keys_and_its_expanders_notes_links_and_app() {
         "note:app.a/warn",
         "link:app.a/page",
         "app:app.a",
+        "page:apps/app.a",
+        "section:apps/app.a/main",
     ] {
         assert!(is_id_of("app.a", id), "{id}");
     }
@@ -143,9 +145,12 @@ fn the_ids_of_an_owner_are_its_keys_and_its_expanders_notes_links_and_app() {
         "expander:app.ab/more",
         "app:app.ab",
         "app:app.a/x",
-        "page:apps/app.a",
-        "section:apps/app.a/s",
+        "page:apps/app.ab",
+        "page:apps/app.a/x",
+        "section:apps/app.ab/s",
+        "section:apps/other/app.a/s",
         "page:display",
+        "section:display/layout",
         "other/app.a/size",
     ] {
         assert!(!is_id_of("app.a", id), "{id}");

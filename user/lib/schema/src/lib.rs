@@ -15,6 +15,7 @@ mod l10n_text;
 mod layout;
 mod members;
 mod options;
+mod pages;
 mod problem;
 mod read;
 mod setting;
@@ -27,6 +28,8 @@ mod l10n_text_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
+mod pages_tests;
+#[cfg(test)]
 mod tests;
 
 pub use file::{Parsed, Schema, Source, parse};
@@ -35,6 +38,7 @@ pub use l10n::{Against, check as check_l10n};
 pub use l10n_text::{Selected, is_id_of, select as select_l10n};
 pub use layout::{Entry, Section};
 pub use options::{Choices, Opt};
+pub use pages::{Page, PageSection, ids as page_ids, parse as parse_pages};
 pub use problem::{Code, Problem};
 pub use setting::{Condition, OwnerMethod, Setting, View};
 pub use value::{Definition, Invalid, Kind, Options, Protection, Scope, Value};

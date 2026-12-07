@@ -107,8 +107,9 @@ fn quote(out: &mut String, text: &str) {
 }
 
 /// Whether `id` is one of the ids of the owner `owner`: one of its keys,
-/// `expander:`, `note:` and `link:` followed by `<owner>/`, and
-/// `app:<owner>` (MIKSPEC-0108.R12).
+/// `expander:`, `note:` and `link:` followed by `<owner>/`, `app:<owner>`,
+/// and the page `apps/<owner>` of a third-party schema with its sections
+/// (MIKSPEC-0108.R12, MIKSPEC-0107.R11, MIKSPEC-0107.R16).
 pub fn is_id_of(owner: &str, id: &str) -> bool {
     let prefix = format!("{owner}/");
     id.starts_with(&prefix)
@@ -117,4 +118,8 @@ pub fn is_id_of(owner: &str, id: &str) -> bool {
                 .is_some_and(|rest| rest.starts_with(&prefix))
         })
         || id.strip_prefix("app:") == Some(owner)
+        || id.strip_prefix("page:apps/") == Some(owner)
+        || id
+            .strip_prefix("section:apps/")
+            .is_some_and(|rest| rest.starts_with(&prefix))
 }
