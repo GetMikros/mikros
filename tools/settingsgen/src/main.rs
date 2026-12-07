@@ -44,6 +44,9 @@ fn run() -> Result<ExitCode, String> {
     for one in &folder.translations {
         failed |= !report_translation(one);
     }
+    if let Some(pages) = &folder.pages {
+        failed |= !report_translation(pages);
+    }
     if failed {
         return Ok(ExitCode::from(1));
     }

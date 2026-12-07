@@ -3,7 +3,7 @@
 //! schema of the image is the name of its file.
 
 use crate::cli::Form;
-use mikros_schema::{Against, Parsed, Problem, Source, check_l10n, parse};
+use mikros_schema::{Against, Parsed, Problem, Source, check_l10n, check_pages, parse};
 use std::path::{Path, PathBuf};
 
 /// The name of the file of the schema of a package.
@@ -30,6 +30,9 @@ pub struct Translation {
 pub struct Folder {
     pub schemas: Vec<Loaded>,
     pub translations: Vec<Translation>,
+    /// The file `pages.yaml` of an image, when it has one
+    /// (MIKSPEC-0107.R18).
+    pub pages: Option<Translation>,
 }
 
 /// Reads and checks the files of `folder`. The error is a failure to read
@@ -51,6 +54,7 @@ fn package(folder: &Path, owner: &String) -> Result<Folder, String> {
     Ok(Folder {
         schemas: vec![schema],
         translations,
+        pages: None,
     })
 }
 
@@ -83,7 +87,21 @@ fn image(folder: &Path) -> Result<Folder, String> {
     Ok(Folder {
         schemas,
         translations: translations(folder, "", None)?,
+        pages: pages(folder)?,
     })
+}
+
+/// What is wrong with the file `pages.yaml` of `folder`, if it has one.
+fn pages(folder: &Path) -> Result<Option<Translation>, String> {
+    let file = folder.join(PAGES);
+    if !file.is_file() {
+        return Ok(None);
+    }
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(Some(Translation {
+        problems: check_pages(&bytes).problems,
+        file,
+    }))
 }
 
 /// The files `l10n/<tag>.yaml` of `folder`, in the order of their names,

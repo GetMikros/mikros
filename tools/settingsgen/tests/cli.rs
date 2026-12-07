@@ -181,6 +181,41 @@ fn an_owner_that_the_file_does_not_name_is_an_error() {
 }
 
 #[test]
+fn the_image_form_checks_pages_yaml_and_names_the_file() {
+    let root = folder("pages", GOOD);
+    let share = root.join("share");
+    fs::create_dir(&share).unwrap();
+    let ok = "pages:\n  - {id: display, label: D, icon: i, order: 0, keywords: [], sections: []}\n";
+    fs::write(share.join("pages.yaml"), ok).unwrap();
+    assert_eq!(run(&["check", path(&share), "--image"]).0, 0);
+
+    // A member that the file does not list is a warning, not an error.
+    let warned = format!("{ok}extra: 1\n");
+    fs::write(share.join("pages.yaml"), warned).unwrap();
+    let (code, text) = run(&["check", path(&share), "--image"]);
+    assert_eq!(code, 0);
+    assert!(
+        text.contains("pages.yaml") && text.contains("warning: unknown_member"),
+        "{text}"
+    );
+
+    let bad =
+        "pages:\n  - {id: Display, label: D, icon: i, order: 0, keywords: [], sections: []}\n";
+    fs::write(share.join("pages.yaml"), bad).unwrap();
+    let (code, text) = run(&["check", path(&share), "--image"]);
+    assert_eq!(code, 1);
+    assert!(
+        text.contains("pages.yaml") && text.contains("error: invalid_page_id"),
+        "{text}"
+    );
+
+    fs::write(share.join("pages.yaml"), "pages: [\n").unwrap();
+    let (code, text) = run(&["check", path(&share), "--image"]);
+    assert_eq!(code, 1);
+    assert!(text.contains("yaml_parse_error"), "{text}");
+}
+
+#[test]
 fn the_image_form_reads_each_file_but_pages_as_the_schema_of_its_name() {
     let root = folder("image", GOOD);
     let share = root.join("share");
