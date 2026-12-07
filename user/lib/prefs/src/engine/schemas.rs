@@ -4,12 +4,14 @@
 
 use super::{ALL_USERS, Declared, Engine, Error, Registered};
 use crate::store::{Registered as Stored, SchemaFile, Store};
-use mikros_schema::{Parsed, Schema, Source};
+use mikros_schema::{Against, Parsed, Schema, Source};
 
 /// The name of the file of a package that declares its settings.
 const SCHEMA_FILE: &str = "settings.yaml";
 /// The most files of a registration (MIKSPEC-0108.R14).
 const FILES_MAX: usize = 64;
+/// The longest language tag, which `GetL10n` takes (MIKSPEC-0108.R12).
+const TAG_MAX: usize = 16;
 
 impl Engine {
     /// The version of the catalog, which is greater after every start and
@@ -92,23 +94,90 @@ impl Engine {
     /// is the third-party schema of `app` for every user whatever its
     /// `owner` says, unless a schema for every user is installed already:
     /// one that was registered, or one of the system image
-    /// (MIKSPEC-0108.R21). Whether it was taken.
-    pub fn load_base(&mut self, app: &str, bytes: &[u8]) -> bool {
+    /// (MIKSPEC-0108.R21). `translations` are its files `l10n/<tag>.yaml`
+    /// by tag; one that is not valid is ignored and logged
+    /// (MIKSPEC-0107.R17), and the others are kept with the schema. Whether
+    /// the schema was taken.
+    pub fn load_base(
+        &mut self,
+        app: &str,
+        bytes: &[u8],
+        translations: &[(String, Vec<u8>)],
+    ) -> bool {
         if self.has_schema_for_all(app) {
             return false;
         }
+
         let Some(schema) = self.read(app, false, None, bytes) else {
             return false;
         };
+        let kept = self.valid_translations(app, &schema, translations);
         let declared = Engine::declared(&schema);
-        self.install(
-            app,
-            ALL_USERS,
-            declared,
-            schema.schema_version,
-            bytes.to_vec(),
-        );
+        let version = schema.schema_version;
+
+        self.install(app, ALL_USERS, declared, version, bytes.to_vec());
+        self.set_translations(app, ALL_USERS, kept);
         true
+    }
+
+    /// Keeps `translations` with the schema of `owner` for `user`.
+    fn set_translations(&mut self, owner: &str, user: u32, translations: Vec<(String, Vec<u8>)>) {
+        let list = self.schemas.get_mut(owner);
+        if let Some(r) = list.and_then(|l| l.iter_mut().find(|r| r.user == user)) {
+            r.translations = translations;
+        }
+    }
+
+    /// The files of `translations` that are valid translations of
+    /// `schema`, which belongs to `owner` and is third-party. What is wrong
+    /// with a file is logged, as that of a schema file is.
+    fn valid_translations(
+        &mut self,
+        owner: &str,
+        schema: &Schema,
+        translations: &[(String, Vec<u8>)],
+    ) -> Vec<(String, Vec<u8>)> {
+        let mut kept: Vec<(String, Vec<u8>)> = Vec::new();
+
+        for (tag, bytes) in translations {
+            let fits = !tag.is_empty() && tag.len() <= TAG_MAX && kept.len() + 1 < FILES_MAX;
+            if !fits {
+                let what = "ignored, not a tag or too many";
+                self.log.push(format!("l10n {tag} of {owner}: {what}"));
+                continue;
+            }
+
+            if self.translation_is_valid(owner, tag, schema, bytes) {
+                kept.push((tag.clone(), bytes.clone()));
+            }
+        }
+        kept
+    }
+
+    /// Whether the translation file `bytes` of the language `tag` has no
+    /// error, logging every error and warning that it has.
+    fn translation_is_valid(
+        &mut self,
+        owner: &str,
+        tag: &str,
+        schema: &Schema,
+        bytes: &[u8],
+    ) -> bool {
+        let first_party = false;
+        let against = Some(Against {
+            schema,
+            first_party,
+        });
+        let problems = mikros_schema::check_l10n(bytes, owner, against);
+
+        for p in &problems {
+            let level = if p.warning { "warning" } else { "error" };
+            let (code, line) = (p.code.name(), p.line);
+            self.log.push(format!(
+                "l10n {tag} of {owner}: {level} {code} at line {line}"
+            ));
+        }
+        !problems.iter().any(|p| !p.warning)
     }
 
     /// Whether a schema of `owner` for every user is installed.
@@ -281,7 +350,7 @@ mod tests {
     #[test]
     fn a_base_copy_is_a_third_party_schema_for_every_user() {
         let (mut engine, fake) = fresh();
-        assert!(engine.load_base("app.a", &base_text("app.a")));
+        assert!(engine.load_base("app.a", &base_text("app.a"), &[]));
         assert!(fake.written.borrow().is_empty());
 
         let entry = engine.get(&client(1, "app.a"), "size").unwrap();
@@ -293,7 +362,7 @@ mod tests {
 
         let system = "  - {key: size, type: int, default: 1, scope: system}\n";
         let text = format!("version: 1\nowner: app.b\nsettings:\n{system}").into_bytes();
-        assert!(!engine.load_base("app.b", &text));
+        assert!(!engine.load_base("app.b", &text, &[]));
         assert!(
             engine
                 .take_log()
@@ -306,12 +375,12 @@ mod tests {
     fn a_base_copy_is_not_read_when_a_schema_for_every_user_is_there() {
         let (mut engine, _) = fresh();
         engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
-        assert!(!engine.load_base("app.a", &base_text("app.a")));
+        assert!(!engine.load_base("app.a", &base_text("app.a"), &[]));
 
         let placed = "version: 1\nowner: app.s\nsettings:\n  - {key: size, type: int, default: 10, place: p/s}\n";
         engine.load_system("app.s", placed.as_bytes());
         assert!(engine.get(&client(1, "app.s"), "size").is_ok());
-        assert!(!engine.load_base("app.s", &base_text("app.s")));
+        assert!(!engine.load_base("app.s", &base_text("app.s"), &[]));
     }
 
     #[test]
@@ -321,11 +390,111 @@ mod tests {
         engine.unregister("app.a", ALL_USERS, true).unwrap();
         assert!(engine.get(&client(1, "app.a"), "size").is_err());
 
-        assert!(engine.load_base("app.a", &base_text("app.a")));
+        assert!(engine.load_base("app.a", &base_text("app.a"), &[]));
         assert_eq!(
             engine.get(&client(1, "app.a"), "size").unwrap().value,
             Value::Int(10)
         );
+    }
+
+    const GERMAN: &str = "version: 1\nlocale: de\nstrings:\n  app.a/size:\n    label: Groesse\n";
+
+    fn german() -> Vec<(String, Vec<u8>)> {
+        vec![("de".to_owned(), GERMAN.as_bytes().to_vec())]
+    }
+
+    #[test]
+    fn the_translations_of_a_base_copy_belong_to_its_schema() {
+        let (mut engine, _) = fresh();
+        assert!(engine.load_base("app.a", &base_text("app.a"), &german()));
+        let log = engine.take_log();
+        assert!(log.is_empty(), "{log:?}");
+
+        assert_eq!(
+            engine.translation(1, "app.a", "de"),
+            Some(GERMAN.as_bytes())
+        );
+        assert_eq!(
+            engine.translation(2, "app.a", "de"),
+            engine.translation(1, "app.a", "de")
+        );
+        assert_eq!(engine.translation(1, "app.a", "fr"), None);
+        assert_eq!(engine.translation(1, "app.b", "de"), None);
+    }
+
+    #[test]
+    fn a_translation_file_that_is_not_valid_is_ignored_and_logged() {
+        let (mut engine, _) = fresh();
+        let mut files = german();
+        files.push(("fr".to_owned(), b"version: 2\nstrings: 5\n".to_vec()));
+        files.push(("it".to_owned(), vec![b'x'; (1 << 20) + 1]));
+
+        // The schema and the valid file still apply.
+        assert!(engine.load_base("app.a", &base_text("app.a"), &files));
+        assert!(engine.get(&client(1, "app.a"), "size").is_ok());
+        assert!(engine.translation(1, "app.a", "de").is_some());
+        assert_eq!(engine.translation(1, "app.a", "fr"), None);
+        assert_eq!(engine.translation(1, "app.a", "it"), None);
+
+        let log = engine.take_log();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("l10n fr of app.a") && l.contains("invalid_l10n"))
+        );
+        assert!(
+            log.iter()
+                .any(|l| l.contains("l10n it of app.a") && l.contains("invalid_l10n"))
+        );
+        assert!(!log.iter().any(|l| l.contains("l10n de")));
+    }
+
+    #[test]
+    fn a_translation_of_an_id_that_does_not_exist_is_kept_with_a_warning() {
+        let (mut engine, _) = fresh();
+        let text = "version: 1\nlocale: de\nstrings:\n  app.a/nothing:\n    label: x\n";
+        let files = vec![("de".to_owned(), text.as_bytes().to_vec())];
+        assert!(engine.load_base("app.a", &base_text("app.a"), &files));
+
+        assert!(engine.translation(1, "app.a", "de").is_some());
+        let log = engine.take_log();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("warning") && l.contains("l10n_unknown_id"))
+        );
+    }
+
+    #[test]
+    fn a_tag_that_is_too_long_and_too_many_files_are_ignored() {
+        let (mut engine, _) = fresh();
+        let mut files = vec![(
+            "a-very-long-language-tag".to_owned(),
+            GERMAN.as_bytes().to_vec(),
+        )];
+        for n in 0..70 {
+            files.push((format!("t{n:02}"), GERMAN.as_bytes().to_vec()));
+        }
+        assert!(engine.load_base("app.a", &base_text("app.a"), &files));
+
+        assert_eq!(
+            engine.translation(1, "app.a", "a-very-long-language-tag"),
+            None
+        );
+        assert!(engine.translation(1, "app.a", "t00").is_some());
+        // Together with `settings.yaml` there are 64 files at most.
+        assert!(engine.translation(1, "app.a", "t62").is_some());
+        assert_eq!(engine.translation(1, "app.a", "t63"), None);
+    }
+
+    #[test]
+    fn the_translations_apply_again_with_the_base_copy_after_the_registered_schema_goes() {
+        let (mut engine, _) = fresh();
+        assert!(engine.load_base("app.a", &base_text("app.a"), &german()));
+        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        assert_eq!(engine.translation(1, "app.a", "de"), None);
+
+        engine.unregister("app.a", ALL_USERS, true).unwrap();
+        assert!(engine.load_base("app.a", &base_text("app.a"), &german()));
+        assert!(engine.translation(1, "app.a", "de").is_some());
     }
 
     #[test]

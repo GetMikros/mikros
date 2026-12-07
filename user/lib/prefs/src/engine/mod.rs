@@ -70,6 +70,8 @@ struct Registered {
     version: Option<u64>,
     /// The text of the schema file, which `GetSchema` gives.
     text: Vec<u8>,
+    /// The translation files that were taken with it, by language tag.
+    translations: Vec<(String, Vec<u8>)>,
 }
 
 /// Why a generation could not be written.
@@ -150,7 +152,18 @@ impl Engine {
             declared,
             version,
             text,
+            translations: Vec::new(),
         });
+    }
+
+    /// The text of the translation file of the language `tag` that belongs
+    /// to the schema of `owner` that applies to `user`.
+    pub fn translation(&self, user: u32, owner: &str, tag: &str) -> Option<&[u8]> {
+        let list = self.schemas.get(owner)?;
+        let own = list.iter().find(|r| r.user == user);
+        let found = own.or_else(|| list.iter().find(|r| r.user == ALL_USERS))?;
+        let (_, text) = found.translations.iter().find(|(t, _)| t == tag)?;
+        Some(text)
     }
 
     /// The text of the schema file of `owner` that applies to `user`.
