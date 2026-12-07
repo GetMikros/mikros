@@ -72,6 +72,9 @@ struct Registered {
     text: Vec<u8>,
     /// The translation files that were taken with it, by language tag.
     translations: Vec<(String, Vec<u8>)>,
+    /// Whether the schema is first-party, whose strings the system image
+    /// holds in its translation files for every component.
+    first_party: bool,
 }
 
 /// Why a generation could not be written.
@@ -116,6 +119,12 @@ pub struct Engine {
     reported: BTreeSet<(u32, String)>,
     /// What to log, until the service takes it.
     log: Vec<String>,
+    /// The translation files of the system image, by language tag, which
+    /// hold the strings of every first-party owner (MIKSPEC-0107.R1).
+    system_l10n: BTreeMap<String, Vec<u8>>,
+    /// The ids of the root pages and their sections, which belong to the
+    /// Settings app in a translation file (MIKSPEC-0108.R12).
+    root_ids: Vec<String>,
 }
 
 impl Engine {
@@ -127,6 +136,8 @@ impl Engine {
             transient: BTreeMap::new(),
             reported: BTreeSet::new(),
             log: Vec::new(),
+            system_l10n: BTreeMap::new(),
+            root_ids: Vec::new(),
         }
     }
 
@@ -153,6 +164,7 @@ impl Engine {
             version,
             text,
             translations: Vec::new(),
+            first_party: false,
         });
     }
 

@@ -15,6 +15,9 @@ const L10N_FOLDER: &str = "l10n/";
 const FILES_MAX: usize = 64;
 /// The longest language tag, which `GetL10n` takes (MIKSPEC-0108.R12).
 const TAG_MAX: usize = 16;
+/// The owner of the Settings app, whose translation holds the strings of
+/// the root pages and their sections too (MIKSPEC-0108.R12).
+const SETTINGS_APP: &str = "system.mikros.settings";
 
 impl Engine {
     /// The version of the catalog, which is greater after every start and
@@ -90,7 +93,69 @@ impl Engine {
                 schema.schema_version,
                 bytes.to_vec(),
             );
+            if let Some(list) = self.schemas.get_mut(owner) {
+                list.iter_mut().for_each(|r| r.first_party = true);
+            }
         }
+    }
+
+    /// Takes the translation file of the language `tag` of the system
+    /// image, which holds the strings of the first-party owners. A file
+    /// that is not valid is ignored and logged (MIKSPEC-0107.R17).
+    pub fn load_system_l10n(&mut self, tag: &str, bytes: &[u8]) {
+        if tag.is_empty() || tag.len() > TAG_MAX {
+            self.log
+                .push(format!("l10n {tag} of the system: ignored, not a tag"));
+            return;
+        }
+        let problems = mikros_schema::check_l10n(bytes, "", None);
+        for p in &problems {
+            let level = if p.warning { "warning" } else { "error" };
+            let (code, line) = (p.code.name(), p.line);
+            self.log.push(format!(
+                "l10n {tag} of the system: {level} {code} at line {line}"
+            ));
+        }
+        if !problems.iter().any(|p| !p.warning) {
+            self.system_l10n.insert(tag.to_owned(), bytes.to_vec());
+        }
+    }
+
+    /// Takes the ids of the root pages and their sections, which belong to
+    /// the Settings app in a translation file.
+    pub fn set_root_pages(&mut self, ids: Vec<String>) {
+        self.root_ids = ids;
+    }
+
+    /// The translation file of the language `tag` with the strings of the
+    /// ids of `owner` that applies to `user`, or none when there is no
+    /// file for the tag or it holds no string of the owner
+    /// (MIKSPEC-0108.R12).
+    pub fn l10n(&self, user: u32, owner: &str, tag: &str) -> Option<Vec<u8>> {
+        let settings = owner == SETTINGS_APP;
+        let record = self.schemas.get(owner).and_then(|list| {
+            let own = list.iter().find(|r| r.user == user);
+            own.or_else(|| list.iter().find(|r| r.user == ALL_USERS))
+        });
+        let first_party = settings || record.is_some_and(|r| r.first_party);
+        if record.is_none() && !settings {
+            return None;
+        }
+
+        let source = match first_party {
+            true => self.system_l10n.get(tag)?,
+            false => {
+                let (_, text) = record?.translations.iter().find(|(t, _)| t == tag)?;
+                text
+            }
+        };
+        let root = settings.then_some(&self.root_ids);
+        let keep = |id: &str| {
+            mikros_schema::is_id_of(owner, id)
+                || root.is_some_and(|ids| ids.iter().any(|i| i == id))
+        };
+        let selected = mikros_schema::select_l10n(source, &keep)?;
+        (selected.ids > 0).then_some(selected.text)
     }
 
     /// Takes the schema file of the base copy of the system app `app`, which
@@ -594,6 +659,91 @@ mod tests {
             restarted.translation(1, "app.a", "de"),
             Some(GERMAN.as_bytes())
         );
+    }
+
+    const MIXED: &str = "version: 1
+locale: de
+strings:
+  app.a/size:
+    label: Groesse
+  app.b/size:
+    label: Anders
+  'page:apps/app.a':
+    label: Seite
+  'page:display':
+    label: Anzeige
+  'section:display/layout':
+    label: Anordnung
+  'app:system.mikros.settings':
+    label: Einstellungen
+";
+
+    fn texts(bytes: Option<Vec<u8>>) -> String {
+        String::from_utf8(bytes.expect("a translation")).unwrap()
+    }
+
+    #[test]
+    fn a_third_party_owner_gets_only_its_own_ids_from_its_file() {
+        let (mut engine, _) = fresh();
+        let files = with_l10n(files(1, SIZE), "l10n/de.yaml", MIXED);
+        engine.register("app.a", ALL_USERS, files).unwrap();
+
+        let text = texts(engine.l10n(1, "app.a", "de"));
+        assert!(text.contains("\"app.a/size\"") && text.contains("\"page:apps/app.a\""));
+        assert!(!text.contains("app.b") && !text.contains("page:display"));
+        assert_eq!(engine.l10n(1, "app.a", "fr"), None);
+        assert_eq!(engine.l10n(1, "app.b", "de"), None);
+    }
+
+    #[test]
+    fn a_file_without_a_string_of_the_owner_is_none() {
+        let (mut engine, _) = fresh();
+        let only_b = "version: 1\nlocale: de\nstrings:\n  app.b/size:\n    label: x\n";
+        let files = with_l10n(files(1, SIZE), "l10n/de.yaml", only_b);
+        engine.register("app.a", ALL_USERS, files).unwrap();
+
+        assert_eq!(engine.l10n(1, "app.a", "de"), None);
+    }
+
+    #[test]
+    fn a_first_party_owner_takes_its_strings_from_the_files_of_the_system() {
+        let (mut engine, _) = fresh();
+        let placed = "version: 1\nowner: app.s\nsettings:\n  - {key: size, type: int, default: 10, place: p/s}\n";
+        engine.load_system("app.s", placed.as_bytes());
+        let both = MIXED.replace("app.a/size", "app.s/size");
+        engine.load_system_l10n("de", both.as_bytes());
+
+        let text = texts(engine.l10n(1, "app.s", "de"));
+        assert!(text.contains("\"app.s/size\""));
+        assert!(!text.contains("app.b") && !text.contains("Einstellungen"));
+        assert_eq!(engine.l10n(1, "app.s", "fr"), None);
+    }
+
+    #[test]
+    fn the_settings_app_also_gets_the_root_pages_and_their_sections() {
+        let (mut engine, _) = fresh();
+        engine.load_system_l10n("de", MIXED.as_bytes());
+        engine.set_root_pages(vec!["page:display".into(), "section:display/layout".into()]);
+
+        let text = texts(engine.l10n(1, "system.mikros.settings", "de"));
+        assert!(text.contains("\"app:system.mikros.settings\""));
+        assert!(text.contains("\"page:display\"") && text.contains("\"section:display/layout\""));
+        assert!(!text.contains("app.a/size") && !text.contains("page:apps/app.a"));
+    }
+
+    #[test]
+    fn a_translation_file_of_the_system_that_is_not_valid_is_ignored_and_logged() {
+        let (mut engine, _) = fresh();
+        engine.load_system_l10n("de", b"version: 2\nstrings: 5\n");
+        engine.load_system_l10n("a-very-long-language-tag", MIXED.as_bytes());
+
+        assert_eq!(engine.l10n(1, "system.mikros.settings", "de"), None);
+        let log = engine.take_log();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("l10n de of the system") && l.contains("invalid_l10n"))
+        );
+        assert!(log.iter().any(|l| l.contains("not a tag")));
     }
 
     #[test]
