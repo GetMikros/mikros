@@ -8,6 +8,9 @@ use mikros_schema::{Against, Parsed, Schema, Source};
 
 /// The name of the file of a package that declares its settings.
 const SCHEMA_FILE: &str = "settings.yaml";
+/// The folder of the translation files of a package, in front of the
+/// language tag and `.yaml`.
+const L10N_FOLDER: &str = "l10n/";
 /// The most files of a registration (MIKSPEC-0108.R14).
 const FILES_MAX: usize = 64;
 /// The longest language tag, which `GetL10n` takes (MIKSPEC-0108.R12).
@@ -197,7 +200,10 @@ impl Engine {
                 let declared = Engine::declared(&schema);
                 let text = file.data.clone();
                 let (owner, user) = (&registered.owner, registered.user);
+                let kept =
+                    self.valid_translations(owner, &schema, &translations_in(&registered.files));
                 self.install(owner, user, declared, schema.schema_version, text);
+                self.set_translations(owner, user, kept);
             }
         }
     }
@@ -222,6 +228,14 @@ impl Engine {
             .read(owner, false, version, &text)
             .ok_or(Error::InvalidValue)?;
 
+        // A translation file that is not valid refuses the registration as
+        // a whole, with a schema file that is not (MIKSPEC-0108.R14).
+        let translations = translations_in(&files);
+        let kept = self.valid_translations(owner, &schema, &translations);
+        if kept.len() != translations.len() {
+            return Err(Error::InvalidValue);
+        }
+
         let mut next = self.store.clone();
         next.schemas
             .retain(|r| !(r.owner == owner && r.user == user));
@@ -236,6 +250,7 @@ impl Engine {
         self.commit(next)?;
         let declared = Engine::declared(&schema);
         self.install(owner, user, declared, schema.schema_version, text);
+        self.set_translations(owner, user, kept);
         Ok(())
     }
 
@@ -272,6 +287,18 @@ impl Engine {
         self.transient.retain(|(id, _), _| *id != user);
         Ok(())
     }
+}
+
+/// The files `l10n/<tag>.yaml` among `files`, as pairs of the tag and the
+/// bytes.
+fn translations_in(files: &[SchemaFile]) -> Vec<(String, Vec<u8>)> {
+    files
+        .iter()
+        .filter_map(|f| {
+            let tag = f.name.strip_prefix(L10N_FOLDER)?.strip_suffix(".yaml")?;
+            Some((tag.to_owned(), f.data.clone()))
+        })
+        .collect()
 }
 
 /// Moves the values that are under the old key of a setting to its new
@@ -495,6 +522,78 @@ mod tests {
         engine.unregister("app.a", ALL_USERS, true).unwrap();
         assert!(engine.load_base("app.a", &base_text("app.a"), &german()));
         assert!(engine.translation(1, "app.a", "de").is_some());
+    }
+
+    fn with_l10n(mut files: Vec<SchemaFile>, name: &str, text: &str) -> Vec<SchemaFile> {
+        files.push(SchemaFile {
+            name: name.to_owned(),
+            data: text.as_bytes().to_vec(),
+        });
+        files
+    }
+
+    #[test]
+    fn a_registered_translation_is_kept_with_its_schema() {
+        let (mut engine, _) = fresh();
+        let files = with_l10n(files(1, SIZE), "l10n/de.yaml", GERMAN);
+        engine.register("app.a", ALL_USERS, files).unwrap();
+
+        assert_eq!(
+            engine.translation(1, "app.a", "de"),
+            Some(GERMAN.as_bytes())
+        );
+        assert_eq!(engine.translation(1, "app.a", "fr"), None);
+    }
+
+    #[test]
+    fn a_translation_that_is_not_valid_refuses_the_registration() {
+        let (mut engine, fake) = fresh();
+        let bad = with_l10n(files(1, SIZE), "l10n/de.yaml", "version: 2\nstrings: 5\n");
+        assert_eq!(
+            engine.register("app.a", ALL_USERS, bad),
+            Err(Error::InvalidValue)
+        );
+
+        assert!(fake.written.borrow().is_empty());
+        assert!(engine.get(&client(1, "app.a"), "size").is_err());
+        let log = engine.take_log();
+        assert!(
+            log.iter()
+                .any(|l| l.contains("l10n de of app.a") && l.contains("invalid_l10n"))
+        );
+    }
+
+    #[test]
+    fn a_translation_with_a_warning_only_is_accepted() {
+        let (mut engine, _) = fresh();
+        let text = "version: 1\nlocale: de\nstrings:\n  app.a/nothing:\n    label: x\n";
+        let files = with_l10n(files(1, SIZE), "l10n/de.yaml", text);
+
+        assert_eq!(engine.register("app.a", ALL_USERS, files), Ok(()));
+        assert!(engine.translation(1, "app.a", "de").is_some());
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_translation_is_not_checked_as_one() {
+        let (mut engine, _) = fresh();
+        let files = with_l10n(files(1, SIZE), "notes.txt", "not yaml: [");
+        assert_eq!(engine.register("app.a", ALL_USERS, files), Ok(()));
+        assert_eq!(engine.translation(1, "app.a", "notes"), None);
+    }
+
+    #[test]
+    fn the_translations_that_were_registered_come_back_at_the_next_start() {
+        let (mut engine, fake) = fresh();
+        let files = with_l10n(files(1, SIZE), "l10n/de.yaml", GERMAN);
+        engine.register("app.a", ALL_USERS, files).unwrap();
+        let store = fake.written.borrow().last().unwrap().clone();
+
+        let mut restarted = Engine::new(store, Box::new(Fake::default()));
+        restarted.load_registered();
+        assert_eq!(
+            restarted.translation(1, "app.a", "de"),
+            Some(GERMAN.as_bytes())
+        );
     }
 
     #[test]
