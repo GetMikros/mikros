@@ -12,10 +12,10 @@ use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::ServerEnd;
 use mikros_rt::interfaces::mikros::service::ClientIdentity;
 use mikros_rt::interfaces::mikros::settings::{
-    Admin, AdminAsyncServer, AdminGetManyResponse, AdminGetResponse, AdminGetSchemaResponse,
-    AdminListResponse, AdminOwnersResponse, AdminRequest, AdminResetDefaultResponse,
-    AdminResetResponse, AdminSetDefaultResponse, AdminSetResponse, AdminUnwatchResponse,
-    AdminWatchResponse, SettingsError,
+    Admin, AdminAsyncServer, AdminGetL10nResponse, AdminGetManyResponse, AdminGetResponse,
+    AdminGetSchemaResponse, AdminListResponse, AdminOwnersResponse, AdminRequest,
+    AdminResetDefaultResponse, AdminResetResponse, AdminSetDefaultResponse, AdminSetResponse,
+    AdminUnwatchResponse, AdminWatchResponse, SettingsError,
 };
 use mikros_schema::Value;
 use std::rc::Rc;
@@ -177,6 +177,20 @@ impl Session {
         let schema = memory::make(&text).ok_or(SettingsError::NoResources)?;
         Ok(AdminGetSchemaResponse { schema, size })
     }
+
+    /// The translation file of the language `tag` with the strings of the
+    /// ids of `owner` (MIKSPEC-0108.R12).
+    fn l10n(&self, owner: &str, tag: &str) -> Result<AdminGetL10nResponse, SettingsError> {
+        let text = self
+            .state
+            .borrow()
+            .engine
+            .l10n(self.client.user, owner, tag);
+        let text = text.ok_or(SettingsError::UnknownKey)?;
+        let size = text.len() as u64;
+        let text = memory::make(&text).ok_or(SettingsError::NoResources)?;
+        Ok(AdminGetL10nResponse { text, size })
+    }
 }
 
 /// Serves the connection on `end` for `identity` until it closes.
@@ -299,8 +313,9 @@ pub async fn serve(
 
             AdminRequest::GetSchema(r, reply) => reply.reply(s, me.schema(&r.owner)),
 
-            // The translation files and the catalog are not built yet.
-            AdminRequest::GetL10n(_, reply) => reply.reply(s, Err(SettingsError::UnknownKey)),
+            AdminRequest::GetL10n(r, reply) => reply.reply(s, me.l10n(&r.owner, &r.tag)),
+
+            // The catalog is not built yet.
             AdminRequest::GetCatalog(_, reply) => reply.reply(s, Err(SettingsError::Unavailable)),
         };
     }

@@ -78,6 +78,23 @@ fn engine() -> Engine {
     }
 }
 
+/// Takes the root pages and the translation files of the system image
+/// (MIKSPEC-0107.R9, MIKSPEC-0107.R11): `pages.yaml` and the files
+/// `l10n/<tag>.yaml` of the folder of the schemas.
+fn load_system_translations(engine: &mut Engine) {
+    let pages = Path::new(SHARE_FOLDER).join("pages.yaml");
+    if let Ok(bytes) = std::fs::read(pages) {
+        match mikros_schema::parse_pages(&bytes) {
+            Some(pages) => engine.set_root_pages(mikros_schema::page_ids(&pages)),
+            None => mikros_rt::log!(Warning, "settingsvc: pages.yaml is not valid"),
+        }
+    }
+
+    for (tag, bytes) in crate::translations::read(Path::new(SHARE_FOLDER)) {
+        engine.load_system_l10n(&tag, &bytes);
+    }
+}
+
 /// Takes the schemas of the system image and the ones that were
 /// registered, and makes the version of the catalog greater
 /// (MIKSPEC-0107.R1, MIKSPEC-0108.R20).
@@ -100,6 +117,7 @@ fn load_schemas(engine: &mut Engine) {
         }
     }
 
+    load_system_translations(engine);
     engine.load_registered();
     load_base_copies(engine);
     if let Err(e) = engine.bump_catalog() {
