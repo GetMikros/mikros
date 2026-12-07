@@ -12,6 +12,7 @@ mod disk;
 mod reason;
 #[cfg(target_os = "mikros")]
 mod service;
+mod translations;
 
 #[cfg(target_os = "mikros")]
 fn main() -> std::process::ExitCode {

@@ -136,14 +136,13 @@ pub fn load_base_copy(engine: &mut Engine, app: &str) -> bool {
 
     // An app that the system image declares a schema for, which is
     // first-party, keeps it, also when that file is not valid
-    // (MIKSPEC-0108.R21). The translations of the base copy are read with
-    // the catalog.
+    // (MIKSPEC-0108.R21).
     if Path::new(SHARE_FOLDER).join(format!("{app}.yaml")).exists() {
         return false;
     }
-    let path = Path::new(APPS_FOLDER).join(app).join("settings.yaml");
-    match std::fs::read(path) {
-        Ok(bytes) => engine.load_base(app, &bytes),
+    let folder = Path::new(APPS_FOLDER).join(app);
+    match std::fs::read(folder.join("settings.yaml")) {
+        Ok(bytes) => engine.load_base(app, &bytes, &crate::translations::read(&folder)),
         Err(_) => false,
     }
 }
