@@ -27,6 +27,10 @@ impl Persist for Nowhere {
     fn write(&mut self, _: &Store) -> Result<(), WriteError> {
         Ok(())
     }
+
+    fn write_version(&mut self, _: u64) -> Result<(), WriteError> {
+        Ok(())
+    }
 }
 
 /// An event for a handle, which is told outside the lock of the backend.

@@ -97,6 +97,10 @@ pub enum WriteError {
 /// Where a new generation of the store goes (MIKSPEC-0108.R4).
 pub trait Persist: Send {
     fn write(&mut self, store: &Store) -> Result<(), WriteError>;
+
+    /// Writes the version of the catalog, outside the generations, which
+    /// is durable when this returns (MIKSPEC-0108.R28).
+    fn write_version(&mut self, version: u64) -> Result<(), WriteError>;
 }
 
 /// A key whose value changed, for the watchers (MIKSPEC-0108.R10).
@@ -115,12 +119,12 @@ pub use admin::KeyInfo;
 
 /// A test of whether a catalog is within its bounds.
 pub type CatalogLimit = Box<dyn Fn(&catalog::Catalog) -> bool + Send>;
+#[cfg(test)]
+mod applying_tests;
 pub mod catalog;
 mod catalog_build;
 #[cfg(test)]
 mod catalog_tests;
-#[cfg(test)]
-mod applying_tests;
 #[cfg(test)]
 mod per_user_tests;
 #[cfg(test)]
@@ -424,6 +428,10 @@ pub(crate) mod support {
     pub struct Fake {
         pub written: Shared<Vec<Store>>,
         pub fail: Shared<Option<WriteError>>,
+        /// The versions of the catalog that were written, and an error
+        /// that fails them alone.
+        pub versions: Shared<Vec<u64>>,
+        pub fail_version: Shared<Option<WriteError>>,
     }
 
     impl Persist for Fake {
@@ -432,6 +440,16 @@ pub(crate) mod support {
                 Some(error) => Err(error),
                 None => {
                     self.written.borrow_mut().push(store.clone());
+                    Ok(())
+                }
+            }
+        }
+
+        fn write_version(&mut self, version: u64) -> Result<(), WriteError> {
+            match self.fail_version.get() {
+                Some(error) => Err(error),
+                None => {
+                    self.versions.borrow_mut().push(version);
                     Ok(())
                 }
             }

@@ -51,6 +51,10 @@ impl Persist for Unavailable {
     fn write(&mut self, _: &Store) -> Result<(), WriteError> {
         Err(WriteError::Unavailable)
     }
+
+    fn write_version(&mut self, _: u64) -> Result<(), WriteError> {
+        Err(WriteError::Unavailable)
+    }
 }
 
 fn duplicate(handle: sys::Handle) -> Option<OwnedHandle> {
