@@ -120,6 +120,8 @@ mod catalog_build;
 #[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
+mod applying_tests;
+#[cfg(test)]
 mod per_user_tests;
 #[cfg(test)]
 mod registration_tests;

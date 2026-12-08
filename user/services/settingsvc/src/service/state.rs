@@ -207,6 +207,29 @@ impl State {
         }
     }
 
+    /// Sends each watch of the users that the schema of `owner` for `changed`
+    /// now applies to, or no longer applies to, the entries of its prefix as
+    /// for a new watch (MIKSPEC-0108.R27).
+    pub fn schema_changed(&mut self, owner: &str, changed: u32) {
+        let all: Vec<(u64, u32, bool)> = self
+            .connections
+            .iter()
+            .map(|(id, c)| (*id, c.client.user, matches!(c.peer, Peer::Admin(_))))
+            .collect();
+
+        for (id, user, admin) in all {
+            if !self.engine.applying_changed(owner, changed, user) {
+                continue;
+            }
+            for watch in self.watches.of_connection(id) {
+                match admin {
+                    true => self.send_initial_admin(id, watch),
+                    false => self.send_initial(id, watch),
+                }
+            }
+        }
+    }
+
     /// Sends every entry of the prefix of the watch `watch` of the
     /// administrator's connection `id`, in the order of the keys, in events
     /// of at most 32 (MIKSPEC-0108.R10).

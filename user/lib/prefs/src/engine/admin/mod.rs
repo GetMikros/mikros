@@ -101,14 +101,17 @@ impl Engine {
             .collect()
     }
 
-    /// `Owners`: the owners that have a schema and sort after `after`, at
-    /// most 32, and whether none follows.
-    pub fn owners(&self, after: &str) -> (Vec<String>, bool) {
+    /// `Owners`: the owners that have a schema that applies to `user`, the
+    /// one registered for the user or the one for every user, that sort
+    /// after `after`, at most 32, and whether none follows
+    /// (MIKSPEC-0108.R27).
+    pub fn owners(&self, user: u32, after: &str) -> (Vec<String>, bool) {
+        let applies = |r: &Registered| r.user == user || r.user == ALL_USERS;
         let mut owners: Vec<String> = self
             .schemas
             .iter()
             .filter(|(owner, list)| {
-                !list.is_empty() && (after.is_empty() || owner.as_str() > after)
+                list.iter().any(applies) && (after.is_empty() || owner.as_str() > after)
             })
             .map(|(owner, _)| owner.clone())
             .take(PAGE + 1)

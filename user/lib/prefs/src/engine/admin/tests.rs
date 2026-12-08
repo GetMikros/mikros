@@ -89,8 +89,8 @@ fn list_includes_hidden_keys_in_order_and_owners_are_in_order() {
     assert_eq!(rest.len(), 2);
     assert_eq!(engine.admin_list(1, "app.z", ""), Err(Error::UnknownKey));
 
-    assert_eq!(engine.owners(""), (vec!["app.a".to_string()], true));
-    assert_eq!(engine.owners("app.a"), (vec![], true));
+    assert_eq!(engine.owners(1, ""), (vec!["app.a".to_string()], true));
+    assert_eq!(engine.owners(1, "app.a"), (vec![], true));
 }
 
 #[test]

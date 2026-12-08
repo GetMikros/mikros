@@ -164,6 +164,16 @@ impl Watches {
             .collect()
     }
 
+    /// The watches that the connection `connection` has open.
+    pub fn of_connection(&self, connection: u64) -> Vec<u64> {
+        let own = |(_, w): &(&u64, &Watch)| w.connection == connection;
+        self.watches
+            .iter()
+            .filter(own)
+            .map(|(&watch, _)| watch)
+            .collect()
+    }
+
     /// The prefix of `watch`, with its full key, and who watches.
     pub fn prefix(&self, watch: u64) -> Option<(&str, u32)> {
         self.watches
@@ -217,6 +227,18 @@ mod tests {
             value: Value::Int(value),
             source: Source::User,
         }
+    }
+
+    #[test]
+    fn the_watches_of_a_connection_are_those_that_it_opened() {
+        let mut watches = Watches::default();
+        let first = watches.open(1, &client(1), "").unwrap();
+        let admin = watches.open_admin(1, 1, "app.a/").unwrap();
+        let other = watches.open(2, &client(2), "").unwrap();
+
+        assert_eq!(watches.of_connection(1), [first, admin]);
+        assert_eq!(watches.of_connection(2), [other]);
+        assert!(watches.of_connection(3).is_empty());
     }
 
     #[test]

@@ -62,6 +62,9 @@ pub async fn serve(
                 } else {
                     Err(SettingsError::NotAllowed)
                 };
+                if result.is_ok() {
+                    state.borrow_mut().schema_changed(&r.owner, r.user);
+                }
                 state.borrow_mut().announce_catalog();
                 reply.reply(s, result.map(|()| RegistryRegisterSchemaResponse {}))
             }
@@ -79,6 +82,9 @@ pub async fn serve(
                 } else {
                     Err(SettingsError::NotAllowed)
                 };
+                if result.is_ok() {
+                    state.borrow_mut().schema_changed(&r.owner, r.user);
+                }
                 state.borrow_mut().announce_catalog();
                 reply.reply(s, result.map(|()| RegistryUnregisterSchemaResponse {}))
             }

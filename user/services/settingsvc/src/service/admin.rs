@@ -282,7 +282,7 @@ pub async fn serve(
             }
 
             AdminRequest::Owners(r, reply) => {
-                let (owners, last) = me.state.borrow().engine.owners(&r.after);
+                let (owners, last) = me.state.borrow().engine.owners(me.client.user, &r.after);
                 reply.reply(s, Ok(AdminOwnersResponse { owners, last }))
             }
 

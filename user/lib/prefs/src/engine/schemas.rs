@@ -392,6 +392,18 @@ impl Engine {
         fits
     }
 
+    /// Whether the schema that applies to `user` for `owner` changed when the
+    /// schema of `owner` for `changed` was registered or removed: for one
+    /// user it is that user, and for every user it is each user that has no
+    /// schema of its own for the owner (MIKSPEC-0108.R27).
+    pub fn applying_changed(&self, owner: &str, changed: u32, user: u32) -> bool {
+        if changed != ALL_USERS {
+            return user == changed;
+        }
+        let own = |list: &Vec<Registered>| list.iter().any(|r| r.user == user);
+        !self.schemas.get(owner).is_some_and(own)
+    }
+
     /// Removes the schema of `owner` for `user`, and unless `keep_values`
     /// the values of that app for every user, or for `user`
     /// (MIKSPEC-0108.R24, MIKSPEC-0108.R18).
