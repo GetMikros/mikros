@@ -131,6 +131,8 @@ mod per_user_tests;
 mod registration_tests;
 mod schemas;
 mod transient;
+#[cfg(test)]
+mod version_tests;
 mod write;
 
 pub struct Engine {
@@ -148,6 +150,9 @@ pub struct Engine {
     /// service gives, and which a registration has to meet
     /// (MIKSPEC-0108.R24).
     limit: Option<CatalogLimit>,
+    /// The version of the catalog, which the file `catalog.version` holds
+    /// and not the generations (MIKSPEC-0108.R28).
+    catalog_version: u64,
     /// The translation files of the system image, by language tag, which
     /// hold the strings of every first-party owner (MIKSPEC-0107.R1).
     system_l10n: BTreeMap<String, Vec<u8>>,
@@ -159,6 +164,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(store: Store, persist: Box<dyn Persist>) -> Engine {
+        let store_version = store.catalog_version;
         Engine {
             persist,
             store,
@@ -167,6 +173,7 @@ impl Engine {
             reported: BTreeSet::new(),
             log: Vec::new(),
             limit: None,
+            catalog_version: store_version,
             system_l10n: BTreeMap::new(),
             pages: None,
         }

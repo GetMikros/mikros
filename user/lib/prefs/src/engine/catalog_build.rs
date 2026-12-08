@@ -582,7 +582,7 @@ impl Engine {
     /// The catalog of every schema that applies to every user, with the
     /// version that the store holds (MIKSPEC-0108.R25, MIKSPEC-0107.R19).
     pub fn catalog(&self) -> Catalog {
-        self.catalog_at(self.store.catalog_version)
+        self.catalog_at(self.catalog_version)
     }
 
     /// The catalog with the version `version`.

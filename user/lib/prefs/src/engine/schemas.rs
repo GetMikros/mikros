@@ -2,7 +2,7 @@
 //! MIKSPEC-0108.R18, MIKSPEC-0108.R25): the ones that the system image
 //! declares, and the ones that the registry registers.
 
-use super::{ALL_USERS, CatalogLimit, Declared, Engine, Error, Registered};
+use super::{ALL_USERS, CatalogLimit, Declared, Engine, Error, Registered, WriteError};
 use crate::store::{Registered as Stored, SchemaFile, Store};
 use mikros_schema::{Against, Parsed, Schema, Source};
 
@@ -24,17 +24,49 @@ const SETTINGS_APP: &str = "system.mikros.settings";
 
 impl Engine {
     /// The version of the catalog, which is greater after every start and
-    /// every change of the schemas (MIKSPEC-0108.R25).
+    /// every change of the schemas (MIKSPEC-0108.R28).
     #[allow(dead_code)]
     pub fn catalog_version(&self) -> u64 {
-        self.store.catalog_version
+        self.catalog_version
+    }
+
+    /// Takes the version of the catalog for a start: the one that the file
+    /// held plus one, or `clock_ms`, the time in milliseconds since
+    /// 1 January 1970 UTC, when the file was missing or its checksum failed
+    /// (MIKSPEC-0108.R28). The generation is written with it too. A start
+    /// does not fail when the file cannot be written: the version is the new
+    /// one all the same, so that it is greater than any that was sent, and
+    /// the error is for the caller to log.
+    pub fn start_catalog(&mut self, previous: Option<u64>, clock_ms: u64) -> Result<(), Error> {
+        let version = previous.map_or(clock_ms, |version| version.saturating_add(1));
+        let file = self.write_catalog_version(version);
+        self.catalog_version = version;
+
+        let mut next = self.store.clone();
+        next.catalog_version = version;
+        let generation = self.commit(next);
+        file.and(generation)
     }
 
     /// Makes the version of the catalog greater, as a start does.
+    #[cfg(test)]
     pub fn bump_catalog(&mut self) -> Result<(), Error> {
-        let mut next = self.store.clone();
-        next.catalog_version += 1;
-        self.commit(next)
+        self.start_catalog(Some(self.catalog_version), 0)
+    }
+
+    /// Writes `version` to the file of the version of the catalog and
+    /// makes it the version, as the generation of a change that grows it is
+    /// written only after it, and fails as a generation does when it cannot
+    /// (MIKSPEC-0108.R28). A version that was written is not used again.
+    fn write_catalog_version(&mut self, version: u64) -> Result<(), Error> {
+        match self.persist.write_version(version) {
+            Ok(()) => {
+                self.catalog_version = version;
+                Ok(())
+            }
+            Err(WriteError::NoSpace) => Err(Error::NoSpace),
+            Err(WriteError::Unavailable) => Err(Error::Unavailable),
+        }
     }
 
     /// Reads the schema file `bytes` of `owner` and logs what is wrong with
@@ -338,14 +370,14 @@ impl Engine {
         });
         // The catalog holds the schemas for every user only
         // (MIKSPEC-0108.R28).
-        if user == ALL_USERS {
-            next.catalog_version += 1;
-        } else if !per_user_fits(&next.schemas, user) {
-            return Err(Error::InvalidValue);
-        }
+        let version = match user {
+            ALL_USERS => self.catalog_version + 1,
+            _ if per_user_fits(&next.schemas, user) => self.catalog_version,
+            _ => return Err(Error::InvalidValue),
+        };
+        next.catalog_version = version;
         migrate(&mut next, &schema);
 
-        let version = next.catalog_version;
         if !self.catalog_fits(
             owner,
             user,
@@ -355,6 +387,11 @@ impl Engine {
             return Err(Error::InvalidValue);
         }
 
+        // The version is written before the generation, and before any
+        // client can be told of it.
+        if user == ALL_USERS {
+            self.write_catalog_version(version)?;
+        }
         self.commit(next)?;
         let declared = Engine::declared(&schema);
         let version = schema.schema_version;
@@ -411,9 +448,8 @@ impl Engine {
         let mut next = self.store.clone();
         next.schemas
             .retain(|r| !(r.owner == owner && r.user == user));
-        if user == ALL_USERS {
-            next.catalog_version += 1;
-        }
+        let version = self.catalog_version + u64::from(user == ALL_USERS);
+        next.catalog_version = version;
 
         if !keep_values {
             let own = format!("{owner}/");
@@ -424,6 +460,9 @@ impl Engine {
             }
         }
 
+        if user == ALL_USERS {
+            self.write_catalog_version(version)?;
+        }
         self.commit(next)?;
         if let Some(list) = self.schemas.get_mut(owner) {
             list.retain(|r: &Registered| r.user != user);
@@ -981,7 +1020,9 @@ strings:
             engine.get(&client(1, "app.a"), "other"),
             Err(Error::UnknownKey)
         );
-        assert_eq!(engine.catalog_version(), 1);
+        // The version was written before the generation failed, so it is
+        // not used again.
+        assert_eq!(engine.catalog_version(), 2);
     }
 
     #[test]
