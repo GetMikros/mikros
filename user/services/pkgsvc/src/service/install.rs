@@ -389,7 +389,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
     let others = super::commands::others(root, &scope, &manifest.id)?;
 
     // Whether the version that this replaces had a schema for the settings
-    // service (MIKSPEC-0101.R90).
+    // service (MIKSPEC-0101.R91).
     let had_schema = super::settings::had_schema(root, &at);
 
     // An old version of a library that a program still needs is kept
@@ -446,7 +446,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
 
     // The schema of a package, a component as well, which is a package of
     // its own, goes to the settings service once it is written
-    // (MIKSPEC-0101.R90).
+    // (MIKSPEC-0101.R91).
     let source = one.source;
     super::settings::installed(shared, source, package, manifest, owner, had_schema);
     Ok(())

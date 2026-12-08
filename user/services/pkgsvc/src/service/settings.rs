@@ -1,5 +1,5 @@
 //! Handing the schema of a package to the settings service
-//! (MIKSPEC-0101.R90): a package with a file `settings.yaml` in its root is
+//! (MIKSPEC-0101.R91): a package with a file `settings.yaml` in its root is
 //! registered when it is installed or updated and unregistered when it is
 //! removed. A failure is logged and never fails the install or the removal,
 //! so the calls wait at most `WAIT` for a service that does not answer.
@@ -34,7 +34,7 @@ pub fn had_schema(root: &super::files::Root, at: &str) -> bool {
 
 /// Registers the schema of the package that `manifest` describes, if it has
 /// one, and when it has none and the version that it replaces had one,
-/// unregisters that, keeping the values (MIKSPEC-0101.R90).
+/// unregisters that, keeping the values (MIKSPEC-0101.R91).
 pub fn installed<S: format::Source + ?Sized>(
     shared: &Shared,
     source: &S,
@@ -57,14 +57,21 @@ pub fn installed<S: format::Source + ?Sized>(
         eprintln!("pkgsvc: {id}: the file {path} is not handed to the settings service");
     }
 
-    let files = found
-        .paths
-        .iter()
-        .filter_map(|path| read(source, package, path, id))
-        .collect::<Vec<_>>();
-    // Without its schema nothing is registered, and what was stays.
-    if files.first().is_none_or(|(name, _)| name != SETTINGS) {
-        return;
+    // The files in the order of their names. A translation that cannot be
+    // read does not count, and the ones after the 63rd that count are left
+    // out. Without its schema nothing is registered, and what was stays.
+    let mut files = Vec::new();
+    for path in &found.paths {
+        let is_schema = path == SETTINGS;
+        if !is_schema && !settings::has_room(files.len()) {
+            eprintln!("pkgsvc: {id}: the file {path} is not handed to the settings service");
+            continue;
+        }
+        match read(source, package, path, id) {
+            Some(file) => files.push(file),
+            None if is_schema => return,
+            None => {}
+        }
     }
 
     let name = settings::name_of(manifest.name.as_deref());
@@ -74,7 +81,7 @@ pub fn installed<S: format::Source + ?Sized>(
 }
 
 /// Unregisters the schema of the package `id` that is removed, when it had
-/// one, keeping the values when `keep_data` (MIKSPEC-0101.R90).
+/// one, keeping the values when `keep_data` (MIKSPEC-0101.R91).
 pub fn removed(shared: &Shared, id: &str, owner: Owner, keep_data: bool) {
     let done = unregister(shared, id, settings::user_of(owner), keep_data);
     report("unregistering", id, done);

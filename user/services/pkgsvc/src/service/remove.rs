@@ -367,7 +367,7 @@ fn delete(
     let _ = subvolumes.delete(&format!("public/{id}"));
 
     // The settings service forgets its schema, and the values unless the
-    // data is kept (MIKSPEC-0101.R90).
+    // data is kept (MIKSPEC-0101.R91).
     if had_schema {
         super::settings::removed(shared, id, owner, keep_data);
     }

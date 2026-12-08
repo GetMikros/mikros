@@ -1,5 +1,5 @@
 //! What pkgsvc hands to the settings service for a package that has a file
-//! `settings.yaml` in its root (MIKSPEC-0101.R90): which of its files, and
+//! `settings.yaml` in its root (MIKSPEC-0101.R91): which of its files, and
 //! the name and the icon of its manifest, in the bounds of the protocol.
 
 use crate::records::Owner;
@@ -48,13 +48,20 @@ pub fn icon_of(icon: Option<&str>) -> String {
 }
 
 /// The files of a package to hand over: `settings.yaml` and the
-/// `l10n/<tag>.yaml` of its root in the order of their paths, as many as
-/// fit, with those that do not listed in `left_out`. Nothing when it has no
-/// `settings.yaml`.
+/// `l10n/<tag>.yaml` of its root in the order of their paths, with the
+/// translations whose name does not fit in `left_out`. Nothing when it has no
+/// `settings.yaml`. The call takes at most 64 files, which `has_room` says
+/// when the files are read, as one that cannot be read is left out and does
+/// not count.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Chosen {
     pub paths: Vec<String>,
     pub left_out: Vec<String>,
+}
+
+/// Whether a call that holds `taken` files has room for one more.
+pub fn has_room(taken: usize) -> bool {
+    taken < FILES_MAX
 }
 
 /// Chooses among the paths of the files of a package.
@@ -77,8 +84,7 @@ pub fn chosen<'a>(files: impl IntoIterator<Item = &'a str>) -> Chosen {
         left_out: Vec::new(),
     };
     for path in all.iter().copied().filter(|p| translation(p)) {
-        let fits = path.len() <= FILE_NAME_MAX && found.paths.len() < FILES_MAX;
-        let list = if fits {
+        let list = if path.len() <= FILE_NAME_MAX {
             &mut found.paths
         } else {
             &mut found.left_out
@@ -139,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_does_not_fit_and_files_beyond_the_most_are_left_out() {
+    fn a_name_that_does_not_fit_is_left_out_and_the_others_keep_the_order_of_their_names() {
         let long = format!("l10n/{}.yaml", "t".repeat(60));
         assert!(long.len() > 64);
         let many: Vec<String> = (0..70).map(|i| format!("l10n/t{i:02}.yaml")).collect();
@@ -148,9 +154,16 @@ mod tests {
         all.extend(many.iter().map(String::as_str));
         let found = chosen(all);
 
-        assert_eq!(found.paths.len(), 64);
+        assert_eq!(found.paths.len(), 1 + 70);
         assert_eq!(found.paths[0], "settings.yaml");
-        assert!(found.left_out.contains(&long));
-        assert_eq!(found.left_out.len(), 1 + 70 - 63);
+        assert_eq!(found.paths[1], "l10n/t00.yaml");
+        assert_eq!(found.left_out, [long]);
+    }
+
+    #[test]
+    fn a_call_has_room_for_64_files_with_the_schema_among_them() {
+        assert!(has_room(0));
+        assert!(has_room(63));
+        assert!(!has_room(64));
     }
 }
