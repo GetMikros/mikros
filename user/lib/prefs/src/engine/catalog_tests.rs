@@ -451,3 +451,80 @@ fn a_setting_has_its_type_bounds_options_and_texts_as_the_catalog_gives_them() {
     );
     assert_eq!(accent.options[0].value, "red");
 }
+
+#[test]
+fn a_registration_that_would_make_the_catalog_too_big_is_refused_and_changes_nothing() {
+    let mut engine = engine();
+    third(&mut engine, "app.a", "", &bool_setting("app.a/x", ""), "");
+    let before = engine.catalog();
+    let version = engine.catalog_version();
+
+    // At most two settings in all.
+    engine.set_catalog_limit(Box::new(|c| c.settings.len() <= 2));
+    third(&mut engine, "app.b", "", &bool_setting("app.b/x", ""), "");
+    assert_eq!(engine.catalog().settings.len(), 2);
+
+    let many = bool_setting("app.c/x", "") + &bool_setting("app.c/y", "");
+    let text = format!("version: 1\nowner: app.c\nsettings:\n{many}");
+    let file = SchemaFile {
+        name: "settings.yaml".into(),
+        data: text.into_bytes(),
+    };
+    let french = SchemaFile {
+        name: "l10n/fr.yaml".into(),
+        data: b"version: 1\nlocale: fr\nstrings: {}\n".to_vec(),
+    };
+    let (written, languages) = (engine.catalog_version(), engine.catalog().languages);
+    assert_eq!(
+        engine.register("app.c", ALL_USERS, vec![file, french]),
+        Err(Error::InvalidValue)
+    );
+    assert_eq!(engine.catalog().languages, languages);
+    assert!(engine.take_log().is_empty());
+
+    // Nothing was written or installed, and the catalog is what it was.
+    assert_eq!(engine.catalog_version(), written);
+    assert!(engine.get(&client(1, "app.c"), "x").is_err());
+    assert_eq!(engine.catalog().settings.len(), 2);
+    assert!(version < written && before.settings.len() == 1);
+}
+
+#[test]
+fn the_limit_sees_the_catalog_with_the_new_schema_and_the_version_that_it_will_have() {
+    use std::sync::{Arc, Mutex};
+
+    let mut engine = engine();
+    let seen: Arc<Mutex<Vec<(u64, usize)>>> = Arc::default();
+    let log = seen.clone();
+    engine.set_catalog_limit(Box::new(move |c| {
+        log.lock().unwrap().push((c.version, c.settings.len()));
+        true
+    }));
+    let before = engine.catalog_version();
+    third(&mut engine, "app.a", "", &bool_setting("app.a/x", ""), "");
+
+    assert_eq!(*seen.lock().unwrap(), [(before + 1, 1)]);
+    assert_eq!(engine.catalog().version, before + 1);
+}
+
+#[test]
+fn a_schema_that_was_registered_stays_when_its_replacement_does_not_fit() {
+    let mut engine = engine();
+    third(&mut engine, "app.a", "", &bool_setting("app.a/x", ""), "");
+    engine.set_catalog_limit(Box::new(|c| c.settings.len() <= 1));
+
+    let two = bool_setting("app.a/x", "") + &bool_setting("app.a/y", "");
+    let text = format!("version: 1\nowner: app.a\nschema_version: 2\nsettings:\n{two}");
+    let file = SchemaFile {
+        name: "settings.yaml".into(),
+        data: text.into_bytes(),
+    };
+    assert_eq!(
+        engine.register("app.a", ALL_USERS, vec![file]),
+        Err(Error::InvalidValue)
+    );
+
+    let catalog = engine.catalog();
+    assert_eq!(catalog.settings.len(), 1);
+    assert_eq!(catalog.settings[0].key, "app.a/x");
+}

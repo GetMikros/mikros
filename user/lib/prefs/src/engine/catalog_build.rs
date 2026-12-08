@@ -569,6 +569,11 @@ impl Engine {
     /// The catalog of every schema that applies to every user, with the
     /// version that the store holds (MIKSPEC-0108.R20, MIKSPEC-0107.R19).
     pub fn catalog(&self) -> Catalog {
+        self.catalog_at(self.store.catalog_version)
+    }
+
+    /// The catalog with the version `version`.
+    pub(super) fn catalog_at(&self, version: u64) -> Catalog {
         let mut owners: Vec<Owner<'_>> = Vec::new();
         let mut languages: BTreeSet<String> = self.system_l10n.keys().cloned().collect();
 
@@ -596,7 +601,7 @@ impl Engine {
         });
         let fallback = |owner: &str| (owner.to_owned(), String::new());
         build(&Input {
-            version: self.store.catalog_version,
+            version,
             pages: self.pages.as_deref(),
             owners,
             languages: languages.into_iter().collect(),

@@ -2,9 +2,12 @@
 //! MIKSPEC-0108.R18, MIKSPEC-0108.R20): the ones that the system image
 //! declares, and the ones that the registry registers.
 
-use super::{ALL_USERS, Declared, Engine, Error, Registered};
+use super::{ALL_USERS, CatalogLimit, Declared, Engine, Error, Registered};
 use crate::store::{Registered as Stored, SchemaFile, Store};
 use mikros_schema::{Against, Parsed, Schema, Source};
+
+/// A schema, its kept translations and its text, as a registration makes them.
+type Candidate = (Schema, Vec<(String, Vec<u8>)>, Vec<u8>);
 
 /// The name of the file of a package that declares its settings.
 const SCHEMA_FILE: &str = "settings.yaml";
@@ -321,12 +324,50 @@ impl Engine {
         next.catalog_version += 1;
         migrate(&mut next, &schema);
 
+        let version = next.catalog_version;
+        if !self.catalog_fits(
+            owner,
+            user,
+            (schema.clone(), kept.clone(), text.clone()),
+            version,
+        ) {
+            return Err(Error::InvalidValue);
+        }
+
         self.commit(next)?;
         let declared = Engine::declared(&schema);
         let version = schema.schema_version;
         self.install(owner, user, declared, version, text, Some(schema));
         self.set_translations(owner, user, kept);
         Ok(())
+    }
+
+    /// Takes the test of whether a catalog is within its bounds, which a
+    /// registration has to meet (MIKSPEC-0108.R14).
+    pub fn set_catalog_limit(&mut self, limit: CatalogLimit) {
+        self.limit = Some(limit);
+    }
+
+    /// Whether the catalog that has the schema of `candidate` for `owner`
+    /// and `user` in place of the one that is installed, with the version
+    /// `version`, is within its bounds. Nothing is kept of the candidate.
+    fn catalog_fits(&mut self, owner: &str, user: u32, candidate: Candidate, version: u64) -> bool {
+        let Some(limit) = self.limit.take() else {
+            return true;
+        };
+        let before = self.schemas.get(owner).cloned();
+        let (schema, kept, text) = candidate;
+        let (declared, schema_version) = (Engine::declared(&schema), schema.schema_version);
+        self.install(owner, user, declared, schema_version, text, Some(schema));
+        self.set_translations(owner, user, kept);
+        let fits = limit(&self.catalog_at(version));
+
+        match before {
+            Some(list) => self.schemas.insert(owner.to_owned(), list),
+            None => self.schemas.remove(owner),
+        };
+        self.limit = Some(limit);
+        fits
     }
 
     /// Removes the schema of `owner` for `user`, and unless `keep_values`

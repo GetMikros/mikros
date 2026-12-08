@@ -63,6 +63,7 @@ pub struct Entry {
 pub type Declared = BTreeMap<String, Definition>;
 
 /// A schema and whom it is for.
+#[derive(Clone)]
 struct Registered {
     user: u32,
     declared: Declared,
@@ -107,6 +108,9 @@ pub struct Notice {
 
 mod admin;
 pub use admin::KeyInfo;
+
+/// A test of whether a catalog is within its bounds.
+pub type CatalogLimit = Box<dyn Fn(&catalog::Catalog) -> bool + Send>;
 pub mod catalog;
 mod catalog_build;
 #[cfg(test)]
@@ -126,6 +130,10 @@ pub struct Engine {
     reported: BTreeSet<(u32, String)>,
     /// What to log, until the service takes it.
     log: Vec<String>,
+    /// Whether a catalog is within the bounds of its message, which the
+    /// service gives, and which a registration has to meet
+    /// (MIKSPEC-0108.R14).
+    limit: Option<CatalogLimit>,
     /// The translation files of the system image, by language tag, which
     /// hold the strings of every first-party owner (MIKSPEC-0107.R1).
     system_l10n: BTreeMap<String, Vec<u8>>,
@@ -144,6 +152,7 @@ impl Engine {
             transient: BTreeMap::new(),
             reported: BTreeSet::new(),
             log: Vec::new(),
+            limit: None,
             system_l10n: BTreeMap::new(),
             pages: None,
         }
