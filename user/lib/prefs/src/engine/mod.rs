@@ -109,6 +109,8 @@ mod admin;
 pub use admin::KeyInfo;
 pub mod catalog;
 mod catalog_build;
+#[cfg(test)]
+mod catalog_tests;
 mod schemas;
 mod transient;
 mod write;
