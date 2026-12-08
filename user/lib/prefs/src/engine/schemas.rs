@@ -337,9 +337,11 @@ impl Engine {
             icon: icon.to_owned(),
         });
         // The catalog holds the schemas for every user only
-        // (MIKSPEC-0108.R25).
+        // (MIKSPEC-0108.R28).
         if user == ALL_USERS {
             next.catalog_version += 1;
+        } else if !per_user_fits(&next.schemas, user) {
+            return Err(Error::InvalidValue);
         }
         migrate(&mut next, &schema);
 
@@ -422,22 +424,36 @@ impl Engine {
     /// every user stay, and the version of the catalog does not change, as
     /// a schema for one user is not in it.
     pub fn user_removed(&mut self, user: u32) -> Result<(), Error> {
+        // The ID that stands for every user is no user, and nothing changes
+        // (MIKSPEC-0108.R26).
+        if user == ALL_USERS {
+            return Err(Error::InvalidValue);
+        }
         let mut next = self.store.clone();
         next.users.remove(&user);
-        if user != ALL_USERS {
-            next.schemas.retain(|r| r.user != user);
-        }
+        next.schemas.retain(|r| r.user != user);
         self.commit(next)?;
         self.transient.retain(|(id, _), _| *id != user);
 
-        if user != ALL_USERS {
-            for list in self.schemas.values_mut() {
-                list.retain(|r: &Registered| r.user != user);
-            }
-            self.schemas.retain(|_, list| !list.is_empty());
+        for list in self.schemas.values_mut() {
+            list.retain(|r: &Registered| r.user != user);
         }
+        self.schemas.retain(|_, list| !list.is_empty());
         Ok(())
     }
+}
+
+/// The most owners that have a schema registered for one user, and the most
+/// bytes of the files of those schemas (MIKSPEC-0108.R26).
+const OWNERS_PER_USER: usize = 512;
+const BYTES_PER_USER: usize = 16 << 20;
+
+/// Whether the schemas registered for `user` among `schemas` keep the bounds
+/// for one user.
+fn per_user_fits(schemas: &[Stored], user: u32) -> bool {
+    let own = || schemas.iter().filter(|r| r.user == user);
+    let bytes: usize = own().flat_map(|r| &r.files).map(|f| f.data.len()).sum();
+    own().count() <= OWNERS_PER_USER && bytes <= BYTES_PER_USER
 }
 
 /// The files `l10n/<tag>.yaml` among `files`, as pairs of the tag and the
