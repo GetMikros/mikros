@@ -122,9 +122,10 @@ pub struct Engine {
     /// The translation files of the system image, by language tag, which
     /// hold the strings of every first-party owner (MIKSPEC-0107.R1).
     system_l10n: BTreeMap<String, Vec<u8>>,
-    /// The ids of the root pages and their sections, which belong to the
-    /// Settings app in a translation file (MIKSPEC-0108.R12).
-    root_ids: Vec<String>,
+    /// The pages of `pages.yaml`, none when the file is missing or was
+    /// ignored (MIKSPEC-0107.R18), whose ids belong to the Settings app in
+    /// a translation file (MIKSPEC-0108.R22).
+    pages: Option<Vec<mikros_schema::Page>>,
 }
 
 impl Engine {
@@ -137,7 +138,7 @@ impl Engine {
             reported: BTreeSet::new(),
             log: Vec::new(),
             system_l10n: BTreeMap::new(),
-            root_ids: Vec::new(),
+            pages: None,
         }
     }
 

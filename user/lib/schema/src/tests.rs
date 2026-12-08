@@ -13,6 +13,7 @@ fn read(text: &str, first_party: bool) -> Parsed {
         owner: OWNER,
         first_party,
         registered_version: None,
+        pages: None,
     };
     let text = if first_party {
         text.replace("- {key:", "- {place: p/s, key:")
@@ -250,6 +251,7 @@ fn the_file_has_its_owner_and_version() {
         owner: OWNER,
         first_party: true,
         registered_version: None,
+        pages: None,
     };
     let wrong_owner = parse(b"version: 1\nowner: other.app\n", &source);
     assert_eq!(codes(&wrong_owner), ["owner_mismatch"]);
@@ -265,6 +267,7 @@ fn yaml_that_is_not_allowed_or_not_yaml() {
         owner: OWNER,
         first_party: true,
         registered_version: None,
+        pages: None,
     };
     assert_eq!(
         codes(&parse(b"version: &a 1\n", &source)),
@@ -295,6 +298,7 @@ fn migration_fields_are_checked() {
         owner: OWNER,
         first_party: true,
         registered_version: Some(5),
+        pages: None,
     };
     let text = file("  - {place: p/s, key: a, type: bool, default: true}\n");
     assert_eq!(

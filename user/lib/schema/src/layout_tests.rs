@@ -8,11 +8,24 @@ use alloc::vec::Vec;
 
 const OWNER: &str = "app.test";
 
+/// The pages that the first-party files of these tests name: the section
+/// `s` of the page `p`.
+const PAGES: &str = "pages:
+  - id: p
+    label: P
+    icon: i
+    order: 0
+    keywords: []
+    sections: [{id: s, label: S, order: 0}]
+";
+
 fn read(text: &str, first_party: bool) -> Parsed {
+    let pages = check_pages(PAGES.as_bytes()).pages;
     let source = Source {
         owner: OWNER,
         first_party,
         registered_version: None,
+        pages: first_party.then_some(pages.as_slice()),
     };
     parse(text.as_bytes(), &source)
 }
@@ -127,6 +140,89 @@ fn a_first_party_place_has_a_page_and_a_section() {
     }
     let layout = "layout:\n  - {note: n, place: nosuchsection}\n";
     let found = codes(&read(&file(", place: p/s", layout), true));
+    assert!(
+        found.contains(&"unknown_page_or_section".into()),
+        "{found:?}"
+    );
+}
+
+fn read_with(text: &str, pages: Option<&str>) -> Parsed {
+    let found = pages.map(|p| check_pages(p.as_bytes()).pages);
+    let source = Source {
+        owner: OWNER,
+        first_party: true,
+        registered_version: None,
+        pages: found.as_deref(),
+    };
+    parse(text.as_bytes(), &source)
+}
+
+#[test]
+fn a_first_party_place_names_a_section_of_a_page_of_pages_yaml() {
+    for (place, ok) in [
+        ("p/s", true),
+        ("p/other", false),
+        ("other/s", false),
+        ("s/p", false),
+    ] {
+        let found = codes(&read(&file(&format!(", place: {place}"), ""), true));
+        assert_eq!(
+            !found.contains(&"unknown_page_or_section".into()),
+            ok,
+            "{place}: {found:?}"
+        );
+    }
+
+    let layout = "layout:\n  - {note: n, place: p/s}\n  - {note: m, place: p/none}\n";
+    let found = codes(&read(&file(", place: p/s", layout), true));
+    assert_eq!(
+        found
+            .iter()
+            .filter(|c| *c == "unknown_page_or_section")
+            .count(),
+        1,
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_first_party_file_is_not_placed_while_pages_yaml_is_missing_or_ignored() {
+    // Neither `unknown_page_or_section` nor `key_not_in_layout` applies
+    // (MIKSPEC-0107.R18), so a file with no `place` and one with a `place`
+    // that names no page are both read.
+    for extra in ["", ", place: no/such", ", place: nonsense"] {
+        let parsed = read_with(&file(extra, ""), None);
+        assert_eq!(codes(&parsed), Vec::<String>::new(), "{extra}");
+        assert!(parsed.schema.is_some(), "{extra}");
+    }
+
+    // The other checks of the file still apply.
+    let layout = "layout:\n  - {expander: e, summary_keys: [a/none]}\n";
+    let found = codes(&read_with(&file("", layout), None));
+    assert!(found.contains(&"unknown_key_in_layout".into()), "{found:?}");
+
+    // When the pages are read again, the file is checked as before.
+    let pages = Some(PAGES);
+    let found = codes(&read_with(&file("", ""), pages));
+    assert!(found.contains(&"key_not_in_layout".into()), "{found:?}");
+    let found = codes(&read_with(&file(", place: no/such", ""), pages));
+    assert!(
+        found.contains(&"unknown_page_or_section".into()),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_hidden_setting_that_is_placed_is_still_warned_of_while_pages_yaml_is_ignored() {
+    let text = file(", hidden: true, place: no/such", "");
+    let found = codes(&read_with(&text, None));
+    assert_eq!(found, ["hidden_key_in_layout*"]);
+}
+
+#[test]
+fn a_third_party_file_is_checked_with_or_without_pages() {
+    let layout = "layout:\n  - {note: n, place: nosuch}\n";
+    let found = codes(&read(&file("", layout), false));
     assert!(
         found.contains(&"unknown_page_or_section".into()),
         "{found:?}"
@@ -249,6 +345,7 @@ fn the_owner_of_a_third_party_file_is_at_most_122_bytes() {
         owner: &owner,
         first_party: false,
         registered_version: None,
+        pages: None,
     };
     assert_eq!(codes(&parse(text.as_bytes(), &source)), ["limit_exceeded"]);
 }

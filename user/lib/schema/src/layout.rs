@@ -6,6 +6,7 @@
 //! `page`, `expander`, `note` or `link`, and its other members beside it.
 
 use crate::members;
+use crate::pages::Page;
 use crate::problem::Code;
 use crate::read::Reader;
 use crate::setting::{Condition, Setting};
@@ -198,6 +199,8 @@ pub struct Placement<'a> {
     pub settings: &'a [Setting],
     pub layout: Option<&'a [Entry]>,
     pub declared: &'a BTreeSet<String>,
+    /// The pages of `pages.yaml`, when it was read.
+    pub pages: Option<&'a [Page]>,
 }
 
 impl Reader<'_> {
@@ -205,12 +208,17 @@ impl Reader<'_> {
     /// need all of them.
     pub fn check_placement(&mut self, p: &Placement<'_>) {
         self.check_summary_keys(p);
-        if self.first_party {
+        // As long as `pages.yaml` is missing or ignored there is no page to
+        // put a first-party setting into, and neither
+        // `unknown_page_or_section` nor `key_not_in_layout` applies to its
+        // file (MIKSPEC-0107.R18).
+        let placed_by_pages = !self.first_party || p.pages.is_some();
+        if self.first_party && placed_by_pages {
             self.check_first_party_places(p);
-        } else {
+        } else if !self.first_party {
             self.check_third_party_places(p);
         }
-        self.check_coverage(p);
+        self.check_coverage(p, placed_by_pages);
     }
 
     fn check_summary_keys(&mut self, p: &Placement<'_>) {
@@ -276,12 +284,14 @@ impl Reader<'_> {
         }
     }
 
-    /// A first-party `place` is `<page>/<section>`: the pages and sections
-    /// themselves are those of `pages.yaml`, which the file is not read
-    /// with.
+    /// A first-party `place` is `<page>/<section>` of the pages and sections
+    /// of `pages.yaml` (MIKSPEC-0107.R9, MIKSPEC-0107.R18).
     fn check_first_party_places(&mut self, p: &Placement<'_>) {
+        let known = |place: &str| {
+            is_page_section(place) && p.pages.is_some_and(|pages| names(pages, place))
+        };
         for entry in p.layout.unwrap_or_default() {
-            if entry_place(entry).is_some_and(|s| !is_page_section(s)) {
+            if entry_place(entry).is_some_and(|s| !known(s)) {
                 self.problem(Code::UnknownPageOrSection, 0, None);
             }
         }
@@ -289,11 +299,7 @@ impl Reader<'_> {
         let expanders = expanders_of(p);
         for setting in p.settings {
             let key = Some(setting.def.key.as_str());
-            if setting
-                .place
-                .as_deref()
-                .is_some_and(|s| !is_page_section(s))
-            {
+            if setting.place.as_deref().is_some_and(|s| !known(s)) {
                 self.problem(Code::UnknownPageOrSection, setting.line, key);
             }
             if let Some(id) = &setting.expander
@@ -328,7 +334,7 @@ impl Reader<'_> {
     /// setting that is hidden is not drawn where it is placed. `layout` has
     /// no entry that names a setting, so a setting is placed by its own
     /// `place` and `expander` (MIKSPEC-0107.R9, MIKSPEC-0107.R17).
-    fn check_coverage(&mut self, p: &Placement<'_>) {
+    fn check_coverage(&mut self, p: &Placement<'_>, unplaced_applies: bool) {
         if p.layout.is_none() && !self.first_party {
             return;
         }
@@ -337,7 +343,7 @@ impl Reader<'_> {
             let placed = setting.place.is_some() || setting.expander.is_some();
             if setting.def.hidden && placed {
                 self.warning(Code::HiddenKeyInLayout, setting.line, key);
-            } else if !setting.def.hidden && !placed {
+            } else if !setting.def.hidden && !placed && unplaced_applies {
                 self.unplaced(setting.line, key);
             }
         }
@@ -370,6 +376,16 @@ fn sections_of<'a>(p: &Placement<'a>) -> BTreeSet<&'a str> {
             .filter_map(|s| first_segment(&s.def.key))
             .collect(),
     }
+}
+
+/// Whether `place`, which is `<page>/<section>`, names a section of a page
+/// of `pages`.
+fn names(pages: &[Page], place: &str) -> bool {
+    let Some((page, section)) = place.split_once('/') else {
+        return false;
+    };
+    let page = pages.iter().find(|p| p.id == page);
+    page.is_some_and(|p| p.sections.iter().any(|s| s.id == section))
 }
 
 /// Whether `place` is `<page>/<section>`, which are not empty.

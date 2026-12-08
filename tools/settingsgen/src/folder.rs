@@ -3,7 +3,7 @@
 //! schema of the image is the name of its file.
 
 use crate::cli::Form;
-use mikros_schema::{Against, Parsed, Problem, Source, check_l10n, check_pages, parse};
+use mikros_schema::{Against, Page, Parsed, Problem, Source, check_l10n, check_pages, parse};
 use std::path::{Path, PathBuf};
 
 /// The name of the file of the schema of a package.
@@ -47,7 +47,7 @@ pub fn load(folder: &Path, form: &Form) -> Result<Folder, String> {
 /// The schema of a package and its translations, which are checked against
 /// the schema when it has no error.
 fn package(folder: &Path, owner: &String) -> Result<Folder, String> {
-    let schema = read(&folder.join(FILE), owner, false)?;
+    let schema = read(&folder.join(FILE), owner, false, None)?;
     let valid = schema.parsed.problems.iter().all(|p| p.warning);
     let against = schema.parsed.schema.as_ref().filter(|_| valid);
     let translations = translations(folder, owner, against)?;
@@ -76,13 +76,25 @@ fn image(folder: &Path) -> Result<Folder, String> {
     }
     files.sort();
 
+    // The pages that the `place` of a file names (MIKSPEC-0107.R18). A
+    // file that is missing has no pages, so that every place of the image
+    // is an error, and one that has an error is reported by itself, so the
+    // places are not checked against it as well.
+    let known = match std::fs::read(folder.join(PAGES)) {
+        Ok(bytes) => {
+            let found = check_pages(&bytes);
+            (!found.failed()).then_some(found.pages)
+        }
+        Err(_) => Some(Vec::new()),
+    };
+
     let mut schemas = Vec::new();
     for path in files {
         let owner = path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
-        schemas.push(read(&path, &owner.to_string(), true)?);
+        schemas.push(read(&path, &owner.to_string(), true, known.as_deref())?);
     }
     Ok(Folder {
         schemas,
@@ -140,12 +152,18 @@ fn translations(
     Ok(found)
 }
 
-fn read(path: &Path, owner: &String, first_party: bool) -> Result<Loaded, String> {
+fn read(
+    path: &Path,
+    owner: &String,
+    first_party: bool,
+    pages: Option<&[Page]>,
+) -> Result<Loaded, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let source = Source {
         owner,
         first_party,
         registered_version: None,
+        pages,
     };
     Ok(Loaded {
         file: path.to_path_buf(),

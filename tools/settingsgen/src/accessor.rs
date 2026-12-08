@@ -355,6 +355,7 @@ settings:
             owner: "app.test",
             first_party: false,
             registered_version: None,
+            pages: None,
         };
         let parsed = parse(text.as_bytes(), &source);
         assert!(parsed.problems.is_empty(), "{:?}", parsed.problems);

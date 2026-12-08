@@ -197,8 +197,7 @@ fn is_id(id: &str, max: usize) -> bool {
     !id.is_empty() && id.len() <= max && id.bytes().all(plain)
 }
 
-/// A member that is a string of at most `max` bytes. When it is absent
-/// that is an error if `required`.
+/// A required member that is a string of at most `max` bytes.
 fn text(check: &mut Check, map: &Map<'_>, name: &str, line: usize, max: usize) -> Option<String> {
     let Some(node) = map.get(name) else {
         check.error(Code::MissingField, line, Some(name));

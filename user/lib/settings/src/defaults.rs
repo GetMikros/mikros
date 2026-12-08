@@ -37,6 +37,7 @@ impl Defaults {
             owner: app_id,
             first_party,
             registered_version: None,
+            pages: None,
         };
         let parsed = mikros_schema::parse(text.as_bytes(), &source);
         let Some(schema) = parsed.schema else {

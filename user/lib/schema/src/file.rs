@@ -4,6 +4,7 @@
 use crate::layout::{Entry, Placement};
 use crate::members;
 use crate::options::{Opt, Sets};
+use crate::pages::Page;
 use crate::problem::{Code, Problem};
 use crate::read::Reader;
 use crate::setting::Setting;
@@ -27,6 +28,11 @@ pub struct Source<'a> {
     pub first_party: bool,
     /// The `schema_version` of the schema that is registered for the owner.
     pub registered_version: Option<u64>,
+    /// The pages of `pages.yaml`, which the `place` of a first-party file
+    /// names (MIKSPEC-0107.R18). Without them the file is not checked for
+    /// `unknown_page_or_section` and `key_not_in_layout`, as long as that
+    /// file is missing or ignored.
+    pub pages: Option<&'a [Page]>,
 }
 
 /// What a valid schema file declares.
@@ -110,6 +116,7 @@ fn schema(r: &mut Reader<'_>, root: &Node, source: &Source<'_>) -> Option<Schema
         settings: &settings,
         layout: layout.as_deref(),
         declared: &declared,
+        pages: source.pages,
     });
     if !source.first_party && source.owner.len() > OWNER_MAX {
         r.problem(Code::LimitExceeded, root.line, None);

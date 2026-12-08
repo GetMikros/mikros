@@ -48,6 +48,7 @@ impl Engine {
             owner,
             first_party,
             registered_version: version,
+            pages: self.pages.as_deref(),
         };
         let Parsed { schema, problems } = mikros_schema::parse(bytes, &source);
 
@@ -121,10 +122,13 @@ impl Engine {
         }
     }
 
-    /// Takes the ids of the root pages and their sections, which belong to
-    /// the Settings app in a translation file.
-    pub fn set_root_pages(&mut self, ids: Vec<String>) {
-        self.root_ids = ids;
+    /// Takes the pages of `pages.yaml`, which the `place` of the first-party
+    /// schemas names and whose ids belong to the Settings app in a
+    /// translation file. None when the file is missing or has an error
+    /// (MIKSPEC-0107.R18). They are taken before the schemas of the system
+    /// image are.
+    pub fn set_pages(&mut self, pages: Option<Vec<mikros_schema::Page>>) {
+        self.pages = pages;
     }
 
     /// The translation file of the language `tag` with the strings of the
@@ -149,10 +153,12 @@ impl Engine {
                 text
             }
         };
-        let root = settings.then_some(&self.root_ids);
+        let root = settings
+            .then(|| self.pages.as_deref().map(mikros_schema::page_ids))
+            .flatten();
         let keep = |id: &str| {
             mikros_schema::is_id_of(owner, id)
-                || root.is_some_and(|ids| ids.iter().any(|i| i == id))
+                || root.as_ref().is_some_and(|ids| ids.iter().any(|i| i == id))
         };
         Some(mikros_schema::select_l10n(source, &keep)?.text)
     }
@@ -724,7 +730,8 @@ strings:
     fn the_settings_app_also_gets_the_root_pages_and_their_sections() {
         let (mut engine, _) = fresh();
         engine.load_system_l10n("de", MIXED.as_bytes());
-        engine.set_root_pages(vec!["page:display".into(), "section:display/layout".into()]);
+        let pages = "pages:\n  - id: display\n    label: D\n    icon: i\n    order: 0\n    keywords: []\n    sections:\n      - {id: layout, label: L, order: 0}\n";
+        engine.set_pages(Some(mikros_schema::check_pages(pages.as_bytes()).pages));
 
         let text = texts(engine.l10n(1, "system.mikros.settings", "de"));
         assert!(text.contains("\"app:system.mikros.settings\""));
@@ -745,6 +752,46 @@ strings:
                 .any(|l| l.contains("l10n de of the system") && l.contains("invalid_l10n"))
         );
         assert!(log.iter().any(|l| l.contains("not a tag")));
+    }
+
+    const PAGES: &str = "pages:\n  - {id: p, label: P, icon: i, order: 0, keywords: [], sections: [{id: s, label: S, order: 0}]}\n";
+
+    fn placed(owner: &str, place: &str) -> Vec<u8> {
+        format!("version: 1\nowner: {owner}\nsettings:\n  - {{key: size, type: int, default: 10, place: {place}}}\n").into_bytes()
+    }
+
+    fn with_pages() -> Engine {
+        let (mut engine, _) = fresh();
+        engine.set_pages(Some(mikros_schema::check_pages(PAGES.as_bytes()).pages));
+        engine
+    }
+
+    #[test]
+    fn a_first_party_schema_is_placed_on_the_pages_that_were_taken() {
+        let mut engine = with_pages();
+        engine.load_system("app.s", &placed("app.s", "p/s"));
+        assert!(engine.get(&client(1, "app.s"), "size").is_ok());
+
+        engine.load_system("app.t", &placed("app.t", "p/none"));
+        assert!(engine.get(&client(1, "app.t"), "size").is_err());
+        let log = engine.take_log();
+        assert!(
+            log.iter().any(|l| l.contains("unknown_page_or_section")),
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn a_first_party_schema_is_taken_unplaced_while_pages_yaml_is_ignored() {
+        let (mut engine, _) = fresh();
+        engine.load_system("app.s", &placed("app.s", "no/such"));
+        let unplaced =
+            "version: 1\nowner: app.u\nsettings:\n  - {key: size, type: int, default: 10}\n";
+        engine.load_system("app.u", unplaced.as_bytes());
+
+        assert!(engine.get(&client(1, "app.s"), "size").is_ok());
+        assert!(engine.get(&client(1, "app.u"), "size").is_ok());
+        assert!(engine.take_log().is_empty());
     }
 
     #[test]

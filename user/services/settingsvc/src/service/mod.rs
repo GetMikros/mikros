@@ -101,8 +101,10 @@ fn load_system_translations(engine: &mut Engine) {
         // A file with an error is ignored as a whole, and no root page is
         // served (MIKSPEC-0107.R18).
         if !found.failed() {
-            engine.set_root_pages(mikros_schema::page_ids(&found.pages));
+            engine.set_pages(Some(found.pages));
         }
+    } else {
+        mikros_rt::log!(Warning, "settingsvc: pages.yaml is missing");
     }
 
     for (tag, bytes) in crate::translations::read(Path::new(SHARE_FOLDER)) {
@@ -114,6 +116,8 @@ fn load_system_translations(engine: &mut Engine) {
 /// registered, and makes the version of the catalog greater
 /// (MIKSPEC-0107.R1, MIKSPEC-0108.R20).
 fn load_schemas(engine: &mut Engine) {
+    // The pages come first: the `place` of a first-party file names them.
+    load_system_translations(engine);
     if let Ok(entries) = std::fs::read_dir(SHARE_FOLDER) {
         let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
         files.sort();
@@ -132,7 +136,6 @@ fn load_schemas(engine: &mut Engine) {
         }
     }
 
-    load_system_translations(engine);
     engine.load_registered();
     load_base_copies(engine);
     if let Err(e) = engine.bump_catalog() {

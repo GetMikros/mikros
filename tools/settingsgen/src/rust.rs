@@ -254,6 +254,7 @@ settings:
             owner: "app.test",
             first_party: false,
             registered_version: None,
+            pages: None,
         };
         let schema = parse(text.as_bytes(), &source).schema.unwrap();
         generate(&accessors(&schema).unwrap())

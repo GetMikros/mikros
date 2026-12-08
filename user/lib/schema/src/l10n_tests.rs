@@ -23,6 +23,7 @@ fn schema() -> Schema {
         owner: OWNER,
         first_party: false,
         registered_version: None,
+        pages: None,
     };
     parse(SCHEMA.as_bytes(), &source).schema.unwrap()
 }

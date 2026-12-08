@@ -22,6 +22,12 @@ settings:
   - {key: theme, type: enum, default: dark, options: {light: Light, dark: Dark}, place: p/s}
 ";
 
+/// The pages of the image that `PLACED` names: the section `s` of the page
+/// `p`.
+const PAGES: &str = "pages:
+  - {id: p, label: P, icon: i, order: 0, keywords: [], sections: [{id: s, label: S, order: 0}]}
+";
+
 const DUPLICATE: &str = "version: 1
 owner: app.test
 settings:
@@ -181,6 +187,37 @@ fn an_owner_that_the_file_does_not_name_is_an_error() {
 }
 
 #[test]
+fn a_place_of_the_image_names_a_section_of_a_page_of_pages_yaml() {
+    let root = folder("places", GOOD);
+    let share = root.join("share");
+    fs::create_dir(&share).unwrap();
+    fs::write(share.join("app.test.yaml"), PLACED).unwrap();
+
+    // The build checks every place against the pages of the file, so
+    // without the file no place is known, and an error in the file is
+    // reported by itself.
+    let (code, text) = run(&["check", path(&share), "--image"]);
+    assert_eq!(code, 1);
+    assert!(text.contains("unknown_page_or_section"), "{text}");
+    fs::write(share.join("pages.yaml"), "pages: [\n").unwrap();
+    let (code, text) = run(&["check", path(&share), "--image"]);
+    assert_eq!(code, 1);
+    assert!(!text.contains("unknown_page_or_section"), "{text}");
+
+    // With pages that do not have `p/s`, the place is unknown.
+    fs::write(share.join("pages.yaml"), "pages: []\n").unwrap();
+    let (code, text) = run(&["check", path(&share), "--image"]);
+    assert_eq!(code, 1);
+    assert!(
+        text.contains("app.test.yaml") && text.contains("unknown_page_or_section"),
+        "{text}"
+    );
+
+    fs::write(share.join("pages.yaml"), PAGES).unwrap();
+    assert_eq!(run(&["check", path(&share), "--image"]).0, 0);
+}
+
+#[test]
 fn the_image_form_checks_pages_yaml_and_names_the_file() {
     let root = folder("pages", GOOD);
     let share = root.join("share");
@@ -221,7 +258,7 @@ fn the_image_form_reads_each_file_but_pages_as_the_schema_of_its_name() {
     let share = root.join("share");
     fs::create_dir(&share).unwrap();
     fs::write(share.join("app.test.yaml"), PLACED).unwrap();
-    fs::write(share.join("pages.yaml"), "pages: []\n").unwrap();
+    fs::write(share.join("pages.yaml"), PAGES).unwrap();
     assert_eq!(run(&["check", path(&share), "--image"]).0, 0);
 
     fs::write(share.join("other.yaml"), PLACED).unwrap();
@@ -239,6 +276,7 @@ fn the_image_form_writes_the_accessors_of_the_owner_that_is_named() {
     let share = root.join("share");
     fs::create_dir(&share).unwrap();
     fs::write(share.join("app.test.yaml"), PLACED).unwrap();
+    fs::write(share.join("pages.yaml"), PAGES).unwrap();
 
     let out = root.join("generated");
     let args = [
@@ -305,6 +343,7 @@ fn the_translations_of_the_image_are_checked_for_their_form_only() {
     let share = root.join("share");
     fs::create_dir(&share).unwrap();
     fs::write(share.join("app.test.yaml"), PLACED).unwrap();
+    fs::write(share.join("pages.yaml"), PAGES).unwrap();
     fs::create_dir(share.join("l10n")).unwrap();
     fs::copy(
         root.join("l10n").join("de.yaml"),
