@@ -145,6 +145,9 @@ boundaries, third-party provenance, and corresponding-source requirements.
 
 ## Contributing
 
+> [!NOTE]
+> This will later be changed for broader contributions being allowed. It's currently only for internal development purposes.
+
 - Only requirements that are approved in `spec/` are implemented.
 - Every commit that implements requirements ends with a trailer listing their
   IDs:
