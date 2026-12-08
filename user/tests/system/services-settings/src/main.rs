@@ -153,7 +153,8 @@ fn refuses_the_registry_to_other_programs(s: &Own) -> Result {
     ensure("connecting to the registry", matches!(connected, Ok(Ok(_))))?;
 
     let registry = RegistryClient::new(client);
-    let answer = registry.register_schema("app.test".into(), 0, vec![], FOREVER);
+    let answer =
+        registry.register_schema("app.test".into(), 0, vec![], "".into(), "".into(), FOREVER);
     ensure(
         "no answer to a registration",
         matches!(answer, Err(_) | Ok(Err(_))),

@@ -53,7 +53,10 @@ pub async fn serve(
             RegistryRequest::RegisterSchema(r, reply) => {
                 let result = if caller == PACKAGES {
                     files_in(&r.files).and_then(|files| {
-                        let done = state.borrow_mut().engine.register(&r.owner, r.user, files);
+                        let done = state
+                            .borrow_mut()
+                            .engine
+                            .register(&r.owner, r.user, files, &r.name, &r.icon);
                         done.map_err(error_out)
                     })
                 } else {

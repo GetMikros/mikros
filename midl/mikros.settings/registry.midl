@@ -9,7 +9,8 @@ type File = struct {
 };
 
 protocol Registry {
-    @1 RegisterSchema(owner string<128>, user u32, files vector<File, 64>)
+    @1 RegisterSchema(owner string<128>, user u32, files vector<File, 64>,
+        name string<256>, icon string<256>)
         -> () error SettingsError;
     @2 UnregisterSchema(owner string<128>, user u32, keep_values bool)
         -> () error SettingsError;

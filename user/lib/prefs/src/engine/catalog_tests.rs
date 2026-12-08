@@ -32,7 +32,9 @@ fn third(engine: &mut Engine, owner: &str, extra: &str, settings: &str, layout: 
         name: "settings.yaml".into(),
         data: text.into_bytes(),
     };
-    engine.register(owner, ALL_USERS, vec![file]).unwrap();
+    engine
+        .register(owner, ALL_USERS, vec![file], "", "")
+        .unwrap();
 }
 
 fn bool_setting(key: &str, extra: &str) -> String {
@@ -356,7 +358,7 @@ fn the_languages_are_the_tags_of_the_files_that_were_kept_once_in_byte_order() {
             data: l10n("en-GB").into_bytes(),
         },
     ];
-    engine.register("app.a", ALL_USERS, files).unwrap();
+    engine.register("app.a", ALL_USERS, files, "", "").unwrap();
 
     assert_eq!(engine.catalog().languages, ["de", "en-GB", "fr"]);
 }
@@ -370,7 +372,7 @@ fn a_schema_for_one_user_is_not_in_the_catalog_and_the_version_is_the_stores() {
         name: "settings.yaml".into(),
         data: text.as_bytes().to_vec(),
     };
-    engine.register("app.a", 5, vec![file]).unwrap();
+    engine.register("app.a", 5, vec![file], "", "").unwrap();
 
     let catalog = engine.catalog();
     assert!(catalog.settings.is_empty() && catalog.pages.len() == 2);
@@ -477,7 +479,7 @@ fn a_registration_that_would_make_the_catalog_too_big_is_refused_and_changes_not
     };
     let (written, languages) = (engine.catalog_version(), engine.catalog().languages);
     assert_eq!(
-        engine.register("app.c", ALL_USERS, vec![file, french]),
+        engine.register("app.c", ALL_USERS, vec![file, french], "", ""),
         Err(Error::InvalidValue)
     );
     assert_eq!(engine.catalog().languages, languages);
@@ -521,7 +523,7 @@ fn a_schema_that_was_registered_stays_when_its_replacement_does_not_fit() {
         data: text.into_bytes(),
     };
     assert_eq!(
-        engine.register("app.a", ALL_USERS, vec![file]),
+        engine.register("app.a", ALL_USERS, vec![file], "", ""),
         Err(Error::InvalidValue)
     );
 

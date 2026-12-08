@@ -6,7 +6,10 @@ use mikros_prefs::store::{Registered, SchemaFile, Store, Values};
 use mikros_schema::Value;
 
 const MAGIC: &[u8; 4] = b"MSET";
-const VERSION: u32 = 1;
+/// The version that it writes, and the oldest that it reads: version 1 has
+/// no name and icon of a registered schema.
+const VERSION: u32 = 2;
+const OLDEST: u32 = 1;
 
 /// Why bytes are not a generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,9 +27,13 @@ pub enum Bad {
 
 /// The bytes of `store` as a generation.
 pub fn encode(store: &Store) -> Vec<u8> {
+    write(store, VERSION)
+}
+
+fn write(store: &Store, version: u32) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
-    put_u32(&mut out, VERSION);
+    put_u32(&mut out, version);
     out.extend_from_slice(&store.catalog_version.to_le_bytes());
 
     put_values(&mut out, &store.defaults);
@@ -46,6 +53,10 @@ pub fn encode(store: &Store) -> Vec<u8> {
             put_bytes(&mut out, file.name.as_bytes());
             put_bytes(&mut out, &file.data);
         }
+        if version >= 2 {
+            put_bytes(&mut out, schema.name.as_bytes());
+            put_bytes(&mut out, schema.icon.as_bytes());
+        }
     }
 
     let sum = crc32c(&out);
@@ -64,7 +75,11 @@ pub fn decode(bytes: &[u8]) -> Result<Store, Bad> {
     }
 
     let mut r = Reader { rest: body };
-    if r.take(4)? != MAGIC || r.u32()? != VERSION {
+    if r.take(4)? != MAGIC {
+        return Err(Bad::Header);
+    }
+    let version = r.u32()?;
+    if !(OLDEST..=VERSION).contains(&version) {
         return Err(Bad::Header);
     }
 
@@ -79,6 +94,7 @@ pub fn decode(bytes: &[u8]) -> Result<Store, Bad> {
         let user = r.u32()?;
         store.users.insert(user, r.values()?);
     }
+
     for _ in 0..r.count(12)? {
         let owner = r.string()?;
         let user = r.u32()?;
@@ -89,7 +105,17 @@ pub fn decode(bytes: &[u8]) -> Result<Store, Bad> {
                 data: r.bytes()?.to_vec(),
             });
         }
-        store.schemas.push(Registered { owner, user, files });
+        let (name, icon) = match version {
+            1 => (String::new(), String::new()),
+            _ => (r.string()?, r.string()?),
+        };
+        store.schemas.push(Registered {
+            owner,
+            user,
+            files,
+            name,
+            icon,
+        });
     }
 
     if r.rest.is_empty() {
@@ -236,6 +262,7 @@ mod tests {
         user.insert("a.b/l".into(), Value::List(vec!["p".into(), "q".into()]));
         store.users.insert(1000, user);
         store.users.insert(1001, Values::new());
+
         store.schemas.push(Registered {
             owner: "a.b".into(),
             user: u32::MAX,
@@ -243,6 +270,8 @@ mod tests {
                 name: "settings.yaml".into(),
                 data: b"version: 1\n".to_vec(),
             }],
+            name: "Ünit".into(),
+            icon: "icons/a.svg".into(),
         });
         store
     }
@@ -286,6 +315,18 @@ mod tests {
         let sum = crc32c(&body);
         put_u32(&mut body, sum);
         assert_eq!(decode(&body), Err(Bad::Content));
+    }
+
+    #[test]
+    fn reads_a_generation_of_version_1_with_no_name_and_icon() {
+        let store = sample();
+        let old = decode(&write(&store, 1)).unwrap();
+        assert_eq!(old.schemas[0].owner, "a.b");
+        assert_eq!(old.schemas[0].files, store.schemas[0].files);
+        assert_eq!(old.schemas[0].name, "");
+        assert_eq!(old.schemas[0].icon, "");
+        assert_eq!(old.catalog_version, store.catalog_version);
+        assert_eq!(old.users, store.users);
     }
 
     #[test]

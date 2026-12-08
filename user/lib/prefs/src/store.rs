@@ -20,6 +20,10 @@ pub struct Registered {
     pub owner: String,
     pub user: u32,
     pub files: Vec<SchemaFile>,
+    /// The `name` and the `icon` of the package manifest, which the page
+    /// of the schema takes when it has none of its own (MIKSPEC-0107.R21).
+    pub name: String,
+    pub icon: String,
 }
 
 /// The whole store, which a generation holds.

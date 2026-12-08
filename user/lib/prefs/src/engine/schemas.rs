@@ -292,6 +292,8 @@ impl Engine {
         owner: &str,
         user: u32,
         files: Vec<SchemaFile>,
+        name: &str,
+        icon: &str,
     ) -> Result<(), Error> {
         if files.len() > FILES_MAX || files.iter().any(|f| f.name.len() > 64) {
             return Err(Error::InvalidValue);
@@ -320,6 +322,8 @@ impl Engine {
             owner: owner.to_string(),
             user,
             files,
+            name: name.to_owned(),
+            icon: icon.to_owned(),
         });
         // The catalog holds the schemas for every user only
         // (MIKSPEC-0108.R25).
@@ -494,7 +498,9 @@ mod tests {
         let c = client(1, "app.a");
         assert!(engine.get(&c, "size").is_err());
 
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         assert_eq!(fake.written.borrow().len(), 1);
         assert_eq!(fake.written.borrow()[0].catalog_version, 1);
         assert_eq!(fake.written.borrow()[0].schemas[0].owner, "app.a");
@@ -536,7 +542,9 @@ mod tests {
     #[test]
     fn a_base_copy_is_not_read_when_a_schema_for_every_user_is_there() {
         let (mut engine, _) = fresh();
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         assert!(!engine.load_base("app.a", &base_text("app.a"), &[]));
 
         let placed = "version: 1\nowner: app.s\nsettings:\n  - {key: size, type: int, default: 10, place: p/s}\n";
@@ -548,7 +556,9 @@ mod tests {
     #[test]
     fn a_base_copy_applies_again_when_the_registered_schema_is_removed() {
         let (mut engine, _) = fresh();
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         engine.unregister("app.a", ALL_USERS, true).unwrap();
         assert!(engine.get(&client(1, "app.a"), "size").is_err());
 
@@ -651,7 +661,9 @@ mod tests {
     fn the_translations_apply_again_with_the_base_copy_after_the_registered_schema_goes() {
         let (mut engine, _) = fresh();
         assert!(engine.load_base("app.a", &base_text("app.a"), &german()));
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         assert_eq!(engine.translation(1, "app.a", "de"), None);
 
         engine.unregister("app.a", ALL_USERS, true).unwrap();
@@ -671,7 +683,7 @@ mod tests {
     fn a_registered_translation_is_kept_with_its_schema() {
         let (mut engine, _) = fresh();
         let files = with_l10n(files(1, SIZE), "l10n/de.yaml", GERMAN);
-        engine.register("app.a", ALL_USERS, files).unwrap();
+        engine.register("app.a", ALL_USERS, files, "", "").unwrap();
 
         assert_eq!(
             engine.translation(1, "app.a", "de"),
@@ -685,7 +697,7 @@ mod tests {
         let (mut engine, fake) = fresh();
         let bad = with_l10n(files(1, SIZE), "l10n/de.yaml", "version: 2\nstrings: 5\n");
         assert_eq!(
-            engine.register("app.a", ALL_USERS, bad),
+            engine.register("app.a", ALL_USERS, bad, "", ""),
             Err(Error::InvalidValue)
         );
 
@@ -704,7 +716,7 @@ mod tests {
         let text = "version: 1\nlocale: de\nstrings:\n  app.a/nothing:\n    label: x\n";
         let files = with_l10n(files(1, SIZE), "l10n/de.yaml", text);
 
-        assert_eq!(engine.register("app.a", ALL_USERS, files), Ok(()));
+        assert_eq!(engine.register("app.a", ALL_USERS, files, "", ""), Ok(()));
         assert!(engine.translation(1, "app.a", "de").is_some());
     }
 
@@ -712,7 +724,7 @@ mod tests {
     fn a_file_that_is_not_a_translation_is_not_checked_as_one() {
         let (mut engine, _) = fresh();
         let files = with_l10n(files(1, SIZE), "notes.txt", "not yaml: [");
-        assert_eq!(engine.register("app.a", ALL_USERS, files), Ok(()));
+        assert_eq!(engine.register("app.a", ALL_USERS, files, "", ""), Ok(()));
         assert_eq!(engine.translation(1, "app.a", "notes"), None);
     }
 
@@ -720,7 +732,7 @@ mod tests {
     fn the_translations_that_were_registered_come_back_at_the_next_start() {
         let (mut engine, fake) = fresh();
         let files = with_l10n(files(1, SIZE), "l10n/de.yaml", GERMAN);
-        engine.register("app.a", ALL_USERS, files).unwrap();
+        engine.register("app.a", ALL_USERS, files, "", "").unwrap();
         let store = fake.written.borrow().last().unwrap().clone();
 
         let mut restarted = Engine::new(store, Box::new(Fake::default()));
@@ -756,7 +768,7 @@ strings:
     fn a_third_party_owner_gets_only_its_own_ids_from_its_file() {
         let (mut engine, _) = fresh();
         let files = with_l10n(files(1, SIZE), "l10n/de.yaml", MIXED);
-        engine.register("app.a", ALL_USERS, files).unwrap();
+        engine.register("app.a", ALL_USERS, files, "", "").unwrap();
 
         let text = texts(engine.l10n(1, "app.a", "de"));
         assert!(text.contains("\"app.a/size\"") && text.contains("\"page:apps/app.a\""));
@@ -770,7 +782,7 @@ strings:
         let (mut engine, _) = fresh();
         let only_b = "version: 1\nlocale: de\nstrings:\n  app.b/size:\n    label: x\n";
         let files = with_l10n(files(1, SIZE), "l10n/de.yaml", only_b);
-        engine.register("app.a", ALL_USERS, files).unwrap();
+        engine.register("app.a", ALL_USERS, files, "", "").unwrap();
 
         let text = texts(engine.l10n(1, "app.a", "de"));
         assert_eq!(text, "version: 1\nlocale: \"de\"\nstrings: {}\n");
@@ -867,11 +879,11 @@ strings:
             "  - {key: size, type: int, default: 500, min: 0, max: 100}\n",
         );
         assert_eq!(
-            engine.register("app.a", ALL_USERS, bad),
+            engine.register("app.a", ALL_USERS, bad, "", ""),
             Err(Error::InvalidValue)
         );
         assert_eq!(
-            engine.register("app.a", ALL_USERS, vec![]),
+            engine.register("app.a", ALL_USERS, vec![], "", ""),
             Err(Error::InvalidValue)
         );
         assert!(fake.written.borrow().is_empty());
@@ -884,13 +896,23 @@ strings:
     #[test]
     fn a_schema_version_may_not_go_down() {
         let (mut engine, _) = fresh();
-        engine.register("app.a", ALL_USERS, files(3, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(3, SIZE), "", "")
+            .unwrap();
         assert_eq!(
-            engine.register("app.a", ALL_USERS, files(2, SIZE)),
+            engine.register("app.a", ALL_USERS, files(2, SIZE), "", ""),
             Err(Error::InvalidValue)
         );
-        assert!(engine.register("app.a", ALL_USERS, files(3, SIZE)).is_ok());
-        assert!(engine.register("app.a", ALL_USERS, files(4, SIZE)).is_ok());
+        assert!(
+            engine
+                .register("app.a", ALL_USERS, files(3, SIZE), "", "")
+                .is_ok()
+        );
+        assert!(
+            engine
+                .register("app.a", ALL_USERS, files(4, SIZE), "", "")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -898,7 +920,7 @@ strings:
         let (mut engine, _) = fresh();
         let system = files(1, "  - {key: size, type: int, default: 1, scope: system}\n");
         assert_eq!(
-            engine.register("app.a", ALL_USERS, system),
+            engine.register("app.a", ALL_USERS, system, "", ""),
             Err(Error::InvalidValue)
         );
     }
@@ -906,11 +928,13 @@ strings:
     #[test]
     fn a_failed_write_keeps_the_schemas() {
         let (mut engine, fake) = fresh();
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         fake.fail.set(Some(WriteError::NoSpace));
         let two = format!("{SIZE}  - {{key: other, type: bool, default: true}}\n");
         assert_eq!(
-            engine.register("app.a", ALL_USERS, files(2, &two)),
+            engine.register("app.a", ALL_USERS, files(2, &two), "", ""),
             Err(Error::NoSpace)
         );
         assert_eq!(
@@ -923,7 +947,9 @@ strings:
     #[test]
     fn unregistering_removes_the_schema_and_the_values_unless_kept() {
         let (mut engine, _) = fresh();
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         let (one, two) = (client(1, "app.a"), client(2, "app.a"));
         engine
             .set(&one, &[("size".into(), Value::Int(30))])
@@ -936,11 +962,15 @@ strings:
         assert_eq!(engine.get(&one, "size"), Err(Error::UnknownKey));
 
         // The values were kept, so a registration finds them again.
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         assert_eq!(engine.get(&one, "size").unwrap().value, Value::Int(30));
 
         engine.unregister("app.a", ALL_USERS, false).unwrap();
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         assert_eq!(engine.get(&one, "size").unwrap().source, Layer::Default);
         assert_eq!(engine.get(&two, "size").unwrap().source, Layer::Default);
     }
@@ -948,8 +978,8 @@ strings:
     #[test]
     fn unregistering_for_one_user_leaves_the_others() {
         let (mut engine, _) = fresh();
-        engine.register("app.a", 1, files(1, SIZE)).unwrap();
-        engine.register("app.a", 2, files(1, SIZE)).unwrap();
+        engine.register("app.a", 1, files(1, SIZE), "", "").unwrap();
+        engine.register("app.a", 2, files(1, SIZE), "", "").unwrap();
         let (one, two) = (client(1, "app.a"), client(2, "app.a"));
         engine
             .set(&one, &[("size".into(), Value::Int(30))])
@@ -966,7 +996,9 @@ strings:
     #[test]
     fn a_removed_user_has_no_values_left() {
         let (mut engine, fake) = fresh();
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         let (one, two) = (client(1, "app.a"), client(2, "app.a"));
         engine
             .set(&one, &[("size".into(), Value::Int(30))])
@@ -989,6 +1021,8 @@ strings:
                 "app.a",
                 ALL_USERS,
                 files(1, "  - {key: old, type: int, default: 1}\n"),
+                "",
+                "",
             )
             .unwrap();
         let c = client(1, "app.a");
@@ -996,7 +1030,7 @@ strings:
 
         let renamed = "  - {key: new, type: int, default: 1, renamed_from: old, since: 2}\n";
         engine
-            .register("app.a", ALL_USERS, files(2, renamed))
+            .register("app.a", ALL_USERS, files(2, renamed), "", "")
             .unwrap();
         assert_eq!(engine.get(&c, "new").unwrap().value, Value::Int(7));
         let last = fake.written.borrow().last().unwrap().clone();
@@ -1010,7 +1044,7 @@ strings:
             .insert("app.a/old".into(), Value::Int(9));
         let mut engine = Engine::new(both, Box::new(Fake::default()));
         engine
-            .register("app.a", ALL_USERS, files(2, renamed))
+            .register("app.a", ALL_USERS, files(2, renamed), "", "")
             .unwrap();
         assert_eq!(engine.get(&c, "new").unwrap().value, Value::Int(7));
         assert_eq!(engine.store.users[&1].get("app.a/old"), None);
@@ -1019,7 +1053,9 @@ strings:
     #[test]
     fn registered_schemas_come_back_with_the_store() {
         let (mut engine, fake) = fresh();
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         let store = fake.written.borrow().last().unwrap().clone();
 
         let mut again = Engine::new(store, Box::new(Fake::default()));
@@ -1051,7 +1087,9 @@ strings:
         let (mut engine, _) = fresh();
         engine.bump_catalog().unwrap();
         assert_eq!(engine.catalog_version(), 1);
-        engine.register("app.a", ALL_USERS, files(1, SIZE)).unwrap();
+        engine
+            .register("app.a", ALL_USERS, files(1, SIZE), "", "")
+            .unwrap();
         assert_eq!(engine.catalog_version(), 2);
         engine.unregister("app.a", ALL_USERS, true).unwrap();
         assert_eq!(engine.catalog_version(), 3);

@@ -34,43 +34,55 @@ fn a_base_copy_is_the_floor_of_the_version_of_a_registration_for_every_user() {
     assert!(engine.load_base("app.a", text(5, 10).as_bytes(), &[]));
 
     assert_eq!(
-        engine.register("app.a", ALL_USERS, files(4, 10)),
+        engine.register("app.a", ALL_USERS, files(4, 10), "", ""),
         Err(Error::InvalidValue)
     );
-    assert!(engine.register("app.a", ALL_USERS, files(5, 10)).is_ok());
+    assert!(
+        engine
+            .register("app.a", ALL_USERS, files(5, 10), "", "")
+            .is_ok()
+    );
 
     // With a schema registered the floor is that schema.
     assert_eq!(
-        engine.register("app.a", ALL_USERS, files(4, 10)),
+        engine.register("app.a", ALL_USERS, files(4, 10), "", ""),
         Err(Error::InvalidValue)
     );
-    assert!(engine.register("app.a", ALL_USERS, files(6, 10)).is_ok());
+    assert!(
+        engine
+            .register("app.a", ALL_USERS, files(6, 10), "", "")
+            .is_ok()
+    );
 }
 
 #[test]
 fn a_registration_for_one_user_is_compared_with_the_schema_of_that_user() {
     let mut engine = fresh();
-    engine.register("app.a", ALL_USERS, files(5, 10)).unwrap();
+    engine
+        .register("app.a", ALL_USERS, files(5, 10), "", "")
+        .unwrap();
 
     // The schema for every user does not set a floor for one user.
-    assert!(engine.register("app.a", 1, files(2, 20)).is_ok());
+    assert!(engine.register("app.a", 1, files(2, 20), "", "").is_ok());
     assert_eq!(
-        engine.register("app.a", 1, files(1, 20)),
+        engine.register("app.a", 1, files(1, 20), "", ""),
         Err(Error::InvalidValue)
     );
-    assert!(engine.register("app.a", 2, files(1, 30)).is_ok());
+    assert!(engine.register("app.a", 2, files(1, 30), "", "").is_ok());
 }
 
 #[test]
 fn a_schema_for_one_user_applies_to_that_user_instead_of_the_other_schemas() {
     let mut engine = fresh();
     engine.load_base("app.a", text(1, 10).as_bytes(), &[]);
-    engine.register("app.a", 1, files(1, 20)).unwrap();
+    engine.register("app.a", 1, files(1, 20), "", "").unwrap();
 
     assert_eq!(size(&mut engine, 1), Value::Int(20));
     assert_eq!(size(&mut engine, 2), Value::Int(10));
 
-    engine.register("app.a", ALL_USERS, files(2, 30)).unwrap();
+    engine
+        .register("app.a", ALL_USERS, files(2, 30), "", "")
+        .unwrap();
     assert_eq!(size(&mut engine, 1), Value::Int(20));
     assert_eq!(size(&mut engine, 2), Value::Int(30));
 
@@ -83,7 +95,7 @@ fn a_schema_for_one_user_applies_to_that_user_instead_of_the_other_schemas() {
 fn the_base_copy_applies_to_a_user_again_when_the_schema_of_that_user_goes() {
     let mut engine = fresh();
     engine.load_base("app.a", text(1, 10).as_bytes(), &[]);
-    engine.register("app.a", 1, files(1, 20)).unwrap();
+    engine.register("app.a", 1, files(1, 20), "", "").unwrap();
     assert_eq!(size(&mut engine, 1), Value::Int(20));
 
     engine.unregister("app.a", 1, true).unwrap();
@@ -96,7 +108,7 @@ fn a_schema_for_one_user_is_not_in_the_catalog_and_does_not_change_its_version()
     engine.bump_catalog().unwrap();
     let start = engine.catalog_version();
 
-    engine.register("app.a", 1, files(1, 20)).unwrap();
+    engine.register("app.a", 1, files(1, 20), "", "").unwrap();
     assert_eq!(engine.catalog_version(), start);
     assert!(engine.catalog().settings.is_empty());
 
@@ -110,7 +122,9 @@ fn a_registration_and_a_removal_for_every_user_make_the_version_greater() {
     engine.bump_catalog().unwrap();
     let start = engine.catalog_version();
 
-    engine.register("app.a", ALL_USERS, files(1, 10)).unwrap();
+    engine
+        .register("app.a", ALL_USERS, files(1, 10), "", "")
+        .unwrap();
     assert_eq!(engine.catalog_version(), start + 1);
     assert_eq!(engine.catalog().settings.len(), 1);
 
@@ -123,7 +137,9 @@ fn a_registration_and_a_removal_for_every_user_make_the_version_greater() {
 fn the_base_copy_is_in_the_catalog_again_after_the_schema_for_every_user_goes() {
     let mut engine = fresh();
     engine.bump_catalog().unwrap();
-    engine.register("app.a", ALL_USERS, files(1, 10)).unwrap();
+    engine
+        .register("app.a", ALL_USERS, files(1, 10), "", "")
+        .unwrap();
     let registered = engine.catalog_version();
 
     engine.unregister("app.a", ALL_USERS, true).unwrap();
@@ -140,8 +156,10 @@ fn a_removed_user_loses_the_schemas_registered_for_that_user() {
     let fake = Fake::default();
     let mut engine = Engine::new(Store::default(), Box::new(fake.clone()));
     engine.bump_catalog().unwrap();
-    engine.register("app.a", ALL_USERS, files(1, 10)).unwrap();
-    engine.register("app.a", 1, files(1, 20)).unwrap();
+    engine
+        .register("app.a", ALL_USERS, files(1, 10), "", "")
+        .unwrap();
+    engine.register("app.a", 1, files(1, 20), "", "").unwrap();
     let version = engine.catalog_version();
 
     engine.user_removed(1).unwrap();
@@ -152,4 +170,19 @@ fn a_removed_user_loses_the_schemas_registered_for_that_user() {
     let stored = fake.written.borrow().last().unwrap().schemas.clone();
     assert!(stored.iter().all(|r| r.user != 1));
     assert!(stored.iter().any(|r| r.user == ALL_USERS));
+}
+
+#[test]
+fn the_name_and_the_icon_of_the_manifest_are_stored_with_the_schema() {
+    let fake = Fake::default();
+    let mut engine = Engine::new(Store::default(), Box::new(fake.clone()));
+    engine
+        .register("app.a", ALL_USERS, files(1, 10), "Alpha", "icons/a.svg")
+        .unwrap();
+
+    let stored = fake.written.borrow().last().unwrap().schemas.clone();
+    assert_eq!(
+        (&*stored[0].name, &*stored[0].icon),
+        ("Alpha", "icons/a.svg")
+    );
 }

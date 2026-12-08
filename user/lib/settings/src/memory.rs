@@ -146,7 +146,7 @@ impl Memory {
         };
         // The file passed the same checks, so the registration holds.
         engine
-            .register(app_id, ALL_USERS, vec![file])
+            .register(app_id, ALL_USERS, vec![file], "", "")
             .map_err(|_| Vec::new())?;
 
         let client = Client {
