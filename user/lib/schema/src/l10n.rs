@@ -166,7 +166,7 @@ fn section_exists(schema: &Schema, rest: &str, first_party: bool) -> bool {
         .unwrap_or_default()
         .iter()
         .find_map(|e| match e {
-            Entry::Page { sections } if !sections.is_empty() => Some(sections),
+            Entry::Page { sections, .. } if !sections.is_empty() => Some(sections),
             _ => None,
         });
     match sections {

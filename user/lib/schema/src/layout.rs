@@ -17,6 +17,12 @@ use mikros_yaml::{Map, Node};
 
 /// The longest identifier of a section, an expander or a note.
 const ID_MAX: usize = 64;
+/// The longest label of an entry of `layout`, and its icons, in bytes, which
+/// the catalog can hold (MIKSPEC-0107.R15).
+const LABEL_MAX: usize = 256;
+const NOTE_MAX: usize = 512;
+const ICON_MAX: usize = 64;
+const PAGE_ICON_MAX: usize = 256;
 /// The most `summary_keys` of an expander.
 const SUMMARY_MAX: usize = 8;
 /// The most items on the page of a third-party schema.
@@ -30,27 +36,63 @@ pub struct Section {
     pub order: Option<i64>,
 }
 
-/// An entry of `layout`.
+/// How serious a note is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteLevel {
+    Info,
+    Warning,
+}
+
+/// An entry of `layout`. A text that the entry does not give is empty.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     /// The page of a third-party schema, with its sections.
     Page {
+        label: String,
+        icon: String,
         sections: Vec<Section>,
     },
+
     Expander {
         id: String,
         place: Option<String>,
+        label: String,
+        icon: String,
+        open: bool,
         summary_keys: Vec<String>,
         enabled_when: Option<Condition>,
+        order: Option<u32>,
     },
+
     Note {
         id: String,
         place: Option<String>,
+        level: NoteLevel,
+        icon: String,
+        label: String,
+        order: Option<u32>,
     },
     Link {
         page: String,
         place: Option<String>,
+        label: String,
+        order: Option<u32>,
     },
+}
+
+/// The page and the section that a `place` names. A first-party `place` is
+/// `<page>/<section>`; a third-party one is a section of the page of the
+/// app, so the page is none (MIKSPEC-0107.R9). None when the text is not
+/// of the form of its kind of file.
+pub fn split_place(place: &str, first_party: bool) -> Option<(Option<&str>, &str)> {
+    if !first_party {
+        return (!place.is_empty() && !place.contains('/')).then_some((None, place));
+    }
+    if !is_page_section(place) {
+        return None;
+    }
+    let (page, section) = place.split_once('/')?;
+    Some((Some(page), section))
 }
 
 impl Reader<'_> {
@@ -93,7 +135,13 @@ impl Reader<'_> {
             sections = items.iter().filter_map(|n| self.section(n)).collect();
         }
         self.unique_sections(&sections, line);
-        Some(Entry::Page { sections })
+        let label = self.entry_text(map, "label", LABEL_MAX);
+        let icon = self.entry_text(map, "icon", PAGE_ICON_MAX);
+        Some(Entry::Page {
+            label,
+            icon,
+            sections,
+        })
     }
 
     fn section(&mut self, node: &Node) -> Option<Section> {
@@ -173,8 +221,12 @@ impl Reader<'_> {
         Some(Entry::Expander {
             id,
             place,
+            label: self.entry_text(map, "label", LABEL_MAX),
+            icon: self.entry_text(map, "icon", ICON_MAX),
+            open: self.flag_of(map, "open", None).unwrap_or(false),
             summary_keys,
             enabled_when,
+            order: self.entry_order(map),
         })
     }
 
@@ -182,14 +234,55 @@ impl Reader<'_> {
         self.check_members(map, members::NOTE, None);
         let id = self.entry_id(map, "note", line)?;
         let place = self.entry_place(map, line);
-        Some(Entry::Note { id, place })
+        Some(Entry::Note {
+            id,
+            place,
+            level: self.note_level(map),
+            icon: self.entry_text(map, "icon", ICON_MAX),
+            label: self.entry_text(map, "label", NOTE_MAX),
+            order: self.entry_order(map),
+        })
     }
 
     fn link(&mut self, map: &Map<'_>, line: usize) -> Option<Entry> {
         self.check_members(map, members::LINK, None);
         let page = self.text_of(map, "link", None)?;
         let place = self.entry_place(map, line);
-        Some(Entry::Link { page, place })
+        Some(Entry::Link {
+            page,
+            place,
+            label: self.entry_text(map, "label", LABEL_MAX),
+            order: self.entry_order(map),
+        })
+    }
+
+    /// A text member of an entry of at most `max` bytes, empty when the
+    /// entry does not give it.
+    fn entry_text(&mut self, map: &Map<'_>, name: &str, max: usize) -> String {
+        self.short_text(map, name, max, None).unwrap_or_default()
+    }
+
+    /// The `order` of an entry.
+    fn entry_order(&mut self, map: &Map<'_>) -> Option<u32> {
+        let node = map.get("order")?;
+        let order = self.integer(node, 0, 1 << 20, Code::InvalidBounds, None)?;
+        Some(order as u32)
+    }
+
+    /// The `level` of a note: `info` unless it says `warning`.
+    fn note_level(&mut self, map: &Map<'_>) -> NoteLevel {
+        let Some(node) = map.get("level") else {
+            return NoteLevel::Info;
+        };
+        match self.string(node, None).as_deref() {
+            Some("info") => NoteLevel::Info,
+            Some("warning") => NoteLevel::Warning,
+            Some(_) => {
+                self.problem(Code::InvalidType, node.line, None);
+                NoteLevel::Info
+            }
+            None => NoteLevel::Info,
+        }
     }
 }
 
@@ -365,7 +458,7 @@ impl Reader<'_> {
 /// a setting, which is what the service makes (MIKSPEC-0107.R9).
 fn sections_of<'a>(p: &Placement<'a>) -> BTreeSet<&'a str> {
     let page = p.layout.unwrap_or_default().iter().find_map(|e| match e {
-        Entry::Page { sections } if !sections.is_empty() => Some(sections),
+        Entry::Page { sections, .. } if !sections.is_empty() => Some(sections),
         _ => None,
     });
     match page {

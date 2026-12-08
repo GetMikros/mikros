@@ -36,7 +36,7 @@ pub use file::{Parsed, Schema, Source, parse};
 pub use key::{Key, KeyError, MAX_KEY};
 pub use l10n::{Against, check as check_l10n};
 pub use l10n_text::{Selected, is_id_of, select as select_l10n};
-pub use layout::{Entry, Section};
+pub use layout::{Entry, NoteLevel, Section, split_place};
 pub use options::{Choices, Opt};
 pub use pages::{Page, PageSection, Pages, check as check_pages, ids as page_ids};
 pub use problem::{Code, Problem};

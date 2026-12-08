@@ -57,7 +57,7 @@ fn the_page_entry_has_its_sections() {
     assert!(parsed.problems.iter().all(|p| p.warning));
 
     let schema = parsed.schema.unwrap();
-    let Some(Entry::Page { sections }) = schema.layout.unwrap().into_iter().next() else {
+    let Some(Entry::Page { sections, .. }) = schema.layout.unwrap().into_iter().next() else {
         panic!("a page entry was expected");
     };
     let ids: Vec<(&str, Option<i64>)> = sections.iter().map(|s| (s.id.as_str(), s.order)).collect();
@@ -348,4 +348,163 @@ fn the_owner_of_a_third_party_file_is_at_most_122_bytes() {
         pages: None,
     };
     assert_eq!(codes(&parse(text.as_bytes(), &source)), ["limit_exceeded"]);
+}
+
+/// A first-party file whose two settings are placed, with the `layout`.
+fn placed_file(layout: &str) -> String {
+    let base = "version: 1\nowner: app.test\nsettings:\n";
+    let x = "  - {key: a/x, type: bool, default: true, place: p/s}\n";
+    let y = "  - {key: a/y, type: bool, default: true, place: p/s}\n";
+    format!("{base}{x}{y}{layout}")
+}
+
+fn layout_of(text: &str, first_party: bool) -> Vec<Entry> {
+    let parsed = read(text, first_party);
+    let found = codes(&parsed);
+    let schema = parsed.schema.unwrap_or_else(|| panic!("{found:?}"));
+    schema.layout.unwrap()
+}
+
+#[test]
+fn an_expander_keeps_its_label_icon_open_and_order() {
+    let layout = "layout:\n  - {expander: e, place: p/s, label: More, icon: dots, open: true, order: 3, summary_keys: [a/x]}\n  - {expander: f, place: p/s}\n";
+    let entries = layout_of(&placed_file(layout), true);
+
+    let Entry::Expander {
+        label,
+        icon,
+        open,
+        order,
+        place,
+        ..
+    } = &entries[0]
+    else {
+        panic!("{entries:?}");
+    };
+    assert_eq!(
+        (label.as_str(), icon.as_str(), *open, *order),
+        ("More", "dots", true, Some(3))
+    );
+    assert_eq!(place.as_deref(), Some("p/s"));
+
+    // What an entry does not give is empty, closed and without an order.
+    let Entry::Expander {
+        label,
+        icon,
+        open,
+        order,
+        ..
+    } = &entries[1]
+    else {
+        panic!("{entries:?}");
+    };
+    assert_eq!(
+        (label.as_str(), icon.as_str(), *open, *order),
+        ("", "", false, None)
+    );
+}
+
+#[test]
+fn a_note_keeps_its_level_icon_label_and_order() {
+    let layout = "layout:\n  - {note: n, place: p/s, level: warning, icon: bang, label: Careful, order: 7}\n  - {note: m, place: p/s}\n";
+    let entries = layout_of(&placed_file(layout), true);
+
+    let Entry::Note {
+        level,
+        icon,
+        label,
+        order,
+        ..
+    } = &entries[0]
+    else {
+        panic!("{entries:?}");
+    };
+    assert_eq!(*level, NoteLevel::Warning);
+    assert_eq!(
+        (icon.as_str(), label.as_str(), *order),
+        ("bang", "Careful", Some(7))
+    );
+
+    let Entry::Note {
+        level,
+        icon,
+        label,
+        order,
+        ..
+    } = &entries[1]
+    else {
+        panic!("{entries:?}");
+    };
+    assert_eq!(*level, NoteLevel::Info);
+    assert_eq!((icon.as_str(), label.as_str(), *order), ("", "", None));
+}
+
+#[test]
+fn a_link_keeps_its_label_and_order() {
+    let layout = "layout:\n  - {link: other, place: p/s, label: Go, order: 2}\n";
+    let entries = layout_of(&placed_file(layout), true);
+
+    let Entry::Link {
+        page, label, order, ..
+    } = &entries[0]
+    else {
+        panic!("{entries:?}");
+    };
+    assert_eq!(
+        (page.as_str(), label.as_str(), *order),
+        ("other", "Go", Some(2))
+    );
+}
+
+#[test]
+fn the_page_of_a_third_party_file_keeps_its_label_and_icon() {
+    let layout = "layout:\n  - page: x\n    label: My app\n    icon: star\n    sections: [{id: main, label: Main}]\n";
+    let entries = layout_of(&file(", place: main", layout), false);
+
+    let Entry::Page {
+        label,
+        icon,
+        sections,
+    } = &entries[0]
+    else {
+        panic!("{entries:?}");
+    };
+    assert_eq!(
+        (label.as_str(), icon.as_str(), sections.len()),
+        ("My app", "star", 1)
+    );
+}
+
+#[test]
+fn a_level_that_is_neither_info_nor_warning_and_texts_over_the_catalog_are_refused() {
+    let note = |extra: &str| format!("layout:\n  - {{note: n, place: p/s, {extra}}}\n");
+    let long = |n: usize| "x".repeat(n);
+    for (extra, bad) in [
+        (String::from("level: loud"), "invalid_type"),
+        (format!("icon: {}", long(65)), "limit_exceeded"),
+        (format!("label: {}", long(513)), "limit_exceeded"),
+        (String::from("order: -1"), "invalid_bounds"),
+    ] {
+        let found = codes(&read(&placed_file(&note(&extra)), true));
+        assert!(found.contains(&String::from(bad)), "{extra}: {found:?}");
+    }
+    let ok = format!("label: {}, icon: {}", long(512), long(64));
+    let found = codes(&read(&placed_file(&note(&ok)), true));
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_place_splits_into_its_page_and_section() {
+    assert_eq!(
+        split_place("display/layout", true),
+        Some((Some("display"), "layout"))
+    );
+    assert_eq!(split_place("main", false), Some((None, "main")));
+
+    for bad in ["", "/", "page/", "/section", "a/b/c", "nosuch"] {
+        assert_eq!(split_place(bad, true), None, "{bad}");
+    }
+    for bad in ["", "a/b", "/"] {
+        assert_eq!(split_place(bad, false), None, "{bad}");
+    }
 }
