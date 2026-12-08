@@ -73,6 +73,10 @@ struct Registered {
     text: Vec<u8>,
     /// The translation files that were taken with it, by language tag.
     translations: Vec<(String, Vec<u8>)>,
+    /// The `name` and the `icon` of the package manifest, empty when it has
+    /// none (MIKSPEC-0107.R21).
+    name: String,
+    icon: String,
     /// Whether the schema is first-party, whose strings the system image
     /// holds in its translation files for every component.
     first_party: bool,
@@ -184,6 +188,8 @@ impl Engine {
             version,
             text,
             translations: Vec::new(),
+            name: String::new(),
+            icon: String::new(),
             first_party: false,
             parsed,
         });

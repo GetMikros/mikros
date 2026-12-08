@@ -186,3 +186,107 @@ fn the_name_and_the_icon_of_the_manifest_are_stored_with_the_schema() {
         ("Alpha", "icons/a.svg")
     );
 }
+
+/// The label and the icon of the page of `owner` in the catalog.
+fn page(engine: &Engine, owner: &str) -> (String, String) {
+    let catalog = engine.catalog();
+    let id = format!("apps/{owner}");
+    let page = catalog.pages.iter().find(|p| p.id == id).unwrap();
+    (page.label.clone(), page.icon.clone())
+}
+
+/// A schema file of `app.a` with `extra` after its owner and `layout` after
+/// its settings.
+fn named(extra: &str, layout: &str) -> Vec<SchemaFile> {
+    let place = if layout.is_empty() {
+        ""
+    } else {
+        ", place: main"
+    };
+    let setting = format!("  - {{key: size, type: int, default: 1, min: 0, max: 9{place}}}\n");
+    let text = format!("version: 1\nowner: app.a\n{extra}settings:\n{setting}{layout}");
+    let data = text.into_bytes();
+    vec![SchemaFile {
+        name: "settings.yaml".into(),
+        data,
+    }]
+}
+
+const ENTRY: &str = "layout:\n  - page: x\n    label: Entry\n    icon: star\n    sections: [{id: main, label: Main}]\n";
+
+#[test]
+fn the_page_takes_the_name_and_the_icon_of_the_manifest_after_its_own() {
+    let mut engine = fresh();
+    engine
+        .register("app.a", ALL_USERS, named("", ""), "Alpha", "icons/a.svg")
+        .unwrap();
+    assert_eq!(
+        page(&engine, "app.a"),
+        ("Alpha".into(), "icons/a.svg".into())
+    );
+
+    let own = named("name: Beta\nicon: moon\n", "");
+    engine
+        .register("app.a", ALL_USERS, own, "Alpha", "i.svg")
+        .unwrap();
+    assert_eq!(page(&engine, "app.a"), ("Beta".into(), "moon".into()));
+
+    let entry = named("name: Beta\nicon: moon\n", ENTRY);
+    engine
+        .register("app.a", ALL_USERS, entry, "Alpha", "i.svg")
+        .unwrap();
+    assert_eq!(page(&engine, "app.a"), ("Entry".into(), "star".into()));
+}
+
+#[test]
+fn a_page_with_no_name_in_the_manifest_is_named_by_its_owner_and_has_no_icon() {
+    let mut engine = fresh();
+    engine
+        .register("app.a", ALL_USERS, named("", ""), "", "")
+        .unwrap();
+    assert_eq!(page(&engine, "app.a"), ("app.a".into(), String::new()));
+}
+
+#[test]
+fn the_name_of_the_manifest_is_cut_at_a_character_boundary_to_160_bytes() {
+    let mut engine = fresh();
+    let name = "é".repeat(100);
+    engine
+        .register("app.a", ALL_USERS, named("", ""), &name, "")
+        .unwrap();
+
+    let (label, _) = page(&engine, "app.a");
+    assert_eq!(label.len(), 160);
+    assert!(label.chars().all(|c| c == 'é'));
+}
+
+#[test]
+fn the_name_and_the_icon_of_a_registered_schema_come_back_at_the_next_start() {
+    let fake = Fake::default();
+    let mut engine = Engine::new(Store::default(), Box::new(fake.clone()));
+    engine
+        .register("app.a", ALL_USERS, named("", ""), "Alpha", "icons/a.svg")
+        .unwrap();
+    let store = fake.written.borrow().last().unwrap().clone();
+
+    let mut restarted = Engine::new(store, Box::new(Fake::default()));
+    restarted.load_registered();
+    assert_eq!(
+        page(&restarted, "app.a"),
+        ("Alpha".into(), "icons/a.svg".into())
+    );
+}
+
+#[test]
+fn the_page_of_a_base_copy_takes_the_name_and_the_icon_that_are_set_for_it() {
+    let mut engine = fresh();
+    let base = named("", "").remove(0).data;
+    assert!(engine.load_base("app.a", &base, &[]));
+    assert_eq!(page(&engine, "app.a"), ("app.a".into(), String::new()));
+
+    engine.set_manifest("app.a", ALL_USERS, "Clock", "icons/clock.svg");
+    assert_eq!(
+        page(&engine, "app.a"),
+        ("Clock".into(), "icons/clock.svg".into())
+    );
+}

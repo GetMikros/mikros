@@ -199,6 +199,16 @@ impl Engine {
         true
     }
 
+    /// Keeps the `name` and the `icon` of the package manifest with the
+    /// schema of `owner` for `user` (MIKSPEC-0107.R21).
+    pub fn set_manifest(&mut self, owner: &str, user: u32, name: &str, icon: &str) {
+        let list = self.schemas.get_mut(owner);
+        if let Some(r) = list.and_then(|l| l.iter_mut().find(|r| r.user == user)) {
+            r.name = name.to_owned();
+            r.icon = icon.to_owned();
+        }
+    }
+
     /// Keeps `translations` with the schema of `owner` for `user`.
     fn set_translations(&mut self, owner: &str, user: u32, translations: Vec<(String, Vec<u8>)>) {
         let list = self.schemas.get_mut(owner);
@@ -281,6 +291,7 @@ impl Engine {
                 let version = schema.schema_version;
                 self.install(owner, user, declared, version, text, Some(schema));
                 self.set_translations(owner, user, kept);
+                self.set_manifest(owner, user, &registered.name, &registered.icon);
             }
         }
     }
@@ -347,6 +358,7 @@ impl Engine {
         let version = schema.schema_version;
         self.install(owner, user, declared, version, text, Some(schema));
         self.set_translations(owner, user, kept);
+        self.set_manifest(owner, user, name, icon);
         Ok(())
     }
 

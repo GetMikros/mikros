@@ -565,6 +565,19 @@ fn push_entry(catalog: &mut Catalog, p: &Placed<'_>, item: &Item<'_>, order: u32
     }
 }
 
+/// The most bytes of the name of a manifest that a page takes
+/// (MIKSPEC-0107.R21).
+const NAME_MAX: usize = 160;
+
+/// `text` cut at a character boundary to at most `max` bytes.
+fn cut(text: &str, max: usize) -> &str {
+    let mut end = max.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 impl Engine {
     /// The catalog of every schema that applies to every user, with the
     /// version that the store holds (MIKSPEC-0108.R25, MIKSPEC-0107.R19).
@@ -599,7 +612,23 @@ impl Engine {
             true => (false, format!("{}.yaml", o.name)),
             false => (true, o.name.to_owned()),
         });
-        let fallback = |owner: &str| (owner.to_owned(), String::new());
+
+        let manifests: BTreeMap<&str, (&str, &str)> = self
+            .schemas
+            .iter()
+            .filter_map(|(owner, list)| {
+                let record = list.iter().find(|r| r.user == ALL_USERS)?;
+                Some((owner.as_str(), (record.name.as_str(), record.icon.as_str())))
+            })
+            .collect();
+        // The name and the icon of the manifest, and else the owner and no
+        // icon (MIKSPEC-0107.R21).
+        let fallback = |owner: &str| {
+            let (name, icon) = manifests.get(owner).copied().unwrap_or_default();
+            let name = cut(name, NAME_MAX);
+            let name = if name.is_empty() { owner } else { name };
+            (name.to_owned(), icon.to_owned())
+        };
         build(&Input {
             version,
             pages: self.pages.as_deref(),

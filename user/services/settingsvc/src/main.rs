@@ -10,6 +10,7 @@ mod announce;
 mod codec;
 mod crc;
 mod disk;
+mod manifest;
 mod reason;
 #[cfg(target_os = "mikros")]
 mod service;

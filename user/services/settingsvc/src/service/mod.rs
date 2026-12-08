@@ -13,7 +13,7 @@ mod state;
 mod stop;
 
 use crate::disk::Disk;
-use mikros_prefs::engine::{Engine, Persist, WriteError};
+use mikros_prefs::engine::{ALL_USERS, Engine, Persist, WriteError};
 use mikros_prefs::store::Store;
 use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
@@ -185,7 +185,15 @@ pub fn load_base_copy(engine: &mut Engine, app: &str) -> bool {
     }
     let folder = Path::new(APPS_FOLDER).join(app);
     match std::fs::read(folder.join("settings.yaml")) {
-        Ok(bytes) => engine.load_base(app, &bytes, &crate::translations::read(&folder)),
+        Ok(bytes) => {
+            let taken = engine.load_base(app, &bytes, &crate::translations::read(&folder));
+            if taken {
+                // The name and the icon of its page (MIKSPEC-0107.R21).
+                let (name, icon) = crate::manifest::read(&folder);
+                engine.set_manifest(app, ALL_USERS, &name, &icon);
+            }
+            taken
+        }
         Err(_) => false,
     }
 }
