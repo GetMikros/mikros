@@ -42,6 +42,14 @@ pub struct State {
     told: Told,
 }
 
+/// What a watch is sent: the entries of the keys of one owner, or all of
+/// those under its prefix, with an origin.
+#[derive(Clone, Copy)]
+struct Sending<'a> {
+    owner: Option<&'a str>,
+    origin: Origin,
+}
+
 pub type Shared = Rc<RefCell<State>>;
 
 impl State {
@@ -207,9 +215,12 @@ impl State {
         }
     }
 
-    /// Sends each watch of the users that the schema of `owner` for `changed`
-    /// now applies to, or no longer applies to, the entries of its prefix as
-    /// for a new watch (MIKSPEC-0108.R27).
+    /// Sends each watch of the connections of the users that the schema of
+    /// `owner` for `changed` now applies to, or no longer applies to, that a
+    /// key of the owner starts with the prefix of, the entries of the keys
+    /// of the owner under it that are served now, as for a new watch but
+    /// with the origin `OTHER`, and nothing to any other watch
+    /// (MIKSPEC-0108.R30).
     pub fn schema_changed(&mut self, owner: &str, changed: u32) {
         let all: Vec<(u64, u32, bool)> = self
             .connections
@@ -222,9 +233,13 @@ impl State {
                 continue;
             }
             for watch in self.watches.of_connection(id) {
+                let to = Sending {
+                    owner: Some(owner),
+                    origin: Origin::Other,
+                };
                 match admin {
-                    true => self.send_initial_admin(id, watch),
-                    false => self.send_initial(id, watch),
+                    true => self.send_admin(id, watch, to),
+                    false => self.send_prefs(id, watch, to),
                 }
             }
         }
@@ -234,10 +249,32 @@ impl State {
     /// administrator's connection `id`, in the order of the keys, in events
     /// of at most 32 (MIKSPEC-0108.R10).
     pub fn send_initial_admin(&mut self, id: u64, watch: u64) {
+        let to = Sending {
+            owner: None,
+            origin: Origin::Initial,
+        };
+        self.send_admin(id, watch, to);
+    }
+
+    /// Sends every entry of the prefix of the watch `watch` of the
+    /// connection `id`, as a new watch gets them.
+    pub fn send_initial(&mut self, id: u64, watch: u64) {
+        let to = Sending {
+            owner: None,
+            origin: Origin::Initial,
+        };
+        self.send_prefs(id, watch, to);
+    }
+
+    /// Sends the entries of the watch of an administrator's connection, of
+    /// the keys of one owner only when `to` names it, and none when there
+    /// are none.
+    fn send_admin(&mut self, id: u64, watch: u64, to: Sending<'_>) {
         let Some((prefix, user)) = self.watches.prefix(watch).map(|(p, u)| (p.to_string(), u))
         else {
             return;
         };
+
         let Some(Peer::Admin(server)) = self.connections.get(&id).map(|c| &c.peer) else {
             return;
         };
@@ -245,8 +282,15 @@ impl State {
             return;
         };
 
-        self.lost.remove(&(id, watch));
-        let entries = self.engine.admin_entries(user, &prefix);
+        let entries = match to.owner {
+            None => {
+                self.lost.remove(&(id, watch));
+                self.engine.admin_entries(user, &prefix)
+            }
+            Some(_) if self.lost.contains(&(id, watch)) => return,
+            Some(owner) => self.engine.admin_owner_entries(user, owner, &prefix),
+        };
+
         for chunk in entries.chunks(32) {
             let wire: Vec<AdminEntry> = chunk
                 .iter()
@@ -262,7 +306,7 @@ impl State {
                 .collect();
             let sent = server
                 .server()
-                .send_on_changed(watch, wire, origin_out(Origin::Initial));
+                .send_on_changed(watch, wire, origin_out(to.origin));
             if matches!(sent, Err(e) if e != mikros_rt::interfaces::__midl::Error::Closed) {
                 self.lost.insert((id, watch));
                 return;
@@ -270,9 +314,9 @@ impl State {
         }
     }
 
-    /// Sends every entry of the prefix of the watch `watch` of the
-    /// connection `id`, as a new watch gets them.
-    pub fn send_initial(&mut self, id: u64, watch: u64) {
+    /// Sends the entries of the watch of an app's connection, of the keys of
+    /// one owner only when `to` names it, and none when there are none.
+    fn send_prefs(&mut self, id: u64, watch: u64, to: Sending<'_>) {
         let Some((prefix, _)) = self.watches.prefix(watch).map(|(p, u)| (p.to_string(), u)) else {
             return;
         };
@@ -282,17 +326,23 @@ impl State {
         let relative = prefix
             .strip_prefix(&format!("{}/", client.app))
             .unwrap_or("");
-        let Ok(groups) = watch::initial(&mut self.engine, &client, relative) else {
+        let groups = match to.owner {
+            None => watch::initial(&mut self.engine, &client, relative),
+            Some(owner) => watch::initial_of_owner(&mut self.engine, &client, owner, relative),
+        };
+        let Ok(groups) = groups else {
             return;
         };
 
-        self.lost.remove(&(id, watch));
+        if to.owner.is_none() {
+            self.lost.remove(&(id, watch));
+        }
         for entries in groups {
             self.send(Event {
                 connection: id,
                 watch,
                 entries,
-                origin: Origin::Initial,
+                origin: to.origin,
             });
         }
     }

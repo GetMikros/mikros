@@ -182,6 +182,22 @@ impl Watches {
     }
 }
 
+/// The events of the entries that a watch of `client` gets for the keys of
+/// `owner` when the schema that applies to its user changes: those of
+/// `initial` when the client is the owner, and none for a client of another
+/// app, whose prefix no key of the owner starts with (MIKSPEC-0108.R30).
+pub fn initial_of_owner(
+    engine: &mut Engine,
+    client: &Client,
+    owner: &str,
+    prefix: &str,
+) -> Result<Vec<Vec<Entry>>, Error> {
+    match client.app == owner {
+        true => initial(engine, client, prefix),
+        false => Ok(Vec::new()),
+    }
+}
+
 /// The events of entries that a new watch gets, which hold every entry whose
 /// key starts with `prefix`, at most 32 in each, in the order of the keys
 /// (MIKSPEC-0108.R10).

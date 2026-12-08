@@ -112,6 +112,41 @@ fn a_schema_for_every_user_changes_what_applies_to_the_users_without_their_own()
 }
 
 #[test]
+fn a_watch_of_an_administrator_gets_the_keys_of_the_owner_under_its_prefix_only() {
+    let (mut engine, _) = fresh();
+    register(&mut engine, "app.a", ALL_USERS, "size", 9);
+    register(&mut engine, "app.b", ALL_USERS, "size", 9);
+
+    let keys = |engine: &mut Engine, prefix: &str| -> Vec<String> {
+        let found = engine.admin_owner_entries(1, "app.a", prefix);
+        found.into_iter().map(|(key, _)| key).collect()
+    };
+    assert_eq!(keys(&mut engine, ""), ["app.a/size"]);
+    assert_eq!(keys(&mut engine, "app.a/"), ["app.a/size"]);
+    assert_eq!(keys(&mut engine, "app.a/si"), ["app.a/size"]);
+    // A watch of another owner's keys, or of keys that the owner has none
+    // of, gets nothing.
+    assert!(keys(&mut engine, "app.b/").is_empty());
+    assert!(keys(&mut engine, "app.a/other").is_empty());
+}
+
+#[test]
+fn a_watch_of_an_app_gets_entries_only_for_its_own_keys() {
+    let (mut engine, _) = fresh();
+    register(&mut engine, "app.a", ALL_USERS, "size", 9);
+    register(&mut engine, "app.b", ALL_USERS, "size", 9);
+
+    let own = client(1, "app.a");
+    let groups = watch::initial_of_owner(&mut engine, &own, "app.a", "").unwrap();
+    let keys: Vec<String> = groups.into_iter().flatten().map(|e| e.key).collect();
+    assert_eq!(keys, ["size"]);
+
+    // A change of the schema of another owner is no business of this watch.
+    let none = watch::initial_of_owner(&mut engine, &own, "app.b", "").unwrap();
+    assert!(none.is_empty());
+}
+
+#[test]
 fn get_schema_fails_when_no_schema_applies_to_the_user() {
     let (mut engine, _) = fresh();
     register(&mut engine, "app.a", 1, "size", 9);

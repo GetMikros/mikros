@@ -101,6 +101,20 @@ impl Engine {
             .collect()
     }
 
+    /// The entries of `admin_entries` that are keys of `owner`, for a watch
+    /// whose prefix a key of the owner starts with (MIKSPEC-0108.R30).
+    pub fn admin_owner_entries(
+        &mut self,
+        user: u32,
+        owner: &str,
+        prefix: &str,
+    ) -> Vec<(String, Option<(Value, Source)>)> {
+        let own = format!("{owner}/");
+        let mut entries = self.admin_entries(user, prefix);
+        entries.retain(|(key, _)| key.starts_with(&own));
+        entries
+    }
+
     /// `Owners`: the owners that have a schema that applies to `user`, the
     /// one registered for the user or the one for every user, that sort
     /// after `after`, at most 32, and whether none follows
