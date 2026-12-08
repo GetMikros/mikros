@@ -12,8 +12,8 @@ use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::ServerEnd;
 use mikros_rt::interfaces::mikros::service::ClientIdentity;
 use mikros_rt::interfaces::mikros::settings::{
-    Admin, AdminAsyncServer, AdminGetL10nResponse, AdminGetManyResponse, AdminGetResponse,
-    AdminGetSchemaResponse, AdminListResponse, AdminOwnersResponse, AdminRequest,
+    Admin, AdminAsyncServer, AdminGetCatalogResponse, AdminGetL10nResponse, AdminGetManyResponse,
+    AdminGetResponse, AdminGetSchemaResponse, AdminListResponse, AdminOwnersResponse, AdminRequest,
     AdminResetDefaultResponse, AdminResetResponse, AdminSetDefaultResponse, AdminSetResponse,
     AdminUnwatchResponse, AdminWatchResponse, SettingsError,
 };
@@ -178,6 +178,30 @@ impl Session {
         Ok(AdminGetSchemaResponse { schema, size })
     }
 
+    /// The version of the catalog, and the catalog unless `known` is that
+    /// version (MIKSPEC-0108.R20).
+    fn catalog(&self, known: u64) -> Result<AdminGetCatalogResponse, SettingsError> {
+        let (version, bytes) = self
+            .state
+            .borrow_mut()
+            .catalog()
+            .ok_or(SettingsError::Unavailable)?;
+        if version == known {
+            return Ok(AdminGetCatalogResponse {
+                version,
+                catalog: None,
+                size: 0,
+            });
+        }
+
+        let catalog = memory::make(&bytes).ok_or(SettingsError::NoResources)?;
+        Ok(AdminGetCatalogResponse {
+            version,
+            catalog: Some(catalog),
+            size: bytes.len() as u64,
+        })
+    }
+
     /// The translation file of the language `tag` with the strings of the
     /// ids of `owner` (MIKSPEC-0108.R12).
     fn l10n(&self, owner: &str, tag: &str) -> Result<AdminGetL10nResponse, SettingsError> {
@@ -315,8 +339,7 @@ pub async fn serve(
 
             AdminRequest::GetL10n(r, reply) => reply.reply(s, me.l10n(&r.owner, &r.tag)),
 
-            // The catalog is not built yet.
-            AdminRequest::GetCatalog(_, reply) => reply.reply(s, Err(SettingsError::Unavailable)),
+            AdminRequest::GetCatalog(r, reply) => reply.reply(s, me.catalog(r.version)),
         };
     }
 

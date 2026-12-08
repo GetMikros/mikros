@@ -101,6 +101,20 @@ fn value_type_out(kind: &Kind) -> wire::ValueType {
     }
 }
 
+pub fn scope_out(scope: Scope) -> wire::Scope {
+    match scope {
+        Scope::User => wire::Scope::User,
+        Scope::System => wire::Scope::System,
+    }
+}
+
+pub fn protection_out(protection: Protection) -> wire::Protection {
+    match protection {
+        Protection::Open => wire::Protection::Open,
+        Protection::Admin => wire::Protection::Admin,
+    }
+}
+
 /// What `Get` and `List` say of a key.
 pub fn key_info_out(info: &KeyInfo) -> wire::KeyInfo {
     let def = &info.def;
@@ -111,14 +125,8 @@ pub fn key_info_out(info: &KeyInfo) -> wire::KeyInfo {
 
     wire::KeyInfo {
         key: def.key.clone(),
-        scope: match def.scope {
-            Scope::User => wire::Scope::User,
-            Scope::System => wire::Scope::System,
-        },
-        protection: match def.protection {
-            Protection::Open => wire::Protection::Open,
-            Protection::Admin => wire::Protection::Admin,
-        },
+        scope: scope_out(def.scope),
+        protection: protection_out(def.protection),
         hidden: def.hidden,
         owner_backed: def.owner_backed,
         r#type: value_type_out(&def.kind),

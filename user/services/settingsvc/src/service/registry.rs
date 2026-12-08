@@ -59,6 +59,7 @@ pub async fn serve(
                 } else {
                     Err(SettingsError::NotAllowed)
                 };
+                state.borrow_mut().announce_catalog();
                 reply.reply(s, result.map(|()| RegistryRegisterSchemaResponse {}))
             }
 
@@ -75,6 +76,7 @@ pub async fn serve(
                 } else {
                     Err(SettingsError::NotAllowed)
                 };
+                state.borrow_mut().announce_catalog();
                 reply.reply(s, result.map(|()| RegistryUnregisterSchemaResponse {}))
             }
 
@@ -85,6 +87,7 @@ pub async fn serve(
                 } else {
                     Err(SettingsError::NotAllowed)
                 };
+                state.borrow_mut().announce_catalog();
                 reply.reply(s, result.map(|()| RegistryUserRemovedResponse {}))
             }
         };

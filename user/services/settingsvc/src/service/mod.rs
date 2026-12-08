@@ -4,6 +4,7 @@
 
 mod admin;
 mod broker;
+mod catalog;
 mod convert;
 mod memory;
 mod preferences;
@@ -69,6 +70,9 @@ fn engine() -> Engine {
             }
             let mut engine = Engine::new(recovered.store, Box::new(recovered.disk));
             load_schemas(&mut engine);
+            // A registration whose catalog would not fit its message fails
+            // (MIKSPEC-0108.R14).
+            engine.set_catalog_limit(Box::new(|c| catalog::encode(c).is_some()));
             engine
         }
         Err(e) => {

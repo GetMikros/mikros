@@ -1,6 +1,7 @@
 //! What the connections share: the settings, the watches, and the
 //! connections that events go to (MIKSPEC-0108.R10).
 
+use super::catalog::encode;
 use super::convert::{admin_entries_out, entries_out, origin_out};
 use mikros_prefs::engine::{Client, Engine, Entry, Notice};
 use mikros_prefs::rate::Rate;
@@ -33,6 +34,11 @@ pub struct State {
     /// The watches that an event could not be queued for, which get every
     /// entry of their prefix again (MIKSPEC-0108.R10).
     lost: BTreeSet<(u64, u64)>,
+    /// The catalog as its message, for the version that it was built for,
+    /// none when it does not fit (MIKSPEC-0108.R20).
+    catalog: Option<(u64, Option<Rc<Vec<u8>>>)>,
+    /// The version of the catalog that the administrators were told of.
+    announced: u64,
 }
 
 pub type Shared = Rc<RefCell<State>>;
@@ -40,6 +46,8 @@ pub type Shared = Rc<RefCell<State>>;
 impl State {
     pub fn new(engine: Engine) -> State {
         State {
+            announced: engine.catalog_version(),
+            catalog: None,
             engine,
             watches: Watches::default(),
             connections: BTreeMap::new(),
@@ -112,6 +120,40 @@ impl State {
         // A closed channel is not a loss: its connection ends.
         if matches!(sent, Some(Err(e)) if e != mikros_rt::interfaces::__midl::Error::Closed) {
             self.lost.insert(key);
+        }
+    }
+
+    /// The message of the catalog and its version. It is built when the
+    /// version of the engine is not the one that was built for, and not for
+    /// each request (MIKSPEC-0108.R20).
+    pub fn catalog(&mut self) -> Option<(u64, Rc<Vec<u8>>)> {
+        let version = self.engine.catalog_version();
+        if !matches!(&self.catalog, Some((built, _)) if *built == version) {
+            let bytes = encode(&self.engine.catalog()).map(Rc::new);
+            if bytes.is_none() {
+                mikros_rt::log!(Error, "settingsvc: the catalog does not fit its message");
+            }
+            self.catalog = Some((version, bytes));
+        }
+        let (_, bytes) = self.catalog.as_ref()?;
+        bytes.clone().map(|bytes| (version, bytes))
+    }
+
+    /// Tells the administrators that the version of the catalog is not the
+    /// one that they were told of (MIKSPEC-0108.R20).
+    pub fn announce_catalog(&mut self) {
+        let version = self.engine.catalog_version();
+        if version == self.announced {
+            return;
+        }
+        self.announced = version;
+
+        for connection in self.connections.values() {
+            if let Peer::Admin(server) = &connection.peer
+                && let Some(server) = server.upgrade()
+            {
+                let _ = server.server().send_on_catalog_changed(version);
+            }
         }
     }
 
