@@ -1,5 +1,5 @@
 //! The schemas of the owners (MIKSPEC-0108.R3, MIKSPEC-0108.R26,
-//! MIKSPEC-0108.R18, MIKSPEC-0108.R28): the ones that the system image
+//! MIKSPEC-0108.R18, MIKSPEC-0108.R29): the ones that the system image
 //! declares, and the ones that the registry registers.
 
 use super::{ALL_USERS, CatalogLimit, Declared, Engine, Error, Registered, WriteError};
@@ -24,7 +24,7 @@ const SETTINGS_APP: &str = "system.mikros.settings";
 
 impl Engine {
     /// The version of the catalog, which is greater after every start and
-    /// every change of the schemas (MIKSPEC-0108.R28).
+    /// every change of the schemas (MIKSPEC-0108.R29).
     #[allow(dead_code)]
     pub fn catalog_version(&self) -> u64 {
         self.catalog_version
@@ -72,7 +72,7 @@ impl Engine {
     /// Writes `version` to the file of the version of the catalog and
     /// makes it the version, as the generation of a change that grows it is
     /// written only after it, and fails as a generation does when it cannot
-    /// (MIKSPEC-0108.R28). A version that was written is not used again.
+    /// (MIKSPEC-0108.R29). A version that was written is not used again.
     fn write_catalog_version(&mut self, version: u64) -> Result<(), Error> {
         match self.persist.write_version(version) {
             Ok(()) => {
@@ -385,7 +385,7 @@ impl Engine {
             icon: icon.to_owned(),
         });
         // The catalog holds the schemas for every user only
-        // (MIKSPEC-0108.R28).
+        // (MIKSPEC-0108.R29).
         let version = match user {
             ALL_USERS => self.catalog_version + 1,
             _ if per_user_fits(&next.schemas, user) => self.catalog_version,
@@ -448,7 +448,7 @@ impl Engine {
     /// Whether the schema that applies to `user` for `owner` changed when the
     /// schema of `owner` for `changed` was registered or removed: for one
     /// user it is that user, and for every user it is each user that has no
-    /// schema of its own for the owner (MIKSPEC-0108.R27).
+    /// schema of its own for the owner (MIKSPEC-0108.R30).
     pub fn applying_changed(&self, owner: &str, changed: u32, user: u32) -> bool {
         if changed != ALL_USERS {
             return user == changed;

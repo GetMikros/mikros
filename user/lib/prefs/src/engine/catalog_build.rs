@@ -380,7 +380,7 @@ fn place_owner<'a>(owner: &'a Owner<'a>, file: usize, pages_read: bool) -> Vec<P
     placed
 }
 
-/// The catalog of `input` (MIKSPEC-0108.R28).
+/// The catalog of `input` (MIKSPEC-0108.R29).
 pub fn build(input: &Input<'_>) -> Catalog {
     let pages_read = input.pages.is_some();
     let mut catalog = Catalog {
@@ -580,7 +580,7 @@ fn cut(text: &str, max: usize) -> &str {
 
 impl Engine {
     /// The catalog of every schema that applies to every user, with the
-    /// version that the store holds (MIKSPEC-0108.R28, MIKSPEC-0107.R19).
+    /// version that the store holds (MIKSPEC-0108.R29, MIKSPEC-0107.R19).
     pub fn catalog(&self) -> Catalog {
         self.catalog_at(self.catalog_version)
     }

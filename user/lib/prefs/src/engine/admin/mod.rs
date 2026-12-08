@@ -118,7 +118,7 @@ impl Engine {
     /// `Owners`: the owners that have a schema that applies to `user`, the
     /// one registered for the user or the one for every user, that sort
     /// after `after`, at most 32, and whether none follows
-    /// (MIKSPEC-0108.R27).
+    /// (MIKSPEC-0108.R30).
     pub fn owners(&self, user: u32, after: &str) -> (Vec<String>, bool) {
         let applies = |r: &Registered| r.user == user || r.user == ALL_USERS;
         let mut owners: Vec<String> = self

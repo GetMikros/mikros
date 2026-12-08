@@ -1,7 +1,7 @@
 //! The generations of the store in a folder (MIKSPEC-0108.R4,
 //! MIKSPEC-0108.R5): `data.<n>` holds the whole store, a change is written
 //! as a new generation and only then answered. The version of the catalog is
-//! in the file `catalog.version` beside them (MIKSPEC-0108.R28).
+//! in the file `catalog.version` beside them (MIKSPEC-0108.R29).
 
 use crate::codec::{self, Bad};
 use crate::crc::crc32c;
@@ -63,7 +63,7 @@ pub struct Recovered {
     pub disk: Disk,
     pub store: Store,
     /// The version of the catalog that the file holds, none when it is
-    /// missing or its checksum fails (MIKSPEC-0108.R28).
+    /// missing or its checksum fails (MIKSPEC-0108.R29).
     pub version: Option<u64>,
     /// Whether the folder held no generation, bad generation or version
     /// file once the temporary files were deleted, as a new or wiped folder
@@ -176,7 +176,7 @@ impl Disk {
     }
 
     /// Writes the version of the catalog, which is durable when this
-    /// returns (MIKSPEC-0108.R28).
+    /// returns (MIKSPEC-0108.R29).
     pub fn write_version(&mut self, version: u64) -> Result<(), WriteError> {
         let temp = self.dir.join(VERSION_TEMP);
         let last = self.dir.join(VERSION_FILE);

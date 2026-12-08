@@ -1,5 +1,5 @@
 //! The version of the catalog, which a file of its own holds and which does
-//! not fall when the store is recovered (MIKSPEC-0108.R28).
+//! not fall when the store is recovered (MIKSPEC-0108.R29).
 
 use super::support::*;
 use super::*;

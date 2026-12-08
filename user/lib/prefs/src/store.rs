@@ -29,7 +29,7 @@ pub struct Registered {
 /// The whole store, which a generation holds.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Store {
-    /// The version of the catalog, which only grows (MIKSPEC-0108.R28).
+    /// The version of the catalog, which only grows (MIKSPEC-0108.R29).
     pub catalog_version: u64,
     /// The system defaults that an administrator set for every user.
     pub defaults: Values,

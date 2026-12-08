@@ -99,7 +99,7 @@ pub trait Persist: Send {
     fn write(&mut self, store: &Store) -> Result<(), WriteError>;
 
     /// Writes the version of the catalog, outside the generations, which
-    /// is durable when this returns (MIKSPEC-0108.R28).
+    /// is durable when this returns (MIKSPEC-0108.R29).
     fn write_version(&mut self, version: u64) -> Result<(), WriteError>;
 }
 
@@ -151,7 +151,7 @@ pub struct Engine {
     /// (MIKSPEC-0108.R26).
     limit: Option<CatalogLimit>,
     /// The version of the catalog, which the file `catalog.version` holds
-    /// and not the generations (MIKSPEC-0108.R28).
+    /// and not the generations (MIKSPEC-0108.R29).
     catalog_version: u64,
     /// Whether the file `catalog.version` holds the version in use, which a
     /// start that could not write it leaves false until a change that grows

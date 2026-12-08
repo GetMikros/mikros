@@ -1,5 +1,5 @@
 //! The schema that applies to a user: the one registered for the user, else
-//! the one for every user, else the base copy (MIKSPEC-0108.R27).
+//! the one for every user, else the base copy (MIKSPEC-0108.R30).
 
 use super::support::*;
 use super::*;

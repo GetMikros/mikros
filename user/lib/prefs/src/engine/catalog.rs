@@ -1,7 +1,7 @@
 //! The catalog of the settings in plain Rust: the tables of the type
 //! `Catalog` of MIKSPEC-0107.R15 with the same members, so that the service
 //! copies each field to the message and nothing else is left to it
-//! (MIKSPEC-0108.R28). The catalog is built in `build`.
+//! (MIKSPEC-0108.R29). The catalog is built in `build`.
 
 use mikros_schema::{Condition, OwnerMethod, Protection, Scope, View};
 
