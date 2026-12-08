@@ -87,13 +87,9 @@ impl Engine {
     pub fn load_system(&mut self, owner: &str, bytes: &[u8]) {
         if let Some(schema) = self.read(owner, true, None, bytes) {
             let declared = Engine::declared(&schema);
-            self.install(
-                owner,
-                ALL_USERS,
-                declared,
-                schema.schema_version,
-                bytes.to_vec(),
-            );
+            let version = schema.schema_version;
+            let text = bytes.to_vec();
+            self.install(owner, ALL_USERS, declared, version, text, Some(schema));
             if let Some(list) = self.schemas.get_mut(owner) {
                 list.iter_mut().for_each(|r| r.first_party = true);
             }
@@ -188,7 +184,14 @@ impl Engine {
         let declared = Engine::declared(&schema);
         let version = schema.schema_version;
 
-        self.install(app, ALL_USERS, declared, version, bytes.to_vec());
+        self.install(
+            app,
+            ALL_USERS,
+            declared,
+            version,
+            bytes.to_vec(),
+            Some(schema),
+        );
         self.set_translations(app, ALL_USERS, kept);
         true
     }
@@ -272,7 +275,8 @@ impl Engine {
                 let (owner, user) = (&registered.owner, registered.user);
                 let kept =
                     self.valid_translations(owner, &schema, &translations_in(&registered.files));
-                self.install(owner, user, declared, schema.schema_version, text);
+                let version = schema.schema_version;
+                self.install(owner, user, declared, version, text, Some(schema));
                 self.set_translations(owner, user, kept);
             }
         }
@@ -319,7 +323,8 @@ impl Engine {
 
         self.commit(next)?;
         let declared = Engine::declared(&schema);
-        self.install(owner, user, declared, schema.schema_version, text);
+        let version = schema.schema_version;
+        self.install(owner, user, declared, version, text, Some(schema));
         self.set_translations(owner, user, kept);
         Ok(())
     }

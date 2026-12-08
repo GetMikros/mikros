@@ -75,6 +75,9 @@ struct Registered {
     /// Whether the schema is first-party, whose strings the system image
     /// holds in its translation files for every component.
     first_party: bool,
+    /// The schema as it was read, which the catalog is built from. None
+    /// only in the tests that install a bare set of definitions.
+    parsed: Option<mikros_schema::Schema>,
 }
 
 /// Why a generation could not be written.
@@ -104,6 +107,8 @@ pub struct Notice {
 
 mod admin;
 pub use admin::KeyInfo;
+pub mod catalog;
+mod catalog_build;
 mod schemas;
 mod transient;
 mod write;
@@ -156,6 +161,7 @@ impl Engine {
         declared: Declared,
         version: Option<u64>,
         text: Vec<u8>,
+        parsed: Option<mikros_schema::Schema>,
     ) {
         let list = self.schemas.entry(owner.to_string()).or_default();
         list.retain(|r| r.user != user);
@@ -166,6 +172,7 @@ impl Engine {
             text,
             translations: Vec::new(),
             first_party: false,
+            parsed,
         });
     }
 
@@ -190,7 +197,7 @@ impl Engine {
     /// Makes `declared` the schema of `owner` for `user`, for the tests.
     #[cfg(test)]
     pub fn set_schema(&mut self, owner: &str, user: u32, declared: Declared) {
-        self.install(owner, user, declared, None, Vec::new());
+        self.install(owner, user, declared, None, Vec::new(), None);
     }
 
     /// The schema of `owner` that applies to `user`: the one registered for
