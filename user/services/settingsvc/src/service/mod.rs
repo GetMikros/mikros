@@ -205,6 +205,7 @@ async fn maintain(state: Shared, reactor: Reactor) {
         let notices = state.engine.expire(mikros_rt::objects::now());
         state.deliver(&notices, None);
         state.resend_lost();
+        state.announce_catalog();
         for line in state.engine.take_log() {
             mikros_rt::log!(Warning, "settingsvc: {line}");
         }

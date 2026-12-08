@@ -3,6 +3,7 @@
 
 use super::catalog::encode;
 use super::convert::{admin_entries_out, entries_out, origin_out};
+use crate::announce::Told;
 use mikros_prefs::engine::{Client, Engine, Entry, Notice};
 use mikros_prefs::rate::Rate;
 use mikros_prefs::watch::{self, Event, Origin, Watches};
@@ -37,8 +38,8 @@ pub struct State {
     /// The catalog as its message, for the version that it was built for,
     /// none when it does not fit (MIKSPEC-0108.R25).
     catalog: Option<(u64, Option<Rc<Vec<u8>>>)>,
-    /// The version of the catalog that the administrators were told of.
-    announced: u64,
+    /// The version of the catalog that each administrator was told of.
+    told: Told,
 }
 
 pub type Shared = Rc<RefCell<State>>;
@@ -46,7 +47,7 @@ pub type Shared = Rc<RefCell<State>>;
 impl State {
     pub fn new(engine: Engine) -> State {
         State {
-            announced: engine.catalog_version(),
+            told: Told::default(),
             catalog: None,
             engine,
             watches: Watches::default(),
@@ -63,6 +64,9 @@ impl State {
             client,
             rate: Rate::default(),
         };
+        if matches!(connection.peer, Peer::Admin(_)) {
+            self.told.connect(self.next, self.engine.catalog_version());
+        }
         self.connections.insert(self.next, connection);
         self.next
     }
@@ -76,6 +80,7 @@ impl State {
     pub fn close(&mut self, id: u64) {
         self.watches.close_all(id);
         self.lost.retain(|(c, _)| *c != id);
+        self.told.close(id);
         self.connections.remove(&id);
         let notices = self.engine.connection_closed(id);
         self.deliver(&notices, None);
@@ -140,19 +145,24 @@ impl State {
     }
 
     /// Tells the administrators that the version of the catalog is not the
-    /// one that they were told of (MIKSPEC-0108.R25).
+    /// one that they were told of. An event that cannot be queued is dropped,
+    /// and the latest version is sent when this is called again, which the
+    /// service does every tick (MIKSPEC-0108.R25).
     pub fn announce_catalog(&mut self) {
         let version = self.engine.catalog_version();
-        if version == self.announced {
-            return;
-        }
-        self.announced = version;
 
-        for connection in self.connections.values() {
-            if let Peer::Admin(server) = &connection.peer
-                && let Some(server) = server.upgrade()
-            {
-                let _ = server.server().send_on_catalog_changed(version);
+        for id in self.told.due(version) {
+            let Some(Peer::Admin(server)) = self.connections.get(&id).map(|c| &c.peer) else {
+                continue;
+            };
+            let Some(server) = server.upgrade() else {
+                continue;
+            };
+
+            // A closed channel is not a loss: its connection ends.
+            match server.server().send_on_catalog_changed(version) {
+                Err(e) if e != mikros_rt::interfaces::__midl::Error::Closed => {}
+                _ => self.told.told(id, version),
             }
         }
     }

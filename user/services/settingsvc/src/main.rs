@@ -6,6 +6,7 @@
 #![cfg_attr(target_os = "mikros", feature(mikros_handles))]
 #![cfg_attr(not(target_os = "mikros"), allow(dead_code))]
 
+mod announce;
 mod codec;
 mod crc;
 mod disk;
