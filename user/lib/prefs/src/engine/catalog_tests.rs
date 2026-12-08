@@ -1,5 +1,5 @@
 //! The tests of the catalog: one for each sentence of MIKSPEC-0107.R19 and
-//! MIKSPEC-0107.R18 that says what it holds and in which order.
+//! MIKSPEC-0107.R20 that says what it holds and in which order.
 
 use super::catalog::*;
 use super::support::*;

@@ -1,6 +1,6 @@
 # Access policy of the methods of registry.midl (MIKSPEC-0023.R47).
 # Served only to the package service and the accounts service
-# (MIKSPEC-0108.R14).
+# (MIKSPEC-0108.R24).
 
 Registry.RegisterSchema: data-dependent:settingsvc::service::registry::caller
 Registry.UnregisterSchema: data-dependent:settingsvc::service::registry::caller

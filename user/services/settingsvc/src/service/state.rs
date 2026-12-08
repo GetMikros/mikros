@@ -35,7 +35,7 @@ pub struct State {
     /// entry of their prefix again (MIKSPEC-0108.R10).
     lost: BTreeSet<(u64, u64)>,
     /// The catalog as its message, for the version that it was built for,
-    /// none when it does not fit (MIKSPEC-0108.R20).
+    /// none when it does not fit (MIKSPEC-0108.R25).
     catalog: Option<(u64, Option<Rc<Vec<u8>>>)>,
     /// The version of the catalog that the administrators were told of.
     announced: u64,
@@ -125,7 +125,7 @@ impl State {
 
     /// The message of the catalog and its version. It is built when the
     /// version of the engine is not the one that was built for, and not for
-    /// each request (MIKSPEC-0108.R20).
+    /// each request (MIKSPEC-0108.R25).
     pub fn catalog(&mut self) -> Option<(u64, Rc<Vec<u8>>)> {
         let version = self.engine.catalog_version();
         if !matches!(&self.catalog, Some((built, _)) if *built == version) {
@@ -140,7 +140,7 @@ impl State {
     }
 
     /// Tells the administrators that the version of the catalog is not the
-    /// one that they were told of (MIKSPEC-0108.R20).
+    /// one that they were told of (MIKSPEC-0108.R25).
     pub fn announce_catalog(&mut self) {
         let version = self.engine.catalog_version();
         if version == self.announced {

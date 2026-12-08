@@ -1,5 +1,5 @@
 //! Serving `mikros.settings.Registry` on one connection
-//! (MIKSPEC-0108.R14, MIKSPEC-0108.R18).
+//! (MIKSPEC-0108.R24, MIKSPEC-0108.R18).
 
 use super::convert::error_out;
 use super::memory;
@@ -14,7 +14,7 @@ use mikros_rt::interfaces::mikros::settings::{
     RegistryUnregisterSchemaResponse, RegistryUserRemovedResponse, SettingsError,
 };
 
-/// The only callers (MIKSPEC-0108.R14).
+/// The only callers (MIKSPEC-0108.R24).
 const PACKAGES: &str = "system.pkgsvc";
 const ACCOUNTS: &str = "system.accountsvc";
 

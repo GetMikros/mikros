@@ -179,7 +179,7 @@ impl Session {
     }
 
     /// The version of the catalog, and the catalog unless `known` is that
-    /// version (MIKSPEC-0108.R20).
+    /// version (MIKSPEC-0108.R25).
     fn catalog(&self, known: u64) -> Result<AdminGetCatalogResponse, SettingsError> {
         let (version, bytes) = self
             .state

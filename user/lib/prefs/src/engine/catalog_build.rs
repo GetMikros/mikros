@@ -1,5 +1,5 @@
 //! Building the catalog from the schemas (MIKSPEC-0107.R15,
-//! MIKSPEC-0107.R18, MIKSPEC-0107.R19). The function is pure: what it reads
+//! MIKSPEC-0107.R20, MIKSPEC-0107.R19). The function is pure: what it reads
 //! is in `Input`, and the same input gives the same catalog.
 
 use super::catalog::*;
@@ -19,7 +19,7 @@ pub struct Owner<'a> {
 pub struct Input<'a> {
     pub version: u64,
     /// The pages of `pages.yaml`, none while the file is missing or ignored
-    /// (MIKSPEC-0107.R18).
+    /// (MIKSPEC-0107.R20).
     pub pages: Option<&'a [Page]>,
     /// The owners in the order of the names of their files: the
     /// first-party ones as `<owner>.yaml` and the others after them.
@@ -201,7 +201,7 @@ fn setting_def(setting: &Setting, spot: Spot) -> SettingDef {
 /// The page and the section that `place` names in the file of `owner`:
 /// `<page>/<section>` of the pages that were read in a first-party file, and
 /// a section of the page `apps/<owner>` in another. Empty when there is none
-/// (MIKSPEC-0107.R18).
+/// (MIKSPEC-0107.R20).
 fn location(owner: &Owner<'_>, pages_read: bool, place: Option<&str>) -> (String, String) {
     let none = (String::new(), String::new());
     let Some(place) = place else {
@@ -380,7 +380,7 @@ fn place_owner<'a>(owner: &'a Owner<'a>, file: usize, pages_read: bool) -> Vec<P
     placed
 }
 
-/// The catalog of `input` (MIKSPEC-0108.R20).
+/// The catalog of `input` (MIKSPEC-0108.R25).
 pub fn build(input: &Input<'_>) -> Catalog {
     let pages_read = input.pages.is_some();
     let mut catalog = Catalog {
@@ -400,7 +400,7 @@ pub fn build(input: &Input<'_>) -> Catalog {
     }
 
     // The pages of the third-party schemas follow those of the file, in the
-    // order of their owners compared byte by byte (MIKSPEC-0107.R18).
+    // order of their owners compared byte by byte (MIKSPEC-0107.R20).
     apps.sort_by(|a, b| a.owner.cmp(&b.owner));
     for page in apps {
         let other = placed
@@ -413,7 +413,7 @@ pub fn build(input: &Input<'_>) -> Catalog {
 }
 
 /// The pages of `pages.yaml` and their sections, whose `order` is their
-/// position (MIKSPEC-0107.R18).
+/// position (MIKSPEC-0107.R20).
 fn root_pages(catalog: &mut Catalog, pages: &[Page]) {
     for page in pages {
         catalog.pages.push(PageDef {
@@ -567,7 +567,7 @@ fn push_entry(catalog: &mut Catalog, p: &Placed<'_>, item: &Item<'_>, order: u32
 
 impl Engine {
     /// The catalog of every schema that applies to every user, with the
-    /// version that the store holds (MIKSPEC-0108.R20, MIKSPEC-0107.R19).
+    /// version that the store holds (MIKSPEC-0108.R25, MIKSPEC-0107.R19).
     pub fn catalog(&self) -> Catalog {
         self.catalog_at(self.store.catalog_version)
     }

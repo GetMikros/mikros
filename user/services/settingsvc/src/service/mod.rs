@@ -71,7 +71,7 @@ fn engine() -> Engine {
             let mut engine = Engine::new(recovered.store, Box::new(recovered.disk));
             load_schemas(&mut engine);
             // A registration whose catalog would not fit its message fails
-            // (MIKSPEC-0108.R14).
+            // (MIKSPEC-0108.R24).
             engine.set_catalog_limit(Box::new(|c| catalog::encode(c).is_some()));
             engine
         }
@@ -121,7 +121,7 @@ fn load_system_translations(engine: &mut Engine) {
 
 /// Takes the schemas of the system image and the ones that were
 /// registered, and makes the version of the catalog greater
-/// (MIKSPEC-0107.R1, MIKSPEC-0108.R20).
+/// (MIKSPEC-0107.R1, MIKSPEC-0108.R25).
 fn load_schemas(engine: &mut Engine) {
     // The pages come first: the `place` of a first-party file names them.
     load_system_translations(engine);

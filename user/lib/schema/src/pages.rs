@@ -1,6 +1,6 @@
 //! The root pages of the Settings app, in the file `pages.yaml` of the
 //! system image: its form, its members, its limits and its checks
-//! (MIKSPEC-0107.R18). The catalog (MIKSPEC-0107.R15) and the translations
+//! (MIKSPEC-0107.R20). The catalog (MIKSPEC-0107.R15) and the translations
 //! of the root pages (MIKSPEC-0108.R22) are built from it.
 
 use crate::members::unknown_members;
@@ -56,7 +56,7 @@ pub struct Page {
     pub sections: Vec<PageSection>,
 }
 
-/// The pages of a file, in the order that MIKSPEC-0107.R18 gives, and what
+/// The pages of a file, in the order that MIKSPEC-0107.R20 gives, and what
 /// the check found. There are no pages when it found an error.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Pages {

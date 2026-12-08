@@ -188,7 +188,7 @@ fn a_first_party_place_names_a_section_of_a_page_of_pages_yaml() {
 #[test]
 fn a_first_party_file_is_not_placed_while_pages_yaml_is_missing_or_ignored() {
     // Neither `unknown_page_or_section` nor `key_not_in_layout` applies
-    // (MIKSPEC-0107.R18), so a file with no `place` and one with a `place`
+    // (MIKSPEC-0107.R20), so a file with no `place` and one with a `place`
     // that names no page are both read.
     for extra in ["", ", place: no/such", ", place: nonsense"] {
         let parsed = read_with(&file(extra, ""), None);

@@ -29,7 +29,7 @@ pub struct Source<'a> {
     /// The `schema_version` of the schema that is registered for the owner.
     pub registered_version: Option<u64>,
     /// The pages of `pages.yaml`, which the `place` of a first-party file
-    /// names (MIKSPEC-0107.R18). Without them the file is not checked for
+    /// names (MIKSPEC-0107.R20). Without them the file is not checked for
     /// `unknown_page_or_section` and `key_not_in_layout`, as long as that
     /// file is missing or ignored.
     pub pages: Option<&'a [Page]>,

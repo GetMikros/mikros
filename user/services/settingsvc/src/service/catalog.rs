@@ -1,5 +1,5 @@
 //! The catalog of the engine as the message of `GetCatalog` has it
-//! (MIKSPEC-0107.R15, MIKSPEC-0108.R20): each member is copied, and a text
+//! (MIKSPEC-0107.R15, MIKSPEC-0108.R25): each member is copied, and a text
 //! that is empty, a flag that is false and a list that is empty are left
 //! out of the table.
 

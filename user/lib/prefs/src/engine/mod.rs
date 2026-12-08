@@ -140,7 +140,7 @@ pub struct Engine {
     /// hold the strings of every first-party owner (MIKSPEC-0107.R1).
     system_l10n: BTreeMap<String, Vec<u8>>,
     /// The pages of `pages.yaml`, none when the file is missing or was
-    /// ignored (MIKSPEC-0107.R18), whose ids belong to the Settings app in
+    /// ignored (MIKSPEC-0107.R20), whose ids belong to the Settings app in
     /// a translation file (MIKSPEC-0108.R22).
     pages: Option<Vec<mikros_schema::Page>>,
 }

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 /// The values of keys, by full key.
 pub type Values = BTreeMap<String, Value>;
 
-/// A file of a registered schema (MIKSPEC-0108.R14).
+/// A file of a registered schema (MIKSPEC-0108.R24).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaFile {
     pub name: String,
@@ -25,7 +25,7 @@ pub struct Registered {
 /// The whole store, which a generation holds.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Store {
-    /// The version of the catalog, which only grows (MIKSPEC-0108.R20).
+    /// The version of the catalog, which only grows (MIKSPEC-0108.R25).
     pub catalog_version: u64,
     /// The system defaults that an administrator set for every user.
     pub defaults: Values,

@@ -304,7 +304,7 @@ impl Reader<'_> {
         // As long as `pages.yaml` is missing or ignored there is no page to
         // put a first-party setting into, and neither
         // `unknown_page_or_section` nor `key_not_in_layout` applies to its
-        // file (MIKSPEC-0107.R18).
+        // file (MIKSPEC-0107.R20).
         let placed_by_pages = !self.first_party || p.pages.is_some();
         if self.first_party && placed_by_pages {
             self.check_first_party_places(p);
@@ -378,7 +378,7 @@ impl Reader<'_> {
     }
 
     /// A first-party `place` is `<page>/<section>` of the pages and sections
-    /// of `pages.yaml` (MIKSPEC-0107.R9, MIKSPEC-0107.R18).
+    /// of `pages.yaml` (MIKSPEC-0107.R9, MIKSPEC-0107.R20).
     fn check_first_party_places(&mut self, p: &Placement<'_>) {
         let known = |place: &str| {
             is_page_section(place) && p.pages.is_some_and(|pages| names(pages, place))

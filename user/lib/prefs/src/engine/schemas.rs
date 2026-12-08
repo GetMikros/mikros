@@ -124,7 +124,7 @@ impl Engine {
     /// Takes the pages of `pages.yaml`, which the `place` of the first-party
     /// schemas names and whose ids belong to the Settings app in a
     /// translation file. None when the file is missing or has an error
-    /// (MIKSPEC-0107.R18). They are taken before the schemas of the system
+    /// (MIKSPEC-0107.R20). They are taken before the schemas of the system
     /// image are.
     pub fn set_pages(&mut self, pages: Option<Vec<mikros_schema::Page>>) {
         self.pages = pages;
