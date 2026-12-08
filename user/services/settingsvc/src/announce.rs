@@ -1,5 +1,5 @@
 //! Which administrators were told of which version of the catalog
-//! (MIKSPEC-0108.R25): an event that cannot be queued is dropped, and the
+//! (MIKSPEC-0108.R28): an event that cannot be queued is dropped, and the
 //! latest version is sent once the connection can take an event, without the
 //! versions in between.
 

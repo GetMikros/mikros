@@ -1,6 +1,6 @@
 //! The schemas for one user and for every user, the floor that a base copy
 //! sets for a registration, and the versions of the catalog
-//! (MIKSPEC-0108.R24, MIKSPEC-0108.R25).
+//! (MIKSPEC-0108.R26, MIKSPEC-0108.R28).
 
 use super::support::*;
 use super::*;

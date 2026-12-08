@@ -6,7 +6,7 @@ use std::path::Path;
 
 /// The file of the manifest in the folder of an app.
 const FILE: &str = "manifest.yaml";
-/// The most bytes that `RegisterSchema` takes of each (MIKSPEC-0108.R24).
+/// The most bytes that `RegisterSchema` takes of each (MIKSPEC-0108.R26).
 const MAX: usize = 256;
 
 /// The `name` and the `icon` of the manifest in `app_folder`, with the name

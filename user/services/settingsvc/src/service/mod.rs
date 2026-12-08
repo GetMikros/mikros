@@ -76,7 +76,7 @@ fn engine() -> Engine {
             let mut engine = Engine::new(recovered.store, Box::new(recovered.disk));
             load_schemas(&mut engine, version);
             // A registration whose catalog would not fit its message fails
-            // (MIKSPEC-0108.R24).
+            // (MIKSPEC-0108.R26).
             engine.set_catalog_limit(Box::new(|c| catalog::encode(c).is_some()));
             engine
         }

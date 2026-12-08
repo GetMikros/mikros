@@ -148,7 +148,7 @@ pub struct Engine {
     log: Vec<String>,
     /// Whether a catalog is within the bounds of its message, which the
     /// service gives, and which a registration has to meet
-    /// (MIKSPEC-0108.R24).
+    /// (MIKSPEC-0108.R26).
     limit: Option<CatalogLimit>,
     /// The version of the catalog, which the file `catalog.version` holds
     /// and not the generations (MIKSPEC-0108.R28).
