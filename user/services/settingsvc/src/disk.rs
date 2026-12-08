@@ -65,6 +65,10 @@ pub struct Recovered {
     /// The version of the catalog that the file holds, none when it is
     /// missing or its checksum fails (MIKSPEC-0108.R28).
     pub version: Option<u64>,
+    /// Whether the folder held no generation, bad generation or version
+    /// file once the temporary files were deleted, as a new or wiped folder
+    /// does (MIKSPEC-0108.R29).
+    pub fresh: bool,
     /// The lines to log (MIKSPEC-0108.R5).
     pub log: Vec<String>,
 }
@@ -124,6 +128,9 @@ impl Disk {
         }
         data.sort_unstable_by(|a, b| b.cmp(a));
 
+        // Before a generation that is not good is renamed to `.bad`.
+        let fresh = data.is_empty() && bad.is_empty() && !dir.join(VERSION_FILE).exists();
+
         let next = data.iter().chain(&bad).max().map_or(1, |n| n + 1);
         let mut store = None;
 
@@ -163,6 +170,7 @@ impl Disk {
             },
             store,
             version,
+            fresh,
             log,
         })
     }
@@ -367,6 +375,36 @@ mod tests {
         recovered.disk.write_version(42).unwrap();
         assert_eq!(names(&temp.0), ["catalog.version"]);
         assert_eq!(Disk::open(&temp.0).unwrap().version, Some(42));
+    }
+
+    #[test]
+    fn a_new_folder_and_one_with_only_temporary_files_are_fresh() {
+        let temp = Temp::new();
+        assert!(Disk::open(&temp.0).unwrap().fresh);
+
+        fs::write(temp.0.join("data.4.tmp"), b"half").unwrap();
+        fs::write(temp.0.join(VERSION_TEMP), b"half").unwrap();
+        assert!(Disk::open(&temp.0).unwrap().fresh);
+    }
+
+    #[test]
+    fn a_folder_with_a_generation_a_bad_one_or_a_version_file_is_not_fresh() {
+        for file in ["data.1", "data.2.bad", VERSION_FILE] {
+            let temp = Temp::new();
+            fs::create_dir_all(&temp.0).unwrap();
+            // Whatever the file holds, even what does not verify.
+            fs::write(temp.0.join(file), b"garbage that is long enough").unwrap();
+            assert!(!Disk::open(&temp.0).unwrap().fresh, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_folder_that_was_fresh_is_not_once_a_version_is_written() {
+        let temp = Temp::new();
+        let mut recovered = Disk::open(&temp.0).unwrap();
+        assert!(recovered.fresh);
+        recovered.disk.write_version(1).unwrap();
+        assert!(!Disk::open(&temp.0).unwrap().fresh);
     }
 
     #[test]

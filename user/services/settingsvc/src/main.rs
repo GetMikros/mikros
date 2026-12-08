@@ -14,6 +14,7 @@ mod manifest;
 mod reason;
 #[cfg(target_os = "mikros")]
 mod service;
+mod start;
 mod translations;
 
 #[cfg(target_os = "mikros")]
