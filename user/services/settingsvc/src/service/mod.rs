@@ -13,6 +13,7 @@ mod state;
 mod stop;
 
 use crate::disk::Disk;
+use crate::start;
 use mikros_prefs::engine::{ALL_USERS, Engine, Persist, WriteError};
 use mikros_prefs::store::Store;
 use mikros_rt::exec::{Executor, Reactor};
@@ -72,9 +73,9 @@ fn engine() -> Engine {
             for line in &recovered.log {
                 mikros_rt::log!(Warning, "settingsvc: {line}");
             }
-            let version = recovered.version;
+            let (version, fresh) = (recovered.version, recovered.fresh);
             let mut engine = Engine::new(recovered.store, Box::new(recovered.disk));
-            load_schemas(&mut engine, version);
+            load_schemas(&mut engine, version, fresh);
             // A registration whose catalog would not fit its message fails
             // (MIKSPEC-0108.R26).
             engine.set_catalog_limit(Box::new(|c| catalog::encode(c).is_some()));
@@ -82,7 +83,13 @@ fn engine() -> Engine {
         }
         Err(e) => {
             mikros_rt::log!(Error, "settingsvc: the state folder cannot be opened: {e}");
-            Engine::new(Store::default(), Box::new(Unavailable))
+            // The version cannot be written, so a start takes a random one
+            // and the catalog is served whatever version a client names
+            // (MIKSPEC-0108.R29).
+            let mut engine = Engine::new(Store::default(), Box::new(Unavailable));
+            let random = random_version();
+            let _ = engine.start_catalog(None, random, random);
+            engine
         }
     }
 }
@@ -126,9 +133,9 @@ fn load_system_translations(engine: &mut Engine) {
 
 /// Takes the schemas of the system image and the ones that were
 /// registered, and makes the version of the catalog greater than the one
-/// that its file held, which `previous` is (MIKSPEC-0107.R1,
-/// MIKSPEC-0108.R28).
-fn load_schemas(engine: &mut Engine, previous: Option<u64>) {
+/// that its file held, which `previous` is, with `fresh` saying whether the
+/// state folder was new (MIKSPEC-0107.R1, MIKSPEC-0108.R29).
+fn load_schemas(engine: &mut Engine, previous: Option<u64>, fresh: bool) {
     // The pages come first: the `place` of a first-party file names them.
     load_system_translations(engine);
     if let Ok(entries) = std::fs::read_dir(SHARE_FOLDER) {
@@ -151,9 +158,12 @@ fn load_schemas(engine: &mut Engine, previous: Option<u64>) {
 
     engine.load_registered();
     load_base_copies(engine);
-    // The clock only stands in when the file was missing or not valid.
-    let clock = if previous.is_none() { clock_ms() } else { 0 };
-    if let Err(e) = engine.start_catalog(previous, clock) {
+    // The clock is not read: the standard library reads it through the time
+    // service, which the start must not wait for or depend on
+    // (MIKSPEC-0108.R29), and nothing tells whether it would answer at once.
+    let random = random_version();
+    let without_file = start::without_file(None, fresh, random);
+    if let Err(e) = engine.start_catalog(previous, without_file, random) {
         mikros_rt::log!(
             Warning,
             "settingsvc: the version of the catalog was not written: {e:?}"
@@ -161,26 +171,15 @@ fn load_schemas(engine: &mut Engine, previous: Option<u64>) {
     }
 }
 
-/// The time in milliseconds since 1 January 1970 UTC, which is the version
-/// of the catalog when the file of the version is not there to go on from
-/// (MIKSPEC-0108.R28). The service starts before the time service is
-/// sure to answer, and the standard library panics when the clock cannot be
-/// read, so that is caught and the version is 1, which only a system that
-/// has sent no version has to go on from.
-fn clock_ms() -> u64 {
-    use std::panic::catch_unwind;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    let now = catch_unwind(SystemTime::now)
-        .ok()
-        .and_then(|now| now.duration_since(UNIX_EPOCH).ok());
-    match now {
-        Some(since) => u64::try_from(since.as_millis()).unwrap_or(u64::MAX),
-        None => {
-            mikros_rt::log!(Warning, "settingsvc: the clock cannot be read: version 1");
-            1
-        }
+/// A random version, from the random numbers of the system
+/// (MIKSPEC-0005.R18).
+fn random_version() -> u64 {
+    let mut bytes = [0u8; 8];
+    if mikros_rt::objects::random(&mut bytes).is_err() {
+        mikros_rt::log!(Warning, "settingsvc: no random number: using the clock");
+        bytes = mikros_rt::objects::now().to_le_bytes();
     }
+    start::random_version(u64::from_le_bytes(bytes))
 }
 
 /// Takes the schema of the base copy of each system app that has a

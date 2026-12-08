@@ -31,16 +31,24 @@ impl Engine {
     }
 
     /// Takes the version of the catalog for a start: the one that the file
-    /// held plus one, or `clock_ms`, the time in milliseconds since
-    /// 1 January 1970 UTC, when the file was missing or its checksum failed
-    /// (MIKSPEC-0108.R28). The generation is written with it too. A start
-    /// does not fail when the file cannot be written: the version is the new
-    /// one all the same, so that it is greater than any that was sent, and
-    /// the error is for the caller to log.
-    pub fn start_catalog(&mut self, previous: Option<u64>, clock_ms: u64) -> Result<(), Error> {
-        let version = previous.map_or(clock_ms, |version| version.saturating_add(1));
+    /// held plus one, or `without_file` when the file was missing or its
+    /// checksum failed, and writes it to the file (MIKSPEC-0108.R29). When
+    /// the file cannot be written the version in use is `random`, a number
+    /// that a restart that starts from the file as it was does not give
+    /// again, the file is not current until a change that grows the version
+    /// writes it, and the error is for the caller to log, as a start does not
+    /// fail. The generation is written with the version in use.
+    pub fn start_catalog(
+        &mut self,
+        previous: Option<u64>,
+        without_file: u64,
+        random: u64,
+    ) -> Result<(), Error> {
+        let version = previous.map_or(without_file, |version| version.saturating_add(1));
         let file = self.write_catalog_version(version);
+        let version = if file.is_ok() { version } else { random };
         self.catalog_version = version;
+        self.version_in_file = file.is_ok();
 
         let mut next = self.store.clone();
         next.catalog_version = version;
@@ -51,7 +59,14 @@ impl Engine {
     /// Makes the version of the catalog greater, as a start does.
     #[cfg(test)]
     pub fn bump_catalog(&mut self) -> Result<(), Error> {
-        self.start_catalog(Some(self.catalog_version), 0)
+        self.start_catalog(Some(self.catalog_version), 0, 0)
+    }
+
+    /// Whether the file of the version holds the version in use, which
+    /// `GetCatalog` needs to reply without a catalog for the current version
+    /// (MIKSPEC-0108.R29).
+    pub fn catalog_file_current(&self) -> bool {
+        self.version_in_file
     }
 
     /// Writes `version` to the file of the version of the catalog and
@@ -62,6 +77,7 @@ impl Engine {
         match self.persist.write_version(version) {
             Ok(()) => {
                 self.catalog_version = version;
+                self.version_in_file = true;
                 Ok(())
             }
             Err(WriteError::NoSpace) => Err(Error::NoSpace),

@@ -153,6 +153,10 @@ pub struct Engine {
     /// The version of the catalog, which the file `catalog.version` holds
     /// and not the generations (MIKSPEC-0108.R28).
     catalog_version: u64,
+    /// Whether the file `catalog.version` holds the version in use, which a
+    /// start that could not write it leaves false until a change that grows
+    /// the version writes it (MIKSPEC-0108.R29).
+    version_in_file: bool,
     /// The translation files of the system image, by language tag, which
     /// hold the strings of every first-party owner (MIKSPEC-0107.R1).
     system_l10n: BTreeMap<String, Vec<u8>>,
@@ -174,6 +178,7 @@ impl Engine {
             log: Vec::new(),
             limit: None,
             catalog_version: store_version,
+            version_in_file: true,
             system_l10n: BTreeMap::new(),
             pages: None,
         }

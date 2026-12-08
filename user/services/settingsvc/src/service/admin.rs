@@ -179,14 +179,15 @@ impl Session {
     }
 
     /// The version of the catalog, and the catalog unless `known` is that
-    /// version (MIKSPEC-0108.R28).
+    /// version, which is not an exception while the file of the version does
+    /// not hold the version in use (MIKSPEC-0108.R29).
     fn catalog(&self, known: u64) -> Result<AdminGetCatalogResponse, SettingsError> {
-        let (version, bytes) = self
-            .state
-            .borrow_mut()
-            .catalog()
-            .ok_or(SettingsError::Unavailable)?;
-        if version == known {
+        let mut state = self.state.borrow_mut();
+        let (version, bytes) = state.catalog().ok_or(SettingsError::Unavailable)?;
+        let in_file = state.engine.catalog_file_current();
+        drop(state);
+
+        if version == known && in_file {
             return Ok(AdminGetCatalogResponse {
                 version,
                 catalog: None,
