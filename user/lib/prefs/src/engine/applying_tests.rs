@@ -154,3 +154,60 @@ fn get_schema_fails_when_no_schema_applies_to_the_user() {
     assert!(engine.schema_text(1, "app.a").is_some());
     assert!(engine.schema_text(2, "app.a").is_none());
 }
+
+#[test]
+fn a_system_default_that_does_not_fit_the_schema_that_applies_counts_as_absent() {
+    use crate::engine::Source;
+
+    let (mut engine, _) = fresh();
+    register(&mut engine, "app.a", ALL_USERS, "size", 100);
+    register(&mut engine, "app.a", 1, "size", 9);
+    engine
+        .set_default(&[("app.a/size".to_string(), Value::Int(50))])
+        .unwrap();
+    let _ = engine.take_log();
+
+    // User 1 has a schema where 50 is out of range: the default of that
+    // schema, from the source DEFAULT.
+    let (one, two) = (client(1, "app.a"), client(2, "app.a"));
+    let entry = engine.get(&one, "size").unwrap();
+    assert_eq!(
+        (entry.value, entry.source),
+        (Value::Int(1), Source::Default)
+    );
+    // Their own value wins.
+    engine
+        .set(&one, &[("size".to_string(), Value::Int(5))])
+        .unwrap();
+    let entry = engine.get(&one, "size").unwrap();
+    assert_eq!((entry.value, entry.source), (Value::Int(5), Source::User));
+    // The user whose schema it fits reads it.
+    let entry = engine.get(&two, "size").unwrap();
+    assert_eq!(
+        (entry.value, entry.source),
+        (Value::Int(50), Source::System)
+    );
+}
+
+#[test]
+fn a_system_default_that_does_not_fit_is_logged_once_for_each_key_and_user() {
+    let (mut engine, _) = fresh();
+    register(&mut engine, "app.a", ALL_USERS, "size", 100);
+    register(&mut engine, "app.a", 1, "size", 9);
+    register(&mut engine, "app.a", 3, "size", 9);
+    engine
+        .set_default(&[("app.a/size".to_string(), Value::Int(50))])
+        .unwrap();
+    let _ = engine.take_log();
+
+    for _ in 0..3 {
+        engine.get(&client(1, "app.a"), "size").unwrap();
+    }
+    engine.get(&client(3, "app.a"), "size").unwrap();
+    engine.get(&client(2, "app.a"), "size").unwrap();
+
+    let log = engine.take_log();
+    let lines: Vec<&String> = log.iter().filter(|l| l.contains("app.a/size")).collect();
+    // Once for user 1, once for user 3, and none for user 2.
+    assert_eq!(lines.len(), 2, "{log:?}");
+}
