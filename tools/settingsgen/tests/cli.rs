@@ -193,12 +193,13 @@ fn a_place_of_the_image_names_a_section_of_a_page_of_pages_yaml() {
     fs::create_dir(&share).unwrap();
     fs::write(share.join("app.test.yaml"), PLACED).unwrap();
 
-    // The build checks every place against the pages of the file, so
-    // without the file no place is known, and an error in the file is
-    // reported by itself.
+    // Without the file the one error is the missing file, and no place is
+    // checked, as when the file has an error.
     let (code, text) = run(&["check", path(&share), "--image"]);
     assert_eq!(code, 1);
-    assert!(text.contains("unknown_page_or_section"), "{text}");
+    assert_eq!(text.matches("file_missing").count(), 1, "{text}");
+    assert!(text.contains("pages.yaml"), "{text}");
+    assert!(!text.contains("unknown_page_or_section"), "{text}");
     fs::write(share.join("pages.yaml"), "pages: [\n").unwrap();
     let (code, text) = run(&["check", path(&share), "--image"]);
     assert_eq!(code, 1);

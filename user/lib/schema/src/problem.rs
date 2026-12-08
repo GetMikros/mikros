@@ -41,6 +41,7 @@ pub enum Code {
     InvalidPageId,
     InvalidSectionId,
     SeveralAppsPages,
+    FileMissing,
 }
 
 impl Code {
@@ -84,6 +85,7 @@ impl Code {
             Code::InvalidPageId => "invalid_page_id",
             Code::InvalidSectionId => "invalid_section_id",
             Code::SeveralAppsPages => "several_apps_pages",
+            Code::FileMissing => "file_missing",
         }
     }
 }

@@ -3,7 +3,7 @@
 //! schema of the image is the name of its file.
 
 use crate::cli::Form;
-use mikros_schema::{Against, Page, Parsed, Problem, Source, check_l10n, check_pages, parse};
+use mikros_schema::{Against, Code, Page, Parsed, Problem, Source, check_l10n, check_pages, parse};
 use std::path::{Path, PathBuf};
 
 /// The name of the file of the schema of a package.
@@ -30,8 +30,8 @@ pub struct Translation {
 pub struct Folder {
     pub schemas: Vec<Loaded>,
     pub translations: Vec<Translation>,
-    /// The file `pages.yaml` of an image, when it has one
-    /// (MIKSPEC-0107.R18).
+    /// The file `pages.yaml` of an image, which is an error when it is
+    /// missing (MIKSPEC-0107.R20).
     pub pages: Option<Translation>,
 }
 
@@ -76,16 +76,15 @@ fn image(folder: &Path) -> Result<Folder, String> {
     }
     files.sort();
 
-    // The pages that the `place` of a file names (MIKSPEC-0107.R18). A
-    // file that is missing has no pages, so that every place of the image
-    // is an error, and one that has an error is reported by itself, so the
+    // The pages that the `place` of a file names (MIKSPEC-0107.R20). A
+    // file that is missing, or has an error, is reported by itself, so the
     // places are not checked against it as well.
     let known = match std::fs::read(folder.join(PAGES)) {
         Ok(bytes) => {
             let found = check_pages(&bytes);
             (!found.failed()).then_some(found.pages)
         }
-        Err(_) => Some(Vec::new()),
+        Err(_) => None,
     };
 
     let mut schemas = Vec::new();
@@ -103,11 +102,21 @@ fn image(folder: &Path) -> Result<Folder, String> {
     })
 }
 
-/// What is wrong with the file `pages.yaml` of `folder`, if it has one.
+/// What is wrong with the file `pages.yaml` of `folder`, which is the one
+/// error `file_missing` when it has none.
 fn pages(folder: &Path) -> Result<Option<Translation>, String> {
     let file = folder.join(PAGES);
     if !file.is_file() {
-        return Ok(None);
+        let missing = Problem {
+            code: Code::FileMissing,
+            line: 0,
+            key: None,
+            warning: false,
+        };
+        return Ok(Some(Translation {
+            problems: vec![missing],
+            file,
+        }));
     }
     let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(Some(Translation {

@@ -103,12 +103,15 @@ fn load_system_translations(engine: &mut Engine) {
         }
 
         // A file with an error is ignored as a whole, and no root page is
-        // served (MIKSPEC-0107.R18).
+        // served (MIKSPEC-0107.R20).
         if !found.failed() {
             engine.set_pages(Some(found.pages));
         }
     } else {
-        mikros_rt::log!(Warning, "settingsvc: pages.yaml is missing");
+        mikros_rt::log!(
+            Warning,
+            "settingsvc: pages.yaml: error file_missing at line 0"
+        );
     }
 
     for (tag, bytes) in crate::translations::read(Path::new(SHARE_FOLDER)) {
