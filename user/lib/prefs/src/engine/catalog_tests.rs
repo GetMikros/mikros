@@ -375,7 +375,8 @@ fn a_schema_for_one_user_is_not_in_the_catalog_and_the_version_is_the_stores() {
     let catalog = engine.catalog();
     assert!(catalog.settings.is_empty() && catalog.pages.len() == 2);
     assert_eq!(catalog.version, engine.catalog_version());
-    assert_eq!(catalog.version, 1);
+    // The registration for one user did not make the version greater.
+    assert_eq!(catalog.version, 0);
 }
 
 #[test]

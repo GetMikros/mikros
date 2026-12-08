@@ -115,6 +115,8 @@ pub mod catalog;
 mod catalog_build;
 #[cfg(test)]
 mod catalog_tests;
+#[cfg(test)]
+mod registration_tests;
 mod schemas;
 mod transient;
 mod write;
@@ -132,7 +134,7 @@ pub struct Engine {
     log: Vec<String>,
     /// Whether a catalog is within the bounds of its message, which the
     /// service gives, and which a registration has to meet
-    /// (MIKSPEC-0108.R14).
+    /// (MIKSPEC-0108.R24).
     limit: Option<CatalogLimit>,
     /// The translation files of the system image, by language tag, which
     /// hold the strings of every first-party owner (MIKSPEC-0107.R1).

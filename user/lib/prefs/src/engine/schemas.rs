@@ -1,5 +1,5 @@
-//! The schemas of the owners (MIKSPEC-0108.R3, MIKSPEC-0108.R14,
-//! MIKSPEC-0108.R18, MIKSPEC-0108.R20): the ones that the system image
+//! The schemas of the owners (MIKSPEC-0108.R3, MIKSPEC-0108.R24,
+//! MIKSPEC-0108.R18, MIKSPEC-0108.R25): the ones that the system image
 //! declares, and the ones that the registry registers.
 
 use super::{ALL_USERS, CatalogLimit, Declared, Engine, Error, Registered};
@@ -14,7 +14,7 @@ const SCHEMA_FILE: &str = "settings.yaml";
 /// The folder of the translation files of a package, in front of the
 /// language tag and `.yaml`.
 const L10N_FOLDER: &str = "l10n/";
-/// The most files of a registration (MIKSPEC-0108.R14).
+/// The most files of a registration (MIKSPEC-0108.R24).
 const FILES_MAX: usize = 64;
 /// The longest language tag, which `GetL10n` takes (MIKSPEC-0108.R12).
 const TAG_MAX: usize = 16;
@@ -24,7 +24,7 @@ const SETTINGS_APP: &str = "system.mikros.settings";
 
 impl Engine {
     /// The version of the catalog, which is greater after every start and
-    /// every change of the schemas (MIKSPEC-0108.R20).
+    /// every change of the schemas (MIKSPEC-0108.R25).
     #[allow(dead_code)]
     pub fn catalog_version(&self) -> u64 {
         self.store.catalog_version
@@ -38,7 +38,7 @@ impl Engine {
     }
 
     /// Reads the schema file `bytes` of `owner` and logs what is wrong with
-    /// it (MIKSPEC-0107.R14, MIKSPEC-0108.R17). `version` is the one of the
+    /// it (MIKSPEC-0107.R17, MIKSPEC-0108.R17). `version` is the one of the
     /// schema that it replaces.
     fn read(
         &mut self,
@@ -286,7 +286,7 @@ impl Engine {
     }
 
     /// Registers the schema of `owner` for `user`, which is `ALL_USERS` for
-    /// every user (MIKSPEC-0108.R14), as one durable change.
+    /// every user (MIKSPEC-0108.R24), as one durable change.
     pub fn register(
         &mut self,
         owner: &str,
@@ -306,7 +306,7 @@ impl Engine {
             .ok_or(Error::InvalidValue)?;
 
         // A translation file that is not valid refuses the registration as
-        // a whole, with a schema file that is not (MIKSPEC-0108.R14).
+        // a whole, with a schema file that is not (MIKSPEC-0108.R24).
         let translations = translations_in(&files);
         let kept = self.valid_translations(owner, &schema, &translations);
         if kept.len() != translations.len() {
@@ -321,7 +321,11 @@ impl Engine {
             user,
             files,
         });
-        next.catalog_version += 1;
+        // The catalog holds the schemas for every user only
+        // (MIKSPEC-0108.R25).
+        if user == ALL_USERS {
+            next.catalog_version += 1;
+        }
         migrate(&mut next, &schema);
 
         let version = next.catalog_version;
@@ -343,7 +347,7 @@ impl Engine {
     }
 
     /// Takes the test of whether a catalog is within its bounds, which a
-    /// registration has to meet (MIKSPEC-0108.R14).
+    /// registration has to meet (MIKSPEC-0108.R24).
     pub fn set_catalog_limit(&mut self, limit: CatalogLimit) {
         self.limit = Some(limit);
     }
@@ -372,12 +376,14 @@ impl Engine {
 
     /// Removes the schema of `owner` for `user`, and unless `keep_values`
     /// the values of that app for every user, or for `user`
-    /// (MIKSPEC-0108.R14, MIKSPEC-0108.R18).
+    /// (MIKSPEC-0108.R24, MIKSPEC-0108.R18).
     pub fn unregister(&mut self, owner: &str, user: u32, keep_values: bool) -> Result<(), Error> {
         let mut next = self.store.clone();
         next.schemas
             .retain(|r| !(r.owner == owner && r.user == user));
-        next.catalog_version += 1;
+        if user == ALL_USERS {
+            next.catalog_version += 1;
+        }
 
         if !keep_values {
             let own = format!("{owner}/");
@@ -395,12 +401,25 @@ impl Engine {
         Ok(())
     }
 
-    /// Deletes every value of `user` (MIKSPEC-0108.R18).
+    /// Deletes every value of `user` and every schema that was registered
+    /// for `user` (MIKSPEC-0108.R18, MIKSPEC-0108.R24). The schemas for
+    /// every user stay, and the version of the catalog does not change, as
+    /// a schema for one user is not in it.
     pub fn user_removed(&mut self, user: u32) -> Result<(), Error> {
         let mut next = self.store.clone();
         next.users.remove(&user);
+        if user != ALL_USERS {
+            next.schemas.retain(|r| r.user != user);
+        }
         self.commit(next)?;
         self.transient.retain(|(id, _), _| *id != user);
+
+        if user != ALL_USERS {
+            for list in self.schemas.values_mut() {
+                list.retain(|r: &Registered| r.user != user);
+            }
+            self.schemas.retain(|_, list| !list.is_empty());
+        }
         Ok(())
     }
 }
