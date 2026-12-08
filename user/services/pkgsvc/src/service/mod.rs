@@ -15,6 +15,7 @@ mod package;
 mod public;
 mod remove;
 mod services;
+mod settings;
 
 use files::{Root, Subvolumes};
 use mikros_mika::format::{self, Package};

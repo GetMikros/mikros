@@ -350,6 +350,7 @@ fn delete(
     let subvolumes = shared.subvolumes()?;
 
     let at = place::subvolume(kind, id, scope).ok_or(Status::InvalidArgs)?;
+    let had_schema = super::settings::had_schema(root, &at);
     subvolumes.delete(&at)?;
     super::commands::removed(root, owner, id)?;
     // The files of its components that were left out (MIKSPEC-0101.R71).
@@ -364,6 +365,12 @@ fn delete(
         super::services::changed(shared);
     }
     let _ = subvolumes.delete(&format!("public/{id}"));
+
+    // The settings service forgets its schema, and the values unless the
+    // data is kept (MIKSPEC-0101.R90).
+    if had_schema {
+        super::settings::removed(shared, id, owner, keep_data);
+    }
 
     if kind == Kind::App && !keep_data {
         let homes: Vec<String> = match scope {
