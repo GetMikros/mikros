@@ -1,5 +1,0 @@
-# Access policy of the methods of views.midl.
-# Served to the view service only.
-
-Views.WatchStarts: permission:system.processes.view
-Views.SetView: permission:system.processes.view
