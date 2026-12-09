@@ -1,0 +1,10 @@
+# Access policy of the methods of permsvc.midl.
+
+Permsvc.Check: permission:system.permissions.read
+Permsvc.Request: permission:system.permissions.request
+Permsvc.SetGrant: data-dependent:permsvc::service::set_grant
+Permsvc.ListGrants: data-dependent:permsvc::service::list_grants
+Permsvc.ListPermissions: public
+Permsvc.WatchRevoked: permission:system.permissions.read
+Permsvc.WatchQuestions: permission:system.permissions.answer
+Permsvc.Answer: permission:system.permissions.answer

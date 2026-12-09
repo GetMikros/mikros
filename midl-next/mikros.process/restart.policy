@@ -1,0 +1,4 @@
+# Access policy of the methods of restart.midl.
+# Served to the package service only.
+
+Restart.RestartApp: permission:system.processes.restart

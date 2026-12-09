@@ -1,0 +1,11 @@
+// Design: technical-manual/self-update.md (stub)
+
+library mikros.process;
+using mikros.base;
+
+// Served by the process manager to the package service: after an update
+// swapped the package folder, stop the processes of the app and start it
+// again with a fresh view.
+protocol Restart {
+    @1 RestartApp(app_id string<128>, user u32) -> () error base.Status;
+};
