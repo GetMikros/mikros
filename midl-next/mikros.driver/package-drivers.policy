@@ -1,4 +1,0 @@
-# Access policy of the methods of package-drivers.midl.
-# Served to the package service only.
-
-PackageDrivers.Changed: permission:system.packages.publish

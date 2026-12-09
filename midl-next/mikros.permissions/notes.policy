@@ -1,6 +1,0 @@
-# Access policy of the methods of notes.midl.
-# Served to the package service and the service manager only.
-
-Notes.AppPermissions: permission:system.permissions.set
-Notes.AppRemoved: permission:system.permissions.set
-Notes.ServiceStarted: permission:system.permissions.set

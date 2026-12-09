@@ -1,3 +1,2 @@
 # Files of midl/ (path below midl/) that the new definitions delete.
 # A service session removes the line when it moves its files into midl/.
-mikros.driver/shutdown.midl
