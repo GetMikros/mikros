@@ -1,0 +1,22 @@
+// Design: technical-manual/login.md (stub)
+
+library mikros.session;
+using mikros.base;
+
+type LoginUser = struct {
+    id u32;
+    name string<32>;
+    full_name string<128>;
+};
+
+// The one login protocol of every front end, served by the session manager
+// on the channel of a front end. Setup is not part of it. The front end
+// starts the first program of the session itself; the session ends when
+// that program ends.
+protocol Login {
+    @1 ListUsers(after u32) -> (users vector<LoginUser, 64>, last u32);
+    @2 Login(name string<32>, password string<1024>)
+        -> (user u32) error base.Status;
+    // The session of this front end ended; it can show its prompt again.
+    @3 -> OnSessionEnded();
+};

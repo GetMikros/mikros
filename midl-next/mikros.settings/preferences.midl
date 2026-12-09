@@ -1,0 +1,49 @@
+// Design: technical-manual/settings.md (stub)
+
+library mikros.settings;
+
+type Value = union {
+    1: boolean bool;
+    2: integer i64;
+    3: number f64;
+    4: text string<1024>;
+    5: list vector<string<64>, 16>;
+};
+
+type Source = enum : u32 { DEFAULT = 1; SYSTEM = 2; USER = 3; };
+type Origin = enum : u32 { INITIAL = 1; SELF = 2; OTHER = 3; };
+
+type SettingsError = enum : u32 {
+    UNKNOWN_KEY = 1;
+    INVALID_VALUE = 2;
+    NOT_ALLOWED = 3;
+    DENIED = 4;
+    NO_SPACE = 5;
+    UNAVAILABLE = 6;
+    NO_RESOURCES = 7;
+};
+
+type Entry = struct {
+    key string<256>;
+    value Value;
+    source Source;
+};
+
+const ALL_USERS u32 = 4294967295;
+
+type Change = struct {
+    key string<256>;
+    value Value;
+};
+
+protocol Preferences {
+    @1 Get(key string<256>) -> (entry Entry) error SettingsError;
+    @2 GetAll(prefix string<256>, after string<256>)
+        -> (entries vector<Entry, 32>, last bool) error SettingsError;
+    @3 Set(changes vector<Change, 32>, transient bool)
+        -> () error SettingsError;
+    @4 Reset(keys vector<string<256>, 32>) -> () error SettingsError;
+    @5 Watch(prefix string<256>) -> (watch u64) error SettingsError;
+    @6 Unwatch(watch u64) -> ();
+    @8 -> OnChanged(watch u64, entries vector<Entry, 32>, origin Origin);
+};
