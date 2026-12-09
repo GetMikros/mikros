@@ -16,17 +16,15 @@ shell. It is under heavy development; nothing here is stable.
 
 ## Getting the source
 
-    git clone --recurse-submodules https://github.com/GetMikros/mikros.git
+    git clone https://github.com/GetMikros/mikros.git
 
-The retired specifications are in the `spec/` submodule, which is a private
-repository and will be removed. A technical manual and technical proposals
-replace them; they do not exist yet.
+The old specifications are retired. A technical manual and technical
+proposals replace them; they do not exist yet.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `spec/` | The retired Mikros specifications (submodule, to be removed) |
 | `xtask/` | Development tasks, run with `cargo xtask` |
 | `targets/` | Target specification for Rust |
 | `midl/` | Interface definitions in MIDL, one folder per library |

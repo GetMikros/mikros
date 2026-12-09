@@ -55,11 +55,10 @@ retired.
    until they revoke it. Stay within what was granted. Permission for one
    action does not extend to another.
 
-## The retired specification submodule
+## The removed specification submodule
 
-8. The `spec/` submodule is retired and will be removed. Do not modify
-   anything under `spec/`. Do not update the `spec/` submodule to a different
-   commit unless a maintainer explicitly asks you to.
+8. The `spec/` submodule has been removed. Do not add it back or add
+   another submodule for specifications.
 
 ## Layout of user space
 

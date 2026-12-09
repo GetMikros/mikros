@@ -238,11 +238,9 @@ const TESTED: &str = "cargo xtask test";
 
 /// Whether a commit that changes `paths` makes its range need the `Tested`
 /// trailer on its last commit: every commit does unless it changes only
-/// Markdown files and the specification submodule.
+/// Markdown files.
 fn needs_tested(paths: &[&str]) -> bool {
-    paths
-        .iter()
-        .any(|path| *path != "spec" && !path.ends_with(".md"))
+    paths.iter().any(|path| !path.ends_with(".md"))
 }
 
 /// Checks the values of a commit's `Tested` trailers.
@@ -307,8 +305,7 @@ fn generated_paths(commit: &str) -> Result<Vec<String>> {
 /// Checks the commits since `base`, returning a description of each problem:
 /// each commit's size, the `Reviewed-on` trailer of a commit that changes
 /// only reviews, and, with `ci`, the `Tested` trailer of the last commit,
-/// unless every commit of the range changes only Markdown files and the
-/// `spec` submodule.
+/// unless every commit of the range changes only Markdown files.
 fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
     let range = format!("{base}..HEAD");
     let commits = git(&["rev-list", "--no-merges", "--reverse", &range])?;
@@ -525,7 +522,6 @@ mod tests {
     fn a_commit_of_reviews_alone_has_a_review_date() {
         assert!(reviews_only(&["reviews/a.md", "reviews/x/b.md"]));
         assert!(!reviews_only(&["reviews/a.md", "README.md"]));
-        assert!(!reviews_only(&["spec"]));
         assert!(!reviews_only(&[]));
 
         assert_eq!(check_review(&["2026-12-07"]), Ok(()));
@@ -561,9 +557,8 @@ mod tests {
     }
 
     #[test]
-    fn needs_the_tested_trailer_unless_only_markdown_and_spec_change() {
-        assert!(!needs_tested(&["spec"]));
-        assert!(!needs_tested(&["README.md", "docs/build.md", "spec"]));
+    fn needs_the_tested_trailer_unless_only_markdown_changes() {
+        assert!(!needs_tested(&["README.md", "docs/build.md"]));
         assert!(!needs_tested(&[]));
         assert!(needs_tested(&["README.md", "xtask/src/check.rs"]));
         assert!(needs_tested(&[".github/workflows/ci.yml"]));
@@ -580,8 +575,9 @@ mod tests {
 
     #[test]
     fn counts_lines_without_lock_binary_and_generated_files() {
-        let numstat = "10\t5\tsrc/a.rs\n300\t200\tCargo.lock\n-\t-\tfonts/x.ttf\n7\t0\tgen/out.rs\n1\t1\tspec\n";
-        assert_eq!(changed_lines(numstat, &|p| p == "gen/out.rs"), 17);
-        assert_eq!(changed_lines(numstat, &|_| false), 24);
+        let numstat =
+            "10\t5\tsrc/a.rs\n300\t200\tCargo.lock\n-\t-\tfonts/x.ttf\n7\t0\tgen/out.rs\n";
+        assert_eq!(changed_lines(numstat, &|p| p == "gen/out.rs"), 15);
+        assert_eq!(changed_lines(numstat, &|_| false), 22);
     }
 }
