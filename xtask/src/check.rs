@@ -5,9 +5,9 @@ use anyhow::{Context, Result, bail};
 use std::io::Write;
 use std::process::Command;
 
-/// Commits may change at most this many lines.
+/// Commits may change at most this many lines (checked with `--agent`).
 const MAX_LINES: u64 = 1400;
-/// Commits should change at most this many lines.
+/// Commits should change at most this many lines (checked with `--agent`).
 const SOFT_MAX_LINES: u64 = 1000;
 
 #[derive(clap::Args)]
@@ -19,6 +19,10 @@ pub struct Args {
     /// `Tested` trailer, as continuous integration does.
     #[arg(long)]
     pub ci: bool,
+    /// Also check the size of each commit. The limit is for AI agents; people
+    /// do not need to follow it, and continuous integration does not check it.
+    #[arg(long)]
+    pub agent: bool,
 }
 
 pub(crate) fn cargo() -> Command {
@@ -303,10 +307,10 @@ fn generated_paths(commit: &str) -> Result<Vec<String>> {
 }
 
 /// Checks the commits since `base`, returning a description of each problem:
-/// each commit's size, the `Reviewed-on` trailer of a commit that changes
-/// only reviews, and, with `ci`, the `Tested` trailer of the last commit,
-/// unless every commit of the range changes only Markdown files.
-fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
+/// the `Reviewed-on` trailer of a commit that changes only reviews, with
+/// `agent` each commit's size, and, with `ci`, the `Tested` trailer of the
+/// last commit, unless every commit of the range changes only Markdown files.
+fn check_commits(base: &str, ci: bool, agent: bool) -> Result<Vec<String>> {
     let range = format!("{base}..HEAD");
     let commits = git(&["rev-list", "--no-merges", "--reverse", &range])?;
 
@@ -327,6 +331,9 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
 
         range_needs_tested |= needs_tested(&changed);
 
+        if !agent {
+            continue;
+        }
         let generated = generated_paths(commit)?;
         let numstat = git(&["show", "--numstat", "--format=", commit])?;
         let lines = changed_lines(&numstat, &|path| generated.iter().any(|g| g == path));
@@ -502,7 +509,7 @@ pub fn run(args: &Args) -> Result<()> {
     // No block of code is longer than 24 lines (MIKSPEC-0023.R65).
     problems.extend(crate::blocks::problems()?);
 
-    problems.extend(check_commits(&args.base, args.ci)?);
+    problems.extend(check_commits(&args.base, args.ci, args.agent)?);
 
     if problems.is_empty() {
         println!("ok       all checks passed");

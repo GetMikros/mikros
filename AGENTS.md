@@ -44,7 +44,8 @@ retired.
    changed lines, excluding generated files and lock files. You may go up to
    1400 lines only when splitting further would make review harder; never
    exceed 1400. Split larger work into a sequence of commits that each build
-   and pass the existing tests.
+   and pass the existing tests. `cargo xtask check --agent`
+   checks the size.
 
 ## Pull requests and pushing
 
@@ -55,10 +56,12 @@ retired.
    until they revoke it. Stay within what was granted. Permission for one
    action does not extend to another.
 
-## The removed specification submodule
+## Checks
 
-8. The `spec/` submodule has been removed. Do not add it back or add
-   another submodule for specifications.
+8. Before you push, run `cargo xtask check --agent`. It checks what
+   `cargo xtask check` checks and, in addition, the size of each commit you
+   have made since `origin/main` (rule 6). The size limit is for AI agents; people do not need to follow
+   it, and continuous integration does not check it.
 
 ## Layout of user space
 

@@ -164,6 +164,8 @@ boundaries, third-party provenance, and corresponding-source requirements.
 - Commits carry no `Spec` or `Spec-search` trailer.
 - The head commit of a push carries the trailer `Tested: cargo xtask test`;
   `cargo xtask check --ci` checks for it.
-- Keep each commit to one logical change, aiming for at most 1000 changed
-  lines and never more than 1400, excluding generated files and lock files.
+- AI agents keep each commit to one logical change, aiming for at most 1000
+  changed lines and never more than 1400, excluding generated files and lock
+  files; `cargo xtask check --agent` checks this. People do not need to follow
+  the size limit, and continuous integration does not check it.
 - AI agents follow [AGENTS.md](AGENTS.md).
