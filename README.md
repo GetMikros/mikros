@@ -18,14 +18,15 @@ shell. It is under heavy development; nothing here is stable.
 
     git clone --recurse-submodules https://github.com/GetMikros/mikros.git
 
-The specifications are in the `spec/` submodule, which is a private
-repository. Code and commits refer to them by ID, such as `MIKSPEC-0012.R3`.
+The retired specifications are in the `spec/` submodule, which is a private
+repository and will be removed. A technical manual and technical proposals
+replace them; they do not exist yet.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `spec/` | The Mikros specifications (submodule) |
+| `spec/` | The retired Mikros specifications (submodule, to be removed) |
 | `xtask/` | Development tasks, run with `cargo xtask` |
 | `targets/` | Target specification for Rust |
 | `midl/` | Interface definitions in MIDL, one folder per library |
@@ -161,14 +162,10 @@ boundaries, third-party provenance, and corresponding-source requirements.
 > [!NOTE]
 > This will later be changed for broader contributions being allowed. It's currently only for internal development purposes.
 
-- Only requirements that are approved in `spec/` are implemented.
-- Every commit that implements requirements ends with a trailer listing their
-  IDs:
-
-      Spec: MIKSPEC-0012.R4, MIKSPEC-0012.R5
-
-- The head commit of a push also carries `Tested: cargo xtask test` in the
-  same trailer block; `cargo xtask check --ci` checks for it.
-- Keep each commit to one logical change, aiming for at most 500 changed
-  lines and never more than 700, excluding generated files and lock files.
+- Only what a maintainer has decided is implemented.
+- Commits carry no `Spec` or `Spec-search` trailer.
+- The head commit of a push carries the trailer `Tested: cargo xtask test`;
+  `cargo xtask check --ci` checks for it.
+- Keep each commit to one logical change, aiming for at most 1000 changed
+  lines and never more than 1400, excluding generated files and lock files.
 - AI agents follow [AGENTS.md](AGENTS.md).
