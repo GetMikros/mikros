@@ -12,20 +12,31 @@ use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// The problems of the policy files of every MIDL file under `midl/`.
+/// The problems of the policy files of every MIDL file under `midl/` and
+/// `midl-next/`.
 pub fn problems() -> Result<Vec<String>> {
     let root = crate::workspace_root();
     let mut files = Vec::new();
 
-    for library in std::fs::read_dir(root.join("midl")).context("reading midl/")? {
-        let library = library?.path();
-        if !library.is_dir() {
+    // `midl-next/` holds the definitions that the service sessions move
+    // into `midl/`; it may be absent once they have.
+    for folder in ["midl", "midl-next"] {
+        let Ok(libraries) = std::fs::read_dir(root.join(folder)) else {
+            if folder == "midl" {
+                anyhow::bail!("reading midl/");
+            }
             continue;
-        }
-        for file in std::fs::read_dir(&library)? {
-            let file = file?.path();
-            if file.extension().is_some_and(|e| e == "midl") {
-                files.push(file);
+        };
+        for library in libraries {
+            let library = library?.path();
+            if !library.is_dir() {
+                continue;
+            }
+            for file in std::fs::read_dir(&library)? {
+                let file = file?.path();
+                if file.extension().is_some_and(|e| e == "midl") {
+                    files.push(file);
+                }
             }
         }
     }
