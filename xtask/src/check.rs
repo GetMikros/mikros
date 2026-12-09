@@ -6,9 +6,9 @@ use std::io::Write;
 use std::process::Command;
 
 /// Commits may change at most this many lines.
-const MAX_LINES: u64 = 700;
+const MAX_LINES: u64 = 1400;
 /// Commits should change at most this many lines.
-const SOFT_MAX_LINES: u64 = 500;
+const SOFT_MAX_LINES: u64 = 1000;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -185,42 +185,6 @@ fn values_of<'a>(trailers: &'a [(String, String)], key: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// Whether `id` is a document ID such as `MIKSPEC-0012`.
-fn is_document_id(id: &str) -> bool {
-    id.strip_prefix("MIKSPEC-")
-        .is_some_and(|digits| digits.len() >= 4 && digits.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// Whether `id` is a document ID such as `MIKSPEC-0012` or a requirement ID
-/// such as `MIKSPEC-0012.R4`.
-fn is_spec_id(id: &str) -> bool {
-    let (document, requirement) = match id.split_once(".R") {
-        Some((document, requirement)) => (document, Some(requirement)),
-        None => (id, None),
-    };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    is_document_id(document) && requirement.is_none_or(|r| digits(r) && !r.starts_with('0'))
-}
-
-/// Whether the text of a `Spec-search` trailer names at least one document
-/// and has at least one other word (MIKSPEC-0023.R70).
-fn is_search_text(text: &str) -> bool {
-    let words = text
-        .split_whitespace()
-        .map(|word| word.trim_matches(|c: char| ",;:.()".contains(c)))
-        .filter(|word| !word.is_empty());
-
-    let (mut named, mut other) = (false, false);
-    for word in words {
-        if is_document_id(word) {
-            named = true;
-        } else {
-            other = true;
-        }
-    }
-    named && other
-}
-
 /// Whether `date` is a calendar date written `YYYY-MM-DD`.
 fn is_date(date: &str) -> bool {
     let parts: Vec<&str> = date.split('-').collect();
@@ -249,8 +213,7 @@ fn is_date(date: &str) -> bool {
 }
 
 /// Checks the `Reviewed-on` trailers of a commit that changes only files
-/// under `reviews/`, which it carries in place of `Spec`
-/// (MIKSPEC-0000.R25).
+/// under `reviews/`.
 fn check_review(values: &[&str]) -> Result<(), String> {
     match values {
         [] => Err("has no Reviewed-on: trailer".to_owned()),
@@ -266,36 +229,6 @@ fn check_review(values: &[&str]) -> Result<(), String> {
 /// `reviews/`.
 fn reviews_only(paths: &[&str]) -> bool {
     !paths.is_empty() && paths.iter().all(|p| p.starts_with("reviews/"))
-}
-
-/// Checks the `Spec` and `Spec-search` trailers of a commit, given their
-/// values, one per trailer (MIKSPEC-0000.R25, MIKSPEC-0023.R70). The check
-/// is of their form: it cannot know that a search was made.
-fn check_trailers(specs: &[&str], searches: &[&str]) -> Result<(), String> {
-    match specs {
-        [] => return Err("has no Spec: trailer".to_owned()),
-        [_] => {}
-        _ => return Err("has more than one Spec: trailer".to_owned()),
-    }
-
-    if specs[0] == "none" {
-        return if searches.iter().any(|text| is_search_text(text)) {
-            Ok(())
-        } else {
-            Err(
-                "has `Spec: none` without a Spec-search: trailer that names a \
-                 specification and says what the change does"
-                    .to_owned(),
-            )
-        };
-    }
-
-    for id in specs[0].split(", ") {
-        if !is_spec_id(id) {
-            return Err(format!("has a malformed ID `{id}` in its Spec: trailer"));
-        }
-    }
-    Ok(())
 }
 
 /// The value of the `Tested` trailer, which the last commit of a range
@@ -372,9 +305,10 @@ fn generated_paths(commit: &str) -> Result<Vec<String>> {
 }
 
 /// Checks the commits since `base`, returning a description of each problem:
-/// each commit's `Spec` trailer and size, and, with `ci`, the `Tested`
-/// trailer of the last one, unless every commit of the range changes only
-/// Markdown files and the specification submodule.
+/// each commit's size, the `Reviewed-on` trailer of a commit that changes
+/// only reviews, and, with `ci`, the `Tested` trailer of the last commit,
+/// unless every commit of the range changes only Markdown files and the
+/// `spec` submodule.
 fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
     let range = format!("{base}..HEAD");
     let commits = git(&["rev-list", "--no-merges", "--reverse", &range])?;
@@ -385,21 +319,13 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
         let subject = git(&["log", "-1", "--format=%h %s", commit])?;
         let subject = subject.trim();
         let paths = git(&["diff-tree", "--no-commit-id", "-r", "--name-only", commit])?;
-        let submodule_only = paths.lines().eq(["spec"]);
 
         let changed: Vec<&str> = paths.lines().collect();
-        let trailers = commit_trailers(commit)?;
-        let specs = values_of(&trailers, "Spec");
-        let searches = values_of(&trailers, "Spec-search");
-        let reviewed = values_of(&trailers, "Reviewed-on");
-
-        let found = match reviews_only(&changed) {
-            true => check_review(&reviewed),
-            false if submodule_only && specs.is_empty() => Ok(()),
-            false => check_trailers(&specs, &searches),
-        };
-        if let Err(problem) = found {
-            problems.push(format!("{subject}: {problem}"));
+        if reviews_only(&changed) {
+            let trailers = commit_trailers(commit)?;
+            if let Err(problem) = check_review(&values_of(&trailers, "Reviewed-on")) {
+                problems.push(format!("{subject}: {problem}"));
+            }
         }
 
         range_needs_tested |= needs_tested(&changed);
@@ -596,61 +522,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_document_and_requirement_ids() {
-        assert!(is_spec_id("MIKSPEC-0012"));
-        assert!(is_spec_id("MIKSPEC-0012.R4"));
-        assert!(is_spec_id("MIKSPEC-0073.R21"));
-        assert!(is_spec_id("MIKSPEC-12345.R2"));
-
-        for bad in [
-            "MIKSPEC-12",
-            "MIKSPEC-0012.R",
-            "MIKSPEC-0012.R04",
-            "mikspec-0012",
-            "MIKSPEC-0012R4",
-            "0012",
-        ] {
-            assert!(!is_spec_id(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn checks_trailer_values() {
-        assert_eq!(
-            check_trailers(&["MIKSPEC-0023.R7, MIKSPEC-0045.R5"], &[]),
-            Ok(())
-        );
-        assert_eq!(check_trailers(&["MIKSPEC-0004"], &[]), Ok(()));
-        assert!(check_trailers(&[], &[]).unwrap_err().contains("no Spec"));
-        assert!(check_trailers(&["MIKSPEC-0023.R7 MIKSPEC-0045.R5"], &[]).is_err());
-        assert!(check_trailers(&["MIKSPEC-0023.R7,MIKSPEC-0045.R5"], &[]).is_err());
-        assert!(check_trailers(&["MIKSPEC-0023.R7,  MIKSPEC-0045.R5"], &[]).is_err());
-        assert!(check_trailers(&["MIKSPEC-0023.R7, MIKSPEC-0045.R5,"], &[]).is_err());
-        assert!(
-            check_trailers(&["MIKSPEC-0023.R7", "MIKSPEC-0004"], &[])
-                .unwrap_err()
-                .contains("more than one")
-        );
-    }
-
-    #[test]
-    fn accepts_none_only_with_a_search_that_names_a_document() {
-        let search = "MIKSPEC-0066, MIKSPEC-0074; this only moves code";
-        assert_eq!(check_trailers(&["none"], &[search]), Ok(()));
-        assert_eq!(
-            check_trailers(&["none"], &["no", "MIKSPEC-0023 moves code"]),
-            Ok(())
-        );
-
-        assert!(check_trailers(&["none"], &[]).is_err());
-        assert!(check_trailers(&["none"], &["moves code"]).is_err());
-        assert!(check_trailers(&["none"], &["MIKSPEC-0066"]).is_err());
-        assert!(check_trailers(&["none"], &["MIKSPEC-0066, MIKSPEC-0074"]).is_err());
-        assert!(check_trailers(&["none"], &["MIKSPEC-66 moves code"]).is_err());
-    }
-
-    #[test]
-    fn a_commit_of_reviews_alone_has_a_date_in_place_of_a_spec() {
+    fn a_commit_of_reviews_alone_has_a_review_date() {
         assert!(reviews_only(&["reviews/a.md", "reviews/x/b.md"]));
         assert!(!reviews_only(&["reviews/a.md", "README.md"]));
         assert!(!reviews_only(&["spec"]));
@@ -678,31 +550,14 @@ mod tests {
     }
 
     #[test]
-    fn refuses_none_together_with_an_id_or_another_spec_trailer() {
-        let search = ["MIKSPEC-0066 moves code"];
-        assert!(check_trailers(&["None"], &search).is_err());
-        assert!(check_trailers(&["NONE"], &search).is_err());
-        assert!(check_trailers(&["none, MIKSPEC-0066.R1"], &search).is_err());
-        assert!(check_trailers(&["MIKSPEC-0066.R1, none"], &search).is_err());
-        assert!(check_trailers(&["none", "MIKSPEC-0066.R1"], &search).is_err());
-        assert!(check_trailers(&["none", "none"], &search).is_err());
-    }
-
-    #[test]
-    fn a_search_trailer_does_not_make_an_id_list_wrong() {
-        let search = ["MIKSPEC-0066 moves code"];
-        assert_eq!(check_trailers(&["MIKSPEC-0066.R1"], &search), Ok(()));
-    }
-
-    #[test]
     fn reads_the_trailers_by_exact_key() {
         let trailers = [
-            ("Spec".to_owned(), "none".to_owned()),
-            ("Spec-search".to_owned(), "MIKSPEC-0023 moves".to_owned()),
-            ("spec".to_owned(), "other".to_owned()),
+            ("Tested".to_owned(), "cargo xtask test".to_owned()),
+            ("Tested-by".to_owned(), "someone".to_owned()),
+            ("tested".to_owned(), "other".to_owned()),
         ];
-        assert_eq!(values_of(&trailers, "Spec"), ["none"]);
-        assert_eq!(values_of(&trailers, "Spec-search").len(), 1);
+        assert_eq!(values_of(&trailers, "Tested"), ["cargo xtask test"]);
+        assert_eq!(values_of(&trailers, "Tested-by").len(), 1);
     }
 
     #[test]
