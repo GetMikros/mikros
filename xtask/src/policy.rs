@@ -163,6 +163,11 @@ mod tests {
         @2 Set(n u32);\n    @3 -> OnChanged(n u32);\n};\n";
 
     #[test]
+    fn the_policies_of_the_repository_are_complete() {
+        assert_eq!(problems().unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
     fn lists_methods_but_not_events() {
         assert_eq!(
             methods("x.midl", MIDL),

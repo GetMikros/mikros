@@ -1,0 +1,4 @@
+# Access policy of the methods of shutdown-events.midl.
+# Served to the device manager only.
+
+ShutdownEvents.Watch: permission:system.shutdown.watch

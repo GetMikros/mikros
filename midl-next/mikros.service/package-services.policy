@@ -1,0 +1,4 @@
+# Access policy of the methods of package-services.midl.
+# Served to the package service only.
+
+PackageServices.Changed: permission:system.packages.publish

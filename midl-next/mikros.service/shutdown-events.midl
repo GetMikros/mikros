@@ -1,0 +1,11 @@
+// Design: technical-manual/shutdown.md (stub)
+
+library mikros.service;
+using mikros.base;
+
+// Served by the service manager. A listener (the device manager) calls Watch
+// and receives OnShutdown, once, when the last service has stopped.
+protocol ShutdownEvents {
+    @1 Watch() -> () error base.Status;
+    @2 -> OnShutdown(kind ShutdownKind);
+};
