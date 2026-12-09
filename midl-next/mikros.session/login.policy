@@ -1,5 +1,0 @@
-# Access policy of the methods of login.midl.
-# Served by the session manager only on the channel of a front end.
-
-Login.ListUsers: public
-Login.Login: public

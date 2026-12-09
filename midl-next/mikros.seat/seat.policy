@@ -1,6 +1,0 @@
-# Access policy of the methods of seat.midl.
-# Served by the seat service.
-
-Seat.AddDisplay: public
-Seat.AddInput: public
-Seat.SetScreen: public

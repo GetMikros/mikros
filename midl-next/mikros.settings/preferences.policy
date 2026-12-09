@@ -1,9 +1,0 @@
-# Access policy of the methods of preferences.midl.
-# Every client has the keys of its own app ID only.
-
-Preferences.Get: public
-Preferences.GetAll: public
-Preferences.Set: public
-Preferences.Reset: public
-Preferences.Watch: public
-Preferences.Unwatch: public

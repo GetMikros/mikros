@@ -1,7 +1,0 @@
-# Access policy of the methods of clock.midl.
-
-Clock.GetUtc: public
-Clock.GetTimePage: public
-Clock.SetUtc: permission:admin.time.set
-Clock.GetTimezone: public
-Clock.Watch: public
