@@ -23,11 +23,3 @@ same path as one in `midl/` replaces it. `cargo test -p midlc` compiles `midl/` 
 | mikros.session/login.midl, session.midl | the one Login; no permission questions; `text-login.midl`, `authorization.midl`, `elevation.midl` go (password questions are permsvc questions); `BeginSession` | sessionmgr, console, greeter |
 | mikros.seat/seat.midl, seats.midl | Seat moved from mikros.session; Seats (list, watch, screen switch) is new | seatsvc |
 | mikros.time/clock.midl | SetTimezone leaves (a setting now) | timesvc |
-
-## Notes for the service sessions
-
-- Password questions: permsvc remembers that the program is admin after a PASSWORD question is answered; nothing, no admin
-  number, is returned to the program (`Request` returns only a Decision) and the program just retries. For how long and
-  for what scope permsvc keeps the "admin for" record, the permsvc session proposes to Neo.
-- `ClientIdentity.admin` (mikros.service/directory.midl, not staged) and `Restrict(... admin ...)` in `mikros.fs/node.midl`
-  are old fields that carry the number; whether they stay is for the permsvc and file-system sessions to bring to Neo.
