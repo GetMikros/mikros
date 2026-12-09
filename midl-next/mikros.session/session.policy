@@ -4,3 +4,5 @@
 
 Session.Logout: public
 Session.Shutdown: public
+Session.Answer: public
+Session.Cancel: public

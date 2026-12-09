@@ -3,4 +3,3 @@
 
 Login.ListUsers: public
 Login.Login: public
-Login.BeginSession: public

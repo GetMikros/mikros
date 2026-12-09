@@ -17,11 +17,6 @@ protocol Login {
     @1 ListUsers(after u32) -> (users vector<LoginUser, 64>, last u32);
     @2 Login(name string<32>, password string<1024>)
         -> (user u32) error base.Status;
-    // The front end started the first program of the session and hands it
-    // over: this process is the session. The session manager watches it
-    // through the process manager.
-    @3 BeginSession(pid u32) -> () error base.Status;
-    // The process ended, so the session ended; the front end can show its
-    // prompt again.
-    @4 -> OnSessionEnded();
+    // The session of this front end ended; it can show its prompt again.
+    @3 -> OnSessionEnded();
 };

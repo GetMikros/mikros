@@ -5,5 +5,3 @@ mikros.permissions/broker.midl
 mikros.settings/registry.midl
 mikros.session/seat.midl
 mikros.session/text-login.midl
-mikros.session/authorization.midl
-mikros.session/elevation.midl
