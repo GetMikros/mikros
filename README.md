@@ -72,14 +72,27 @@ The host needs these tools, which `cargo xtask setup` checks:
 
 All of user space is one Cargo workspace, `user/`, which `cargo xtask`
 builds for Mikros. Most of its packages test the code that does not need Mikros
-on the host: `cargo test` and `cargo clippy` in `user/` run them. For
-rust-analyzer to show the code that only Mikros builds, set
-`rust-analyzer.cargo.target` to `targets/x86_64-unknown-mikros.json` and
-`rust-analyzer.cargo.extraEnv` to
+on the host: `cargo test` and `cargo clippy` in `user/` run them.
+
+### Editor
+
+Open `user/` as a project of its own in Zed, after one `cargo xtask check`.
+That first run builds the pinned LLVM and the sysroot from source (several GB
+and a long wait; run `cargo xtask setup` before it), and stages the patched
+standard library in `target/rust-std`, which the editor needs.
+`user/.zed/settings.json` makes rust-analyzer analyze for Mikros, so the code
+that only Mikros builds is active. In another editor, set
+`rust-analyzer.cargo.target` to `targets/x86_64-unknown-mikros.json`,
+`rust-analyzer.cargo.sysrootSrc` to `target/rust-std/library` (without it
+`std::os::mikros` does not resolve) and `rust-analyzer.cargo.extraEnv` to
 `CARGO_UNSTABLE_BUILD_STD=core,alloc,compiler_builtins`,
 `CARGO_UNSTABLE_BUILD_STD_FEATURES=compiler-builtins-mem`,
-`CARGO_UNSTABLE_JSON_TARGET_SPEC=true` and `CARGO_PROFILE_DEV_PANIC=abort`,
-which is how xtask builds the programs without std.
+`CARGO_UNSTABLE_JSON_TARGET_SPEC=true` and `CARGO_PROFILE_DEV_PANIC=abort`.
+Turn `checkOnSave` off, as the std programs only check through `cargo xtask check`.
+The root workspace (kernel, boot, xtask, tools) is opened as it is, for the host:
+what only builds for `x86_64-unknown-none` or `x86_64-unknown-uefi` stays inactive
+there, which is the UEFI-only part of the boot menu (`boot/bootmenu/src/efi`) and a
+few items of the kernel; most of the kernel is active on the host.
 
 ## Building, running and testing
 

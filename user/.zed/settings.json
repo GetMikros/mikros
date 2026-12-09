@@ -1,0 +1,30 @@
+// Zed settings for the folder `user/`, opened as a project of its own. They
+// make rust-analyzer analyze user space for Mikros, so that the code that only
+// Mikros builds (`#[cfg(target_os = "mikros")]`) is active, as the README says.
+// Run `cargo xtask check` once first: it stages `target/rust-std` and
+// `target/wayland-protocols`, which the paths and the build scripts below need.
+{
+  "lsp": {
+    "rust-analyzer": {
+      "initialization_options": {
+        "cargo": {
+          "target": "../targets/x86_64-unknown-mikros.json",
+          // The standard library that xtask patches for Mikros, for
+          // `std::os::mikros` and the programs that use std.
+          "sysrootSrc": "../target/rust-std/library",
+          // Its own build folder, so that it leaves the one of xtask alone.
+          "targetDir": true,
+          "extraEnv": {
+            "CARGO_UNSTABLE_BUILD_STD": "core,alloc,compiler_builtins",
+            "CARGO_UNSTABLE_BUILD_STD_FEATURES": "compiler-builtins-mem",
+            "CARGO_UNSTABLE_JSON_TARGET_SPEC": "true",
+            "CARGO_PROFILE_DEV_PANIC": "abort"
+          }
+        },
+        // `cargo check` of the std programs needs the build that xtask
+        // makes, so the errors of `cargo xtask check` are the ones to read.
+        "checkOnSave": false
+      }
+    }
+  }
+}
