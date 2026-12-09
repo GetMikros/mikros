@@ -7,6 +7,7 @@ same path as one in `midl/` replaces it. `cargo test -p midlc` compiles `midl/` 
 
 | New file | Replaces / adds | Moved by the session of |
 |---|---|---|
+| mikros.process/bootstrap.midl | the folder tree is ONE `View` handle (no NamespaceEntry) | processmgr, libc, mikros-rt |
 | mikros.base/base.midl | adds status NO_VIEW | processmgr |
 | mikros.service/services.midl | adds ServiceScope + `scope` | servicemgr |
 | mikros.service/shutdown-events.midl | new | servicemgr, devicemgr |
@@ -19,6 +20,6 @@ same path as one in `midl/` replaces it. `cargo test -p midlc` compiles `midl/` 
 | mikros.packages/installer.midl, packages.midl | typed answers; Services and ServiceManifest go | pkgsvc |
 | mikros.settings/admin.midl, preferences.midl | trimmed to values; `registry.midl` goes | settingsvc |
 | mikros.session/accounts.midl | adds WatchUsers, OnUserRemoved | accountsvc |
-| mikros.session/login.midl, session.midl | the one Login; no permission questions; `text-login.midl` goes | sessionmgr, console, greeter |
-| mikros.seat/seat.midl | moved from mikros.session | seatsvc |
+| mikros.session/login.midl, session.midl | the one Login; no permission questions; `text-login.midl`, `authorization.midl`, `elevation.midl` go (password questions are permsvc questions); `BeginSession` | sessionmgr, console, greeter |
+| mikros.seat/seat.midl, seats.midl | Seat moved from mikros.session; Seats (list, watch, screen switch) is new | seatsvc |
 | mikros.time/clock.midl | SetTimezone leaves (a setting now) | timesvc |

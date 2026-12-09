@@ -8,3 +8,4 @@ Permsvc.ListPermissions: public
 Permsvc.WatchRevoked: permission:system.permissions.read
 Permsvc.WatchQuestions: permission:system.permissions.answer
 Permsvc.Answer: permission:system.permissions.answer
+Permsvc.Cancel: permission:system.permissions.answer

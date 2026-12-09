@@ -1,0 +1,23 @@
+// Design: technical-manual/seats.md (stub)
+
+library mikros.seat;
+using mikros.base;
+
+type SeatInfo = struct {
+    seat u32;
+    // The app ID of the front end on the seat; empty while none runs.
+    front_end string<128>;
+};
+
+// Served by the seat service. Seats are identical; the number of seats is
+// data. The screen switching of the old Seat protocol is here.
+protocol Seats {
+    @1 List() -> (seats vector<SeatInfo, 64>);
+    @2 Watch() -> () error base.Status;
+    @3 -> OnSeatChanged(seat SeatInfo);
+    @4 -> OnSeatRemoved(seat u32);
+
+    @5 -> OnSwitchRequested(screen u8);
+    @6 SetScreen(screen u8);
+    @7 -> OnScreenShown(screen u8);
+};

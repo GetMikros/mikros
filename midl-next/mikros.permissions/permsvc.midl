@@ -6,6 +6,10 @@ using mikros.service;
 
 type Decision = enum : u32 { UNDETERMINED = 0; ALLOWED = 1; DENIED = 2; };
 
+// A question is a permission or, for an action that needs an administrator, a
+// permission with a password.
+type QuestionKind = enum : u32 { PERMISSION = 1; PASSWORD = 2; };
+
 type Grant = struct {
     user u32;
     app_id string<128>;
@@ -15,7 +19,7 @@ type Grant = struct {
 
 // The permission service. It never calls another service: questions and
 // revocations reach their listeners as events on a channel opened with a
-// Watch method. It never kills a process on a revocation; the owner of the
+// Watch method; a front end receives the questions of its user only. It never kills a process on a revocation; the owner of the
 // access drops it.
 protocol Permsvc {
     @1 Check(client mikros.service.ClientIdentity,
@@ -34,10 +38,14 @@ protocol Permsvc {
     // The questions of one user, for the front end that shows the sessions
     // of that user. Questions open at the time of the call are sent first.
     @8 WatchQuestions(user u32) -> () error base.Status;
-    @9 -> OnQuestionOpened(question u32, user u32, app_id string<128>,
-                           via string<128>, permission string<64>,
-                           reason string<256>);
+    @9 -> OnQuestionOpened(question u32, kind QuestionKind, user u32,
+                           app_id string<128>, via string<128>,
+                           permission string<64>, reason string<256>);
     // Answered, cancelled, or its program ended.
     @10 -> OnQuestionEnded(question u32);
-    @11 Answer(question u32, allowed bool) -> () error base.Status;
+    // For a PASSWORD question `name` and `password` are what the person typed;
+    // otherwise they are empty.
+    @11 Answer(question u32, allowed bool, name string<32>,
+               password string<1024>) -> () error base.Status;
+    @12 Cancel(question u32) -> () error base.Status;
 };

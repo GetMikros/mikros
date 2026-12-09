@@ -1,0 +1,5 @@
+# Access policy of the methods of seats.midl.
+
+Seats.List: public
+Seats.Watch: public
+Seats.SetScreen: public

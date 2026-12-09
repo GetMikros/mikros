@@ -3,4 +3,3 @@
 
 Seat.AddDisplay: public
 Seat.AddInput: public
-Seat.SetScreen: public

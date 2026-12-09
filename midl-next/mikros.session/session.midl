@@ -7,11 +7,4 @@ using mikros.service;
 protocol Session {
     @1 Logout() -> () error base.Status;
     @2 Shutdown(kind mikros.service.ShutdownKind) -> () error base.Status;
-    @3 -> OnAuthorize(request u32, app_id string<128>, via string<128>,
-                      action string<64>, reason string<256>, name string<32>);
-    @4 Answer(request u32, name string<32>, password string<1024>)
-
-        -> () error base.Status;
-    @5 Cancel(request u32) -> () error base.Status;
-    @6 -> OnAuthorizeEnded(request u32);
 };
