@@ -1,0 +1,11 @@
+# Access policy of the methods of packages.midl.
+# A client asks about its own user; the server decides from the identity.
+
+Packages.Watch: public
+Packages.ListApps: data-dependent:pkgsvc::service::query::caller
+Packages.GetApp: data-dependent:pkgsvc::service::query::caller
+Packages.GetIcon: data-dependent:pkgsvc::service::query::caller
+Packages.GetPermissions: data-dependent:pkgsvc::service::query::caller
+Packages.GetSchema: data-dependent:pkgsvc::service::query::caller
+Packages.GetTranslations: data-dependent:pkgsvc::service::query::caller
+Packages.GetCatalog: data-dependent:pkgsvc::service::query::caller
