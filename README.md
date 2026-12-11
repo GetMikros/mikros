@@ -141,6 +141,22 @@ own subcommands: `cargo xtask dawn` (WebGPU), `cargo xtask acpica` and
 `cargo xtask btrfs`. The first sysroot build also builds LLVM and a Mikros
 toolchain, which takes a long time and a lot of disk space.
 
+## Rust programs for Mikros without this repository
+
+Each release `sysroot-<commit>` (and `sysroot-latest`) has three archives:
+`mikros-sysroot-<commit>.tar.zst`, `mikros-toolchain-<commit>.tar.zst` and
+`mikros-rust-<commit>.tar.zst`, each with its `.sha256`. Unpack the three of
+one commit into one directory, so that `sysroot/`, `llvm/` and `rust/` lie
+side by side, install the nightly that `rust/rust-toolchain.toml` names
+(`rustup toolchain install <nightly> --profile minimal`), and run
+`rust/cargo-mikros build` in a Cargo project. It builds the standard library
+from the patched source in `rust/library`, takes crates.io's `libc` from the
+copy in it that knows Mikros, and links with the Clang of the toolchain
+archive. `cargo xtask rust-package` collects the files of the Rust archive.
+The toolchain archive's programs need glibc 2.38 or later on the host.
+Use a specific commit's archives, not `sysroot-latest`, where a build must
+not change.
+
 `cargo xtask debug` boots the disk image in QEMU halted and starts GDB
 attached to the kernel, with the `mikros` commands of `kernel/gdb/mikros.py`
 loaded; `help mikros` lists them.

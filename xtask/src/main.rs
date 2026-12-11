@@ -54,6 +54,7 @@ mod prebuilt;
 mod qemu;
 mod root_disk;
 mod run;
+mod rust_package;
 mod rust_std;
 mod scenario;
 mod settings;
@@ -114,6 +115,8 @@ enum Command {
     Image(image::Args),
     /// Boot the disk image in QEMU.
     Run(run::Args),
+    /// Collect the files of the Rust archive of a release.
+    RustPackage(rust_package::Args),
 
     /// Check the host tools and fetch the pinned firmware.
     Setup(setup::Args),
@@ -149,6 +152,7 @@ fn main() -> ExitCode {
         Command::Fuzz(args) => fuzz::run(&args),
         Command::Image(args) => image::run(&args),
         Command::Run(args) => run::run(&args),
+        Command::RustPackage(args) => rust_package::run(&args),
         Command::Setup(args) => setup::run(&args),
         Command::Symbolize(args) => symbolize::run(&args),
         Command::Sysroot(args) => sysroot::run(&args),
