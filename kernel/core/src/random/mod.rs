@@ -26,7 +26,7 @@ fn reseed_with(extra: &[u8]) -> bool {
     let mut seed = [0u8; SEED_SIZE];
     let len = crate::arch::random_seed(&mut seed);
     RNG.lock().reseed(&[extra, &seed[..len]]);
-    seed.fill(0);
+    zeroize::Zeroize::zeroize(&mut seed);
     len > 0
 }
 
@@ -89,9 +89,13 @@ pub fn init(info: &BootInfo) {
             for i in 0..64u32 {
                 core::hint::black_box(i);
             }
-            *byte = (crate::arch::cycle_counter() - start) as u8;
+            *byte = crate::arch::cycle_counter().wrapping_sub(start) as u8;
         }
         RNG.lock().reseed(&[&samples]);
+        for byte in samples.iter_mut() {
+            // SAFETY: volatile write ensures the stack buffer is scrubbed.
+            unsafe { core::ptr::write_volatile(byte, 0) };
+        }
         log!(
             Warning,
             "no firmware or hardware random source; the random number generator is seeded from timer measurements"

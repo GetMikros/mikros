@@ -8,6 +8,8 @@
 use blake2::{Blake2s256, Digest};
 use chacha20::ChaCha20;
 use chacha20::cipher::{KeyIvInit, StreamCipher};
+use core::mem::ManuallyDrop;
+use zeroize::Zeroize;
 
 /// The largest request `fill` serves in one call.
 pub const FILL_MAX: usize = 4096;
@@ -45,15 +47,25 @@ impl Rng {
     /// Mixes `inputs` into the key. Each input is hashed with its length,
     /// so that inputs cannot run into each other.
     pub fn reseed(&mut self, inputs: &[&[u8]]) {
-        let mut h = Blake2s256::new();
+        const { assert!(!core::mem::needs_drop::<Blake2s256>()) };
+        let mut h = ManuallyDrop::new(Blake2s256::new());
         h.update(DOMAIN);
-        h.update(self.key);
+        h.update(&self.key);
         for input in inputs {
             h.update((input.len() as u64).to_le_bytes());
             h.update(input);
         }
-        self.key = h.finalize().into();
-        self.seeded = true;
+        h.finalize_into_reset((&mut self.key).into());
+        // Volatile-zero the Blake2s256 state on the stack since blake2 0.10
+        // does not implement ZeroizeOnDrop.
+        let base = (&raw mut h).cast::<u8>();
+        for i in 0..size_of::<Blake2s256>() {
+            // SAFETY: `h` is a local ManuallyDrop<Blake2s256> of this exact size.
+            unsafe { core::ptr::write_volatile(base.add(i), 0) };
+        }
+        if inputs.iter().any(|i| !i.is_empty()) {
+            self.seeded = true;
+        }
     }
 
     pub fn is_seeded(&self) -> bool {
@@ -70,14 +82,20 @@ impl Rng {
         }
         // Each key is used for one request only, so the nonce can be
         // fixed.
-        let mut cipher = ChaCha20::new(&self.key.into(), &[0u8; 12].into());
+        let mut cipher = ChaCha20::new((&self.key).into(), (&[0u8; 12]).into());
         let mut next = [0u8; 32];
         cipher.apply_keystream(&mut next);
         out.fill(0);
         cipher.apply_keystream(out);
         self.key = next;
-        next.fill(0);
+        next.zeroize();
         Ok(())
+    }
+}
+
+impl Drop for Rng {
+    fn drop(&mut self) {
+        self.key.zeroize();
     }
 }
 
