@@ -10,6 +10,14 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+const SHARDS: usize = 64;
+
+fn shard(mut x: u64) -> usize {
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((x ^ (x >> 31)) as usize) & (SHARDS - 1)
+}
+
 pub struct Timeline {
     header: Header,
     budget: Arc<Budget>,
@@ -23,8 +31,9 @@ struct Waiter {
     thread: Arc<Thread>,
 }
 
-static WAITERS: SpinLock<Vec<Waiter>> =
-    SpinLock::new(crate::lock_order::TIMELINE_WAITERS, Vec::new());
+static WAITERS: [SpinLock<Vec<Waiter>>; SHARDS] = [const {
+    SpinLock::new(crate::lock_order::TIMELINE_WAITERS, Vec::new())
+}; SHARDS];
 
 /// The kernel memory charged to the waiting process for the length of a
 /// wait: its place in `WAITERS` and that place's share of the storage.
@@ -50,17 +59,19 @@ impl Timeline {
     /// Raises the value to `value`, waking the waits it reaches, or fails
     /// with `InvalidArgs` when `value` is lower.
     pub fn signal(&self, value: u64) -> Result<(), Error> {
-        if value < self.value() {
-            return Err(Error::InvalidArgs);
-        }
-        self.value.store(value, Ordering::Release);
+        self.value
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                (value >= cur).then_some(value)
+            })
+            .map_err(|_| Error::InvalidArgs)?;
         let koid = self.header.koid();
-        for w in WAITERS.lock().iter() {
+        for w in WAITERS[shard(koid)].lock().iter() {
             if w.koid == koid && w.value <= value {
                 sched::wake_sleeper(&w.thread);
             }
         }
-        crate::port::timeline_raised(koid, value);
+        let current = self.value().max(value);
+        crate::port::timeline_raised(koid, current);
         Ok(())
     }
 
@@ -77,7 +88,7 @@ impl Timeline {
         let koid = self.header.koid();
         let _charge = process.budget().hold_kernel(WAITER_COST)?;
         {
-            let mut waiters = WAITERS.lock();
+            let mut waiters = WAITERS[shard(koid)].lock();
             waiters.try_reserve(1).map_err(|_| Error::NoMemory)?;
             waiters.push(Waiter {
                 koid,
@@ -102,7 +113,7 @@ impl Timeline {
                 break Err(e);
             }
         };
-        WAITERS
+        WAITERS[shard(koid)]
             .lock()
             .retain(|w| !(w.koid == koid && Arc::ptr_eq(&w.thread, &thread)));
         result
