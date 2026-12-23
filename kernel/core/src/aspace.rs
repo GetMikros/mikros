@@ -83,22 +83,28 @@ struct Charged<'b> {
     count: u64,
     /// Set when the budget refused a charge.
     refused: bool,
+    /// Set when a quiet charge or release changed `OVER_THRESHOLD` on the
+    /// budget path; announced once `ASPACE_INNER` is dropped.
+    signal_changed: bool,
 }
 
 impl Charged<'_> {
     fn alloc(&mut self) -> Option<u64> {
-        if let Some(budget) = self.budget
-            && budget.charge_kernel(PAGE_SIZE).is_err()
-        {
-            self.refused = true;
-            return None;
+        if let Some(budget) = self.budget {
+            match budget.charge_kernel_quiet(PAGE_SIZE) {
+                Ok(changed) => self.signal_changed |= changed,
+                Err(_) => {
+                    self.refused = true;
+                    return None;
+                }
+            }
         }
         let frame = crate::frames::alloc_frame();
         match frame {
             Some(_) => self.count += 1,
             None => {
                 if let Some(budget) = self.budget {
-                    budget.release_kernel(PAGE_SIZE);
+                    self.signal_changed |= budget.release_kernel_quiet(PAGE_SIZE);
                 }
             }
         }
@@ -137,6 +143,7 @@ impl AddressSpace {
             budget: charge.then_some(&*budget),
             count: 0,
             refused: false,
+            signal_changed: false,
         };
         // Tables that cannot be made give back the frames they took, whose
         // charges go here.
@@ -144,10 +151,16 @@ impl AddressSpace {
             if let Some(budget) = tables.budget {
                 budget.release_kernel(tables.count * PAGE_SIZE);
             }
+            if tables.signal_changed {
+                budget.announce_path();
+            }
             tables.error(e)
         });
         let page_tables = page_tables?;
         let charged = if charge { tables.count } else { 0 };
+        if tables.signal_changed {
+            budget.announce_path();
+        }
         Ok(AddressSpace {
             budget,
             regions: SpinLock::new(crate::lock_order::ASPACE_REGIONS, regions),
@@ -168,15 +181,22 @@ impl AddressSpace {
         if !virt.is_multiple_of(PAGE_SIZE) || !in_user_range(virt, PAGE_SIZE) {
             return Err(Error::OutOfRange);
         }
-        let mut inner = self.inner.lock();
         let mut tables = Charged {
             budget: charge.then_some(&*self.budget),
             count: 0,
             refused: false,
+            signal_changed: false,
         };
-        let result = inner.tables.map(virt, phys, access, &mut || tables.alloc());
-        if charge {
-            inner.charged += tables.count;
+        let result = {
+            let mut inner = self.inner.lock();
+            let result = inner.tables.map(virt, phys, access, &mut || tables.alloc());
+            if charge {
+                inner.charged += tables.count;
+            }
+            result
+        };
+        if tables.signal_changed {
+            self.budget.announce_path();
         }
         result.map_err(|e| tables.error(e))
     }
@@ -521,9 +541,7 @@ impl AddressSpace {
         self.check_in_steps(start, end, ok)?;
         let mut refused = false;
         self.change_in_steps(start, end, budget, |r| {
-            if ok(r) {
-                r.set_perms(perms);
-            } else {
+            if !ok(r) || !r.set_perms(perms) {
                 refused = true;
             }
         })?;
@@ -609,10 +627,44 @@ impl AddressSpace {
         Ok((pieces, gap))
     }
 
-    /// Maps the page at `virt` to `phys`, replacing what it mapped.
-    pub fn replace(&self, virt: u64, phys: u64, access: Access) -> Result<(), Error> {
-        self.unmap(virt, PAGE_SIZE, |_| {})?;
-        self.map(virt, phys, access, true)
+    /// Atomically checks `matches` against the region covering `virt` and,
+    /// if it matches, replaces the page at `virt` with `phys` using `access`
+    /// without releasing `regions` or `inner` in between. Returns `Ok(true)`
+    /// when replaced, or `Ok(false)` when the region no longer matched.
+    pub fn replace_if_region_matches(
+        &self,
+        virt: u64,
+        phys: u64,
+        access: Access,
+        matches: impl FnOnce(Option<&RegionOf>) -> bool,
+    ) -> Result<bool, Error> {
+        if !virt.is_multiple_of(PAGE_SIZE) || !in_user_range(virt, PAGE_SIZE) {
+            return Err(Error::OutOfRange);
+        }
+        let mut tables = Charged {
+            budget: Some(&*self.budget),
+            count: 0,
+            refused: false,
+            signal_changed: false,
+        };
+        let result = {
+            let regions = self.regions.lock();
+            if !matches(regions.find(virt)) {
+                return Ok(false);
+            }
+            let mut inner = self.inner.lock();
+            inner
+                .tables
+                .unmap(virt, PAGE_SIZE, usize::MAX, &mut |_| {})
+                .map_err(|_| Error::Internal)?;
+            let result = inner.tables.map(virt, phys, access, &mut || tables.alloc());
+            inner.charged += tables.count;
+            result.map(|()| true).map_err(|e| tables.error(e))
+        };
+        if tables.signal_changed {
+            self.budget.announce_path();
+        }
+        result
     }
 
     /// Loads the address space on this processor.

@@ -174,7 +174,7 @@ impl Pages {
     /// Keeps frames that later leave the pages from being returned until
     /// the matching `unpin`.
     pub fn pin(&mut self) {
-        self.pins += 1;
+        self.pins = self.pins.checked_add(1).expect("page pin count overflow");
     }
 
     /// Ends one `pin`, and returns the frames to free once none is left.
@@ -216,6 +216,9 @@ impl Pages {
     /// taking nothing, without room for the frames. The frames keep their
     /// charges until they are freed, so those cover the room.
     pub fn decommit(&mut self, first: u64, end: u64) -> Result<Vec<u64>, Error> {
+        if first >= end {
+            return Ok(Vec::new());
+        }
         let count = self.frames.range(first..end).count();
         let mut taken = Vec::new();
         let list = if self.pins > 0 {
