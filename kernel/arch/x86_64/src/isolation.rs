@@ -111,8 +111,16 @@ pub fn fill_user_root(tables: &mut impl Tables, root: u64) {
     COPIED.store(true, Ordering::Release);
     let template = ROOT.load(Ordering::Acquire);
     let mut upper = [0; 256];
-    upper.copy_from_slice(&FrameTables.table(template)[256..]);
+    let mut ft = FrameTables;
+    let src = ft.table(template);
+    for (dst, entry) in upper.iter_mut().zip(&src[256..]) {
+        *dst = entry.load(Ordering::Acquire);
+    }
     let table = tables.table(root);
-    table[..256].fill(0);
-    table[256..].copy_from_slice(&upper);
+    for entry in &table[..256] {
+        entry.store(0, Ordering::Release);
+    }
+    for (dst, &entry) in table[256..].iter().zip(&upper) {
+        dst.store(entry, Ordering::Release);
+    }
 }

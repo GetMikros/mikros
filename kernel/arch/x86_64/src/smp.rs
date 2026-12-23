@@ -184,10 +184,14 @@ impl Tables for LowTables {
         memory::alloc_contiguous(1, 1, 1 << 32)
     }
 
-    fn table(&mut self, phys: u64) -> &mut [u64; 512] {
-        // SAFETY: the frame came from the allocator for a page table, so
-        // nothing else uses it, and the direct map covers it.
-        unsafe { &mut *(space::direct(phys) as *mut [u64; 512]) }
+    fn free(&mut self, phys: u64) {
+        free_frame(phys);
+    }
+
+    fn table(&mut self, phys: u64) -> &[core::sync::atomic::AtomicU64; 512] {
+        // SAFETY: the frame came from the allocator for a page table, the
+        // direct map covers it, and PTE accesses are atomic.
+        unsafe { &*(space::direct(phys) as *const [core::sync::atomic::AtomicU64; 512]) }
     }
 }
 

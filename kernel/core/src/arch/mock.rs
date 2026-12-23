@@ -294,6 +294,7 @@ impl Arch for Mock {
         _phys: u64,
         _flags: super::PageFlags,
         _alloc: &mut dyn FnMut() -> Option<u64>,
+        _free: &mut dyn FnMut(u64),
     ) -> Result<(), super::PageError> {
         Ok(())
     }

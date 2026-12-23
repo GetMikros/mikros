@@ -115,17 +115,24 @@ fn pcids_enabled() -> bool {
 
 /// Table frames from a caller's allocator, reached through the direct
 /// map.
-struct Frames<'a>(&'a mut dyn FnMut() -> Option<u64>);
+struct Frames<'a> {
+    alloc: &'a mut dyn FnMut() -> Option<u64>,
+    free: &'a mut dyn FnMut(u64),
+}
 
 impl Tables for Frames<'_> {
     fn alloc(&mut self) -> Option<u64> {
-        (self.0)()
+        (self.alloc)()
     }
 
-    fn table(&mut self, phys: u64) -> &mut [u64; 512] {
-        // SAFETY: the frame holds a table of an address space, whose
-        // owner keeps other changes out, and the direct map covers it.
-        unsafe { &mut *(space::direct(phys) as *mut [u64; 512]) }
+    fn free(&mut self, phys: u64) {
+        (self.free)(phys);
+    }
+
+    fn table(&mut self, phys: u64) -> &[AtomicU64; 512] {
+        // SAFETY: the frame holds a table of an address space, the direct
+        // map covers it, and PTE accesses are atomic.
+        unsafe { &*(space::direct(phys) as *const [AtomicU64; 512]) }
     }
 }
 
@@ -173,15 +180,28 @@ impl SpaceTables {
             user_root: 0,
         })
         .map_err(|_| PageError::OutOfMemory)?;
-        tables.root = Mapper::user(&mut Frames(alloc), space::root())
-            .map(|m| m.root())
-            .map_err(error)?;
+        let mut free_cb = |phys| free_frame(phys);
+        tables.root = Mapper::user(
+            &mut Frames {
+                alloc,
+                free: &mut free_cb,
+            },
+            space::root(),
+        )
+        .map(|m| m.root())
+        .map_err(error)?;
         if crate::mitigations::isolation() {
             let Some(user_root) = alloc() else {
                 free_frame(tables.root);
                 return Err(PageError::OutOfMemory);
             };
-            crate::isolation::fill_user_root(&mut Frames(alloc), user_root);
+            crate::isolation::fill_user_root(
+                &mut Frames {
+                    alloc,
+                    free: &mut free_cb,
+                },
+                user_root,
+            );
             tables.user_root = user_root;
         }
         Ok(tables)
@@ -193,6 +213,7 @@ impl SpaceTables {
         phys: u64,
         flags: PageFlags,
         alloc: &mut dyn FnMut() -> Option<u64>,
+        free: &mut dyn FnMut(u64),
     ) -> Result<(), PageError> {
         let flags = Flags {
             writable: flags.writable,
@@ -201,15 +222,16 @@ impl SpaceTables {
             user: true,
             policy: flags.policy,
         };
-        Mapper::existing(&mut Frames(alloc), self.root, false)
+        let mut frames = Frames { alloc, free };
+        Mapper::existing(&mut frames, self.root, false)
             .map(virt, phys, PAGE_SIZE, flags)
             .map_err(error)?;
         // The tables for user mode share the lower half's top-level entry,
         // which the mapping may have made.
         if self.user_root != 0 {
             let i = (virt >> 39) as usize & 511;
-            let entry = Frames(alloc).table(self.root)[i];
-            Frames(alloc).table(self.user_root)[i] = entry;
+            let entry = frames.table(self.root)[i].load(Ordering::Acquire);
+            frames.table(self.user_root)[i].store(entry, Ordering::Release);
         }
         Ok(())
     }
@@ -222,6 +244,7 @@ impl SpaceTables {
         unmapped: &mut dyn FnMut(u64),
     ) -> Result<Option<u64>, PageError> {
         let mut none = || None;
+        let mut noop = |_| {};
         // Interrupts are off, so the space stays loaded or not loaded on
         // this processor while its pages are removed.
         let here = self.here();
@@ -229,7 +252,14 @@ impl SpaceTables {
         // translations, a batch at a time.
         let mut batch = [0u64; BATCH];
         let mut count = 0;
-        let next = Mapper::existing(&mut Frames(&mut none), self.root, false)
+        let next = Mapper::existing(
+            &mut Frames {
+                alloc: &mut none,
+                free: &mut noop,
+            },
+            self.root,
+            false,
+        )
             .unmap_present_some(virt, size, limit, |v, phys| {
                 here.invalidate(v);
                 batch[count] = phys;
@@ -251,12 +281,21 @@ impl SpaceTables {
     /// processor can use a translation through it.
     pub fn trim(&self, virt: u64, size: u64, free: &mut dyn FnMut(u64)) {
         let mut none = || None;
+        let mut noop = |_| {};
         // A batch at a time: the tables of a batch are freed only after
         // the flush, and those past it stay linked for the next pass.
         loop {
             let mut unlinked = [0u64; BATCH];
             let mut count = 0;
-            let cleared = Mapper::existing(&mut Frames(&mut none), self.root, false).unlink_empty(
+            let cleared = Mapper::existing(
+                &mut Frames {
+                    alloc: &mut none,
+                    free: &mut noop,
+                },
+                self.root,
+                false,
+            )
+            .unlink_empty(
                 virt,
                 size,
                 |table| match unlinked.get_mut(count) {
@@ -273,11 +312,14 @@ impl SpaceTables {
             }
             // The tables for user mode share the top-level entries.
             if self.user_root != 0 {
-                let mut frames = Frames(&mut none);
+                let mut frames = Frames {
+                    alloc: &mut none,
+                    free: &mut noop,
+                };
                 let user = frames.table(self.user_root);
                 for i in 0..256 {
                     if cleared[i / 64] & (1 << (i % 64)) != 0 {
-                        user[i] = 0;
+                        user[i].store(0, Ordering::Release);
                     }
                 }
             }
@@ -417,7 +459,16 @@ impl SpaceTables {
         // kernel threads since, switch to the kernel's tables.
         tlb::shootdown(self.id, 0, 0, true, &self.loaded);
         let mut none = || None;
-        Mapper::existing(&mut Frames(&mut none), self.root, false).free_lower_half(&mut *free);
+        let mut noop = |_| {};
+        Mapper::existing(
+            &mut Frames {
+                alloc: &mut none,
+                free: &mut noop,
+            },
+            self.root,
+            false,
+        )
+        .free_lower_half(&mut *free);
         free(self.root);
         if self.user_root != 0 {
             free(self.user_root);

@@ -401,6 +401,7 @@ interface! {
         phys: u64,
         flags: ::kernel_core::arch::PageFlags,
         alloc: &mut dyn FnMut() -> Option<u64>,
+        free: &mut dyn FnMut(u64),
     ) -> Result<(), ::kernel_core::arch::PageError>;
 
     /// Removes the mapped pages among the `size` bytes of user addresses
@@ -532,10 +533,11 @@ impl PageTable {
         phys: u64,
         flags: PageFlags,
         alloc: &mut dyn FnMut() -> Option<u64>,
+        free: &mut dyn FnMut(u64),
     ) -> Result<(), PageError> {
         // SAFETY: the state is alive while `self` is, and the caller keeps
         // other changes out.
-        unsafe { page_table_map(self.0.as_ptr(), virt, phys, flags, alloc) }
+        unsafe { page_table_map(self.0.as_ptr(), virt, phys, flags, alloc, free) }
     }
 
     /// Removes and invalidates mapped pages, as `page_table_unmap` does.

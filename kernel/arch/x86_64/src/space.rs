@@ -8,7 +8,7 @@ use boot_protocol::x86_64::{RUNTIME_WINDOW_BASE, RUNTIME_WINDOW_SIZE};
 use boot_protocol::{BootInfo, CMDLINE_MAX, Kind, flags};
 use core::arch::global_asm;
 use core::sync::atomic::{AtomicU64, Ordering};
-use kernel_core::ranges::{FrameRoom, Ranges};
+use kernel_core::ranges::{FrameRoom, PagedRanges};
 use kernel_core::sync::SpinLock;
 
 /// The start of the kernel dynamic region.
@@ -33,9 +33,9 @@ unsafe extern "C" {
 /// The direct map base, from BootInfo.
 static DIRECT_MAP_BASE: AtomicU64 = AtomicU64::new(0);
 /// The unused parts of the kernel dynamic region.
-static DYNAMIC: SpinLock<Ranges<FrameRoom>> = SpinLock::new(
+static DYNAMIC: SpinLock<PagedRanges<FrameRoom>> = SpinLock::new(
     kernel_core::lock_order::SPACE_DYNAMIC,
-    Ranges::with_hole(
+    PagedRanges::with_hole(
         DYNAMIC_START,
         DYNAMIC_END,
         RUNTIME_WINDOW_BASE,
@@ -64,10 +64,16 @@ impl Tables for FrameTables {
         memory::alloc_frame()
     }
 
-    fn table(&mut self, phys: u64) -> &mut [u64; 512] {
+    fn free(&mut self, phys: u64) {
+        if let Some(frames) = FRAMES.lock().as_mut() {
+            frames.free(phys, 1);
+        }
+    }
+
+    fn table(&mut self, phys: u64) -> &[AtomicU64; 512] {
         // SAFETY: the frame came from the allocator for a page table, so
-        // nothing else uses it, and the direct map covers it.
-        unsafe { &mut *(direct(phys) as *mut [u64; 512]) }
+        // the direct map covers it and PTE accesses are atomic.
+        unsafe { &*(direct(phys) as *const [AtomicU64; 512]) }
     }
 }
 
@@ -191,8 +197,14 @@ pub fn map_physical(phys: u64, size: u64, policy: Policy) -> u64 {
     let mut tables = FrameTables;
     let mut mapper = Mapper::existing(&mut tables, root(), gib_pages());
     mapper
-        .map(virt, first, len, flags)
-        .unwrap_or_else(|e| panic!("mapping device memory: {e}"));
+        .map_partial(virt, first, len, flags)
+        .unwrap_or_else(|(e, done)| {
+            if done > 0 {
+                unmap(virt, done, |_, _| {});
+            }
+            release_dynamic(virt, len);
+            panic!("mapping device memory: {e}");
+        });
     virt + (phys - first)
 }
 
@@ -210,6 +222,12 @@ pub fn unmap_device(virt: u64, phys: u64, size: u64) {
 /// into the dynamic region and returns its address there, or `None`, with
 /// nothing left reserved, when address space or page tables run out.
 pub fn map_physical_page(phys: u64, policy: Policy) -> Option<u64> {
+    if phys
+        .checked_add(PAGE_SIZE)
+        .is_none_or(|end| end > crate::cpu::max_phys_addr())
+    {
+        return None;
+    }
     let virt = DYNAMIC.lock().alloc(2 * PAGE_SIZE, PAGE_SIZE)? + PAGE_SIZE;
     let flags = Flags {
         writable: true,
