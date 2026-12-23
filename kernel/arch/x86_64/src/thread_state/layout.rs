@@ -124,6 +124,13 @@ pub fn mxcsr_mask(area: &[u8]) -> u32 {
     if mask == 0 { 0xFFBF } else { mask }
 }
 
+/// Writes `mask` into the MXCSR_MASK field of an XSAVE image.
+pub fn set_mxcsr_mask(area: &mut [u8], mask: u32) {
+    if area.len() >= MXCSR_MASK + 4 {
+        area[MXCSR_MASK..MXCSR_MASK + 4].copy_from_slice(&mask.to_le_bytes());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +190,10 @@ mod tests {
         area[570] = 0;
         area[MXCSR + 2] = 1;
         assert!(!xsave_loadable(&area, 0b111, 0xFFFF));
+        assert_eq!(mxcsr_mask(&area), 0xFFBF);
+        set_mxcsr_mask(&mut area, 0xFFFF);
+        assert_eq!(mxcsr_mask(&area), 0xFFFF);
+        set_mxcsr_mask(&mut area, 0xFFBF);
         assert_eq!(mxcsr_mask(&area), 0xFFBF);
     }
 }

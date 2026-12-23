@@ -166,6 +166,12 @@ unsafe extern "sysv64" {
     fn syscall_entry();
 }
 
+/// The address of the `SYSCALL` entry stub.
+pub fn entry_addr() -> u64 {
+    syscall_entry as *const () as u64
+}
+
+
 /// Points the `SYSCALL` instruction at the entry point.
 pub fn init() {
     // SYSRET takes the user selectors from 0x1B: SS at 0x23 and the

@@ -33,6 +33,9 @@ const AUTOMATIC_IBRS: u32 = 1 << 8;
 const RDCL_NO: u64 = 1;
 const IBRS_ALL: u64 = 1 << 1;
 const MDS_NO: u64 = 1 << 5;
+const TAA_NO: u64 = 1 << 8;
+const RFDS_NO: u64 = 1 << 27;
+const RFDS_CLEAR: u64 = 1 << 28;
 
 /// The processor vendors that the mitigations tell apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -112,11 +115,14 @@ pub fn needed(reported: Reported) -> Needed {
     } else {
         Ibrs::None
     };
+    let md_clear = reported.leaf7_edx & MD_CLEAR != 0;
+    let mds_or_taa = md_clear && (capabilities & MDS_NO == 0 || capabilities & TAA_NO == 0);
+    let rfds = capabilities & RFDS_CLEAR != 0 && capabilities & RFDS_NO == 0;
     Needed {
         isolation: reported.vendor == Vendor::Intel && capabilities & RDCL_NO == 0,
         ibrs,
         ibpb: reported.leaf7_edx & IBRS_IBPB != 0 || reported.leaf_80000008_ebx & AMD_IBPB != 0,
-        verw: reported.leaf7_edx & MD_CLEAR != 0 && capabilities & MDS_NO == 0,
+        verw: mds_or_taa || rfds,
     }
 }
 
@@ -273,7 +279,16 @@ mod tests {
     fn clears_buffers_only_where_mds_applies() {
         assert!(intel(MD_CLEAR, None).verw);
         assert!(intel(MD_CLEAR | ARCH_CAPABILITIES, Some(0)).verw);
-        assert!(!intel(MD_CLEAR | ARCH_CAPABILITIES, Some(MDS_NO)).verw);
+        assert!(intel(MD_CLEAR | ARCH_CAPABILITIES, Some(MDS_NO)).verw);
+        assert!(!intel(MD_CLEAR | ARCH_CAPABILITIES, Some(MDS_NO | TAA_NO)).verw);
+        assert!(intel(ARCH_CAPABILITIES, Some(MDS_NO | TAA_NO | RFDS_CLEAR)).verw);
+        assert!(
+            !intel(
+                ARCH_CAPABILITIES,
+                Some(MDS_NO | TAA_NO | RFDS_NO | RFDS_CLEAR)
+            )
+            .verw
+        );
         assert!(!intel(0, None).verw);
         assert!(!intel(ARCH_CAPABILITIES, Some(0)).verw);
     }

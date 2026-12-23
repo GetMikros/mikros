@@ -47,9 +47,9 @@ pub fn deliver(frame: &mut Frame) -> bool {
         if thread.state() == sched::DEAD {
             return changed;
         }
-        let stopped = process.state() == STOPPED;
-        let next = {
+        let (stopped, next) = {
             let mut state = process.signals().lock();
+            let stopped = process.state() == STOPPED;
             let ProcessSignals {
                 actions,
                 pending,
@@ -75,7 +75,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 drop(state);
                 process.notify_threads();
             }
-            next
+            (stopped, next)
         };
         let Some((info, action)) = next else {
             // A thread that is to end leaves the stop to report its exit,
@@ -152,8 +152,14 @@ fn write_frame(
 ) -> Result<(), Error> {
     let extended = thread.x86().extended_state();
     extended.save();
-    let xsave = extended.bytes();
-    let size = XSAVE_OFFSET + xsave.len() as u64;
+    // Copy the XSAVE area out before any fallible `copy_out` can fault,
+    // switch the thread out, and overwrite `ExtendedState` via `xsave64`.
+    let xsave_len = extended.bytes().len();
+    let mut xsave = Vec::new();
+    let mut scratch = Scratch::new(thread.process().map(|p| p.budget()));
+    scratch.reserve_exact(&mut xsave, xsave_len)?;
+    xsave.extend_from_slice(extended.bytes());
+    let size = XSAVE_OFFSET + xsave_len as u64;
     // Only the thread itself changes its mask and alternate stack, so
     // they stay as read here while the frame is written without the lock,
     // which a fault on the user stack may wait with.
@@ -195,7 +201,7 @@ fn write_frame(
     head[c + 0xA0..c + 0xA8].copy_from_slice(&mask.to_le_bytes());
     head[c + 0xA8..c + 0xB0].copy_from_slice(&(xsave.len() as u64).to_le_bytes());
     copy_out(bottom, &head)?;
-    copy_out(context + XSAVE_OFFSET, xsave)?;
+    copy_out(context + XSAVE_OFFSET, &xsave)?;
     {
         let mut own = thread.signals().lock();
         own.mask |= action.mask & !UNBLOCKABLE;
@@ -255,12 +261,12 @@ fn restore(frame: &mut Frame, thread: &Thread, context: u64) -> Result<(), Error
     scratch.reserve_exact(&mut xsave, size as usize)?;
     xsave.resize(size as usize, 0);
     copy_in(&mut xsave, context + XSAVE_OFFSET)?;
-    extended.save();
-    let mxcsr_mask = thread_state::mxcsr_mask(extended.bytes());
+    let mxcsr_mask = crate::context::mxcsr_mask();
     if !thread_state::xsave_loadable(&xsave, crate::context::xcr0(), mxcsr_mask) {
         return Err(Error::InvalidArgs);
     }
     extended.bytes_mut().copy_from_slice(&xsave);
+    thread_state::set_mxcsr_mask(extended.bytes_mut(), mxcsr_mask);
     extended.restore();
     general.apply(frame);
     crate::thread_arch::set_user_base(crate::thread_arch::UserBase::Fs, general.fs_base);

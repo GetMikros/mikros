@@ -108,10 +108,6 @@ impl ArchThread {
                 state.fs_base = crate::cpu::read_msr(IA32_FS_BASE);
                 state.gs_base = crate::cpu::read_msr(percpu::IA32_KERNEL_GS_BASE);
             }
-            let mut debug = self.debug.lock();
-            if debug[5] != 0 {
-                debug[4] = crate::cpu::read_dr(6);
-            }
         }
     }
 
@@ -160,7 +156,6 @@ impl ArchThread {
                 let enabled = dr7 >> (2 * i) & 1 != 0;
                 crate::cpu::write_dr(i as u8, if enabled { addr } else { 0 });
             }
-            crate::cpu::write_dr(6, debug[4] & 0xFFFF_FFFF);
             crate::cpu::write_dr(7, dr7);
         }
         breakpoints_loaded().store(true, Ordering::Relaxed);
@@ -172,22 +167,23 @@ impl ArchThread {
         self.exception_frame.store(frame, Ordering::Release);
     }
 
-    /// Whether the stopped thread's user registers are recorded.
-    pub fn has_exception_frame(&self) -> bool {
-        !self.exception_frame.load(Ordering::Acquire).is_null()
-    }
-
     /// Calls `f` with the debug registers.
     pub fn with_debug<R>(&self, f: impl FnOnce(&mut [u64; 6]) -> R) -> R {
         f(&mut self.debug.lock())
     }
 
-    /// Records a debug exception that the thread's breakpoints raised in
-    /// kernel mode, with DR6 `dr6`, and clears DR6.
-    pub fn defer_debug(&self, dr6: u64) {
+    /// Records `dr6` in the thread's saved debug state and clears hardware
+    /// DR6 back to `DR6_CLEAR`.
+    pub fn record_debug(&self, dr6: u64) {
         self.debug.lock()[4] = dr6;
         // SAFETY: this is DR6's value with no condition recorded.
         unsafe { crate::cpu::write_dr(6, DR6_CLEAR) };
+    }
+
+    /// Records a debug exception that the thread's breakpoints or delayed
+    /// entry single-step raised in kernel mode, with DR6 `dr6`, and clears DR6.
+    pub fn defer_debug(&self, dr6: u64) {
+        self.record_debug(dr6);
         self.debug_pending.store(true, Ordering::Release);
     }
 
@@ -222,21 +218,27 @@ impl ArchThread {
     }
 
     /// Calls `f` with the recorded user registers, the user FS and GS
-    /// bases and the extended state of the stopped thread, which does not
-    /// run meanwhile.
-    pub fn with_stopped_state<R>(
+    /// bases and the extended state of the stopped thread, which the
+    /// caller holds in `Thread::with_stopped` so it does not run
+    /// meanwhile. Returns `None` if no exception frame is recorded.
+    fn with_stopped_state<R>(
         &self,
         f: impl FnOnce(&mut crate::idt::Frame, &mut [u64; 2], &context::ExtendedState) -> R,
-    ) -> R {
+    ) -> Option<R> {
         let frame = self.exception_frame.load(Ordering::Acquire);
+        if frame.is_null() {
+            return None;
+        }
         let mut user = self.user.lock();
         let mut bases = [user.fs_base, user.gs_base];
-        // SAFETY: the caller checked the frame is recorded; it is on the
-        // thread's kernel stack, which stays until the thread runs again,
-        // and the thread is not running.
+        // SAFETY: `Thread::with_stopped` guarantees the thread is stopped
+        // and off every processor until `f` returns, and `frame` is
+        // non-null, so it points to a live frame on the thread's kernel
+        // stack and `self.extended` is not accessed concurrently by
+        // `switch_in`/`switch_out`.
         let result = f(unsafe { &mut *frame }, &mut bases, &self.extended);
         [user.fs_base, user.gs_base] = bases;
-        result
+        Some(result)
     }
 }
 
@@ -245,15 +247,9 @@ pub trait ThreadX86 {
     /// The thread's x86_64 state.
     fn x86(&self) -> &ArchThread;
 
-    /// Whether the thread is in state `EXCEPTION` or `SUSPENDED` with its
-    /// user registers recorded.
-    fn stopped(&self) -> bool;
-
     /// Calls `f` with the debug registers of a stopped thread, or returns
     /// `None` when it is not stopped.
-    fn with_stopped_debug<R>(&self, f: impl FnOnce(&mut [u64; 6]) -> R) -> Option<R> {
-        self.stopped().then(|| self.x86().with_debug(f))
-    }
+    fn with_stopped_debug<R>(&self, f: impl FnOnce(&mut [u64; 6]) -> R) -> Option<R>;
 
     /// Calls `f` with the user registers, the user FS and GS bases and the
     /// extended state of a stopped thread, or returns `None` when it is
@@ -261,9 +257,7 @@ pub trait ThreadX86 {
     fn with_stopped_state<R>(
         &self,
         f: impl FnOnce(&mut crate::idt::Frame, &mut [u64; 2], &context::ExtendedState) -> R,
-    ) -> Option<R> {
-        self.stopped().then(|| self.x86().with_stopped_state(f))
-    }
+    ) -> Option<R>;
 }
 
 impl ThreadX86 for Thread {
@@ -271,9 +265,16 @@ impl ThreadX86 for Thread {
         of(self.arch())
     }
 
-    fn stopped(&self) -> bool {
-        matches!(self.state(), sched::EXCEPTION | sched::SUSPENDED)
-            && self.x86().has_exception_frame()
+    fn with_stopped_debug<R>(&self, f: impl FnOnce(&mut [u64; 6]) -> R) -> Option<R> {
+        self.with_stopped(|| self.x86().with_debug(f))
+    }
+
+    fn with_stopped_state<R>(
+        &self,
+        f: impl FnOnce(&mut crate::idt::Frame, &mut [u64; 2], &context::ExtendedState) -> R,
+    ) -> Option<R> {
+        self.with_stopped(|| self.x86().with_stopped_state(f))
+            .flatten()
     }
 }
 

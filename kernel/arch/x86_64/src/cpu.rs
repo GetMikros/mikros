@@ -207,6 +207,9 @@ pub fn init() {
         write_msr(IA32_EFER, control::efer(read_msr(IA32_EFER)));
         write_cr4(cr4);
         write_xcr(0, control::xcr0(features));
+        // Keep hardware DR6 cleared outside `#DB` so stale BD/BT bits
+        // never persist into entry-stub debug exceptions.
+        write_dr(6, 0xFFFF_0FF0);
     }
     INVPCID.store(
         features.pcid && features.invpcid && !isolation,
@@ -215,9 +218,26 @@ pub fn init() {
     SMAP.store(features.smap, Ordering::Relaxed);
 }
 
+/// One past the highest physical address the processor's page tables can
+/// address (`1 << MAXPHYADDR`, clamped to `36..=52`).
+pub fn max_phys_addr() -> u64 {
+    let max_ext = core::arch::x86_64::__cpuid(0x8000_0000).eax;
+    let bits = if max_ext >= 0x8000_0008 {
+        (core::arch::x86_64::__cpuid(0x8000_0008).eax & 0xFF).clamp(36, 52)
+    } else {
+        36
+    };
+    1u64 << bits
+}
+
 /// Whether `invpcid_address` and `invpcid_context` may be used.
 pub fn has_invpcid() -> bool {
     INVPCID.load(Ordering::Relaxed)
+}
+
+/// Whether SMAP is enabled on this kernel.
+pub fn has_smap() -> bool {
+    SMAP.load(Ordering::Relaxed)
 }
 
 /// Drops every cached translation, global ones included.

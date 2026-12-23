@@ -93,6 +93,11 @@ pub fn send(
             .add(info, queued, Some(budget))?,
         None => pending.add(info, queued, Some(budget))?,
     }
+    // Serialize the STOPPED -> RUNNING transition with PROCESS_SIGNALS,
+    // matching Process::stop(), while keeping PROCESS_STOPPED outside it.
+    if info.signo == CONT {
+        process.continue_state();
+    }
     drop(state);
     let targets = threads
         .iter()
@@ -105,9 +110,7 @@ pub fn send(
     for target in targets {
         sched::wake_sleeper(target);
     }
-    if info.signo == CONT {
-        process.continue_threads();
-    } else if info.signo == KILL {
+    if info.signo == CONT || info.signo == KILL {
         process.wake_stopped();
     }
     Ok(())

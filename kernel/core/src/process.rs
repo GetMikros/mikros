@@ -147,8 +147,13 @@ pub fn all() -> Result<Vec<Arc<Process>>, Error> {
 /// when it belongs there, so that ending its thread ends no other.
 pub fn kill_budget(budget: &Budget, caller: Option<&Process>) {
     while let Some(process) = next_in(budget, caller) {
+        let already_ending = process.ending();
         process.terminate(-1);
-        sched::preempt_point_if_unlocked();
+        if already_ending {
+            sched::yield_now();
+        } else {
+            sched::preempt_point_if_unlocked();
+        }
     }
     if let Some(caller) = caller
         && caller.budget.is_within(budget)
@@ -567,8 +572,10 @@ impl Process {
         }
     }
 
-    /// Lets the threads of a stopped process run again.
-    pub fn continue_threads(&self) {
+    /// Advances a stopped process back to `RUNNING` and updates its signals.
+    /// Callers that hold the process's signal lock use this and call
+    /// `wake_stopped` after dropping the lock.
+    pub fn continue_state(&self) {
         if self
             .state
             .compare_exchange(STOPPED, RUNNING, Ordering::AcqRel, Ordering::Acquire)
@@ -578,6 +585,11 @@ impl Process {
             self.header
                 .update_signals(signals::SUSPENDED, signals::CONTINUED);
         }
+    }
+
+    /// Lets the threads of a stopped process run again.
+    pub fn continue_threads(&self) {
+        self.continue_state();
         self.wake_stopped();
     }
 
@@ -770,8 +782,11 @@ impl Process {
         while !handles.destroy_some(crate::publish::ITEM_STEP) {
             crate::sched::preempt_point_if_unlocked();
         }
+        let exception = self.exception.lock().take();
+        drop(exception);
         crate::wait::process_ended(self);
-        drop(core::mem::take(&mut *self.stopped.lock()));
+        let stopped = core::mem::take(&mut *self.stopped.lock());
+        drop(stopped);
         self.state.store(TERMINATED, Ordering::Release);
         self.header
             .update_signals(signals::SUSPENDED, signals::TERMINATED);
