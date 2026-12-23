@@ -92,6 +92,7 @@ impl Compare {
             b'-' => (Ordering::Less, &text[1..]),
             _ => (Ordering::Equal, text),
         };
+
         let digits = rest
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(rest.len());
@@ -111,6 +112,7 @@ pub enum Expr {
     Name(Pattern),
     /// `-path`, on the whole path.
     Path(Pattern),
+
     Type(Type),
     /// `-size`: the size in units of the given bytes, rounded up.
     Size(Compare, u64),
@@ -119,12 +121,14 @@ pub enum Expr {
     Age(Compare, i64),
     /// `-newer`, with the index of its file in `Expression::newer`.
     Newer(usize),
+
     Empty,
     /// What `-maxdepth` and `-mindepth` are, where they stand.
     True,
     /// `-print`, and `-print0` with NUL.
     Print(bool),
     Delete,
+
     /// `-exec ... ;`.
     Exec(Vec<String>),
     /// `-exec ... {} +`, with the index of its batch.
@@ -140,6 +144,7 @@ pub struct Expression {
     pub root: Expr,
     pub maxdepth: Option<usize>,
     pub mindepth: usize,
+
     /// Whether it has `-delete`, which walks a folder's entries before
     /// the folder.
     pub deletes: bool,
@@ -158,6 +163,7 @@ pub trait World {
     fn reference(&self, index: usize) -> (i64, u32);
     /// The seconds since 1970 when the walk started.
     fn now(&self) -> i64;
+
     fn print(&mut self, entry: &Entry, nul: bool);
     /// Removes the entry; whether it was removed.
     fn delete(&mut self, entry: &Entry) -> bool;
@@ -176,6 +182,7 @@ impl Expr {
             Expr::Name(pattern) => pattern.matches(&entry.name),
             Expr::Path(pattern) => pattern.matches(&entry.path),
             Expr::Type(kind) => entry.kind == *kind,
+
             Expr::Size(compare, unit) => {
                 let units = entry.size.div_ceil(*unit);
                 compare.holds(i64::try_from(units).unwrap_or(i64::MAX))
@@ -185,6 +192,7 @@ impl Expr {
                 compare.holds(age.div_euclid(*unit))
             }
             Expr::Newer(index) => entry.modified > world.reference(*index),
+
             Expr::Empty => match entry.kind {
                 Type::File => entry.size == 0,
                 Type::Folder => world.empty_folder(entry),
@@ -196,6 +204,7 @@ impl Expr {
                 true
             }
             Expr::Delete => world.delete(entry),
+
             Expr::Exec(command) => world.exec(command, entry),
             Expr::Batch(index) => {
                 world.batch(*index, entry);
@@ -224,6 +233,7 @@ pub fn parse(words: &[String]) -> Result<Expression, String> {
         words,
         at: 0,
         acts: false,
+
         expression: Expression {
             root: Expr::True,
             maxdepth: None,
@@ -233,6 +243,7 @@ pub fn parse(words: &[String]) -> Result<Expression, String> {
             batches: Vec::new(),
         },
     };
+
     let root = match words.is_empty() {
         true => Expr::True,
         false => reader.or()?,
@@ -240,6 +251,7 @@ pub fn parse(words: &[String]) -> Result<Expression, String> {
     if let Some(word) = reader.peek() {
         return Err(format!("unexpected {word}"));
     }
+
     reader.expression.root = match reader.acts {
         true => root,
         false => Expr::And(Box::new(root), Box::new(Expr::Print(false))),
@@ -280,6 +292,7 @@ impl Reader<'_> {
         loop {
             let right = match self.peek() {
                 None | Some("-o" | ")") => return Ok(left),
+
                 Some("-a") => {
                     self.at += 1;
                     match self.peek() {
@@ -291,6 +304,7 @@ impl Reader<'_> {
                 }
                 Some(_) => self.not()?,
             };
+
             left = Expr::And(Box::new(left), Box::new(right));
         }
     }
@@ -299,6 +313,7 @@ impl Reader<'_> {
         let Some(word) = self.next().map(str::to_string) else {
             return Err("an expression is missing".into());
         };
+
         match word.as_str() {
             "!" | "-not" => match self.peek() {
                 None | Some("-o" | "-a" | ")") => {
@@ -306,6 +321,7 @@ impl Reader<'_> {
                 }
                 Some(_) => Ok(Expr::Not(Box::new(self.not()?))),
             },
+
             "(" => {
                 if self.peek() == Some(")") {
                     return Err("( ) holds no expression".into());
@@ -316,6 +332,7 @@ impl Reader<'_> {
                     _ => Err("( has no )".into()),
                 }
             }
+
             ")" => Err("unexpected )".into()),
             "-a" | "-o" => Err(format!("{word} needs an expression before it")),
             _ => self.primary(&word),
@@ -336,6 +353,7 @@ impl Reader<'_> {
         let Some(primary) = named(word) else {
             return Err(format!("unknown primary {word}"));
         };
+
         let levels = |value: &str| {
             value
                 .parse::<usize>()
@@ -345,12 +363,14 @@ impl Reader<'_> {
             Some((compare, "")) => Ok(compare),
             _ => Err(format!("invalid value {value} for {word}")),
         };
+
         Ok(match primary.name {
             "name" | "iname" => {
                 let fold = primary.name == "iname";
                 Expr::Name(Pattern::new(&self.value(word)?, fold))
             }
             "path" => Expr::Path(Pattern::new(&self.value(word)?, false)),
+
             "type" => match self.value(word)?.as_str() {
                 "f" => Expr::Type(Type::File),
                 "d" => Expr::Type(Type::Folder),
@@ -358,6 +378,7 @@ impl Reader<'_> {
                 "s" => Expr::Type(Type::Socket),
                 other => return Err(format!("invalid value {other} for -type: f, d, l or s")),
             },
+
             "size" => {
                 let value = self.value(word)?;
                 let read = Compare::read(&value)
@@ -367,6 +388,7 @@ impl Reader<'_> {
                     _ => return Err(format!("invalid value {value} for -size")),
                 }
             }
+
             "mtime" => Expr::Age(compare(&self.value(word)?)?, 86_400),
             "mmin" => Expr::Age(compare(&self.value(word)?)?, 60),
             "newer" => {
@@ -374,11 +396,13 @@ impl Reader<'_> {
                 self.expression.newer.push(file);
                 Expr::Newer(self.expression.newer.len() - 1)
             }
+
             "empty" => Expr::Empty,
             "maxdepth" => {
                 self.expression.maxdepth = Some(levels(&self.value(word)?)?);
                 Expr::True
             }
+
             "mindepth" => {
                 self.expression.mindepth = levels(&self.value(word)?)?;
                 Expr::True
@@ -387,11 +411,13 @@ impl Reader<'_> {
                 self.acts = true;
                 Expr::Print(primary.name == "print0")
             }
+
             "delete" => {
                 self.acts = true;
                 self.expression.deletes = true;
                 Expr::Delete
             }
+
             "exec" => {
                 self.acts = true;
                 self.exec()?
@@ -404,11 +430,13 @@ impl Reader<'_> {
     /// The command of `-exec`, up to `;`, or up to `{} +` for a batch.
     fn exec(&mut self) -> Result<Expr, String> {
         let mut command: Vec<String> = Vec::new();
+
         loop {
             let Some(word) = self.next().map(str::to_string) else {
                 return Err("-exec needs a ; or {} + at its end".into());
             };
             let batch = word == "+" && command.last().is_some_and(|w| w == "{}");
+
             if word == ";" || batch {
                 if batch {
                     command.pop();
@@ -416,12 +444,14 @@ impl Reader<'_> {
                 if command.is_empty() {
                     return Err("-exec needs a command".into());
                 }
+
                 if !batch {
                     return Ok(Expr::Exec(command));
                 }
                 self.expression.batches.push(command);
                 return Ok(Expr::Batch(self.expression.batches.len() - 1));
             }
+
             command.push(word);
         }
     }
@@ -458,6 +488,7 @@ mod tests {
         fn reference(&self, _: usize) -> (i64, u32) {
             (500, 5)
         }
+
         fn now(&self) -> i64 {
             1_000_000
         }
@@ -465,10 +496,12 @@ mod tests {
             let end = if nul { "\\0" } else { "" };
             self.done.push(format!("print {}{end}", entry.path));
         }
+
         fn delete(&mut self, entry: &Entry) -> bool {
             self.done.push(format!("delete {}", entry.path));
             true
         }
+
         fn exec(&mut self, command: &[String], entry: &Entry) -> bool {
             self.done
                 .push(format!("exec {} {}", command.join(" "), entry.path));
@@ -507,6 +540,7 @@ mod tests {
         assert!(!holds("-name d", &entry) && holds("-path ./d/*", &entry));
         assert!(holds("-type f", &entry) && !holds("-type d", &entry));
         assert!(holds("-size 1500", &entry) && holds("-size +1K", &entry));
+
         assert!(
             holds("-size 2K", &entry)
                 && holds("-size -3KB", &entry)
@@ -514,6 +548,7 @@ mod tests {
         );
         assert!(!holds("-size -1M", &entry) && holds("-size 1M", &entry));
         assert!(holds("-mtime 3", &entry) && holds("-mtime +2", &entry));
+
         assert!(holds("-mtime -4", &entry) && !holds("-mtime -3", &entry));
         assert!(holds("-mmin +4319", &entry) && holds("-mmin 4320", &entry));
         assert!(holds("-newer x", &entry) && !holds("-newer x", &file("a", 0, 500)));
@@ -522,6 +557,7 @@ mod tests {
             kind: Type::Folder,
             ..entry.clone()
         };
+
         let mut world = Record {
             empty: true,
             ..Record::default()
@@ -545,6 +581,7 @@ mod tests {
         let entry = file("./a", 0, 0);
         assert_eq!(decide("", &entry), (true, vec!["print ./a".into()]));
         assert_eq!(decide("-name b", &entry), (false, vec![]));
+
         assert_eq!(
             decide("-print0 -name b -o -delete", &entry),
             (true, vec!["print ./a\\0".into(), "delete ./a".into()])
@@ -553,6 +590,7 @@ mod tests {
             decide("-exec rm {} ; -print", &entry),
             (false, vec!["exec rm {} ./a".into()])
         );
+
         assert_eq!(
             decide("-exec ls -l {} + -exec x {} y ; -o -print", &entry),
             (
@@ -564,6 +602,7 @@ mod tests {
                 ]
             )
         );
+
         let expression = parsed("-exec ls -l {} + -delete -maxdepth 2 -mindepth 1");
         assert_eq!(expression.batches, [words("ls -l")]);
         assert!(expression.deletes);
@@ -579,17 +618,20 @@ mod tests {
             invalid("-type x"),
             "invalid value x for -type: f, d, l or s"
         );
+
         assert_eq!(invalid("-size 1Q"), "invalid value 1Q for -size");
         assert_eq!(invalid("-mtime x"), "invalid value x for -mtime");
         assert_eq!(invalid("-maxdepth -1"), "invalid value -1 for -maxdepth");
         assert_eq!(invalid("-exec ls"), "-exec needs a ; or {} + at its end");
         assert_eq!(invalid("-exec ;"), "-exec needs a command");
+
         assert_eq!(invalid("-exec {} +"), "-exec needs a command");
         assert_eq!(invalid("( -print"), "( has no )");
         assert_eq!(invalid("( )"), "( ) holds no expression");
         assert_eq!(invalid("-print )"), "unexpected )");
         assert_eq!(invalid("-o -print"), "-o needs an expression before it");
         assert_eq!(invalid("-print -o"), "-o needs an expression after it");
+
         assert_eq!(invalid("-print -a"), "-a needs an expression after it");
         assert_eq!(invalid("!"), "! needs an expression after it");
         assert_eq!(
@@ -604,6 +646,7 @@ mod tests {
         assert_eq!(last_component("/"), "/");
         assert_eq!(last_component("."), ".");
         assert_eq!(child(".", "a"), "./a");
+
         assert_eq!(child("/", "a"), "/a");
         assert_eq!(
             file("./a \"b\"", 5, 300).json(),

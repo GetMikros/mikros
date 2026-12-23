@@ -155,6 +155,7 @@ mod env {
         I32,
         I64,
         Handle,
+
         Pointer,
         Checked {
             types: Option<&'static [ObjectType]>,
@@ -224,18 +225,21 @@ fn expected(model: &Model, number: u64, raw: &[u64; 8]) -> Result<Vec<Value>, i6
         .find(|c| c.number == number && (!c.fuzz_only || cfg!(feature = "fuzz")))
         .ok_or(Error::BadSyscall as i64)?;
     let mut values = Vec::new();
+
     for (arg, &raw) in call.args.iter().zip(raw) {
         values.push(match *arg {
             ArgModel::U32 | ArgModel::Handle => Value::Int(raw & 0xFFFF_FFFF),
             ArgModel::I32 => Value::Int(i64::from(raw as u32 as i32) as u64),
             ArgModel::U64 | ArgModel::I64 => Value::Int(raw),
             ArgModel::Pointer => Value::Pointer(raw),
+
             ArgModel::Checked {
                 types,
                 rights,
                 allow_invalid,
             } => {
                 let value = raw as u32;
+
                 if allow_invalid && value == 0 {
                     Value::Handle(None)
                 } else {
@@ -245,6 +249,7 @@ fn expected(model: &Model, number: u64, raw: &[u64; 8]) -> Result<Vec<Value>, i6
                     if types.is_some_and(|t| !t.contains(&kind)) {
                         return Err(Error::WrongType as i64);
                     }
+
                     if held & rights != rights {
                         return Err(Error::AccessDenied as i64);
                     }
@@ -267,6 +272,7 @@ fn check_call(model: &Model, number: &Number, args: &[Arg; 8]) {
     });
     let status = env::dispatch(number, &raw);
     let called = CALLED.take();
+
     match expected(model, number, &raw) {
         Ok(values) => {
             assert_eq!(status, 0, "call {number}");
@@ -303,6 +309,7 @@ fn check_map_options(options: u32, addr: u64, write_execute: bool) {
         } else {
             addr == 0
         };
+
     match MapOptions::parse(options, addr, write_execute) {
         Ok(m) => {
             assert!(valid, "accepted {options:#x} at {addr:#x}");
@@ -312,6 +319,7 @@ fn check_map_options(options: u32, addr: u64, write_execute: bool) {
                 | u32::from(m.below_4g) << 11;
             assert_eq!(back, options);
         }
+
         Err(e) => {
             assert!(!valid, "refused {options:#x} at {addr:#x}");
             assert_eq!(e, Error::InvalidArgs);
@@ -334,6 +342,7 @@ fn check_action(bytes: &[u8; ACTION_SIZE], user_end: u64) {
     // Only the four flag bits may be set, and the reserved word is zero.
     let valid =
         rest & !0xF == 0 && (handler <= HANDLER_IGNORE || (user(handler) && user(restorer)));
+
     match Action::parse(bytes, user) {
         Ok(action) => {
             assert!(valid);
@@ -346,6 +355,7 @@ fn check_action(bytes: &[u8; ACTION_SIZE], user_end: u64) {
 fuzz_target!(|ops: Vec<Op>| {
     TABLE.set(HandleTable::new());
     let mut model = Model::new();
+
     for op in ops.iter().take(256) {
         match op {
             Op::Insert(kind, rights) => {
@@ -356,12 +366,14 @@ fuzz_target!(|ops: Vec<Op>| {
                     model.insert(handle, (kind, *rights));
                 }
             }
+
             Op::Close(index) => {
                 let handle = live(&model, *index);
                 if model.remove(&handle).is_some() {
                     TABLE.with_borrow_mut(|t| t.close(handle)).unwrap();
                 }
             }
+
             Op::Call(number, args) => check_call(&model, number, args),
             Op::MapOptions(options, addr, wx) => check_map_options(*options, *addr, *wx),
             Op::Protection(options, wx) => check_protection(*options, *wx),

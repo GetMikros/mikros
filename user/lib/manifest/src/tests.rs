@@ -24,6 +24,7 @@ const MINIMAL: &str = "name: log\nbinary: /system/bin/log\nstart: boot\n";
 #[test]
 fn minimal_manifest_takes_defaults() {
     let m = manifest("system.log", MINIMAL);
+
     assert_eq!(
         m.service,
         Service {
@@ -33,6 +34,7 @@ fn minimal_manifest_takes_defaults() {
             provides: vec![],
             after: vec![],
             start: Start::Boot,
+
             restart: Restart::Never,
             boot_handles: vec![],
             permissions: vec![],
@@ -65,10 +67,12 @@ namespace:
 priority: 20
 stop_timeout: 600
 ";
+
     let s = manifest("system.net-stack", text).service;
     assert_eq!(s.start, Start::OnDemand);
     assert_eq!(s.restart, Restart::OnFailure);
     assert_eq!(s.after, ["log", "devices"]);
+
     assert_eq!(
         s.provides,
         [
@@ -76,6 +80,7 @@ stop_timeout: 600
                 protocol: "mikros.net.Stack".to_string(),
                 permission: Some("network.use".to_string()),
                 own_app: false,
+
                 allow: Vec::new(),
             },
             Provide {
@@ -86,6 +91,7 @@ stop_timeout: 600
             },
         ]
     );
+
     assert_eq!(
         s.boot_handles,
         [
@@ -96,6 +102,7 @@ stop_timeout: 600
             BootHandle::PlatformInfo,
         ]
     );
+
     assert_eq!(s.permissions, ["system.devices.manage"]);
     assert_eq!(
         s.namespace,
@@ -136,6 +143,7 @@ fn required_keys() {
         kind("system.log", "name: log\nstart: boot\n"),
         ErrorKind::Missing("binary")
     );
+
     assert_eq!(
         kind("system.log", "name: log\nbinary: /system/bin/log\n"),
         ErrorKind::Missing("start")
@@ -184,6 +192,7 @@ fn binary_must_be_under_system() {
         "/system/bin/",
     ] {
         let text = std::format!("name: log\nbinary: '{bad}'\nstart: boot\n");
+
         assert_eq!(kind("system.log", &text), ErrorKind::BadBinary, "{bad}");
     }
 }
@@ -199,6 +208,7 @@ fn bad_values() {
         kind("system.log", &with("restart: sometimes")),
         ErrorKind::BadRestart
     );
+
     assert_eq!(
         kind(
             "system.log",
@@ -220,6 +230,7 @@ fn wrong_types_make_the_file_invalid() {
     assert_eq!(kind("system.log", &with("permissions: [[a]]")), wrong);
     assert_eq!(kind("system.log", &with("provides: [p]")), wrong);
     assert_eq!(kind("system.log", &with("priority: '17'")), wrong);
+
     assert_eq!(kind("system.log", &with("priority: high")), wrong);
     assert_eq!(
         kind(
@@ -262,7 +273,7 @@ fn priority_is_read_without_a_range() {
 const PROGRAM: &str = "app_id: system.console
 binary: /system/bin/console
 permissions:
-  - devices.framebuffer
+  - system.devices.read
 namespace:
   - path: /system
     rights: rx
@@ -276,7 +287,8 @@ fn reads_a_program_manifest() {
     let p = read.program;
     assert_eq!(p.app_id, "system.console");
     assert_eq!(p.binary, "/system/bin/console");
-    assert_eq!(p.permissions, ["devices.framebuffer"]);
+    assert_eq!(p.permissions, ["system.devices.read"]);
+
     assert_eq!(
         p.namespace,
         [NamespaceEntry {
@@ -296,12 +308,14 @@ fn reads_and_checks_command_manifests() {
             .map(|m| m.program.command)
             .map_err(|e| e.kind)
     };
+
     let command = "app_id: system.ps\nbinary: /system/bin/ps\ncommand: true\n";
     assert_eq!(kind(command), Ok(true));
     assert_eq!(
         kind("app_id: system.ps\nbinary: /system/bin/ps\ncommand: false\n"),
         Ok(false)
     );
+
     assert_eq!(
         kind("app_id: system.ps\nbinary: /system/libraries/ps\ncommand: true\n"),
         Err(ErrorKind::BadBinary)
@@ -313,6 +327,7 @@ fn reads_and_checks_command_manifests() {
         let text = alloc::format!("{command}{line}\n");
         assert_eq!(kind(&text), Err(ErrorKind::CommandKey(key)));
     }
+
     assert!(matches!(
         kind("app_id: system.ps\nbinary: /system/bin/ps\ncommand: yes please\n"),
         Err(ErrorKind::Yaml(_))
@@ -331,6 +346,7 @@ fn refuses_program_manifests_that_break_the_rules() {
         kind("other.yaml", &with("system.console")),
         Err(ErrorKind::FileName)
     );
+
     for id in ["test.app", "system.cli", "system.driver.gpu"] {
         let file = alloc::format!("{id}.yaml");
         assert_eq!(kind(&file, &with(id)), Err(ErrorKind::BadAppId), "{id}");
@@ -352,6 +368,7 @@ fn reads_a_driver_manifest() {
     let dir = "system.driver.pcibus";
     let m = parse_driver(dir, text.as_bytes()).unwrap();
     let d = &m.driver;
+
     assert_eq!(
         (d.name.as_str(), d.binary.as_str()),
         ("pcibus", "/system/drivers/system.driver.pcibus/pcibus")
@@ -361,6 +378,7 @@ fn reads_a_driver_manifest() {
         (d.kind, d.needs.as_slice()),
         (DriverKind::Normal, &[Need::Bus, Need::Dma][..])
     );
+
     assert_eq!(
         (d.permissions.as_slice(), d.priority),
         (&["system.devices.manage".into()][..], 20)
@@ -371,6 +389,7 @@ fn reads_a_driver_manifest() {
         b"name: a\nbinary: /system/a\nkind: fallback\n",
     )
     .unwrap();
+
     assert_eq!(fallback.driver.kind, DriverKind::Fallback);
     let minimal = parse_driver("system.driver.a", b"name: a\nbinary: /system/a\n")
         .unwrap()
@@ -388,6 +407,7 @@ fn refuses_driver_manifests_that_break_the_rules() {
     let dir = "system.driver.a";
     let kind_of = |text: &str| parse_driver(dir, text.as_bytes()).unwrap_err().kind;
     let base = "name: a\nbinary: /system/a\nkind: normal\n";
+
     assert_eq!(
         kind_of(&format!("{base}start: boot\n")),
         ErrorKind::ServiceKey("start")
@@ -396,6 +416,7 @@ fn refuses_driver_manifests_that_break_the_rules() {
         kind_of(&format!("{base}provides: []\n")),
         ErrorKind::ServiceKey("provides")
     );
+
     assert_eq!(
         kind_of("name: a\nbinary: /system/a\nkind: odd\n"),
         ErrorKind::BadKind
@@ -408,6 +429,7 @@ fn refuses_driver_manifests_that_break_the_rules() {
         kind_of(&format!("{base}match: [Pci:1]\n")),
         ErrorKind::BadHardwareId
     );
+
     assert_eq!(
         kind_of(&format!(
             "{base}permissions: [dma.map, system.log_sources.create]\n"
@@ -420,12 +442,14 @@ fn refuses_driver_manifests_that_break_the_rules() {
     )
     .unwrap_err();
     assert_eq!((e.line, e.column), (4, 15));
+
     assert_eq!(kind_of("binary: /system/a\n"), ErrorKind::Missing("name"));
     assert_eq!(kind_of("name: a\n"), ErrorKind::Missing("binary"));
     assert_eq!(
         kind_of("name: a\nbinary: /bin/a\nkind: normal\n"),
         ErrorKind::BadBinary
     );
+
     assert_eq!(
         kind_of("name: b\nbinary: /system/b\nkind: normal\n"),
         ErrorKind::FileName
@@ -452,6 +476,7 @@ fn driver(name: &str, kind: DriverKind, matches: &[&str]) -> Driver {
         boot: false,
         binary: format!("/system/drivers/system.driver.{name}/{name}"),
         permissions: vec![],
+
         namespace: vec![],
         priority: PRIORITY_DEFAULT,
         matches: matches.iter().map(ToString::to_string).collect(),
@@ -471,6 +496,7 @@ fn chooses_drivers_by_hardware_id_kind_and_name() {
         driver("generic", Fallback, &["pci:1af4:1050"]),
     ];
     let ids = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+
     let chosen = |hardware_ids: &[String]| {
         choose(&drivers, hardware_ids).map(|c| {
             (
@@ -482,6 +508,7 @@ fn chooses_drivers_by_hardware_id_kind_and_name() {
     };
     // A normal driver for a later ID beats a fallback for the first.
     let gpu = ids(&["pci:1af4:1050", "pci:class_0300"]);
+
     assert_eq!(
         chosen(&gpu),
         Some(("virtio-gpu".into(), "pci:1af4:1050".into(), 0))
@@ -492,6 +519,7 @@ fn chooses_drivers_by_hardware_id_kind_and_name() {
         chosen(&bochs),
         Some(("bochs".into(), "pci:1234:1111".into(), 0))
     );
+
     // Of two normal drivers for one ID, the first by name.
     let vga = ids(&["pci:8086:0001", "pci:class_0300"]);
     let choice = choose(&drivers, &vga).unwrap();
@@ -514,6 +542,7 @@ fn refuses_services_and_programs_that_list_logs_add_source() {
         (ErrorKind::ReservedPermission, 4)
     );
     let program = "app_id: system.console\nbinary: /system/bin/x\n";
+
     let program = parse_program(
         "system.console.yaml",
         format!("{program}{listed}").as_bytes(),
@@ -536,6 +565,7 @@ fn reads_installed_drivers_with_their_package_ids() {
     let system = parse_driver("system.driver.a", b"name: a\nbinary: /system/a\n").unwrap();
     assert_eq!(system.driver.app_id, "system.driver.a");
     assert!(!system.driver.boot);
+
     // Its folder is its name, which is a package ID that is not the
     // system's.
     let kind_of = |dir: &str, text: &[u8]| parse_driver(dir, text).unwrap_err().kind;
@@ -556,6 +586,7 @@ fn limits_what_installed_drivers_need_and_match() {
     ] {
         assert!(installed_may_match(allowed), "{allowed}");
     }
+
     for refused in [
         "pci:c0300",
         "pci:c030000",
@@ -574,6 +605,7 @@ fn limits_what_installed_drivers_need_and_match() {
     ] {
         assert!(!installed_may_match(refused), "{refused}");
     }
+
     let head = "name: org.example.drv\nbinary: /system/drivers/org.example.drv/drv\n";
     let installed =
         |rest: &str| parse_driver("org.example.drv", format!("{head}{rest}").as_bytes());
@@ -585,6 +617,7 @@ fn limits_what_installed_drivers_need_and_match() {
         kind_of("match: [pci:v8086d100e, platform:acpi]\n"),
         ErrorKind::InstalledMatch
     );
+
     let ok = installed("needs: [dma]\nmatch: [pci:v8086d100e, usb:v046dpc52bi01]\n").unwrap();
     assert_eq!(ok.driver.needs, [Need::Dma]);
     assert!(ok.driver.is_installed());
@@ -599,6 +632,7 @@ fn limits_what_installed_drivers_need_and_match() {
 #[test]
 fn prefers_system_drivers_and_keeps_installed_ones_off_protected_classes() {
     use DriverKind::Normal;
+
     let drivers = [
         driver(
             "org.example.cam",
@@ -610,11 +644,13 @@ fn prefers_system_drivers_and_keeps_installed_ones_off_protected_classes() {
         driver("usbhid", Normal, &["usb:c03"]),
         driver("uvc", Normal, &["usb:c0e"]),
     ];
+
     let ids = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
     let chosen = |list: &[&str]| choose(&drivers, &ids(list)).map(|c| c.driver.name.clone());
     // On the same ID, the system's driver wins whatever the names.
     let function = ids(&["pci:v8086d100e", "pci:c0200"]);
     let nic = choose(&drivers, &function).unwrap();
+
     assert_eq!(
         (nic.driver.name.as_str(), nic.passed_over),
         ("nic", vec!["org.example.cam"])
@@ -626,6 +662,7 @@ fn prefers_system_drivers_and_keeps_installed_ones_off_protected_classes() {
         "usb:c0es01",
         "usb:c0e",
     ];
+
     assert_eq!(chosen(&camera).as_deref(), Some("org.example.cam"));
     // but never on a HID, mass storage or hub interface.
     let keyboard = [
@@ -642,9 +679,10 @@ fn prefers_system_drivers_and_keeps_installed_ones_off_protected_classes() {
 #[test]
 fn reads_services_of_packages() {
     let text = b"name: index\nbinary: /apps/org.example.editor/bin/index\nstart: on-demand\n\
-                 permissions: [user.documents.access]\n";
+                 permissions: [default.network.use]\n";
     let m = parse_package_service("org.example.editor", "index", text).unwrap();
     assert_eq!(m.service.name, "org.example.editor.index");
+
     assert_eq!(m.service.app_id, "org.example.editor");
     let system = parse(
         "system.logsvc",
@@ -652,12 +690,14 @@ fn reads_services_of_packages() {
     )
     .unwrap();
     assert_eq!(system.service.app_id, "system.logsvc");
+
     let kind_of = |key: &str, text: &[u8]| {
         parse_package_service("org.example.editor", key, text)
             .unwrap_err()
             .kind
     };
     assert_eq!(kind_of("other", text), ErrorKind::FileName);
+
     let outside = b"name: index\nbinary: /system/bin/index\nstart: boot\n";
     assert_eq!(kind_of("index", outside), ErrorKind::BadBinary);
     let admin = b"name: index\nbinary: /apps/org.example.editor/i\nstart: boot\npermissions: [admin.logs.read]\n";
@@ -677,6 +717,7 @@ fn names_package_protocols_under_the_package() {
     assert!(provides[0].own_app && provides[0].allow.is_empty());
     assert!(!provides[1].own_app && provides[1].allow == ["org.example.viewer"]);
     assert!(!provides[2].own_app && provides[2].allow.is_empty());
+
     assert!(m.unknown.is_empty());
     let other = b"name: sync\nbinary: /apps/org.example.editor/sync\nstart: boot\n\
                   provides:\n  - protocol: mikros.packages.Installer\n";
@@ -688,4 +729,228 @@ fn names_package_protocols_under_the_package() {
     let m = parse("system.x", system).unwrap();
     assert!(!m.service.provides[0].own_app);
     assert_eq!(m.unknown.len(), 1);
+}
+
+fn grants(text: &str, source: Source) -> GrantList {
+    parse_grant_list(text.as_bytes(), source).unwrap()
+}
+
+#[test]
+fn a_grant_list_keeps_what_it_may_hold_and_names_the_rest() {
+    let list = Source::List { greeter: false };
+    let read = grants(
+        "permissions:\n  - admin.power.control\n  - user.power.control\n  - system.prompts.use\n  \
+         - system.gpu_priority.use\n  - system.users.authenticate\n  - user.full_disk.access\n  \
+         - admin.grants.manage\n  - user.pictures.access\n  - Bad.Name\n  - user.a.b.c\n  - default.x.read\n",
+        list,
+    );
+
+    assert_eq!(
+        read.names,
+        [
+            "admin.power.control",
+            "user.power.control",
+            "system.prompts.use",
+            "system.gpu_priority.use"
+        ]
+    );
+
+    let why: Vec<_> = read.rejected.iter().map(|(_, r)| *r).collect();
+
+    assert_eq!(
+        why,
+        [
+            Rejected::Scope,
+            Rejected::Reserved,
+            Rejected::Reserved,
+            Rejected::Reserved,
+            Rejected::BadName,
+            Rejected::BadName,
+            Rejected::Scope
+        ]
+    );
+}
+
+#[test]
+fn a_missing_or_empty_grant_list_is_empty() {
+    for text in ["permissions: []\n", "other: 1\n"] {
+        let read = parse_grant_list(text.as_bytes(), Source::List { greeter: false });
+        assert_eq!(read, Ok(GrantList::default()), "{text:?}");
+    }
+}
+
+#[test]
+fn a_grant_list_has_at_most_32_names() {
+    let text = |n: usize| {
+        let mut s = String::from("permissions:\n");
+        for i in 0..n {
+            s.push_str(&std::format!("  - user.thing{i}.use\n"));
+        }
+        s
+    };
+
+    assert_eq!(
+        grants(&text(32), Source::List { greeter: false })
+            .names
+            .len(),
+        32
+    );
+    let e = parse_grant_list(text(33).as_bytes(), Source::List { greeter: false });
+    assert_eq!(e.unwrap_err().kind, ErrorKind::TooManyPermissions);
+    assert!(parse_grant_list(b"permissions: x\n", Source::List { greeter: false }).is_err());
+}
+
+#[test]
+fn a_greeter_list_holds_one_user_permission_and_no_admin() {
+    let greeter = Source::List { greeter: true };
+    assert_eq!(check_grant("user.power.control", greeter), Ok(()));
+    assert_eq!(check_grant("system.prompts.use", greeter), Ok(()));
+
+    for name in [
+        "user.network.access",
+        "admin.power.control",
+        "system.users.authenticate",
+    ] {
+        assert_eq!(check_grant(name, greeter), Err(Rejected::Greeter), "{name}");
+    }
+}
+
+#[test]
+fn program_entries_obey_the_rules_for_admin_and_user_only() {
+    let program = Source::Program;
+    assert_eq!(check_grant("admin.power.control", program), Ok(()));
+    assert_eq!(check_grant("user.network.access", program), Ok(()));
+    assert_eq!(check_grant("system.users.authenticate", program), Ok(()));
+
+    assert_eq!(
+        check_grant("user.volumes.access", program),
+        Err(Rejected::Reserved)
+    );
+    assert_eq!(
+        check_grant("admin.grants.manage", program),
+        Err(Rejected::Reserved)
+    );
+    assert_eq!(
+        check_grant("admin.settings.write", program),
+        Err(Rejected::Reserved)
+    );
+    assert_eq!(
+        check_grant("admin.settings.write", Source::List { greeter: false }),
+        Err(Rejected::Reserved)
+    );
+    assert_eq!(check_grant("user.net", program), Err(Rejected::BadName));
+}
+
+#[test]
+fn a_program_manifest_has_at_most_32_permissions_of_three_scopes() {
+    let text = |permissions: &str| {
+        format!("app_id: system.console\nbinary: /system/bin/console\npermissions:\n{permissions}")
+    };
+    let kind = |text: &str| {
+        parse_program("system.console.yaml", text.as_bytes())
+            .map(|m| m.program.permissions.len())
+            .map_err(|e| e.kind)
+    };
+
+    let many = |n: usize| {
+        (0..n)
+            .map(|i| format!("  - user.thing{i}.use\n"))
+            .collect::<String>()
+    };
+    assert_eq!(kind(&text(&many(32))), Ok(32));
+    assert_eq!(kind(&text(&many(33))), Err(ErrorKind::TooManyPermissions));
+    let default = "  - default.network.use\n";
+    assert_eq!(kind(&text(default)), Err(ErrorKind::BadScope));
+    let mixed = "  - system.a.use\n  - admin.a.use\n  - user.a.use\n";
+    assert_eq!(kind(&text(mixed)), Ok(3));
+}
+
+#[test]
+fn an_install_keeps_the_names_of_the_base_copy() {
+    let list = |names: &str| format!("permissions:\n{names}");
+    let a = list("  - user.power.control\n  - admin.power.control\n");
+    let same = list("  - admin.power.control\n  - user.power.control\n");
+    let fewer = list("  - user.power.control\n");
+    let (a, same, fewer) = (a.as_bytes(), same.as_bytes(), fewer.as_bytes());
+    // Not a system app: no file is fine, a file is not.
+    assert_eq!(check_install(None, None), Ok(()));
+
+    assert_eq!(check_install(Some(a), None), Err(Refused::NotSystemApp));
+    // An update of a system app has the base copy's set, in any order.
+    assert_eq!(check_install(Some(same), Some(Some(a))), Ok(()));
+    assert_eq!(
+        check_install(Some(fewer), Some(Some(a))),
+        Err(Refused::Differs)
+    );
+    assert_eq!(check_install(None, Some(Some(a))), Err(Refused::Differs));
+
+    assert_eq!(check_install(Some(a), Some(None)), Err(Refused::Differs));
+    assert_eq!(check_install(None, Some(None)), Ok(()));
+    assert_eq!(
+        check_install(Some(b"permissions: []\n"), Some(None)),
+        Ok(())
+    );
+    assert_eq!(
+        check_install(Some(b"permissions: [\n"), Some(None)),
+        Err(Refused::Invalid)
+    );
+
+    // Entries that no one may register still count as names.
+    let reserved = list("  - user.full_disk.access\n");
+    assert_eq!(
+        check_install(Some(reserved.as_bytes()), Some(Some(reserved.as_bytes()))),
+        Ok(())
+    );
+}
+
+#[test]
+fn an_app_manifest_names_the_roles_of_its_shell_parts() {
+    let text = "id: system.mikros.greeter\nkind: app\nshell_parts:\n  - roles: [greeter, other]\n    \
+                executable: greeter\n  - roles: [panel]\n    executable: panel\n";
+    assert!(names_role(text.as_bytes(), "greeter"));
+    assert!(names_role(text.as_bytes(), "panel"));
+    assert!(!names_role(text.as_bytes(), "shell"));
+    assert!(!names_role(b"id: x\n", "greeter"));
+    assert!(!names_role(b"shell_parts: 3\n", "greeter"));
+    assert!(!names_role(b"[", "greeter"));
+}
+
+#[test]
+fn service_and_driver_manifests_list_no_user_permissions() {
+    let service = format!("{MINIMAL}permissions:\n  - user.camera.use\n");
+    assert_eq!(
+        parse("system.log", service.as_bytes()).unwrap_err().kind,
+        ErrorKind::BadScope
+    );
+
+    let driver = "name: x\nmatch: [pci:8086:1234]\npermissions:\n  - user.camera.use\n";
+    let e = parse_driver("system.driver.x", driver.as_bytes());
+    assert!(e.is_err());
+    let ok = format!("{MINIMAL}permissions:\n  - admin.time.set\n");
+    assert!(parse("system.log", ok.as_bytes()).is_ok());
+}
+
+#[test]
+fn a_package_service_asks_for_no_scoped_permission_but_the_installed_one_is_read() {
+    for permission in ["user.camera.use", "admin.time.set", "system.log.read"] {
+        let text = format!(
+            "name: sync\nbinary: /apps/org.example.editor/sync\nstart: on-demand\npermissions:\n  - {permission}\n"
+        );
+        let strict = parse_package_service("org.example.editor", "sync", text.as_bytes());
+
+        assert_eq!(
+            strict.unwrap_err().kind,
+            ErrorKind::ReservedPermission,
+            "{permission}"
+        );
+        let read = parse_installed_package_service("org.example.editor", "sync", text.as_bytes());
+        assert_eq!(
+            read.unwrap().service.permissions,
+            [permission],
+            "{permission}"
+        );
+    }
+
+    let ok = "name: sync\nbinary: /apps/org.example.editor/sync\nstart: on-demand\npermissions:\n  - default.network.use\n";
+    assert!(parse_package_service("org.example.editor", "sync", ok.as_bytes()).is_ok());
 }

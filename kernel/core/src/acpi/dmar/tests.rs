@@ -53,6 +53,7 @@ impl Config for Bridges {
             (0, 0, 0x1C, 0, CAPABILITIES) | (0, 3, 0, 0, CAPABILITIES) => 0x40,
             // A power management capability, then PCI Express.
             (0, _, _, 0, 0x40) => 0x01,
+
             (0, _, _, 0, 0x41) => 0x50,
             (0, _, _, 0, 0x50) => PCI_EXPRESS,
             (0, _, _, 0, 0x51) => 0,
@@ -82,6 +83,7 @@ fn reads_units_and_reserved_memory() {
             reserved(0, 0x7A00_0000, 0x7A3F_FFFF, &[gpu]),
         ],
     );
+
     assert_eq!(flags(&table), INTR_REMAP | DMA_CTRL_PLATFORM_OPT_IN);
     let s = structures(&table);
     assert_eq!(s.len(), 3, "the ATSR is skipped");
@@ -94,18 +96,21 @@ fn reads_units_and_reserved_memory() {
     else {
         panic!("a unit");
     };
+
     assert!(*include_all);
     assert_eq!(*base, 0xFED9_1000);
     assert_eq!(
         scopes[0].resolve(0, &Bridges),
         Some(Target::IoApic(2, 0xF0F8))
     );
+
     assert_eq!(
         s[2],
         Structure::Reserved {
             segment: 0,
             base: 0x7A00_0000,
             limit: 0x7A3F_FFFF,
+
             scopes: vec![Scope {
                 kind: 1,
                 enumeration_id: 0,
@@ -135,6 +140,7 @@ fn follows_paths_through_bridges() {
         path: &[0x1C, 0, 0, 1],
     };
     assert_eq!(behind.resolve(0, &Bridges), Some(Target::Function(0x301)));
+
     assert_eq!(behind.alias(0, &Bridges), None, "behind a root port only");
     let conventional = Scope {
         path: &[0x1C, 0, 0, 0, 5, 0],
@@ -144,6 +150,7 @@ fn follows_paths_through_bridges() {
         conventional.resolve(0, &Bridges),
         Some(Target::Function(0x428))
     );
+
     assert_eq!(
         conventional.alias(0, &Bridges),
         Some(0x400),
@@ -155,6 +162,7 @@ fn follows_paths_through_bridges() {
         start_bus: 0,
         path: &[0x1C, 0],
     };
+
     assert_eq!(
         bridge.resolve(0, &Bridges),
         Some(Target::Bridge(0xE0, 3..=5))
@@ -178,6 +186,7 @@ fn finds_the_covering_unit() {
         },
         Unit {
             segment: 0,
+
             base: 0x2000,
             include_all: true,
             targets: vec![],
@@ -185,12 +194,14 @@ fn finds_the_covering_unit() {
         },
         Unit {
             segment: 1,
+
             base: 0x3000,
             include_all: false,
             targets: vec![Target::Function(0x1_0008)],
             aliases: vec![],
         },
     ];
+
     assert_eq!(units[0].alias(0x10), Some(0x200));
     assert_eq!(units[0].alias(0x18), None, "an alias of itself");
     assert_eq!(covering(&units, 0x10), Some(0));

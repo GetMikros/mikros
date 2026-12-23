@@ -48,6 +48,7 @@ pub fn plan(power: Power, os_indications: impl FnOnce() -> Option<u64>) -> Plan 
             os_indications: None,
             reset: Reset::Cold,
         },
+
         Power::ShutDown => Plan {
             os_indications: None,
             reset: Reset::Shutdown,
@@ -73,6 +74,7 @@ mod tests {
                 reset: Reset::Cold
             }
         );
+
         assert_eq!(
             plan(Power::ShutDown, unread),
             Plan {

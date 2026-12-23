@@ -22,6 +22,7 @@ const KIND_IRQ: u32 = 3;
 /// The IDs of PS/2 keyboards and mice, as `_HID` or `_CID`.
 const KEYBOARDS: [&str; 2] = ["PNP0303", "PNP030B"];
 const MICE: [&str; 2] = ["PNP0F03", "PNP0F13"];
+
 /// The IDs of CMOS real-time clocks, which get the FADT's century
 /// register as the property `century`.
 const CLOCKS: [&str; 3] = ["PNP0B00", "PNP0B01", "PNP0B02"];
@@ -73,6 +74,7 @@ pub fn add(host: &Host) -> Vec<u64> {
     };
     let mut added = Vec::new();
     let (mut keyboard, mut mouse) = (None, None);
+
     for device in devices {
         if keyboard.is_none() && is_one_of(&device, &KEYBOARDS) {
             keyboard = Some(device);
@@ -84,6 +86,7 @@ pub fn add(host: &Host) -> Vec<u64> {
                 true => crate::acpica::devices::century(),
                 false => None,
             };
+
             let name = name_of(&device.path);
             added.extend(add_one(
                 host,
@@ -95,6 +98,7 @@ pub fn add(host: &Host) -> Vec<u64> {
             ));
         }
     }
+
     if let Some(first) = keyboard.as_ref().or(mouse.as_ref()) {
         let resources: Vec<Resource> = keyboard
             .iter()
@@ -102,6 +106,7 @@ pub fn add(host: &Host) -> Vec<u64> {
             .flat_map(|d| d.resources.iter().copied())
             .collect();
         let ids = vec![PS2_ID.to_string()];
+
         added.extend(add_one(
             host,
             PS2_NAME.into(),
@@ -127,12 +132,14 @@ fn add_one(
     resources: &[Resource],
 ) -> Option<u64> {
     let mut granted = Vec::new();
+
     for r in resources.iter().take(RESOURCES_MAX) {
         let kind = match r.kind {
             Kind::Io => KIND_IOPORT,
             Kind::Memory => KIND_MMIO,
             Kind::Irq => KIND_IRQ,
         };
+
         // A refused resource is logged and left out.
         match host.request(kind, r.base, r.size, true) {
             Ok(resource) => granted.push(resource),
@@ -144,6 +151,7 @@ fn add_one(
             ),
         }
     }
+
     let mut properties = vec![Property {
         key: "path".into(),
         value: path.into(),
@@ -154,6 +162,7 @@ fn add_one(
             value: format!("{century:#x}"),
         });
     }
+
     let added = host
         .manager()
         .add_device(name.clone(), hardware_ids, properties, granted, FOREVER);

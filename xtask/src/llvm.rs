@@ -21,7 +21,9 @@ pub const SHA256: &str = "819ecf7351f1a66f76b2d701d8942faaf5faeb324cb90c9d5b090d
 pub const SOURCE: &str = "llvm-project-23.1.4.src";
 /// The file in the patched source that records which patches it has.
 const STAMP: &str = ".mikros-patches";
+
 /// The CMake options of the build: Clang and LLD for x86_64 only.
+#[rustfmt::skip]
 const CMAKE_OPTIONS: [&str; 16] = [
     "-DCMAKE_BUILD_TYPE=Release",
     "-DCMAKE_C_COMPILER=clang",
@@ -30,6 +32,7 @@ const CMAKE_OPTIONS: [&str; 16] = [
     "-DLLVM_ENABLE_PROJECTS=clang;lld",
     "-DLLVM_TARGETS_TO_BUILD=X86",
     "-DLLVM_ENABLE_ASSERTIONS=OFF",
+
     "-DLLVM_INCLUDE_TESTS=OFF",
     "-DLLVM_INCLUDE_BENCHMARKS=OFF",
     "-DLLVM_INCLUDE_EXAMPLES=OFF",
@@ -40,6 +43,7 @@ const CMAKE_OPTIONS: [&str; 16] = [
     "-DCLANG_ENABLE_ARCMT=OFF",
     "-DCLANG_ENABLE_STATIC_ANALYZER=OFF",
 ];
+
 /// The installed parts of the build.
 const COMPONENTS: [&str; 6] = [
     "install-clang",
@@ -83,6 +87,7 @@ pub fn build() -> Result<()> {
     let patches = crate::workspace_root().join("tools/llvm/patches");
     let source = patched_source(&archive()?, &dir(), &patches, &[], &[])?;
     let build = dir().join("build");
+
     let mut args = vec![
         format!("-DCMAKE_INSTALL_PREFIX={}", dir().join("install").display()),
         // The source lies in this repository, whose commit would
@@ -92,6 +97,7 @@ pub fn build() -> Result<()> {
     args.extend(CMAKE_OPTIONS.iter().map(|o| o.to_string()));
     // A build configured with other options is configured again.
     let configured = build.join(".mikros-cmake-options");
+
     if fs::read_to_string(&configured).ok() != Some(args.join("\n")) {
         fs::create_dir_all(&build)?;
         crate::port::run(
@@ -104,6 +110,7 @@ pub fn build() -> Result<()> {
         .context("configuring LLVM")?;
         fs::write(&configured, args.join("\n"))?;
     }
+
     crate::port::run(Command::new("ninja").current_dir(&build).args(COMPONENTS))
         .context("building LLVM")
 }
@@ -126,6 +133,8 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
     let source = dir().join(SOURCE);
     let build = dir().join("builtins");
     let target = crate::sysroot::TRIPLE;
+
+    #[rustfmt::skip]
     let args = [
         format!(
             "-DLLVM_DIR={}",
@@ -136,10 +145,12 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
         format!("-DCMAKE_ASM_COMPILER={}", tool("clang").display()),
         format!("-DCMAKE_AR={}", tool("llvm-ar").display()),
         format!("-DCMAKE_RANLIB={}", tool("llvm-ranlib").display()),
+
         format!("-DCMAKE_C_COMPILER_TARGET={target}"),
         format!("-DCMAKE_ASM_COMPILER_TARGET={target}"),
         "-DCMAKE_BUILD_TYPE=Release".to_owned(),
         "-DCMAKE_SYSTEM_NAME=Generic".to_owned(),
+
         // The C library is not built yet, only its headers installed.
         "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY".to_owned(),
         format!(
@@ -150,13 +161,16 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
             "-DCMAKE_ASM_FLAGS=-march=x86-64-v3 --sysroot={}",
             sysroot.display()
         ),
+
         "-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON".to_owned(),
         "-DCOMPILER_RT_BAREMETAL_BUILD=ON".to_owned(),
         "-DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON".to_owned(),
     ];
+
     let configured = build.join(".mikros-cmake-options");
     if fs::read_to_string(&configured).ok() != Some(args.join("\n")) {
         fs::create_dir_all(&build)?;
+
         crate::port::run(
             Command::new("cmake")
                 .args(["-G", "Ninja", "-S"])
@@ -168,16 +182,21 @@ pub fn build_builtins(sysroot: &Path) -> Result<()> {
         .context("configuring the compiler-rt builtins")?;
         fs::write(&configured, args.join("\n"))?;
     }
+
     crate::port::run(Command::new("ninja").current_dir(&build).arg("install"))
         .context("building the compiler-rt builtins")
 }
 
+// Only the directories `parts` of the source are extracted, or all of it
+// when there are none, and without the directories `left_out`.
+
+// Extraction restores the archive's file times, so the files that the old
+// or the new patches touch are marked as changed for Ninja to rebuild what
+// depends on them.
+
 /// The source in `dir`, extracted from `archive` with every patch in the
 /// directory `patches` applied, and extracted again whenever the patches
-/// changed: only the directories `parts` of it, or all of it when there
-/// are none, and without the directories `left_out`. Extraction restores
-/// the archive's file times, so the files that the old or the new patches
-/// touch are marked as changed for Ninja to rebuild what depends on them.
+/// changed.
 pub fn patched_source(
     archive: &Path,
     dir: &Path,
@@ -187,11 +206,13 @@ pub fn patched_source(
 ) -> Result<PathBuf> {
     let patches = crate::port::patches(patches)?;
     let stamp = crate::port::stamp(&patches)?;
+
     let source = dir.join(SOURCE);
     let applied = fs::read_to_string(source.join(STAMP)).ok();
     if applied.as_deref() == Some(stamp.as_str()) {
         return Ok(source);
     }
+
     let mut touched = fs::read_to_string(dir.join("patched-files"))
         .unwrap_or_default()
         .lines()
@@ -202,6 +223,7 @@ pub fn patched_source(
     }
     println!("extracting {}", archive.display());
     fs::create_dir_all(dir)?;
+
     crate::port::run(
         Command::new("tar")
             .current_dir(dir)
@@ -211,6 +233,7 @@ pub fn patched_source(
             .args(parts.iter().map(|part| format!("{SOURCE}/{part}"))),
     )
     .context("extracting the LLVM source")?;
+
     for patch in &patches {
         crate::port::run(
             Command::new("patch")
@@ -222,6 +245,7 @@ pub fn patched_source(
         .with_context(|| format!("applying {}", patch.display()))?;
         touched.extend(patched_files(&fs::read_to_string(patch)?));
     }
+
     touched.sort();
     touched.dedup();
     for file in &touched {

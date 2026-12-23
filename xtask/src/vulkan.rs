@@ -52,6 +52,7 @@ pub fn loader() -> Result<PathBuf> {
     let port = crate::ports::load("vulkan-loader")?;
     let source = source(&port)?;
     let mut options: Vec<String> = LOADER_OPTIONS.iter().map(|o| o.to_string()).collect();
+
     options.push(format!(
         "-DVULKAN_HEADERS_INSTALL_DIR={}",
         headers.display()

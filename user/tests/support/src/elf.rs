@@ -31,10 +31,12 @@ fn map(
     fill: impl FnOnce(Handle) -> Result,
 ) -> Result<u64> {
     let mut mem = 0;
+
     // SAFETY: the out pointer is valid for the call.
     check("creating a segment", unsafe {
         sys::mem_create(len, 0, &mut mem)
     })?;
+
     let filled = fill(mem);
     let options = if addr == 0 { perms } else { perms | SPECIFIC };
     let mut at = 0;
@@ -65,6 +67,7 @@ pub fn load(process: Handle, file: &[u8]) -> Result<Loaded> {
         u16_at(file, 54),
         u16_at(file, 56),
     );
+
     for i in 0..usize::from(phnum) {
         let at = phoff + i * usize::from(phentsize);
         let p = file.get(at..at + 56);
@@ -73,12 +76,14 @@ pub fn load(process: Handle, file: &[u8]) -> Result<Loaded> {
         if u32_at(p, 0) != PT_LOAD {
             continue;
         }
+
         let (flags, offset, vaddr) = (u32_at(p, 4), u64_at(p, 8) as usize, u64_at(p, 16));
         let (filesz, memsz) = (u64_at(p, 32) as usize, u64_at(p, 40));
         let data = file.get(offset..offset + filesz);
         ensure("reading a segment", data.is_some())?;
         let data = data.unwrap_or_default();
         let start = vaddr & !(PAGE_SIZE - 1);
+
         let end = (vaddr + memsz).next_multiple_of(PAGE_SIZE);
         let mut perms = PERM_READ;
         if flags & PF_W != 0 {
@@ -87,6 +92,7 @@ pub fn load(process: Handle, file: &[u8]) -> Result<Loaded> {
         if flags & PF_X != 0 {
             perms |= PERM_EXECUTE;
         }
+
         map(process, perms, start, end - start, |mem| {
             // SAFETY: the pointer and length describe `data`.
             let status =
@@ -94,6 +100,7 @@ pub fn load(process: Handle, file: &[u8]) -> Result<Loaded> {
             check("writing a segment", status)
         })?;
     }
+
     let stack = map(process, PERM_READ | PERM_WRITE, 0, STACK_SIZE, |_| Ok(()))?;
     Ok(Loaded {
         entry: u64_at(file, 24),

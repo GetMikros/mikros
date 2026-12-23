@@ -30,6 +30,7 @@ pub struct Request {
     pub app_id: String,
     /// The service that asks for the app, or empty.
     pub via: String,
+
     /// The action, or the permission of an `OnAsk`.
     pub action: String,
     pub reason: String,
@@ -38,6 +39,19 @@ pub struct Request {
     pub name: String,
     /// Whether it is an `OnAsk`, which `AnswerAsk` answers.
     pub ask: bool,
+}
+
+/// The record that the console writes when it has switched to the
+/// authorization screen number `n` for the action or permission `action`,
+/// as it was received and with no other text (MIKSPEC-0067.R25).
+pub fn shown_record(n: u32, action: &str) -> String {
+    format!("console: authorization {n} shown: {action}")
+}
+
+/// The record that the console writes when it has removed the screen
+/// number `n` (MIKSPEC-0067.R25).
+pub fn ended_record(n: u32) -> String {
+    format!("console: authorization {n} ended")
 }
 
 /// What a key leads to.
@@ -67,6 +81,7 @@ pub struct Prompt {
     /// cursor's own row.
     prompt_row: usize,
     on_cursor_row: bool,
+
     typed: String,
     password: String,
     field: Field,
@@ -126,15 +141,18 @@ impl Prompt {
             .flat_map(|r| (0..cols).map(move |c| (r, c)))
             .map(|(r, c)| cell(r, c))
             .collect();
+
         let (row, col) = (cursor.0.min(rows.saturating_sub(1)), cursor.1);
         let empty = background[row * cols..(row + 1) * cols]
             .iter()
             .all(|c| c.ch == ' ');
+
         let on_cursor_row = col == 0 && empty;
         let field = match request.name.is_empty() {
             true => Field::Name,
             false => Field::Password,
         };
+
         Prompt {
             request,
             background,
@@ -143,6 +161,7 @@ impl Prompt {
             prompt_row: if on_cursor_row { row } else { row + 1 },
             on_cursor_row,
             typed: String::new(),
+
             password: String::new(),
             field,
             waiting: false,
@@ -163,6 +182,7 @@ impl Prompt {
             return Step::Nothing;
         }
         self.stale = true;
+
         // Escape alone cancels; other escape sequences, such as those of
         // the arrows, do nothing.
         if bytes == [0x1b] {
@@ -174,12 +194,14 @@ impl Prompt {
         if self.request.ask {
             return self.ask_bytes(bytes);
         }
+
         // Each key's bytes are whole UTF-8 sequences.
         for c in String::from_utf8_lossy(bytes).chars() {
             let (text, max) = match self.field {
                 Field::Name => (&mut self.typed, NAME_MAX),
                 Field::Password => (&mut self.password, PASSWORD_MAX),
             };
+
             match c {
                 '\r' | '\n' if self.field == Field::Name => self.field = Field::Password,
                 '\r' | '\n' => {
@@ -190,6 +212,7 @@ impl Prompt {
                     };
                     return Step::Answer(name, self.password.clone());
                 }
+
                 '\x7f' | '\x08' => {
                     text.pop();
                 }
@@ -211,6 +234,7 @@ impl Prompt {
                 'n' | 'N' | '\r' | '\n' => false,
                 _ => continue,
             };
+
             if c.is_alphabetic() {
                 self.typed.push(c);
             }
@@ -250,11 +274,13 @@ impl Prompt {
         let sudo = r.action == ADMIN_RUN;
         let prefix = if sudo { SUDO_PREFIX } else { PREFIX };
         let mut lines = Vec::new();
+
         if r.ask {
             let answer = match self.typed.is_empty() {
                 true => String::new(),
                 false => format!(" {}", self.typed),
             };
+
             let line = format!(
                 "{PREFIX}{} wants {}: {} {ASK}{answer}",
                 self.who(),
@@ -264,6 +290,7 @@ impl Prompt {
             let cursor = (!self.waiting).then_some(0);
             return (vec![line], cursor);
         }
+
         if !sudo {
             lines.push(format!(
                 "{prefix}{} wants {}: {}",
@@ -272,6 +299,7 @@ impl Prompt {
                 r.reason
             ));
         }
+
         let name = match r.name.is_empty() {
             true => {
                 lines.push(format!("{prefix}name: {}", self.typed));
@@ -280,11 +308,13 @@ impl Prompt {
             false => &r.name,
         };
         let mut cursor = lines.len().checked_sub(1);
+
         if self.field == Field::Password {
             let stars = "*".repeat(self.password.chars().count());
             lines.push(format!("{prefix}password for {name}: {stars}"));
             cursor = Some(lines.len() - 1);
         }
+
         if self.failed {
             lines.push(format!("{prefix}{FAILED}"));
         }
@@ -301,6 +331,7 @@ impl Prompt {
         let (lines, cursor_line) = self.lines();
         let mut wrapped: Vec<String> = Vec::new();
         let mut cursor = None;
+
         for (i, line) in lines.iter().enumerate() {
             let rows_of = wrap(line, cols);
             if Some(i) == cursor_line {
@@ -309,6 +340,7 @@ impl Prompt {
             }
             wrapped.extend(rows_of);
         }
+
         // The lines that fit, the last ones, and how far the screen
         // scrolls up for them.
         let skip = wrapped.len().saturating_sub(rows);
@@ -316,6 +348,7 @@ impl Prompt {
         let scroll = (self.prompt_row + shown.len()).saturating_sub(rows);
         let top = self.prompt_row - scroll.min(self.prompt_row);
         let mut screen = Screen::new(cols, rows);
+
         for r in 0..rows {
             let from = r + scroll;
             if from >= rows {
@@ -327,6 +360,7 @@ impl Prompt {
                 screen.set_cell(r, c, cell);
             }
         }
+
         for (i, line) in shown.iter().enumerate() {
             let row = top + i;
             let chars: Vec<char> = line.chars().collect();
@@ -339,6 +373,7 @@ impl Prompt {
                 screen.set_cell(row, c, cell);
             }
         }
+
         match cursor {
             Some((line, col)) if line >= skip => {
                 let row = top + line - skip;
@@ -358,6 +393,7 @@ impl Prompt {
         if std::mem::replace(&mut self.kept, true) {
             return None;
         }
+
         let (lines, _) = self.lines();
         let start = if self.on_cursor_row { "\r" } else { "\r\n" };
         Some(format!("{start}{}\r\n", lines.join("\r\n")))
@@ -367,6 +403,16 @@ impl Prompt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_records_of_the_screen_hold_its_number_and_the_action_only() {
+        assert_eq!(
+            shown_record(3, "admin.power.control"),
+            "console: authorization 3 shown: admin.power.control"
+        );
+        assert_eq!(ended_record(3), "console: authorization 3 ended");
+        assert_eq!(shown_record(10, ""), "console: authorization 10 shown: ");
+    }
 
     fn request(name: &str) -> Request {
         Request {
@@ -409,6 +455,7 @@ mod tests {
         assert_eq!(p.type_bytes(b"x\x7fa"), Step::Nothing);
         assert_eq!(p.type_bytes(b"\r"), Step::Nothing);
         assert_eq!(p.type_bytes(b"s3cret"), Step::Nothing);
+
         assert_eq!(
             p.type_bytes(b"\r"),
             Step::Answer("ada".into(), "s3cret".into())
@@ -458,6 +505,7 @@ mod tests {
             shown[1],
             "[authorize] system.power wants admin.power.control: power off"
         );
+
         assert_eq!(shown[2], "[authorize] name: ad");
         assert_eq!(shown[3], "");
         assert_eq!(screen.cell(2, 0).attrs & DIM, 0);
@@ -476,6 +524,7 @@ mod tests {
         let mut p = prompt("ada", 5, (4, 3));
         p.type_bytes(b"pw");
         let shown = rows(&p.screen());
+
         assert_eq!(
             &shown[..3],
             ["x".repeat(80), "x".repeat(80), "x".repeat(80)]
@@ -494,6 +543,7 @@ mod tests {
         p.type_bytes(b"pw\r");
         p.failed();
         let screen = p.screen();
+
         assert_eq!(rows(&screen)[3], "[authorize] authorization failed");
         assert_eq!(screen.cursor(), None);
         assert_eq!(
@@ -501,6 +551,7 @@ mod tests {
             "\r[authorize] system.power wants admin.power.control: power off\r\n\
              [authorize] password for ada: **\r\n[authorize] authorization failed\r\n"
         );
+
         assert_eq!(p.take_transcript(), None);
         let mut below = prompt("ada", 1, (0, 4));
         assert!(
@@ -522,6 +573,7 @@ mod tests {
         let mut p = sudo("sip");
         p.type_bytes(b"pw");
         let shown = rows(&p.screen());
+
         assert_eq!(shown[1], "[sudo] password for sip: **");
         assert_eq!(shown[2], "");
         let mut p = sudo("");
@@ -544,11 +596,13 @@ mod tests {
             request.reason = "take a photo".into();
             Prompt::new(request, 80, 6, (1, 0), |_, _| Cell::default())
         };
+
         let line = "[authorize] system.power wants user.camera.use: take a photo [y/N]";
         let mut p = ask();
         assert_eq!(p.type_bytes(b"x\x1b[A"), Step::Nothing);
         let screen = p.screen();
         assert_eq!(rows(&screen)[1], line);
+
         assert_eq!(rows(&screen)[2], "");
         assert_eq!(screen.cursor(), Some((1, line.len())));
         assert_eq!(p.type_bytes(b"y"), Step::AnswerAsk(true));
@@ -556,6 +610,7 @@ mod tests {
         assert_eq!(p.take_transcript().unwrap(), format!("\r{line} y\r\n"));
         let mut p = ask();
         assert_eq!(p.type_bytes(b"N"), Step::AnswerAsk(false));
+
         assert_eq!(rows(&p.screen())[1], format!("{line} N"));
         let mut p = ask();
         assert_eq!(p.type_bytes(b"\r"), Step::AnswerAsk(false));

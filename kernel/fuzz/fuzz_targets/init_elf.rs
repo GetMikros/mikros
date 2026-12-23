@@ -12,6 +12,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     assert!(!image.segments.is_empty());
+
     for (i, s) in image.segments.iter().enumerate() {
         assert!(s.offset + s.filesz <= data.len() as u64);
         assert!(s.memsz >= s.filesz && s.memsz > 0);
@@ -22,6 +23,7 @@ fuzz_target!(|data: &[u8]| {
             assert!(a.end <= b.start || b.end <= a.start);
         }
     }
+
     assert!(image.segments.iter().any(|s| s.flags & PF_X != 0
         && (s.vaddr..s.vaddr + s.memsz).contains(&image.entry)));
 });

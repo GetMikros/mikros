@@ -3,7 +3,8 @@
 //! It takes its manifest from the `USER` startup handle with ID 0, which
 //! must be a read-only, write-sealed memory object, and starts from the
 //! trusted grants of `crate::permissions::Store::bootstrap`. Without a
-//! valid manifest it ends. It then serves `mikros.permissions.Broker` on
+//! valid manifest it ends. It then serves `mikros.permissions.Broker`, and
+//! `Permissions` and `AppNumbers` for every process, and `SystemGrants`, on
 //! each connection that the service manager forwards on its `PROVIDER`
 //! startup handle, to the caller that the connection names. It asks the
 //! session manager for `admin` permissions through its own directory.
@@ -29,8 +30,13 @@ const FOLDER: &str = "system.permbroker";
 const APP_ID: &str = "system.permbroker";
 /// The protocol the broker provides.
 const PROTOCOL: &str = "mikros.permissions.Broker";
+
 /// The numbers of app IDs, for every process.
 const APP_NUMBERS: &str = "mikros.permissions.AppNumbers";
+/// The grants of manifests and grant lists (MIKSPEC-0037.R65).
+const SYSTEM_GRANTS: &str = "mikros.permissions.SystemGrants";
+/// `Ask`, for every process (MIKSPEC-0094.R5).
+const PERMISSIONS: &str = "mikros.permissions.Permissions";
 /// The `id` of the manifest among the `USER` startup handles.
 const MANIFEST_ID: u32 = 0;
 
@@ -49,6 +55,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     let Some(store) = take(&mut managed.handles, HandleRole::User, MANIFEST_ID)
         .and_then(|mem| manifest_store(&mem))
     else {
@@ -59,6 +66,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     let directory = DirectoryAsyncClient::new(managed.header.directory, reactor.clone());
     let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
+
     let broker = crate::service::broker::Broker::new(
         store,
         directory,
@@ -67,6 +75,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         spawner.clone(),
     );
     let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor);
+
     executor.block_on(async {
         while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
             // Other protocols and named instances are not ours; dropping
@@ -75,9 +84,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 broker.serve(ServerEnd::new(c.server), c.client);
             } else if c.protocol == APP_NUMBERS && c.instance.is_none() {
                 broker.serve_numbers(ServerEnd::new(c.server), c.client);
+            } else if c.protocol == SYSTEM_GRANTS && c.instance.is_none() {
+                broker.serve_system_grants(ServerEnd::new(c.server), c.client);
+            } else if c.protocol == PERMISSIONS && c.instance.is_none() {
+                broker.serve_permissions(ServerEnd::new(c.server), c.client);
             }
         }
     });
+
     PANIC_EXIT_CODE
 }
 
@@ -92,6 +106,7 @@ fn take(handles: &mut Vec<StartupHandle>, role: HandleRole, id: u32) -> Option<O
 /// manifest of this service.
 fn manifest_store(mem: &OwnedHandle) -> Option<Store> {
     let (_, rights) = mikros_rt::midl::handle_info(mem.raw())?;
+
     if rights & RIGHT_WRITE != 0 {
         return None;
     }
@@ -100,12 +115,14 @@ fn manifest_store(mem: &OwnedHandle) -> Option<Store> {
     if len < INFO_MEMORY_SIZE {
         return None;
     }
+
     let size = u64::from_le_bytes(record[..8].try_into().ok()?);
     let seals = u32::from_le_bytes(record[16..20].try_into().ok()?);
     if seals & SEAL_WRITE == 0 || size > mikros_yaml::SIZE_MAX as u64 {
         return None;
     }
     let mut bytes = vec![0u8; size as usize];
+
     objects::read_memory(mem.raw(), 0, &mut bytes).ok()?;
     // The object may be larger than the manifest, which then ends at
     // the zero bytes that fill the rest.

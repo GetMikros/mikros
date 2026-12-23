@@ -44,11 +44,41 @@ fn write(console: &Console, vt: &Vt, text: &[u8]) {
     console.changed.notify();
 }
 
+/// What a line read at the login prompt shows of what is typed.
+#[derive(Clone, Copy)]
+enum Echo {
+    Text,
+    Stars,
+}
+
+/// The length in bytes of the UTF-8 character that starts with `lead`,
+/// or None when `lead` starts none.
+fn char_len(lead: u8) -> Option<usize> {
+    match lead {
+        0x00..=0x7F => Some(1),
+        0xC2..=0xDF => Some(2),
+        0xE0..=0xEF => Some(3),
+        0xF0..=0xF4 => Some(4),
+        _ => None,
+    }
+}
+
 /// Reads a line typed at the login prompt of `vt`, of at most `max`
-/// bytes, echoing it when `echo` is set; None once a session was handed
-/// to `vt`.
-async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option<String> {
+/// bytes, showing it as `echo` says; None once a session was handed
+/// to `vt`. A character that would pass `max` is ignored as a whole, and
+/// Enter does nothing while the line is empty unless `allow_empty` is set.
+async fn read_line(
+    console: &Console,
+    vt: &Vt,
+    echo: Echo,
+    max: usize,
+    allow_empty: bool,
+) -> Option<String> {
     let mut line: Vec<u8> = Vec::new();
+    // The bytes received of the character being typed, and its length.
+    let mut pending: Vec<u8> = Vec::new();
+    let mut want = 0;
+
     loop {
         let b = loop {
             if vt.handover.borrow().is_some() {
@@ -59,38 +89,72 @@ async fn read_line(console: &Console, vt: &Vt, echo: bool, max: usize) -> Option
             }
             vt.typed_in.changed().await;
         };
+
         match b {
             b'\r' | b'\n' => {
+                pending.clear();
+                want = 0;
+                if line.is_empty() && !allow_empty {
+                    continue;
+                }
                 write(console, vt, b"\r\n");
                 return Some(String::from_utf8_lossy(&line).into_owned());
             }
+
             0x7F | 0x08 => {
-                // Whole UTF-8 sequences are erased.
+                pending.clear();
+                want = 0;
+                // A whole character is erased, and only what was typed is
+                // erased from the screen.
+                let mut removed = false;
                 while let Some(last) = line.pop() {
+                    removed = true;
                     if last & 0xC0 != 0x80 {
                         break;
                     }
                 }
-                if echo {
+                if removed {
                     write(console, vt, b"\x08 \x08");
                 }
             }
+
             0x15 => {
-                if echo {
-                    for _ in String::from_utf8_lossy(&line).chars() {
-                        write(console, vt, b"\x08 \x08");
-                    }
+                pending.clear();
+                want = 0;
+                for _ in String::from_utf8_lossy(&line).chars() {
+                    write(console, vt, b"\x08 \x08");
                 }
                 line.clear();
             }
             b if b < 0x20 => {}
-            b if line.len() < max => {
-                line.push(b);
-                if echo {
-                    write(console, vt, &[b]);
+
+            b => {
+                if want > 0 && b & 0xC0 == 0x80 {
+                    pending.push(b);
+                } else {
+                    // A new character; what was pending was cut short.
+                    pending.clear();
+                    let Some(len) = char_len(b) else {
+                        want = 0;
+                        continue;
+                    };
+                    want = len;
+                    pending.push(b);
+                }
+
+                if pending.len() == want {
+                    if line.len() + pending.len() <= max {
+                        line.extend_from_slice(&pending);
+                        match echo {
+                            Echo::Text => write(console, vt, &pending),
+                            // One star for each character, not for each byte.
+                            Echo::Stars => write(console, vt, b"*"),
+                        }
+                    }
+                    pending.clear();
+                    want = 0;
                 }
             }
-            _ => {}
         }
     }
 }
@@ -107,6 +171,7 @@ async fn show_terminal(console: &Rc<Console>, vt: &Vt) -> Option<Rc<Term>> {
         console.changed.clone(),
     )
     .await?;
+
     console
         .spawner
         .spawn(term.clone().pump(console.reactor.clone()));
@@ -126,6 +191,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
                     vt.ended.notify();
                 }
             }
+
             TextLoginEvent::OnAuthorize(e) => console.apply(Event::Asked(Request {
                 request: e.request,
                 console: e.console,
@@ -136,6 +202,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
                 name: e.name,
                 ask: false,
             })),
+
             TextLoginEvent::OnAsk(e) => console.apply(Event::Asked(Request {
                 request: e.request,
                 console: e.console,
@@ -146,6 +213,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
                 name: String::new(),
                 ask: true,
             })),
+
             TextLoginEvent::OnAuthorizeEnded(e) => console.apply(Event::Ended(e.request)),
             TextLoginEvent::OnHandover(e) => {
                 let index = usize::from(e.console).wrapping_sub(1);
@@ -156,6 +224,7 @@ pub async fn events(console: Rc<Console>, text_login: Rc<TextLoginAsyncClient>) 
             }
         }
     }
+
     console.closed.set(true);
     for vt in &console.vts {
         vt.ended.notify();
@@ -181,6 +250,7 @@ async fn session_terminal(console: &Console, vt: &Vt) -> Option<Rc<Term>> {
         console.changed.clone(),
     )
     .await;
+
     if term.is_none() {
         write(console, vt, b"No terminal for the session.\r\n");
     }
@@ -194,6 +264,7 @@ async fn show_session(console: &Console, vt: &Vt, term: Rc<Term>) -> bool {
     console
         .spawner
         .spawn(term.clone().pump(console.reactor.clone()));
+
     console.show(vt, View::Terminal(term.clone()), true);
     if !session_ended(console, vt).await {
         return false;
@@ -214,6 +285,7 @@ async fn handed_over(console: &Console, vt: &Vt, text_login: &TextLoginAsyncClie
     let Some(token) = term.token() else {
         return true;
     };
+
     match text_login.login_handover(vt.number, handover, token).await {
         Ok(Ok(_)) => show_session(console, vt, term).await,
         Ok(Err(status)) => {
@@ -229,11 +301,13 @@ async fn handed_over(console: &Console, vt: &Vt, text_login: &TextLoginAsyncClie
 /// serves `TextLogin`.
 pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsyncClient>) {
     let vt = &*vt;
+
     loop {
         let Ok(setup) = text_login.needs_setup().await else {
             eprintln!("console: the session manager does not answer");
             return;
         };
+
         if setup.needed && vt.number != SETUP_CONSOLE {
             // Only the log shows until setup on console 1 has finished.
             vt.log_only.set(true);
@@ -244,10 +318,12 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
                 .await;
             continue;
         }
+
         if vt.log_only.replace(false) {
             vt.with_screen(|s| s.touch());
             console.changed.notify();
         }
+
         if setup.needed {
             let Some(term) = show_terminal(&console, vt).await else {
                 eprintln!("console: no terminal for setup");
@@ -260,23 +336,26 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             term.close();
             continue;
         }
+
         let greeting = format!("{GREETING} (console {})\r\n\r\nlogin: ", vt.number);
         prompt(&console, vt, &greeting);
-        let typed = match read_line(&console, vt, true, NAME_MAX).await {
+        let typed = match read_line(&console, vt, Echo::Text, NAME_MAX, false).await {
             Some(name) => {
                 write(&console, vt, b"Password: ");
-                read_line(&console, vt, false, PASSWORD_MAX)
+                read_line(&console, vt, Echo::Stars, PASSWORD_MAX, true)
                     .await
                     .map(|password| (name, password))
             }
             None => None,
         };
+
         let Some((name, password)) = typed else {
             if !handed_over(&console, vt, &text_login).await {
                 return;
             }
             continue;
         };
+
         if name.is_empty() {
             continue;
         }
@@ -284,12 +363,14 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
             continue;
         };
         let Some(token) = term.token() else { continue };
+
         match text_login.login(vt.number, name, password, token).await {
             Ok(Ok(_)) => {
                 if !show_session(&console, vt, term).await {
                     return;
                 }
             }
+
             Ok(Err(Status::AccessDenied)) => {
                 write(&console, vt, b"\r\nLogin incorrect\r\n");
                 console
@@ -298,6 +379,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
                     .await
                     .ok();
             }
+
             Ok(Err(status)) => {
                 write(
                     &console,
@@ -310,6 +392,7 @@ pub async fn run(console: Rc<Console>, vt: Rc<Vt>, text_login: Rc<TextLoginAsync
                     .await
                     .ok();
             }
+
             Err(_) => return,
         }
     }

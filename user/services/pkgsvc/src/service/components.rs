@@ -40,6 +40,7 @@ fn folder(owner: Owner, id: &str) -> String {
 pub fn keep(root: &Txn<'_>, owner: Owner, id: &str, left_out: &[&Component]) -> Result<(), Status> {
     let at = folder(owner, id);
     let _ = root.remove_all(&at);
+
     if left_out.is_empty() {
         return Ok(());
     }
@@ -77,6 +78,7 @@ fn owner_of(
     if installed_any(root, id, &Scope::Global).is_some() {
         return Ok(Owner::Global);
     }
+
     let (local, owner) = scope(shared, caller, false)?;
     match installed_any(root, id, &local) {
         Some(_) => Ok(owner),
@@ -101,12 +103,14 @@ fn install_component(
     fresh: bool,
 ) -> Result<(), Status> {
     let (package, manifest, _) = super::check(bytes)?;
+
     if !manifest.id.starts_with(&format!("{id}.")) {
         return Err(Status::InvalidArgs);
     }
     let kind = manifest.kind.ok_or(Status::InvalidArgs)?;
     let (place, _) = scope(shared, caller, manifest.global)?;
     let coming = [(manifest.id.as_str(), manifest.version.as_ref())];
+
     let one = |owner| One {
         source: bytes,
         package: &package,
@@ -116,6 +120,7 @@ fn install_component(
         dev: false,
         commands: &[],
     };
+
     let check = |root: &Root| {
         let owner = find(root)?;
         if fresh
@@ -127,11 +132,13 @@ fn install_component(
         {
             return Err(Status::BadState);
         }
+
         let checked = check_one(shared, caller, root, &one(owner), &coming)?;
         Ok((owner, checked))
     };
     let (_, checked) = check(root)?;
     let name = manifest.name.as_deref().unwrap_or(&manifest.id);
+
     let (permission, reason) = match checked.scope {
         Scope::Global => (
             PERMISSION,
@@ -142,6 +149,7 @@ fn install_component(
             format!("install the component {name} ({})", manifest.id),
         ),
     };
+
     if !super::request(shared, caller, permission, &reason)? {
         return Err(Status::AccessDenied);
     }
@@ -164,6 +172,7 @@ pub fn add(
         return Err(Status::InvalidArgs);
     }
     let root = shared.root()?;
+
     let find = |root: &Root| {
         let owner = owner_of(shared, caller, root, id)?;
         let installed = root
@@ -176,6 +185,7 @@ pub fn add(
             false => Ok(owner),
         }
     };
+
     let owner = find(&root)?;
     let bytes = root
         .read(&format!("{}/{component}.mika", folder(owner, id)))
@@ -193,6 +203,7 @@ pub fn install_given(
 ) -> Result<(), Status> {
     let given = Given(NodeClient::new(package));
     let size = given.size();
+
     if size > PACKAGE_MAX {
         return Err(Status::InvalidArgs);
     }

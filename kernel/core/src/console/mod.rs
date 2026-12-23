@@ -38,6 +38,7 @@ pub struct Layout {
 /// The pixel value of the color `rgb` with the channel masks `masks`.
 pub fn pixel(masks: [u32; 3], rgb: [u8; 3]) -> u32 {
     let mut value = 0;
+
     for (mask, c) in masks.into_iter().zip(rgb) {
         if mask == 0 {
             continue;
@@ -77,6 +78,7 @@ impl Gate {
         if self.busy.swap(true, Ordering::SeqCst) {
             return false;
         }
+
         // Read after `busy` is set, which `release` reads after setting
         // `released`, so that one of the two sees the other.
         let open = !self.released.load(Ordering::SeqCst);
@@ -128,6 +130,7 @@ impl<'a> Console<'a> {
             0 => 0,
             c => (layout.height / CELL_HEIGHT).min(cells.len() / c),
         };
+
         Console {
             text: pixel(layout.masks, TEXT),
             layout,
@@ -157,6 +160,7 @@ impl<'a> Console<'a> {
         if self.rows == 0 {
             return;
         }
+
         for &b in bytes {
             match b {
                 b'\n' => self.new_line(s),
@@ -186,6 +190,7 @@ impl<'a> Console<'a> {
         }
         let used = self.rows * self.columns;
         self.cells.copy_within(self.columns..used, 0);
+
         self.cells[used - self.columns..used].fill(b' ');
         for row in 0..self.rows {
             s.between_rows();
@@ -201,6 +206,7 @@ impl<'a> Console<'a> {
             _ => &font::REPLACEMENT,
         };
         let top = row * CELL_HEIGHT * self.layout.stride + column * CELL_WIDTH;
+
         for (y, bits) in glyph.iter().enumerate() {
             let line = top + y * self.layout.stride;
             for x in 0..CELL_WIDTH {
@@ -242,6 +248,7 @@ mod tests {
     /// The glyph shown in a cell, read back as bits.
     fn cell(layout: &Layout, p: &Pixels, column: usize, row: usize) -> [u8; 16] {
         let mut rows = [0u8; 16];
+
         for (y, bits) in rows.iter_mut().enumerate() {
             let line = (row * CELL_HEIGHT + y) * layout.stride + column * CELL_WIDTH;
             for x in 0..CELL_WIDTH {
@@ -285,6 +292,7 @@ mod tests {
         c.clear(&mut p);
         // "A", then U+00E9 (two bytes, one glyph), then a control byte.
         c.write(b"A\xC3\xA9\x01", &mut p);
+
         assert_eq!(cell(&layout, &p, 0, 0), glyph(b'A'));
         assert_eq!(cell(&layout, &p, 1, 0), font::REPLACEMENT);
         assert_eq!(cell(&layout, &p, 2, 0), font::REPLACEMENT);
@@ -300,6 +308,7 @@ mod tests {
         let mut c = Console::new(layout, &mut cells);
         c.clear(&mut p);
         c.write(b"ab\ncde", &mut p);
+
         // "ab" filled the first line exactly, so the line break did not
         // add an empty one. "e" wrapped onto a third line, which
         // scrolled "ab" away.
@@ -328,6 +337,7 @@ mod tests {
         use std::sync::atomic::AtomicBool;
         let gate = Gate::new();
         let (drawing, drawn) = (AtomicBool::new(false), AtomicBool::new(false));
+
         std::thread::scope(|s| {
             s.spawn(|| {
                 gate.draw(|| {
@@ -336,6 +346,7 @@ mod tests {
                     drawn.store(true, Ordering::SeqCst);
                 })
             });
+
             while !drawing.load(Ordering::SeqCst) {
                 std::hint::spin_loop();
             }
@@ -351,6 +362,7 @@ mod tests {
         let mut c = Console::new(layout, &mut cells);
         c.clear(&mut p);
         c.write(b"a\nb\nc", &mut p);
+
         // Two rows fit in five cells, so the third line scrolled.
         assert_eq!(cell(&layout, &p, 0, 0), glyph(b'b'));
         assert_eq!(cell(&layout, &p, 0, 1), glyph(b'c'));

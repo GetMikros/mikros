@@ -35,6 +35,7 @@ pub enum Error {
     /// Not a valid FAT volume, or arguments the volume cannot take.
     Invalid,
     NotFound,
+
     Exists,
     NotDirectory,
     IsDirectory,

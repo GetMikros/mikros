@@ -7,27 +7,33 @@ use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some("path", Kind::Path, "the links to read")],
+
     options: &[
         Opt::both(
             "canonicalize",
             'f',
             "write the path resolved; all but the last component must exist",
         ),
+
         Opt::both(
             "canonicalize-existing",
             'e',
             "write the path resolved; every component must exist",
         ),
+
         Opt::both(
             "canonicalize-missing",
             'm',
             "write the path resolved; any component may be missing",
         ),
+
         Opt::both("no-newline", 'n', "write no newline after a single target"),
         Opt::both("zero", 'z', "end each target with NUL, not a newline"),
     ],
+
     ..Spec::new(
         "readlink",
         "Writes the target of each link, or with -f, -e or -m each path made\n\
@@ -64,6 +70,7 @@ fn append(mut base: PathBuf, rest: &[Component]) -> PathBuf {
     for part in rest {
         match part {
             Component::Normal(name) => base.push(name),
+
             Component::ParentDir => {
                 base.pop();
             }
@@ -78,6 +85,7 @@ fn append(mut base: PathBuf, rest: &[Component]) -> PathBuf {
 /// when `mode` lets the rest be missing.
 pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
     let absolute = current.join(path);
+
     let first = match std::fs::canonicalize(&absolute) {
         Ok(resolved) => return Ok(resolved),
         Err(e) => e,
@@ -86,6 +94,7 @@ pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
         return Err(first);
     }
     let parts: Vec<Component> = absolute.components().collect();
+
     for k in (1..parts.len()).rev() {
         let lead: PathBuf = parts[..k].iter().collect();
         let Ok(base) = std::fs::canonicalize(&lead) else {
@@ -98,6 +107,7 @@ pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
             false => Err(first),
         };
     }
+
     match mode {
         Mode::Missing => Ok(append(PathBuf::from("/"), &parts)),
         _ => Err(first),
@@ -160,6 +170,7 @@ mod tests {
         let dir = fs::canonicalize(&dir).unwrap();
         let at = |p: &str| dir.join(p);
         let resolve = |p: &str, mode| resolve(Path::new(p), &dir, mode);
+
         assert_eq!(resolve("link", Mode::Existing).unwrap(), at("sub/file"));
         assert_eq!(resolve("sub/new", Mode::Last).unwrap(), at("sub/new"));
         assert!(resolve("sub/new", Mode::Existing).is_err());

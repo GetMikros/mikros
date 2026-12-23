@@ -38,6 +38,7 @@ impl<D: Disk> Volume<D> {
             return Err(Error::Corrupt("a file changed its size"));
         }
         out.fill(0);
+
         for (key, item) in self.items(node, EXTENT_DATA)? {
             if key.offset >= inode.size {
                 continue;
@@ -59,6 +60,7 @@ impl<D: Disk> Volume<D> {
         if item[17] != 0 || u16_at(item, 18) != 0 {
             return Err(Error::Corrupt("a file extent is encrypted or encoded"));
         }
+
         let kind = item[20];
         if kind == 0 {
             let data = &item[21..];
@@ -70,6 +72,7 @@ impl<D: Disk> Volume<D> {
             dest[..len].copy_from_slice(&data[..len]);
             return Ok(());
         }
+
         if item.len() < 53 {
             return Err(Error::Corrupt("a file extent item is too short"));
         }
@@ -77,6 +80,7 @@ impl<D: Disk> Volume<D> {
         let disk_bytes = u64_at(item, 29);
         let offset = u64_at(item, 37);
         let bytes = u64_at(item, 45);
+
         // Preallocated extents and holes read as zeros, which `dest` holds.
         if kind == 2 || disk_bytenr == 0 {
             return Ok(());
@@ -85,6 +89,7 @@ impl<D: Disk> Volume<D> {
             return Err(Error::Corrupt("a file extent has an unknown type"));
         }
         let len = bytes.min(dest.len() as u64) as usize;
+
         let checked = !inode.nodatasum;
         if compression != COMPRESS_NONE {
             if disk_bytes > COMPRESSED_MAX {
@@ -92,6 +97,7 @@ impl<D: Disk> Volume<D> {
             }
             let mut raw = vec![0; disk_bytes as usize];
             self.read_data(disk_bytenr, &mut raw, checked)?;
+
             let data = decompress(compression, &raw, ram_bytes)?;
             let source = data
                 .get(offset as usize..offset as usize + len)
@@ -99,17 +105,20 @@ impl<D: Disk> Volume<D> {
             dest[..len].copy_from_slice(source);
             return Ok(());
         }
+
         if offset.checked_add(bytes).is_none_or(|end| end > disk_bytes) {
             return Err(Error::Corrupt("a file extent lies outside its disk extent"));
         }
         // Whole sectors are read so that their checksums can be checked.
         let sector = u64::from(self.sectorsize);
+
         let start = offset / sector * sector;
         let end = (offset + len as u64)
             .next_multiple_of(sector)
             .min(disk_bytes);
         let mut done = 0;
         let mut at = start;
+
         while at < end {
             let step = (end - at).min(READ_STEP);
             let mut buf = vec![0; step as usize];
@@ -131,6 +140,7 @@ impl<D: Disk> Volume<D> {
             return Ok(());
         };
         let sector = u64::from(self.sectorsize);
+
         // One item holds a checksum for each of at most this many bytes.
         let span = u64::from(self.nodesize) / 4 * sector;
         let end = logical + buf.len() as u64;
@@ -140,12 +150,14 @@ impl<D: Disk> Volume<D> {
             offset,
         };
         let mut sums = Vec::new();
+
         self.search(
             tree,
             key(logical.saturating_sub(span)),
             key(end - 1),
             &mut sums,
         )?;
+
         for (i, data) in buf.chunks(sector as usize).enumerate() {
             let at = logical + i as u64 * sector;
             let sum = sums.iter().find_map(|(k, item)| {
@@ -158,6 +170,7 @@ impl<D: Disk> Volume<D> {
                 return Err(Error::DataChecksum(at));
             }
         }
+
         Ok(())
     }
 }

@@ -24,6 +24,7 @@ pub fn main() -> ExitCode {
         0 => Ok(SYSTEM.to_string()),
         id => name_of(id),
     };
+
     let name = match name {
         Ok(name) => name,
         Err(why) => {
@@ -31,6 +32,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let text = shown(&name, id, run.has("--json"));
     match std::io::stdout().write_all(text.as_bytes()) {
         Ok(()) => ExitCode::from(SUCCESS),
@@ -44,6 +46,7 @@ fn name_of(id: u32) -> Result<String, String> {
     let directory = Directory::new(std::os::mikros::directory().as_raw_handle())
         .ok_or("cannot reach the service directory")?;
     let accounts = AccountsClient::new(directory.connect(ACCOUNTS)?);
+
     let users = accounts
         .list_users(id - 1, FOREVER)
         .map_err(|e| format!("ListUsers failed: {e:?}"))?

@@ -9,6 +9,7 @@ use crate::publish::ITEM_STEP;
 use crate::regions::{
     Charge, MapOptions, PAGE_SIZE, PERM_EXECUTE, PERM_READ, PERM_WRITE, Region, Regions, Removal,
 };
+
 use crate::status::Error;
 use crate::sync::SpinLock;
 use alloc::sync::Arc;
@@ -46,6 +47,7 @@ struct Inner {
 /// `inner`.
 pub struct AddressSpace {
     budget: Arc<Budget>,
+
     regions: SpinLock<Regions<Arc<MemoryObject>, Mapping>>,
     inner: SpinLock<Inner>,
     /// Set, with the regions locked, once every region of a terminating
@@ -100,6 +102,7 @@ impl Charged<'_> {
             }
         }
         let frame = crate::frames::alloc_frame();
+
         match frame {
             Some(_) => self.count += 1,
             None => {
@@ -145,6 +148,7 @@ impl AddressSpace {
             refused: false,
             signal_changed: false,
         };
+
         // Tables that cannot be made give back the frames they took, whose
         // charges go here.
         let page_tables = PageTable::new(&mut || tables.alloc()).map_err(|e| {
@@ -156,6 +160,7 @@ impl AddressSpace {
             }
             tables.error(e)
         });
+
         let page_tables = page_tables?;
         let charged = if charge { tables.count } else { 0 };
         if tables.signal_changed {
@@ -164,6 +169,7 @@ impl AddressSpace {
         Ok(AddressSpace {
             budget,
             regions: SpinLock::new(crate::lock_order::ASPACE_REGIONS, regions),
+
             inner: SpinLock::new(
                 crate::lock_order::ASPACE_INNER,
                 Inner {
@@ -227,6 +233,7 @@ impl AddressSpace {
         {
             return Err(Error::OutOfRange);
         }
+
         let inner = self.inner.lock();
         inner
             .tables
@@ -242,6 +249,7 @@ impl AddressSpace {
     pub fn unmap_in_steps(&self, virt: u64, size: u64) -> Result<(), Error> {
         let end = virt + size;
         let mut at = virt;
+
         loop {
             match self.unmap_some(at, end - at, ITEM_STEP)? {
                 Some(next) => at = next,
@@ -261,6 +269,7 @@ impl AddressSpace {
         {
             return Err(Error::OutOfRange);
         }
+
         let inner = self.inner.lock();
         inner
             .tables
@@ -278,6 +287,7 @@ impl AddressSpace {
             free_frame(table);
             freed += 1;
         });
+
         // Only tables that `map` added are unlinked, and with a charged
         // space each of them is charged.
         let released = freed.min(inner.charged);
@@ -312,10 +322,12 @@ impl AddressSpace {
         if options.specific && !in_user_range(addr, size) {
             return Err(Error::OutOfRange);
         }
+
         let (start, end) = user_range();
         if size > end - start {
             return Err(Error::OutOfRange);
         }
+
         loop {
             let result = self.try_add_region(options, addr, size, mem, offset, max, budget);
             // The range is being removed; the insert waits until it is.
@@ -341,6 +353,7 @@ impl AddressSpace {
         budget: Option<&Arc<Budget>>,
     ) -> Result<u64, Error> {
         let charge = Charge::new(budget)?;
+
         // `vm_map` checked both before it waited to prepare its output, and
         // a seal or a revocation may have come meanwhile. Nothing between
         // here and the insert waits, so none can come in between.
@@ -352,11 +365,13 @@ impl AddressSpace {
         if self.closed.load(core::sync::atomic::Ordering::Relaxed) {
             return Err(Error::BadState);
         }
+
         let start = if options.specific {
             Ok(addr)
         } else {
             regions.choose(size, options.below_4g, random)
         };
+
         let result = start.and_then(|start| {
             let record = mem.record(self, start, options.perms & PERM_WRITE != 0)?;
             regions.insert(Region {
@@ -365,6 +380,7 @@ impl AddressSpace {
                 offset,
                 perms: options.perms,
                 max,
+
                 inheritance: options.inheritance,
                 mem: mem.clone(),
                 removal: 0,
@@ -373,6 +389,7 @@ impl AddressSpace {
             })?;
             Ok(start)
         });
+
         // A region that was not added goes, with its record, after the
         // lock, as it may hold the last reference to the object.
         drop(regions);
@@ -389,6 +406,7 @@ impl AddressSpace {
         let (lowest, past) = user_range();
         let start = start.max(lowest);
         let end = end.min(past);
+
         if start >= end {
             return Ok(());
         }
@@ -417,6 +435,7 @@ impl AddressSpace {
                 .store(true, core::sync::atomic::Ordering::Relaxed);
             regions.begin_removal_of_all(next_removal())
         };
+
         self.remove_in_steps(removal);
         let (start, end) = user_range();
         self.unmap_in_steps(start, end - start)
@@ -434,6 +453,7 @@ impl AddressSpace {
             let Some((from, to)) = step else {
                 break;
             };
+
             let mut at = from;
             loop {
                 let next = self.regions.lock().next_marked(&removal, at, to);
@@ -445,6 +465,7 @@ impl AddressSpace {
                 self.trim_tables(start, len);
                 at = start + len;
             }
+
             loop {
                 let part = self.regions.lock().take_marked(&removal, from, to);
                 // Dropping a region can destroy its memory object, which
@@ -454,6 +475,7 @@ impl AddressSpace {
                     break;
                 }
             }
+
             crate::sched::preempt_point();
         }
         self.regions.lock().end_removal(removal);
@@ -471,6 +493,7 @@ impl AddressSpace {
     ) -> Result<(), Error> {
         let mut at = start;
         let mut refused = false;
+
         loop {
             // The regions are unlocked at the end of the statement, before
             // the reschedule check.
@@ -478,6 +501,7 @@ impl AddressSpace {
                 .regions
                 .lock()
                 .check_range(at, end, ITEM_STEP, &ok, &mut refused)?;
+
             let Some(next) = step else {
                 break;
             };
@@ -486,6 +510,7 @@ impl AddressSpace {
             crate::fuzz::pass(crate::fuzz::REGION_CHECK);
             crate::sched::preempt_point();
         }
+
         if refused {
             return Err(Error::AccessDenied);
         }
@@ -505,7 +530,9 @@ impl AddressSpace {
         mut change: impl FnMut(&mut RegionOf),
     ) -> Result<(), Error> {
         self.regions.lock().split_range(start, end, Some(budget))?;
+
         let mut at = start;
+
         loop {
             // As in `check_in_steps`, the regions are unlocked before the
             // reschedule check.
@@ -513,6 +540,7 @@ impl AddressSpace {
                 .regions
                 .lock()
                 .change_some(at, end, ITEM_STEP, &mut change);
+
             let Some(next) = step else {
                 break;
             };
@@ -535,6 +563,7 @@ impl AddressSpace {
         budget: &Arc<Budget>,
     ) -> Result<(), Error> {
         self.check_in_steps(start, end, |_| true)?;
+
         self.change_in_steps(start, end, budget, |r| r.inheritance = inheritance)
     }
 
@@ -554,6 +583,7 @@ impl AddressSpace {
         budget: &Arc<Budget>,
     ) -> Result<(), Error> {
         let ok = |r: &RegionOf| perms & !r.max == 0 && allowed(r);
+
         self.check_in_steps(start, end, ok)?;
         let mut refused = false;
         self.change_in_steps(start, end, budget, |r| {
@@ -561,6 +591,7 @@ impl AddressSpace {
                 refused = true;
             }
         })?;
+
         self.unmap_in_steps(start, end - start)?;
         match refused {
             true => Err(Error::AccessDenied),
@@ -575,6 +606,7 @@ impl AddressSpace {
         let range = {
             let regions = self.regions.lock();
             let region = regions.starting_at(start);
+
             region
                 .filter(|r| core::ptr::eq(&*r.mem, mem))
                 .and_then(|r| {
@@ -585,6 +617,7 @@ impl AddressSpace {
                     (from < to).then(|| (r.start + from * PAGE_SIZE, (to - from) * PAGE_SIZE))
                 })
         };
+
         // A region that goes meanwhile has its translations removed by
         // its removal too; removing them twice does no harm.
         if let Some((at, len)) = range {
@@ -612,15 +645,19 @@ impl AddressSpace {
         let Some(end) = addr.checked_add(len) else {
             return Ok((Vec::new(), true));
         };
+
         let mut pieces = Vec::new();
         let mut gap = false;
         let mut at = addr;
+
         while at < end {
             {
                 let regions = self.regions.lock();
+
                 for r in regions.overlapping(at, end).take(ITEM_STEP) {
                     let (from, to) = (r.start.max(at), r.end().min(end));
                     gap |= r.start > at || r.removal != 0;
+
                     if r.removal == 0 {
                         scratch.reserve(&mut pieces, 1)?;
                         pieces.push(Piece {
@@ -633,11 +670,13 @@ impl AddressSpace {
                     }
                     at = to;
                 }
+
                 if regions.overlapping(at, end).next().is_none() {
                     gap |= at < end;
                     break;
                 }
             }
+
             crate::sched::preempt_point();
         }
         Ok((pieces, gap))
@@ -734,18 +773,31 @@ pub enum Fault {
     Resolved,
     /// No region allows the access.
     Denied,
+
     /// A region allows it, but no frame or page table could be had.
     OutOfMemory,
     /// The page of a paged object is absent and must be obtained first.
     Absent(u64),
-    /// The page was given a frame in place of the zero page, whose
-    /// translations must go before the access is tried again.
+    /// The page was given a frame in place of the zero page, or of a
+    /// shared one, whose translations must go before the access is tried
+    /// again.
     Changed(u64),
+
     /// The page is changing; the access waits until it has changed.
     Busy(u64),
     /// A write to the page of a `STABLE` paged object waits until the
     /// writeback that records it ends.
     Stable(u64),
+    /// The page of a clone is still to come from its paged origin; the
+    /// access asks for it, with no lock held, and tries again.
+    Pending(u64),
+
+    /// A write to a page of a lend group whose frame clones use waits for
+    /// the group to move to a new frame, which is the frame `phys`'s.
+    Group(u64),
+    /// A write to a page of a lend group whose frame another member's
+    /// writeback recorded waits for the writeback, which is of `phys`.
+    Recorded(u64),
 }
 
 /// Resolves a page fault of the running thread at the user address
@@ -756,6 +808,7 @@ pub fn resolve_fault(addr: u64, write: bool, fetch: bool) -> Fault {
     if !in_user_range(addr, 1) {
         return Fault::Denied;
     }
+
     let Some(process) = crate::sched::current().and_then(|t| t.process().cloned()) else {
         return Fault::Denied;
     };
@@ -764,20 +817,41 @@ pub fn resolve_fault(addr: u64, write: bool, fetch: bool) -> Fault {
         return Fault::Denied;
     };
     // An absent page of a paged object is waited for, outside the
-    // object's locks, and the access tried again.
+    // object's locks, and the access tried again. `checked` is the frame
+    // of a lend group whose recorded writebacks were waited for.
+    let mut checked = 0;
+
     loop {
-        match mem.fault(aspace, addr & !(PAGE_SIZE - 1), write, fetch) {
+        match mem.fault(aspace, addr & !(PAGE_SIZE - 1), write, fetch, checked) {
             Fault::Absent(index) => match mem.obtain(index) {
                 Ok(()) => {}
                 Err(Error::NoResources) => return Fault::OutOfMemory,
                 Err(_) => return Fault::Denied,
             },
             Fault::Changed(index) => mem.settle_page(index),
+
             Fault::Busy(index) => match mem.wait_settled(index) {
                 Ok(()) => {}
                 Err(Error::NoResources) => return Fault::OutOfMemory,
                 Err(_) => return Fault::Denied,
             },
+            Fault::Recorded(phys) => match crate::memory_object::wait_recorded(phys, mem.koid()) {
+                Ok(_) => checked = phys,
+                Err(Error::NoResources | Error::NoMemory) => return Fault::OutOfMemory,
+                Err(_) => return Fault::Denied,
+            },
+
+            Fault::Group(phys) => match crate::memory_object::move_group(phys) {
+                Ok(()) => {}
+                Err(Error::NoResources | Error::NoMemory) => return Fault::OutOfMemory,
+                Err(_) => return Fault::Denied,
+            },
+            Fault::Pending(index) => match mem.resolve_pending(index) {
+                Ok(()) => {}
+                Err(Error::NoResources | Error::NoMemory) => return Fault::OutOfMemory,
+                Err(_) => return Fault::Denied,
+            },
+
             Fault::Stable(index) => match mem.wait_stable(index) {
                 Ok(()) => {}
                 Err(Error::NoResources) => return Fault::OutOfMemory,
@@ -806,6 +880,7 @@ impl Drop for AddressSpace {
         let tables = unsafe { ManuallyDrop::take(&mut inner.tables) };
         // The root, which `free` passes last, counts with the tables.
         let mut count = 0;
+
         tables.free(&mut |table| {
             free_frame(table);
             count += 1;

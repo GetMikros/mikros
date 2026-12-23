@@ -31,6 +31,7 @@ impl Ecam {
         bus_end: u8,
     ) -> Result<Ecam, sys::Status> {
         let size = (u64::from(bus_end) - u64::from(bus_start) + 1) * BUS_SIZE;
+
         let mem =
             mikros_rt::hardware::physical_memory(resource.raw(), base, size, UNCACHED_DEVICE)?;
         let mapping = Mapping::new(process, PERM_READ | PERM_WRITE, mem.raw(), 0, size)?;

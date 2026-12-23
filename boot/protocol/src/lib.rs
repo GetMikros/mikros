@@ -59,6 +59,7 @@ pub struct BootInfo {
     pub arch: u32,
     pub flags: u32,
     pub memory_map_phys: u64,
+
     pub memory_map_count: u64,
     pub memory_map_entry_size: u64,
     pub kernel_phys_base: u64,
@@ -70,6 +71,7 @@ pub struct BootInfo {
     pub cmdline_phys: u64,
     pub cmdline_len: u64,
     pub firmware_table_phys: u64,
+
     pub uefi_system_table_phys: u64,
     pub framebuffer: Framebuffer,
     pub rng_seed: [u8; 32],
@@ -79,12 +81,14 @@ pub struct BootInfo {
     /// Added in version 1.1: `boot_time` in nanoseconds, or zero when
     /// `BOOT_TIME_VALID` is clear.
     pub boot_time_ns: i64,
+
     /// Added in version 1.3: the PCI segment, bus, and device times 8
     /// plus function, of the function that provides the framebuffer,
     /// valid when `framebuffer_pci_valid` is 1.
     pub framebuffer_pci_segment: u16,
     pub framebuffer_pci_bus: u8,
     pub framebuffer_pci_devfn: u8,
+
     pub framebuffer_pci_valid: u8,
     pub reserved: [u8; 3],
     /// Added in version 1.4: the array of `modules_count` boot modules,
@@ -123,6 +127,7 @@ pub struct Framebuffer {
     pub size: u64,
     pub width: u32,
     pub height: u32,
+
     /// Pixels per line in memory.
     pub stride: u32,
     pub format: u32,
@@ -139,6 +144,7 @@ pub struct BootModule {
     /// The page-aligned address of the module's contents, zero when it
     /// has none.
     pub phys: u64,
+
     pub size: u64,
     /// The address and length of the module's UTF-8 path.
     pub path_phys: u64,
@@ -162,6 +168,7 @@ pub struct MemoryMapEntry {
 pub enum Kind {
     Usable = 1,
     BootloaderReclaimable = 2,
+
     KernelImage = 3,
     KernelStack = 4,
     BootImage = 5,
@@ -169,6 +176,7 @@ pub enum Kind {
     AcpiReclaimable = 7,
     AcpiNvs = 8,
     FirmwareRuntime = 9,
+
     Mmio = 10,
     Framebuffer = 11,
     ApTrampoline = 12,
@@ -176,6 +184,7 @@ pub enum Kind {
     Bad = 14,
     /// Added in version 1.2, before which such code is `FirmwareRuntime`.
     FirmwareRuntimeCode = 15,
+
     /// Added in version 1.2, before which such I/O memory is `Mmio`.
     FirmwareRuntimeMmio = 16,
     /// Added in version 1.5: runtime services code whose pages may also
@@ -195,6 +204,7 @@ impl Kind {
             6 => Kind::PageTables,
             7 => Kind::AcpiReclaimable,
             8 => Kind::AcpiNvs,
+
             9 => Kind::FirmwareRuntime,
             10 => Kind::Mmio,
             11 => Kind::Framebuffer,
@@ -235,6 +245,7 @@ pub mod x86_64 {
     /// Ranges covered by the direct map must end at or below this physical
     /// address.
     pub const DIRECT_MAP_LIMIT: u64 = 64 << 40;
+
     /// The lowest and highest-plus-one physical addresses of the AP
     /// trampoline page.
     pub const AP_TRAMPOLINE_MIN: u64 = 0x1000;
@@ -279,6 +290,8 @@ mod tests {
     fn boot_info_has_the_version_1_4_layout() {
         assert_eq!(size_of::<BootInfo>(), BOOT_INFO_SIZE as usize);
         assert_eq!(align_of::<BootInfo>(), 8);
+
+        #[rustfmt::skip]
         let offsets = [
             (offset_of!(BootInfo, magic), 0x00),
             (offset_of!(BootInfo, version_major), 0x08),
@@ -286,33 +299,41 @@ mod tests {
             (offset_of!(BootInfo, size), 0x0C),
             (offset_of!(BootInfo, arch), 0x10),
             (offset_of!(BootInfo, flags), 0x14),
+
             (offset_of!(BootInfo, memory_map_phys), 0x18),
             (offset_of!(BootInfo, memory_map_count), 0x20),
             (offset_of!(BootInfo, memory_map_entry_size), 0x28),
+
             (offset_of!(BootInfo, kernel_phys_base), 0x30),
             (offset_of!(BootInfo, kernel_virt_base), 0x38),
             (offset_of!(BootInfo, kernel_size), 0x40),
             (offset_of!(BootInfo, direct_map_base), 0x48),
+
             (offset_of!(BootInfo, boot_image_phys), 0x50),
             (offset_of!(BootInfo, boot_image_size), 0x58),
             (offset_of!(BootInfo, cmdline_phys), 0x60),
             (offset_of!(BootInfo, cmdline_len), 0x68),
+
             (offset_of!(BootInfo, firmware_table_phys), 0x70),
             (offset_of!(BootInfo, uefi_system_table_phys), 0x78),
+
             (offset_of!(BootInfo, framebuffer), 0x80),
             (offset_of!(BootInfo, rng_seed), 0xB0),
             (offset_of!(BootInfo, boot_time), 0xD0),
             (offset_of!(BootInfo, arch_data0), 0xD8),
             (offset_of!(BootInfo, arch_data1), 0xE0),
+
             (offset_of!(BootInfo, boot_time_ns), 0xE8),
             (offset_of!(BootInfo, framebuffer_pci_segment), 0xF0),
             (offset_of!(BootInfo, framebuffer_pci_bus), 0xF2),
             (offset_of!(BootInfo, framebuffer_pci_devfn), 0xF3),
             (offset_of!(BootInfo, framebuffer_pci_valid), 0xF4),
             (offset_of!(BootInfo, reserved), 0xF5),
+
             (offset_of!(BootInfo, modules_phys), 0xF8),
             (offset_of!(BootInfo, modules_count), 0x100),
         ];
+
         for (i, (actual, expected)) in offsets.into_iter().enumerate() {
             assert_eq!(actual, expected, "field {i}");
         }
@@ -324,6 +345,7 @@ mod tests {
         assert_eq!(offset_of!(Framebuffer, width), 0x10);
         assert_eq!(offset_of!(Framebuffer, format), 0x1C);
         assert_eq!(offset_of!(Framebuffer, reserved_mask), 0x2C);
+
         assert_eq!(size_of::<MemoryMapEntry>(), 24);
         assert_eq!(align_of::<MemoryMapEntry>(), 8);
         assert_eq!(offset_of!(MemoryMapEntry, kind), 0x10);
@@ -341,6 +363,7 @@ mod tests {
         assert_eq!(Kind::from_u32(18), None);
         assert!(Kind::FirmwareRuntimeMixed.in_direct_map());
         assert!(Kind::Usable.in_direct_map() && Kind::FirmwareRuntime.in_direct_map());
+
         assert!(Kind::ApTrampoline.in_direct_map() && Kind::FirmwareRuntimeCode.in_direct_map());
         for kind in [
             Kind::Mmio,
@@ -351,12 +374,14 @@ mod tests {
         ] {
             assert!(!kind.in_direct_map(), "{kind:?}");
         }
+
         let runtime: [Kind; 4] = [
             Kind::FirmwareRuntime,
             Kind::FirmwareRuntimeCode,
             Kind::FirmwareRuntimeMmio,
             Kind::FirmwareRuntimeMixed,
         ];
+
         for value in 1..=17 {
             let kind = Kind::from_u32(value).unwrap();
             assert_eq!(

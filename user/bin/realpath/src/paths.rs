@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some("path", Kind::Path, "the paths to resolve")],
+
     options: &[
         Opt::both(
             "canonicalize-existing",
@@ -54,6 +55,7 @@ fn append(mut base: PathBuf, rest: &[Component]) -> PathBuf {
     for part in rest {
         match part {
             Component::Normal(name) => base.push(name),
+
             Component::ParentDir => {
                 base.pop();
             }
@@ -76,6 +78,7 @@ pub fn lexical(path: &Path, current: &Path) -> PathBuf {
 /// when `mode` lets the rest be missing.
 pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
     let absolute = current.join(path);
+
     let first = match std::fs::canonicalize(&absolute) {
         Ok(resolved) => return Ok(resolved),
         Err(e) => e,
@@ -84,6 +87,7 @@ pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
         return Err(first);
     }
     let parts: Vec<Component> = absolute.components().collect();
+
     for k in (1..parts.len()).rev() {
         let lead: PathBuf = parts[..k].iter().collect();
         let Ok(base) = std::fs::canonicalize(&lead) else {
@@ -96,6 +100,7 @@ pub fn resolve(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> {
             false => Err(first),
         };
     }
+
     match mode {
         Mode::Missing => Ok(append(PathBuf::from("/"), &parts)),
         _ => Err(first),
@@ -111,6 +116,7 @@ pub fn stripped(path: &Path, current: &Path, mode: Mode) -> io::Result<PathBuf> 
         Mode::Last => path.parent(),
         Mode::Missing => None,
     };
+
     if let Some(must) = must {
         std::fs::symlink_metadata(must)?;
     }
@@ -126,6 +132,7 @@ pub fn relative(path: &Path, base: &Path) -> PathBuf {
     for _ in common..base.len() {
         relative.push("..");
     }
+
     for part in &path[common..] {
         relative.push(part);
     }
@@ -191,6 +198,7 @@ mod tests {
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join("sub/file"), "").unwrap();
         std::os::unix::fs::symlink("sub", dir.join("link")).unwrap();
+
         let dir = fs::canonicalize(&dir).unwrap();
         let at = |p: &str| dir.join(p);
         let resolve = |p: &str, mode| resolve(Path::new(p), &dir, mode);
@@ -199,6 +207,7 @@ mod tests {
             at("sub/file")
         );
         assert_eq!(resolve("link/../link", Mode::Last).unwrap(), at("sub"));
+
         assert_eq!(resolve("link/new", Mode::Last).unwrap(), at("sub/new"));
         assert!(resolve("link/new", Mode::Existing).is_err());
         assert!(resolve("no/new", Mode::Last).is_err());
@@ -208,6 +217,7 @@ mod tests {
             stripped(Path::new("link/./file"), &dir, Mode::Existing).unwrap(),
             at("link/file")
         );
+
         assert!(stripped(Path::new("link/no/x"), &dir, Mode::Last).is_err());
         assert_eq!(
             stripped(Path::new("no/x"), &dir, Mode::Missing).unwrap(),

@@ -1,4 +1,4 @@
-// MIKSPEC-0037.R46, MIKSPEC-0037.R34, MIKSPEC-0037.R49
+// MIKSPEC-0037.R46, MIKSPEC-0037.R34, MIKSPEC-0037.R49, MIKSPEC-0037.R68
 
 library mikros.permissions;
 using mikros.base;
@@ -24,6 +24,7 @@ protocol Broker {
     @6 ListGrants(user u32) -> (grants vector<Grant, 256>) error base.Status;
     @7 GrantSystem(app_id string<128>,
                    permissions vector<string<64>, 32>) -> () error base.Status;
+
     @8 RegisterPrompter(prompter client_end<Prompter>) -> () error base.Status;
     @9 WatchConfirmed(permission string<64>) -> () error base.Status;
     @10 -> OnRevokedConfirmed(sequence u64, user u32, app_id string<128>,
@@ -31,6 +32,9 @@ protocol Broker {
     @11 RevocationDone(sequence u64) -> ();
     @12 ListPermissions(after string<64>)
         -> (permissions vector<string<64>, 128>) error base.Status;
+    @13 GrantList(app_id string<128>,
+                  permissions vector<string<64>, 32>) -> () error base.Status;
+    @14 RegistrationsDone() -> () error base.Status;
 };
 
 protocol Prompter {

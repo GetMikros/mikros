@@ -31,6 +31,7 @@ pub struct PerCpu {
     this: *const PerCpu,
     /// The processor's index, from 0.
     index: u32,
+
     /// The top of the running user thread's kernel stack, which the
     /// system call entry switches to.
     pub kernel_stack: AtomicU64,
@@ -40,6 +41,7 @@ pub struct PerCpu {
     /// The coverage buffer of the running thread in kernel space, or 0
     /// when it collects none, and the number of addresses it holds.
     pub cov_area: AtomicU64,
+
     pub cov_capacity: AtomicU64,
     /// The depth of hardware interrupt handling, during which no
     /// coverage is collected.
@@ -48,6 +50,7 @@ pub struct PerCpu {
     /// register in while it moves to that stack.
     entry_stack_top: AtomicU64,
     scratch: AtomicU64,
+
     /// With kernel page-table isolation, the CR3 values that entries to
     /// the kernel and returns to user mode load: the loaded address
     /// space's tables, or the kernel's own, and its tables for user mode.
@@ -56,6 +59,7 @@ pub struct PerCpu {
     /// The processor's task state segment and GDT, which the processor
     /// reads as it runs and `gdt` changes.
     pub tss: UnsafeCell<Tss>,
+
     pub gdt: UnsafeCell<Gdt>,
     /// The stack that the processor switches to on an interrupt or
     /// exception in user mode, and that returns to user mode leave from.
@@ -64,6 +68,7 @@ pub struct PerCpu {
     rest: PageBreak,
     /// The address spaces that have PCIDs on the processor.
     pub pcids: SpinLock<Pcids>,
+
     /// The top of the kernel stack of the thread that last ran, user or
     /// kernel, for backtraces.
     pub thread_stack: AtomicU64,
@@ -74,12 +79,14 @@ pub struct PerCpu {
     /// switching them in needs no allocation. Locked after a process's
     /// ports.
     pub open_ports: SpinLock<Vec<(u64, u64)>>,
+
     /// The depth of interrupt and exception handling, which nothing may
     /// enable interrupts or switch threads within.
     pub handling: AtomicU64,
     /// The address of a page fault that its handler left to the thread
     /// it interrupted.
     pub fault_address: AtomicU64,
+
     /// The kernel core's data for this processor, set through the
     /// architecture interface.
     pub core_data: AtomicPtr<()>,
@@ -101,6 +108,7 @@ impl PerCpu {
             this,
             index,
             kernel_stack: AtomicU64::new(0),
+
             user_rsp: AtomicU64::new(0),
             cov_area: AtomicU64::new(0),
             cov_capacity: AtomicU64::new(0),
@@ -109,6 +117,7 @@ impl PerCpu {
             scratch: AtomicU64::new(0),
             kernel_cr3: AtomicU64::new(0),
             user_cr3: AtomicU64::new(0),
+
             tss: UnsafeCell::new(Tss::new()),
             gdt: UnsafeCell::new([0; 8]),
             entry_stack: UnsafeCell::new([0; ENTRY_STACK_SIZE]),
@@ -117,6 +126,7 @@ impl PerCpu {
             thread_stack: AtomicU64::new(0),
             breakpoints_loaded: AtomicBool::new(false),
             open_ports: SpinLock::new(kernel_core::lock_order::OPEN_PORTS, Vec::new()),
+
             handling: AtomicU64::new(0),
             fault_address: AtomicU64::new(0),
             core_data: AtomicPtr::new(core::ptr::null_mut()),
@@ -156,6 +166,7 @@ pub fn init() {
         write_msr(IA32_GS_BASE, (&raw const BOOT_CPU) as u64);
         write_msr(IA32_KERNEL_GS_BASE, 0);
     }
+
     ALL[0].store((&raw const BOOT_CPU).cast_mut(), Ordering::Release);
     READY.store(true, Ordering::Release);
     crate::tlb::RUNNING.insert(0);
@@ -176,6 +187,7 @@ pub fn new_secondary(index: u32, apic_id: u32, core: *const ()) -> Option<&'stat
         core::ptr::copy_nonoverlapping(&raw const FRESH, place.as_mut_ptr(), 1);
         alloc::boxed::Box::leak(place.assume_init())
     };
+
     cpu.this = &raw const *cpu;
     cpu.index = index;
     cpu.core_data.store(core.cast_mut(), Ordering::Relaxed);
@@ -195,6 +207,7 @@ pub unsafe fn init_secondary(cpu: &'static PerCpu) {
     // base yet.
     unsafe {
         write_msr(IA32_GS_BASE, (cpu as *const PerCpu) as u64);
+
         write_msr(IA32_KERNEL_GS_BASE, 0);
     }
 }
@@ -205,6 +218,7 @@ pub fn index() -> u32 {
         return 0;
     }
     let index: u32;
+
     // SAFETY: the GS base points at this processor's PerCpu, whose index
     // field is at offset 8.
     unsafe {
@@ -220,6 +234,7 @@ pub fn index() -> u32 {
 /// This processor's data. `init` must have run.
 pub fn this() -> &'static PerCpu {
     let this: *const PerCpu;
+
     // SAFETY: the GS base points at this processor's PerCpu, whose first
     // field holds its address.
     unsafe {
@@ -248,6 +263,7 @@ pub const USER_RSP_OFFSET: usize = 24;
 pub const COV_AREA_OFFSET: usize = 32;
 pub const COV_CAPACITY_OFFSET: usize = 40;
 pub const INTERRUPTS_OFFSET: usize = 48;
+
 pub const ENTRY_STACK_TOP_OFFSET: usize = 56;
 pub const SCRATCH_OFFSET: usize = 64;
 pub const KERNEL_CR3_OFFSET: usize = 72;

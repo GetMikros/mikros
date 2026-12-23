@@ -24,6 +24,7 @@ impl<W: Write> Write for TitleWriter<'_, W> {
             self.written += len;
             self.out.write_char(c)?;
         }
+
         Ok(())
     }
 }
@@ -85,6 +86,7 @@ mod tests {
             ("rax", 1),
             ("cr2", 2),
         ];
+
         write(
             &mut out,
             "\r\n",
@@ -92,6 +94,7 @@ mod tests {
                 title,
                 build_id: &[0xde, 0xad, 0x01],
                 cpu: 0,
+
                 registers: &registers,
                 frames: frames.iter().copied(),
             },
@@ -125,6 +128,7 @@ mod tests {
             .unwrap()
             .strip_prefix("KERNEL PANIC: ")
             .unwrap();
+
         assert_eq!(title.len(), TITLE_MAX);
         let out = report(&"two\nlines\r", &[]);
         assert!(out.starts_with("KERNEL PANIC: two?lines?\r\nbuild "));

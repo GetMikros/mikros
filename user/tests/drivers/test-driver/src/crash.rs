@@ -5,6 +5,7 @@
 //! their requests until the restarted driver gives the disk again.
 
 use crate::fat::{named, ok, open};
+use alloc::format;
 use alloc::vec::Vec;
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::mikros::fs::OpenFlags;
@@ -45,10 +46,13 @@ pub async fn root_survives(
     let Some(root) = named(directory, reactor, "root").await else {
         return failed("connecting to the root");
     };
+
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::EXCLUSIVE.0);
-    let Ok((file, _)) = open(&root, FILE, flags, reactor).await else {
-        return failed("creating the file");
+    let (file, _) = match open(&root, FILE, flags, reactor).await {
+        Ok(opened) => opened,
+        Err(e) => return failed(&format!("creating the file ({e:?})")),
     };
+
     let write = async |i: u32| -> Option<()> {
         let at = u64::from(i) * PIECE as u64;
         let written = ok(file.write(at, piece(i)).await);
@@ -60,6 +64,7 @@ pub async fn root_survives(
         }
         Some(())
     };
+
     for i in 0..BEFORE {
         write(i).await?;
     }
@@ -70,6 +75,7 @@ pub async fn root_survives(
     let Ok(listed) = launcher.list().await else {
         return failed("listing the processes");
     };
+
     for pid in listed.pids {
         let Ok(Ok(info)) = launcher.get_info(pid).await else {
             continue;
@@ -81,9 +87,11 @@ pub async fn root_survives(
             disk_driver = Some(pid);
         }
     }
+
     let Some(disk_driver) = disk_driver else {
         return failed("finding the disk driver");
     };
+
     if let Ok(Err(status)) | Err(status) = launcher
         .kill(disk_driver, KILL)
         .await
@@ -99,6 +107,7 @@ pub async fn root_survives(
     for i in BEFORE..BEFORE + AFTER {
         write(i).await?;
     }
+
     for i in 0..BEFORE + AFTER {
         let at = u64::from(i) * PIECE as u64;
         let mut read = Vec::new();
@@ -110,10 +119,12 @@ pub async fn root_survives(
             }
             read.extend_from_slice(&data);
         }
+
         if read != piece(i) {
             return failed("finding what was written");
         }
     }
+
     match ok(root.unlink(FILE.into(), false).await) {
         Some(_) => Some(()),
         None => failed("removing the file"),

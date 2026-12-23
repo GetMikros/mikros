@@ -17,6 +17,7 @@ const SET_FEATURE: u8 = 3;
 const SET_HUB_DEPTH: u8 = 12;
 const HUB_DESCRIPTOR: u16 = 0x29;
 const SS_HUB_DESCRIPTOR: u16 = 0x2A;
+
 /// Port features.
 const PORT_RESET: u16 = 4;
 const PORT_POWER: u16 = 8;
@@ -26,6 +27,7 @@ const C_PORT_SUSPEND: u16 = 18;
 const C_PORT_OVER_CURRENT: u16 = 19;
 const C_PORT_RESET: u16 = 20;
 const C_PORT_LINK_STATE: u16 = 25;
+
 const C_PORT_CONFIG_ERROR: u16 = 26;
 const C_BH_PORT_RESET: u16 = 29;
 /// Port status bits.
@@ -33,6 +35,7 @@ pub const PORT_CONNECTION: u16 = 1 << 0;
 const PORT_ENABLE: u16 = 1 << 1;
 const PORT_LOW_SPEED: u16 = 1 << 9;
 const PORT_HIGH_SPEED: u16 = 1 << 10;
+
 /// Port change bits.
 pub const CHANGE_CONNECTION: u16 = 1 << 0;
 const CHANGE_RESET: u16 = 1 << 4;
@@ -81,6 +84,7 @@ pub async fn clear_changes(hub: &UsbDevice, port: u8, changes: u16) -> Result<()
             (6, C_PORT_LINK_STATE),
             (7, C_PORT_CONFIG_ERROR),
         ],
+
         false => &[
             (0, C_PORT_CONNECTION),
             (1, C_PORT_ENABLE),
@@ -89,6 +93,7 @@ pub async fn clear_changes(hub: &UsbDevice, port: u8, changes: u16) -> Result<()
             (4, C_PORT_RESET),
         ],
     };
+
     for &(bit, feature) in features {
         if changes & 1 << bit != 0 {
             port_feature(hub, CLEAR_FEATURE, feature, port).await?;
@@ -102,11 +107,13 @@ pub async fn clear_changes(hub: &UsbDevice, port: u8, changes: u16) -> Result<()
 pub async fn reset_port(hub: &UsbDevice, port: u8) -> Result<u8, Status> {
     port_feature(hub, SET_FEATURE, PORT_RESET, port).await?;
     let limit = now() + RESET_LIMIT;
+
     loop {
         let (status, changes) = port_status(hub, port).await?;
         if status & PORT_CONNECTION == 0 {
             return Err(Status::PeerClosed);
         }
+
         if changes & CHANGE_RESET != 0 {
             clear_changes(hub, port, changes).await?;
             if status & PORT_ENABLE == 0 {
@@ -119,6 +126,7 @@ pub async fn reset_port(hub: &UsbDevice, port: u8) -> Result<u8, Status> {
                 false => FULL,
             });
         }
+
         if now() >= limit {
             return Err(Status::TimedOut);
         }
@@ -146,6 +154,7 @@ pub fn is_hub(device: &UsbDevice) -> bool {
 pub async fn run(usb: Rc<Usb>, hub: Rc<UsbDevice>) {
     let ports = match set_up(&hub).await {
         Ok(ports) => ports,
+
         Err(status) => {
             mikros_rt::log!(
                 Warning,
@@ -156,6 +165,7 @@ pub async fn run(usb: Rc<Usb>, hub: Rc<UsbDevice>) {
             return;
         }
     };
+
     for port in 1..=ports {
         usb.hub_port_changed(&hub, port).await;
     }
@@ -165,10 +175,12 @@ pub async fn run(usb: Rc<Usb>, hub: Rc<UsbDevice>) {
     let (descriptor, endpoint) = endpoint;
     let length = (u32::from(ports) + 1).div_ceil(8);
     let controller = hub.slot.controller.clone();
+
     loop {
         let Ok(page) = controller.page() else {
             return;
         };
+
         let request = Request::normal(
             &[page.physical(0)],
             0,
@@ -179,6 +191,7 @@ pub async fn run(usb: Rc<Usb>, hub: Rc<UsbDevice>) {
         let mut bitmap = [0u8; 32];
         page.read_bytes(0, &mut bitmap[..length as usize]);
         controller.give_page(page);
+
         match result {
             Ok(_) => {}
             Err(Status::PeerClosed) => return,
@@ -188,6 +201,7 @@ pub async fn run(usb: Rc<Usb>, hub: Rc<UsbDevice>) {
                 continue;
             }
         }
+
         for port in 1..=ports {
             if bitmap[usize::from(port / 8)] & 1 << (port % 8) != 0 {
                 usb.hub_port_changed(&hub, port).await;
@@ -204,6 +218,7 @@ fn status_endpoint(
     let interface = interfaces
         .iter()
         .find(|i| i.alternate == 0 && i.class == CLASS_HUB)?;
+
     let descriptor = interface
         .endpoints
         .iter()
@@ -220,6 +235,7 @@ async fn set_up(hub: &UsbDevice) -> Result<u8, Status> {
     } else {
         HUB_DESCRIPTOR
     };
+
     let request = setup(0xA0, GET_DESCRIPTOR, kind << 8, 0, 12);
     let descriptor = hub.slot.control(request, &[], deadline()).await?;
     let found = crate::descriptors::hub(&descriptor).ok_or(Status::Internal)?;
@@ -229,6 +245,7 @@ async fn set_up(hub: &UsbDevice) -> Result<u8, Status> {
     let multi_tt = interfaces
         .iter()
         .any(|i| i.alternate == 0 && i.class == CLASS_HUB && i.protocol == 2);
+
     let info = HubInfo {
         ports,
         multi_tt: hub.slot.speed == HIGH && multi_tt,
@@ -238,6 +255,7 @@ async fn set_up(hub: &UsbDevice) -> Result<u8, Status> {
         },
     };
     hub.slot.set_hub(info).await?;
+
     if super_speed {
         let depth = depth(hub.slot.place.route) as u16;
         let request = setup(0x20, SET_HUB_DEPTH, depth, 0, 0);

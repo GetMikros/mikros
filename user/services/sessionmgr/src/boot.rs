@@ -18,9 +18,11 @@ pub async fn mark_good(directory: &DirectoryAsyncClient, reactor: &Reactor) {
         );
         return;
     };
+
     let connected = directory
         .connect(ATTEMPTS.into(), None, server.into_handle())
         .await;
+
     if !matches!(connected, Ok(Ok(_))) {
         mikros_rt::log!(
             Error,
@@ -28,6 +30,7 @@ pub async fn mark_good(directory: &DirectoryAsyncClient, reactor: &Reactor) {
         );
         return;
     }
+
     let attempts = AttemptsAsyncClient::new(client, reactor.clone());
     match attempts.mark_good().await {
         Ok(Ok(_)) => mikros_rt::log!(Info, "sessionmgr: marked the boot good"),

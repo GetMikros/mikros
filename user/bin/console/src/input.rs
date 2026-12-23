@@ -118,11 +118,18 @@ impl Router {
         let Some(bytes) = bytes else {
             return Route::Dropped;
         };
+
         if at < self.since {
             return Route::Dropped;
         }
         self.repeat = repeats.then_some((code, now + REPEAT_DELAY));
         self.deliver(bytes)
+    }
+
+    /// Stops the repeat of the held key, as its release will not come: the
+    /// keyboard went to another reader.
+    pub fn stop_repeat(&mut self) {
+        self.repeat = None;
     }
 
     /// Takes in the release of key `code`.
@@ -143,6 +150,7 @@ impl Router {
         let Some((code, at)) = self.repeat else {
             return Route::Dropped;
         };
+
         if now < at {
             return Route::Dropped;
         }
@@ -184,6 +192,7 @@ mod tests {
         // A key pressed before the request, handled after it came, goes
         // nowhere, and neither does one pressed during it, handled after.
         assert_eq!(press(&mut r, A, 15), Route::Dropped);
+
         assert_eq!(
             press(&mut r, B, 25),
             Route::Secure(7, SecureKey(vec![B as u8]))
@@ -198,6 +207,23 @@ mod tests {
     }
 
     #[test]
+    fn stops_the_repeat_when_the_keyboard_goes_away() {
+        let mut r = Router::default();
+        press(&mut r, A, 10);
+        assert!(r.next_repeat().is_some());
+        // The key's release goes to another reader, which the console is
+        // not told of, so it stops the repeat itself.
+        r.stop_repeat();
+
+        assert_eq!(r.next_repeat(), None);
+        let bytes = |code: u16| Some(vec![code as u8]);
+        assert_eq!(r.repeat(i64::MAX, bytes), Route::Dropped);
+        // A key pressed later repeats as before.
+        press(&mut r, B, 20);
+        assert!(r.next_repeat().is_some());
+    }
+
+    #[test]
     fn stops_the_repeat_when_the_owner_changes() {
         let mut r = Router::default();
         r.set_owner(Owner::Secure(1), 0);
@@ -208,6 +234,7 @@ mod tests {
             r.repeat(10 + REPEAT_DELAY, bytes),
             Route::Secure(1, SecureKey(vec![A as u8]))
         );
+
         r.set_owner(Owner::Terminal, 1_000_000_000);
         assert_eq!(r.next_repeat(), None);
         assert_eq!(r.repeat(i64::MAX, bytes), Route::Dropped);
@@ -240,10 +267,12 @@ mod tests {
     #[test]
     fn never_crosses_owners() {
         let mut random = XorShift(0x9E37_79B9_7F4A_7C15);
+
         for _ in 0..200 {
             let mut r = Router::default();
             // The owner at each moment, to judge each route by.
             let mut history: Vec<(i64, Owner)> = vec![(i64::MIN, Owner::Terminal)];
+
             let owner_at = |history: &[(i64, Owner)], at: i64| {
                 history
                     .iter()
@@ -255,6 +284,7 @@ mod tests {
             let mut request = 0u32;
             // The owner that the repeating key was pressed under.
             let mut repeating: Option<Owner> = None;
+
             for _ in 0..500 {
                 now += (random.next() % 50_000_000) as i64;
                 match random.next() % 6 {
@@ -264,6 +294,7 @@ mod tests {
                         history.push((now, Owner::Secure(request)));
                         repeating = None;
                     }
+
                     1 => {
                         if r.owner() != Owner::Terminal {
                             repeating = None;
@@ -271,6 +302,7 @@ mod tests {
                         r.set_owner(Owner::Terminal, now);
                         history.push((now, Owner::Terminal));
                     }
+
                     2 | 3 => {
                         // Events may be handled up to a second late.
                         let late = (random.next() % 1_000_000_000) as i64;
@@ -281,6 +313,7 @@ mod tests {
                         if route != Route::Dropped {
                             repeating = Some(r.owner());
                         }
+
                         match route {
                             Route::Terminal(_) => {
                                 assert_eq!(pressed_under, Some(Owner::Terminal));
@@ -293,9 +326,11 @@ mod tests {
                             Route::Dropped => {}
                         }
                     }
+
                     4 => r.release((random.next() % 4) as u16),
                     _ => {
                         let route = r.repeat(now, |_| Some(vec![2]));
+
                         // A repeat only carries a key pressed under the
                         // owner it goes to.
                         match route {
@@ -307,6 +342,7 @@ mod tests {
                                 assert_eq!(repeating, Some(Owner::Secure(id)));
                                 assert_eq!(r.owner(), Owner::Secure(id));
                             }
+
                             Route::Dropped => {}
                         }
                     }

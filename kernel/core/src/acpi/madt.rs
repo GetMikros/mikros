@@ -14,11 +14,13 @@ pub enum Entry {
         apic_id: u32,
         flags: u32,
     },
+
     IoApic {
         id: u8,
         address: u32,
         gsi_base: u32,
     },
+
     /// A local APIC input wired to NMI, for the processor `uid`, which
     /// may be `ALL_PROCESSORS`.
     LocalNmi {
@@ -46,6 +48,7 @@ fn entry(kind: u8, e: &[u8]) -> Option<Entry> {
             address: u32_at(e, 4)?,
             gsi_base: u32_at(e, 8)?,
         },
+
         4 => Entry::LocalNmi {
             uid: match *e.get(2)? {
                 0xFF => ALL_PROCESSORS,
@@ -54,12 +57,14 @@ fn entry(kind: u8, e: &[u8]) -> Option<Entry> {
             flags: u16_at(e, 3)?,
             lint: *e.get(5)?,
         },
+
         5 => Entry::LocalApicAddress(u64_at(e, 4)?),
         9 => Entry::LocalApic {
             apic_id: u32_at(e, 4)?,
             flags: u32_at(e, 8)?,
             uid: u32_at(e, 12)?,
         },
+
         0x0A => Entry::LocalNmi {
             flags: u16_at(e, 2)?,
             uid: u32_at(e, 4)?,
@@ -74,6 +79,7 @@ fn entry(kind: u8, e: &[u8]) -> Option<Entry> {
 /// entry that does not fit in the table.
 pub fn entries(madt: &[u8]) -> impl Iterator<Item = Entry> + '_ {
     let mut rest = madt.get(HEADER_SIZE + 8..).unwrap_or(&[]);
+
     core::iter::from_fn(move || {
         loop {
             let (&kind, &len) = (rest.first()?, rest.get(1)?);
@@ -81,6 +87,7 @@ pub fn entries(madt: &[u8]) -> impl Iterator<Item = Entry> + '_ {
             if len < 2 || len > rest.len() {
                 return None;
             }
+
             let (e, next) = rest.split_at(len);
             rest = next;
             if let Some(entry) = entry(kind, e) {
@@ -112,6 +119,7 @@ pub fn nmi_inputs(madt: &[u8], apic_id: u32) -> impl Iterator<Item = (u8, u16)> 
         } if id == apic_id => Some(uid),
         _ => None,
     });
+
     entries(madt).filter_map(move |e| match e {
         Entry::LocalNmi {
             uid: u,
@@ -132,6 +140,7 @@ pub fn enabled_processors(madt: &[u8]) -> impl Iterator<Item = u32> + '_ {
         Entry::LocalApic { apic_id, flags, .. } if flags & ENABLED != 0 => Some(apic_id),
         _ => None,
     };
+
     entries(madt)
         .filter_map(enabled)
         .enumerate()
@@ -176,12 +185,14 @@ mod tests {
             &[0x0A, 12, 0x0F, 0, 9, 0, 0, 0, 0, 0, 0, 0],
         ]);
         let all: Vec<Entry> = entries(&t).collect();
+
         assert_eq!(
             all,
             [
                 Entry::LocalApic {
                     uid: 1,
                     apic_id: 0,
+
                     flags: 1
                 },
                 Entry::IoApic {
@@ -191,12 +202,14 @@ mod tests {
                 },
                 Entry::LocalNmi {
                     uid: ALL_PROCESSORS,
+
                     flags: 5,
                     lint: 1
                 },
                 Entry::LocalApic {
                     uid: 9,
                     apic_id: 7,
+
                     flags: 1
                 },
                 Entry::LocalNmi {
@@ -206,6 +219,7 @@ mod tests {
                 },
             ]
         );
+
         assert_eq!(local_apic_address(&t), Some(0xFEE0_0000));
         let nmi: Vec<_> = nmi_inputs(&t, 0).collect();
         assert_eq!(nmi, [(1, 5)]);
@@ -225,6 +239,7 @@ mod tests {
             &[9, 16, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0],
             &[9, 16, 0, 0, 1, 1, 0, 0, 3, 0, 0, 0, 6, 0, 0, 0],
         ]);
+
         let ids: Vec<u32> = enabled_processors(&t).collect();
         assert_eq!(ids, [0, 0x100, 0x101]);
     }

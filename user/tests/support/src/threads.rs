@@ -34,6 +34,7 @@ pub fn thread_list(process: Handle) -> Result<([u64; 128], usize)> {
     check("listing threads", unsafe {
         sys::object_get_info(process, 7, record.as_mut_ptr(), 1024, &mut len)
     })?;
+
     let count = len as usize / 8;
     let mut koids = [0u64; 128];
     for (i, k) in koids.iter_mut().enumerate().take(count) {

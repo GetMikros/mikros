@@ -3,31 +3,37 @@
 
 use mikros_cli::{Kind, Operand, Opt, Paint, Role, Run, Spec, json_string, size};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "path",
         Kind::Path,
         "the files and folders to measure, or the current folder",
     )],
+
     options: &[
         Opt::both("all", 'a', "show files too, not only folders"),
         Opt::both("summarize", 's', "show only a total for each path"),
         Opt::both("total", 'c', "show a grand total at the end"),
         Opt::both("human-readable", 'h', "show sizes with K, M and G"),
+
         Opt::both(
             "max-depth",
             'd',
             "show folders at most <depth> below each path",
         )
         .takes("depth", Kind::Int),
+
         Opt::long(
             "apparent-size",
             "count the sizes of the files, not the space they use",
         ),
+
         Opt::short('k', "show sizes in units of 1024 bytes, as without options"),
         Opt::short('m', "show sizes in units of 1024 * 1024 bytes"),
         Opt::long("json", "write the paths as a JSON array of objects"),
     ],
+
     ..Spec::new(
         "du",
         "Shows the space that each path and the folders below it use, counting\n\
@@ -65,6 +71,7 @@ impl Show {
             ),
             None => None,
         };
+
         let summarize = run.has("-s");
         if summarize && run.has("-a") {
             return Err("-s and -a cannot be given together".into());
@@ -72,6 +79,7 @@ impl Show {
         if summarize && depth.is_some_and(|d| d != 0) {
             return Err("-s and -d cannot be given together".into());
         }
+
         let unit = if run.has("-h") {
             Unit::Human
         } else if run.has("-m") {
@@ -79,6 +87,7 @@ impl Show {
         } else {
             Unit::Kibibytes
         };
+
         Ok(Show {
             all: run.has("-a"),
             total: run.has("-c"),
@@ -143,6 +152,7 @@ mod tests {
         assert_eq!(plain.depth, None);
         assert!(plain.shows(5, true) && !plain.shows(1, false) && plain.shows(0, false));
         let summary = show(&["-s"]).unwrap();
+
         assert!(summary.shows(0, true) && !summary.shows(1, true));
         let deep = show(&["-a", "-d", "1"]).unwrap();
         assert!(deep.shows(1, false) && !deep.shows(2, true));
@@ -166,6 +176,7 @@ mod tests {
         assert_eq!(shown(4096, Unit::Kibibytes), "4");
         assert_eq!(shown(4096, Unit::Mebibytes), "1");
         assert_eq!(shown(4096, Unit::Human), "4.0K");
+
         assert_eq!(
             line(8192, "a/b", Unit::Kibibytes, Paint::never()),
             "8\ta/b\n"

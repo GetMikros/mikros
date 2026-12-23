@@ -23,6 +23,7 @@ const VARIABLE: u32 = 1 << 1;
 const RELATIVE: u32 = 1 << 2;
 /// The collection type of applications.
 const APPLICATION: u32 = 0x01;
+
 /// The long item prefix.
 const LONG_ITEM: u8 = 0xFE;
 /// The deepest push stack and collection nesting accepted.
@@ -38,6 +39,7 @@ pub enum Error {
     Truncated,
     /// A pop without a push, or pushes or collections nested too deep.
     Stack,
+
     /// An end of collection without a collection.
     Collection,
     /// Report ID 0, which is reserved.
@@ -77,6 +79,7 @@ pub struct Field {
     /// The bits of each value, and the number of values.
     pub size: u32,
     pub count: u32,
+
     pub flags: u32,
     pub logical_minimum: i32,
     pub logical_maximum: i32,
@@ -126,6 +129,7 @@ impl Field {
         let start = self.offset.checked_add(self.size.checked_mul(n)?)?;
         let bits = self.size.min(32);
         let mut raw: u32 = 0;
+
         for bit in 0..bits {
             let at = start + bit;
             let byte = *report.get(usize::try_from(at / 8).ok()?)?;
@@ -133,6 +137,7 @@ impl Field {
                 raw |= 1 << bit;
             }
         }
+
         if self.logical_minimum < 0 && (1..32).contains(&bits) && raw & (1 << (bits - 1)) != 0 {
             raw |= u32::MAX << bits;
         }
@@ -161,6 +166,7 @@ impl Descriptor {
             .map(|f| f.offset + f.size * f.count)
             .max()
             .unwrap_or(0);
+
         bits.div_ceil(8) as usize + usize::from(self.report_ids)
     }
 
@@ -199,6 +205,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
     // The bits used so far in each report, by kind and report ID.
     let mut used: Vec<(Kind, u8, u32)> = Vec::new();
     let mut at = 0;
+
     while at < bytes.len() {
         let prefix = bytes[at];
         if prefix == LONG_ITEM {
@@ -209,10 +216,12 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
             }
             continue;
         }
+
         let len = [0, 1, 2, 4][usize::from(prefix & 0b11)];
         let data = bytes.get(at + 1..at + 1 + len).ok_or(Error::Truncated)?;
         at += 1 + len;
         let mut raw = [0u8; 4];
+
         raw[..len].copy_from_slice(data);
         let unsigned = u32::from_le_bytes(raw);
         let signed = match len {
@@ -220,6 +229,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
             2 => i32::from(i16::from_le_bytes([raw[0], raw[1]])),
             _ => unsigned as i32,
         };
+
         // A usage given in fewer than four bytes takes the usage page.
         let full = |page: u16| {
             if len == 4 {
@@ -228,6 +238,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 usage(page, unsigned as u16)
             }
         };
+
         match (prefix >> 2 & 0b11, prefix >> 4) {
             // Main items.
             (0, tag @ (8 | 9 | 11)) => {
@@ -236,6 +247,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                     9 => Kind::Output,
                     _ => Kind::Feature,
                 };
+
                 let entry = match used
                     .iter_mut()
                     .find(|(k, id, _)| *k == kind && *id == globals.report_id)
@@ -247,6 +259,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                     }
                 };
                 let offset = entry.2;
+
                 let bits = globals
                     .size
                     .checked_mul(globals.count)
@@ -255,6 +268,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                     .checked_add(bits)
                     .filter(|&b| b <= REPORT_BITS_MAX)
                     .ok_or(Error::TooLong)?;
+
                 descriptor.fields.push(Field {
                     kind,
                     report_id: globals.report_id,
@@ -262,6 +276,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                     size: globals.size,
                     count: globals.count,
                     flags: unsigned,
+
                     logical_minimum: globals.logical_minimum,
                     logical_maximum: globals.logical_maximum,
                     usages: core::mem::take(&mut usages),
@@ -269,10 +284,12 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 });
                 minimum = None;
             }
+
             (0, 10) => {
                 if depth == NESTING_MAX {
                     return Err(Error::Stack);
                 }
+
                 if depth == 0 && unsigned == APPLICATION {
                     let usage = usages.first().map_or(0, |s| s.first);
                     descriptor.applications.push(usage);
@@ -282,6 +299,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 usages.clear();
                 minimum = None;
             }
+
             (0, 12) => {
                 depth = depth.checked_sub(1).ok_or(Error::Collection)?;
                 if depth == 0 {
@@ -292,6 +310,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
             }
             // Global items.
             (1, 0) => globals.page = unsigned as u16,
+
             (1, 1) => globals.logical_minimum = signed,
             (1, 2) => globals.logical_maximum = signed,
             (1, 7) => globals.size = unsigned,
@@ -303,6 +322,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 descriptor.report_ids = true;
             }
             (1, 9) => globals.count = unsigned,
+
             (1, 10) => {
                 if stack.len() == STACK_MAX {
                     return Err(Error::Stack);
@@ -315,6 +335,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
                 let u = full(globals.page);
                 usages.push(Span { first: u, last: u });
             }
+
             (2, 1) => minimum = Some(full(globals.page)),
             (2, 2) => {
                 if let Some(first) = minimum.take() {
@@ -326,6 +347,7 @@ pub fn parse(bytes: &[u8]) -> Result<Descriptor, Error> {
             }
             _ => {}
         }
+
         // A logical maximum written as an unsigned value in its bytes,
         // as many devices do with a non-negative minimum.
         if prefix >> 2 & 0b11 == 1 && prefix >> 4 == 2 && globals.logical_minimum >= 0 && signed < 0

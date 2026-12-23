@@ -12,16 +12,25 @@
 # - the CMake build selects the Vulkan, Wayland and Null backends, builds
 #   Tint as for an unknown system and leaves out the DRM, file descriptor
 #   memory and RenderDoc code;
-# - no external semaphore service, so no shared fences of semaphores.
+# - shared texture memory and shared fences of the OPAQUE_FD type, whose
+#   semaphores are kernel timelines, as the driver shares no binary ones: a
+#   shared texture has one timeline that every submit signals to a higher
+#   value, which an end of access hands out as a duplicate with the value to
+#   wait for, and a begin of access waits for the value that it is given;
+# - shared texture memory and shared fences that are raw kernel handles of
+#   Mikros, imported through VK_MIKROS_external_memory_handle (memory
+#   objects, not tokens) and VK_MIKROS_external_semaphore_handle (timelines),
+#   which Dawn duplicates on import and which a texture of such memory
+#   fences in the same way as above.
 # Dawn's dependencies are the ports abseil, spirv-headers, spirv-tools and
 # vulkan-utility-libraries, and the Vulkan headers of
 # user/ports/vulkan-headers, whose directories xtask gives it; its source
 # generators need the host's Python packages jinja2 and markupsafe.
 
 [source]
-url = "https://github.com/GetMikros/dawn/archive/a93757a59da05dd3e09185f151a4af3a9d7a4e88.tar.gz"
-sha256 = "595de22f1c5b83005f5dd4ae9edf4a3999a149aa1dbb44cdc3b37b08d3f44a3d"
-dir = "dawn-a93757a59da05dd3e09185f151a4af3a9d7a4e88"
+url = "https://github.com/GetMikros/dawn/archive/db5dd255dd93185a67eef70ae00a347b16bd5462.tar.gz"
+sha256 = "5b736f7d9daac3eed510872087003f5ef6c08a7e3d37b3ac87ba2910aa77ca70"
+dir = "dawn-db5dd255dd93185a67eef70ae00a347b16bd5462"
 
 [build]
 options = [

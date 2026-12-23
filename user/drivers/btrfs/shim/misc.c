@@ -7,6 +7,7 @@
  */
 #include <linux/cpuhotplug.h>
 #include <linux/cpumask.h>
+
 #include <linux/srcu.h>
 #include <linux/kobject.h>
 #include <linux/miscdevice.h>

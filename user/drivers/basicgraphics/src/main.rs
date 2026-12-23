@@ -10,6 +10,7 @@
 //! provides it, with `display:boot-framebuffer`. It never uses its bus
 //! channel. It takes the framebuffer's memory object from its startup
 //! handle with the role `USER` and ID 1, and its description from the
+
 //! device's properties. The gpudev library lets one client at a time,
 //! holding `system.display.control`, own the display, and shows the
 //! system log on the framebuffer while none does. It serves the
@@ -40,6 +41,7 @@ use mikros_gpudev::GpuDevice;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverRequest, DriverStartRequest,
     DriverStartResponse, DriverStopResponse,
@@ -85,6 +87,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
     let mut take = |role: HandleRole, id: u32| {
@@ -94,12 +97,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             .position(|h| h.role == role && h.id == id)?;
         Some(managed.handles.remove(at).handle)
     };
+
     let Some(provider) = take(HandleRole::Provider, 0) else {
         return PANIC_EXIT_CODE;
     };
     let mut memory = take(HandleRole::User, FRAMEBUFFER_ID);
     let server = DriverAsyncServer::new(ServerEnd::new(provider), reactor.clone());
     let process = managed.header.process.raw();
+
     let directory = Rc::new(DirectoryAsyncClient::new(
         managed.header.directory,
         reactor.clone(),
@@ -109,9 +114,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     // kept open, as the bus driver stops the function decoding once it
     // closes, which would leave the framebuffer unreachable.
     let mut bus = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) if is_render(&request) => {
                     let started = start_render(request, &directory, &reactor, &spawner).await;
@@ -123,12 +130,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Start(mut request, responder) => {
                     bus = request.bus.take();
                     let Some(memory) = memory.take() else {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     };
+
                     match start(request, memory, process, &directory, &reactor, &spawner).await {
                         Ok((gpu, manager)) => {
                             running = Some((Running::Display(gpu), manager));
@@ -137,6 +146,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 // A GPU driver takes the display over: nothing is
                 // presented or drawn once the framebuffer is unmapped.
                 DriverRequest::Stop(_, responder) => {
@@ -148,12 +158,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -162,6 +174,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         PANIC_EXIT_CODE
     })
 }
@@ -184,6 +197,7 @@ async fn start_render(
 ) -> Result<(Rc<GpuDevice<RenderDevice>>, DeviceManagerAsyncClient), Status> {
     let render = Rc::new(RenderDevice::new(reactor.clone(), spawner.clone()));
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
+
     let gpu = GpuDevice::publish(
         render,
         &manager,
@@ -209,12 +223,15 @@ async fn start(
             Error,
             "basicgraphics: the framebuffer's description is not valid"
         );
+
         Status::InvalidArgs
     })?;
+
     let framebuffer = Framebuffer::map(memory, description, process).ok_or_else(|| {
         mikros_rt::log!(Error, "basicgraphics: mapping the framebuffer failed");
         Status::NotSupported
     })?;
+
     let display = Rc::new(Display::new(
         framebuffer,
         process,
@@ -222,6 +239,7 @@ async fn start(
         spawner.clone(),
     ));
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
+
     let gpu = GpuDevice::publish(
         display,
         &manager,
@@ -230,6 +248,7 @@ async fn start(
         spawner.clone(),
     )
     .await?;
+
     mikros_rt::log!(
         Info,
         "basicgraphics: serving the {}x{} framebuffer, format {}",

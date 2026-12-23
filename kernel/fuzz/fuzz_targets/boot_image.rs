@@ -17,11 +17,13 @@ const BOOT_IMAGE_PAGES: u64 = 256;
 fuzz_target!(|data: &[u8]| {
     let mut memory = data.to_vec();
     memory.resize(data.len().next_multiple_of(PAGE_SIZE as usize), 0);
+
     let map = [
         MemoryMapEntry {
             phys_start: INPUT,
             page_count: memory.len() as u64 / PAGE_SIZE,
             kind: Kind::BootloaderReclaimable as u32,
+
             reserved: 0,
         },
         MemoryMapEntry {
@@ -31,6 +33,7 @@ fuzz_target!(|data: &[u8]| {
             reserved: 0,
         },
     ];
+
     let entries = modules::decode(data);
     if modules::check_array(INPUT, entries.len() as u64, map.into_iter()).is_err() {
         return;
@@ -43,6 +46,7 @@ fuzz_target!(|data: &[u8]| {
     if modules::check(&entries, map.into_iter(), path).is_err() {
         return;
     }
+
     let sizes: Vec<u64> = entries.iter().map(|m| m.size).collect();
     let paths: Vec<&[u8]> = entries.iter().map(path).collect();
     let layout = modules::layout(&sizes, &paths);
@@ -50,6 +54,7 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(index % PAGE_SIZE, 0);
     assert_eq!(&layout.index[..8], b"MIKROSBM");
     let mut placed: Vec<(u64, u64)> = Vec::new();
+
     for (i, (&size, &offset)) in sizes.iter().zip(&layout.offsets).enumerate() {
         let entry = 16 + 24 * i;
         let field = |at: usize| {
@@ -62,6 +67,7 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(offset, 0);
             continue;
         }
+
         // Contents start on a page of their own, after the index, and
         // stay inside the object.
         assert_eq!(offset % PAGE_SIZE, 0);

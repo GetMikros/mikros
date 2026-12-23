@@ -42,6 +42,7 @@ pub fn before_user_return(frame: &mut Frame) -> bool {
         return false;
     };
     let mut reported = false;
+
     // A thread that is to end exits without reporting what its
     // breakpoints recorded.
     if thread.x86().take_deferred_debug()
@@ -52,6 +53,7 @@ pub fn before_user_return(frame: &mut Frame) -> bool {
         raise_with_code(frame, kind::DEBUG, rip, u64::from(idt::DEBUG));
         reported = true;
     }
+
     reported |= end_if_requested(frame, &thread);
     if let Some(context) = thread.take_sigreturn() {
         crate::signal_frame::sigreturn(frame, context);
@@ -70,6 +72,7 @@ pub fn before_user_return(frame: &mut Frame) -> bool {
 /// that `frame` may have changed.
 pub fn stay_suspended(frame: &mut Frame, thread: &alloc::sync::Arc<sched::Thread>) -> bool {
     let mut suspended = end_if_requested(frame, thread);
+
     while suspend(thread, frame) {
         suspended = true;
         crate::signal_frame::deliver(frame);
@@ -95,6 +98,7 @@ fn end_if_requested(frame: &mut Frame, thread: &alloc::sync::Arc<sched::Thread>)
     if !thread.take_exit_request() {
         return false;
     }
+
     let process = thread.process().cloned();
     let report = process.is_some_and(|p| p.debug_events()) && thread.state() != sched::DEAD;
     if report {
@@ -111,6 +115,7 @@ pub fn withdraw_report(thread: &sched::Thread) {
         return;
     };
     let koid = thread.header().koid();
+
     let report = channel.unwrite(|m| {
         m.handles
             .first()
@@ -127,6 +132,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
     let Some(process) = thread.process().cloned() else {
         crate::panic::exception(frame);
     };
+
     let Some(channel) = process.exception_channel() else {
         // Thread events are reported only on a channel.
         if kind == kind::THREAD_STARTING || kind == kind::THREAD_EXITING {
@@ -135,6 +141,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         crate::signal::exception_signal(&process, &thread, kind, address);
         return;
     };
+
     let report = Report {
         kind,
         process_koid: process.header().koid(),
@@ -144,11 +151,13 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         // Taken whether or not a kill cancels the report.
         report_id: thread.next_report_id(),
     };
+
     thread.x86().set_exception_frame(frame);
     if !sched::enter_exception(&thread, kind) {
         thread.x86().set_exception_frame(core::ptr::null_mut());
         return;
     }
+
     let (mut bytes, mut handles) = (Vec::new(), Vec::new());
     let queued = bytes
         .try_reserve_exact(REPORT_SIZE)
@@ -156,14 +165,12 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         .map_err(|_| Error::NoMemory)
         .and_then(|()| {
             bytes.extend_from_slice(&report.bytes());
-            handles.push(Entry {
-                object: thread.clone(),
-                rights: REPORT_RIGHTS,
-            });
+            handles.push(Entry::new(thread.clone(), REPORT_RIGHTS));
             Message::new(bytes, handles, None)
         })
         .and_then(|message| channel.write(message).map_err(|(e, _)| e));
     drop(channel);
+
     if queued.is_err() {
         sched::leave_exception(&thread);
         thread.x86().set_exception_frame(core::ptr::null_mut());
@@ -171,6 +178,7 @@ fn raise_with_code(frame: &mut Frame, kind: u32, address: u64, arch_code: u64) {
         return;
     }
     let why = sched::wait_exception(&thread);
+
     thread.x86().set_exception_frame(core::ptr::null_mut());
     match why {
         sched::HANDLER_GONE => process.terminate(EXIT_CODE),

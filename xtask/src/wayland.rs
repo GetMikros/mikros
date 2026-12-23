@@ -6,6 +6,7 @@
 //!
 //! The scanner that generates its protocol code runs on the build host
 //! and is built there first from the same patched source, since the
+
 //! build for Mikros needs a scanner of its own version.
 //!
 //! The library, its headers and a pkg-config file that links it are
@@ -69,25 +70,27 @@ fn install_client(built: &Built) -> Result<()> {
     let include = built.install.join("include");
     let entries =
         fs::read_dir(&include).with_context(|| format!("reading {}", include.display()))?;
+
     for entry in entries {
         let path = entry?.path();
         let name = path.file_name().context("a header without a name")?;
         write_if_changed(&sysroot.join("include").join(name), &fs::read(&path)?)?;
     }
     write_if_changed(
-        &sysroot.join("lib").join(LIBRARY),
+        &sysroot.join("libraries").join(LIBRARY),
         &fs::read(&built.library)?,
     )?;
+
     for name in ["wayland-client", "wayland-cursor", "wayland-egl"] {
         let flag = format!("-l{name}");
         let pc = built.install.join(format!("libraries/pkgconfig/{name}.pc"));
         let pc = fs::read_to_string(&pc).with_context(|| format!("reading {}", pc.display()))?;
         let pc = pc
             .replace("prefix=/system", "prefix=")
-            .replace("${prefix}/libraries", "${prefix}/lib")
             .replace(&flag, "-lwayland");
+
         write_if_changed(
-            &sysroot.join(format!("lib/pkgconfig/{name}.pc")),
+            &sysroot.join(format!("libraries/pkgconfig/{name}.pc")),
             pc.as_bytes(),
         )?;
     }
@@ -105,6 +108,7 @@ pub fn install_protocols() -> Result<()> {
         .iter()
         .map(|d| source.join(d))
         .collect();
+
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(&dir)? {
             let path = entry?.path();
@@ -117,6 +121,7 @@ pub fn install_protocols() -> Result<()> {
             }
         }
     }
+
     let version = port
         .source
         .strip_prefix("wayland-protocols-")
@@ -133,7 +138,13 @@ fn source(port: &crate::ports::Port) -> Result<PathBuf> {
     let dir = crate::workspace_root()
         .join("target/sources")
         .join(&port.name);
-    let archive = dir.join(format!("{}.tar.xz", port.source));
+
+    let extension = if port.url.ends_with(".tar.gz") {
+        "tar.gz"
+    } else {
+        "tar.xz"
+    };
+    let archive = dir.join(format!("{}.{extension}", port.source));
     let what = format!("{} source", port.name);
     crate::fetch::cached(&what, &port.url, &port.sha256, &archive)?;
     crate::port::patched_source(&archive, &dir, &port.source, &port.dir.join("patches"), &[])
@@ -141,10 +152,19 @@ fn source(port: &crate::ports::Port) -> Result<PathBuf> {
 
 /// The files of the wayland-protocols port that the compositor serves,
 /// relative to its source.
-const PROTOCOLS: [&str; 2] = [
+const PROTOCOLS: [&str; 7] = [
     "stable/xdg-shell/xdg-shell.xml",
+    "stable/presentation-time/presentation-time.xml",
+    "stable/viewporter/viewporter.xml",
+    "unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml",
+    "staging/fractional-scale/fractional-scale-v1.xml",
     "staging/xdg-activation/xdg-activation-v1.xml",
+    "staging/cursor-shape/cursor-shape-v1.xml",
 ];
+
+/// The files of the wlr-protocols port that the compositor serves,
+/// relative to its source.
+const WLR_PROTOCOLS: [&str; 1] = ["unstable/wlr-layer-shell-unstable-v1.xml"];
 
 /// Puts the protocol files that the compositor serves in
 /// `target/wayland-protocols`, where its build script reads them, leaving
@@ -153,18 +173,23 @@ const PROTOCOLS: [&str; 2] = [
 pub fn protocols() -> Result<PathBuf> {
     let core = source(&crate::ports::load("wayland")?)?.join("protocol/wayland.xml");
     let others = source(&crate::ports::load("wayland-protocols")?)?;
+
+    let wlr = source(&crate::ports::load("wlr-protocols")?)?;
     let files: Vec<PathBuf> = std::iter::once(core)
         .chain(PROTOCOLS.iter().map(|p| others.join(p)))
+        .chain(WLR_PROTOCOLS.iter().map(|p| wlr.join(p)))
         .collect();
     let dir = crate::workspace_root().join("target/wayland-protocols");
     fs::create_dir_all(&dir)?;
     let names: Vec<_> = files.iter().filter_map(|f| f.file_name()).collect();
+
     for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         if !names.contains(&entry.file_name().as_os_str()) {
             fs::remove_file(entry.path())?;
         }
     }
+
     for file in &files {
         let text = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
         let staged = dir.join(file.file_name().context("a protocol file without a name")?);
@@ -180,8 +205,10 @@ pub fn protocols() -> Result<PathBuf> {
 fn host_scanner(source: &Path) -> Result<PathBuf> {
     let dir = crate::workspace_root().join("target/ported/wayland-scanner");
     let (build, install) = (dir.join("build"), dir.join("install"));
+
     if !build.join("build.ninja").exists() {
         fs::create_dir_all(&dir)?;
+
         crate::port::run(
             crate::meson::command()?
                 .arg("setup")
@@ -200,6 +227,7 @@ fn host_scanner(source: &Path) -> Result<PathBuf> {
         )
         .context("configuring wayland-scanner for the build host")?;
     }
+
     crate::port::run(
         crate::meson::command()?
             .args(["install", "--quiet", "--only-changed", "-C"])
@@ -219,6 +247,7 @@ pub fn build() -> Result<Built> {
     options.push(format!("-Dbuild.pkg_config_path={}", scanner.display()));
     let install = crate::build_systems::meson(&port.name, &source, &options)?;
     let build = crate::build_systems::build_dir(&port.name);
+
     let library = build.join(LIBRARY);
     link(&build, &library)?;
     let built = Built {
@@ -234,6 +263,7 @@ pub fn build() -> Result<Built> {
 /// shared library `library`, all of it, exported as its visibility says.
 fn link(build: &Path, library: &Path) -> Result<()> {
     let cfg = crate::sysroot::dir().join("x86_64-unknown-mikros.cfg");
+
     crate::port::run(
         Command::new(crate::llvm::tool("clang"))
             .arg(format!("--config={}", cfg.display()))

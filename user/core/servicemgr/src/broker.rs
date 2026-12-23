@@ -8,6 +8,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+
 use mikros_manifest::Service;
 use mikros_rt::exec::Reactor;
 use mikros_rt::interfaces::__midl::{OwnedHandle, endpoints};
@@ -22,14 +23,19 @@ const PROTOCOL: &str = "mikros.permissions.Broker";
 /// The app ID of the process manager, and the permissions the service
 /// manager registers for it.
 const PROCESS_MANAGER: &str = "system.processmgr";
+
 const PROCESS_MANAGER_PERMISSIONS: &[&str] = &[
     "system.devices.manage",
     "system.filesystems.mount",
     "system.unions.create",
     "system.permissions.read",
+    // To ask for the permissions of the processes it starts
+    // (MIKSPEC-0034.R49).
+    "system.permissions.request",
     // For users' folders of installed apps (MIKSPEC-0101.R38).
     "system.subvolumes.manage",
 ];
+
 /// The `id` of the manifest among the broker's `USER` startup handles.
 const MANIFEST_ID: u32 = 0;
 const SEAL_WRITE: u32 = 1 << 3;
@@ -55,6 +61,7 @@ pub async fn start(
     manifest: &[u8],
 ) -> Result<(Started, Rc<BrokerAsyncClient>), String> {
     let sealed = sealed_copy(manifest).map_err(|s| format!("sealing its manifest: {s}"))?;
+
     let handles = vec![StartupHandle {
         role: HandleRole::User,
         id: MANIFEST_ID,
@@ -62,6 +69,7 @@ pub async fn start(
     }];
     let started = launch::launch(launcher, boot, service, handles).await?;
     let (client, server) = endpoints::<Broker>().map_err(|e| format!("{e:?}"))?;
+
     started
         .provider
         .connect(PROTOCOL.into(), None, server.into_handle(), me)
@@ -94,6 +102,7 @@ fn sealed_copy(bytes: &[u8]) -> Result<OwnedHandle, sys::Status> {
     if status != mikros_rt::OK {
         return Err(status);
     }
+
     let mut out = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::handle_duplicate(mem.raw(), MANIFEST_RIGHTS, &mut out) };

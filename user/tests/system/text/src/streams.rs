@@ -6,27 +6,23 @@ use crate::{Check, Failure, ensure, file, path, refused, run, run_with, utility,
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+#[rustfmt::skip]
 pub fn checks() -> Vec<(&'static str, Check)> {
     vec![
         ("echo_writes_its_operands", echo_writes_its_operands),
-        (
-            "yes_repeats_until_the_pipe_closes",
-            yes_repeats_until_the_pipe_closes,
-        ),
-        (
-            "yes_refuses_an_unknown_option",
-            yes_refuses_an_unknown_option,
-        ),
+        ("yes_repeats_until_the_pipe_closes", yes_repeats_until_the_pipe_closes),
+        ("yes_refuses_an_unknown_option", yes_refuses_an_unknown_option),
+
         ("head_writes_the_first_lines", head_writes_the_first_lines),
         ("head_names_a_missing_file", head_names_a_missing_file),
+
         ("tail_writes_the_last_lines", tail_writes_the_last_lines),
         ("tail_names_a_missing_file", tail_names_a_missing_file),
         ("tail_follows_a_growing_file", tail_follows_a_growing_file),
+
         ("tee_copies_to_files", tee_copies_to_files),
-        (
-            "tee_names_a_file_it_cannot_open",
-            tee_names_a_file_it_cannot_open,
-        ),
+        ("tee_names_a_file_it_cannot_open", tee_names_a_file_it_cannot_open),
+
         ("wc_counts", wc_counts),
         ("wc_names_a_missing_file", wc_names_a_missing_file),
     ]
@@ -60,6 +56,7 @@ fn yes_repeats_until_the_pipe_closes() -> Result<(), Failure> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed("starting yes"))?;
+
     let lines = yes.stdout.take().ok_or(failed("the pipe of yes"))?;
     let head = Command::new(utility("head"))
         .args(["-n", "3"])
@@ -67,6 +64,7 @@ fn yes_repeats_until_the_pipe_closes() -> Result<(), Failure> {
         .stdout(Stdio::piped())
         .output()
         .map_err(|_| failed("running head"))?;
+
     let out = String::from_utf8_lossy(&head.stdout);
     if out != "ab c\nab c\nab c\n" {
         let _ = yes.kill();
@@ -75,6 +73,7 @@ fn yes_repeats_until_the_pipe_closes() -> Result<(), Failure> {
     let ended = yes
         .wait_with_output()
         .map_err(|_| failed("waiting for yes"))?;
+
     let status = ended.status.code().unwrap_or(-1);
     match status == 0 && ended.stderr.is_empty() {
         true => Ok(()),
@@ -98,6 +97,7 @@ fn head_writes_the_first_lines() -> Result<(), Failure> {
     let ten: String = (1..=10).map(|i| format!("{i}\n")).collect();
     wrote(&run, "the first ten lines", &ten)?;
     let run = run_with(&head, &["-n", "-9", &numbers], None)?;
+
     wrote(&run, "all but the last nine", "1\n2\n3\n")?;
     let run = run_with(&head, &["-c", "3"], Some(b"abcdef"))?;
     wrote(&run, "three bytes of standard input", "abc")?;
@@ -126,6 +126,7 @@ fn tail_writes_the_last_lines() -> Result<(), Failure> {
     let ten: String = (3..=12).map(|i| format!("{i}\n")).collect();
     wrote(&run, "the last ten lines", &ten)?;
     let run = run_with(&tail, &["-n", "-2", &numbers], None)?;
+
     wrote(&run, "the last two", "11\n12\n")?;
     let run = run_with(&tail, &["-n", "+11", &numbers], None)?;
     wrote(&run, "from line 11 on", "11\n12\n")?;
@@ -157,6 +158,7 @@ fn tail_follows_a_growing_file() -> Result<(), Failure> {
         .arg(crate::SLEEP)
         .spawn()
         .map_err(|_| failed("starting a process to outlive"))?;
+
     let pid = sleeper.id().to_string();
     let tail = Command::new(utility("tail"))
         .args(["-f", "--pid", &pid, &followed])
@@ -165,6 +167,7 @@ fn tail_follows_a_growing_file() -> Result<(), Failure> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed("starting tail"))?;
+
     std::thread::sleep(Duration::from_secs(1));
     let added = std::fs::OpenOptions::new()
         .append(true)
@@ -174,6 +177,7 @@ fn tail_follows_a_growing_file() -> Result<(), Failure> {
     let output = tail
         .wait_with_output()
         .map_err(|_| failed("waiting for tail"))?;
+
     added.map_err(|_| failed("adding to the file"))?;
     let status = output.status.code().unwrap_or(-1);
     match status == 0 && output.stdout == b"a\nb\n" {
@@ -194,6 +198,7 @@ fn tee_copies_to_files() -> Result<(), Failure> {
     let one_text = std::fs::read(&one).unwrap_or_default();
     let two_text = std::fs::read(&two).unwrap_or_default();
     ensure(&run, "the input in the new file", one_text == b"text\n")?;
+
     ensure(
         &run,
         "the input added to the other",
@@ -225,6 +230,7 @@ fn wc_counts() -> Result<(), Failure> {
         "lines, words and bytes",
         &format!(" 3  4 22 {text}\n"),
     )?;
+
     let run = run_with(&wc, &["-lm"], Some("äb\nc".as_bytes()))?;
     wrote(&run, "lines and characters of standard input", "1 4\n")?;
     let run = run_with(&wc, &["--json", &text], None)?;

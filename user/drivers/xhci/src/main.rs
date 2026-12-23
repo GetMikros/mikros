@@ -31,6 +31,7 @@ use controller::Controller;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverConnectChildResponse,
     DriverReconnectResponse, DriverRequest, DriverResetChildResponse, DriverStartRequest,
@@ -57,6 +58,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -69,13 +71,16 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let mut controller: Option<Rc<Controller>> = None;
     let mut core: Option<Rc<Usb>> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(_, responder) if controller.is_some() => {
                     responder.reply(s, Err(Status::BadState))
                 }
+
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &reactor, &spawner).await {
                         Ok((started, manager)) => {
@@ -88,6 +93,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some(controller) = &controller {
                         controller.stop().await;
@@ -95,6 +101,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 // A restarted PCI bus driver gives a new bus channel.
                 DriverRequest::Reconnect(request, responder) => match &controller {
                     Some(controller) => {
@@ -106,12 +113,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ResetChild(request, responder) => {
                     let Some(usb) = core.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     };
                     let server = server.clone();
+
                     spawner.spawn(async move {
                         let reset = usb.reset_device(request.device).await;
                         let reset = reset.map(|()| DriverResetChildResponse {});
@@ -119,12 +128,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     });
                     Ok(())
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let Some(usb) = core.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     };
                     let (server, tasks) = (server.clone(), spawner.clone());
+
                     spawner.spawn(async move {
                         let Some(interface) = usb.interface(request.device).await else {
                             let _ = responder.reply(server.server(), Err(Status::NotFound));
@@ -134,10 +145,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         let _ = responder.reply(server.server(), connected);
                         interface::serve(interface, request.bus, tasks).await;
                     });
+
                     Ok(())
                 }
             };
         }
+
         0
     })
 }
@@ -154,6 +167,7 @@ async fn start(
     spawner: &Spawner,
 ) -> Result<(Rc<Controller>, Rc<DeviceManagerAsyncClient>), Status> {
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
+
     let dma = request
         .resources
         .into_iter()
@@ -161,6 +175,7 @@ async fn start(
         .ok_or(Status::InvalidArgs)?;
     let pci = PciBus::new(bus, reactor);
     let controller = Controller::start(pci, process, dma, reactor, spawner).await?;
+
     let manager = Rc::new(DeviceManagerAsyncClient::new(
         request.manager,
         reactor.clone(),

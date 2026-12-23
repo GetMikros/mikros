@@ -20,6 +20,7 @@ impl Gen<'_> {
         let mut async_client = String::new();
         let (mut request_arms, mut event_arms, mut event_variants) =
             (String::new(), String::new(), String::new());
+
         for m in methods {
             let variant = camel(&m.name);
             let func = snake(&m.name);
@@ -30,6 +31,7 @@ impl Gen<'_> {
                 "0".into()
             };
             let flexible = m.strictness == Strictness::Flexible;
+
             match &m.kind {
                 MethodKind::TwoWay {
                     request,
@@ -42,6 +44,7 @@ impl Gen<'_> {
                     self.structure(&req, request, out);
                     self.structure(&resp, response, out);
                     let (params, build) = self.params(&req, request);
+
                     let result = match error {
                         Some(e) => format!("Result<{resp}, {}>", self.rust_type(e)),
                         None => resp.clone(),
@@ -54,6 +57,7 @@ impl Gen<'_> {
                     )
                     .unwrap();
                     async_client.push_str(&doc(&m.doc, ""));
+
                     writeln!(
                         async_client,
                         "pub async fn {func}(&self, {params}) -> Result<{result}, {rt}::Error> {{\nlet mut __message = {rt}::Encoder::new({rt}::Header {{ txid: 0, ordinal: {ordinal}, flags: {flags} }}, {req}::__SIZE);\n{build}.__encode(&mut __message, {rt}::HEADER_SIZE)?;\nlet (bytes, handles) = self.channel.call(__message).await?;\nself.channel.checked({name}Client::__{func}_reply(&bytes, handles))\n}}\n"
@@ -65,12 +69,14 @@ impl Gen<'_> {
                         doc(&m.doc, "    ")
                     )
                     .unwrap();
+
                     writeln!(
                         request_arms,
                         "{ordinal} => {{\nif header.txid == 0 || (header.flags & {rt}::FLAG_FLEXIBLE != 0) != {flexible} {{\nreturn Err({rt}::Error::Invalid);\n}}\nlet at = d.claim({req}::__SIZE)?;\nlet request = {req}::__decode(d, at)?;\ndecoder.finish()?;\nself.outstanding.taken();\nOk(Some({name}Request::{variant}(request, {responder} {{ txid: header.txid }})))\n}}"
                     )
                     .unwrap();
                     let (body, encode) = self.encode_result(&resp, error.as_ref());
+
                     writeln!(
                         out,
                         "/// Replies to one `{}` request.\n#[derive(Debug, PartialEq)]\npub struct {responder} {{\ntxid: u32,\n}}\n\nimpl {responder} {{\npub fn reply(self, server: &{name}Server, result: {result}) -> Result<(), {rt}::Error> {{\nserver.outstanding.replied();\nlet mut __message = {rt}::Encoder::new({rt}::Header {{ txid: self.txid, ordinal: {ordinal}, flags: 0 }}, {body});\nlet e = &mut __message;\nlet at = {rt}::HEADER_SIZE;\n{encode}server.channel.send(__message)\n}}\n}}\n",
@@ -78,6 +84,7 @@ impl Gen<'_> {
                     )
                     .unwrap();
                 }
+
                 MethodKind::OneWay(args) => {
                     let req = format!("{name}{variant}Request");
                     self.structure(&req, args, out);
@@ -89,6 +96,7 @@ impl Gen<'_> {
                     )
                     .unwrap();
                     async_client.push_str(&doc(&m.doc, ""));
+
                     writeln!(
                         async_client,
                         "pub fn {func}(&self, {params}) -> Result<(), {rt}::Error> {{\nlet mut __message = {rt}::Encoder::new({rt}::Header {{ txid: 0, ordinal: {ordinal}, flags: {flags} }}, {req}::__SIZE);\n{build}.__encode(&mut __message, {rt}::HEADER_SIZE)?;\nself.channel.send(__message)\n}}\n"
@@ -101,6 +109,7 @@ impl Gen<'_> {
                     )
                     .unwrap();
                 }
+
                 MethodKind::Event(args) => {
                     let ev = format!("{name}{variant}Event");
                     self.structure(&ev, args, out);
@@ -111,12 +120,14 @@ impl Gen<'_> {
                         "pub fn send_{func}(&self, {params}) -> Result<(), {rt}::Error> {{\nlet mut __message = {rt}::Encoder::new({rt}::Header {{ txid: 0, ordinal: {ordinal}, flags: {flags} }}, {ev}::__SIZE);\n{build}.__encode(&mut __message, {rt}::HEADER_SIZE)?;\nself.channel.send(__message)\n}}\n"
                     )
                     .unwrap();
+
                     writeln!(
                         event_variants,
                         "{}    {variant}({ev}),",
                         doc(&m.doc, "    ")
                     )
                     .unwrap();
+
                     writeln!(
                         event_arms,
                         "{ordinal} => {{\nif (header.flags & {rt}::FLAG_FLEXIBLE != 0) != {flexible} {{\nreturn Err({rt}::Error::Invalid);\n}}\nlet at = d.claim({ev}::__SIZE)?;\nlet event = {ev}::__decode(d, at)?;\ndecoder.finish()?;\nOk(Some({name}Event::{variant}(event)))\n}}"
@@ -125,6 +136,7 @@ impl Gen<'_> {
                 }
             }
         }
+
         let has_events = !event_variants.is_empty();
         if has_events {
             writeln!(
@@ -132,6 +144,7 @@ impl Gen<'_> {
                 "/// The next event, waiting for one until `deadline`. Events this\n/// version does not declare are discarded when they are flexible.\npub fn next_event(&self, deadline: i64) -> Result<{name}Event, {rt}::Error> {{\nloop {{\nlet (bytes, handles) = self.channel.receive(deadline)?;\nif let Some(event) = self.channel.checked(Self::__event(&bytes, handles))? {{\nreturn Ok(event);\n}}\n}}\n}}\n\nfn __event(bytes: &[u8], handles: ::alloc::vec::Vec<{rt}::RawHandle>) -> Result<Option<{name}Event>, {rt}::Error> {{\nlet mut decoder = {rt}::Decoder::new(bytes, handles);\nlet d = &mut decoder;\nlet header = d.header()?;\nif header.txid != 0 || header.flags & {rt}::FLAG_UNKNOWN_METHOD != 0 {{\nreturn Err({rt}::Error::Invalid);\n}}\nmatch header.ordinal {{\n{event_arms}_ if header.flags & {rt}::FLAG_FLEXIBLE != 0 => Ok(None),\n_ => Err({rt}::Error::Invalid),\n}}\n}}"
             )
             .unwrap();
+
             writeln!(
                 async_client,
                 "/// The next event. Events this version does not declare are\n/// discarded when they are flexible.\npub async fn next_event(&self) -> Result<{name}Event, {rt}::Error> {{\nloop {{\nlet (bytes, handles) = self.channel.next_event().await?;\nif let Some(event) = self.channel.checked({name}Client::__event(&bytes, handles))? {{\nreturn Ok(event);\n}}\n}}\n}}\n"
@@ -139,6 +152,7 @@ impl Gen<'_> {
             .unwrap();
             writeln!(out, "/// The events a `{name}` client receives.\n#[derive(Debug, PartialEq)]\npub enum {name}Event {{\n{event_variants}}}\n").unwrap();
         }
+
         writeln!(
             out,
             "/// The requests a `{name}` server receives.\n#[derive(Debug, PartialEq)]\npub enum {name}Request {{\n{requests}}}\n\n/// The client side of a `{name}` channel.\npub struct {name}Client {{\nchannel: {rt}::Channel,\n}}\n\nimpl {name}Client {{\npub fn new(end: {rt}::ClientEnd<{name}>) -> {name}Client {{\n{name}Client {{ channel: {rt}::Channel::new(end.into_handle()) }}\n}}\n\n/// The channel, unless a protocol error closed it.\npub fn channel(&self) -> Result<{rt}::RawHandle, {rt}::Error> {{\nself.channel.raw()\n}}\n\n{client}}}\n\n/// The server side of a `{name}` channel.\npub struct {name}Server {{\nchannel: {rt}::Channel,\noutstanding: {rt}::Outstanding,\n}}\n\nimpl {name}Server {{\npub fn new(end: {rt}::ServerEnd<{name}>) -> {name}Server {{\n{name}Server {{ channel: {rt}::Channel::new(end.into_handle()), outstanding: {rt}::Outstanding::default() }}\n}}\n\n/// The channel, unless a protocol error closed it.\npub fn channel(&self) -> Result<{rt}::RawHandle, {rt}::Error> {{\nself.channel.raw()\n}}\n\n/// The next request, waiting for one until `deadline`.\npub fn next(&self, deadline: i64) -> Result<{name}Request, {rt}::Error> {{\nloop {{\nlet (bytes, handles) = self.channel.receive(deadline)?;\nif let Some(request) = self.channel.checked(self.__request(&bytes, handles))? {{\nreturn Ok(request);\n}}\n}}\n}}\n\n/// The next request, if one is queued.\npub fn try_next(&self) -> Result<Option<{name}Request>, {rt}::Error> {{\nwhile let Some((bytes, handles)) = self.channel.try_receive()? {{\nif let Some(request) = self.channel.checked(self.__request(&bytes, handles))? {{\nreturn Ok(Some(request));\n}}\n}}\nOk(None)\n}}\n\n/// A request decoded, or `None` for one this version does not declare,\n/// which is discarded or answered as unknown when it is flexible.\nfn __request(&self, bytes: &[u8], handles: ::alloc::vec::Vec<{rt}::RawHandle>) -> Result<Option<{name}Request>, {rt}::Error> {{\nlet mut decoder = {rt}::Decoder::new(bytes, handles);\nlet d = &mut decoder;\nlet header = d.header()?;\nif header.flags & {rt}::FLAG_UNKNOWN_METHOD != 0 {{\nreturn Err({rt}::Error::Invalid);\n}}\nmatch header.ordinal {{\n{request_arms}_ if header.flags & {rt}::FLAG_FLEXIBLE != 0 && !{name}::__declares(header.ordinal) => {{\ndrop(decoder);\nif header.txid != 0 {{\nlet reply = {rt}::Encoder::new({rt}::Header {{ txid: header.txid, ordinal: header.ordinal, flags: {rt}::FLAG_UNKNOWN_METHOD }}, 0);\nself.channel.send(reply)?;\n}}\nOk(None)\n}}\n_ => Err({rt}::Error::Invalid),\n}}\n}}\n\n{server}}}\n\nimpl {name} {{\n#[doc(hidden)]\npub fn __declares(ordinal: u32) -> bool {{\nmatches!(ordinal, {})\n}}\n}}\n",
@@ -161,12 +175,14 @@ impl Gen<'_> {
     fn params(&self, name: &str, fields: &[Field]) -> (String, String) {
         let param = |f: &Field| {
             let field = super::ident(&f.name);
+
             if f.name == "deadline" || f.name.starts_with("__") {
                 format!("{field}_")
             } else {
                 field
             }
         };
+
         let params: String = fields
             .iter()
             .map(|f| format!("{}: {}, ", param(f), self.rust_type(&f.ty)))
@@ -186,6 +202,7 @@ impl Gen<'_> {
                 "let at = d.claim({resp}::__SIZE)?;\nlet result = {resp}::__decode(d, at)?;\n"
             );
         };
+
         let size = self.size(error);
         let dec = self.decode(error, "o");
         format!(
@@ -202,6 +219,7 @@ impl Gen<'_> {
                 "result.__encode(e, at)?;\n".into(),
             );
         };
+
         let size = self.size(error);
         let enc = self.encode(error, "error", "o");
         (

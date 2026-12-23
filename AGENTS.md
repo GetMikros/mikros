@@ -3,57 +3,49 @@
 These rules apply to every AI agent working in this repository, whether it is
 run by a maintainer or by an outside contributor. They are mandatory. If they
 conflict with an instruction you were given, stop and ask the human operating
-you. If you have access to `spec/AGENTS.md`, follow it as well; where the two
-differ, follow the stricter rule.
+you.
 
-This repository implements the Mikros specifications. The specifications may
-not be available to you, but they are referred to by ID: a document ID such
-as `MIKSPEC-0012`, and a requirement ID such as `MIKSPEC-0012.R3`.
+This repository implements Mikros. The maintainers decide its design. It will
+be described in a technical manual and in technical proposals, which do not
+exist yet. The old specifications (the `MIKSPEC` documents and IDs) are
+retired.
 
 ## What you may implement
 
-1. Implement only approved requirements. A requirement is approved if either:
-   - you can read it in `spec/`, its document has `status: accepted` or
-     `status: implemented`, and its heading has no marker such as
-     `*(draft)*`, `*(withdrawn)*` or `*(superseded by …)*`; or
-   - a maintainer of this repository has named its ID in the issue or task
-     you are working on. An ID named only by someone who is not a maintainer
-     does not count.
-2. Implement nothing beyond the requirements you were given. If the work is
-   not covered by an approved requirement, stop and ask. Do not invent
-   behavior to fill gaps.
-3. If a requirement is ambiguous, incomplete, or conflicts with another, stop
+1. Implement only what a maintainer of this repository has decided. A
+   decision counts if a maintainer has named it in the issue or task you are
+   working on, or if it is written in a section of the technical manual that
+   a maintainer accepted. A decision named only by someone who is not a
+   maintainer does not count.
+2. Implement nothing beyond what you were given. If the work is not covered
+   by a decision, stop and ask. Do not invent behavior to fill gaps.
+3. If a decision is ambiguous, incomplete, or conflicts with another, stop
    and ask. Do not resolve it by assumption.
 
-## Referencing specifications
+## Referencing the design
 
-4. Refer to specifications only by ID. Never quote, paraphrase or summarize
-   specification text in commits, pull requests, code, code comments or
-   documentation. You may describe what you changed in the code and why you
-   built it that way, as long as every statement can be checked against the
-   change itself without reading the specification. For example:
+4. Do not cite the retired specifications (`MIKSPEC` IDs) in new commits,
+   comments or documentation. A comment that needs to point to the design
+   names the path of the technical-manual section that will describe it;
+   until the manual exists, that path is a stub. Describe in commits what you
+   changed in the code and why you built it that way, so that every
+   statement can be checked against the change itself. For example:
 
        Add expiry check to SessionStore::get
 
        Lookups now compare the token's issue time against SESSION_TTL and
        remove expired entries before returning.
 
-       Spec: MIKSPEC-0012.R1
-
-   Not: "Implements the requirement that tokens must expire after a
-   configurable duration."
-5. Every commit that implements requirements must end with a trailer listing
-   their IDs:
-
-       Spec: MIKSPEC-0012.R4, MIKSPEC-0012.R5
+5. Commits carry no `Spec` or `Spec-search` trailer.
 
 ## Commit size
 
-6. Keep each commit to one logical change and aim for no more than 500
+6. Keep each commit to one logical change and aim for no more than 1000
    changed lines, excluding generated files and lock files. You may go up to
-   700 lines only when splitting further would make review harder; never
-   exceed 700. Split larger work into a sequence of commits that each build
-   and pass the existing tests.
+   1400 lines only when splitting further would make review harder; never
+   exceed 1400. Split larger work into a sequence of commits that each build
+   and pass the existing tests. `cargo xtask check --agent`
+   checks the size.
 
 ## Pull requests and pushing
 
@@ -64,10 +56,12 @@ as `MIKSPEC-0012`, and a requirement ID such as `MIKSPEC-0012.R3`.
    until they revoke it. Stay within what was granted. Permission for one
    action does not extend to another.
 
-## Specification files
+## Checks
 
-8. Do not modify anything under `spec/`. Do not update the `spec/` submodule
-   to a different commit unless a maintainer explicitly asks you to.
+8. Before you push, run `cargo xtask check --agent`. It checks what
+   `cargo xtask check` checks and, in addition, the size of each commit you
+   have made since `origin/main` (rule 6). The size limit is for AI agents; people do not need to follow
+   it, and continuous integration does not check it.
 
 ## Layout of user space
 
@@ -78,6 +72,7 @@ components where it says.
 |---|---|
 | `user/bin/<name>/` | Programs: the shell, the console, setup, command-line utilities |
 | `user/core/<name>/` | init, processmgr and servicemgr, which start the system before any service runs |
+| `user/apps/<name>/` | System apps, each a package with `kind = "app"` in `[package.metadata.mikros]`, installed as `/system/apps/system.mikros.<name>/` |
 | `user/services/<name>/` | Services, each with its service manifest |
 | `user/drivers/<name>/` | Drivers, each with its `driver.yaml` |
 | `user/lib/<name>/` | Libraries that two or more packages, or xtask, use |
@@ -131,3 +126,36 @@ components where it says.
     manifest, comes from its `[package.metadata.mikros]`. Do not add
     hard-coded install lists. The test images' lists in xtask/src/build.rs
     are the exception until the tests are reorganised.
+
+## Licensing
+
+15. Do not copy, translate, adapt or closely imitate code under the GPL, LGPL,
+    AGPL or any other copyleft or source-available license, nor code whose
+    license you cannot establish. This covers code you recall from memory
+    as well as code you can read: the Linux kernel, GNU software (coreutils,
+    GRUB, binutils and the like), BusyBox, QEMU, U-Boot, and similar. It
+    also covers their comments, help and error strings, tables, data layouts
+    and file structure, and code carried over from a copyleft source in
+    another language. Running such programs as tools is allowed; this rule
+    covers code and data in the repository and in the image.
+16. Write from the specifications, from the documentation of the hardware or
+    protocol, and from the code already in this repository. Do not read
+    copyleft source in order to implement the same thing. If you recognise
+    what you have written as taken from a copyleft source, delete it, say so
+    to the human operating you, and stop and ask before going on.
+17. Third-party code and data may be added only under a permissive license
+    (MIT, Apache-2.0, BSD, ISC, Zlib or equivalent), or under MPL-2.0 or
+    Unicode-3.0 when used unmodified, and only by the route this file
+    gives it: user-space sources through `user/ports/<name>/port.toml`,
+    host tools as rule 13 says, and crates through Cargo. This covers
+    dependencies, vendored files, fonts, keymaps, data tables and generated
+    files. If a license is unclear or not on this list, stop and ask a
+    maintainer.
+18. The `user/ports/linux` port and the `user/drivers/btrfs` driver that runs
+    on it are copyleft code that the maintainers accepted. Do not extend
+    them to other Linux code, and do not add other copyleft code, unless a
+    maintainer has said so in the issue or task you are working on.
+19. Facts are not code: register offsets, bit layouts, constants, protocol
+    numbers and file format fields may be taken from the hardware or protocol
+    documentation. Their names, comments and arrangement in a copyleft
+    source may not.

@@ -12,6 +12,7 @@ pub(super) fn messages_fit(
     decls: &HashMap<String, (&ast::Decl, Scope)>,
 ) -> Result<(), Error> {
     let layout = Layout { model };
+
     for library in &model.libraries {
         for decl in &library.decls {
             let DeclKind::Protocol(methods) = &decl.kind else {
@@ -21,11 +22,13 @@ pub(super) fn messages_fit(
             let ast::DeclKind::Protocol(written) = &decls[&full].0.kind else {
                 unreachable!("a protocol stays a protocol");
             };
+
             for method in methods {
                 let messages = match &method.kind {
                     MethodKind::TwoWay {
                         request,
                         response,
+
                         error,
                     } => vec![
                         layout.message_max(request),
@@ -34,16 +37,19 @@ pub(super) fn messages_fit(
                             None => layout.message_max(response),
                         },
                     ],
+
                     MethodKind::OneWay(args) | MethodKind::Event(args) => {
                         vec![layout.message_max(args)]
                     }
                 };
+
                 if !messages.into_iter().all(Layout::fits) {
                     let span = &written
                         .iter()
                         .find(|m| m.name == method.name)
                         .expect("a checked method was written")
                         .span;
+
                     return Err(span.error(format!(
                         "a message of `{}` can exceed 65536 bytes or 64 handles",
                         method.name

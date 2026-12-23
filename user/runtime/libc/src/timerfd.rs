@@ -62,6 +62,7 @@ impl Arming {
                 if self.interval == 0 {
                     return (1, Arming::default());
                 }
+
                 let periods = (now - next) / self.interval + 1;
                 let following = next.saturating_add(periods.saturating_mul(self.interval));
                 let after = Arming {
@@ -70,6 +71,7 @@ impl Arming {
                 };
                 (periods as u64, after)
             }
+
             _ => (0, self),
         }
     }
@@ -85,8 +87,10 @@ impl Arming {
                     next: Some(next), ..
                 },
             ) => next - now,
+
             _ => 0,
         };
+
         Itimerspec {
             interval_sec: self.interval / NANOS_PER_SECOND,
             interval_nsec: self.interval % NANOS_PER_SECOND,
@@ -104,6 +108,7 @@ impl Arming {
         if value == 0 {
             return Ok(Arming::default());
         }
+
         let next = if absolute {
             value
         } else {
@@ -144,6 +149,7 @@ impl Timerfd {
             Some(next) => unsafe { sys::timer_set(self.timer.raw(), next) },
             None => unsafe { sys::timer_cancel(self.timer.raw()) },
         };
+
         if status == mikros_rt::OK {
             Ok(())
         } else {
@@ -173,12 +179,14 @@ pub fn create(clock: i64, flags: i64) -> i64 {
     if clock != CLOCK_MONOTONIC || flags & !(TFD_NONBLOCK | TFD_CLOEXEC) != 0 {
         return -EINVAL;
     }
+
     let mut timer = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::timer_create(0, &mut timer) };
     if status != mikros_rt::OK {
         return -errno::from_status(status);
     }
+
     let timerfd = Timerfd {
         // SAFETY: the kernel just created the handle for us.
         timer: unsafe { OwnedHandle::from_raw(timer) },
@@ -188,6 +196,7 @@ pub fn create(clock: i64, flags: i64) -> i64 {
             false => O_RDWR,
         }),
     };
+
     fd::insert(
         Arc::new(Description::Timer(timerfd)),
         flags & TFD_CLOEXEC != 0,
@@ -204,6 +213,7 @@ pub fn settime(fd: i64, flags: i64, new: *const Itimerspec, old: *mut Itimerspec
         if flags & !TFD_TIMER_ABSTIME != 0 {
             return Err(EINVAL);
         }
+
         if new.is_null() {
             return Err(EFAULT);
         }
@@ -211,11 +221,13 @@ pub fn settime(fd: i64, flags: i64, new: *const Itimerspec, old: *mut Itimerspec
         let Description::Timer(timerfd) = &*description else {
             return Err(EINVAL);
         };
+
         let now = clock::monotonic()?;
         // SAFETY: musl passes a valid `struct itimerspec`.
         let spec = unsafe { new.read() };
         let arming = Arming::from_spec(&spec, flags & TFD_TIMER_ABSTIME != 0, now)?;
         let mut current = timerfd.arming.lock();
+
         if !old.is_null() {
             // SAFETY: musl passes a valid `struct itimerspec` to fill.
             unsafe { old.write(current.spec(now)) };
@@ -234,6 +246,7 @@ pub fn gettime(fd: i64, out: *mut Itimerspec) -> i64 {
             return Err(EFAULT);
         }
         let description = timer(fd)?;
+
         let Description::Timer(timerfd) = &*description else {
             return Err(EINVAL);
         };
@@ -252,12 +265,14 @@ pub fn read(timerfd: &Timerfd, buf: *mut u8, len: u64) -> i64 {
     if len < 8 {
         return -EINVAL;
     }
+
     result((|| {
         loop {
             {
                 let now = clock::monotonic()?;
                 let mut arming = timerfd.arming.lock();
                 let (count, after) = arming.expire(now);
+
                 if count > 0 {
                     timerfd.set(after)?;
                     *arming = after;
@@ -267,6 +282,7 @@ pub fn read(timerfd: &Timerfd, buf: *mut u8, len: u64) -> i64 {
                     return Ok(8);
                 }
             }
+
             if timerfd.flags.load(Ordering::Relaxed) & O_NONBLOCK != 0 {
                 return Err(EAGAIN);
             }
@@ -275,6 +291,7 @@ pub fn read(timerfd: &Timerfd, buf: *mut u8, len: u64) -> i64 {
             let status = unsafe {
                 sys::object_wait_one(timerfd.timer.raw(), SIGNALED, FOREVER, &mut observed)
             };
+
             if status != mikros_rt::OK {
                 return Err(errno::from_status(status));
             }

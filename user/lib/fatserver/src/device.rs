@@ -5,6 +5,7 @@
 //! (MIKSPEC-0044.R19). When it closes before a request completes, the
 //! request waits. `Reconnect` (MIKSPEC-0025.R34) reaches the driver's
 //! thread, which creates the buffer again on the new channel and hands
+
 //! the new link over through the `Gate`. The waiting request takes it,
 //! copies the old buffer into the new one, so that a write that had not
 //! completed writes the same data, and goes again. The server makes one
@@ -52,6 +53,7 @@ impl Link {
     fn new(block: BlockClient, process: sys::Handle) -> Option<Link> {
         let created = block.create_buffer(BUFFER, FOREVER).ok()?.ok()?;
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         let mapped = unsafe {
             sys::vm_map(
@@ -64,6 +66,7 @@ impl Link {
                 &mut at,
             )
         };
+
         (mapped == mikros_rt::OK).then_some(Link {
             block,
             buffer: created.buffer,
@@ -116,6 +119,7 @@ impl Gate {
         let older = self
             .next
             .swap(Box::into_raw(Box::new(link)), Ordering::AcqRel);
+
         if !older.is_null() {
             // SAFETY: a link handed over and never taken, which nothing
             // else holds once it is swapped out.
@@ -156,6 +160,7 @@ pub struct BlockDevice {
     block_size: u64,
     /// The most bytes one request moves.
     max: u64,
+
     pub info: BlockInfo,
     /// When the channel was found closed, while no new one has come.
     lost_at: Option<i64>,
@@ -174,10 +179,12 @@ impl BlockDevice {
         gate: &'static Gate,
     ) -> Option<BlockDevice> {
         let info = block.get_info(FOREVER).ok()?.info;
+
         let block_size = u64::from(info.block_size);
         if block_size == 0 || !BUFFER.is_multiple_of(block_size) {
             return None;
         }
+
         let link = Link::new(block, process)?;
         let max = (u64::from(info.max_transfer_blocks.max(1)) * block_size).min(BUFFER);
         Some(BlockDevice {
@@ -215,6 +222,7 @@ impl BlockDevice {
         // The new channel's partition must be the old one; otherwise its
         // requests fail and none is sent (MIKSPEC-0044.R21).
         let info = next.block.get_info(FOREVER).ok().map(|r| r.info);
+
         if !info.is_some_and(|i| same_disk(&i, &self.info)) {
             mikros_rt::log!(
                 Error,
@@ -223,6 +231,7 @@ impl BlockDevice {
             self.failed = true;
             return;
         }
+
         // SAFETY: both buffers are mapped for `BUFFER` bytes, and only
         // this device uses them.
         unsafe {
@@ -232,6 +241,7 @@ impl BlockDevice {
                 BUFFER as usize,
             )
         };
+
         self.link = next;
         self.lost_at = None;
         self.failed = false;
@@ -247,6 +257,7 @@ impl BlockDevice {
             if self.failed {
                 return Err(Error::Io);
             }
+
             let Some(lost_at) = self.lost_at else {
                 match call(&self.link) {
                     Ok(true) => return Ok(()),
@@ -255,11 +266,13 @@ impl BlockDevice {
                 }
                 continue;
             };
+
             let seen = self.gate.changed.load(Ordering::Acquire);
             if !self.gate.next.load(Ordering::Acquire).is_null() {
                 continue;
             }
             let deadline = lost_at.saturating_add(RECONNECT_LIMIT);
+
             if self.gate.stopped.load(Ordering::Acquire) || now() >= deadline {
                 self.failed = true;
                 return Err(Error::Io);
@@ -300,6 +313,7 @@ impl BlockDevice {
 impl Device for BlockDevice {
     fn read(&mut self, offset: u64, buf: &mut [u8]) -> Result<(), Error> {
         let mut done = 0;
+
         while done < buf.len() {
             let at = offset + done as u64;
             let (start, len) = self.span(at, (buf.len() - done) as u64);
@@ -319,6 +333,7 @@ impl Device for BlockDevice {
             let (start, len) = self.span(at, (data.len() - done) as u64);
             let from = (at - start) as usize;
             let n = (len as usize - from).min(data.len() - done);
+
             // Blocks that the write covers only in part are read first.
             if from != 0 || n != len as usize {
                 self.read_blocks(start, len)?;

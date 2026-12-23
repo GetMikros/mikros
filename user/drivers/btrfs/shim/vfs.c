@@ -8,6 +8,7 @@
  * descriptors, and pidfs.
  */
 #include <linux/fs.h>
+
 #include <linux/fs_struct.h>
 #include <linux/fdtable.h>
 #include <linux/init_syscalls.h>
@@ -68,6 +69,7 @@ void mikros_vfs_init(void)
 	files_cachep = kmem_cache_create("files_cache", sizeof(struct files_struct), 0,
 					 SLAB_HWCACHE_ALIGN | SLAB_PANIC, NULL);
 	vfs_caches_init_early();
+
 	vfs_caches_init();
 	pagecache_init();
 	seq_file_init();

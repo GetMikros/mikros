@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="mikros_theme_v1">
-  <description summary="MIKSPEC-0076.R17"/>
+  <description summary="MIKSPEC-0076.R30"/>
 
   <interface name="mikros_theme_v1" version="1">
-    <description summary="MIKSPEC-0076.R17"/>
+    <description summary="MIKSPEC-0076.R30"/>
 
     <event name="accent">
       <arg name="red" type="uint"/>
@@ -18,6 +18,14 @@
     <event name="font">
       <arg name="family" type="string"/>
       <arg name="size" type="uint"/>
+    </event>
+
+    <event name="accent_folders">
+      <arg name="enabled" type="uint"/>
+    </event>
+
+    <event name="material_transparency">
+      <arg name="value" type="uint"/>
     </event>
 
     <event name="done"/>

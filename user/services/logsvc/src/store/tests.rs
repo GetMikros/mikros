@@ -18,12 +18,14 @@ fn numbers_records_from_one() {
     assert_eq!(push(&mut store, "b"), 2);
     assert_eq!(store.latest(), 2);
     let first = store.after(0, 1).next().unwrap();
+
     assert_eq!(
         *first,
         Entry {
             sequence: 1,
             timestamp: 10,
             utc: 0,
+
             pid: 7,
             app_id: "system.test".to_string(),
             severity: 1,
@@ -53,6 +55,7 @@ fn drops_the_oldest_records_over_the_limit() {
     for m in ["a", "b", "c", "d", "e"] {
         push(&mut store, m);
     }
+
     assert_eq!(store.bytes(), 3 * size);
     assert_eq!(messages(store.after(0, 32)), ["c", "d", "e"]);
     // A reader that fell behind gets what is left.
@@ -89,6 +92,7 @@ fn writes_a_record_as_a_line() {
         1,
         "namespace 2 skipped",
     );
+
     assert_eq!(
         line(&e),
         "2026-11-09T01:03:09.000000123Z 12.345678901 I 42 system.driver.nvme namespace 2 skipped\n"
@@ -158,6 +162,7 @@ fn cuts_long_lines_at_character_boundaries() {
     let text = "aé€x".as_bytes();
     let out = split(4, &[text]);
     assert_eq!(out, ["aé".as_bytes(), "€x".as_bytes()]);
+
     for line in &out {
         assert!(core::str::from_utf8(line).is_ok());
     }

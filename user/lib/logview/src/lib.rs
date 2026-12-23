@@ -22,6 +22,7 @@ const NANOS: i64 = 1_000_000_000;
 /// no escape sequence.
 pub fn line(timestamp: i64, app_id: &str, message: &str) -> String {
     let time = timestamp.max(0);
+
     let mut line = String::new();
     let _ = write!(line, "[{}.{:06}] ", time / NANOS, time % NANOS / 1000);
     for c in app_id.chars().chain(": ".chars()).chain(message.chars()) {
@@ -69,6 +70,7 @@ impl Tail {
         if sequence <= self.latest {
             return false;
         }
+
         self.latest = sequence;
         self.lines.push_back((sequence, line));
         while self.lines.len() > self.max {

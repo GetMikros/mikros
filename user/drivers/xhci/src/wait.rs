@@ -43,6 +43,7 @@ impl<T> Receiver<T> {
     pub async fn recv(self) -> T {
         poll_fn(|cx| {
             let mut shared = self.0.borrow_mut();
+
             match shared.value.take() {
                 Some(value) => Poll::Ready(value),
                 None => {
@@ -65,6 +66,7 @@ impl Waiters {
     pub async fn until<T>(&self, mut ready: impl FnMut() -> Option<T>) -> T {
         poll_fn(|cx| match ready() {
             Some(value) => Poll::Ready(value),
+
             None => {
                 self.0.borrow_mut().push(cx.waker().clone());
                 Poll::Pending

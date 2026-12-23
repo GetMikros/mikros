@@ -35,6 +35,7 @@ classes! {
     RESOURCE_LIVE,
     PROCESS_THREADS,
     PROCESS_HANDLES,
+
     PROCESS_EXCEPTION,
     PROCESS_STOPPED,
     PROCESS_SIGNALS,
@@ -45,8 +46,9 @@ classes! {
     MEMORY_PAGING,
     MEMORY_CHARGES,
     MEMORY_WRITEBACK,
+
     MEMORY_CHANGING,
-    FRAME_LENDS,
+    FRAME_SHARES,
     ASPACE_REGIONS,
     MEMORY_MAPPINGS,
     ZERO_FRAME,
@@ -54,14 +56,18 @@ classes! {
     CHANNEL_TRANSIT,
     CHANNEL_DYING,
     CHANNEL_NEXT,
+
     CHANNEL_HOLDER,
     CHANNEL_OUTER,
     CHANNEL_OBSERVER,
     STREAM_SHARED,
+    // Held while a paged memory object's unreferenced signal changes.
+    MEMORY_USES,
     PORT_REGISTRATIONS,
     PORT_STATE,
     PAGER_WAITERS,
     WAIT_WAITERS,
+
     WAIT_CALLERS,
     WAIT_FUTEXES,
     TIMELINE_WAITERS,
@@ -71,6 +77,7 @@ classes! {
     BTI_PIN,
     IOMMU,
     IOMMU_LOGGED,
+
     INTERRUPT_SLOTS,
     IO_APICS,
     RESERVED_RANGES,
@@ -82,6 +89,7 @@ classes! {
     THREAD_DEBUG,
     THREAD_ENTITY,
     PROCESS_IOPORTS,
+
     OPEN_PORTS,
     ASPACE_INNER,
     BUDGET_ACCOUNTS,
@@ -120,6 +128,7 @@ pub(crate) fn acquire(class: Class, check: Check) {
     use core::sync::atomic::Ordering;
     let cpu = crate::cpu::this();
     let count = cpu.held_count.load(Ordering::Relaxed);
+
     for slot in cpu.held.iter().take(count) {
         let held = Class(slot.load(Ordering::Relaxed));
         let against = match check {
@@ -149,6 +158,7 @@ pub(crate) fn release(class: Class) {
     let count = cpu.held_count.load(Ordering::Relaxed);
     debug_assert!(count > 0 && count <= cpu.held.len());
     let tracked = count.min(cpu.held.len());
+
     if let Some(i) = (0..tracked)
         .rev()
         .find(|&i| cpu.held[i].load(Ordering::Relaxed) == class.0)
@@ -180,6 +190,7 @@ fn violation(held: Class, taking: Class) {
     static SEEN: [AtomicU64; 128] = [const { AtomicU64::new(0) }; 128];
     let pair = usize::from(held.0) * NAMES.len() + usize::from(taking.0);
     let bit = 1 << (pair % 64);
+
     if SEEN[pair / 64 % 128].fetch_or(bit, Ordering::Relaxed) & bit != 0 {
         return;
     }

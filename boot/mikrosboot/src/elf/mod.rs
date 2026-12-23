@@ -23,6 +23,7 @@ const DT_RELASZ: u64 = 8;
 const DT_RELAENT: u64 = 9;
 const DT_REL: u64 = 17;
 const DT_RELSZ: u64 = 18;
+
 const DT_JMPREL: u64 = 23;
 const DT_RELRSZ: u64 = 35;
 const DT_RELR: u64 = 36;
@@ -69,6 +70,7 @@ pub struct Kernel {
     pub segments: Vec<Segment>,
     /// The protocol version the kernel was built for.
     pub version: (u16, u16),
+
     /// Whether the image is position-independent, of type `ET_DYN`.
     pub relocatable: bool,
     /// The relocations of a position-independent image, none for an
@@ -101,6 +103,7 @@ pub enum Error {
     OutsideKernelRange(usize),
     Overlap(usize, usize),
     WritableAndExecutable(usize),
+
     EntryNotExecutable,
     NoVersionNote,
     SeveralVersionNotes,
@@ -122,6 +125,7 @@ impl fmt::Display for Error {
             Error::ForbiddenSegment(t) => write!(f, "it has a program header of type {t}"),
             Error::NoLoadSegment => write!(f, "it has no loadable segment"),
             Error::BadSegment(i) => write!(f, "segment {i} has bad sizes or file range"),
+
             Error::Misaligned(i) => {
                 write!(f, "segment {i}'s address and offset differ in page offset")
             }
@@ -132,6 +136,7 @@ impl fmt::Display for Error {
                 write!(f, "the entry point is not in an executable segment")
             }
             Error::NoVersionNote => write!(f, "it has no Mikros boot protocol note"),
+
             Error::SeveralVersionNotes => {
                 write!(f, "it has more than one Mikros boot protocol note")
             }
@@ -139,12 +144,14 @@ impl fmt::Display for Error {
                 f,
                 "it was built for boot protocol {major}.{minor}, not {VERSION_MAJOR}.x"
             ),
+
             Error::DynamicSegments(n) => {
                 write!(
                     f,
                     "it is position-independent with {n} dynamic segments, not 1"
                 )
             }
+
             Error::BadRelocations => write!(f, "it has relocations other than one RELA table"),
             Error::BadRelocation(i) => {
                 write!(f, "relocation {i} is not a relative one within the image")
@@ -186,6 +193,7 @@ fn notes(
     let end = offset.checked_add(size).ok_or(Error::Truncated)?;
     let mut found = Vec::new();
     let mut at = offset;
+
     while add(at, 12)? <= end {
         let name_size = u64::from(u32_at(file, at)?);
         let desc_size = u64::from(u32_at(file, add(at, 4)?)?);
@@ -197,6 +205,7 @@ fn notes(
             return Err(Error::Truncated);
         }
         let name = &file[name_at as usize..(name_at + name_size) as usize];
+
         if kind == NOTE_TYPE && name.strip_suffix(b"\0").unwrap_or(name) == NOTE_NAME {
             found.push(if desc_size >= 4 {
                 Some((u16_at(file, desc_at)?, u16_at(file, add(desc_at, 2)?)?))
@@ -221,6 +230,7 @@ fn relocations(
     let end = offset.checked_add(size).ok_or(Error::Truncated)?;
     let (mut table, mut table_size, mut entry_size) = (None, 0, RELA_SIZE);
     let mut at = offset;
+
     while add(at, DYN_SIZE)? <= end {
         let (tag, value) = (u64_at(file, at)?, u64_at(file, add(at, 8)?)?);
         match tag {
@@ -228,6 +238,7 @@ fn relocations(
             DT_RELA => table = Some(value),
             DT_RELASZ => table_size = value,
             DT_RELAENT => entry_size = value,
+
             DT_REL | DT_JMPREL | DT_RELR => return Err(Error::BadRelocations),
             DT_RELSZ | DT_PLTRELSZ | DT_RELRSZ if value != 0 => {
                 return Err(Error::BadRelocations);
@@ -236,9 +247,11 @@ fn relocations(
         }
         at += DYN_SIZE;
     }
+
     if entry_size != RELA_SIZE || !table_size.is_multiple_of(RELA_SIZE) {
         return Err(Error::BadRelocations);
     }
+
     if table_size == 0 {
         return Ok(Vec::new());
     }
@@ -250,6 +263,7 @@ fn relocations(
         .map(|s| s.offset + (table - s.vaddr))
         .ok_or(Error::BadRelocations)?;
     let mut found = Vec::new();
+
     for i in 0..table_size / RELA_SIZE {
         let entry = add(from, i * RELA_SIZE)?;
         let target = u64_at(file, entry)?;
@@ -258,6 +272,7 @@ fn relocations(
         let inside = segments
             .iter()
             .any(|s| s.vaddr <= target && target.checked_add(8) <= s.vaddr.checked_add(s.mem_size));
+
         if info != R_X86_64_RELATIVE || !inside {
             return Err(Error::BadRelocation(i));
         }
@@ -275,6 +290,7 @@ fn relocations(
 pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
     let ident_ok = file.get(..7) == Some(&[0x7f, b'E', b'L', b'F', 2, 1, 1][..]);
     let image_type = u16_at(file, 16)?;
+
     if !ident_ok
         || !matches!(image_type, ET_EXEC | ET_DYN)
         || u16_at(file, 18)? != EM_X86_64
@@ -282,6 +298,7 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
     {
         return Err(Error::BadHeader);
     }
+
     let entry = u64_at(file, 24)?;
     let ph_offset = u64_at(file, 32)?;
     let ph_size = u64::from(u16_at(file, 54)?);
@@ -293,6 +310,7 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
     let mut segments: Vec<Segment> = Vec::new();
     let mut versions = Vec::new();
     let mut dynamic = Vec::new();
+
     for i in 0..ph_count {
         let ph = add(ph_offset, i * ph_size)?;
         let kind = u32_at(file, ph)?;
@@ -302,15 +320,18 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
         let file_size = u64_at(file, add(ph, 32)?)?;
         let mem_size = u64_at(file, add(ph, 40)?)?;
         let align = u64_at(file, add(ph, 48)?)?;
+
         match kind {
             PT_DYNAMIC if image_type == ET_DYN => dynamic.push((offset, file_size)),
             PT_INTERP | PT_DYNAMIC | PT_TLS => return Err(Error::ForbiddenSegment(kind)),
             PT_NOTE => versions.extend(notes(file, offset, file_size, align)?),
+
             PT_LOAD => {
                 let index = segments.len();
                 let in_file = offset
                     .checked_add(file_size)
                     .is_some_and(|e| e <= file.len() as u64);
+
                 if file_size > mem_size || !in_file {
                     return Err(Error::BadSegment(index));
                 }
@@ -319,12 +340,14 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
                 }
                 // The kernel range runs to the top of the address space.
                 let end = u128::from(vaddr) + u128::from(mem_size);
+
                 if vaddr < range_start || end > 1 << 64 {
                     return Err(Error::OutsideKernelRange(index));
                 }
                 if flags & PF_W != 0 && flags & PF_X != 0 {
                     return Err(Error::WritableAndExecutable(index));
                 }
+
                 segments.push(Segment {
                     vaddr,
                     mem_size,
@@ -333,9 +356,11 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
                     flags,
                 });
             }
+
             _ => {}
         }
     }
+
     if segments.is_empty() {
         return Err(Error::NoLoadSegment);
     }
@@ -348,6 +373,7 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
             }
         }
     }
+
     let executable = segments
         .iter()
         .any(|s| s.flags & PF_X != 0 && s.vaddr <= entry && entry - s.vaddr < s.mem_size);
@@ -363,11 +389,13 @@ pub fn check(file: &[u8], range_start: u64) -> Result<Kernel, Error> {
     if version.0 != VERSION_MAJOR {
         return Err(Error::WrongVersion(version.0, version.1));
     }
+
     let relocations = match (image_type, &dynamic[..]) {
         (ET_EXEC, _) => Vec::new(),
         (_, &[(offset, size)]) => relocations(file, offset, size, &segments)?,
         (_, all) => return Err(Error::DynamicSegments(all.len())),
     };
+
     Ok(Kernel {
         entry,
         segments,

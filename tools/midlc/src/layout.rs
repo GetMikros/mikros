@@ -72,6 +72,7 @@ impl Layout<'_> {
             Type::Bool => (1, 1),
             Type::Int(int) => (int.size(), int.size()),
             Type::F32 => (4, 4),
+
             Type::F64 => (8, 8),
             Type::String { .. } | Type::Vector { .. } => (16, 8),
             Type::Array { element, len } => {
@@ -79,12 +80,14 @@ impl Layout<'_> {
                 (s.size * len, s.align)
             }
             Type::Handle { .. } | Type::Endpoint { .. } => (4, 4),
+
             Type::Named { name, optional } => match self.decl(name) {
                 DeclKind::Struct(_) if *optional => (8, 8),
                 DeclKind::Struct(fields) => {
                     let s = self.struct_shape(fields).0;
                     (s.size, s.align)
                 }
+
                 DeclKind::Enum { underlying, .. } | DeclKind::Bits { underlying, .. } => {
                     (underlying.size(), underlying.size())
                 }
@@ -105,6 +108,7 @@ impl Layout<'_> {
             size += s.size;
             align = align.max(s.align);
         }
+
         (
             Shape {
                 size: size.next_multiple_of(align),
@@ -127,6 +131,7 @@ impl Layout<'_> {
                 bytes: pad8(*max)?,
                 handles: 0,
             },
+
             Type::Vector { element, max, .. } => {
                 let elements = Max {
                     bytes: pad8(self.shape(element).size.checked_mul(*max)?)?,
@@ -135,10 +140,12 @@ impl Layout<'_> {
                 elements.plus(self.max_in(element, open)?.times(*max)?)?
             }
             Type::Array { element, len } => self.max_in(element, open)?.times(*len)?,
+
             Type::Handle { .. } | Type::Endpoint { .. } => Max {
                 bytes: 0,
                 handles: 1,
             },
+
             Type::Named { name, optional } => {
                 if open.contains(name) {
                     return None;
@@ -159,12 +166,14 @@ impl Layout<'_> {
             }
             .plus(self.max_in(ty, open)?)
         };
+
         Some(match self.decl(name) {
             DeclKind::Struct(fields) => {
                 let mut max = Max::ZERO;
                 for f in fields {
                     max = max.plus(self.max_in(&f.ty, open)?)?;
                 }
+
                 if optional {
                     let shape = self.struct_shape(fields).0;
                     max = max.plus(Max {
@@ -175,6 +184,7 @@ impl Layout<'_> {
                 max
             }
             DeclKind::Enum { .. } | DeclKind::Bits { .. } => Max::ZERO,
+
             DeclKind::Union { members, .. } => {
                 let mut max = Max::ZERO;
                 for m in members {
@@ -182,6 +192,7 @@ impl Layout<'_> {
                 }
                 max
             }
+
             DeclKind::Table(members) => {
                 let highest = members.iter().map(|m| m.ordinal).max().unwrap_or(0);
                 let mut max = Max {
@@ -193,6 +204,7 @@ impl Layout<'_> {
                 }
                 max
             }
+
             _ => unreachable!("only data types are named as types"),
         })
     }
@@ -209,12 +221,14 @@ impl Layout<'_> {
                 self.carries_in(element, open)
             }
             Type::Handle { .. } | Type::Endpoint { .. } => true,
+
             Type::Named { name, .. } => {
                 // A type being looked at already adds nothing new.
                 if open.contains(name) {
                     return false;
                 }
                 open.push(name.clone());
+
                 let carries = match self.decl(name) {
                     DeclKind::Struct(fields) => fields.iter().any(|f| self.carries_in(&f.ty, open)),
                     DeclKind::Enum { .. } | DeclKind::Bits { .. } => false,
@@ -223,6 +237,7 @@ impl Layout<'_> {
                     }
                     _ => unreachable!("only data types are named as types"),
                 };
+
                 open.pop();
                 carries
             }
@@ -237,6 +252,7 @@ impl Layout<'_> {
             bytes: HEADER_SIZE.checked_add(pad8(inline)?)?,
             handles: 0,
         };
+
         for f in fields {
             max = max.plus(self.max(&f.ty)?)?;
         }
@@ -254,6 +270,7 @@ impl Layout<'_> {
         for f in response {
             results_max = results_max.plus(self.max(&f.ty)?)?;
         }
+
         let error_max = Max {
             bytes: pad8(self.shape(error).size)?,
             handles: 0,

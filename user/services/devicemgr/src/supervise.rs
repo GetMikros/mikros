@@ -14,12 +14,14 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
+
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::future::{Future, poll_fn};
 use core::pin::{Pin, pin};
 use core::task::{Poll, Waker};
+
 use mikros_manifest::{Driver, DriverKind, Need};
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, endpoints};
@@ -35,6 +37,7 @@ const WINDOW: i64 = 60_000_000_000;
 const TERMINATED: u32 = 1 << 4;
 const INFO_PROCESS: u32 = 2;
 const INFO_PROCESS_SIZE: usize = 0x28;
+
 /// How long a driver that is called `Stop` has before it is terminated,
 /// and how long it has when its disk is ejected.
 const STOP_LIMIT: i64 = 5_000_000_000;
@@ -53,6 +56,7 @@ pub struct Manager {
     /// the service manager gives its `/system`.
     pub drivers: RefCell<Vec<Driver>>,
     pub starter: Starter,
+
     pub registrar: Option<RegistrarAsyncClient>,
     pub service_ids: ServiceIds,
     /// The device names given and registered.
@@ -64,6 +68,7 @@ pub struct Manager {
     /// The `AcpiNvs` and `Reserved` ranges of the memory map, as start
     /// and size, adjacent ones merged, in ascending order.
     pub firmware_memory: Vec<(u64, u64)>,
+
     /// The `Reserved` and `FirmwareRuntimeMmio` ranges, and the
     /// `AcpiReclaimable` and `AcpiNvs` ones, of the memory map, alike, and
     /// the device memory that ACPI tables name (MIKSPEC-0011.R34).
@@ -73,6 +78,7 @@ pub struct Manager {
     /// Whether the last kind of shutdown set through
     /// `mikros.driver.Shutdown` was a power-off.
     pub power_off: Cell<bool>,
+
     /// The boot framebuffer while its PCI function is expected, or once
     /// that function has it.
     pub boot_display: Option<crate::boot_display::BootDisplay>,
@@ -135,12 +141,14 @@ impl Done {
 /// are removed.
 pub async fn supervise(m: Rc<Manager>, id: u64) {
     let mut restarts = VecDeque::new();
+
     loop {
         let Some(driver) = bound_driver(&m, id) else {
             return;
         };
         let driver = &driver;
         let name = &driver.name;
+
         let (prepared, parent, hardware_ids, framebuffer) = match m.devices.borrow().get(id) {
             Some(device) => (
                 m.starter.prepare(device, driver),
@@ -150,12 +158,14 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             ),
             None => return,
         };
+
         let did_not_start = |why: &str| {
             mikros_rt::log!(
                 Error,
                 "device-manager: driver {name} for device {id} did not start: {why}"
             );
         };
+
         let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(why) => return did_not_start(&why),
@@ -163,10 +173,12 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
         if driver.kind == DriverKind::Normal {
             take_boot_framebuffer(&m, id).await;
         }
+
         let bus = match parent {
             None => None,
             Some(parent) => {
                 let dma = driver.needs.contains(&Need::Dma);
+
                 match connect_child(&m, parent, id, dma).await {
                     Ok(bus) => Some(bus),
                     Err(why) => {
@@ -177,6 +189,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
                 }
             }
         };
+
         // Nothing may draw on the framebuffer while the bus that has its
         // PCI function is first sized.
         if m.boot_display.as_ref().is_some_and(|boot| boot.host == id) {
@@ -187,6 +200,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             Err(why) => return did_not_start(&why),
         };
         let pid = spawned.pid;
+
         let removing = match m.devices.borrow_mut().get_mut(id) {
             Some(device) => {
                 device.pid = Some(pid);
@@ -199,6 +213,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             m.starter.kill(pid).await;
             return;
         }
+
         let Ok((manager, manager_server)) = endpoints::<DeviceManager>() else {
             m.starter.kill(pid).await;
             return did_not_start("creating its DeviceManager channel failed");
@@ -206,6 +221,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
         let served = Rc::new(Done::default());
         let serve = serve::serve(m.clone(), id, manager_server, served.clone());
         m.spawner.spawn(serve);
+
         let start = match m.devices.borrow_mut().get_mut(id) {
             Some(device) => {
                 device.starts += 1;
@@ -213,6 +229,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             }
             None => 0,
         };
+
         let deadline = now().saturating_add(READD_LIMIT);
         m.spawner.spawn(forget_kept(m.clone(), id, start, deadline));
         let started = m
@@ -224,6 +241,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
         if matches!(started, Started::Yes | Started::Declined(_)) {
             boot_framebuffer_fallback(&m, id);
         }
+
         match started {
             Started::Yes => {
                 mikros_rt::log!(
@@ -232,6 +250,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
                 );
                 mikros_rt::diag!("device-manager: start {start} of driver {name} for device {id}");
             }
+
             Started::Declined(status) => {
                 mikros_rt::log!(
                     Error,
@@ -242,6 +261,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
                 remove_children(&m, id).await;
                 return;
             }
+
             Started::Closed => {
                 mikros_rt::log!(
                     Error,
@@ -250,6 +270,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
                 m.starter.kill(pid).await;
             }
         }
+
         let ended = exited(&m.reactor, &spawned.process).await;
         served.wait().await;
         let (removing, stopped) = match m.devices.borrow_mut().get_mut(id) {
@@ -260,6 +281,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             }
             None => (true, false),
         };
+
         if stopped && !removing {
             mikros_rt::log!(
                 Info,
@@ -267,6 +289,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             );
             return;
         }
+
         if removing {
             mikros_rt::log!(
                 Info,
@@ -275,12 +298,14 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             mikros_rt::diag!("device-manager: driver {name} for device {id} ended as {ended:?}");
             return;
         }
+
         // Stopped for the normal driver now bound to the device, which
         // starts next.
         let taken_over = match m.devices.borrow_mut().get_mut(id) {
             Some(device) => core::mem::take(&mut device.taken_over),
             None => false,
         };
+
         if taken_over {
             mikros_rt::log!(
                 Info,
@@ -289,6 +314,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             restarts.clear();
             continue;
         }
+
         match ended {
             Some((code, signal)) => mikros_rt::log!(
                 Error,
@@ -299,6 +325,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
                 "device-manager: driver {name} for device {id} terminated"
             ),
         }
+
         if !may_restart(&mut restarts) {
             mikros_rt::log!(
                 Error,
@@ -308,6 +335,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             remove_children(&m, id).await;
             return;
         }
+
         {
             let mut devices = m.devices.borrow_mut();
             let next = devices.get(id).map_or(0, |d| d.starts + 1);
@@ -316,6 +344,7 @@ pub async fn supervise(m: Rc<Manager>, id: u64) {
             );
             devices.keep_children(id, next);
         }
+
         if !reset(&m, id).await {
             m.devices.borrow_mut().fail(id);
             remove_children(&m, id).await;
@@ -344,6 +373,7 @@ async fn forget_kept(m: Rc<Manager>, id: u64, start: u64, deadline: i64) {
         return;
     }
     let _ = m.reactor.sleep_until(deadline).await;
+
     let kept = m.devices.borrow().kept_children(id, start);
     for child in kept {
         mikros_rt::log!(
@@ -362,15 +392,18 @@ async fn forget_kept(m: Rc<Manager>, id: u64, start: u64, deadline: i64) {
 pub async fn reconnect(m: Rc<Manager>, id: u64) {
     let (parent, client, pid, dma) = {
         let devices = m.devices.borrow();
+
         let Some(device) = devices.get(id) else {
             return;
         };
         let dma = bound_driver(&m, id).is_some_and(|d| d.needs.contains(&Need::Dma));
         (device.parent, device.client.clone(), device.pid, dma)
     };
+
     let (Some(parent), Some(client)) = (parent, client) else {
         return;
     };
+
     let reconnected = match connect_child(&m, parent, id, dma).await {
         Ok(bus) => match client.reconnect(bus).await {
             Ok(Ok(_)) => Ok(()),
@@ -379,6 +412,7 @@ pub async fn reconnect(m: Rc<Manager>, id: u64) {
         },
         Err(why) => Err(format!("ConnectChild failed: {why}")),
     };
+
     match reconnected {
         Ok(()) => mikros_rt::log!(Info, "device-manager: reconnected device {id}"),
         Err(why) => {
@@ -386,6 +420,7 @@ pub async fn reconnect(m: Rc<Manager>, id: u64) {
                 Error,
                 "device-manager: reconnecting device {id} failed: {why}"
             );
+
             if let Some(pid) = pid {
                 m.starter.kill(pid).await;
             }
@@ -410,6 +445,7 @@ pub fn remove_within(m: Rc<Manager>, id: u64, limit: i64) -> Pin<Box<dyn Future<
         for child in children {
             remove_within(m.clone(), child, limit).await;
         }
+
         let (client, pid) = match m.devices.borrow_mut().get_mut(id) {
             Some(device) => {
                 device.removing = true;
@@ -418,6 +454,7 @@ pub fn remove_within(m: Rc<Manager>, id: u64, limit: i64) -> Pin<Box<dyn Future<
             None => return,
         };
         stop_within(&m, client, pid, limit).await;
+
         // Devices that the driver added after the others were listed,
         // until it stopped.
         loop {
@@ -429,6 +466,7 @@ pub fn remove_within(m: Rc<Manager>, id: u64, limit: i64) -> Pin<Box<dyn Future<
                 remove_within(m.clone(), child, limit).await;
             }
         }
+
         let volume = m
             .devices
             .borrow()
@@ -458,6 +496,7 @@ pub async fn stop_within(
         let deadline = now().saturating_add(limit);
         first(client.stop(), m.reactor.sleep_until(deadline)).await;
     }
+
     if let Some(pid) = pid {
         m.starter.kill(pid).await;
     }
@@ -486,6 +525,7 @@ async fn connect_child(
         .borrow()
         .get(parent)
         .and_then(|p| p.client.clone());
+
     let client = client.ok_or_else(|| String::from("its parent has no driver"))?;
     let (ours, theirs) = channel()?;
     match client.connect_child(id, theirs, dma).await {
@@ -520,12 +560,14 @@ fn boot_framebuffer_fallback(m: &Rc<Manager>, id: u64) {
     else {
         return;
     };
+
     boot.given.set(Given::Platform);
     mikros_rt::log!(
         Info,
         "device-manager: {} was not added, so the framebuffer gets a device of its own",
         boot.name
     );
+
     let added = {
         let mut devices = m.devices.borrow_mut();
         let added = devices.add(
@@ -535,10 +577,12 @@ fn boot_framebuffer_fallback(m: &Rc<Manager>, id: u64) {
             None,
             Vec::new(),
         );
+
         devices
             .bind_device(added, &m.drivers.borrow())
             .then_some(added)
     };
+
     if let Some(added) = added {
         m.spawner.spawn(supervise(m.clone(), added));
     }
@@ -552,6 +596,7 @@ async fn take_boot_framebuffer(m: &Rc<Manager>, id: u64) {
     let Some((base, size)) = m.framebuffer_range else {
         return;
     };
+
     let platform = {
         let devices = m.devices.borrow();
         let holds = devices
@@ -561,6 +606,7 @@ async fn take_boot_framebuffer(m: &Rc<Manager>, id: u64) {
             .with_hardware_id(PLATFORM_BOOT_FRAMEBUFFER)
             .filter(|&platform| holds && platform != id)
     };
+
     if let Some(platform) = platform {
         mikros_rt::log!(
             Info,
@@ -577,6 +623,7 @@ fn mmio_holds(resource: &OwnedHandle, base: u64, size: u64) -> bool {
     const KIND_MMIO: u32 = 1;
     let mut record = [0u8; 24];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -587,6 +634,7 @@ fn mmio_holds(resource: &OwnedHandle, base: u64, size: u64) -> bool {
             &mut len,
         )
     };
+
     if status != mikros_rt::OK || len < record.len() as u64 {
         return false;
     }
@@ -609,6 +657,7 @@ fn may_restart(restarts: &mut VecDeque<i64>) -> bool {
     while restarts.front().is_some_and(|&t| now - t >= WINDOW) {
         restarts.pop_front();
     }
+
     if restarts.len() >= RESTARTS_MAX {
         return false;
     }
@@ -628,6 +677,7 @@ async fn reset(m: &Manager, id: u64) -> bool {
         };
         (parent, devices.get(parent).and_then(|p| p.client.clone()))
     };
+
     let reset = match client {
         Some(client) => client.reset_child(id).await,
         None => {
@@ -638,6 +688,7 @@ async fn reset(m: &Manager, id: u64) -> bool {
             return false;
         }
     };
+
     match reset {
         Ok(Ok(_)) => {
             mikros_rt::log!(
@@ -646,6 +697,7 @@ async fn reset(m: &Manager, id: u64) -> bool {
             );
             true
         }
+
         Ok(Err(Status::NotSupported)) => {
             mikros_rt::log!(
                 Info,
@@ -653,6 +705,7 @@ async fn reset(m: &Manager, id: u64) -> bool {
             );
             true
         }
+
         failed => {
             mikros_rt::log!(
                 Error,
@@ -670,6 +723,7 @@ async fn exited(reactor: &Reactor, process: &OwnedHandle) -> Option<(i64, u32)> 
     reactor.signals(process.raw(), TERMINATED).await.ok()?;
     let mut record = [0u8; INFO_PROCESS_SIZE];
     let mut len = 0;
+
     // SAFETY: the pointers describe `record` and `len`.
     let status = unsafe {
         sys::object_get_info(
@@ -680,6 +734,7 @@ async fn exited(reactor: &Reactor, process: &OwnedHandle) -> Option<(i64, u32)> 
             &mut len,
         )
     };
+
     if status != mikros_rt::OK {
         return None;
     }

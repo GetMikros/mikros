@@ -17,6 +17,7 @@ enum Op {
     Supply(u8),
     Fail(u8, u8),
     Remove(u8),
+
     Write(u8),
     Begin(u8, u8),
     End(u8, u8, bool),
@@ -52,6 +53,7 @@ fuzz_target!(|input: Input| {
         p = p.stable();
     }
     let mut pages = [Page::default(); PAGES as usize];
+
     let mut generation = 0;
     let (mut revoked, mut gone) = (false, false);
     // The outstanding writebacks, which never overlap: their ranges,
@@ -61,6 +63,7 @@ fuzz_target!(|input: Input| {
         let first = u64::from(a) % PAGES;
         (first, (first + u64::from(b) % 8).min(PAGES))
     };
+
     for op in input.ops.iter().take(256) {
         match *op {
             Op::Access(i) => {
@@ -69,6 +72,7 @@ fuzz_target!(|input: Input| {
                 if m.present {
                     continue;
                 }
+
                 let expected = if revoked {
                     Absent::Revoked
                 } else if m.failed || gone {
@@ -81,10 +85,12 @@ fuzz_target!(|input: Input| {
                 };
                 assert_eq!(p.absent(i), Ok(expected));
             }
+
             Op::Supply(i) => {
                 let i = u64::from(i) % PAGES;
                 let m = &mut pages[i as usize];
                 let result = p.supply(i);
+
                 if revoked {
                     assert_eq!(result, Err(Error::AccessDenied));
                 } else if m.present {
@@ -95,6 +101,7 @@ fuzz_target!(|input: Input| {
                     generation += 1;
                 }
             }
+
             Op::Fail(a, b) => {
                 let (first, end) = range(a, b);
                 assert_eq!(p.fail(first, end), Ok(()));
@@ -105,6 +112,7 @@ fuzz_target!(|input: Input| {
                     }
                 }
             }
+
             Op::Remove(i) => {
                 let i = u64::from(i) % PAGES;
                 if !pages[i as usize].present {
@@ -116,12 +124,14 @@ fuzz_target!(|input: Input| {
                 m.present = false;
                 m.dirty &= recorded;
             }
+
             Op::Write(i) => {
                 let i = u64::from(i) % PAGES;
                 if !pages[i as usize].present {
                     continue;
                 }
                 assert_eq!(p.written(i), Ok(()));
+
                 if track {
                     pages[i as usize].dirty = true;
                     if let Some(w) = writebacks.iter_mut().find(|w| w.2.contains_key(&i)) {
@@ -129,6 +139,7 @@ fuzz_target!(|input: Input| {
                     }
                 }
             }
+
             Op::Begin(a, b) => {
                 let (first, end) = range(a, b);
                 let result = p.writeback_begin(first, end);
@@ -137,6 +148,7 @@ fuzz_target!(|input: Input| {
                 } else if writebacks
                     .iter()
                     .any(|w| (w.0 < end && first < w.1) || (w.0, w.1) == (first, end))
+
                 {
                     assert_eq!(result, Err(Error::BadState));
                 } else {
@@ -148,15 +160,18 @@ fuzz_target!(|input: Input| {
                     writebacks.push((first, end, recorded, BTreeSet::new()));
                 }
             }
+
             Op::End(a, b, persisted) => {
                 let (first, end) = range(a, b);
                 let result = p.writeback_end(first, end, persisted);
                 let at = writebacks.iter().position(|w| w.0 == first && w.1 == end);
+
                 if !track {
                     assert_eq!(result, Err(Error::NotSupported));
                 } else if let Some(at) = at {
                     assert_eq!(result, Ok(()));
                     let (_, _, recorded, written) = writebacks.remove(at);
+
                     if persisted {
                         for (i, g) in recorded {
                             let m = &mut pages[i as usize];
@@ -169,6 +184,7 @@ fuzz_target!(|input: Input| {
                     assert_eq!(result, Err(Error::BadState));
                 }
             }
+
             Op::Discard(a, b) => {
                 let (first, end) = range(a, b);
                 let result = p.discard_begin(first, end);
@@ -177,6 +193,7 @@ fuzz_target!(|input: Input| {
                     continue;
                 }
                 assert_eq!(result, Ok(()));
+
                 for i in first..end {
                     let m = &mut pages[i as usize];
                     if m.present {
@@ -187,6 +204,7 @@ fuzz_target!(|input: Input| {
                 }
                 p.discard_done(first, end);
             }
+
             Op::PagerGone => {
                 p.pager_gone();
                 gone = true;
@@ -194,6 +212,7 @@ fuzz_target!(|input: Input| {
                     m.requested = false;
                 }
             }
+
             Op::Revoke => {
                 p.revoke();
                 revoked = true;
@@ -202,6 +221,7 @@ fuzz_target!(|input: Input| {
                 }
             }
         }
+
         assert_eq!(p.revoked(), revoked);
         for (i, m) in pages.iter().enumerate() {
             let i = i as u64;
@@ -214,6 +234,7 @@ fuzz_target!(|input: Input| {
                 assert_eq!(p.writable_without_fault(i), m.dirty && !pending);
             }
         }
+
         let dirty: Vec<u64> = p.dirty_ranges(0, PAGES).unwrap().iter().flat_map(|&(a, b)| a..b).collect();
         let expected: Vec<u64> = (0..PAGES).filter(|&i| pages[i as usize].dirty).collect();
         assert_eq!(dirty, expected);

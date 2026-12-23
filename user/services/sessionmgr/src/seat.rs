@@ -1,14 +1,17 @@
 //! The seat: the displays and the input devices that the session manager
-//! opens and gives through `Seat` to their owner, the compositor while
-//! one runs and otherwise the text console, with the screen that it
-//! shows. Each connection is opened with a revocation event of its own;
-//! to change the owner, the session manager signals those events, which
-//! make the drivers close the connections, and opens and gives new ones
-//! to the new owner (MIKSPEC-0066.R2). Screens are numbered after the
-//! function keys: with a desktop installed, screen 1 is the desktop and
-//! screens 2 to 7 are the text consoles 1 to 6; otherwise screens 1 to 6
-//! are the text consoles (MIKSPEC-0066.R12, MIKSPEC-0057.R23).
+//! opens and gives through `Seat` to their owner, which is the owner of the
+//! screen that is shown: of screen 1, with a desktop installed, the
+//! compositor of a user's session while one runs, else the compositor in
+//! greeter mode while it runs, else the text console, and of every other
+//! screen the text console (MIKSPEC-0066.R43). Each connection is opened
+//! with a revocation event of its own; to change the owner, the session
+//! manager signals those events, which make the drivers close the
+//! connections, and opens and gives new ones to the new owner. Screens are
+//! numbered after the function keys: with a desktop installed, screen 1 is
+//! the desktop and screens 2 to 7 are the text consoles 1 to 6; otherwise
+//! screens 1 to 6 are the text consoles (MIKSPEC-0066.R45).
 
+use crate::authorize::Requests;
 use crate::{SECOND, now};
 use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
@@ -16,6 +19,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use mikros_rt::exec::Reactor;
+
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::gpu::{
@@ -31,6 +35,7 @@ const INPUT: &str = "device.input";
 /// How often the devices are looked for, so that those added later, or
 /// again after their driver restarted, reach the owner.
 const POLL: i64 = SECOND;
+
 /// How long, and how often, a device is opened again while the
 /// connection of the previous owner is still being closed.
 const REOPEN_FOR: i64 = 2 * SECOND;
@@ -40,11 +45,12 @@ const REOPEN_EVERY: i64 = SECOND / 20;
 const SIGNALED: u32 = 1 << 3;
 const SAME_RIGHTS: u32 = 1 << 31;
 
-/// Who owns the seat.
+/// Who owns the seat, as the screen that is shown says (MIKSPEC-0066.R43).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
     Console,
-    Compositor,
+    Greeter,
+    Desktop,
 }
 
 impl Owner {
@@ -52,7 +58,8 @@ impl Owner {
     fn name(self) -> &'static str {
         match self {
             Owner::Console => "console",
-            Owner::Compositor => "compositor",
+            Owner::Greeter => "greeter",
+            Owner::Desktop => "desktop",
         }
     }
 }
@@ -64,11 +71,16 @@ pub struct Seats {
     /// Whether a desktop is installed, which gives it screen 1.
     desktop: bool,
     console: Rc<SeatAsyncClient>,
-    compositor: RefCell<Option<Rc<SeatAsyncClient>>>,
+
+    /// The `Seat` channels of the compositor in greeter mode and of the
+    /// compositor of a user's session, while they run.
+    greeter: RefCell<Option<Rc<SeatAsyncClient>>>,
+    desktop_seat: RefCell<Option<Rc<SeatAsyncClient>>>,
     owner: Cell<Owner>,
     /// The revocation events of the connections given to the owner, and
     /// the instances they are of.
     leases: RefCell<Vec<OwnedHandle>>,
+
     displays: RefCell<BTreeSet<String>>,
     inputs: RefCell<BTreeSet<String>>,
     /// Counts the changes of owner, so that giving devices to an earlier
@@ -76,6 +88,14 @@ pub struct Seats {
     generation: Cell<u64>,
     /// Whether devices are being given, which happens once at a time.
     giving: Cell<bool>,
+
+    /// Whether the console has the seat for a question, which a
+    /// compositor that starts meanwhile does not take.
+    lent: Cell<bool>,
+    /// The screen that is shown, which the session manager sets when it
+    /// switches and the owner sets when it changes the screen itself
+    /// (MIKSPEC-0066.R43).
+    shown: Cell<u8>,
 }
 
 impl Seats {
@@ -88,26 +108,67 @@ impl Seats {
         console: SeatAsyncClient,
     ) -> Rc<Seats> {
         let _ = console.set_screen(1 + u8::from(desktop));
+
         Rc::new(Seats {
             directory,
             reactor,
             desktop,
             console: Rc::new(console),
-            compositor: RefCell::new(None),
+            greeter: RefCell::new(None),
+            desktop_seat: RefCell::new(None),
             owner: Cell::new(Owner::Console),
+
             leases: RefCell::new(Vec::new()),
             displays: RefCell::new(BTreeSet::new()),
             inputs: RefCell::new(BTreeSet::new()),
             generation: Cell::new(0),
             giving: Cell::new(false),
+            lent: Cell::new(false),
+            shown: Cell::new(1),
         })
     }
 
     fn seat(&self, owner: Owner) -> Option<Rc<SeatAsyncClient>> {
         match owner {
             Owner::Console => Some(self.console.clone()),
-            Owner::Compositor => self.compositor.borrow().clone(),
+            Owner::Greeter => self.greeter.borrow().clone(),
+            Owner::Desktop => self.desktop_seat.borrow().clone(),
         }
+    }
+
+    /// The owner of `screen` now (MIKSPEC-0066.R43): of screen 1, when a
+    /// desktop is installed, the compositor of a user's session while one
+    /// runs, else the compositor in greeter mode while it runs, and
+    /// otherwise, and for every other screen, the text console.
+    fn owner_of(&self, screen: u8) -> Owner {
+        if !self.desktop || screen != 1 {
+            Owner::Console
+        } else if self.desktop_seat.borrow().is_some() {
+            Owner::Desktop
+        } else if self.greeter.borrow().is_some() {
+            Owner::Greeter
+        } else {
+            Owner::Console
+        }
+    }
+
+    /// Makes the owner of the screen that is shown the owner, when it is
+    /// not yet, unless the console has the seat for a question.
+    async fn refresh(&self) {
+        let owner = self.owner_of(self.shown.get());
+        if self.lent.get() || self.owner.get() == owner {
+            return;
+        }
+        self.give(owner).await;
+        if owner == Owner::Console {
+            let _ = self.console.set_screen(self.shown.get());
+        }
+    }
+
+    /// Whether a compositor runs, the one of a user's session or the one in
+    /// greeter mode.
+    pub fn compositor_runs(&self) -> bool {
+        self.desktop_seat.borrow().is_some() || self.greeter.borrow().is_some()
     }
 
     /// Makes `owner` the owner: revokes the connections of the previous
@@ -116,6 +177,7 @@ impl Seats {
         for lease in self.leases.borrow_mut().drain(..) {
             let _ = objects::signal(lease.raw(), 0, SIGNALED);
         }
+
         self.displays.borrow_mut().clear();
         self.inputs.borrow_mut().clear();
         self.owner.set(owner);
@@ -129,49 +191,69 @@ impl Seats {
         self.desktop
     }
 
-    /// Makes `seat` the compositor's, and the compositor the owner.
-    pub async fn set_compositor(&self, seat: Rc<SeatAsyncClient>) {
-        *self.compositor.borrow_mut() = Some(seat);
-        self.give(Owner::Compositor).await;
+    /// Makes `seat` the seat of the compositor in greeter mode, which owns
+    /// the seat while screen 1 is shown and no compositor of a user's
+    /// session runs.
+    pub async fn set_greeter(&self, seat: Rc<SeatAsyncClient>) {
+        *self.greeter.borrow_mut() = Some(seat);
+        self.refresh().await;
     }
 
-    /// Once the compositor of `seat` has exited, makes the text console
-    /// the owner on `screen`, unless another compositor has the seat
-    /// meanwhile.
-    pub async fn release_compositor(&self, seat: &Rc<SeatAsyncClient>, screen: u8) {
-        let same = self
-            .compositor
-            .borrow()
-            .as_ref()
-            .is_some_and(|current| Rc::ptr_eq(current, seat));
-        if !same {
+    /// Makes `seat` the seat of the compositor of a user's session, and
+    /// switches to the desktop's screen, which it owns: the compositor in
+    /// greeter mode loses its displays and input devices when it runs
+    /// (MIKSPEC-0066.R43).
+    pub async fn set_desktop(&self, seat: Rc<SeatAsyncClient>) {
+        *self.desktop_seat.borrow_mut() = Some(seat);
+        self.shown.set(1);
+        self.lent.set(false);
+        self.refresh().await;
+    }
+
+    /// Once the compositor in greeter mode of `seat` has exited, finds the
+    /// owner of the screen that is shown again.
+    pub async fn release_greeter(&self, seat: &Rc<SeatAsyncClient>) {
+        if !same(&self.greeter, seat) {
             return;
         }
-        *self.compositor.borrow_mut() = None;
-        if self.owner.get() == Owner::Compositor {
-            self.give(Owner::Console).await;
-            let _ = self.console.set_screen(screen);
-        }
+        *self.greeter.borrow_mut() = None;
+        self.refresh().await;
     }
 
-    /// Makes the text console the owner on `screen` while it asks a
-    /// question, when the compositor owns the seat: whether it did
-    /// (MIKSPEC-0057.R37).
-    pub async fn lend_to_console(&self, screen: u8) -> bool {
-        if self.owner.get() != Owner::Compositor {
+    /// Once the compositor of a user's session of `seat` has exited, finds
+    /// the owner of the screen that is shown again, and when no compositor
+    /// runs shows `screen` in place of screen 1, if there is one.
+    pub async fn release_desktop(&self, seat: &Rc<SeatAsyncClient>, screen: Option<u8>) {
+        if !same(&self.desktop_seat, seat) {
+            return;
+        }
+        *self.desktop_seat.borrow_mut() = None;
+
+        if let Some(screen) = screen
+            && self.shown.get() == 1
+        {
+            self.shown.set(screen);
+        }
+        self.refresh().await;
+    }
+
+    /// Makes the text console the owner while it asks a question, when a
+    /// compositor owns the seat: whether it did. The screen that is shown
+    /// does not change (MIKSPEC-0066.R43, MIKSPEC-0057.R37).
+    pub async fn lend_to_console(&self) -> bool {
+        if self.owner.get() == Owner::Console {
             return false;
         }
+        self.lent.set(true);
         self.give(Owner::Console).await;
-        let _ = self.console.set_screen(screen);
         true
     }
 
-    /// Gives the seat back to the compositor after `lend_to_console`,
-    /// unless the compositor has exited or the seat changed owner since.
+    /// Gives the seat back to the owner of the screen that is shown after
+    /// `lend_to_console`, unless there is none.
     pub async fn give_back(&self) {
-        if self.owner.get() == Owner::Console && self.compositor.borrow().is_some() {
-            self.give(Owner::Compositor).await;
-        }
+        self.lent.set(false);
+        self.refresh().await;
     }
 
     /// The screen of text console `console`.
@@ -179,27 +261,31 @@ impl Seats {
         console + u8::from(self.desktop)
     }
 
-    /// Switches to `screen`, ignoring one that does not exist.
+    /// Switches to `screen`, ignoring one that does not exist: makes it the
+    /// screen that is shown, which makes its owner the owner, and tells the
+    /// text console which screen to show when it is the owner
+    /// (MIKSPEC-0057.R45).
     pub async fn switch(&self, screen: u8) {
         let first = self.console_screen(1);
-        if self.desktop && screen == 1 {
-            if self.compositor.borrow().is_none() {
-                mikros_rt::log!(Info, "sessionmgr: no desktop runs for screen 1");
-                return;
-            }
-            if self.owner.get() != Owner::Compositor {
-                self.give(Owner::Compositor).await;
-            }
-            return;
-        }
-        if !(first..first + 6).contains(&screen) {
+        if !(self.desktop && screen == 1) && !(first..first + 6).contains(&screen) {
             mikros_rt::log!(Info, "sessionmgr: there is no screen {screen}");
             return;
         }
-        if self.owner.get() != Owner::Console {
-            self.give(Owner::Console).await;
+
+        // A switch that the user asks for while the text console asks a
+        // question moves the devices to the owner of the screen
+        // (MIKSPEC-0057.R45); the question stays open.
+        self.shown.set(screen);
+        self.lent.set(false);
+
+        if self.owner_of(screen) == Owner::Console {
+            if self.owner.get() != Owner::Console {
+                self.give(Owner::Console).await;
+            }
+            let _ = self.console.set_screen(screen);
+        } else {
+            self.refresh().await;
         }
-        let _ = self.console.set_screen(screen);
     }
 
     /// Opens the displays and input devices that the owner has not been
@@ -209,6 +295,7 @@ impl Seats {
             let _ = self.reactor.sleep_until(now() + REOPEN_EVERY).await;
         }
         let generation = self.generation.get();
+
         let owner = self.owner.get();
         if let Some(seat) = self.seat(owner) {
             self.hand_out_displays(&seat, generation).await;
@@ -232,6 +319,7 @@ impl Seats {
             if !self.displays.borrow().is_empty() {
                 return;
             }
+
             let Some(device) = connect::<Gpu>(&self.directory, GPU, &instance).await else {
                 continue;
             };
@@ -241,6 +329,7 @@ impl Seats {
                 _ => continue,
             }
             let until = now() + REOPEN_FOR;
+
             let display = loop {
                 if self.generation.get() != generation {
                     return;
@@ -249,6 +338,7 @@ impl Seats {
                 else {
                     return;
                 };
+
                 match device.open_display(server, Some(revoke)).await {
                     Ok(Ok(_)) => break Some(display),
                     Ok(Err(Status::AlreadyExists)) if now() < until => {
@@ -260,10 +350,12 @@ impl Seats {
                     }
                 }
             };
+
             let Some(display) = display else { continue };
             if self.generation.get() != generation {
                 return;
             }
+
             match seat.add_display(instance.clone(), display) {
                 Ok(()) => mikros_rt::log!(
                     Info,
@@ -287,6 +379,7 @@ impl Seats {
             };
             let input = InputAsyncClient::new(input, self.reactor.clone());
             let until = now() + REOPEN_FOR;
+
             let device = loop {
                 if self.generation.get() != generation {
                     return;
@@ -295,6 +388,7 @@ impl Seats {
                 else {
                     return;
                 };
+
                 match input.open(server, Some(revoke)).await {
                     Ok(Ok(_)) => break Some(device),
                     Ok(Err(Status::AlreadyExists)) if now() < until => {
@@ -306,6 +400,7 @@ impl Seats {
                     }
                 }
             };
+
             let Some(device) = device else { continue };
             if self.generation.get() != generation {
                 return;
@@ -326,19 +421,61 @@ impl Seats {
         }
     }
 
+    /// The screen that is shown.
+    pub fn shown(&self) -> u8 {
+        self.shown.get()
+    }
+
     /// Switches screens as the owner of `seat` asks, until it closes it.
-    pub async fn switches(self: Rc<Self>, seat: Rc<SeatAsyncClient>) {
+    /// A request for screen 1 while no compositor runs makes the
+    /// compositor in greeter mode wanted, and is ignored while the text
+    /// console's login has taken over (MIKSPEC-0057.R45).
+    pub async fn switches(self: Rc<Self>, requests: Rc<Requests>, seat: Rc<SeatAsyncClient>) {
         while let Ok(event) = seat.next_event().await {
-            if let SeatEvent::OnSwitchRequested(e) = event {
-                self.switch(e.screen).await;
+            match event {
+                SeatEvent::OnSwitchRequested(e) => {
+                    let desktops = &requests.desktops;
+
+                    if self.desktop && e.screen == 1 && !self.compositor_runs() {
+                        if desktops.fallback.get() {
+                            mikros_rt::log!(Info, "sessionmgr: no desktop runs for screen 1");
+                            continue;
+                        }
+                        desktops.wanted.set(true);
+                        desktops.changed.wake_all();
+                    }
+                    self.switch(e.screen).await;
+                }
+
+                // The owner changed the screen by its own doing, such as
+                // the console moving among its consoles.
+                SeatEvent::OnScreenShown(e) if self.owns(&seat) => {
+                    self.shown.set(e.screen);
+                    mikros_rt::log!(Info, "sessionmgr: screen {} is shown", self.shown.get());
+                }
+                _ => {}
             }
         }
+    }
+
+    /// Whether `seat` is the seat of the owner now.
+    fn owns(&self, seat: &Rc<SeatAsyncClient>) -> bool {
+        self.seat(self.owner.get())
+            .is_some_and(|owner| Rc::ptr_eq(&owner, seat))
     }
 
     /// The console's seat, for its requests to switch.
     pub fn console(&self) -> Rc<SeatAsyncClient> {
         self.console.clone()
     }
+}
+
+/// Whether the slot `current` holds `seat`.
+fn same(current: &RefCell<Option<Rc<SeatAsyncClient>>>, seat: &Rc<SeatAsyncClient>) -> bool {
+    current
+        .borrow()
+        .as_ref()
+        .is_some_and(|current| Rc::ptr_eq(current, seat))
 }
 
 /// A new connection to the instance `instance` of `service`.

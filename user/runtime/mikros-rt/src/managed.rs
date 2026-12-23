@@ -37,6 +37,7 @@ pub enum Refused {
     Channel(__midl::Error),
     /// A message came out of order.
     Order,
+
     /// `Begin` named another version.
     Version,
     /// A count is over the limit, a batch goes past its count, or
@@ -75,6 +76,7 @@ pub async fn receive_async(
     mut handles_received: impl FnMut(&mut Vec<StartupHandle>),
 ) -> Result<Managed, Refused> {
     let server = BootstrapAsyncServer::new(bootstrap_end(bootstrap), reactor);
+
     let mut transfer = Transfer::new(server.next().await?)?;
     let mut told = false;
     loop {
@@ -112,6 +114,7 @@ impl Transfer {
             return Err(Refused::Order);
         };
         let header = begin.startup;
+
         // Batches can be larger than the static arena, so the allocator
         // needs the process handle from here on. On a refusal the
         // program ends before allocating again.
@@ -119,6 +122,7 @@ impl Transfer {
         if header.version != VERSION {
             return Err(Refused::Version);
         }
+
         if header.handle_count > COUNT_MAX || header.namespace_count > COUNT_MAX {
             return Err(Refused::Count);
         }
@@ -143,6 +147,7 @@ impl Transfer {
     fn accept(&mut self, request: BootstrapRequest) -> Result<Option<StartupHeader>, Refused> {
         match request {
             BootstrapRequest::Begin(_) => Err(Refused::Order),
+
             BootstrapRequest::Handles(batch) => {
                 if !self.namespace.is_empty() {
                     return Err(Refused::Order);
@@ -151,6 +156,7 @@ impl Transfer {
                 if count == 0 || batch.offset as usize != self.handles_received {
                     return Err(Refused::Offset);
                 }
+
                 if self.handles_received + count > self.handle_count as usize {
                     return Err(Refused::Count);
                 }
@@ -158,6 +164,7 @@ impl Transfer {
                 self.handles_received += count;
                 Ok(None)
             }
+
             BootstrapRequest::Namespace(batch) => {
                 if !self.handles_filled() {
                     return Err(Refused::Order);
@@ -166,6 +173,7 @@ impl Transfer {
                 append(&mut self.namespace, batch.offset, batch.entries, count)?;
                 Ok(None)
             }
+
             BootstrapRequest::Complete(_) => {
                 if !self.handles_filled() || self.namespace.len() != self.namespace_count as usize {
                     return Err(Refused::Count);
@@ -198,6 +206,7 @@ pub fn take_entry<'a>(
         .enumerate()
         .filter_map(|(at, e)| below(&e.path, path).map(|rest| (at, rest)))
         .max_by_key(|&(at, _)| namespace[at].path.trim_end_matches('/').len())?;
+
     Some((namespace.swap_remove(at).directory, rest))
 }
 

@@ -5,22 +5,26 @@
 use crate::pattern::Pattern;
 use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "path",
         Kind::Path,
         "with -c, the files and folders to store; with -x and -t, the entries to take",
     )],
+
     options: &[
         Opt::both("create", 'c', "create an archive of the paths"),
         Opt::both("extract", 'x', "extract every entry, or those named"),
         Opt::both("list", 't', "list every entry, or those named"),
+
         Opt::both(
             "file",
             'f',
             "the archive, - or none for standard input or output",
         )
         .takes("archive", Kind::File),
+
         Opt::both(
             "verbose",
             'v',
@@ -29,6 +33,7 @@ pub static COMMAND: Spec = Spec {
         Opt::both("directory", 'C', "create from or extract into this folder")
             .takes("folder", Kind::Folder),
         Opt::both("gzip", 'z', "compress the archive with gzip"),
+
         Opt::both(
             "keep-old-files",
             'k',
@@ -36,11 +41,13 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::long("exclude", "leave out the entries that match the pattern")
             .takes("pattern", Kind::Text),
+
         Opt::long(
             "json",
             "with -t, write the entries as a JSON array of objects",
         ),
     ],
+
     ..Spec::new(
         "tar",
         "Creates, extracts and lists tar archives. It writes pax archives, reads\n\
@@ -69,6 +76,7 @@ pub fn mode(run: &Run) -> Result<Mode, String> {
         .filter(|(name, _)| run.has(name))
         .map(|(_, mode)| *mode)
         .collect();
+
     let mode = match given[..] {
         [mode] => mode,
         _ => return Err("give one of -c, -x and -t".into()),
@@ -122,6 +130,7 @@ impl Select {
         }
         let path = plain(path);
         let mut taken = false;
+
         for (name, found) in &mut self.names {
             let inside = path
                 .strip_prefix(name.as_str())
@@ -141,6 +150,7 @@ impl Select {
             return false;
         }
         let parts: Vec<&str> = plain(path).split('/').collect();
+
         (0..parts.len()).any(|from| {
             (from + 1..=parts.len()).any(|to| {
                 let text = parts[from..to].join("/");
@@ -180,6 +190,7 @@ mod tests {
         assert!(mode(&run(&["-cx", "d"])).is_err());
         assert!(mode(&run(&["-x", "--json"])).is_err());
         assert!(mode(&run(&["-c"])).is_err());
+
         let r = run(&[
             "-cf",
             "-",
@@ -190,6 +201,7 @@ mod tests {
             "dir",
             "x",
         ]);
+
         assert_eq!(r.value("-f"), Some("-"));
         assert_eq!(r.values("--exclude"), ["*.o", "b"]);
         assert_eq!(r.value("-C"), Some("dir"));
@@ -201,6 +213,7 @@ mod tests {
         assert!(select.takes("dir"));
         assert!(select.takes("./dir/a/b"));
         assert!(!select.takes("dirt"));
+
         assert!(select.takes("f"));
         assert!(!select.takes("g"));
         assert_eq!(select.missing(), ["none"]);

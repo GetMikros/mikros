@@ -17,6 +17,7 @@ const KEYS: &[&str] = &[
     "spawned_by",
     "command",
 ];
+
 /// Where the binaries of commands lie.
 const COMMANDS: &str = "/system/bin/";
 /// The keys of an item of `namespace`.
@@ -32,6 +33,7 @@ pub struct Program {
     pub binary: String,
     pub permissions: Vec<String>,
     pub namespace: Vec<NamespaceEntry>,
+
     /// The app IDs of the processes that may start the program with its
     /// app ID.
     pub spawned_by: Vec<String>,
@@ -63,6 +65,7 @@ pub fn parse_program(file_name: &str, bytes: &[u8]) -> Result<ProgramManifest, E
     let required = |key| map.get(key).ok_or(error(&root, ErrorKind::Missing(key)));
     let app_id_node = required("app_id")?;
     let app_id = app_id_node.string()?;
+
     if !app_id.starts_with(SYSTEM_PREFIX) || app_id == CLI || app_id.starts_with(DRIVER_PREFIX) {
         return Err(error(app_id_node, ErrorKind::BadAppId));
     }
@@ -74,10 +77,12 @@ pub fn parse_program(file_name: &str, bytes: &[u8]) -> Result<ProgramManifest, E
     if !is_under_system(binary) {
         return Err(error(binary_node, ErrorKind::BadBinary));
     }
+
     let command = match map.get("command") {
         Some(node) => node.boolean()?,
         None => false,
     };
+
     if command {
         if !binary.starts_with(COMMANDS) {
             return Err(error(binary_node, ErrorKind::BadBinary));
@@ -88,16 +93,36 @@ pub fn parse_program(file_name: &str, bytes: &[u8]) -> Result<ProgramManifest, E
             }
         }
     }
+
     let namespace = namespace(map, &mut unknown)?;
     let program = Program {
         app_id: app_id.into(),
         binary: binary.into(),
-        permissions: crate::permissions(map)?,
+        permissions: permissions(map)?,
         namespace,
         spawned_by: strings(map, "spawned_by")?,
         command,
     };
     Ok(ProgramManifest { program, unknown })
+}
+
+/// The permissions of a program manifest: at most `MAX_GRANTS`, each of
+/// the scopes `system`, `admin` and `user` (MIKSPEC-0036.R54). Whether the
+/// `admin` and `user` ones may be registered is for `check_grant`, entry
+/// by entry.
+fn permissions(map: mikros_yaml::Map<'_>) -> Result<Vec<String>, Error> {
+    let items = list(map, "permissions")?;
+    if items.len() > crate::MAX_GRANTS {
+        return Err(error(&items[0], ErrorKind::TooManyPermissions));
+    }
+
+    for item in items {
+        let scope = item.string()?.split('.').next().unwrap_or_default();
+        if !matches!(scope, "system" | "admin" | "user") {
+            return Err(error(item, ErrorKind::BadScope));
+        }
+    }
+    crate::permissions(map)
 }
 
 /// The entries of `namespace` in `map`, none when it is absent, adding
@@ -107,6 +132,7 @@ pub(crate) fn namespace(
     unknown: &mut Vec<Unknown>,
 ) -> Result<Vec<NamespaceEntry>, Error> {
     let mut namespace = Vec::new();
+
     for item in list(map, "namespace")? {
         let entry = item.map()?;
         unknown.extend(unknown_keys(entry, NAMESPACE_KEYS));
@@ -116,6 +142,7 @@ pub(crate) fn namespace(
                 .ok_or(error(item, ErrorKind::Missing(key)))
                 .and_then(|n| n.string().map_err(Error::from))
         };
+
         namespace.push(NamespaceEntry {
             path: field("path")?.into(),
             rights: field("rights")?.into(),

@@ -5,6 +5,7 @@
 //! The release's components are compiled freestanding, with ACPICA's own
 //! C library routines, and with the release's headers copied and given a
 //! platform header for Mikros, `user/drivers/acpi/platform/acmikros.h`, as is
+
 //! the ACPI server's glue, `user/drivers/acpi/glue`, which gives what the server
 //! asks of ACPICA simple types; a change to any of these rebuilds the
 //! library. The operating system layer, the `AcpiOs`
@@ -31,6 +32,7 @@ const COMPONENTS: [&str; 9] = [
     "tables",
     "utilities",
 ];
+
 /// Files of those that only the debugger and the disassembler use.
 const LEFT_OUT: [&str; 1] = ["rsdump.c"];
 /// The line of the release's `acenv.h` that stops a build for a platform
@@ -85,6 +87,7 @@ fn source() -> Result<PathBuf> {
     let dir = crate::workspace_root().join("target/sources/acpica");
     let port = crate::ports::load("acpica")?;
     let archive = dir.join(format!("{}.tar.gz", port.source));
+
     crate::fetch::cached(
         &format!("{} source", port.source),
         &port.url,
@@ -93,6 +96,7 @@ fn source() -> Result<PathBuf> {
     )?;
     let source = dir.join(&port.source);
     let stamp = source.join(".mikros-extracted");
+
     if stamp.exists() {
         return Ok(source);
     }
@@ -100,6 +104,7 @@ fn source() -> Result<PathBuf> {
         fs::remove_dir_all(&source).with_context(|| format!("removing {}", source.display()))?;
     }
     println!("extracting {}", archive.display());
+
     let gz = flate2::read::GzDecoder::new(File::open(&archive)?);
     tar::Archive::new(gz)
         .unpack(&dir)
@@ -120,6 +125,7 @@ fn with_mikros_platform(acenv: &str) -> Result<String> {
 /// Copies the files of `from` into `to`, with their subdirectories.
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
+
     for entry in fs::read_dir(from)? {
         let path = entry?.path();
         let target = to.join(path.file_name().unwrap());
@@ -136,6 +142,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
 /// `source/components`.
 fn files(components: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
+
     for component in COMPONENTS {
         for entry in fs::read_dir(components.join(component))? {
             let path = entry?.path();
@@ -158,6 +165,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
         .join(flavor.name());
     let library = out.join("libacpica.a");
     let platform = crate::workspace_root().join("user/drivers/acpi/platform/acmikros.h");
+
     let mikros =
         fs::read_to_string(&platform).with_context(|| format!("reading {}", platform.display()))?;
     let glue_dir = crate::workspace_root().join("user/drivers/acpi/glue");
@@ -169,6 +177,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
         }
     }
     glue_files.sort();
+
     // The glue's headers change the stamp, and its C files are compiled.
     let release = crate::ports::load("acpica")?.source;
     let mut stamp = format!("{release}\n{mikros}");
@@ -180,6 +189,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
         .filter(|f| f.extension().is_some_and(|e| e == "c"))
         .collect();
     let stamp_file = out.join(".stamp");
+
     if library.exists() && fs::read_to_string(&stamp_file).ok().as_deref() == Some(&stamp) {
         return Ok(library);
     }
@@ -196,11 +206,13 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
     fs::create_dir_all(&objects_dir)?;
     let mut objects = Vec::new();
     let release_files = files(&source.join("source/components"))?;
+
     for file in release_files.iter().chain(&glue) {
         let object = objects_dir
             .join(file.file_name().unwrap())
             .with_extension("o");
         let mut clang = Command::new(crate::llvm::tool("clang"));
+
         clang
             .args(flavor.target())
             .args(["-ffreestanding", "-fno-builtin", "-fno-stack-protector"])
@@ -211,9 +223,11 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
             .arg(file)
             .arg("-o")
             .arg(&object);
+
         crate::port::run(&mut clang)?;
         objects.push(object);
     }
+
     let object = out.join("acpica.o");
     let mut ld = Command::new(crate::llvm::tool("ld.lld"));
     ld.arg("-r").arg("-o").arg(&object).args(&objects);
@@ -223,6 +237,7 @@ pub fn build(flavor: Flavor) -> Result<PathBuf> {
         .args(["--wildcard", "--keep-global-symbol=Acpi*"])
         .arg("--keep-global-symbol=mikros_acpi_*")
         .arg(&object);
+
     crate::port::run(&mut localize)?;
     let mut ar = Command::new(crate::llvm::tool("llvm-ar"));
     ar.arg("rcs").arg(&library).arg(&object);

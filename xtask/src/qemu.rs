@@ -6,6 +6,66 @@ use std::path::Path;
 
 pub const QEMU: &str = "qemu-system-x86_64";
 
+/// Whether this host's QEMU has the GTK display, which `-display help`
+/// lists.
+pub fn gtk_available() -> bool {
+    static GTK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *GTK.get_or_init(|| {
+        std::process::Command::new(QEMU)
+            .args(["-display", "help"])
+            .output()
+            .is_ok_and(|out| {
+                String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .any(|line| line.trim() == "gtk")
+            })
+    })
+}
+
+/// What `cargo xtask run` and `cargo xtask debug` add to a machine
+/// (MIKSPEC-0023.R61): a USB tablet on a USB controller, so that the
+/// pointer has an absolute position, unless `ps2` leaves it out, and the
+/// GTK display with the cursor shown, which QEMU hides by default, when
+/// `gtk` says that the host has it and no display was asked for
+/// (`display_given`). With Venus, whose `-display` is already in `args`,
+/// the cursor is shown there too.
+pub fn interactive_args(args: &mut Vec<String>, ps2: bool, display_given: bool, gtk: bool) {
+    if !ps2 {
+        args.extend(
+            [
+                "-device",
+                "qemu-xhci,id=usb",
+                "-device",
+                "usb-tablet,bus=usb.0",
+            ]
+            .map(String::from),
+        );
+    }
+
+    if let Some(at) = args.iter().position(|a| a == "-display") {
+        if let Some(value) = args.get_mut(at + 1)
+            && value.starts_with("gtk")
+            && !value.contains("show-cursor")
+        {
+            value.push_str(",show-cursor=on");
+        }
+    } else if gtk && !display_given {
+        args.extend(["-display", "gtk,show-cursor=on"].map(String::from));
+    }
+}
+
+/// `arg` as a shell reads it back as one word.
+pub fn shell_quote(arg: &str) -> String {
+    let plain = !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    match plain {
+        true => arg.to_owned(),
+        false => format!("'{}'", arg.replace('\'', "'\\''")),
+    }
+}
+
 /// The graphics device of the virtual machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Gpu {
@@ -30,23 +90,30 @@ pub enum Disk {
 /// otherwise.
 pub const DEFAULT_MEMORY: &str = "2G";
 
+/// The memory of a virtual machine that boots the desktop edition, unless
+/// its options say otherwise: the desktop and its graphics driver need more.
+pub const DESKTOP_MEMORY: &str = "3G";
+
 /// The options for a virtual machine, shared by the commands that start
 /// one.
 #[derive(clap::Args, Clone, Debug)]
 pub struct MachineArgs {
     /// Memory size, in QEMU's notation such as 2G: 2G by default, and 3G
-    /// for `cargo xtask test`.
+    /// for `cargo xtask test` and for the desktop edition of `cargo xtask
+    /// run`.
     #[arg(long)]
     pub memory: Option<String>,
     /// Number of processors.
     #[arg(long, default_value_t = 2)]
     pub cpus: u32,
+
     /// The graphics device.
     #[arg(long, value_enum, default_value_t = Gpu::Virtio)]
     pub gpu: Gpu,
     /// The disk controller.
     #[arg(long, value_enum, default_value_t = Disk::Virtio)]
     pub disk: Disk,
+
     /// Leave out the IOMMU.
     #[arg(long)]
     pub no_iommu: bool,
@@ -72,6 +139,7 @@ pub enum Processor {
     Host,
     /// QEMU's emulated `max` processor.
     Emulated,
+
     /// The emulated processor with the vendor `GenuineIntel` and without
     /// `RDCL_NO`, for which the kernel isolates its page tables.
     EmulatedIntel,
@@ -135,6 +203,7 @@ pub fn args(
         ",kernel-irqchip=split"
     };
     let venus = machine.gpu == Gpu::Venus;
+
     let memory_backend = if venus { ",memory-backend=ram" } else { "" };
     // The Secure Boot firmware keeps its variables in System Management
     // Mode, where only it can write the flash.
@@ -146,6 +215,7 @@ pub fn args(
     if firmware.secure_boot {
         push(&["-global", "driver=cfi.pflash01,property=secure,value=on"]);
     }
+
     push(&[
         "-cpu",
         match processor {
@@ -157,6 +227,7 @@ pub fn args(
     ]);
     let memory = machine.memory.as_deref().unwrap_or(DEFAULT_MEMORY);
     push(&["-smp", &machine.cpus.to_string(), "-m", memory]);
+
     if venus {
         // Blob resources need guest memory that can be shared with the host.
         let backend = format!("memory-backend-memfd,id=ram,size={},share=on", memory);
@@ -178,6 +249,7 @@ pub fn args(
     push(&["-drive", &code, "-drive", &vars]);
     let disk = format!("if=none,id=disk,format=raw,file={}", image.display());
     push(&["-drive", &disk]);
+
     push(&[
         "-device",
         match machine.disk {
@@ -204,6 +276,62 @@ pub fn args(
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    fn words(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn run_gets_the_tablet_and_the_gtk_display_with_the_cursor() {
+        let mut args = words(&["-m", "3G"]);
+        interactive_args(&mut args, false, false, true);
+
+        assert_eq!(
+            args,
+            words(&[
+                "-m",
+                "3G",
+                "-device",
+                "qemu-xhci,id=usb",
+                "-device",
+                "usb-tablet,bus=usb.0",
+                "-display",
+                "gtk,show-cursor=on"
+            ])
+        );
+    }
+
+    #[test]
+    fn ps2_leaves_the_tablet_out() {
+        let mut args = Vec::new();
+        interactive_args(&mut args, true, false, true);
+        assert_eq!(args, words(&["-display", "gtk,show-cursor=on"]));
+    }
+
+    #[test]
+    fn another_display_or_a_host_without_gtk_adds_no_display() {
+        let mut vnc = Vec::new();
+        interactive_args(&mut vnc, true, true, true);
+        assert!(vnc.is_empty());
+        let mut headless = Vec::new();
+        interactive_args(&mut headless, true, false, false);
+        assert!(headless.is_empty());
+    }
+
+    #[test]
+    fn venus_shows_the_cursor_on_its_own_display() {
+        let mut args = words(&["-display", "gtk,gl=on"]);
+        interactive_args(&mut args, true, false, true);
+        assert_eq!(args, words(&["-display", "gtk,gl=on,show-cursor=on"]));
+    }
+
+    #[test]
+    fn arguments_are_quoted_for_a_shell() {
+        assert_eq!(shell_quote("q35,accel=kvm"), "q35,accel=kvm");
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote("it's"), "'it'\\''s'");
+        assert_eq!(shell_quote(""), "''");
+    }
 
     fn machine() -> MachineArgs {
         MachineArgs {
@@ -242,6 +370,7 @@ mod tests {
             image,
         );
         assert_eq!(after(&with_kvm, "-cpu"), ["host,migratable=no,+invtsc"]);
+
         assert_eq!(
             after(&with_kvm, "-machine"),
             ["q35,accel=kvm,kernel-irqchip=split"]
@@ -254,6 +383,7 @@ mod tests {
             image,
         );
         assert_eq!(after(&without, "-cpu"), ["max"]);
+
         let intel = args(
             &machine(),
             Processor::EmulatedIntel,
@@ -266,6 +396,7 @@ mod tests {
             after(&intel, "-machine"),
             ["q35,accel=tcg,kernel-irqchip=split"]
         );
+
         let hidden = args(
             &machine(),
             Processor::HostWithoutRdclNo,
@@ -273,6 +404,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&hidden, "-cpu"),
             ["host,migratable=no,+invtsc,-rdctl-no"]
@@ -296,6 +428,7 @@ mod tests {
             image,
         );
         let devices = after(&a, "-device");
+
         assert_eq!(
             devices,
             [
@@ -304,6 +437,7 @@ mod tests {
                 "virtio-gpu-pci"
             ]
         );
+
         let mut m = machine();
         m.no_iommu = true;
         let a = args(
@@ -313,6 +447,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert!(
             !after(&a, "-device")
                 .iter()
@@ -320,6 +455,7 @@ mod tests {
         );
         assert_eq!(after(&a, "-machine"), ["q35,accel=tcg"]);
         m.no_iommu = false;
+
         m.amd_iommu = true;
         let a = args(
             &m,
@@ -328,6 +464,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&a, "-device")[0],
             "amd-iommu,intremap=on,xtsup=on,dma-remap=on"
@@ -344,6 +481,7 @@ mod tests {
         let mut m = machine();
         m.disk = Disk::Nvme;
         m.gpu = Gpu::Basic;
+
         let a = args(
             &m,
             Processor::Emulated,
@@ -351,12 +489,14 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&a, "-device")[1..],
             ["nvme,drive=disk,serial=mikros", "VGA"]
         );
         m.disk = Disk::Ahci;
         m.gpu = Gpu::Venus;
+
         let a = args(
             &m,
             Processor::Emulated,
@@ -364,6 +504,7 @@ mod tests {
             Path::new("v.fd"),
             image,
         );
+
         assert_eq!(
             after(&a, "-device")[1..],
             [
@@ -371,6 +512,7 @@ mod tests {
                 "virtio-gpu-gl-pci,venus=on,blob=on,hostmem=2G"
             ]
         );
+
         assert_eq!(
             after(&a, "-machine"),
             ["q35,accel=tcg,kernel-irqchip=split,memory-backend=ram"]
@@ -384,6 +526,7 @@ mod tests {
             secure_boot: true,
             ..firmware()
         };
+
         let a = args(
             &machine(),
             Processor::Host,
@@ -391,6 +534,7 @@ mod tests {
             Path::new("v.fd"),
             Path::new("disk.img"),
         );
+
         assert_eq!(
             after(&a, "-machine"),
             ["q35,accel=kvm,kernel-irqchip=split,smm=on"]

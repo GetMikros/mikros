@@ -20,6 +20,7 @@
 #include <mikros/midl/mikros.input.h>
 #include <mikros/midl/mikros.log.h>
 #include <mikros/midl/mikros.packages.h>
+
 #include <mikros/midl/mikros.pci.h>
 #include <mikros/midl/mikros.permissions.h>
 #include <mikros/midl/mikros.process.h>
@@ -51,6 +52,7 @@ int main(void)
     mikros_midl_string_t gpu = {"device.gpu", 10};
     mikros_midl_status_t s =
         mikros_service_Directory_List(directory, gpu, &listed, &error, INT64_MAX, &arena);
+
     if (s == MIKROS_MIDL_OK) {
         const mikros_midl_string_t *names = (const mikros_midl_string_t *)listed.instances.data;
         for (uint64_t i = 0; i < listed.instances.count; i++)
@@ -59,6 +61,7 @@ int main(void)
     } else if (s != MIKROS_MIDL_ERROR || error != mikros_base_Status_NOT_FOUND) {
         return 10;
     }
+
     mikros_midl_arena_reset(&arena);
     if (mikros_service_Directory_List(directory, CLOCK, &listed, &error, INT64_MAX, &arena) !=
             MIKROS_MIDL_ERROR ||
@@ -94,6 +97,7 @@ int main(void)
     uint8_t info[24];
     uint64_t len = 0;
     if (mikros_object_get_info(page.page, 1, info, sizeof info, &len) != 0 || len < 24)
+
         return 41;
     uint32_t kind, rights;
     memcpy(&kind, info + 16, 4);
@@ -110,6 +114,7 @@ int main(void)
     mikros_midl_string_t nothing = {"mikros.nothing.Here", 19};
     if (mikros_service_Directory_Connect(directory, nothing, any, other_server, &error, INT64_MAX,
                                          &arena) != MIKROS_MIDL_ERROR)
+
         return 51;
     if (error != mikros_base_Status_NOT_FOUND)
         return 52;

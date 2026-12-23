@@ -51,6 +51,7 @@ impl Pager {
         files: Vec<(usize, usize)>,
     ) -> Result<&'static Pager, Status> {
         let (mut pager, mut port) = (0, 0);
+
         // SAFETY: the out pointers are valid for the calls.
         unsafe {
             check(sys::pager_create(0, &mut pager))?;
@@ -59,6 +60,7 @@ impl Pager {
                 return Err(status);
             }
         }
+
         let files = files
             .into_iter()
             .map(|(offset, size)| File {
@@ -67,6 +69,7 @@ impl Pager {
                 mem: AtomicU32::new(0),
             })
             .collect();
+
         let this: &'static Pager = Box::leak(Box::new(Pager {
             pager,
             port,
@@ -86,6 +89,7 @@ impl Pager {
             return Ok(mem);
         }
         let mut raw = 0;
+
         // SAFETY: the out pointer is valid for the call.
         check(unsafe {
             sys::pager_create_memory(self.pager, self.port, node as u64, len, 0, &mut raw)
@@ -102,6 +106,7 @@ impl Pager {
             |p: &[u8], at: usize| u64::from_le_bytes(p[at..at + 8].try_into().expect("8 bytes"));
         let half =
             |p: &[u8], at: usize| u32::from_le_bytes(p[at..at + 4].try_into().expect("4 bytes"));
+
         loop {
             let mut packet = [0u8; PACKET_SIZE];
             // SAFETY: the pointer describes `packet`, a whole packet.
@@ -112,6 +117,7 @@ impl Pager {
             if half(&packet, 8) != PACKET_PAGER || half(&packet, 16) != PAGER_READ {
                 continue;
             }
+
             let (node, at, len) = (word(&packet, 0), word(&packet, 24), word(&packet, 32));
             let Some(file) = self.files.get(node as usize) else {
                 continue;
@@ -120,6 +126,7 @@ impl Pager {
             if mem == 0 {
                 continue;
             }
+
             let start = (at as usize).min(file.size);
             let count = (len as usize).min(file.size - start);
             let bytes = &self.image[file.offset + start..file.offset + start + count];
@@ -127,6 +134,7 @@ impl Pager {
                 // SAFETY: the call takes no pointers.
                 check(unsafe { sys::pager_supply(self.pager, mem, at, len, source.raw(), 0) })
             });
+
             if let Err(status) = supplied {
                 mikros_rt::log!(Error, "supplying a page of a boot file failed: {status}");
                 // The access fails rather than waits for good.
@@ -150,6 +158,7 @@ fn spawn(process: Handle, pager: &'static Pager) -> Result<(), Status> {
     // SAFETY: the out pointer is valid for the call.
     check(unsafe { sys::mem_create(STACK_SIZE, 0, &mut stack) })?;
     let mut low = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let mapped = unsafe {
         sys::vm_map(
@@ -162,11 +171,13 @@ fn spawn(process: Handle, pager: &'static Pager) -> Result<(), Status> {
             &mut low,
         )
     };
+
     // The mapping keeps the stack's memory.
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(stack) };
     check(mapped)?;
     let mut thread = 0;
+
     // SAFETY: the name and the out pointer are valid for the call.
     let created =
         unsafe { sys::thread_create(process, NAME.as_ptr(), NAME.len() as u64, &mut thread) };
@@ -175,6 +186,7 @@ fn spawn(process: Handle, pager: &'static Pager) -> Result<(), Status> {
         unsafe { sys::vm_unmap(process, low, STACK_SIZE) };
         return Err(status);
     }
+
     // SAFETY: the stack is mapped and unused, 8 bytes below a 16-byte
     // boundary as a function's entry expects; the pager lives for good.
     let started = unsafe {
@@ -186,6 +198,7 @@ fn spawn(process: Handle, pager: &'static Pager) -> Result<(), Status> {
             0,
         )
     };
+
     // SAFETY: closing takes no pointers; the thread runs without it.
     unsafe { sys::handle_close(thread) };
     check(started)

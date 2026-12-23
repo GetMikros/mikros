@@ -57,6 +57,7 @@ pub fn run(program: &str, arguments: &[&str]) -> Result<Run, Failure> {
 /// its standard input, until it exits.
 pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Result<Run, Failure> {
     let failed = |what| Failure { what, status: -1 };
+
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(if input.is_some() {
@@ -68,6 +69,7 @@ pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Resu
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| failed("starting the command"))?;
+
     if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
         stdin
             .write_all(input)
@@ -76,6 +78,7 @@ pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Resu
     let output = child
         .wait_with_output()
         .map_err(|_| failed("waiting for the command"))?;
+
     Ok(Run {
         status: output.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -88,6 +91,7 @@ pub fn run_with(program: &str, arguments: &[&str], input: Option<&[u8]>) -> Resu
 pub fn ensure(run: &Run, what: &'static str, ok: bool) -> Result<(), Failure> {
     match ok {
         true => Ok(()),
+
         false => {
             // What the command wrote, to tell why in the serial log.
             eprintln!("out: {:?}\nerr: {:?}", run.out, run.err);

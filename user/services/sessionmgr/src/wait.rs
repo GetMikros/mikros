@@ -34,6 +34,7 @@ impl<T> Slot<T> {
             return false;
         }
         *self.value.borrow_mut() = Some(value);
+
         if let Some(waker) = self.waker.borrow_mut().take() {
             waker.wake();
         }
@@ -72,6 +73,7 @@ impl Waiters {
             if ready() {
                 return Poll::Ready(());
             }
+
             self.0.borrow_mut().push(cx.waker().clone());
             Poll::Pending
         })
@@ -89,6 +91,7 @@ pub enum Either<A, B> {
 pub async fn select<A: Future, B: Future>(a: A, b: B) -> Either<A::Output, B::Output> {
     let mut a = pin!(a);
     let mut b = pin!(b);
+
     poll_fn(|cx| {
         if let Poll::Ready(value) = a.as_mut().poll(cx) {
             return Poll::Ready(Either::Left(value));

@@ -9,6 +9,7 @@
 //!   which the stub turns `admin.accounts.manage` down, can list the
 //!   users and nothing more.
 //! - `authorization-stub` serves `mikros.session.Authorization` to the
+
 //!   permission broker alone, as the session manager does, allowing
 //!   `admin.accounts.manage` for the probe only, with user 1000 as the
 //!   administrator.
@@ -34,6 +35,7 @@ use core::task::Poll;
 use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::{self, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::process::HandleRole;
 use mikros_rt::interfaces::mikros::service::{
     DirectoryClient, ProviderAsyncServer, ProviderRequest,
@@ -69,6 +71,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         return PANIC_EXIT_CODE;
     };
     let header = managed.header;
+
     if header.app_id == STUB {
         let Some(at) = managed
             .handles
@@ -79,6 +82,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         };
         let provider = managed.handles.remove(at).handle;
         let spawner = executor.spawner().clone();
+
         let provider = ProviderAsyncServer::new(ServerEnd::new(provider), reactor.clone());
         executor.block_on(async {
             while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
@@ -90,6 +94,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         });
         return PANIC_EXIT_CODE;
     }
+
     let directory = DirectoryClient::new(header.directory);
     let Some(accounts) = connect(&directory) else {
         return 1;
@@ -99,6 +104,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         GUEST => guest(&accounts),
         _ => Err(2),
     };
+
     match checked {
         Ok(()) if header.app_id == PROBE => {
             for protocol in THIEVES {
@@ -108,6 +114,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
             0
         }
+
         Ok(()) => 0,
         Err(failed) => failed,
     }
@@ -117,6 +124,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 /// 1000, and nothing else.
 async fn authorize(end: ServerEnd<Authorization>, reactor: Reactor) {
     let server = AuthorizationAsyncServer::new(end, reactor);
+
     while let Ok(AuthorizationRequest::Authorize(q, r)) = server.next().await {
         let allowed = q.client.app_id == PROBE && q.action == "admin.accounts.manage";
         let admin = if allowed { 1000 } else { 0 };
@@ -191,6 +199,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         (1001, s("bob"), s("Bob"), Standard),
         (1002, s("cy"), s("Cy"), Standard),
     ];
+
     expect(list(a, 0) == Some(all.clone()), 10)?;
     expect(list(a, 1000) == Some(all[1..].to_vec()), 11)?;
     expect(list(a, 1002) == Some(Vec::new()), 12)?;
@@ -199,6 +208,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         matches!(authenticate(a, "ann", "ann-password"), Ok(Ok(1000))),
         13,
     )?;
+
     expect(
         fails(authenticate(a, "ann", "bob-password"), Status::AccessDenied),
         14,
@@ -207,6 +217,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         fails(authenticate(a, "nobody", "x"), Status::AccessDenied),
         15,
     )?;
+
     // Creating: checked, with a home folder on the root file system.
     let create = |name: &str, full: &str, password: &str| {
         a.create_user(name.into(), full.into(), Standard, password.into(), FOREVER)
@@ -214,6 +225,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
     expect(fails(create("Dan", "Dan", "pw"), Status::InvalidArgs), 16)?;
     expect(fails(create("dan", "", "pw"), Status::InvalidArgs), 17)?;
     expect(fails(create("dan", "Dan", ""), Status::InvalidArgs), 18)?;
+
     expect(fails(create("ann", "Ann", "pw"), Status::AlreadyExists), 19)?;
     expect(ok(create("dan", "Dan", "pw")), 20)?;
     // Full names.
@@ -222,6 +234,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         list(a, 1000).and_then(|l| l.first().cloned()).map(|u| u.2) == Some(s("Bob Example")),
         22,
     )?;
+
     expect(
         fails(
             a.set_full_name(1001, "".into(), FOREVER),
@@ -229,6 +242,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         ),
         23,
     )?;
+
     expect(
         fails(a.set_full_name(5000, "X".into(), FOREVER), Status::NotFound),
         24,
@@ -238,6 +252,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         fails(a.set_kind(1000, Standard, FOREVER), Status::BadState),
         25,
     )?;
+
     expect(ok(a.set_kind(1001, Admin, FOREVER)), 26)?;
     expect(ok(a.set_kind(1000, Standard, FOREVER)), 27)?;
     let changed = alloc::vec![
@@ -247,6 +262,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         (1003, Standard),
     ];
     expect(kinds(a) == Some(changed), 28)?;
+
     expect(
         fails(a.set_kind(5000, Admin, FOREVER), Status::NotFound),
         29,
@@ -256,11 +272,13 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         ok(a.set_password(1002, "".into(), "cy-new".into(), FOREVER)),
         30,
     )?;
+
     expect(matches!(authenticate(a, "cy", "cy-new"), Ok(Ok(1002))), 31)?;
     expect(
         fails(authenticate(a, "cy", "cy-password"), Status::AccessDenied),
         32,
     )?;
+
     expect(
         fails(
             a.set_password(1002, "".into(), "".into(), FOREVER),
@@ -271,6 +289,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
     // Deleting, with the home folder or without it, which keeps the
     // last administrator.
     expect(ok(a.delete_user(1003, true, FOREVER)), 34)?;
+
     expect(ok(a.delete_user(1002, false, FOREVER)), 35)?;
     expect(
         kinds(a) == Some(alloc::vec![(1000, Standard), (1001, Admin)]),
@@ -280,6 +299,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         fails(a.delete_user(1002, false, FOREVER), Status::NotFound),
         37,
     )?;
+
     expect(
         fails(a.delete_user(1001, false, FOREVER), Status::BadState),
         38,
@@ -292,11 +312,13 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
             39,
         )?;
     }
+
     let start = now();
     expect(
         fails(authenticate(a, "nobody", "x"), Status::AccessDenied),
         40,
     )?;
+
     expect(now() - start >= SECOND, 41)?;
     // Login modes: the desktop for the users that xtask made, and
     // another user's changed with admin.accounts.manage.
@@ -305,6 +327,7 @@ fn probe(a: &AccountsClient) -> Result<(), i64> {
         46,
     )?;
     expect(ok(a.set_login_mode(1001, LoginMode::Console, FOREVER)), 47)?;
+
     expect(
         matches!(login_mode(a, 1001), Ok(Ok(LoginMode::Console))),
         48,
@@ -326,10 +349,12 @@ fn race(executor: &mut Executor, directory: &DirectoryClient) -> Result<(), i64>
         matches!(connected, Ok(Ok(_))).then(|| AccountsAsyncClient::new(client, reactor.clone()))
     };
     let (delayed, other) = (open().ok_or(42)?, open().ok_or(42)?);
+
     let (nobody, ann, order) = executor.block_on(async {
         let mut nobody_call = pin!(delayed.authenticate("nobody".into(), "x".into()));
         let mut ann_call = pin!(other.authenticate("ann".into(), "ann-password".into()));
         let (mut nobody, mut ann, mut order) = (None, None, Vec::new());
+
         poll_fn(|cx| {
             if nobody.is_none()
                 && let Poll::Ready(r) = nobody_call.as_mut().poll(cx)
@@ -337,12 +362,14 @@ fn race(executor: &mut Executor, directory: &DirectoryClient) -> Result<(), i64>
                 nobody = Some(r.map(|r| r.map(|r| r.user)));
                 order.push("nobody");
             }
+
             if ann.is_none()
                 && let Poll::Ready(r) = ann_call.as_mut().poll(cx)
             {
                 ann = Some(r.map(|r| r.map(|r| r.user)));
                 order.push("ann");
             }
+
             match nobody.is_some() && ann.is_some() {
                 true => Poll::Ready(()),
                 false => Poll::Pending,
@@ -351,6 +378,7 @@ fn race(executor: &mut Executor, directory: &DirectoryClient) -> Result<(), i64>
         .await;
         (nobody, ann, order)
     });
+
     expect(matches!(ann, Some(Ok(Ok(1000)))), 43)?;
     expect(matches!(nobody, Some(Ok(Err(Status::AccessDenied)))), 44)?;
     expect(order == ["ann", "nobody"], 45)
@@ -367,6 +395,7 @@ fn guest(a: &AccountsClient) -> Result<(), i64> {
         fails(authenticate(a, "ann", "ann-password"), Status::AccessDenied),
         12,
     )?;
+
     // The stub refuses every change, before any user is looked up.
     let denied = Status::AccessDenied;
     expect(
@@ -377,12 +406,14 @@ fn guest(a: &AccountsClient) -> Result<(), i64> {
         fails(a.set_kind(1001, UserKind::Admin, FOREVER), denied),
         14,
     )?;
+
     expect(
         fails(a.set_password(1001, "".into(), "x".into(), FOREVER), denied),
         15,
     )?;
     expect(fails(a.delete_user(1000, false, FOREVER), denied), 16)?;
     expect(fails(a.delete_user(5000, false, FOREVER), denied), 17)?;
+
     let create = a.create_user(
         "dan".into(),
         "Dan".into(),
@@ -390,6 +421,7 @@ fn guest(a: &AccountsClient) -> Result<(), i64> {
         "pw".into(),
         FOREVER,
     );
+
     expect(fails(create, denied), 18)?;
     // Anyone reads a login mode; only the user or with
     // admin.accounts.manage changes it.

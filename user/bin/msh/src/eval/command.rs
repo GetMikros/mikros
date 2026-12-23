@@ -43,6 +43,7 @@ impl<S: System> Shell<S> {
     /// `capture`, given as a string. `$status` is set from how it ended.
     pub fn pipeline(&mut self, p: &Pipeline, capture: bool) -> Result<Value, Flow> {
         let result = self.run_pipeline(p, capture);
+
         let status = match &result {
             Ok(_) => 0,
             Err(Flow::Error(failure)) => failure.status,
@@ -57,6 +58,7 @@ impl<S: System> Shell<S> {
         for command in &p.commands {
             found.push(self.find(command)?);
         }
+
         if p.background {
             if self.deadline.is_some() {
                 return Err(self.fail("completion runs nothing in the background".into()));
@@ -64,6 +66,7 @@ impl<S: System> Shell<S> {
             if !found.iter().all(|f| matches!(f, Found::Program(_))) {
                 return Err(self.fail("only programs run in the background".into()));
             }
+
             let programs: Vec<Program> = found
                 .into_iter()
                 .map(|f| match f {
@@ -71,6 +74,7 @@ impl<S: System> Shell<S> {
                     _ => unreachable!("all programs"),
                 })
                 .collect();
+
             let run = Run {
                 text: text(&programs),
                 programs,
@@ -82,15 +86,18 @@ impl<S: System> Shell<S> {
             self.system.run(run).map_err(|e| self.fail(e))?;
             return Ok(Value::Null);
         }
+
         let count = found.len();
         let mut carry = Carry::Nothing;
         let mut failure = None;
         let mut programs: Vec<Program> = Vec::new();
+
         for (index, f) in found.into_iter().enumerate() {
             let last = index + 1 == count;
             match f {
                 Found::Program(program) => {
                     programs.push(program);
+
                     if last {
                         carry = self.start(
                             std::mem::take(&mut programs),
@@ -100,6 +107,7 @@ impl<S: System> Shell<S> {
                         )?;
                     }
                 }
+
                 other => {
                     if !programs.is_empty() {
                         carry =
@@ -112,6 +120,7 @@ impl<S: System> Shell<S> {
                             Some(Value::String(String::from_utf8_lossy(&b).into_owned()))
                         }
                     };
+
                     carry = match self.call(other, input, !last || capture) {
                         Ok(value) => Carry::Value(value),
                         Err(Flow::Error(f)) => {
@@ -123,6 +132,7 @@ impl<S: System> Shell<S> {
                 }
             }
         }
+
         if let Some(failure) = failure {
             return Err(Flow::Error(failure));
         }
@@ -146,12 +156,14 @@ impl<S: System> Shell<S> {
         let input = match carry {
             // Completion's programs read nothing.
             Carry::Nothing if self.deadline.is_some() => Input::Bytes(Vec::new()),
+
             Carry::Nothing => Input::Inherit,
             Carry::Value(v) => Input::Bytes(program_text(&v).into_bytes()),
             Carry::Bytes(b) => Input::Bytes(b),
         };
         let gathered = !capture && !self.captures.is_empty();
         let names: Vec<String> = programs.iter().map(|p| p.args[0].clone()).collect();
+
         let run = Run {
             text: text(&programs),
             programs,
@@ -161,6 +173,7 @@ impl<S: System> Shell<S> {
             deadline: self.deadline,
         };
         let Ran { ended, output } = self.system.run(run).map_err(|e| self.fail(e))?;
+
         if let Some(f) = self.ended(&names, &ended) {
             *failure = Some(f);
         }
@@ -178,6 +191,7 @@ impl<S: System> Shell<S> {
     /// exit with 0, as `ended` says.
     pub fn ended(&self, names: &[String], ended: &[Ended]) -> Option<super::Failure> {
         let mut failure = None;
+
         for (name, ended) in names.iter().zip(ended) {
             let (status, message) = match ended {
                 Ended::Exited(0) => continue,
@@ -187,6 +201,7 @@ impl<S: System> Shell<S> {
                     format!("ended by signal {signal}"),
                 ),
             };
+
             failure = Some(super::Failure {
                 message,
                 status,
@@ -218,6 +233,7 @@ impl<S: System> Shell<S> {
             Command::Simple(s) => s,
         };
         let mut args = Vec::new();
+
         for word in &simple.words {
             match word {
                 Argument::Word(w) => {
@@ -228,6 +244,7 @@ impl<S: System> Shell<S> {
                 Argument::Block(b) => args.push(builtins::Arg::Block(b.clone())),
             }
         }
+
         // `run name args…` runs the command whose name is a value.
         if matches!(args.first(), Some(builtins::Arg::Value(Value::String(n))) if n == "run") {
             if args.len() < 2 {
@@ -239,6 +256,7 @@ impl<S: System> Shell<S> {
             Some(builtins::Arg::Value(v)) => scalar_text(v),
             _ => return Err(self.fail("a command's name must be a word".into())),
         };
+
         self.command = name.clone();
         let mut environment = Vec::new();
         for (var, word) in &simple.environment {
@@ -249,6 +267,7 @@ impl<S: System> Shell<S> {
             environment.push((var.clone(), value));
         }
         let mut redirections = Vec::new();
+
         for r in &simple.redirections {
             let target = match r.target.parts.is_empty() {
                 true => String::new(),
@@ -256,12 +275,14 @@ impl<S: System> Shell<S> {
             };
             redirections.push((r.kind, target));
         }
+
         let rest = args.split_off(1);
         // `sudo` is never a function or a built-in.
         let function = match name == SUDO {
             true => None,
             false => self.functions.get(&name).cloned(),
         };
+
         if let Some(f) = function {
             self.only_programs(&environment)?;
             let values = rest
@@ -273,12 +294,14 @@ impl<S: System> Shell<S> {
                 .collect::<Result<_, _>>()?;
             return Ok(Found::Function(f, values, redirections));
         }
+
         if let Some(builtin) = builtins::find(&name).filter(|_| name != SUDO) {
             self.only_programs(&environment)?;
             return Ok(Found::Builtin(builtin, rest, redirections));
         }
         let path = self.locate(&name)?;
         let mut program_args = vec![name];
+
         for arg in rest {
             match arg {
                 builtins::Arg::Value(v) => program_args.push(scalar_text(&v)),
@@ -287,6 +310,7 @@ impl<S: System> Shell<S> {
                 }
             }
         }
+
         Ok(Found::Program(Program {
             path,
             args: program_args,
@@ -314,6 +338,7 @@ impl<S: System> Shell<S> {
             failure.status = status;
             Flow::Error(failure)
         };
+
         if name == SUDO {
             return Ok(SUDO_PATH.into());
         }
@@ -324,12 +349,14 @@ impl<S: System> Shell<S> {
                 None => Err(not_found(NOT_FOUND, "command not found")),
             };
         }
+
         let folders: Vec<String> = match self.env("PATH") {
             Some(Value::List(items)) => items.iter().map(scalar_text).collect(),
             Some(other) => vec![scalar_text(other)],
             None => Vec::new(),
         };
         let mut denied = false;
+
         for folder in folders {
             let path = format!("{}/{name}", folder.trim_end_matches('/'));
             match self.system.executable(&path) {
@@ -338,6 +365,7 @@ impl<S: System> Shell<S> {
                 None => {}
             }
         }
+
         Err(match denied {
             true => not_found(NOT_EXECUTABLE, "permission denied"),
             false => not_found(NOT_FOUND, "command not found"),
@@ -352,6 +380,7 @@ impl<S: System> Shell<S> {
                 None => Ok(value),
                 Some(_) => Err(self.fail("an expression takes no input from a pipe".into())),
             },
+
             Found::Builtin(name, args, redirections) => {
                 self.redirected(&redirections, input, gather, |s, input| {
                     builtins::run(s, name, args, input)
@@ -378,8 +407,10 @@ impl<S: System> Shell<S> {
         f: impl FnOnce(&mut Self, Option<Value>) -> Result<Value, Flow>,
     ) -> Result<Value, Flow> {
         let mut input = input;
+
         let mut output = None;
         let mut errors = Vec::new();
+
         for (kind, target) in redirections {
             match kind {
                 RedirectionKind::Input => {
@@ -391,6 +422,7 @@ impl<S: System> Shell<S> {
                 | RedirectionKind::OutputToError => {
                     output = Some((*kind, target.clone()));
                 }
+
                 RedirectionKind::Error => {
                     let emptied = self.system.write_file(target, b"", false);
                     emptied.map_err(|e| self.fail(e))?;
@@ -401,10 +433,12 @@ impl<S: System> Shell<S> {
                 }
             }
         }
+
         let depth = self.inherited.len();
         self.inherited.extend(errors);
         let result = match output {
             None => self.gathering(gather, |s| f(s, input)),
+
             Some((kind, target)) => {
                 self.captures.push(Vec::new());
                 let result = f(self, input);
@@ -415,6 +449,7 @@ impl<S: System> Shell<S> {
                 {
                     written = program_text(value).into_bytes();
                 }
+
                 let sent = match kind {
                     RedirectionKind::OutputToError => {
                         self.write(Stream::Error, &written);
@@ -425,9 +460,11 @@ impl<S: System> Shell<S> {
                         self.system.write_file(&target, &written, append)
                     }
                 };
+
                 result.and_then(|_| sent.map(|()| Value::Null).map_err(|e| self.fail(e)))
             }
         };
+
         self.inherited.truncate(depth);
         result
     }
@@ -442,6 +479,7 @@ impl<S: System> Shell<S> {
         if gather {
             self.captures.push(Vec::new());
         }
+
         let result = f(self);
         let output = match gather {
             true => self.captures.pop().unwrap_or_default(),
@@ -460,6 +498,7 @@ impl<S: System> Shell<S> {
         let mut positional = Vec::new();
         let mut flags: Vec<(String, Value)> = Vec::new();
         let mut args = args.into_iter().peekable();
+
         while let Some(arg) = args.next() {
             let flag = match &arg {
                 Value::String(s) if s.starts_with("--") && s.len() > 2 => s[2..].to_owned(),
@@ -468,6 +507,7 @@ impl<S: System> Shell<S> {
                     continue;
                 }
             };
+
             let (name, value) = match flag.split_once('=') {
                 Some((name, value)) => (name.to_owned(), Value::String(value.into())),
                 None => {
@@ -478,11 +518,13 @@ impl<S: System> Shell<S> {
                     }
                 }
             };
+
             if !f.flags.iter().any(|(n, _)| *n == name) {
                 return Err(self.fail(format!("`{}` has no flag `--{name}`", f.name)));
             }
             flags.push((name, value));
         }
+
         if positional.len() != f.arguments.len() {
             return Err(self.fail(format!(
                 "`{}` takes {} arguments, not {}",
@@ -491,6 +533,7 @@ impl<S: System> Shell<S> {
                 positional.len()
             )));
         }
+
         let positional = f
             .arguments
             .iter()
@@ -501,6 +544,7 @@ impl<S: System> Shell<S> {
             .into_iter()
             .map(|(name, value)| Ok((name.clone(), self.conform(f, &format!("--{name}"), value)?)))
             .collect::<Result<Vec<_>, Flow>>()?;
+
         let mut defaults = Vec::new();
         for (name, default) in &f.flags {
             if flags.iter().any(|(n, _)| n == name) {
@@ -512,7 +556,9 @@ impl<S: System> Shell<S> {
             };
             defaults.push((name.clone(), value));
         }
+
         let line = self.line;
+
         let result = self.scoped(true, |s| {
             for (name, value) in f
                 .arguments
@@ -524,8 +570,10 @@ impl<S: System> Shell<S> {
             {
                 s.define(&name, value);
             }
+
             s.block(&f.body)
         });
+
         self.line = line;
         match result {
             Err(Flow::Return(value)) => Ok(value),
@@ -542,6 +590,7 @@ impl<S: System> Shell<S> {
         let Some(kind) = f.type_of(key) else {
             return Ok(value);
         };
+
         let same = matches!(
             (kind, &value),
             (ParamType::Any, _)
@@ -553,10 +602,12 @@ impl<S: System> Shell<S> {
                 | (ParamType::Duration, Value::Duration(_))
                 | (ParamType::Date, Value::Date(_))
         );
+
         if same {
             return Ok(value);
         }
         let text = scalar_text(&value);
+
         super::params::typed(kind, &text).ok_or_else(|| {
             let kind = kind.written();
             self.fail(format!(

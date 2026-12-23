@@ -42,10 +42,12 @@ fn c_params(call: &Call) -> String {
     if call.args.is_empty() {
         return "void".to_owned();
     }
+
     call.args
         .iter()
         .map(|a| {
             let ty = c_type(&a.ty);
+
             if ty.ends_with('*') {
                 format!("{ty}{}", a.name)
             } else {
@@ -66,6 +68,7 @@ pub fn header(table: &Table, arch: &str) -> String {
          #ifdef __cplusplus\nextern \"C\" {\n#endif\n\n\
          typedef uint32_t mikros_handle_t;\ntypedef int64_t mikros_status_t;\n\n",
     );
+
     for call in production_calls(table, arch) {
         let _ = writeln!(
             out,
@@ -98,6 +101,7 @@ pub fn definitions(table: &Table, arch: &str) -> String {
         "// @generated from kernel/syscalls.yaml by the syscall-table crate.\n\
          // Do not edit.\n\n",
     );
+
     for call in production_calls(table, arch) {
         let params = call
             .args
@@ -105,12 +109,14 @@ pub fn definitions(table: &Table, arch: &str) -> String {
             .map(|a| format!("{}: {}", a.name, rust_type(&a.ty)))
             .collect::<Vec<_>>()
             .join(", ");
+
         let names = call
             .args
             .iter()
             .map(|a| a.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
+
         let _ = writeln!(
             out,
             "/// `{name}`: {spec}.\n///\n/// # Safety\n///\n\
@@ -123,5 +129,6 @@ pub fn definitions(table: &Table, arch: &str) -> String {
             spec = call.spec.join(", "),
         );
     }
+
     out
 }

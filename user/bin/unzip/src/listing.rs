@@ -27,6 +27,7 @@ pub fn list(records: &[&Record], paint: Paint) -> String {
             ]
         })
         .collect();
+
     columns(
         &["SIZE", "MODIFIED", "NAME"],
         &rows,
@@ -50,6 +51,7 @@ pub fn json(records: &[&Record]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -64,6 +66,7 @@ mod tests {
         extra.extend(5u16.to_le_bytes());
         extra.push(1);
         extra.extend(1_700_000_000i32.to_le_bytes());
+
         Record {
             name: name.into(),
             size,
@@ -79,6 +82,7 @@ mod tests {
         let text = list(&[&a, &b], Paint::never());
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], " SIZE  MODIFIED          NAME");
+
         assert!(
             lines[1].starts_with("    5  ") && lines[1].ends_with("  a"),
             "{}",

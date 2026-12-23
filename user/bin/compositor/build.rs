@@ -21,6 +21,7 @@ fn main() {
     });
     files.extend(xml_files(&manifest.join("protocols")).unwrap_or_default());
     let mut out = String::new();
+
     for file in &files {
         println!("cargo:rerun-if-changed={}", file.display());
         let text = fs::read_to_string(file).expect("a readable protocol file");
@@ -30,6 +31,7 @@ fn main() {
             generate(&mut out, interface);
         }
     }
+
     let path = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it")).join("protocols.rs");
     fs::write(path, out).expect("a writable output directory");
     shaders(&manifest);
@@ -44,6 +46,7 @@ fn shaders(manifest: &Path) {
     println!("cargo:rerun-if-changed={}", file.display());
     let source = fs::read_to_string(&file).expect("a readable shader");
     let shown = file.display().to_string();
+
     let module = naga::front::wgsl::parse_str(&source)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string_with_path(&source, &shown)));
     let flags = naga::valid::ValidationFlags::all();
@@ -54,6 +57,7 @@ fn shaders(manifest: &Path) {
         lang_version: (1, 3),
         ..Default::default()
     };
+
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets it"));
     for (stage, entry, name) in [
         (naga::ShaderStage::Vertex, "vertex", "compose.vert.spv"),
@@ -63,6 +67,7 @@ fn shaders(manifest: &Path) {
             shader_stage: stage,
             entry_point: entry.into(),
         };
+
         let words = naga::back::spv::write_vec(&module, &info, &options, Some(&pipeline))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -76,6 +81,7 @@ fn link_vulkan(manifest: &Path) {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("mikros") {
         return;
     }
+
     let lib = manifest.join("../../../target/ported/vulkan-loader/install/system/libraries");
     println!("cargo:rustc-link-search=native={}", lib.display());
     println!(
@@ -118,6 +124,7 @@ fn ident(name: &str) -> String {
         "return", "static", "struct", "trait", "true", "try", "type", "typeof", "unsafe",
         "unsized", "use", "virtual", "where",
     ];
+
     const NOT_RAW: [&str; 4] = ["crate", "self", "super", "Self"];
     if NOT_RAW.contains(&name) {
         format!("{name}_")
@@ -167,6 +174,7 @@ impl Argument {
             "fixed" => "ArgType::Fixed".into(),
             "string" => format!("ArgType::String {{ nullable: {} }}", self.nullable),
             "object" => format!("ArgType::Object {{ nullable: {} }}", self.nullable),
+
             "new_id" => match &self.interface {
                 Some(i) => format!("ArgType::NewId {{ interface: Some({i:?}) }}"),
                 None => "ArgType::NewId { interface: None }".into(),
@@ -180,6 +188,7 @@ impl Argument {
     /// Its fields in a `Request`, with their types.
     fn fields(&self) -> Vec<(String, &'static str)> {
         let name = ident(&self.name);
+
         let ty = match self.kind.as_str() {
             "int" => "i32",
             "uint" => "u32",
@@ -188,6 +197,7 @@ impl Argument {
             "string" => "String",
             "object" if self.nullable => "Option<ObjectId>",
             "object" => "ObjectId",
+
             "new_id" if self.interface.is_none() => {
                 return vec![
                     (format!("{}_interface", self.name), "String"),
@@ -195,6 +205,7 @@ impl Argument {
                     (name, "NewId"),
                 ];
             }
+
             "new_id" => "NewId",
             "array" => "Vec<u8>",
             "fd" => "Fd",
@@ -207,6 +218,7 @@ impl Argument {
     fn pattern(&self) -> String {
         let fields = self.fields();
         let name = &fields.last().expect("a field").0;
+
         match self.kind.as_str() {
             "int" => format!("Arg::Int({name})"),
             "uint" => format!("Arg::Uint({name})"),
@@ -215,6 +227,7 @@ impl Argument {
             "string" => format!("Arg::String(Some({name}))"),
             "object" if self.nullable => format!("Arg::Object({name})"),
             "object" => format!("Arg::Object(Some({name}))"),
+
             "new_id" if self.interface.is_none() => {
                 let id = match name.as_str() {
                     "id" => "id".to_owned(),
@@ -225,6 +238,7 @@ impl Argument {
                     fields[0].0, fields[1].0
                 )
             }
+
             "new_id" => format!("Arg::NewId({name})"),
             "array" => format!("Arg::Array({name})"),
             _ => format!("Arg::Fd({name})"),
@@ -235,6 +249,7 @@ impl Argument {
     /// of it.
     fn parameter(&self) -> (String, String) {
         let name = ident(&self.name);
+
         let (ty, arg) = match self.kind.as_str() {
             "int" => ("i32", format!("Arg::Int({name})")),
             "uint" => ("u32", format!("Arg::Uint({name})")),
@@ -243,6 +258,7 @@ impl Argument {
                 "Option<&str>",
                 format!("Arg::String({name}.map(str::to_owned))"),
             ),
+
             "string" => ("&str", format!("Arg::String(Some({name}.to_owned()))")),
             "object" if self.nullable => ("Option<ObjectId>", format!("Arg::Object({name})")),
             "object" => ("ObjectId", format!("Arg::Object(Some({name}))")),
@@ -251,6 +267,7 @@ impl Argument {
             "fd" => ("Fd", format!("Arg::Fd({name})")),
             other => panic!("an argument of type {other}"),
         };
+
         (format!("{name}: {ty}"), arg)
     }
 }
@@ -299,6 +316,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
          Message, NewId, ObjectId, Outgoing};\n",
     );
     writeln!(out, "pub const NAME: &str = {name:?};").unwrap();
+
     writeln!(out, "pub const VERSION: u32 = {version};").unwrap();
     out.push_str(
         "pub static INTERFACE: Interface = Interface { name: NAME, version: VERSION, \
@@ -321,6 +339,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
             .flat_map(Argument::fields)
             .map(|(field, ty)| format!("{field}: {ty}"))
             .collect();
+
         match fields.is_empty() {
             true => writeln!(out, "{},", camel(&request.name)).unwrap(),
             false => {
@@ -328,6 +347,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
             }
         }
     }
+
     out.push_str(
         "}\nimpl Request {\n\
          /// The request `opcode` with the arguments that `wire::decode` read.\n\
@@ -335,6 +355,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
          let mut args = args.into_iter();\n\
          match opcode {\n",
     );
+
     for (opcode, request) in requests.iter().enumerate() {
         let variant = camel(&request.name);
         let fields: Vec<String> = request
@@ -343,17 +364,20 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
             .flat_map(Argument::fields)
             .map(|(field, _)| field)
             .collect();
+
         if fields.is_empty() {
             writeln!(out, "{opcode} => Ok(Request::{variant}),").unwrap();
             continue;
         }
         let built = format!("Request::{variant} {{ {} }}", fields.join(", "));
         let nexts = vec!["args.next()"; request.args.len()].join(", ");
+
         let patterns: Vec<String> = request
             .args
             .iter()
             .map(|a| format!("Some({})", a.pattern()))
             .collect();
+
         writeln!(
             out,
             "{opcode} => match ({nexts}{comma}) {{ ({patterns}{comma}) => Ok({built}), _ => Err(DecodeError::Length) }},",
@@ -371,6 +395,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
         let mut parameters = parameters;
         parameters.insert(0, "object: ObjectId".into());
         parameters.insert(0, "out: &mut Outgoing".into());
+
         writeln!(
             out,
             "pub fn send_{}({}) {{ out.send(object, {opcode}, vec![{}]); }}",
@@ -384,12 +409,14 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
     // The enums, as constants.
     for e in children(interface, "enum") {
         writeln!(out, "pub mod {} {{", ident(attribute(e, "name"))).unwrap();
+
         for entry in children(e, "entry") {
             let entry_name = attribute(entry, "name").to_ascii_uppercase();
             let entry_name = match entry_name.starts_with(|c: char| c.is_ascii_digit()) {
                 true => format!("_{entry_name}"),
                 false => entry_name,
             };
+
             writeln!(
                 out,
                 "pub const {entry_name}: u32 = {};",
@@ -397,6 +424,7 @@ fn generate(out: &mut String, interface: roxmltree::Node) {
             )
             .unwrap();
         }
+
         out.push_str("}\n");
     }
     out.push_str("}\n");

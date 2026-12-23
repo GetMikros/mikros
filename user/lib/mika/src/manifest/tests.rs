@@ -40,10 +40,12 @@ fn reads_every_key() {
     assert!(!m.portable && m.installable && !m.global);
     assert_eq!(m.needs.len(), 1);
     assert_eq!(m.needs[0].0, "org.example.lib");
+
     let component = |path: &str, optional| Component {
         path: path.into(),
         optional,
     };
+
     assert_eq!(
         m.components,
         [
@@ -65,6 +67,7 @@ fn needs_only_an_id_to_parse_and_more_to_check() {
     let packed = "id: org.example.x\nkind: library\nversion: 0.1.0\n";
     let m = Manifest::parse(packed.as_bytes()).unwrap();
     assert_eq!(m.check().unwrap_err().key, "name");
+
     // An app needs an executable and a driver its manifest.
     let app = FULL.replace("executable: bin/editor\n", "");
     assert_eq!(
@@ -75,6 +78,7 @@ fn needs_only_an_id_to_parse_and_more_to_check() {
             .key,
         "executable"
     );
+
     let driver = FULL
         .replace("kind: app", "kind: driver")
         .replace("install: local", "install: global");
@@ -86,6 +90,7 @@ fn needs_only_an_id_to_parse_and_more_to_check() {
             .key,
         "driver"
     );
+
     let system = FULL.replace("org.example.editor", "system.editor");
     assert_eq!(
         Manifest::parse(system.as_bytes())
@@ -120,12 +125,14 @@ fn refuses_keys_in_the_wrong_form() {
         ("checksum: sha256:0000", "checksum: md5:0000", "checksum"),
     ] {
         let text = FULL.replace(from, to);
+
         assert_eq!(
             Manifest::parse(text.as_bytes()).unwrap_err().key,
             key,
             "{to}"
         );
     }
+
     assert!(is_command("vim.tiny") && is_command("g++") && is_command("7z"));
     assert!(!is_command("-x") && !is_command("Vim") && !is_command(""));
 }
@@ -141,6 +148,7 @@ fn checks_a_package_against_its_manifest() {
     );
     b.file(MANIFEST, text.as_bytes().to_vec(), false);
     let bytes = b.finish();
+
     let package = format::Package::open(&bytes[..]).unwrap();
     let m = Manifest::parse(text.as_bytes()).unwrap();
     assert!(m.check_package(&package).is_ok());

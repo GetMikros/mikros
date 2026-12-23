@@ -87,6 +87,7 @@ impl Text {
         color: Color,
     ) {
         let mut pen = x as f32;
+
         for c in text.chars() {
             let glyph = self.glyph(style, c);
             let m = &glyph.metrics;
@@ -108,6 +109,7 @@ impl Text {
         color: Color,
     ) {
         let width = self.width(text, style);
+
         self.draw(canvas, text, style, x - width / 2, y, color);
     }
 }
@@ -143,6 +145,7 @@ mod tests {
         let mut canvas = Canvas::new(60, 40);
         let white = Color::rgb(255, 255, 255);
         text.draw_centered(&mut canvas, "Mi", STYLE, 30, 30, white);
+
         let lit = |rows: core::ops::Range<usize>| {
             rows.flat_map(|y| (0..60).map(move |x| (x, y)))
                 .filter(|&(x, y)| canvas.get(x, y) != Color(0))

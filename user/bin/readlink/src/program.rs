@@ -18,6 +18,7 @@ pub fn main() -> ExitCode {
     let paint = Paint::stdout(&run);
     let mut failed = false;
     let mut out = io::stdout().lock();
+
     for operand in &run.operands {
         match written(Path::new(operand), mode) {
             Ok(path) => {
@@ -25,6 +26,7 @@ pub fn main() -> ExitCode {
                 let shown = paint.paint(Role::Path(kind), &path.to_string_lossy());
                 failed |= write!(out, "{shown}{end}").is_err();
             }
+
             Err(why) => {
                 let _ = out.flush();
                 complain(&COMMAND, &run, &format!("{operand}: {why}"));
@@ -32,6 +34,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     failed |= out.flush().is_err();
     match failed {
         true => ExitCode::from(FAILURE),

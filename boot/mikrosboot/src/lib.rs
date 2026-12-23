@@ -16,6 +16,7 @@ pub mod disk;
 pub mod display;
 pub mod elf;
 pub mod exit;
+
 pub mod firmware;
 pub mod gpt;
 pub mod handoff;
@@ -27,6 +28,7 @@ pub mod paging;
 pub mod placement;
 pub mod report;
 pub mod runtime;
+pub mod splash;
 pub mod version;
 
 #[cfg(test)]

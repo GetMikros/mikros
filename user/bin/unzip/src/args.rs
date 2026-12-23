@@ -15,6 +15,7 @@ pub static COMMAND: Spec = Spec {
             "the entries to take, as wildcard patterns; every one when none is named",
         ),
     ],
+
     options: &[
         Opt::short('d', "extract into this folder instead of the current one")
             .takes("folder", Kind::Folder),
@@ -66,11 +67,13 @@ pub fn mode(run: &Run) -> Result<Mode, String> {
         .filter(|(name, _)| run.has(name))
         .map(|(_, mode)| *mode)
         .collect();
+
     let mode = match given[..] {
         [] => Mode::Extract,
         [mode] => mode,
         _ => return Err("give at most one of -l, -t and -p".into()),
     };
+
     if run.has("--json") && mode != Mode::List {
         return Err("--json goes with -l only".into());
     }
@@ -95,6 +98,7 @@ pub fn chosen(records: &[Record], names: &[String], exclude: &[&str]) -> (Vec<us
     let exclude: Vec<Pattern> = exclude.iter().map(|p| Pattern::new(p)).collect();
     let mut found = vec![false; names.len()];
     let mut taken = Vec::new();
+
     for (i, record) in records.iter().enumerate() {
         let mut wanted = names.is_empty();
         for (pattern, found) in patterns.iter().zip(&mut found) {
@@ -107,6 +111,7 @@ pub fn chosen(records: &[Record], names: &[String], exclude: &[&str]) -> (Vec<us
             taken.push(i);
         }
     }
+
     let unmatched = names
         .iter()
         .zip(found)
@@ -136,6 +141,7 @@ mod tests {
         assert_eq!(mode(&run(&["-p", "a.zip", "x"])), Ok(Mode::Pipe));
         assert!(mode(&run(&["-lt", "a.zip"])).is_err());
         assert!(mode(&run(&["--json", "a.zip"])).is_err());
+
         assert!(mode(&run(&["-on", "a.zip"])).is_err());
         assert_eq!(existing(&run(&["-o", "a.zip"])), Existing::Overwrite);
         assert_eq!(existing(&run(&["-n", "a.zip"])), Existing::Never);
@@ -154,6 +160,7 @@ mod tests {
                 ..Record::default()
             })
             .collect();
+
         let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         assert_eq!(chosen(&records, &[], &[]).0, [0, 1, 2, 3]);
         assert_eq!(chosen(&records, &[], &["*.o", "c"]).0, [0, 2]);

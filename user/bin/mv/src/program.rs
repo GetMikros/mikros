@@ -37,6 +37,7 @@ pub fn main() -> ExitCode {
         return ExitCode::from(INVALID);
     }
     let is_folder = |p: &Path| fs::metadata(p).is_ok_and(|m| m.is_dir());
+
     let pairs = match moving::plan(&run.operands, run.value("-t"), run.has("-T"), &is_folder) {
         Ok(pairs) => pairs,
         Err(Refused::Invalid(why)) => {
@@ -48,12 +49,15 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let options = Options::of(&run);
     let paint = Paint::stdout(&run);
     let mut failed = false;
+
     for pair in pairs {
         let moved = pair.and_then(|(source, destination)| {
             let done = shift(options, &source, &destination)?;
+
             if done && options.verbose {
                 let moved = Role::Path(paint.entry_type(&destination));
                 let p = |path: &Path| paint.paint(moved, &path.display().to_string());
@@ -66,11 +70,13 @@ pub fn main() -> ExitCode {
             }
             Ok(())
         });
+
         if let Err(why) = moved {
             complain(&COMMAND, &run, &why);
             failed = true;
         }
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),
@@ -82,10 +88,12 @@ pub fn main() -> ExitCode {
 fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, String> {
     let (s, d) = (source.display(), destination.display());
     let metadata = fs::symlink_metadata(source).map_err(|e| format!("cannot access {s}: {e}"))?;
+
     if let Ok(there) = fs::symlink_metadata(destination) {
         if there.dev() == metadata.dev() && there.ino() == metadata.ino() {
             return Err(format!("{s} and {d} are the same file"));
         }
+
         if options.update
             && !there.is_dir()
             && !moving::newer(
@@ -95,12 +103,14 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
         {
             return Ok(false);
         }
+
         match options.clobber {
             Clobber::Never => return Ok(false),
             Clobber::Ask if !ask(&format!("overwrite {d}")) => return Ok(false),
             _ => {}
         }
     }
+
     if metadata.is_dir()
         && let (Ok(from), Some(to)) = (fs::canonicalize(source), resolved(destination))
         && moving::within(&from, &to)
@@ -112,6 +122,7 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
         Err(e) if !moving::across(&e) => return Err(format!("cannot move {s} to {d}: {e}")),
         Err(_) => {}
     }
+
     // Across file systems: what is in the way goes first, as a rename
     // would replace it, then the copy, then the source.
     if let Ok(there) = fs::symlink_metadata(destination) {
@@ -121,6 +132,7 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
         };
         removed.map_err(|e| format!("cannot replace {d}: {e}"))?;
     }
+
     copy(source, destination, &metadata)?;
     let removed = match metadata.is_dir() {
         true => fs::remove_dir_all(source),
@@ -135,6 +147,7 @@ fn shift(options: Options, source: &Path, destination: &Path) -> Result<bool, St
 fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), String> {
     let (s, d) = (source.display(), destination.display());
     let kind = metadata.file_type();
+
     if kind.is_symlink() {
         let target = fs::read_link(source).map_err(|e| format!("cannot read the link {s}: {e}"))?;
         std::os::unix::fs::symlink(&target, destination)
@@ -143,6 +156,7 @@ fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), St
         fs::create_dir(destination).map_err(|e| format!("cannot create the folder {d}: {e}"))?;
         let entries =
             fs::read_dir(source).map_err(|e| format!("cannot open the folder {s}: {e}"))?;
+
         for entry in entries {
             let entry = entry.map_err(|e| format!("cannot read the folder {s}: {e}"))?;
             let from = entry.path();
@@ -152,6 +166,7 @@ fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), St
         }
     } else if kind.is_file() {
         let mut from = File::open(source).map_err(|e| format!("cannot open {s}: {e}"))?;
+
         let mut to = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -162,6 +177,7 @@ fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), St
     } else {
         return Err(format!("cannot copy {s}: not a file, folder or link"));
     }
+
     if !kind.is_symlink() {
         fs::set_permissions(
             destination,
@@ -173,6 +189,7 @@ fn copy(source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), St
             _ => format!("cannot keep the access control list of {d}: {e}"),
         })?;
     }
+
     times(destination, metadata, kind.is_symlink())
         .map_err(|e| format!("cannot keep the times of {d}: {e}"))
 }
@@ -183,6 +200,7 @@ fn resolved(path: &Path) -> Option<PathBuf> {
     if let Ok(path) = fs::canonicalize(path) {
         return Some(path);
     }
+
     let name = path.file_name()?;
     let folder = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
@@ -201,6 +219,7 @@ const NOT_AUTHORIZED: &str = "not authorized";
 fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
     let from = node::open(source, true).map_err(|e| e.to_string())?;
     let to = node::open(destination, true).map_err(|e| e.to_string())?;
+
     for default in [false, true] {
         if default && !folder {
             continue;
@@ -213,6 +232,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
         if default && entries.is_empty() {
             continue;
         }
+
         let extended = node::extended(&entries);
         match to.set_acl(default, entries, FOREVER) {
             Ok(Ok(_)) => {}
@@ -220,6 +240,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
             // The file system asked for an administrator, who did not
             // allow it (MIKSPEC-0098.R64).
             Ok(Err(e)) if format!("{e:?}") == "AccessDenied" => return Err(NOT_AUTHORIZED.into()),
+
             Ok(Err(e)) => return Err(format!("{e:?}")),
             Err(e) => return Err(format!("{e:?}")),
         }
@@ -232,6 +253,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
 fn times(path: &Path, metadata: &Metadata, link: bool) -> io::Result<()> {
     let path = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+
     let times = [
         Timespec {
             sec: metadata.atime(),
@@ -242,6 +264,7 @@ fn times(path: &Path, metadata: &Metadata, link: bool) -> io::Result<()> {
             nsec: metadata.mtime_nsec(),
         },
     ];
+
     let flags = if link { AT_SYMLINK_NOFOLLOW } else { 0 };
     // SAFETY: the path is NUL-terminated and the times are two timespecs.
     match unsafe { utimensat(AT_FDCWD, path.as_ptr(), times.as_ptr(), flags) } {

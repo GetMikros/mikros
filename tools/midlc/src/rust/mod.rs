@@ -33,6 +33,7 @@ pub fn generate(model: &Model, options: &Options) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     writeln!(out, "/// What the generated bindings share.\n#[allow(dead_code)]\npub mod __midl {{\n{runtime}\n}}\n").unwrap();
+
     let mut tree = Tree::default();
     for library in &model.libraries {
         let mut node = &mut tree;
@@ -61,6 +62,7 @@ impl Tree<'_> {
                 depth,
                 counter: Cell::new(0),
             };
+
             for line in &library.doc {
                 writeln!(out, "//! {line}").unwrap();
             }
@@ -68,6 +70,7 @@ impl Tree<'_> {
                 g.decl(decl, out);
             }
         }
+
         for (name, child) in &self.children {
             writeln!(
                 out,
@@ -104,6 +107,7 @@ impl Gen<'_> {
         if library == self.library {
             return name.to_string();
         }
+
         let parts: Vec<String> = library.split('.').map(ident).collect();
         format!(
             "{}{}::{name}",
@@ -135,6 +139,7 @@ pub(crate) fn ident(name: &str) -> String {
         "mut", "pub", "ref", "return", "static", "struct", "trait", "true", "type", "unsafe",
         "use", "where", "while", "abstract", "box", "gen", "try",
     ];
+
     match name {
         "self" | "super" | "Self" | "crate" => format!("{name}_"),
         _ if KEYWORDS.contains(&name) => format!("r#{name}"),
@@ -143,23 +148,32 @@ pub(crate) fn ident(name: &str) -> String {
 }
 
 /// `NOT_FOUND` as `NotFound`, `point` as `Point`, and `GetInfo`
-/// unchanged.
+/// unchanged. `SELF`, which Rust does not allow as a name, is `Self_`.
 pub(crate) fn camel(name: &str) -> String {
-    name.split('_')
+    let camel = name
+        .split('_')
         .filter(|p| !p.is_empty())
         .map(|p| {
             let upper = !p.chars().any(|c| c.is_ascii_lowercase());
+
             let mut chars = p.chars();
             let first = chars.next().map(|c| c.to_ascii_uppercase());
             let rest = chars.map(|c| if upper { c.to_ascii_lowercase() } else { c });
             first.into_iter().chain(rest).collect::<String>()
         })
-        .collect()
+        .collect::<String>();
+
+    if camel == "Self" {
+        "Self_".to_string()
+    } else {
+        camel
+    }
 }
 
 /// `Spawn` as `spawn`, and `GetInfo` as `get_info`.
 pub(crate) fn snake(name: &str) -> String {
     let mut out = String::new();
+
     for (i, c) in name.chars().enumerate() {
         if c.is_ascii_uppercase() {
             if i > 0 && !out.ends_with('_') {
@@ -176,4 +190,16 @@ pub(crate) fn snake(name: &str) -> String {
 /// `doc` as `///` lines indented by `indent`.
 pub(crate) fn doc(doc: &[String], indent: &str) -> String {
     doc.iter().map(|l| format!("{indent}/// {l}\n")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::camel;
+
+    #[test]
+    fn names_members_the_way_rust_allows() {
+        assert_eq!(camel("NOT_FOUND"), "NotFound");
+        assert_eq!(camel("GetInfo"), "GetInfo");
+        assert_eq!(camel("SELF"), "Self_");
+    }
 }

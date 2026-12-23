@@ -15,6 +15,7 @@ mikros_status_t mikros_object_get_info(mikros_handle_t handle, uint32_t topic, u
                                        uint64_t len, uint64_t *out_len);
 mikros_status_t mikros_object_wait_one(mikros_handle_t handle, uint32_t signals, int64_t deadline,
                                        uint32_t *observed);
+
 mikros_status_t mikros_channel_write(mikros_handle_t channel, const uint8_t *bytes, uint64_t len,
                                      const mikros_handle_t *handles, uint64_t count);
 mikros_status_t mikros_channel_read(mikros_handle_t channel, uint8_t *bytes, uint64_t bytes_cap,

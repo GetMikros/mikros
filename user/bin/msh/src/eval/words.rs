@@ -15,17 +15,21 @@ impl<S: System> Shell<S> {
         match word.parts.as_slice() {
             [WordPart::Variable(v)] if v.spread => match self.variable(v)? {
                 Value::List(items) => return Ok(items),
+
                 other => {
                     return Err(self.fail(format!("`...` takes a list, not a {}", other.kind())));
                 }
             },
+
             [WordPart::Variable(v)] => return Ok(vec![self.variable(v)?]),
             [WordPart::Expr(expr)] => return Ok(vec![self.eval(expr)?]),
             _ => {}
         }
+
         let mut pieces = Vec::new();
         let mut text = String::new();
         let mut wild = false;
+
         for part in &word.parts {
             let piece = match part {
                 WordPart::Bare(bare) => {
@@ -33,6 +37,7 @@ impl<S: System> Shell<S> {
                     Piece::Pattern(bare.clone())
                 }
                 WordPart::Quoted(quoted) => Piece::Literal(quoted.clone()),
+
                 WordPart::Variable(v) => {
                     if v.spread {
                         return Err(self.fail("`$list...` must be a word of its own".into()));
@@ -42,11 +47,13 @@ impl<S: System> Shell<S> {
                 WordPart::Expr(expr) => Piece::Literal(scalar_text(&self.eval(expr)?)),
                 WordPart::Home(user) => Piece::Literal(self.home(user.as_deref())?),
             };
+
             match &piece {
                 Piece::Pattern(t) | Piece::Literal(t) => text.push_str(t),
             }
             pieces.push(piece);
         }
+
         if !wild {
             return Ok(vec![Value::String(text)]);
         }
@@ -65,6 +72,7 @@ impl<S: System> Shell<S> {
                 Some(home) => Ok(scalar_text(home)),
                 None => Err(self.fail("`$env.HOME` is not set".into())),
             },
+
             Some(name) => Ok(self
                 .system
                 .home_of(name)

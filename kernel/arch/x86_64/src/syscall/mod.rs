@@ -34,6 +34,7 @@ const RFLAGS_NT: u64 = 1 << 14;
 #[repr(C)]
 pub struct Frame {
     pub r15: u64,
+
     pub r14: u64,
     pub r13: u64,
     pub r12: u64,
@@ -41,12 +42,14 @@ pub struct Frame {
     pub r10: u64,
     pub r9: u64,
     pub r8: u64,
+
     pub rbp: u64,
     pub rdi: u64,
     pub rsi: u64,
     pub rdx: u64,
     pub rcx: u64,
     pub rbx: u64,
+
     pub rax: u64,
     pub rip: u64,
     pub cs: u64,
@@ -59,28 +62,34 @@ pub struct Frame {
 // and has cleared IF, TF, DF, AC and NT. The entry moves to the thread's
 // kernel stack before it stores anything, builds a frame from which both
 // SYSRET and IRETQ can return, and saves every general-purpose register.
+
 // The handler returns nonzero when the return must use IRETQ.
+#[rustfmt::skip]
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
     ".global syscall_entry",
     "syscall_entry:",
     "swapgs",
     "mov gs:[{user_rsp}], rsp",
+
     // With kernel page-table isolation, the kernel's tables come first.
     "cmp byte ptr [rip + {isolation}], 0",
     "je 7f",
     "mov rsp, gs:[{kernel_cr3}]",
     "mov cr3, rsp",
     "7:",
+
     "mov rsp, gs:[{kernel_stack}]",
     "push {user_data}",
     "push qword ptr gs:[{user_rsp}]",
     "push r11",
     "push {user_code}",
     "push rcx",
+
     "push rax", "push rbx", "push rcx", "push rdx", "push rsi", "push rdi",
     "push rbp", "push r8", "push r9", "push r10", "push r11", "push r12",
     "push r13", "push r14", "push r15",
+
     "cmp byte ptr [rip + {ibrs}], 0",
     "je 5f",
     "mov ecx, {spec_ctrl}",
@@ -88,8 +97,10 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "5:",
+
     "mov rdi, rsp",
     "call {handler}",
+
     // R12 keeps the result while IBRS is cleared, and POP leaves the
     // flags alone, so the test decides the path below.
     "mov r12d, eax",
@@ -100,11 +111,13 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "6:",
+
     "test r12d, r12d",
     "pop r15", "pop r14", "pop r13", "pop r12", "pop r11", "pop r10",
     "pop r9", "pop r8", "pop rbp", "pop rdi", "pop rsi", "pop rdx",
     "pop rcx", "pop rbx", "pop rax",
     "jnz 2f",
+
     "mov rcx, [rsp]",
     "mov r11, [rsp + 16]",
     "mov rsp, [rsp + 24]",
@@ -115,13 +128,16 @@ global_asm!(
     "mov cr3, rdi",
     "mov rdi, gs:[{scratch}]",
     "8:",
+
     "cmp byte ptr [rip + {verw}], 0",
     "je 3f",
     "verw word ptr [rip + {verw_selector}]",
     "3:",
+
     "swapgs",
     "sysretq",
     "2:",
+
     // The return leaves from the entry stack.
     "mov gs:[{scratch}], rdi",
     "mov rdi, rsp",
@@ -132,6 +148,7 @@ global_asm!(
     "push qword ptr [rdi + 8]",
     "push qword ptr [rdi]",
     "mov rdi, gs:[{scratch}]",
+
     "cmp byte ptr [rip + {isolation}], 0",
     "je 9f",
     "mov gs:[{scratch}], rdi",
@@ -139,23 +156,28 @@ global_asm!(
     "mov cr3, rdi",
     "mov rdi, gs:[{scratch}]",
     "9:",
+
     "cmp byte ptr [rip + {verw}], 0",
     "je 4f",
     "verw word ptr [rip + {verw_selector}]",
     "4:",
+
     "swapgs",
     "iretq",
     ".popsection",
+
     user_rsp = const USER_RSP_OFFSET,
     kernel_stack = const KERNEL_STACK_OFFSET,
     user_data = const USER_DATA as u64 | 3,
     user_code = const USER_CODE as u64 | 3,
     handler = sym syscall_handler,
+
     scratch = const crate::percpu::SCRATCH_OFFSET,
     entry_stack_top = const crate::percpu::ENTRY_STACK_TOP_OFFSET,
     isolation = sym crate::mitigations::ISOLATION,
     kernel_cr3 = const crate::percpu::KERNEL_CR3_OFFSET,
     user_cr3 = const crate::percpu::USER_CR3_OFFSET,
+
     verw = sym crate::mitigations::VERW,
     verw_selector = sym crate::mitigations::VERW_SELECTOR,
     ibrs = sym crate::mitigations::IBRS_ON_ENTRY,
@@ -193,6 +215,7 @@ pub fn init() {
     const _: () = assert!(USER_DATA == 0x18 + 8 && USER_CODE == 0x18 + 16);
     let star = (0x18u64 | 3) << 48 | u64::from(KERNEL_CODE) << 32;
     let mask = RFLAGS_IF | RFLAGS_TF | RFLAGS_DF | RFLAGS_AC | RFLAGS_NT;
+
     // SAFETY: EFER.SCE is set, the selectors match the GDT, and the entry
     // point switches stacks before using one.
     unsafe {
@@ -227,6 +250,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     let Some(thread) = crate::sched::current() else {
         unreachable!("a system call without a running thread");
     };
+
     if thread.process().is_some_and(|p| !p.syscall_allowed(at)) {
         drop(thread);
         refuse(frame, at);
@@ -239,6 +263,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     let args = [
         frame.rdi, frame.rsi, frame.rdx, frame.r10, frame.r8, frame.r9, frame.r12, frame.r13,
     ];
+
     let number = frame.rax;
     // A temporary mask applies to a wait that is the next call, from
     // before it begins, and is dropped for any other call. Signals are
@@ -246,6 +271,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     // before the wait.
     let temporary = {
         let mut own = thread.signals().lock();
+
         match own.wait_mask.take() {
             Some(mask) if WAITS.contains(&number) => {
                 own.saved_mask = Some(own.mask);
@@ -255,11 +281,13 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
             _ => None,
         }
     };
+
     thread.x86().set_syscall_frame(frame);
     let result = generated::dispatch(number, &args);
     thread.x86().set_syscall_frame(core::ptr::null_mut());
     let changed = thread.x86().take_syscall_changed();
     frame.rax = result as u64;
+
     if let Some(mask) = temporary
         && result == Error::Interrupted as i64
     {
@@ -272,6 +300,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
             frame.rax = number;
             let mut own = thread.signals().lock();
             own.wait_mask = Some(mask);
+
             if let Some(saved) = own.saved_mask.take() {
                 own.mask = saved;
             }
@@ -282,6 +311,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
         // runs again with the same arguments.
         if thread.take_restart() {
             frame.rip = at;
+
             frame.rax = number;
         } else {
             thread.set_interrupted(number);
@@ -289,6 +319,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
     } else {
         thread.take_restart();
     }
+
     crate::sched::preempt_user();
     let reported = before_user_return(frame);
     // Without a handler, whose frame keeps it, the thread's own mask
@@ -299,6 +330,7 @@ extern "sysv64" fn syscall_handler(frame: &mut Frame) -> u64 {
             own.mask = saved;
         }
     }
+
     drop(thread);
     crate::sched::exit_if_dead();
     // SYSRET to an address outside the user range would fault in ring 0,
@@ -319,6 +351,7 @@ pub fn stay_suspended(thread: &Arc<crate::sched::Thread>) -> bool {
     // SAFETY: the frame lies on the running thread's kernel stack below
     // the handler, which uses it again only after the call returns.
     let frame = unsafe { &mut *frame };
+
     let suspended = with_interrupt_frame(frame, |regs| {
         let mut suspended = false;
         while crate::exception::suspend(thread, regs) {
@@ -340,6 +373,7 @@ pub fn stay_suspended(thread: &Arc<crate::sched::Thread>) -> bool {
 fn refuse(frame: &mut Frame, at: u64) {
     with_interrupt_frame(frame, |regs| {
         regs.rip = at;
+
         regs.vector = u64::from(crate::idt::GENERAL_PROTECTION);
         crate::exception::raise(regs, kernel_core::exception::kind::PROTECTION, at);
         true
@@ -360,6 +394,7 @@ fn with_interrupt_frame(
     change: impl FnOnce(&mut crate::idt::Frame) -> bool,
 ) -> bool {
     let f = frame;
+
     let mut regs = crate::idt::Frame {
         r15: f.r15,
         r14: f.r14,
@@ -372,6 +407,7 @@ fn with_interrupt_frame(
         rbp: f.rbp,
         rdi: f.rdi,
         rsi: f.rsi,
+
         rdx: f.rdx,
         rcx: f.rcx,
         rbx: f.rbx,
@@ -384,6 +420,7 @@ fn with_interrupt_frame(
         rsp: f.rsp,
         ss: f.ss,
     };
+
     if !change(&mut regs) {
         return false;
     }
@@ -416,6 +453,7 @@ pub struct Checked {
 fn handle(raw: Handle, types: Option<&[ObjectType]>, rights: u32) -> Result<Checked, Error> {
     let process = current_process()?;
     let table = process.handles().lock();
+
     let entry = table.check(raw, types.unwrap_or(&[]), rights)?;
     Ok(Checked {
         value: raw,

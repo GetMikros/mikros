@@ -62,6 +62,7 @@ pub fn fields(run: &Run) -> Vec<Field> {
         .filter(|(_, option)| all || run.has(option))
         .map(|(field, _)| *field)
         .collect();
+
     match named.is_empty() {
         true => vec![Field::System],
         false => named,
@@ -78,6 +79,7 @@ pub struct Facts {
 /// The line of `fields`.
 pub fn line(fields: &[Field], facts: &Facts) -> String {
     let version = facts.version.as_deref().unwrap_or(UNKNOWN);
+
     let words: Vec<&str> = fields
         .iter()
         .map(|field| match field {
@@ -126,6 +128,7 @@ mod tests {
         assert_eq!(line_of(&[]), "Mikros\n");
         assert_eq!(line_of(&["-s"]), "Mikros\n");
         assert_eq!(line_of(&["-mn"]), "box x86_64\n");
+
         assert_eq!(line_of(&["-o", "-r"]), "2026.11.1 Mikros\n");
         assert_eq!(
             line_of(&["-a"]),

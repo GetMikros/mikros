@@ -1,0 +1,22 @@
+[package]
+name = "greeter"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+publish = false
+
+[target.'cfg(target_os = "mikros")'.dependencies]
+elegance = { git = "https://github.com/EleganceUI/elegance-rs", rev = "a00f9c8b293bbc43cffe1955b59281afe6eac234" }
+mikros-command = { path = "../../lib/command" }
+mikros-rt = { path = "../../runtime/mikros-rt", default-features = false }
+
+[package.metadata.mikros]
+kind = "app"
+name = "Greeter"
+description = "The login screen"
+editions = ["desktop"]
+shell_parts = [{ roles = ["greeter"], executable = "greeter" }]
+
+# The part that only runs on Mikros is left out of the host's tests.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("mikros"))'] }

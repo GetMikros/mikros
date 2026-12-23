@@ -25,12 +25,14 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let mut told = Told {
         run: &run,
         paint: Paint::stdout(&run),
         failed: false,
     };
     let name = &run.operands[0];
+
     let mut file = match File::open(name) {
         Ok(file) => BufReader::with_capacity(64 * 1024, file),
         Err(e) => {
@@ -38,6 +40,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let directory = match central::read(&mut file) {
         Ok(directory) => directory,
         Err(why) => {
@@ -48,6 +51,7 @@ pub fn main() -> ExitCode {
     let (chosen, unmatched) =
         args::chosen(&directory.records, &run.operands[1..], &run.values("-x"));
     let records: Vec<&Record> = chosen.iter().map(|&i| &directory.records[i]).collect();
+
     match mode {
         Mode::List => {
             let text = match run.has("--json") {
@@ -60,12 +64,14 @@ pub fn main() -> ExitCode {
         }
         Mode::Test => test(&mut file, &records, &mut told, name),
         Mode::Pipe => pipe(&mut file, &records, &mut told),
+
         Mode::Extract => {
             let root = Path::new(run.value("-d").unwrap_or("."));
             let options = Options {
                 junk: run.has("-j"),
                 existing: args::existing(&run),
             };
+
             if !extract::extract(
                 &mut file,
                 &directory,
@@ -79,6 +85,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     for name in unmatched {
         told.error(&format!("{name}: not found in the archive"));
     }
@@ -88,11 +95,13 @@ pub fn main() -> ExitCode {
 /// Checks the CRC-32 and size of every entry's data.
 fn test(file: &mut BufReader<File>, records: &[&Record], told: &mut Told, name: &str) {
     let quiet = told.run.has("-q");
+
     for record in records.iter().filter(|r| !r.is_folder()) {
         let checked = data::open(file, record).and_then(|data| {
             let mut data = Crc::new(data);
             io::copy(&mut data, &mut io::sink())
                 .map_err(|e| format!("cannot read its data: {e}"))?;
+
             if data.count != record.size {
                 return Err(format!(
                     "its data is {} bytes, not the {} that the archive gives",
@@ -101,6 +110,7 @@ fn test(file: &mut BufReader<File>, records: &[&Record], told: &mut Told, name: 
             }
             data::checked(record, data.crc())
         });
+
         match checked {
             Ok(()) if !quiet => {
                 let tested = format!("{}  OK", record.name);
@@ -110,6 +120,7 @@ fn test(file: &mut BufReader<File>, records: &[&Record], told: &mut Told, name: 
             Err(why) => told.error(&format!("{}: {why}", record.name)),
         }
     }
+
     if !told.failed && !quiet {
         println!("no errors in {}", told.paint.entry(name));
     }
@@ -118,6 +129,7 @@ fn test(file: &mut BufReader<File>, records: &[&Record], told: &mut Told, name: 
 /// Writes the contents of the entries to standard output.
 fn pipe(file: &mut BufReader<File>, records: &[&Record], told: &mut Told) {
     let mut out = io::stdout().lock();
+
     for record in records.iter().filter(|r| !r.is_folder()) {
         let written = data::open(file, record).and_then(|data| {
             let mut data = Crc::new(data);
@@ -181,6 +193,7 @@ impl Space for Volumes {
             .find(|n| !n.is_empty())
             .cloned()
             .unwrap_or_else(|| shown.to_string());
+
         Ok(Volume {
             name,
             total: info.total_bytes,

@@ -22,6 +22,7 @@ const CSUM_SIZE: usize = 32;
 const HEADER: usize = 101;
 const ITEM: usize = 25;
 const KEY_PTR: usize = 33;
+
 const INODE_ITEM: u8 = 1;
 const ROOT_ITEM: u8 = 132;
 const CHUNK_ITEM: u8 = 228;
@@ -63,6 +64,7 @@ fn chunk(logical: u64, item: &[u8]) -> Result<Chunk> {
         "a chunk item has no stripes"
     );
     let mut copies = Vec::with_capacity(stripes);
+
     for i in 0..stripes {
         let stripe = &item[48 + 32 * i..];
         ensure!(
@@ -71,6 +73,7 @@ fn chunk(logical: u64, item: &[u8]) -> Result<Chunk> {
         );
         copies.push(u64_at(stripe, 8));
     }
+
     Ok(Chunk {
         logical,
         length: u64_at(item, 0),
@@ -92,6 +95,7 @@ impl Image {
             .iter()
             .find(|c| logical >= c.logical && logical + len <= c.logical + c.length)
             .with_context(|| format!("no chunk maps {logical:#x}"))?;
+
         Ok(chunk
             .copies
             .iter()
@@ -108,6 +112,7 @@ impl Image {
             u32_at(&block, 0) == crc32c(&block[CSUM_SIZE..]),
             "the tree block at {logical:#x} has a wrong checksum"
         );
+
         ensure!(
             u64_at(&block, 0x30) == logical,
             "the tree block at {logical:#x} names another address"
@@ -135,12 +140,14 @@ impl Image {
         leaf: &mut dyn FnMut(&mut [u8]) -> Result<bool>,
     ) -> Result<()> {
         let mut todo = vec![root];
+
         while let Some(logical) = todo.pop() {
             if !seen.insert(logical) {
                 continue;
             }
             let mut block = self.block(logical)?;
             let items = u32_at(&block, 0x60) as usize;
+
             if block[0x64] == 0 {
                 if leaf(&mut block)? {
                     self.write(logical, &mut block)?;
@@ -151,6 +158,7 @@ impl Image {
                 todo.push(u64_at(&block, HEADER + KEY_PTR * i + 17));
             }
         }
+
         Ok(())
     }
 }
@@ -177,11 +185,13 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
         .with_context(|| format!("opening {}", path.display()))?;
     let mut sb = vec![0u8; SUPERBLOCK_SIZE];
     file.read_exact_at(&mut sb, SUPERBLOCK_AT)?;
+
     ensure!(
         &sb[0x40..0x48] == MAGIC,
         "{} holds no btrfs",
         path.display()
     );
+
     ensure!(
         u16_at(&sb, 0xc4) == CSUM_CRC32C,
         "the image's checksums are not crc32c"
@@ -191,10 +201,12 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
         "the image is on more than one device"
     );
     let nodesize = u32_at(&sb, 0x94) as usize;
+
     // The system chunks, which the superblock holds, map the chunk tree.
     let array = &sb[0x32b..0x32b + u32_at(&sb, 0xa0) as usize];
     let mut chunks = Vec::new();
     let mut at = 0;
+
     while at + 17 <= array.len() {
         let (logical, kind) = (u64_at(array, at + 9), array[at + 8]);
         if kind != CHUNK_ITEM {
@@ -205,6 +217,7 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
         chunks.push(chunk(logical, &array[at + 17..at + 17 + len])?);
         at += 17 + len;
     }
+
     let mut image = Image {
         file,
         nodesize,
@@ -214,6 +227,7 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
     // each maps from as its key's offset.
     let mut all = Vec::new();
     let mut seen = BTreeSet::new();
+
     image.walk(u64_at(&sb, 0x58), &mut seen, &mut |leaf| {
         for i in 0..u32_at(leaf, 0x60) as usize {
             let item = HEADER + ITEM * i;
@@ -226,6 +240,7 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
         Ok(false)
     })?;
     image.chunks = all;
+
     // The root tree names the trees of the subvolumes.
     let mut roots = Vec::new();
     let mut seen = BTreeSet::new();
@@ -238,10 +253,12 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
         }
         Ok(false)
     })?;
+
     let mut seen = BTreeSet::new();
     for root in roots {
         image.walk(root, &mut seen, &mut |leaf| {
             let mut changed = false;
+
             for (_, kind, offset, size) in items(leaf) {
                 if kind != INODE_ITEM || size < GID_AT + 4 {
                     continue;
@@ -254,9 +271,11 @@ pub fn make_owned_by_0(path: &Path) -> Result<()> {
                     }
                 }
             }
+
             Ok(changed)
         })?;
     }
+
     image.file.sync_all()?;
     Ok(())
 }
@@ -278,6 +297,7 @@ mod tests {
         std::fs::write(tree.join("top"), b"top").unwrap();
         let image = dir.join("owners.btrfs");
         File::create(&image).unwrap().set_len(256 << 20).unwrap();
+
         let made = Command::new("mkfs.btrfs")
             .args([
                 "-q",
@@ -292,7 +312,9 @@ mod tests {
             .arg(&image)
             .status()
             .unwrap();
+
         assert!(made.success());
+
         make_owned_by_0(&image).unwrap();
         let checked = Command::new("btrfs")
             .args(["check", "--readonly"])
@@ -304,6 +326,7 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&checked.stderr)
         );
+
         // Every inode item of the top level and of the subvolume.
         for tree in ["5", "256"] {
             let dumped = Command::new("btrfs")
@@ -312,6 +335,7 @@ mod tests {
                 .output()
                 .unwrap();
             let dumped = String::from_utf8_lossy(&dumped.stdout);
+
             let owners: Vec<&str> = dumped.lines().filter(|l| l.contains(" uid ")).collect();
             assert!(!owners.is_empty(), "no inode items in tree {tree}");
             assert!(

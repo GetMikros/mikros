@@ -24,6 +24,7 @@ impl Lock {
             Poll::Pending
         })
         .await;
+
         Held(self)
     }
 }

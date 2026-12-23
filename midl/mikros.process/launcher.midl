@@ -1,4 +1,4 @@
-// MIKSPEC-0034.R47, MIKSPEC-0034.R48
+// MIKSPEC-0034.R47, MIKSPEC-0034.R48, MIKSPEC-0094.R9
 
 library mikros.process;
 using mikros.base;
@@ -59,10 +59,13 @@ protocol Launcher {
     @5 GetInfo(pid u32) -> (info ProcessInfo) error base.Status;
     @6 List() -> (pids vector<u32, 4096>);
     @7 CreateSession() -> (session u32) error base.Status;
+
     @8 SetProcessGroup(pid u32, process_group u32) -> () error base.Status;
     @9 KillGroup(process_group u32, signo u32) -> () error base.Status;
     @10 Fork(entry u64, stack u64, arg u64) -> (pid u32, process handle<Process>) error base.Status;
     @11 KillLoginSession(login_session u32, signo u32) -> () error base.Status;
     @12 OpenElevations(server server_end<Elevations>) -> () error base.Status;
     @13 KillChecked(pid u32, koid u64, signo u32) -> () error base.Status;
+    @14 GetReason(pid u32, koid u64, permission string<64>)
+        -> (reason string<256>) error base.Status;
 };

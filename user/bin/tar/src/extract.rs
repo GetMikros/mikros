@@ -39,8 +39,10 @@ pub fn extract<R: Read>(
     report: &mut dyn Report,
 ) -> bool {
     let mut ok = true;
+
     // The folders made, with their mode and time.
     let mut folders: Vec<(Vec<String>, u32, i64)> = Vec::new();
+
     loop {
         let entry = match reader.next() {
             Ok(Next::End) => break,
@@ -51,6 +53,7 @@ pub fn extract<R: Read>(
                 }
                 continue;
             }
+
             Ok(Next::Entry(entry)) => entry,
             Err(why) => {
                 report.error(&why);
@@ -58,9 +61,11 @@ pub fn extract<R: Read>(
                 break;
             }
         };
+
         if !select.takes(&entry.path) {
             continue;
         }
+
         match one(
             reader,
             target,
@@ -71,6 +76,7 @@ pub fn extract<R: Read>(
             report,
         ) {
             Ok(()) => {}
+
             Err(Failed::Entry(why)) => {
                 report.error(&format!("{}: {why}", entry.path));
                 ok = false;
@@ -82,6 +88,7 @@ pub fn extract<R: Read>(
             }
         }
     }
+
     for (parts, mode, modified) in folders.iter().rev() {
         let set = target
             .mode(parts, *mode)
@@ -94,6 +101,7 @@ pub fn extract<R: Read>(
             ok = false;
         }
     }
+
     for name in select.missing() {
         report.error(&format!("{name}: not found in the archive"));
         ok = false;
@@ -121,8 +129,10 @@ fn one<R: Read>(
             entry.path,
             special(entry.kind)
         ));
+
         return Ok(());
     }
+
     let parts = inside::parts(&entry.path).map_err(refused)?;
     if parts.is_empty() {
         return match entry.kind {
@@ -135,6 +145,7 @@ fn one<R: Read>(
     target
         .room(space, &at, &entry.path, entry.size)
         .map_err(Failed::Stop)?;
+
     report.name(&entry.path);
     let failed = |why: String| Failed::Entry(why);
     if folder {
@@ -142,12 +153,14 @@ fn one<R: Read>(
         folders.push((at, entry.mode, entry.modified));
         return Ok(());
     }
+
     // What a hard link leads to, which must be in the folder.
     let to = match entry.kind {
         Kind::Hard => {
             let to = inside::parts(&entry.target)
                 .and_then(|to| target.resolve(&to, true))
                 .map_err(|why| refused(format!("the target of the hard link: {why}")))?;
+
             match target.what(&to) {
                 Ok(Some(t)) if !t.is_dir() => {}
                 _ => {
@@ -157,6 +170,7 @@ fn one<R: Read>(
                     )));
                 }
             }
+
             if to == at {
                 return Err(failed("the hard link leads to itself".into()));
             }
@@ -164,6 +178,7 @@ fn one<R: Read>(
         }
         _ => None,
     };
+
     if existing == Existing::Keep && target.what(&at).is_ok_and(|t| t.is_some()) {
         return Err(failed("it is there already, and kept".into()));
     }
@@ -171,12 +186,14 @@ fn one<R: Read>(
     target
         .parents(&at)
         .map_err(|e| failed(format!("cannot create its folder: {e}")))?;
+
     match entry.kind {
         Kind::Link => {
             target
                 .link(&at, &entry.target)
                 .map_err(|e| failed(format!("cannot create the link: {e}")))?;
         }
+
         Kind::Hard => {
             let to = to.unwrap_or_default();
             target
@@ -184,6 +201,7 @@ fn one<R: Read>(
                 .map_err(|e| failed(format!("cannot create the hard link: {e}")))?;
             return Ok(());
         }
+
         _ => {
             let mut file = target
                 .create(&at)
@@ -193,11 +211,13 @@ fn one<R: Read>(
                 target.remove(&at);
                 return Err(failed(why));
             }
+
             target
                 .mode(&at, entry.mode)
                 .map_err(|e| failed(format!("cannot set its mode: {e}")))?;
         }
     }
+
     target
         .modified(&at, entry.modified)
         .map_err(|e| failed(format!("cannot set its modified time: {e}")))
@@ -240,6 +260,7 @@ mod tests {
         let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
         let mut select = Select::new(&names, &[]);
         let target = Target::new(root).unwrap();
+
         let mut reader = Reader::new(bytes, true);
         let mut space = space;
         let ok = extract(
@@ -261,6 +282,7 @@ mod tests {
     fn tree(folder: &Path) -> Vec<String> {
         let mut out = Vec::new();
         let mut pending = vec![folder.to_path_buf()];
+
         while let Some(at) = pending.pop() {
             for item in fs::read_dir(&at).unwrap() {
                 let path = item.unwrap().path();
@@ -283,6 +305,7 @@ mod tests {
         file.mode = 0o750;
         file.modified = 1_000_000;
         let mut folder = entry("d/", Kind::Folder, 0);
+
         folder.modified = 2_000_000;
         let bytes = archive(&[
             (folder, b""),
@@ -292,6 +315,7 @@ mod tests {
             (entry("dev", Kind::Device, 0), b""),
         ]);
         let (ok, told) = run(&bytes, &root, &[], Existing::Replace, plenty());
+
         assert!(ok, "{:?}", told.errors);
         assert_eq!(tree(&root), ["d", "d/f", "d/h", "d/l"]);
         let f = fs::metadata(root.join("d/f")).unwrap();
@@ -300,6 +324,7 @@ mod tests {
             (0o750, 1_000_000, 2)
         );
         assert_eq!(fs::metadata(root.join("d")).unwrap().mtime(), 2_000_000);
+
         assert_eq!(
             fs::read_link(root.join("d/l")).unwrap(),
             Path::new("/far/away")
@@ -317,6 +342,7 @@ mod tests {
         let s = Scratch::new("traversal");
         let root = s.join("root");
         fs::create_dir(&root).unwrap();
+
         let bytes = archive(&[
             (entry("../escape", Kind::File, 1), b"x"),
             (entry("a/../../escape", Kind::File, 1), b"x"),
@@ -326,6 +352,7 @@ mod tests {
             ),
             (entry("fine", Kind::File, 1), b"y"),
         ]);
+
         let (ok, told) = run(&bytes, &root, &[], Existing::Replace, plenty());
         assert!(!ok);
         assert_eq!(told.errors.len(), 3, "{:?}", told.errors);
@@ -341,6 +368,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(s.join("outside")).unwrap();
         symlink(s.join("outside"), root.join("there")).unwrap();
+
         let bytes = archive(&[
             // Through a link that is there already.
             (entry("there/a", Kind::File, 1), b"x"),
@@ -359,6 +387,7 @@ mod tests {
             (link("ok", Kind::Link, "in"), b""),
             (entry("ok/f", Kind::File, 1), b"z"),
         ]);
+
         let (ok, told) = run(&bytes, &root, &[], Existing::Replace, plenty());
         assert!(!ok);
         assert_eq!(told.errors.len(), 5, "{:?}", told.errors);
@@ -376,6 +405,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(s.join("secret"), b"secret").unwrap();
         symlink(s.join("secret"), root.join("points-out")).unwrap();
+
         let bytes = archive(&[
             (link("h1", Kind::Hard, "../secret"), b""),
             (
@@ -385,6 +415,7 @@ mod tests {
             (link("h3", Kind::Hard, "points-out"), b""),
             (link("h4", Kind::Hard, "missing"), b""),
         ]);
+
         let (ok, told) = run(&bytes, &root, &[], Existing::Replace, plenty());
         assert!(!ok);
         assert_eq!(told.errors.len(), 4, "{:?}", told.errors);
@@ -398,6 +429,7 @@ mod tests {
         let root = s.join("root");
         fs::create_dir_all(&root).unwrap();
         fs::write(s.join("victim"), b"keep").unwrap();
+
         let bytes = archive(&[
             (
                 link("f", Kind::Link, &s.join("victim").display().to_string()),
@@ -405,6 +437,7 @@ mod tests {
             ),
             (entry("f", Kind::File, 3), b"new"),
         ]);
+
         let (ok, told) = run(&bytes, &root, &[], Existing::Replace, plenty());
         assert!(ok, "{:?}", told.errors);
         assert_eq!(fs::read(s.join("victim")).unwrap(), b"keep");
@@ -435,6 +468,7 @@ mod tests {
             (entry("after", Kind::File, 1), b"x"),
         ]);
         let (ok, told) = run(&bytes, &s.0, &[], Existing::Replace, Fixed(1000, 140));
+
         assert!(!ok);
         assert_eq!(told.errors.len(), 1);
         assert!(
@@ -453,6 +487,7 @@ mod tests {
         bytes.extend(vec![b'n'; (size as usize).next_multiple_of(BLOCK)]);
         bytes.extend(write(&entry("victim", Kind::File, 0)));
         bytes.extend(archive(&[(entry("next", Kind::File, 1), b"n")]));
+
         let (ok, told) = run(&bytes, &s.0, &[], Existing::Replace, plenty());
         assert!(!ok);
         assert!(

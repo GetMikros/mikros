@@ -10,6 +10,7 @@ use core::arch::{asm, global_asm};
 use core::ptr::NonNull;
 use mikrosboot::cpu;
 use mikrosboot::exit::{self, FinalMap};
+
 use mikrosboot::handoff::{CMDLINE_OFFSET, INFO_PAGES, Prepared, module_array};
 use mikrosboot::load::{self, Layout, PHYS_ALIGN};
 use mikrosboot::memmap::{Map, Region};
@@ -37,6 +38,7 @@ const ENTRY_SLACK: usize = 32;
 /// cannot be allocated, so that the table is not used.
 fn memory_attributes() -> (u64, usize) {
     let guid = Guid::from_bytes(attributes::GUID);
+
     let address = system::with_config_table(|entries| {
         entries
             .iter()
@@ -46,6 +48,7 @@ fn memory_attributes() -> (u64, usize) {
     let Some(address) = address.filter(|&a| a != 0) else {
         return (0, 0);
     };
+
     // SAFETY: the configuration table gives the table's address, in memory
     // that the firmware's identity map covers, and the table starts with
     // its header.
@@ -54,6 +57,7 @@ fn memory_attributes() -> (u64, usize) {
         return (0, 0);
     };
     let step = "copying the memory attributes table";
+
     let Ok(phys) = allocate(AllocateType::AnyPages, load::pages(size as u64), step) else {
         return (0, 0);
     };
@@ -64,7 +68,9 @@ fn memory_attributes() -> (u64, usize) {
 }
 
 // Switches to the kernel's page tables and stack and jumps to the kernel.
+
 // Arguments: RDI = CR3, RSI = RSP, RDX = BootInfo address, RCX = entry.
+#[rustfmt::skip]
 global_asm!(
     ".global mikros_enter",
     ".global mikros_enter_end",
@@ -74,21 +80,25 @@ global_asm!(
     "cld",
     "mov r8, rdx",
     "mov r9, rcx",
+
     // Set IA32_EFER.NXE before loading tables that use the NX bit.
     "mov ecx, {efer}",
     "rdmsr",
     "or eax, {nxe}",
     "wrmsr",
+
     // Set CR0.WP.
     "mov rax, cr0",
     "or rax, {wp}",
     "mov cr0, rax",
+
     "mov cr3, rdi",
     "mov rsp, rsi",
     "xor ebp, ebp",
     "mov rdi, r8",
     "jmp r9",
     "mikros_enter_end:",
+
     efer = const cpu::IA32_EFER,
     nxe = const cpu::EFER_NXE,
     wp = const cpu::CR0_WP,
@@ -163,6 +173,7 @@ fn current_runs(step: &'static str) -> Result<(alloc::vec::Vec<(u64, u64)>, usiz
     let map = boot::memory_map(MemoryType::LOADER_DATA).map_err(|e| Failure::new(step, e))?;
     let mut buf = vec![MemoryMapEntry::default(); map.len()];
     let mut entries = Map::new(&mut buf);
+
     for d in map.entries() {
         entries
             .push_firmware(d.phys_start, d.page_count, d.ty.0, d.att.bits())
@@ -186,6 +197,7 @@ struct Words {
 /// address and its number of entries.
 fn load_modules(g: &mut Gathered) -> Result<((u64, u64), u64, u64), Failure> {
     let step = "loading the boot modules";
+
     let pages: u64 = g.modules.iter().map(|m| load::pages(m.size)).sum();
     let area = match pages {
         0 => 0,
@@ -193,6 +205,7 @@ fn load_modules(g: &mut Gathered) -> Result<((u64, u64), u64, u64), Failure> {
     };
     let mut at = area;
     let mut placed = vec![];
+
     for m in &g.modules {
         if m.size == 0 {
             placed.push((0, 0));
@@ -201,12 +214,14 @@ fn load_modules(g: &mut Gathered) -> Result<((u64, u64), u64, u64), Failure> {
         // SAFETY: the allocation holds the module's pages from `at`, and
         // nothing else refers to them.
         let contents = unsafe { core::slice::from_raw_parts_mut(at as *mut u8, m.size as usize) };
+
         g.system
             .read(m.node, contents)
             .map_err(|e| Failure::new(step, alloc::format!("{}: {e}", m.path)))?;
         placed.push((at, m.size));
         at += load::pages(m.size) * PAGE_SIZE;
     }
+
     let paths: alloc::vec::Vec<&str> = g.modules.iter().map(|m| m.path.as_str()).collect();
     let size = (size_of::<BootModule>() * paths.len()
         + paths.iter().map(|p| p.len()).sum::<usize>()) as u64;
@@ -215,6 +230,7 @@ fn load_modules(g: &mut Gathered) -> Result<((u64, u64), u64, u64), Failure> {
         load::pages(size).max(1),
         "allocating the boot module array",
     )?;
+
     let bytes = module_array(&placed, &paths, array);
     // SAFETY: the allocation holds at least `size` bytes, which `bytes` has.
     unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), array as *mut u8, bytes.len()) };
@@ -233,6 +249,7 @@ fn prepare(mut g: Gathered) -> Result<(Prepared, Words), Failure> {
     // SAFETY: the allocation is `layout.size` bytes long and owned by us.
     let range =
         unsafe { core::slice::from_raw_parts_mut(kernel_phys as *mut u8, g.layout.size as usize) };
+
     load::copy(&g.kernel_file, &g.kernel, g.layout, range);
     // Without random words, a position-independent kernel runs at its
     // linked addresses. The words left over place the direct map.
@@ -256,6 +273,7 @@ fn prepare(mut g: Gathered) -> Result<(Prepared, Words), Failure> {
         "allocating the AP trampoline page",
     ) {
         Ok(page) if fits_ap_trampoline(page) => Some(page),
+
         Ok(page) => {
             free(page, 1);
             None
@@ -292,6 +310,7 @@ fn prepare(mut g: Gathered) -> Result<(Prepared, Words), Failure> {
     )?;
     // Each entry of the table can split one range in three.
     let attributes = memory_attributes();
+
     let attribute_entries = match attributes.1 {
         0 => 0,
         _ => {
@@ -310,6 +329,7 @@ fn prepare(mut g: Gathered) -> Result<(Prepared, Words), Failure> {
         kernel_phys,
         modules_area,
         modules_phys,
+
         modules_count,
         stack_phys,
         trampoline,
@@ -317,6 +337,7 @@ fn prepare(mut g: Gathered) -> Result<(Prepared, Words), Failure> {
         cmdline_len,
         entries_phys,
         entries_capacity,
+
         firmware_map_phys,
         firmware_map_size,
         attributes,
@@ -324,6 +345,7 @@ fn prepare(mut g: Gathered) -> Result<(Prepared, Words), Failure> {
         tables,
         framebuffer: g.framebuffer,
         framebuffer_pci: g.framebuffer_pci,
+
         rsdp: g.rsdp,
         system_table: table::system_table_raw().map_or(0, |st| st.as_ptr() as u64),
         rng_seed: g.rng_seed,
@@ -331,6 +353,7 @@ fn prepare(mut g: Gathered) -> Result<(Prepared, Words), Failure> {
         direct_map_base: DIRECT_MAP_BASE,
         runtime_services_mapped: false,
     };
+
     let mut left = Words {
         words: [0; placement::WORDS],
         len: 0,
@@ -356,6 +379,7 @@ impl exit::BootServices for Exit<'_> {
     fn memory_map(&mut self) -> Result<(FinalMap, usize), Status> {
         let mut size = self.capacity;
         let (mut key, mut descriptor_size, mut version) = (0, 0, 0);
+
         // SAFETY: the buffer is `capacity` bytes and ours.
         let status = unsafe {
             (self.bt.get_memory_map)(
@@ -366,6 +390,7 @@ impl exit::BootServices for Exit<'_> {
                 &mut version,
             )
         };
+
         if status != Status::SUCCESS {
             return Err(status);
         }
@@ -391,6 +416,7 @@ fn exit_boot_services(p: &Prepared) -> Result<FinalMap, Option<Failure>> {
     // SAFETY: the system table is valid until boot services end, and its
     // boot services pointer stays valid until ExitBootServices succeeds.
     let bt: &BootServices = unsafe { &*st.as_ref().boot_services };
+
     let mut services = Exit {
         bt,
         image: boot::image_handle().as_ptr(),
@@ -431,12 +457,14 @@ fn move_runtime_services(p: &Prepared, fw: &FinalMap, window_table: u64) -> bool
     if p.system_table == 0 {
         return false;
     }
+
     // SAFETY: the firmware wrote `size` bytes of descriptors to the
     // buffer, which is ours, and nothing reads them after this.
     let map = unsafe { core::slice::from_raw_parts_mut(p.firmware_map_phys as *mut u8, fw.size) };
     let Some(count) = runtime::virtual_map(map, fw.descriptor_size) else {
         return false;
     };
+
     // Some firmware already uses the new addresses during the call, so it
     // runs on a copy of the firmware's tables that also maps the runtime
     // window. The bootloader stays on that copy until it enters the kernel.
@@ -444,6 +472,7 @@ fn move_runtime_services(p: &Prepared, fw: &FinalMap, window_table: u64) -> bool
     // SAFETY: reading CR3 has no side effects at the bootloader's privilege.
     unsafe { asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack)) };
     let firmware_table = (cr3 & paging::ADDR_MASK) as *const [u64; 512];
+
     let table = window_table as *mut [u64; 512];
     // SAFETY: the firmware's top-level table is identity-mapped and 4 KiB;
     // `window_table` is a page of ours; the copy maps everything the
@@ -453,12 +482,14 @@ fn move_runtime_services(p: &Prepared, fw: &FinalMap, window_table: u64) -> bool
         runtime::alias_window(&mut *table);
         asm!("mov cr3, {}", in(reg) window_table | (cr3 & 0xfff), options(nostack));
     }
+
     // SAFETY: the system table and the runtime services table stay at
     // their physical addresses, which the firmware's identity map covers,
     // until this call; the map holds `count` descriptors of the firmware's
     // size and version.
     let status = unsafe {
         let runtime_services = &*(*(p.system_table as *const SystemTable)).runtime_services;
+
         (runtime_services.set_virtual_address_map)(
             count * fw.descriptor_size,
             fw.descriptor_size,
@@ -481,6 +512,7 @@ fn enter(
     let buf = unsafe {
         core::slice::from_raw_parts_mut(p.entries_phys as *mut MemoryMapEntry, p.entries_capacity)
     };
+
     let mut map = Map::new(buf);
     let firmware = (0..fw.size / fw.descriptor_size).map(|i| {
         let at = p.firmware_map_phys as usize + i * fw.descriptor_size;
@@ -488,6 +520,7 @@ fn enter(
         let d = unsafe { (at as *const MemoryDescriptor).read_unaligned() };
         (d.phys_start, d.page_count, d.ty.0, d.att.bits())
     });
+
     let table: &[u8] = match p.attributes {
         (_, 0) => &[],
         // SAFETY: `memory_attributes` copied the table's `size` bytes here,
@@ -495,6 +528,7 @@ fn enter(
         (phys, size) => unsafe { core::slice::from_raw_parts(phys as *const u8, size) },
     };
     p.memory_map(&mut map, firmware, table).ok()?;
+
     p.runtime_services_mapped = move_runtime_services(p, fw, window_table);
     // With random words, the direct map goes where it still covers the
     // final map.
@@ -508,6 +542,7 @@ fn enter(
         next: p.tables_phys,
         end: tables_end,
     };
+
     let placement = Placement {
         kernel: &p.kernel,
         layout: p.layout,
@@ -517,6 +552,7 @@ fn enter(
         direct_map_base: p.direct_map_base,
         switch_code: switch_code(),
     };
+
     let cr3 = paging::build(&mut pool, gib_pages_supported(), &placement).ok()?;
     // Pool frames that hold no table go back to the bootloader's kind.
     if pool.next < tables_end {
@@ -550,6 +586,7 @@ pub fn boot(g: Gathered) -> Failure {
         Ok(prepared) => prepared,
         Err(failure) => return failure,
     };
+
     let window_table = match allocate(
         AllocateType::AnyPages,
         1,
@@ -558,6 +595,7 @@ pub fn boot(g: Gathered) -> Failure {
         Ok(page) => page,
         Err(failure) => return failure,
     };
+
     match exit_boot_services(&prepared) {
         Ok(fw) => {
             // SAFETY: boot services have ended; nothing may interrupt now.

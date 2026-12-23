@@ -4,8 +4,8 @@
 //! with its hotspot at the pointer's position, the top layer of every
 //! frame. A theme whose file is missing, has an unknown format version or
 //! is invalid is logged when the theme is chosen, and a built-in arrow is
-//! drawn instead. Until the compositor reads pointer devices, the pointer
-//! stays in the middle of the screen and shows `default`.
+//! drawn instead. The server says where the pointer is and which shape
+//! the client under it chose.
 
 use super::host::HostBuffer;
 use super::render::Renderer;
@@ -29,12 +29,25 @@ pub struct Pointer {
     theme: String,
     pack: cp::Pack,
     size: u32,
-    /// The shape that the client under the pointer chose.
-    pub shape: String,
-    /// The pointer's position on the output, once it moved.
-    pub position: Option<(i32, i32)>,
     /// The last frame rasterized, and its hotspot in pixels.
     image: Option<(Key, HostBuffer, (i32, i32))>,
+    /// The last frame rasterized for the display's cursor plane, with its
+    /// hotspot and the number that tells it from the others.
+    plane: Option<(Key, cp::Image, u64)>,
+    /// How many images were rasterized for the cursor plane.
+    made: u64,
+}
+
+/// A pointer image for the display's cursor plane: premultiplied
+/// `0xAARRGGBB` pixels, `size` across and down, where its corner goes and
+/// the milliseconds until its next frame when it is animated.
+pub struct PlaneImage<'a> {
+    /// Differs from that of any other image rasterized.
+    pub id: u64,
+    pub pixels: &'a [u32],
+    pub size: u32,
+    pub corner: (i32, i32),
+    pub next: Option<u64>,
 }
 
 impl Pointer {
@@ -43,9 +56,9 @@ impl Pointer {
             theme: String::new(),
             pack: built_in(),
             size: POINTER_SIZE,
-            shape: "default".into(),
-            position: None,
             image: None,
+            plane: None,
+            made: 0,
         }
     }
 
@@ -74,18 +87,60 @@ impl Pointer {
         if let Some((_, buffer, _)) = self.image.take() {
             renderer.forget_host(buffer);
         }
+        self.plane = None;
     }
 
-    /// The pointer at `now_ms` on a screen of `screen`: its pixels, where
-    /// their corner goes, and the milliseconds until its next frame when
-    /// it is animated.
+    /// The cursor `shape` at `now_ms` with its hotspot at `at`, for a
+    /// cursor plane that takes images up to `limit` pixels across: none
+    /// when the pointer is larger than that.
+    pub fn plane_image(
+        &mut self,
+        now_ms: u64,
+        shape: &str,
+        at: (i32, i32),
+        limit: u32,
+    ) -> Option<PlaneImage<'_>> {
+        if self.size > limit {
+            return None;
+        }
+
+        let cursor = self.pack.cursor_or_default(shape);
+        let (frame, next) = frame_at(cursor, now_ms);
+
+        let key = Key {
+            theme: self.theme.clone(),
+            cursor: cursor.name.clone(),
+            frame,
+            size: self.size,
+        };
+        if self.plane.as_ref().is_none_or(|(k, _, _)| *k != key) {
+            let image = self.pack.rasterize(cursor, frame, self.size)?;
+            self.made += 1;
+            self.plane = Some((key, image, self.made));
+        }
+
+        let (_, image, id) = self.plane.as_ref()?;
+        Some(PlaneImage {
+            id: *id,
+            pixels: &image.pixels,
+            size: image.size,
+            corner: (at.0 - image.hotspot.0, at.1 - image.hotspot.1),
+            next,
+        })
+    }
+
+    /// The cursor `shape` at `now_ms` with its hotspot at `at`: its
+    /// pixels, where their corner goes, and the milliseconds until its
+    /// next frame when it is animated.
     pub fn image(
         &mut self,
         renderer: &Renderer,
         now_ms: u64,
-        screen: (i32, i32),
+        shape: &str,
+        at: (i32, i32),
     ) -> Option<(&HostBuffer, (i32, i32), Option<u64>)> {
-        let cursor = self.pack.cursor_or_default(&self.shape);
+        let cursor = self.pack.cursor_or_default(shape);
+
         let (frame, next) = frame_at(cursor, now_ms);
         let key = Key {
             theme: self.theme.clone(),
@@ -93,19 +148,19 @@ impl Pointer {
             frame,
             size: self.size,
         };
+
         if self.image.as_ref().is_none_or(|(k, _, _)| *k != key) {
             self.forget(renderer);
-            let cursor = self.pack.cursor_or_default(&self.shape);
+            let cursor = self.pack.cursor_or_default(shape);
             let image = self.pack.rasterize(cursor, frame, self.size)?;
-            let mut buffer = renderer
-                .host_pixels(&image.pixels, image.size, image.size)
+            let buffer = renderer
+                .host_picture(&image.pixels, image.size, image.size, true)
                 .ok()?;
-            buffer.alpha = true;
             self.image = Some((key, buffer, image.hotspot));
         }
+
         let (_, buffer, (hx, hy)) = self.image.as_ref()?;
-        let (x, y) = self.position.unwrap_or((screen.0 / 2, screen.1 / 2));
-        Some((buffer, (x - hx, y - hy), next))
+        Some((buffer, (at.0 - hx, at.1 - hy), next))
     }
 }
 
@@ -117,6 +172,7 @@ fn frame_at(cursor: &cp::Cursor, now_ms: u64) -> (usize, Option<u64>) {
         return (0, None);
     }
     let mut at = now_ms % total;
+
     for (i, frame) in cursor.frames.iter().enumerate() {
         let duration = u64::from(frame.duration_ms);
         if at < duration {
@@ -133,6 +189,7 @@ fn load(name: &str) -> cp::Pack {
     let pack = std::fs::read(&path)
         .map_err(|e| format!("{e}"))
         .and_then(|bytes| cp::Pack::parse(&bytes).map_err(|e| format!("{e:?}")));
+
     match pack {
         Ok(pack) => pack,
         Err(e) => {
@@ -158,6 +215,7 @@ fn built_in() -> cp::Pack {
             cp::Verb::Line,
             cp::Verb::Close,
         ],
+
         points: vec![
             (4.0, 3.0),
             (4.0, 19.0),
@@ -167,6 +225,7 @@ fn built_in() -> cp::Pack {
             (10.9, 14.1),
             (16.6, 14.0),
         ],
+
         fill: Some(cp::Fill {
             rule: cp::FillRule::NonZero,
             paint: cp::Paint::Solid([0, 0, 0, 255]),
@@ -179,6 +238,7 @@ fn built_in() -> cp::Pack {
             paint: cp::Paint::Solid([255, 255, 255, 255]),
         }),
     };
+
     cp::Pack {
         size: 24,
         cursors: vec![cp::Cursor {

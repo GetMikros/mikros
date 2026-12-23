@@ -15,10 +15,12 @@ impl Spec {
         if !here.subcommands.is_empty() {
             text.push_str(" <subcommand>");
         }
+
         for o in here.operands {
             let _ = write!(text, " {}", o.shown());
         }
         let _ = write!(text, "\n\n{}\n", here.about);
+
         let column = |rows: &[(String, &str)], text: &mut String| {
             let width = rows
                 .iter()
@@ -29,6 +31,7 @@ impl Spec {
                 let _ = writeln!(text, "  {name:width$}  {what}");
             }
         };
+
         if !here.subcommands.is_empty() {
             text.push_str("\nSubcommands:\n");
             let rows: Vec<(String, &str)> = here
@@ -38,6 +41,7 @@ impl Spec {
                 .collect();
             column(&rows, &mut text);
         }
+
         text.push_str("\nOptions:\n");
         let rows: Vec<(String, &str)> = self
             .options_at(path)
@@ -60,6 +64,7 @@ impl Spec {
         );
         let mut levels: Vec<(String, &'static Spec)> = vec![(self.name.into(), self)];
         let mut i = 0;
+
         while i < levels.len() {
             let (name, spec) = (levels[i].0.clone(), levels[i].1);
             let mut items: Vec<String> = spec.operands.iter().map(Operand::declared).collect();
@@ -70,6 +75,7 @@ impl Spec {
                 items.extend(spec.options.iter().map(|o| o.declared()));
             }
             let _ = write!(text, "extern {name}(");
+
             match items.is_empty() {
                 true => text.push(')'),
                 false => {
@@ -78,12 +84,14 @@ impl Spec {
                     text.push_str("\n)");
                 }
             }
+
             text.push_str(" complete\n");
             for sub in spec.subcommands {
                 levels.push((format!("{name} {}", sub.name), sub));
             }
             i += 1;
         }
+
         text
     }
 }
@@ -98,6 +106,7 @@ pub fn declared(spec: &'static Spec, path: &std::path::Path) -> Result<(), Strin
         return std::fs::write(path, &wanted)
             .map_err(|e| format!("writing {}: {e}", path.display()));
     }
+
     match std::fs::read_to_string(path) {
         Ok(text) if text == wanted => Ok(()),
         Ok(_) => Err(format!(
@@ -150,6 +159,7 @@ mod tests {
              --help          show how to use the command and exit\n  \
              --color <when>  colour the output: auto, always or never\n"
         );
+
         let help = TOOL.help(&[]);
         assert!(help.starts_with("Usage: tool [options] <subcommand>\n\nDoes things.\n\nSubcommands:\n  stop  Stops a service.\n  list  Lists the services.\n"));
         assert!(
@@ -176,6 +186,7 @@ mod tests {
              ) complete\n\
              extern tool list() complete\n"
         );
+
         let list = LIST.declaration();
         assert!(
             list.contains("    ...path: path \"what to list\",\n    -l: bool \"long lines\",\n")

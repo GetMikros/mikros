@@ -9,6 +9,7 @@ use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use core::cell::{Cell, RefCell};
 use mikros_rt::exec::{Reactor, Spawner};
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::storage::{
@@ -64,18 +65,22 @@ pub async fn serve(
     closed: impl FnOnce(),
 ) {
     use BlockRequest as R;
+
     let server = Rc::new(BlockAsyncServer::new(ServerEnd::<Block>::new(end), reactor));
     let connection = Rc::new(Connection::default());
     let info = &partition.info;
     let read_only = info.flags.0 & BlockFlags::READ_ONLY.0 != 0;
     let may_write = access != Access::Open(false) && !read_only;
     let limited = access != Access::Bus;
+
     while let Ok(request) = server.next().await {
         let (disk, partition, writers) = (disk.clone(), partition.clone(), writers.clone());
         let (server, connection) = (server.clone(), connection.clone());
+
         spawner.spawn(async move {
             let s = server.server();
             let p = &*partition;
+
             let _ = match request {
                 R::GetInfo(_, r) => r.reply(
                     s,
@@ -86,6 +91,7 @@ pub async fn serve(
                 R::CreateBuffer(q, r) => {
                     r.reply(s, create_buffer(&disk, &connection, q.size, limited).await)
                 }
+
                 R::DestroyBuffer(q) => {
                     if let Some(size) = connection.buffers.borrow_mut().remove(&q.buffer) {
                         connection.total.set(connection.total.get() - size);
@@ -93,6 +99,7 @@ pub async fn serve(
                     }
                     Ok(())
                 }
+
                 R::Read(q, r) => {
                     let read = match check(p, &connection, q.buffer, q.block, q.count) {
                         Err(status) => Err(status),
@@ -100,6 +107,7 @@ pub async fn serve(
                     };
                     r.reply(s, read.map(|_| BlockReadResponse {}))
                 }
+
                 R::Write(q, r) => {
                     let written = match check(p, &connection, q.buffer, q.block, q.count) {
                         _ if !may_write => Err(Status::AccessDenied),
@@ -108,6 +116,7 @@ pub async fn serve(
                     };
                     r.reply(s, written.map(|_| BlockWriteResponse {}))
                 }
+
                 R::Flush(_, r) => r.reply(s, disk.flush().await.map(|_| BlockFlushResponse {})),
                 R::Discard(q, r) => {
                     let discarded = match discard_range(p, may_write, q.block, q.count) {
@@ -116,6 +125,7 @@ pub async fn serve(
                     };
                     r.reply(s, discarded.map(|_| BlockDiscardResponse {}))
                 }
+
                 R::LockWritable(_, r) => {
                     let locked = match access {
                         Access::Open(_) => Err(Status::AccessDenied),
@@ -123,6 +133,7 @@ pub async fn serve(
                     };
                     r.reply(s, locked.map(|()| BlockLockWritableResponse {}))
                 }
+
                 R::UnlockWritable(_) => {
                     if connection.locked.replace(false) {
                         writers.unlock();
@@ -132,6 +143,7 @@ pub async fn serve(
             };
         });
     }
+
     for (buffer, _) in connection.buffers.take() {
         disk.destroy_buffer(buffer);
     }
@@ -148,6 +160,7 @@ async fn lock(connection: &Connection, writers: &Writers) -> Result<(), Status> 
     if connection.locked.get() {
         return Ok(());
     }
+
     if connection.locking.replace(true) {
         return Err(Status::AlreadyExists);
     }
@@ -170,7 +183,9 @@ async fn create_buffer(
     let rounded = size
         .checked_next_multiple_of(PAGE)
         .ok_or(Status::NoResources)?;
+
     let over = |total: u64| limited && total + rounded > BUFFERS_MAX;
+
     if over(connection.total.get()) {
         return Err(Status::NoResources);
     }
@@ -180,6 +195,7 @@ async fn create_buffer(
         disk.destroy_buffer(created.buffer);
         return Err(Status::NoResources);
     }
+
     connection
         .buffers
         .borrow_mut()
@@ -202,6 +218,7 @@ fn check(
     if count == 0 || !connection.buffers.borrow().contains_key(&id) {
         return Err(Status::InvalidArgs);
     }
+
     within(partition, block, u64::from(count))
 }
 
@@ -216,6 +233,7 @@ fn discard_range(
     if !may_write {
         return Err(Status::AccessDenied);
     }
+
     if partition.info.flags.0 & BlockFlags::DISCARD.0 == 0 {
         return Err(Status::NotSupported);
     }

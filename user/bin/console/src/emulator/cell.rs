@@ -69,6 +69,7 @@ impl Cell {
 /// emoji, and 1 for the rest.
 pub fn columns(c: char) -> usize {
     let c = c as u32;
+
     const ZERO: &[(u32, u32)] = &[
         (0x0300, 0x036F),
         (0x0483, 0x0489),
@@ -84,6 +85,7 @@ pub fn columns(c: char) -> usize {
         (0xFE00, 0xFE0F),
         (0xFE20, 0xFE2F),
     ];
+
     const WIDE: &[(u32, u32)] = &[
         (0x1100, 0x115F),
         (0x2E80, 0x303E),
@@ -100,6 +102,7 @@ pub fn columns(c: char) -> usize {
         (0x1F900, 0x1F9FF),
         (0x20000, 0x3FFFD),
     ];
+
     let within = |ranges: &[(u32, u32)]| ranges.iter().any(|&(a, b)| (a..=b).contains(&c));
     if within(ZERO) {
         0

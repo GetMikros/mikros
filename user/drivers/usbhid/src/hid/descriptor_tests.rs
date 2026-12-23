@@ -27,6 +27,7 @@ fn a_boot_keyboard() {
     let inputs: alloc::vec::Vec<_> = d.fields.iter().filter(|f| f.kind == Kind::Input).collect();
     assert_eq!(inputs.len(), 3);
     let modifiers = inputs[0];
+
     assert!(modifiers.variable());
     assert_eq!(
         (modifiers.offset, modifiers.size, modifiers.count),
@@ -36,6 +37,7 @@ fn a_boot_keyboard() {
         modifiers.variable_usage(0),
         Some(usage(KEYBOARD_PAGE, 0xE0))
     );
+
     assert_eq!(
         modifiers.variable_usage(7),
         Some(usage(KEYBOARD_PAGE, 0xE7))
@@ -44,6 +46,7 @@ fn a_boot_keyboard() {
     let keys = inputs[2];
     assert!(!keys.variable());
     assert_eq!((keys.offset, keys.size, keys.count), (16, 8, 6));
+
     assert_eq!((keys.logical_minimum, keys.logical_maximum), (0, 0x65));
     assert_eq!(keys.nth_usage(4), Some(usage(KEYBOARD_PAGE, 0x04)));
     assert_eq!(d.report_len(Kind::Input), 8);
@@ -63,6 +66,7 @@ fn an_absolute_pointer() {
     assert_eq!((xy.offset, xy.size, xy.count), (8, 16, 2));
     assert_eq!((xy.logical_minimum, xy.logical_maximum), (0, 0x7FFF));
     assert!(!xy.relative());
+
     assert_eq!(xy.variable_usage(1), Some(usage(GENERIC_DESKTOP, 0x31)));
     let wheel = &d.fields[3];
     assert!(wheel.relative());
@@ -78,6 +82,7 @@ fn values_are_read_by_bit_and_sign_extended() {
     let report = [0b101, 0x34, 0x12, 0xFF, 0x7F, 0xFE];
     assert_eq!(d.fields[0].value(&report, 0), Some(1));
     assert_eq!(d.fields[0].value(&report, 1), Some(0));
+
     assert_eq!(d.fields[0].value(&report, 2), Some(1));
     assert_eq!(d.fields[2].value(&report, 0), Some(0x1234));
     assert_eq!(d.fields[2].value(&report, 1), Some(0x7FFF));
@@ -99,6 +104,7 @@ fn report_ids_offsets_and_push_pop() {
         0xC0, 0x05, 0x0C, 0x0A, 0x38, 0x02, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06, // Outside.
     ])
     .unwrap();
+
     assert!(d.report_ids);
     let f = &d.fields;
     assert_eq!((f[0].report_id, f[0].offset, f[0].count), (1, 0, 5));
@@ -107,6 +113,7 @@ fn report_ids_offsets_and_push_pop() {
         (f[2].report_id, f[2].offset, f[2].size, f[2].count),
         (2, 0, 1, 5)
     );
+
     assert_eq!(f[3].application, None);
     assert_eq!(f[3].variable_usage(0), Some(usage(CONSUMER, 0x0238)));
     assert_eq!(d.report_len_of(Kind::Input, 1), Some(2));
@@ -138,6 +145,7 @@ fn malformed_descriptors() {
     assert_eq!(parse(&[0xB4]), Err(Error::Stack));
     assert_eq!(parse(&[0xC0]), Err(Error::Collection));
     assert_eq!(parse(&[0x85, 0x00]), Err(Error::ReportId));
+
     // 8 bits times 1025 values.
     assert_eq!(
         parse(&[0x75, 0x08, 0x96, 0x01, 0x04, 0x81, 0x02]),

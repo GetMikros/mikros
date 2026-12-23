@@ -14,6 +14,7 @@ use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
+
 use mikros_rt::interfaces::mikros::acpi::{
     AcpiAsyncServer, AcpiGetPciRouteResponse, AcpiRequest, PciRoute,
 };
@@ -50,6 +51,7 @@ impl Acpi {
             return false;
         };
         let client = client.clone();
+
         let decision = match reason {
             None => broker
                 .check(client, POWER_CONTROL.into())
@@ -93,6 +95,7 @@ pub async fn serve_provider(
     spawner: Spawner,
 ) {
     let provider = ProviderAsyncServer::new(end, reactor.clone());
+
     while let Ok(ProviderRequest::Connect(c)) = provider.next().await {
         // Dropping the server end of another protocol closes it.
         if c.protocol == PROTOCOL {
@@ -111,17 +114,20 @@ async fn serve(
     // The connection hears of the power button from the start, which
     // needs no permission.
     let server = Rc::new(AcpiAsyncServer::new(end, reactor));
+
     acpi.connections.borrow_mut().push(Rc::downgrade(&server));
     // Checked once, when the connection is made, and kept for it: the
     // service manager's connection keeps it after the broker stops at
     // shutdown. Without it, the first power-off or restart asks once.
     let mut may_control = acpi.may_control(&client, None).await;
     let mut asked = false;
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
             AcpiRequest::GetPciRoute(r, responder) => {
                 let routed = crate::acpica::route::pci_route(r.segment, r.bus, r.device, r.pin);
+
                 let routed = routed.map_err(status).map(|route| AcpiGetPciRouteResponse {
                     route: PciRoute {
                         gsi: route.gsi,
@@ -131,12 +137,14 @@ async fn serve(
                 });
                 responder.reply(s, routed)
             }
+
             AcpiRequest::PowerOff(_, responder) => {
                 if !may_control && !asked {
                     asked = true;
                     let reason = Some(String::from("power off"));
                     may_control = acpi.may_control(&client, reason).await;
                 }
+
                 if !may_control {
                     responder.reply(s, Err(Status::AccessDenied))
                 } else {
@@ -145,12 +153,14 @@ async fn serve(
                     responder.reply(s, Err(status(failed)))
                 }
             }
+
             AcpiRequest::Restart(_, responder) => {
                 if !may_control && !asked {
                     asked = true;
                     let reason = Some(String::from("restart"));
                     may_control = acpi.may_control(&client, reason).await;
                 }
+
                 if !may_control {
                     responder.reply(s, Err(Status::AccessDenied))
                 } else {
@@ -183,6 +193,7 @@ pub fn watch_button(acpi: Rc<Acpi>, reactor: Reactor, spawner: &Spawner) -> bool
     // SAFETY: the kernel just created the handle for us.
     let event = unsafe { OwnedHandle::from_raw(event) };
     BUTTON.store(event.raw(), Ordering::Release);
+
     if let Err(failed) = crate::acpica::power::watch_power_button(button_pressed) {
         mikros_rt::log!(
             Warning,
@@ -190,6 +201,7 @@ pub fn watch_button(acpi: Rc<Acpi>, reactor: Reactor, spawner: &Spawner) -> bool
         );
         return false;
     }
+
     spawner.spawn(async move {
         while reactor.signals(event.raw(), SIGNALED).await.is_ok() {
             // SAFETY: the call takes no pointers.

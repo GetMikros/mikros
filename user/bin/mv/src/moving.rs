@@ -5,21 +5,25 @@ use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some(
         "path",
         Kind::Path,
         "the sources, then the target unless -t names it",
     )],
+
     options: &[
         Opt::both("force", 'f', "replace destinations without asking"),
         Opt::both("interactive", 'i', "ask before replacing a destination"),
         Opt::both("no-clobber", 'n', "never replace a destination"),
+
         Opt::both(
             "update",
             'u',
             "move only over destinations older than their source",
         ),
+
         Opt::both("verbose", 'v', "name each file as it is moved"),
         Opt::both(
             "target-directory",
@@ -27,12 +31,14 @@ pub static COMMAND: Spec = Spec {
             "move every source into this folder",
         )
         .takes("folder", Kind::Folder),
+
         Opt::both(
             "no-target-directory",
             'T',
             "take the target as the destination, even a folder",
         ),
     ],
+
     ..Spec::new(
         "mv",
         "Renames files and folders to the target, or moves them into it when\n\
@@ -66,6 +72,7 @@ impl Options {
                 Some("-i") => Clobber::Ask,
                 _ => Clobber::Always,
             },
+
             update: run.has("-u"),
             verbose: run.has("-v"),
         }
@@ -91,10 +98,11 @@ pub fn conflict(run: &Run) -> Option<&'static str> {
     }
 }
 
-/// Pairs each source of `operands` with its destination: in the folder
-/// `target` of `-t`; the last operand itself with `-T` or when it is
-/// not a folder, for one source; or in the last operand when
-/// `is_folder` says it is one.
+// A destination is in the folder `target` of `-t`; the last operand itself
+// with `-T` or when it is not a folder, for one source; or in the last
+// operand when `is_folder` says it is one.
+
+/// Pairs each source of `operands` with its destination.
 pub fn plan(
     operands: &[String],
     target: Option<&str>,
@@ -105,11 +113,14 @@ pub fn plan(
         if !is_folder(Path::new(folder)) {
             return Err(Refused::Failed(format!("target {folder} is not a folder")));
         }
+
         Ok(sources.iter().map(|s| inside(folder, s)).collect())
     };
+
     if let Some(folder) = target {
         return into(folder, operands);
     }
+
     if operands.len() < 2 {
         let first = operands.first().map_or("", String::as_str);
         return Err(Refused::Invalid(format!(
@@ -117,6 +128,7 @@ pub fn plan(
         )));
     }
     let (last, sources) = operands.split_last().expect("two operands");
+
     if no_target {
         if operands.len() > 2 {
             return Err(Refused::Invalid(format!("extra operand {last}")));
@@ -197,6 +209,7 @@ mod tests {
         assert_eq!(o.clobber, Clobber::Always);
         assert!(!o.update && !o.verbose);
         assert_eq!(Options::of(&run(&["-fi", "a", "b"])).clobber, Clobber::Ask);
+
         assert_eq!(
             Options::of(&run(&["-in", "a", "b"])).clobber,
             Clobber::Never
@@ -216,6 +229,7 @@ mod tests {
             Ok(vec![pair("a", "dir/a"), pair("x/b/", "dir/b")])
         );
         assert_eq!(pairs(&["a", "dir"], None, true), Ok(vec![pair("a", "dir")]));
+
         assert_eq!(
             pairs(&["a"], Some("dir"), false),
             Ok(vec![pair("a", "dir/a")])
@@ -226,6 +240,7 @@ mod tests {
                 "cannot move /: it has no name to move under".into()
             )])
         );
+
         assert_eq!(
             pairs(&["a"], None, false),
             Err(Refused::Invalid("missing destination after a".into()))
@@ -234,6 +249,7 @@ mod tests {
             pairs(&["a", "b", "c"], None, true),
             Err(Refused::Invalid("extra operand c".into()))
         );
+
         assert_eq!(
             pairs(&["a", "b", "c"], None, false),
             Err(Refused::Failed("target c is not a folder".into()))

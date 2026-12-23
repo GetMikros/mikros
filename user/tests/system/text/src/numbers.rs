@@ -88,6 +88,7 @@ fn sums_hash_and_check(command: &str, abc: &str) -> Result<(), Failure> {
     let run = run_with(&program, &["-c", &list], None)?;
     wrote(&run, "checking a matching sum", &format!("{data}: OK\n"))?;
     let wrong = format!("{}  {data}\n", "0".repeat(abc.len()));
+
     let wrong = file(&format!("{command}-wrong"), wrong.as_bytes())?;
     let run = run_with(&program, &["-c", &wrong], None)?;
     ensure(&run, "failing a changed file", run.status == 1)?;
@@ -109,6 +110,7 @@ fn sums_name_a_missing_file(command: &str) -> Result<(), Failure> {
     let missing = path(&format!("{command}-missing"));
     let run = run(&program, &[&missing, &data])?;
     refused(&run, "failing", command, 1)?;
+
     ensure(
         &run,
         "naming the missing file",

@@ -5,10 +5,12 @@ use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 /// An installed package's ID.
 const ID: Operand = Operand::one("id", Kind::App, "the ID of the installed package");
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     subcommands: &[
         Spec {
             operands: &[Operand::some("file", Kind::File, "the package files")],
+
             options: &[
                 Opt::long(
                     "dependency",
@@ -19,11 +21,13 @@ pub static COMMAND: Spec = Spec {
                     "keep the headers of libraries, for building against them",
                 ),
             ],
+
             ..Spec::new(
                 "install",
                 "Installs packages, each after those it needs, asking first.",
             )
         },
+
         Spec {
             operands: &[
                 ID,
@@ -34,14 +38,17 @@ pub static COMMAND: Spec = Spec {
                 "Installs an optional component of an installed package that was left out.",
             )
         },
+
         Spec {
             operands: &[ID],
+
             options: &[Opt::long(
                 "keep-data",
                 "keep the users' data of a removed app",
             )],
             ..Spec::new("remove", "Removes an installed package.")
         },
+
         Spec {
             options: &[Opt::long(
                 "json",
@@ -49,6 +56,7 @@ pub static COMMAND: Spec = Spec {
             )],
             ..Spec::new("list", "Lists the installed packages.")
         },
+
         Spec {
             operands: &[Operand::one(
                 "package",
@@ -57,8 +65,10 @@ pub static COMMAND: Spec = Spec {
             )],
             ..Spec::new("info", "Shows what a package is and what it installs.")
         },
+
         Spec {
             operands: &[Operand::one("folder", Kind::Folder, "the folder to pack")],
+
             options: &[
                 Opt::short('o', "write the package to this file").takes("file", Kind::File),
                 Opt::long(
@@ -69,6 +79,7 @@ pub static COMMAND: Spec = Spec {
             ],
             ..Spec::new("pack", "Makes a package from a folder.")
         },
+
     ],
     ..Spec::new(
         "pkg",
@@ -88,6 +99,7 @@ pub enum Request {
         id: String,
         component: String,
     },
+
     Remove {
         id: String,
         keep_data: bool,
@@ -95,6 +107,7 @@ pub enum Request {
     List {
         json: bool,
     },
+
     Info(String),
     Pack {
         folder: String,
@@ -107,6 +120,7 @@ pub enum Request {
 pub fn read(run: &Run) -> Result<Request, String> {
     let operands = &run.operands;
     let one = || operands[0].clone();
+
     Ok(match run.subcommand() {
         None => return Err("a subcommand is missing".into()),
         Some("install") => Request::Install {
@@ -118,6 +132,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
             id: one(),
             component: operands[1].clone(),
         },
+
         Some("remove") => Request::Remove {
             id: one(),
             keep_data: run.has("--keep-data"),
@@ -125,6 +140,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
         Some("list") => Request::List {
             json: run.has("--json"),
         },
+
         Some("info") => Request::Info(one()),
         Some(_) => Request::Pack {
             folder: one(),
@@ -157,6 +173,7 @@ mod tests {
                 dev: true
             })
         );
+
         assert_eq!(
             r(&["add", "org.example.x", "org.example.x.part"]),
             Ok(Request::Add {
@@ -164,6 +181,7 @@ mod tests {
                 component: "org.example.x.part".into(),
             })
         );
+
         assert_eq!(
             r(&["remove", "org.example.x", "--keep-data"]),
             Ok(Request::Remove {
@@ -172,6 +190,7 @@ mod tests {
             })
         );
         assert_eq!(r(&["list", "--json"]), Ok(Request::List { json: true }));
+
         assert_eq!(
             r(&["info", "org.example.x"]),
             Ok(Request::Info("org.example.x".into()))
@@ -184,6 +203,7 @@ mod tests {
                 sysroot: None,
             })
         );
+
         assert_eq!(
             r(&["pack", "dir", "--sysroot", "/build/sysroot"]),
             Ok(Request::Pack {
@@ -192,6 +212,7 @@ mod tests {
                 sysroot: Some("/build/sysroot".into()),
             })
         );
+
         assert_eq!(
             r(&["pack", "dir", "-ox.mika"])
                 .map(|p| matches!(p, Request::Pack { out: Some(_), .. })),
@@ -202,23 +223,27 @@ mod tests {
 
     #[test]
     fn refuses_what_does_not_fit() {
-        for args in [
+        #[rustfmt::skip]
+        let cases: [&[&str]; 15] = [
             &[][..],
             &["frobnicate"],
             &["install"],
             &["install", "a", "--global"],
             &["install", "a", "--local"],
+
             &["remove", "--json", "x"],
             &["remove"],
             &["remove", "a", "b"],
             &["list", "x"],
             &["info", "a", "-o", "b"],
+
             &["list", "--sysroot", "s"],
             &["pack"],
             &["add", "org.example.x"],
             &["add", "a", "b", "c"],
             &["add", "a", "b", "--json"],
-        ] {
+        ];
+        for args in cases {
             assert!(r(args).is_err(), "{args:?}");
         }
     }

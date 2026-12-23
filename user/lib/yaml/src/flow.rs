@@ -12,6 +12,7 @@ impl Parser<'_> {
         let (line, column) = (self.line, self.column());
         let open = self.peek();
         self.bump();
+
         let value = if open == Some(b'[') {
             Value::List(self.flow_list()?)
         } else {
@@ -32,6 +33,7 @@ impl Parser<'_> {
             let (line, column) = (self.line, self.column());
             let item = self.flow_node()?;
             self.flow_space()?;
+
             // `[key: value]` holds a map with one entry.
             let item = if self.peek() == Some(b':') {
                 let Value::Scalar(key, _) = item.value else {
@@ -42,6 +44,7 @@ impl Parser<'_> {
                     });
                 };
                 self.bump();
+
                 let value = self.flow_value()?;
                 let entry = Entry {
                     key,
@@ -53,6 +56,7 @@ impl Parser<'_> {
             } else {
                 item
             };
+
             items.push(item);
             if !self.flow_next(b']')? {
                 return Ok(items);
@@ -70,6 +74,7 @@ impl Parser<'_> {
             }
             let (line, column) = (self.line + 1, self.column() + 1);
             let key = self.flow_node()?;
+
             let Value::Scalar(key, _) = key.value else {
                 return Err(Error {
                     line,
@@ -77,6 +82,7 @@ impl Parser<'_> {
                     kind: ErrorKind::NonScalarKey,
                 });
             };
+
             if entries.iter().any(|e| e.key == key) {
                 return Err(Error {
                     line,
@@ -84,6 +90,7 @@ impl Parser<'_> {
                     kind: ErrorKind::DuplicateKey,
                 });
             }
+
             self.flow_space()?;
             let value = if self.peek() == Some(b':') {
                 self.bump();
@@ -91,6 +98,7 @@ impl Parser<'_> {
             } else {
                 self.empty()
             };
+
             entries.push(Entry {
                 key,
                 line,
@@ -125,6 +133,7 @@ impl Parser<'_> {
     /// bracket `close`, and then `false`.
     fn flow_next(&mut self, close: u8) -> Result<bool, Error> {
         self.flow_space()?;
+
         match self.peek() {
             Some(b',') => {
                 self.bump();
@@ -144,6 +153,7 @@ impl Parser<'_> {
             match self.peek() {
                 None => return Err(self.error(ErrorKind::Unterminated)),
                 Some(b' ' | b'\t' | b'\n') => self.bump(),
+
                 Some(b'#') if self.column() == 0 || is_space(self.peek_back_byte()) => {
                     while !matches!(self.peek(), None | Some(b'\n')) {
                         self.bump();
@@ -165,6 +175,7 @@ impl Parser<'_> {
     /// A node inside a flow collection.
     fn flow_node(&mut self) -> Result<Node, Error> {
         let (line, column) = (self.line, self.column());
+
         match self.peek() {
             Some(b'[' | b'{') => self.flow(),
             Some(b'\'' | b'"') => {
@@ -175,6 +186,7 @@ impl Parser<'_> {
                 Err(self.error(ErrorKind::Unsupported))
             }
             Some(b'&' | b'*' | b'!') => Err(self.error(ErrorKind::Unsupported)),
+
             _ => {
                 let mut text = String::from(self.plain_line(true)?);
                 // A plain scalar goes on over line breaks, folded.
@@ -186,6 +198,7 @@ impl Parser<'_> {
                         self.bump();
                     }
                     let next = self.peek();
+
                     let ends = next.is_none()
                         || is_flow(next)
                         || next == Some(b'#')
@@ -195,6 +208,7 @@ impl Parser<'_> {
                         self.reset(mark);
                         break;
                     }
+
                     if breaks == 1 {
                         text.push(' ');
                     } else {
@@ -202,6 +216,7 @@ impl Parser<'_> {
                     }
                     text.push_str(self.plain_text(true));
                 }
+
                 Ok(self.node(Value::Scalar(text, Style::Plain), line, column))
             }
         }

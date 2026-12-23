@@ -11,9 +11,11 @@ use crate::ast::{RedirectionKind, Thing};
 use crate::eval::glob::Folders;
 use crate::eval::{Input, Program, Ran, Run, Stream, System};
 use crate::jobs::{Ended, Jobs, Lookup, State};
+use crate::program::report;
 use crate::program::sys::{self, Change};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
+
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::process::CommandExt;
@@ -49,6 +51,7 @@ pub fn reason(e: &io::Error) -> String {
         Some(at) => &text[..at],
         None => &text,
     };
+
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_lowercase().chain(chars).collect(),
@@ -103,11 +106,13 @@ impl Os {
         group: i32,
     ) -> Result<i32, String> {
         let mut ends = [stdin, stdout, stderr];
+
         for (kind, target) in &program.redirections {
             let opened = |file: io::Result<File>| match file {
                 Ok(file) => Ok(Some(OwnedFd::from(file))),
                 Err(e) => Err(file_error(target, e)),
             };
+
             match kind {
                 RedirectionKind::Input => ends[0] = opened(File::open(target))?,
                 RedirectionKind::Output => ends[1] = opened(File::create(target))?,
@@ -116,6 +121,7 @@ impl Os {
                     ends[1] = opened(file)?;
                 }
                 RedirectionKind::Error => ends[2] = opened(File::create(target))?,
+
                 RedirectionKind::ErrorAppend => {
                     let file = OpenOptions::new().append(true).create(true).open(target);
                     ends[2] = opened(file)?;
@@ -124,6 +130,7 @@ impl Os {
                 RedirectionKind::OutputToError => ends[1] = Some(copy(&ends[2], 2)?),
             }
         }
+
         let [stdin, stdout, stderr] = ends;
         let mut command = Command::new(&program.path);
         if let Some((name, args)) = program.args.split_first() {
@@ -135,6 +142,7 @@ impl Os {
             .stdin(stdio(stdin))
             .stdout(stdio(stdout))
             .stderr(stdio(stderr));
+
         let child = command.spawn().map_err(|e| file_error(&program.path, e))?;
         let pid = child.id() as i32;
         if self.job_control {
@@ -155,6 +163,7 @@ impl Os {
             Input::Inherit => Vec::new(),
         };
         let (reader, writer) = pipe()?;
+
         thread::spawn(move || {
             let _ = File::from(writer).write_all(&bytes);
         });
@@ -166,6 +175,7 @@ impl Os {
         let mut output = None;
         let mut pids: Vec<i32> = Vec::new();
         let count = run.programs.len();
+
         for (i, program) in run.programs.iter().enumerate() {
             let stdin = input.take();
             let started = pipe().and_then(|(reader, writer)| {
@@ -177,12 +187,14 @@ impl Os {
                 let group = pids.first().copied().unwrap_or(0);
                 self.start(program, stdin, Some(writer), Some(stderr), group)
             });
+
             match started {
                 Ok(pid) => {
                     let group = pids.first().copied().unwrap_or(pid);
                     let _ = sys::set_group(pid, group);
                     pids.push(pid);
                 }
+
                 Err(e) => {
                     let ended = vec![None; pids.len()];
                     kill_all(&pids, &ended);
@@ -190,6 +202,7 @@ impl Os {
                 }
             }
         }
+
         drop(errors_writer);
         let (sender, receiver) = mpsc::channel();
         if let Some(fd) = output {
@@ -200,21 +213,25 @@ impl Os {
             });
         }
         let mut ended: Vec<Option<Ended>> = vec![None; pids.len()];
+
         while ended.iter().any(Option::is_none) {
             if Instant::now() >= deadline {
                 kill_all(&pids, &ended);
                 return Err(TOO_LONG.into());
             }
+
             for (at, &pid) in pids.iter().enumerate() {
                 if ended[at].is_some() {
                     continue;
                 }
+
                 match sys::wait(pid, false) {
                     Ok(Some((_, Change::Exited(code)))) => ended[at] = Some(Ended::Exited(code)),
                     Ok(Some((_, Change::Signaled(signal)))) => {
                         ended[at] = Some(Ended::Signaled(signal))
                     }
                     Ok(Some((_, Change::Stopped(_)))) | Ok(None) => {}
+
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                     // It was waited for already: it cannot be followed.
                     Err(_) => ended[at] = Some(Ended::Signaled(sys::SIGKILL)),
@@ -222,6 +239,7 @@ impl Os {
             }
             thread::sleep(Duration::from_millis(5));
         }
+
         let left = deadline.saturating_duration_since(Instant::now());
         let output = receiver.recv_timeout(left).map_err(|_| TOO_LONG)?;
         Ok(Ran {
@@ -240,12 +258,14 @@ impl Os {
             Change::Exited(code) => Ended::Exited(code),
             Change::Signaled(signal) => Ended::Signaled(signal),
         };
+
         let Some(number) = self.jobs.of_process(pid) else {
             return;
         };
         let Some(started) = self.started.get_mut(&number) else {
             return;
         };
+
         let Some(at) = started.pids.iter().position(|&p| p == pid) else {
             return;
         };
@@ -266,6 +286,7 @@ impl Os {
                 State::Stopped(_) => return Vec::new(),
                 State::Done(_) => break,
             }
+
             let Some(&pid) = job.running.first() else {
                 break;
             };
@@ -277,6 +298,7 @@ impl Os {
                 Err(_) => self.changed(pid, Change::Signaled(sys::SIGKILL)),
             }
         }
+
         self.jobs.remove(number);
         let started = self.started.remove(&number);
         started.map_or_else(Vec::new, |s| s.ended.into_iter().flatten().collect())
@@ -287,13 +309,16 @@ impl Os {
     /// back, and reports the job when it stopped.
     fn foreground(&mut self, number: usize, resume: bool) -> Vec<Ended> {
         let group = self.jobs.get(number).map(|j| j.group);
-        if let (true, Some(group)) = (self.job_control, group) {
-            let _ = sys::set_foreground(group);
+        if let (true, Some(group)) = (self.job_control, group)
+            && sys::set_foreground(group).is_ok()
+        {
+            report::foreground();
         }
         if resume {
             // Processes that ended meanwhile are waited for below.
             let _ = self.signal_job(number, sys::SIGCONT);
         }
+
         let ended = self.wait_for(number);
         if self.job_control {
             let _ = sys::set_foreground(self.group);
@@ -310,6 +335,7 @@ impl Os {
         let Some(job) = self.jobs.get(number) else {
             return Ok(());
         };
+
         match self.job_control {
             true => sys::send(-job.group, signal),
             false => job
@@ -344,6 +370,7 @@ impl Os {
             .filter(|j| matches!(j.state, State::Done(_)))
             .map(|j| self.jobs.report(j).to_string())
             .collect();
+
         for job in self.jobs.remove_done() {
             self.started.remove(&job.number);
         }
@@ -358,6 +385,7 @@ fn kill_all(pids: &[i32], ended: &[Option<Ended>]) {
     if let (Some(&leader), Some(None)) = (pids.first(), ended.first()) {
         let _ = sys::send(-leader, sys::SIGKILL);
     }
+
     for (&pid, ended) in pids.iter().zip(ended) {
         if ended.is_none() {
             let _ = sys::send(pid, sys::SIGKILL);
@@ -369,10 +397,12 @@ fn kill_all(pids: &[i32], ended: &[Option<Ended>]) {
 /// The names in the folder at `path`, each with whether it is a folder.
 fn read_entries(path: &str) -> Option<Vec<(String, bool)>> {
     let mut entries = Vec::new();
+
     for entry in fs::read_dir(path).ok()?.flatten() {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
+
         let folder = match entry.file_type() {
             Ok(t) if t.is_symlink() => entry.path().is_dir(),
             Ok(t) => t.is_dir(),
@@ -452,6 +482,7 @@ impl System for Os {
         }
         let mut input = None;
         let mut feeder = None;
+
         if let Input::Bytes(bytes) = run.input {
             let (reader, writer) = pipe()?;
             input = Some(reader);
@@ -462,6 +493,7 @@ impl System for Os {
         let mut output = None;
         let mut pids = Vec::new();
         let count = run.programs.len();
+
         for (i, program) in run.programs.iter().enumerate() {
             let stdin = input.take();
             let stdout = if i + 1 < count || run.capture {
@@ -474,6 +506,7 @@ impl System for Os {
             } else {
                 None
             };
+
             let group = pids.first().copied().unwrap_or(0);
             match self.start(program, stdin, stdout, None, group) {
                 Ok(pid) => pids.push(pid),
@@ -486,6 +519,7 @@ impl System for Os {
                 }
             }
         }
+
         let reader = output.map(|fd| {
             thread::spawn(move || {
                 let mut bytes = Vec::new();
@@ -493,16 +527,19 @@ impl System for Os {
                 bytes
             })
         });
+
         let number = self.jobs.add(pids[0], pids.clone(), &run.text);
         let ended = vec![None; pids.len()];
         self.started.insert(number, Started { pids, ended });
         if run.background {
             return Ok(Ran::default());
         }
+
         let ended = self.foreground(number, false);
         // A job that stopped may still read its input and write its
         // output.
         let mut output = Vec::new();
+
         if !ended.is_empty() {
             if let Some(feeder) = feeder {
                 let _ = feeder.join();
@@ -540,6 +577,7 @@ impl System for Os {
     fn resume(&mut self, id: &str, foreground: bool) -> Result<Ran, String> {
         self.poll();
         let number = self.find_job(id)?;
+
         if matches!(self.jobs.get(number).map(|j| j.state), Some(State::Done(_))) {
             if !foreground {
                 return Err(format!("{id}: the job has ended"));
@@ -552,6 +590,7 @@ impl System for Os {
                 output: Vec::new(),
             });
         }
+
         self.jobs.make_current(number);
         self.jobs.continued(number);
         let ended = match foreground {
@@ -562,6 +601,7 @@ impl System for Os {
                 Vec::new()
             }
         };
+
         Ok(Ran {
             ended,
             output: Vec::new(),
@@ -579,6 +619,16 @@ impl System for Os {
         sent.map_err(|e| reason(&e))
     }
 
+    fn variable(&mut self, name: &str, set: bool) {
+        if name == report::VARIABLE {
+            report::variable(set);
+        }
+    }
+
+    fn sourcing(&mut self, entered: bool) {
+        report::sourcing(entered);
+    }
+
     fn things(&self, thing: Thing) -> Vec<String> {
         use mikros_command::{Directory, Thing as Kind};
         let kind = match thing {
@@ -589,6 +639,7 @@ impl System for Os {
             Thing::Volume => Kind::Volume,
             Thing::Device => Kind::Device,
         };
+
         match Directory::new(std::os::mikros::directory().as_raw_handle()) {
             Some(directory) => directory.names(kind),
             None => Vec::new(),

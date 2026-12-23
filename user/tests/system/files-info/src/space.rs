@@ -21,6 +21,7 @@ fn du_measures_folders() -> Result<(), Failure> {
     let all = run(&utility("du"), &["-a", "--apparent-size", &top])?;
     ensure(&all, "succeeding", all.status == 0 && all.err.is_empty())?;
     let lines: Vec<&str> = all.out.lines().collect();
+
     ensure(&all, "the file, its folder and the top", lines.len() == 3)?;
     ensure(
         &all,
@@ -32,6 +33,7 @@ fn du_measures_folders() -> Result<(), Failure> {
         "the folders after what they hold",
         lines[1].ends_with(&format!("\t{top}/sub")) && lines[2].ends_with(&format!("\t{top}")),
     )?;
+
     let summary = run(&utility("du"), &["-s", "-c", &top])?;
     let lines: Vec<&str> = summary.out.lines().collect();
     ensure(
@@ -42,6 +44,7 @@ fn du_measures_folders() -> Result<(), Failure> {
             && lines[0].ends_with(&format!("\t{top}"))
             && lines[1].ends_with("\ttotal"),
     )?;
+
     let json = run(&utility("du"), &["--json", "-s", "--apparent-size", &top])?;
     ensure(
         &json,
@@ -62,6 +65,7 @@ fn du_counts_links_once() -> Result<(), Failure> {
         // A file system without hard links has nothing to count twice.
         return Ok(());
     }
+
     let run = run(&utility("du"), &["-a", "--apparent-size", &dir.path()])?;
     ensure(&run, "succeeding", run.status == 0)?;
     let named = run
@@ -84,6 +88,7 @@ fn du_names_what_is_missing() -> Result<(), Failure> {
         "naming the missing path",
         run_.err.starts_with("du: cannot access ") && run_.err.contains("nothing"),
     )?;
+
     ensure(
         &run_,
         "still measuring the folder",
@@ -98,6 +103,7 @@ fn du_names_what_is_missing() -> Result<(), Failure> {
 fn df_shows_volumes() -> Result<(), Failure> {
     let dir = scratch("df")?;
     let all = run(&utility("df"), &[])?;
+
     ensure(
         &all,
         "succeeding without paths",
@@ -106,6 +112,7 @@ fn df_shows_volumes() -> Result<(), Failure> {
     let one = run(&utility("df"), &["-h", "-T", &dir.path()])?;
     ensure(&one, "succeeding with a path", one.status == 0)?;
     let lines: Vec<&str> = one.out.lines().collect();
+
     ensure(
         &one,
         "the header and the volume",
@@ -116,6 +123,7 @@ fn df_shows_volumes() -> Result<(), Failure> {
             && lines[1].starts_with('/')
             && lines[1].ends_with(" no"),
     )?;
+
     let json = run(&utility("df"), &["--json", &dir.path()])?;
     ensure(
         &json,
@@ -131,6 +139,7 @@ fn df_names_what_is_missing() -> Result<(), Failure> {
     let dir = scratch("df-missing")?;
     let missing = dir.at("nothing");
     let run_ = run(&utility("df"), &[&missing])?;
+
     ensure(
         &run_,
         "failing and naming the path",

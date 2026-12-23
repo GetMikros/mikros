@@ -57,6 +57,7 @@ fuzz_target!(|ops: Vec<Op>| {
     let mut table = HandleTable::new();
     let mut model: HashMap<Handle, u32> = HashMap::new();
     let object: Arc<dyn Object> = Arc::new(Plain(Header::new(ObjectType::Event)));
+
     for op in ops.iter().take(512) {
         match op {
             Op::Insert(rights) => {
@@ -69,6 +70,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 let expected = h == HANDLE_INVALID || model.remove(&h).is_some();
                 assert_eq!(table.close(h).is_ok(), expected);
             }
+
             Op::Duplicate(p, rights) => {
                 let h = pick(p, &model);
                 let allowed = model.get(&h).filter(|&&r| r & kernel_core::object::rights::DUPLICATE != 0);
@@ -81,6 +83,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     Err(_) => assert_eq!(expected, None),
                 }
             }
+
             Op::Replace(p, rights) => {
                 let h = pick(p, &model);
                 let expected = model.get(&h).and_then(|&r| derived(r, *rights));
@@ -92,12 +95,14 @@ fuzz_target!(|ops: Vec<Op>| {
                     Err(_) => assert_eq!(expected, None),
                 }
             }
+
             Op::Check(p, required) => {
                 let h = pick(p, &model);
                 let expected = model.get(&h).is_some_and(|&r| r & required == *required);
                 assert_eq!(table.check(h, &[], *required).is_ok(), expected);
             }
         }
+
         assert_eq!(table.len(), model.len());
         for (&h, &rights) in &model {
             assert_eq!(table.get(h).unwrap().rights, rights);

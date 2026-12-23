@@ -19,6 +19,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the file to show, standard input when none is named",
     )],
+
     // less shows its help itself, not through another less.
     pages_help: false,
     ..Spec::new(

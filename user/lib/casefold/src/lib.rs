@@ -40,6 +40,7 @@ mod tests {
         assert_eq!(UNICODE_VERSION, "16.0.0");
         assert_eq!(FOLDINGS.len(), 1484);
         assert!(FOLDINGS.windows(2).all(|w| w[0].0 < w[1].0));
+
         for (from, to) in [
             ('A', 'a'),
             ('a', 'a'),

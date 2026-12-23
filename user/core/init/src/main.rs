@@ -22,6 +22,7 @@ fn main(startup: &Startup) -> i64 {
         startup.memory_map().count(),
         startup.boot_image_size,
     );
+
     if let Some(fb) = &startup.framebuffer {
         log!(
             Info,
@@ -31,6 +32,7 @@ fn main(startup: &Startup) -> i64 {
             fb.phys_base
         );
     }
+
     match manager::start(startup) {
         Ok(managers) => watch(&managers),
         Err(failure) => log!(Error, "{failure}"),
@@ -55,6 +57,7 @@ fn watch(managers: &manager::Managers) {
         log!(Error, "init: no port to watch the managers on");
         return;
     }
+
     let watched = [
         (1, managers.process_manager.raw(), "process manager"),
         (2, managers.service_manager.raw(), "service manager"),
@@ -67,6 +70,7 @@ fn watch(managers: &manager::Managers) {
             return;
         }
     }
+
     loop {
         let mut packet = [0u8; PACKET_SIZE];
         // SAFETY: the buffer holds a packet.
@@ -74,6 +78,7 @@ fn watch(managers: &manager::Managers) {
             continue;
         }
         let key = u64::from_le_bytes(packet[..8].try_into().expect("8 bytes"));
+
         if let Some((_, _, name)) = watched.iter().find(|(k, _, _)| *k == key) {
             log!(Error, "init: the {name} terminated");
             // SAFETY: the call takes no pointers.

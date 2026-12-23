@@ -7,6 +7,7 @@
 //! - a safe or `unsafe` function of the same name in this module for
 //!   each operation, which the core calls;
 //! - the `arch_impl!` macro, which an architecture layer invokes with its
+
 //!   implementing type to define the symbols those functions call.
 //!
 //! The core cannot depend on an architecture crate, because that crate

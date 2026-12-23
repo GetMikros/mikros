@@ -11,6 +11,7 @@ const CTRL: Modifiers = Modifiers {
     alt: false,
     ctrl: true,
 };
+
 const ALT: Modifiers = Modifiers {
     shift: false,
     alt: true,
@@ -46,6 +47,7 @@ fn characters() {
 #[test]
 fn editing_keys() {
     assert_eq!(encode(Key::Enter, NONE, &normal()), b"\r");
+
     assert_eq!(
         encode(
             Key::Enter,
@@ -57,6 +59,7 @@ fn editing_keys() {
         ),
         b"\r\n"
     );
+
     assert_eq!(encode(Key::Backspace, NONE, &normal()), b"\x7f");
     assert_eq!(encode(Key::Backspace, CTRL, &normal()), b"\x08");
     assert_eq!(encode(Key::Tab, SHIFT, &normal()), b"\x1b[Z");

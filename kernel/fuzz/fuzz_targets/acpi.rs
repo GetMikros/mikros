@@ -27,6 +27,7 @@ impl dmar::Config for Config<'_> {
             return 0xFF;
         }
         let at = usize::from(segment)
+
             ^ usize::from(bus) << 8
             ^ usize::from(device) << 3
             ^ usize::from(function)
@@ -43,6 +44,7 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(Some(fadt)) = tables.find(*b"FACP") {
         let _ = acpi::pm_timer(fadt);
     }
+
     if let Ok(Some(hpet)) = tables.find(*b"HPET") {
         let _ = acpi::hpet_base(hpet);
     }
@@ -51,15 +53,18 @@ fuzz_target!(|data: &[u8]| {
         for _ in madt::entries(table) {}
         for _ in madt::nmi_inputs(table, 0) {}
     }
+
     if let Ok(Some(table)) = tables.find(*b"DMAR") {
         let config = Config(data);
         let _ = dmar::flags(table);
         let mut units = Vec::new();
+
         for structure in dmar::structures(table) {
             if let dmar::Structure::Unit {
                 segment,
                 base,
                 include_all,
+
                 scopes,
             } = structure
             {
@@ -67,6 +72,7 @@ fuzz_target!(|data: &[u8]| {
                     segment,
                     base,
                     include_all,
+
                     targets: scopes
                         .iter()
                         .filter_map(|s| s.resolve(segment, &config))
@@ -78,12 +84,14 @@ fuzz_target!(|data: &[u8]| {
                 });
             }
         }
+
         for rid in [0, 0xF8, 0x1_0000, u64::from(u16::MAX)] {
             if let Some(i) = dmar::covering(&units, rid) {
                 let _ = units[i].alias(rid);
             }
         }
     }
+
     if let Ok(Some(table)) = tables.find(*b"IVRS") {
         for unit in ivrs::units(table) {
             for device in [0, 0xA0, u16::MAX] {
@@ -93,6 +101,7 @@ fuzz_target!(|data: &[u8]| {
         }
         let _ = ivrs::reserved(table);
     }
+
     if let Ok(Some(table)) = tables.find(*b"MCFG") {
         for ecam in acpi::ecams(table) {
             let _ = ecam.address(ecam.buses.0, 31, 7, 0xFFF);

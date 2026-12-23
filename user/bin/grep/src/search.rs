@@ -7,6 +7,7 @@ use mikros_cli::{EntryType, Kind, Operand, Opt, Paint, Role, Run, Spec, json_str
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[
         Operand::optional(
@@ -14,12 +15,14 @@ pub static COMMAND: Spec = Spec {
             Kind::Text,
             "the pattern, unless -e or -f gives it",
         ),
+
         Operand::any(
             "file",
             Kind::Path,
             "the files to search, or - for standard input",
         ),
     ],
+
     options: &[
         Opt::both("regexp", 'e', "a pattern to match").takes("pattern", Kind::Text),
         Opt::both("file", 'f', "read patterns from a file, one per line").takes("file", Kind::File),
@@ -28,6 +31,7 @@ pub static COMMAND: Spec = Spec {
             'E',
             "patterns are extended regular expressions",
         ),
+
         Opt::both("fixed-strings", 'F', "patterns are fixed strings"),
         Opt::both("ignore-case", 'i', "ignore the case of letters"),
         Opt::both("invert-match", 'v', "select the lines that do not match"),
@@ -38,6 +42,7 @@ pub static COMMAND: Spec = Spec {
             'c',
             "write the number of selected lines of each file",
         ),
+
         Opt::both(
             "files-with-matches",
             'l',
@@ -48,6 +53,7 @@ pub static COMMAND: Spec = Spec {
             'L',
             "write the names of the files without selected lines",
         ),
+
         Opt::both("line-number", 'n', "write the number of each line"),
         Opt::both("no-filename", 'h', "never write the names of files"),
         Opt::both(
@@ -60,6 +66,7 @@ pub static COMMAND: Spec = Spec {
             'o',
             "write only the matching parts of lines",
         ),
+
         Opt::both("quiet", 'q', "write nothing, and stop at the first match"),
         Opt::both(
             "no-messages",
@@ -71,6 +78,7 @@ pub static COMMAND: Spec = Spec {
             'r',
             "search folders, without following links in them",
         ),
+
         Opt::both(
             "dereference-recursive",
             'R',
@@ -78,6 +86,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::both("after-context", 'A', "write lines after each selected line")
             .takes("lines", Kind::Int),
+
         Opt::both(
             "before-context",
             'B',
@@ -90,12 +99,14 @@ pub static COMMAND: Spec = Spec {
         Opt::long("exclude", "skip files whose names match").takes("glob", Kind::Text),
         Opt::both("max-count", 'm', "stop after this many selected lines")
             .takes("count", Kind::Int),
+
         Opt::both("null-data", 'z', "lines end with NUL, not line feed"),
         Opt::long(
             "json",
             "write the selected lines as a JSON array of objects",
         ),
     ],
+
     ..Spec::new(
         "grep",
         "Writes the lines of the files, or of standard input, that match a pattern:\n\
@@ -112,6 +123,7 @@ pub fn settings(run: &Run) -> Settings {
         Some(_) => Syntax::Extended,
         None => Syntax::Basic,
     };
+
     Settings {
         syntax,
         ignore_case: run.has("-i"),
@@ -131,6 +143,7 @@ pub struct Options {
     pub line_number: bool,
     /// Whether lines start with their file's name; the program decides.
     pub with_name: bool,
+
     pub only: bool,
     pub quiet: bool,
     pub json: bool,
@@ -147,6 +160,7 @@ impl Options {
         let number = |name: &str| -> Result<Option<u64>, String> {
             match run.value(name) {
                 None => Ok(None),
+
                 Some(text) => text
                     .parse()
                     .map(Some)
@@ -155,6 +169,7 @@ impl Options {
         };
         let context = number("-C")?;
         let lines = |n: Option<u64>| n.map(|n| usize::try_from(n).unwrap_or(usize::MAX));
+
         let options = Options {
             invert: run.has("-v"),
             count: run.has("-c"),
@@ -162,6 +177,7 @@ impl Options {
             files_without: run.has("-L"),
             line_number: run.has("-n"),
             with_name: false,
+
             only: run.has("-o"),
             quiet: run.has("-q"),
             json: run.has("--json"),
@@ -170,6 +186,7 @@ impl Options {
             max: number("-m")?,
             terminator: if run.has("-z") { 0 } else { b'\n' },
         };
+
         let lists = options.count || options.files_with || options.files_without;
         let context = run.has("-A") || run.has("-B") || run.has("-C");
         if options.json && (lists || context) {
@@ -228,6 +245,7 @@ impl<W: Write> Writer<'_, W> {
             painted(self.out, self.paint, self.named, self.name.as_bytes())?;
             self.out.write_all(separator)?;
         }
+
         if self.options.line_number {
             let number = number.to_string();
             painted(self.out, self.paint, Role::Number, number.as_bytes())?;
@@ -248,6 +266,7 @@ impl<W: Write> Writer<'_, W> {
             if self.options.invert {
                 return Ok(());
             }
+
             for (start, end) in self.matcher.matches(line) {
                 self.prefix(number, b":")?;
                 painted(self.out, self.paint, Role::Match, &line[start..end])?;
@@ -256,6 +275,7 @@ impl<W: Write> Writer<'_, W> {
             return Ok(());
         }
         self.prefix(number, b":")?;
+
         if !self.paint.on() || self.options.invert {
             self.out.write_all(line)?;
         } else {
@@ -267,6 +287,7 @@ impl<W: Write> Writer<'_, W> {
             }
             self.out.write_all(&line[at..])?;
         }
+
         self.out.write_all(&[terminator])
     }
 }
@@ -281,6 +302,7 @@ fn objects(input: &Input, number: u64, line: &[u8], matcher: &Matcher, o: &Optio
             json_string(&String::from_utf8_lossy(text))
         )
     };
+
     match (o.only, o.invert) {
         (false, _) => vec![object(line)],
         (true, true) => Vec::new(),
@@ -292,9 +314,10 @@ fn objects(input: &Input, number: u64, line: &[u8], matcher: &Matcher, o: &Optio
     }
 }
 
-/// Searches `reader`, writing the selected lines and their context to
-/// `out`, or adding their JSON objects to `json`, and returns how many
-/// lines it selected. With `-q`, `-l` and `-L` it stops at the first.
+// The selected lines and their context are written to `out`, or their JSON
+// objects added to `json`. With `-q`, `-l` and `-L` it stops at the first.
+
+/// Searches `reader`, and returns how many lines it selected.
 pub fn search(
     reader: &mut impl BufRead,
     input: &Input,
@@ -307,12 +330,14 @@ pub fn search(
     if o.max == Some(0) {
         return Ok(0);
     }
+
     let listing = o.count || o.files_with || o.files_without || o.quiet;
     let shown = !listing && !o.json;
     let (before, after) = match shown && !o.only {
         true => (o.before, o.after),
         false => (0, 0),
     };
+
     let mut writer = Writer {
         out,
         options: o,
@@ -324,6 +349,7 @@ pub fn search(
             false => EntryType::Other,
         }),
     };
+
     let mut kept: VecDeque<(u64, Vec<u8>)> = VecDeque::new();
     let mut last: Option<u64> = None;
     let mut left = 0;
@@ -331,6 +357,7 @@ pub fn search(
     let mut selected = 0;
     let mut number = 0;
     let mut buffer = Vec::new();
+
     loop {
         buffer.clear();
         if reader
@@ -343,11 +370,13 @@ pub fn search(
         number += 1;
         let line = buffer.strip_suffix(&[o.terminator]).unwrap_or(&buffer);
         let selects = !done && matcher.is_match(line) != o.invert;
+
         if selects {
             selected += 1;
             if o.quiet || o.files_with || o.files_without {
                 return Ok(selected);
             }
+
             if o.json {
                 json.extend(objects(input, number, line, matcher, o));
             } else if shown {
@@ -355,6 +384,7 @@ pub fn search(
                 if (before > 0 || after > 0) && last.is_some_and(|l| first > l + 1) {
                     writer.out.write_all(b"--\n").map_err(Failed::Write)?;
                 }
+
                 for (n, l) in kept.drain(..) {
                     writer.context(n, &l).map_err(Failed::Write)?;
                 }
@@ -362,6 +392,7 @@ pub fn search(
                 last = Some(number);
                 left = after;
             }
+
             if o.max.is_some_and(|m| selected >= m) {
                 done = true;
                 if left == 0 {
@@ -372,6 +403,7 @@ pub fn search(
             writer.context(number, line).map_err(Failed::Write)?;
             last = Some(number);
             left -= 1;
+
             if done && left == 0 {
                 break;
             }
@@ -404,6 +436,7 @@ pub fn glob(pattern: &str, name: &str) -> bool {
     // Where to go back to after the last `*`: the pattern after it, and
     // the name it has taken up to.
     let mut star: Option<(usize, usize)> = None;
+
     while ni < n.len() {
         let step = match p.get(pi) {
             Some('*') => {
@@ -411,17 +444,20 @@ pub fn glob(pattern: &str, name: &str) -> bool {
                 pi += 1;
                 continue;
             }
+
             Some('?') => Some(pi + 1),
             Some('[') => bracket(&p, pi, n[ni]),
             Some('\\') if pi + 1 < p.len() => (p[pi + 1] == n[ni]).then_some(pi + 2),
             Some(&c) => (c == n[ni]).then_some(pi + 1),
             None => None,
         };
+
         match (step, star) {
             (Some(next), _) => {
                 pi = next;
                 ni += 1;
             }
+
             (None, Some((after, taken))) => {
                 pi = after;
                 ni = taken + 1;
@@ -443,6 +479,7 @@ fn bracket(p: &[char], at: usize, c: char) -> Option<usize> {
     }
     let mut holds = false;
     let mut first = true;
+
     loop {
         let &start = match p.get(i) {
             Some(s) => s,
@@ -452,6 +489,7 @@ fn bracket(p: &[char], at: usize, c: char) -> Option<usize> {
             return (holds != negated).then_some(i + 1);
         }
         first = false;
+
         if p.get(i + 1) == Some(&'-') && p.get(i + 2).is_some_and(|&e| e != ']') {
             holds |= (start..=p[i + 2]).contains(&c);
             i += 3;
@@ -490,6 +528,7 @@ mod tests {
         let run = run(arguments);
         let matcher = Matcher::new(&run.operands[..1], settings(&run)).unwrap();
         let mut options = Options::of(&run).unwrap();
+
         options.with_name = name;
         let input = Input {
             name: "f",
@@ -497,6 +536,7 @@ mod tests {
         };
         let mut out = Vec::new();
         let mut json = Vec::new();
+
         let selected = search(
             &mut text.as_bytes(),
             &input,
@@ -507,6 +547,7 @@ mod tests {
             &mut json,
         )
         .unwrap();
+
         if options.json {
             out = format!("[{}]", json.join(",")).into_bytes();
         }
@@ -530,6 +571,7 @@ mod tests {
             plain(&["-o", "e."], "seven eleven\n"),
             "ev\nen\nel\nev\nen\n"
         );
+
         assert_eq!(plain(&["x"], "no end"), "");
         assert_eq!(plain(&["end"], "no end"), "no end\n");
         assert_eq!(plain(&["-z", "b"], "a\nb\0c\0"), "a\nb\0".to_string());
@@ -546,6 +588,7 @@ mod tests {
             plain(&["-n", "-C", "1", "^t\\|six"], TEXT),
             "1-one\n2:two\n3:three\n4-four\n5-five\n6:six\n7-seven\n"
         );
+
         assert_eq!(
             plain(&["-A", "1", "one\\|five"], TEXT),
             "one\ntwo\n--\nfive\nsix\n"
@@ -566,6 +609,7 @@ mod tests {
         let path = on.paint(Role::Path(EntryType::Other), "f");
         let found = on.paint(Role::Match, "wo");
         assert_eq!(text, format!("{path}:t{found}\n"));
+
         let options = Options {
             with_name: true,
             ..Options::default()
@@ -584,6 +628,7 @@ mod tests {
             "[{\"path\":\"f\",\"line\":2,\"text\":\"two\"},\
              {\"path\":\"f\",\"line\":3,\"text\":\"t\\\"w\"}]"
         );
+
         assert_eq!(
             plain(&["--json", "-o", "o"], "foo\n"),
             "[{\"path\":\"f\",\"line\":1,\"text\":\"o\"},{\"path\":\"f\",\"line\":1,\"text\":\"o\"}]"

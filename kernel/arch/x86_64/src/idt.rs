@@ -43,6 +43,7 @@ pub fn exception_type(vector: u8) -> u32 {
         1 => kind::DEBUG,
         3 => kind::BREAKPOINT,
         6 => kind::UNDEFINED_INSTRUCTION,
+
         10..=13 | 21 => kind::PROTECTION,
         14 => kind::PAGE_FAULT,
         16 | 19 => kind::FLOATING_POINT,
@@ -69,6 +70,7 @@ pub struct Frame {
     pub r15: u64,
     pub r14: u64,
     pub r13: u64,
+
     pub r12: u64,
     pub r11: u64,
     pub r10: u64,
@@ -76,12 +78,14 @@ pub struct Frame {
     pub r8: u64,
     pub rbp: u64,
     pub rdi: u64,
+
     pub rsi: u64,
     pub rdx: u64,
     pub rcx: u64,
     pub rbx: u64,
     pub rax: u64,
     pub vector: u64,
+
     /// The processor's error code, or zero for vectors without one.
     pub error: u64,
     pub rip: u64,
@@ -96,11 +100,11 @@ pub struct Frame {
 // registers and calls `interrupt` with the frame. The processor aligns
 // the stack to 16 bytes before it pushes, so the 22 words of the frame
 // leave it aligned for the call.
-//
+
 // Both paths first clear RFLAGS.AC when SMAP is reported: neither an
 // interrupt gate nor the processor clears it, and user code or the user
 // copy routine may have set it. IRETQ restores the interrupted value.
-//
+
 // Vectors with an IST entry go through `ist_common` instead. Such an
 // entry can interrupt kernel code that has not yet swapped GS, such as
 // the first instruction of the system call entry, so neither the saved
@@ -111,7 +115,7 @@ pub struct Frame {
 // stack and continues in `interrupt_common`, with the kept user base in
 // IA32_KERNEL_GS_BASE as SWAPGS would have left it, so that the thread
 // may block or switch there as on any other entry from user mode.
-//
+
 // `interrupt` neither blocks nor switches threads nor enables
 // interrupts. When it leaves work to the interrupted thread, which may
 // do all three, it returns true, and the handling ends with an IRETQ to
@@ -119,12 +123,15 @@ pub struct Frame {
 // left above it and interrupts still disabled. That calls
 // `after_interrupt` with the frame and returns through it as the
 // handler would have.
+#[rustfmt::skip]
 #[cfg(target_os = "none")]
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
+
     ".balign 16",
     ".global interrupt_stubs",
     "interrupt_stubs:",
+
     ".set vector, 0",
     ".rept 256",
     ".balign 16",
@@ -132,6 +139,7 @@ global_asm!(
     "push 0",
     ".endif",
     "push vector",
+
     ".if vector == {debug} || vector == {nmi} || vector == {double_fault} || vector == {machine_check}",
     "jmp ist_common",
     ".else",
@@ -140,6 +148,7 @@ global_asm!(
     ".set vector, vector + 1",
     ".endr",
     "interrupt_common:",
+
     // Swap to the kernel GS base when the interrupted code ran in user
     // mode, as its saved CS shows, and back before returning to it. The
     // processor pushed the frame on the entry stack then; it moves to
@@ -149,12 +158,14 @@ global_asm!(
     "swapgs",
     "lfence",
     "mov gs:[{scratch}], rdi",
+
     // With kernel page-table isolation, the kernel's tables come first.
     "cmp byte ptr [rip + {isolation}], 0",
     "je 15f",
     "mov rdi, gs:[{kernel_cr3}]",
     "mov cr3, rdi",
     "15:",
+
     "mov rdi, rsp",
     "mov rsp, gs:[{kernel_stack}]",
     "push qword ptr [rdi + 48]",
@@ -173,11 +184,14 @@ global_asm!(
     "je 7f",
     "clac",
     "7:",
+
     "push rax", "push rbx", "push rcx", "push rdx", "push rsi", "push rdi",
     "push rbp", "push r8", "push r9", "push r10", "push r11", "push r12",
     "push r13", "push r14", "push r15",
     "interrupt_saved:",
+
     "cld",
+
     // An entry from user mode restricts indirect branch predictions.
     "test byte ptr [rsp + 18*8], 3",
     "jz 11f",
@@ -188,6 +202,7 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "11:",
+
     // In the fuzz build, the depth of hardware interrupt handling is
     // counted, so that coverage leaves it out.
     ".if {fuzz}",
@@ -195,6 +210,7 @@ global_asm!(
     "jb 4f",
     "inc qword ptr gs:[{interrupts}]",
     "4:",
+
     ".endif",
     "mov rdi, rsp",
     "call {interrupt}",
@@ -203,10 +219,12 @@ global_asm!(
     "jb 5f",
     "dec qword ptr gs:[{interrupts}]",
     "5:",
+
     ".endif",
     "test al, al",
     "jnz interrupt_left",
     "interrupt_restore:",
+
     "test byte ptr [rsp + 18*8], 3",
     "jz 12f",
     "cmp byte ptr [rip + {ibrs}], 0",
@@ -216,12 +234,14 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "12:",
+
     "pop r15", "pop r14", "pop r13", "pop r12", "pop r11", "pop r10",
     "pop r9", "pop r8", "pop rbp", "pop rdi", "pop rsi", "pop rdx",
     "pop rcx", "pop rbx", "pop rax",
     "add rsp, 16",
     "test byte ptr [rsp + 8], 3",
     "jz 3f",
+
     // A return to user mode leaves from the entry stack.
     "mov gs:[{scratch}], rdi",
     "mov rdi, rsp",
@@ -231,20 +251,25 @@ global_asm!(
     "push qword ptr [rdi + 16]",
     "push qword ptr [rdi + 8]",
     "push qword ptr [rdi]",
+
     "cmp byte ptr [rip + {isolation}], 0",
     "je 16f",
     "mov rdi, gs:[{user_cr3}]",
     "mov cr3, rdi",
     "16:",
+
     "mov rdi, gs:[{scratch}]",
     "cmp byte ptr [rip + {verw}], 0",
     "je 9f",
     "verw word ptr [rip + {verw_selector}]",
     "9:",
+
     "swapgs",
     "3:",
+
     "iretq",
     "interrupt_left:",
+
     "mov rax, rsp",
     "push {kernel_data}",
     "push rax",
@@ -254,10 +279,12 @@ global_asm!(
     "push rax",
     "iretq",
     "interrupt_resume:",
+
     "mov rdi, rsp",
     "call {after_interrupt}",
     "jmp interrupt_restore",
     "ist_common:",
+
     "push rax", "push rbx", "push rcx", "push rdx", "push rsi", "push rdi",
     "push rbp", "push r8", "push r9", "push r10", "push r11", "push r12",
     "push r13", "push r14", "push r15",
@@ -269,6 +296,7 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "13:",
+
     // These interrupts arrive whatever tables are loaded, user mode's
     // too. With kernel page-table isolation, they run on the kernel's
     // tables of the processor, from its data, and leave with the tables
@@ -280,15 +308,18 @@ global_asm!(
     "mov rax, [rax + {kernel_cr3}]",
     "mov cr3, rax",
     "17:",
+
     "cmp byte ptr [rip + {smap}], 0",
     "je 8f",
     "clac",
     "8:",
+
     "mov ecx, {gs_msr}",
     "rdmsr",
     "mov ebx, eax",
     "shl rdx, 32",
     "or rbx, rdx",
+
     // The stack's first word, above the 22 saved, holds this processor's
     // data.
     "mov rax, [rsp + 22*8]",
@@ -299,11 +330,13 @@ global_asm!(
     "jne 6f",
     "test byte ptr [rsp + 18*8], 3",
     "jz 6f",
+
     "mov ecx, {kernel_gs_msr}",
     "mov eax, ebx",
     "mov rdx, rbx",
     "shr rdx, 32",
     "wrmsr",
+
     "mov rsi, rsp",
     "mov rdi, gs:[{kernel_stack}]",
     "sub rdi, 22*8",
@@ -312,6 +345,7 @@ global_asm!(
     "rep movsq",
     "jmp interrupt_saved",
     "6:",
+
     "mov rdi, rsp",
     "call {interrupt}",
     "mov ecx, {gs_msr}",
@@ -319,6 +353,7 @@ global_asm!(
     "mov rdx, rbx",
     "shr rdx, 32",
     "wrmsr",
+
     "test byte ptr [rsp + 18*8], 3",
     "jz 14f",
     "cmp byte ptr [rip + {ibrs}], 0",
@@ -328,10 +363,12 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "14:",
+
     "cmp byte ptr [rip + {isolation}], 0",
     "je 18f",
     "mov cr3, r12",
     "18:",
+
     "pop r15", "pop r14", "pop r13", "pop r12", "pop r11", "pop r10",
     "pop r9", "pop r8", "pop rbp", "pop rdi", "pop rsi", "pop rdx",
     "pop rcx", "pop rbx", "pop rax",
@@ -342,27 +379,33 @@ global_asm!(
     "je 10f",
     "verw word ptr [rip + {verw_selector}]",
     "10:",
+
     "iretq",
     ".popsection",
+
     debug = const DEBUG,
     nmi = const NMI,
     double_fault = const DOUBLE_FAULT,
     machine_check = const MACHINE_CHECK,
     gs_msr = const crate::percpu::IA32_GS_BASE,
     kernel_gs_msr = const crate::percpu::IA32_KERNEL_GS_BASE,
+
     kernel_stack = const crate::percpu::KERNEL_STACK_OFFSET,
     scratch = const crate::percpu::SCRATCH_OFFSET,
     entry_stack_top = const crate::percpu::ENTRY_STACK_TOP_OFFSET,
     mask = const ERROR_CODE_VECTORS,
     interrupt = sym interrupt,
     after_interrupt = sym after_interrupt,
+
     kernel_code = const KERNEL_CODE,
     kernel_data = const crate::gdt::KERNEL_DATA,
+
     // Reserved bit 1 only: interrupts stay disabled.
     rflags = const 2,
     fuzz = const cfg!(feature = "fuzz") as u8,
     interrupts = const crate::percpu::INTERRUPTS_OFFSET,
     smap = sym crate::cpu::SMAP,
+
     verw = sym crate::mitigations::VERW,
     verw_selector = sym crate::mitigations::VERW_SELECTOR,
     ibrs = sym crate::mitigations::IBRS_ON_ENTRY,
@@ -408,6 +451,7 @@ impl Gate {
             ist,
             // Present, 64-bit interrupt gate.
             attributes: 0x8E | dpl << 5,
+
             offset_mid: (handler >> 16) as u16,
             offset_high: (handler >> 32) as u32,
             reserved: 0,
@@ -458,6 +502,7 @@ pub fn init() {
 fn fill() {
     let stubs = (&raw const interrupt_stubs) as u64;
     let idt = (&raw mut IDT).cast::<Gate>();
+
     for vector in 0..=255u8 {
         let handler = stubs + u64::from(vector) * STUB_SIZE;
         // SAFETY: the IDT has 256 gates, and nothing reads it before it is
@@ -488,6 +533,7 @@ pub fn exception_name(vector: u8) -> &'static str {
         1 => "debug exception",
         2 => "NMI",
         3 => "breakpoint",
+
         4 => "overflow",
         5 => "bound range exceeded",
         6 => "invalid opcode",
@@ -496,6 +542,7 @@ pub fn exception_name(vector: u8) -> &'static str {
         9 => "coprocessor segment overrun",
         10 => "invalid TSS",
         11 => "segment not present",
+
         12 => "stack fault",
         13 => "general protection fault",
         14 => "page fault",
@@ -503,6 +550,7 @@ pub fn exception_name(vector: u8) -> &'static str {
         17 => "alignment check",
         18 => "machine check",
         19 => "SIMD floating-point exception",
+
         20 => "virtualization exception",
         21 => "control protection exception",
         28 => "hypervisor injection exception",
@@ -534,12 +582,14 @@ impl fmt::Display for Exception<'_> {
 #[cfg(target_os = "none")]
 extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
     use crate::apic::{PIC_BASE, SPURIOUS_VECTOR, TIMER_VECTOR};
+
     use core::sync::atomic::Ordering;
     let handling = &crate::percpu::this().handling;
     handling.fetch_add(1, Ordering::Relaxed);
     let vector = frame.vector as u8;
     let user = frame.cs & 3 == 3;
     let ended = matches!(vector, PAGE_FAULT | GENERAL_PROTECTION) && crate::uefi::recover(frame);
+
     match vector {
         _ if ended => {}
         PAGE_FAULT if user || crate::usercopy::in_copy(frame) => {
@@ -548,6 +598,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
                 .fault_address
                 .store(address, Ordering::Relaxed);
         }
+
         GENERAL_PROTECTION if crate::usercopy::recover(frame) => {}
         // A user thread's breakpoint hit while the kernel touched user
         // memory, or a single-step deferred across MOV SS/POP SS into a
@@ -556,6 +607,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
         DEBUG if user => record_user_debug(),
         v @ 0..32 if user && !fatal(v) => {}
         0..32 => crate::panic::exception(frame),
+
         // The PICs are masked; what arrives from them is ignored, and the
         // local APIC expects no end of interrupt for them or for its
         // spurious interrupt.
@@ -566,6 +618,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
         // looks at the reschedule flag as the handling ends, and an idle
         // processor at its run queue.
         crate::apic::RESCHEDULE_VECTOR => crate::apic::eoi(),
+
         crate::tlb::SHOOTDOWN_VECTOR => {
             crate::tlb::service();
             crate::apic::eoi();
@@ -574,6 +627,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
         // Nothing handles the vectors reserved for the kernel yet.
         _ => crate::apic::eoi(),
     }
+
     handling.fetch_sub(1, Ordering::Relaxed);
     !ended && (user || vector == PAGE_FAULT)
 }
@@ -591,6 +645,7 @@ fn resolve_fault(frame: &Frame, address: u64) -> crate::aspace::Fault {
     {
         return crate::aspace::Fault::Denied;
     }
+
     let write = frame.error & FAULT_WRITE != 0;
     let fetch = frame.error & FAULT_FETCH != 0;
     crate::aspace::resolve_fault(address, write, fetch)
@@ -606,31 +661,41 @@ fn resolve_fault(frame: &Frame, address: u64) -> crate::aspace::Fault {
 #[cfg(target_os = "none")]
 extern "sysv64" fn after_interrupt(frame: &mut Frame) {
     use crate::aspace::Fault;
+
     use core::sync::atomic::Ordering;
     let vector = frame.vector as u8;
     let user = frame.cs & 3 == 3;
+
     match vector {
         PAGE_FAULT => {
             let address = crate::percpu::this().fault_address.load(Ordering::Relaxed);
+
             match resolve_fault(frame, address) {
                 Fault::Resolved => {}
                 _ if !user && crate::usercopy::recover(frame) => {}
                 _ if !user => crate::panic::exception(frame),
+
                 // `resolve_fault` waits for absent, changing and stable
                 // pages itself.
                 Fault::Denied
                 | Fault::Absent(_)
                 | Fault::Changed(_)
                 | Fault::Busy(_)
-                | Fault::Stable(_) => crate::exception::raise(frame, kind::PAGE_FAULT, address),
+                | Fault::Stable(_)
+                | Fault::Pending(_)
+                | Fault::Group(_)
+                | Fault::Recorded(_) => crate::exception::raise(frame, kind::PAGE_FAULT, address),
+
                 Fault::OutOfMemory => {
                     crate::exception::raise(frame, kind::OUT_OF_MEMORY, frame.rip)
                 }
             }
         }
+
         v @ 0..32 if user => crate::exception::raise(frame, exception_type(v), frame.rip),
         _ => {}
     }
+
     if user {
         crate::sched::preempt_user();
         crate::exception::before_user_return(frame);
@@ -670,6 +735,7 @@ fn record_user_debug() {
 fn defer_debug(frame: &Frame) -> bool {
     use crate::thread_arch::ThreadX86;
     let dr6 = crate::cpu::read_dr(6);
+
     match crate::sched::current() {
         Some(thread) if thread.x86().has_breakpoints() && from_breakpoints(dr6) => {
             if dr6 & DR6_BREAKPOINTS == 0 {
@@ -797,6 +863,7 @@ mod tests {
             cs: 0x08,
             ..Frame::default()
         };
+
         let title = std::format!("{}", Exception(&frame));
         assert_eq!(title, "page fault (vector 14), error code 0x2");
         frame.vector = 6;

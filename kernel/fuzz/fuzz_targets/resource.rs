@@ -44,6 +44,7 @@ enum Op {
         /// Whether the budget charged has no room.
         full: bool,
     },
+
     DropHandle(u8),
     Covers {
         resource: u8,
@@ -113,11 +114,13 @@ impl Model {
         denied: impl Fn(u32, u64, u64) -> bool,
     ) -> Result<(), Error> {
         let parent = &self.nodes[p];
+
         let size_ok = if rangeless(r.kind) {
             r.base == 0 && r.size == 0
         } else {
             r.size != 0
         };
+
         if !(KIND_MMIO..=KIND_FIRMWARE).contains(&r.kind)
             || parent.kind != KIND_ROOT && parent.kind != r.kind
             || !size_ok
@@ -126,6 +129,7 @@ impl Model {
             return Err(Error::InvalidArgs);
         }
         let end = r.base.checked_add(r.size).ok_or(Error::OutOfRange)?;
+
         if r.kind == KIND_PRIORITY && end > 32 {
             return Err(Error::OutOfRange);
         }
@@ -135,6 +139,7 @@ impl Model {
         if r.kind == KIND_IOPORT && end > 0x1_0000 {
             return Err(Error::OutOfRange);
         }
+
         // kernel-core is built here without its diagnostic build.
         if r.kind == KIND_DIAG {
             return Err(Error::NotSupported);
@@ -142,12 +147,14 @@ impl Model {
         if parent.kind != KIND_ROOT && (r.base < parent.base || end > parent.base + parent.size) {
             return Err(Error::OutOfRange);
         }
+
         if !rangeless(r.kind) && denied(r.kind, r.base, end) {
             return Err(Error::AccessDenied);
         }
         let alive = self.alive();
         let ancestors = self.ancestors(p);
         let shared = r.options & SHARED != 0;
+
         let conflict = r.kind != KIND_PRIORITY
             && self.nodes.iter().enumerate().skip(1).any(|(i, n)| {
                 alive[i]
@@ -157,6 +164,7 @@ impl Model {
                     && (!shared || n.options & SHARED == 0)
                     && !ancestors.contains(&i)
             });
+
         if conflict {
             return Err(Error::AlreadyExists);
         }
@@ -171,6 +179,7 @@ impl Model {
         for (i, n) in self.nodes.iter().enumerate() {
             let r = n.weak.upgrade();
             assert_eq!(r.is_some(), alive[i], "resource {i} alive");
+
             if let Some(r) = r {
                 assert_eq!(
                     (r.kind(), r.range(), r.options()),
@@ -189,6 +198,7 @@ fuzz_target!(|input: Input| {
     let denied_kind = u32::from(dk) % 9;
     let (ds, de) = (u64::from(ds), u64::from(de));
     let denied = |kind: u32, start: u64, end: u64| kind == denied_kind && start < de && ds < end;
+
     let mut m = Model {
         nodes: vec![Node {
             kind: KIND_ROOT,
@@ -200,6 +210,7 @@ fuzz_target!(|input: Input| {
             handle: Some(root),
         }],
     };
+
     for op in input.ops.iter().take(256) {
         match *op {
             Op::Create {
@@ -208,6 +219,7 @@ fuzz_target!(|input: Input| {
                 base,
                 size,
                 options,
+
                 full: no_room,
             } => {
                 let p = usize::from(parent) % m.nodes.len();
@@ -217,6 +229,7 @@ fuzz_target!(|input: Input| {
                 if m.nodes.len() == MAX {
                     continue;
                 }
+
                 let request = Request {
                     kind: u32::from(kind) % 12,
                     base: base.get(),
@@ -227,6 +240,7 @@ fuzz_target!(|input: Input| {
                 let result = Resource::create(&parent, request, charged, input.has_ioports, denied);
                 let want = m.create(p, request, no_room, input.has_ioports, denied);
                 assert_eq!(result.as_ref().map(|_| ()).map_err(|e| *e), want);
+
                 if let Ok(r) = result {
                     m.nodes.push(Node {
                         kind: request.kind,
@@ -239,12 +253,14 @@ fuzz_target!(|input: Input| {
                     });
                 }
             }
+
             Op::DropHandle(i) => {
                 let i = usize::from(i) % m.nodes.len();
                 if i > 0 {
                     m.nodes[i].handle = None;
                 }
             }
+
             Op::Covers {
                 resource,
                 base,
@@ -253,6 +269,7 @@ fuzz_target!(|input: Input| {
                 let n = &m.nodes[usize::from(resource) % m.nodes.len()];
                 let Some(r) = n.weak.upgrade() else { continue };
                 let (base, size) = (base.get(), size.get());
+
                 let want = base
                     .checked_add(size)
                     .is_some_and(|end| base >= n.base && end <= n.base + n.size);
@@ -261,6 +278,7 @@ fuzz_target!(|input: Input| {
         }
         m.check();
     }
+
     // Dropping every resource releases every charge.
     drop(m);
     assert_eq!(budget.info()[0x08..0x10], [0; 8]);

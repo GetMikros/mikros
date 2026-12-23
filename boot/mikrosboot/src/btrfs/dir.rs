@@ -66,6 +66,7 @@ impl<D: Disk> Volume<D> {
             [(_, item)] if item.len() >= 160 => item,
             _ => return Err(Error::Corrupt("an inode has no inode item")),
         };
+
         let kind = match u32_at(item, 52) & 0o170000 {
             0o100000 => Kind::File,
             0o040000 => Kind::Directory,
@@ -87,6 +88,7 @@ impl<D: Disk> Volume<D> {
                 subvolume: dir.subvolume,
                 inode: location.objectid,
             })),
+
             ROOT_ITEM => {
                 let sub = self.subvolume(location.objectid)?;
                 Ok(Some(Node {
@@ -108,6 +110,7 @@ impl<D: Disk> Volume<D> {
             offset: u64::from(crc32c_raw(!1, name)),
         };
         let mut found = Vec::new();
+
         self.search(root, key, key, &mut found)?;
         for (_, item) in found {
             for (entry_name, location) in dir_entries(&item)? {
@@ -122,6 +125,7 @@ impl<D: Disk> Volume<D> {
     /// The entries of the directory `dir`, as names and where they lead.
     pub fn entries(&mut self, dir: Node) -> Result<Vec<(Vec<u8>, Node)>, Error> {
         let mut entries = Vec::new();
+
         for (_, item) in self.items(dir, DIR_INDEX)? {
             for (name, location) in dir_entries(&item)? {
                 if let Some(node) = self.location(dir, location)? {
@@ -137,12 +141,14 @@ impl<D: Disk> Volume<D> {
 fn dir_entries(item: &[u8]) -> Result<Vec<(&[u8], Key)>, Error> {
     let mut entries = Vec::new();
     let mut at = 0;
+
     while at < item.len() {
         let head = item
             .get(at..at + 30)
             .ok_or(Error::Corrupt("a directory item is cut short"))?;
         let data_len = usize::from(u16_at(head, 25));
         let name_len = usize::from(u16_at(head, 27));
+
         let name = item
             .get(at + 30..at + 30 + name_len)
             .ok_or(Error::Corrupt("a directory item is cut short"))?;

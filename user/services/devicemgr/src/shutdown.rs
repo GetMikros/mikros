@@ -24,6 +24,7 @@ const POLL: i64 = 100_000_000;
 /// The hardware ID of the device whose driver, the ACPI server, keeps
 /// running.
 const ACPI: &str = "platform:acpi";
+
 /// How long the ACPI server has to prepare for power-off and restart.
 const PREPARE_LIMIT: i64 = 60_000_000_000;
 /// The protocol that sets the kind of shutdown.
@@ -37,6 +38,7 @@ const KIND_MMIO: u32 = 1;
 /// passes on. The directory has checked the caller's permission.
 pub async fn serve_kind(m: Rc<Manager>, end: ServerEnd<Shutdown>) {
     let server = ShutdownAsyncServer::new(end, m.reactor.clone());
+
     while let Ok(request) = server.next().await {
         match request {
             ShutdownRequest::SetKind(request, responder) => {
@@ -54,6 +56,7 @@ pub async fn serve_kind(m: Rc<Manager>, end: ServerEnd<Shutdown>) {
 /// out.
 fn firmware_memory(m: &Manager) -> Vec<OwnedHandle> {
     let mut resources = Vec::new();
+
     for &(base, size) in &m.firmware_memory {
         if resources.len() == FIRMWARE_RANGES_MAX {
             mikros_rt::log!(
@@ -62,6 +65,7 @@ fn firmware_memory(m: &Manager) -> Vec<OwnedHandle> {
             );
             continue;
         }
+
         match m.starter.request(KIND_MMIO, base, size, true) {
             Ok(resource) => resources.push(resource),
             Err(status) => mikros_rt::log!(
@@ -105,7 +109,9 @@ pub async fn watch(m: Rc<Manager>) {
             .sleep_until(supervise::now().saturating_add(POLL))
             .await;
     }
+
     mikros_rt::log!(Info, "device-manager: stopping, removing every device");
+
     let roots: Vec<(u64, bool)> = m
         .devices
         .borrow()
@@ -113,6 +119,7 @@ pub async fn watch(m: Rc<Manager>) {
         .filter(|d| d.parent.is_none())
         .map(|d| (d.id, d.hardware_ids.iter().any(|id| id == ACPI)))
         .collect();
+
     for (root, acpi) in roots {
         if !acpi {
             supervise::remove_within(m.clone(), root, EJECT_STOP_LIMIT).await;
@@ -123,6 +130,7 @@ pub async fn watch(m: Rc<Manager>) {
             supervise::remove_within(m.clone(), child, EJECT_STOP_LIMIT).await;
         }
     }
+
     prepare_acpi(&m).await;
     mikros_rt::log!(
         Info,
@@ -144,6 +152,7 @@ async fn prepare_acpi(m: &Manager) {
         .iter()
         .find(|d| d.hardware_ids.iter().any(|id| id == ACPI))
         .and_then(|d| d.client.clone());
+
     let Some(client) = client else {
         return;
     };
@@ -153,6 +162,7 @@ async fn prepare_acpi(m: &Manager) {
         pin!(client.prepare_shutdown(m.power_off.get(), resources)),
         pin!(m.reactor.sleep_until(deadline)),
     );
+
     let reply = poll_fn(|cx| {
         if let Poll::Ready(reply) = call.as_mut().poll(cx) {
             return Poll::Ready(Some(reply));
@@ -163,6 +173,7 @@ async fn prepare_acpi(m: &Manager) {
         }
     })
     .await;
+
     match reply {
         Some(Ok(Ok(_))) => {
             mikros_rt::log!(
@@ -174,6 +185,7 @@ async fn prepare_acpi(m: &Manager) {
             Error,
             "device-manager: the ACPI server failed to prepare for shutdown: {status:?}"
         ),
+
         Some(Err(e)) => mikros_rt::log!(
             Error,
             "device-manager: the ACPI server failed to prepare for shutdown: {e:?}"

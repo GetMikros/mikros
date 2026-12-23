@@ -7,12 +7,14 @@ use mikros_cli::{Kind, Operand, Opt, Paint, Run, Spec, size};
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "file",
         Kind::File,
         "the files to read, or - for standard input",
     )],
+
     options: &[
         Opt::both(
             "lines",
@@ -20,12 +22,14 @@ pub static COMMAND: Spec = Spec {
             "write the last count lines, 10 when absent, or with +count all from that line on",
         )
         .takes("count", Kind::Text),
+
         Opt::both(
             "bytes",
             'c',
             "write the last size bytes, or with +size all from that byte on",
         )
         .takes("size", Kind::Size),
+
         Opt::both("quiet", 'q', "write no names above the files"),
         Opt::both("verbose", 'v', "write the name above each file"),
         Opt::both("follow", 'f', "keep writing what is added to the files"),
@@ -35,6 +39,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::long("pid", "with -f or -F, stop after process pid has ended").takes("pid", Kind::Int),
     ],
+
     ..Spec::new(
         "tail",
         "Writes the last 10 lines of each file, or of standard input, with its\n\
@@ -77,6 +82,7 @@ impl Part {
             Some(_) => (false, run.value("-n").unwrap_or_default()),
             None => return Ok(Part::LastLines(10)),
         };
+
         match (bytes, count(text)) {
             (false, Some((false, n))) => Ok(Part::LastLines(n)),
             (false, Some((true, n))) => Ok(Part::FromLine(n)),
@@ -135,11 +141,13 @@ fn last_lines(file: &mut (impl Read + Seek), size: u64, n: u64) -> io::Result<u6
     let mut block = vec![0; 64 * 1024];
     let mut end = size;
     let mut found = 0;
+
     while end > 0 {
         let begin = end.saturating_sub(block.len() as u64);
         let length = (end - begin) as usize;
         file.seek(SeekFrom::Start(begin))?;
         file.read_exact(&mut block[..length])?;
+
         for i in (0..length).rev() {
             let at = begin + i as u64;
             // The line feed that ends the file ends the last line.
@@ -150,6 +158,7 @@ fn last_lines(file: &mut (impl Read + Seek), size: u64, n: u64) -> io::Result<u6
                 }
             }
         }
+
         end = begin;
     }
     Ok(0)
@@ -161,6 +170,7 @@ fn last_lines(file: &mut (impl Read + Seek), size: u64, n: u64) -> io::Result<u6
 pub fn copy(part: Part, input: &mut impl BufRead, out: &mut impl Write) -> Result<(), Failed> {
     match part {
         Part::LastLines(n) => last_lines_of_stream(n, input, out),
+
         Part::FromLine(n) => {
             let mut line = Vec::new();
             for _ in 1..n {
@@ -171,6 +181,7 @@ pub fn copy(part: Part, input: &mut impl BufRead, out: &mut impl Write) -> Resul
             }
             copy_all(input, out)
         }
+
         Part::LastBytes(n) => last_bytes_of_stream(n, input, out),
         Part::FromByte(n) => {
             let skip = n.saturating_sub(1);
@@ -187,6 +198,7 @@ fn last_lines_of_stream(
     out: &mut impl Write,
 ) -> Result<(), Failed> {
     let mut held: VecDeque<Vec<u8>> = VecDeque::new();
+
     loop {
         let mut line = Vec::new();
         if read_line(input, &mut line)? == 0 {
@@ -197,6 +209,7 @@ fn last_lines_of_stream(
             held.pop_front();
         }
     }
+
     for line in held {
         out.write_all(&line).map_err(Failed::Write)?;
     }
@@ -210,6 +223,7 @@ fn last_bytes_of_stream(
 ) -> Result<(), Failed> {
     let n = usize::try_from(n).unwrap_or(usize::MAX);
     let mut held: Vec<u8> = Vec::new();
+
     loop {
         let available = match input.fill_buf() {
             Ok(b) => b,
@@ -219,6 +233,7 @@ fn last_bytes_of_stream(
         if available.is_empty() {
             break;
         }
+
         held.extend_from_slice(available);
         let used = available.len();
         input.consume(used);
@@ -227,6 +242,7 @@ fn last_bytes_of_stream(
             held.drain(..held.len() - n);
         }
     }
+
     let from = held.len().saturating_sub(n);
     out.write_all(&held[from..]).map_err(Failed::Write)
 }
@@ -239,6 +255,7 @@ pub fn copy_all(input: &mut impl BufRead, out: &mut impl Write) -> Result<(), Fa
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(Failed::Read(e)),
         };
+
         if available.is_empty() {
             return Ok(());
         }
@@ -283,6 +300,7 @@ mod tests {
         let from = start(part, &mut file, input.len() as u64).unwrap();
         file.set_position(from);
         let mut out = Vec::new();
+
         copy(
             match part {
                 Part::FromLine(n) => Part::FromLine(n),
@@ -310,6 +328,7 @@ mod tests {
         assert_eq!(Part::of(&run(&["-c+2K"])), Ok(Part::FromByte(2048)));
         assert_eq!(Part::of(&run(&["--bytes=5"])), Ok(Part::LastBytes(5)));
         assert_eq!(Part::of(&run(&["-n1", "-c2"])), Ok(Part::LastBytes(2)));
+
         assert_eq!(Part::of(&run(&["-c2", "-n1"])), Ok(Part::LastLines(1)));
         assert_eq!(
             Part::of(&run(&["-n", "x"])),
@@ -328,6 +347,7 @@ mod tests {
         assert_eq!(both(Part::LastLines(9), text), text);
         assert_eq!(both(Part::LastLines(0), text), b"");
         assert_eq!(both(Part::LastLines(1), b"1\n2"), b"2");
+
         assert_eq!(both(Part::LastLines(2), b"\n\n\n"), b"\n\n");
         assert_eq!(both(Part::LastLines(3), b""), b"");
         let long: Vec<u8> = (0..200_000u32)

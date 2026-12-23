@@ -67,6 +67,7 @@ impl Sink {
     fn sync(&mut self) -> io::Result<()> {
         match self {
             Sink::File(f) => f.sync_all(),
+
             Sink::Stdout(s) => {
                 s.flush()?;
                 // SAFETY: descriptor 1 stays open; the file is never
@@ -87,10 +88,12 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let fail = |message: String| {
         complain(&COMMAND, &run, &message);
         ExitCode::from(FAILURE)
     };
+
     let input_name = settings.input.as_deref().unwrap_or("standard input");
     let output_name = settings.output.as_deref().unwrap_or("standard output");
     let started = Instant::now();
@@ -101,6 +104,7 @@ pub fn main() -> ExitCode {
         },
         None => Source::Stdin(io::stdin()),
     };
+
     let mut output = match &settings.output {
         Some(path) => match open_output(path, &settings) {
             Ok(file) => Sink::File(file),
@@ -112,6 +116,7 @@ pub fn main() -> ExitCode {
         Source::File(file) => file.seek(SeekFrom::Start(settings.skipped())).map(drop),
         Source::Stdin(stdin) => transfer::discard(stdin, settings.skipped()).map(drop),
     };
+
     if let Err(e) = skipped {
         return fail(format!("cannot skip in {input_name}: {e}"));
     }
@@ -119,12 +124,14 @@ pub fn main() -> ExitCode {
         Sink::File(file) => file.seek(SeekFrom::Start(settings.sought())).map(drop),
         Sink::Stdout(stdout) => transfer::zeros(stdout, settings.sought()),
     };
+
     if let Err(e) = sought {
         return fail(format!("cannot seek in {output_name}: {e}"));
     }
     let mut failed = false;
     let mut shown = None::<Instant>;
     let mut tally = Tally::default();
+
     let copied = transfer::copy(
         &settings,
         &mut input,
@@ -132,6 +139,7 @@ pub fn main() -> ExitCode {
         &mut tally,
         &mut |e| {
             complain(&COMMAND, &run, &format!("error reading {input_name}: {e}"));
+
             failed = true;
         },
         &mut |tally| {
@@ -144,9 +152,11 @@ pub fn main() -> ExitCode {
             }
         },
     );
+
     if shown.is_some() {
         eprintln!();
     }
+
     match copied {
         Ok(()) => {}
         Err(Failure::Read(e)) => {
@@ -158,12 +168,14 @@ pub fn main() -> ExitCode {
             failed = true;
         }
     }
+
     if settings.fsync
         && let Err(e) = output.sync()
     {
         complain(&COMMAND, &run, &format!("cannot sync {output_name}: {e}"));
         failed = true;
     }
+
     eprint!(
         "{}",
         transfer::report(&tally, started.elapsed(), settings.status)
@@ -182,6 +194,7 @@ fn open_output(path: &str, settings: &Settings) -> io::Result<File> {
         .create(true)
         .truncate(false)
         .open(path)?;
+
     if !settings.notrunc {
         file.set_len(settings.sought())?;
     }

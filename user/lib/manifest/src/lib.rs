@@ -14,6 +14,7 @@
 extern crate alloc;
 
 mod driver;
+mod grants;
 mod order;
 pub mod path;
 pub mod profiles;
@@ -24,6 +25,10 @@ mod tests;
 pub use driver::{
     Choice, DRIVER_PREFIX, Driver, DriverKind, DriverManifest, Need, choose, installed_may_match,
     is_hardware_id, parse_driver,
+};
+pub use grants::{
+    GRANTS_FILE, GrantList, MAX_GRANTS, Refused, Rejected, Source, check_grant, check_install,
+    names_role, parse_grant_list,
 };
 pub use order::{Blocked, Order, order};
 pub use program::{NamespaceEntry, Program, ProgramManifest, parse_program};
@@ -46,12 +51,14 @@ const KEYS: &[&str] = &[
     "priority",
     "stop_timeout",
 ];
+
 /// The keys of an item of `provides`.
 const PROVIDES_KEYS: &[&str] = &["protocol", "permission"];
 /// Those of a package's service, which may also say who may connect.
 const PACKAGE_PROVIDES_KEYS: &[&str] = &["protocol", "permission", "own_app", "allow"];
 /// `priority` when the manifest leaves it out.
 pub const PRIORITY_DEFAULT: i64 = 16;
+
 /// `stop_timeout`, in seconds, when the manifest leaves it out.
 pub const STOP_TIMEOUT_DEFAULT: u64 = 10;
 const SUFFIX: &str = ".yaml";
@@ -70,6 +77,7 @@ pub struct Service {
     pub binary: String,
     pub provides: Vec<Provide>,
     pub after: Vec<String>,
+
     pub start: Start,
     pub restart: Restart,
     pub boot_handles: Vec<BootHandle>,
@@ -148,6 +156,7 @@ pub enum ErrorKind {
     Yaml(mikros_yaml::ErrorKind),
     /// A key that a manifest must have is absent.
     Missing(&'static str),
+
     /// `name` is not lowercase kebab-case.
     BadName,
     /// A service's or driver's folder is not named by the app ID of
@@ -155,12 +164,14 @@ pub enum ErrorKind {
     FileName,
     /// `binary` is not an absolute path under `/system`.
     BadBinary,
+
     /// `start` is neither `boot` nor `on-demand`.
     BadStart,
     /// `restart` is not `always`, `on-failure` or `never`.
     BadRestart,
     /// `boot_handles` holds a value that names no boot handle.
     BadBootHandle,
+
     /// A program's `app_id` does not start with `system.`, or is one that
     /// no program manifest may name.
     BadAppId,
@@ -168,6 +179,7 @@ pub enum ErrorKind {
     ServiceKey(&'static str),
     /// A driver's `kind` is neither `normal` nor `fallback`.
     BadKind,
+
     /// `needs` holds a value other than `dma`, `ioports` and `bus`.
     BadNeed,
     /// `match` holds a string that is not a hardware ID.
@@ -180,9 +192,17 @@ pub enum ErrorKind {
     /// `permissions` lists a permission that no manifest of its kind may
     /// list.
     ReservedPermission,
+
     /// The manifest of a command has this key, which only other programs'
     /// manifests may have.
     CommandKey(&'static str),
+    /// A program manifest lists a permission of a scope other than
+    /// `system`, `admin` and `user`, or a service or driver manifest one
+    /// of the scope `user`.
+    BadScope,
+
+    /// A grant list or a program manifest holds more names than it may.
+    TooManyPermissions,
     /// A package's service provides a protocol whose name does not start
     /// with the package's ID and `.`.
     BadProtocol,
@@ -218,6 +238,7 @@ pub fn parse(folder: &str, bytes: &[u8]) -> Result<Manifest, Error> {
     if !is_kebab_case(name) {
         return Err(error(name_node, ErrorKind::BadName));
     }
+
     if folder.strip_prefix(SERVICE_PREFIX) != Some(name) {
         return Err(error(name_node, ErrorKind::FileName));
     }
@@ -233,13 +254,31 @@ pub fn parse(folder: &str, bytes: &[u8]) -> Result<Manifest, Error> {
 /// The service manifest `bytes` of the service `key` of the package `id`
 /// (MIKSPEC-0101.R55): its `name` is `key`, it runs as `<id>.<key>` with
 /// the app ID `id` and a binary in `/apps/<id>/`, and it has no boot
-/// handles and no `system` or `admin` permission.
+/// handles and no `system`, `admin` or `user` permission
+/// (MIKSPEC-0101.R88).
 pub fn parse_package_service(id: &str, key: &str, bytes: &[u8]) -> Result<Manifest, Error> {
+    package_service(id, key, bytes, true)
+}
+
+/// The service manifest of a package that is installed, read as
+/// `parse_package_service` does, except that it may ask for `system`,
+/// `admin` and `user` permissions, which the caller is to leave out and
+/// log (MIKSPEC-0101.R88).
+pub fn parse_installed_package_service(
+    id: &str,
+    key: &str,
+    bytes: &[u8],
+) -> Result<Manifest, Error> {
+    package_service(id, key, bytes, false)
+}
+
+fn package_service(id: &str, key: &str, bytes: &[u8], strict: bool) -> Result<Manifest, Error> {
     let root = mikros_yaml::parse(bytes)?;
     let map = root.map()?;
     let name_node = map
         .get("name")
         .ok_or(error(&root, ErrorKind::Missing("name")))?;
+
     let name = name_node.string()?;
     if !is_kebab_case(name) {
         return Err(error(name_node, ErrorKind::BadName));
@@ -247,12 +286,14 @@ pub fn parse_package_service(id: &str, key: &str, bytes: &[u8]) -> Result<Manife
     if name != key {
         return Err(error(name_node, ErrorKind::FileName));
     }
+
     let package = alloc::format!("/apps/{id}/");
     let in_package = |binary: &str| {
         binary
             .strip_prefix(package.as_str())
             .is_some_and(|b| !b.is_empty())
     };
+
     let manifest = parse_service(
         &root,
         alloc::format!("{id}.{key}"),
@@ -260,6 +301,7 @@ pub fn parse_package_service(id: &str, key: &str, bytes: &[u8]) -> Result<Manife
         in_package,
         true,
     )?;
+
     // Its protocols are named under the package's ID.
     let own = alloc::format!("{id}.");
     if let Some(at) = manifest
@@ -271,11 +313,17 @@ pub fn parse_package_service(id: &str, key: &str, bytes: &[u8]) -> Result<Manife
         let node = list(map, "provides")?.get(at).unwrap_or(&root);
         return Err(error(node, ErrorKind::BadProtocol));
     }
+
     if let Some(node) = map.get("boot_handles") {
         return Err(error(node, ErrorKind::BadBootHandle));
     }
-    let reserved = |p: &String| p.starts_with("system.") || p.starts_with("admin.");
-    if manifest.service.permissions.iter().any(reserved) {
+    let reserved = |p: &String| {
+        ["system.", "admin.", "user."]
+            .iter()
+            .any(|scope| p.starts_with(scope))
+    };
+
+    if strict && manifest.service.permissions.iter().any(reserved) {
         let node = map.get("permissions").unwrap_or(&root);
         return Err(error(node, ErrorKind::ReservedPermission));
     }
@@ -292,6 +340,7 @@ fn parse_service(
     package: bool,
 ) -> Result<Manifest, Error> {
     let map = root.map()?;
+
     let mut unknown = unknown_keys(map, KEYS);
     let required = |key| map.get(key).ok_or(error(root, ErrorKind::Missing(key)));
     let binary_node = required("binary")?;
@@ -299,12 +348,14 @@ fn parse_service(
     if !binary_ok(binary) {
         return Err(error(binary_node, ErrorKind::BadBinary));
     }
+
     let start_node = required("start")?;
     let start = match start_node.string()? {
         "boot" => Start::Boot,
         "on-demand" => Start::OnDemand,
         _ => return Err(error(start_node, ErrorKind::BadStart)),
     };
+
     let restart = match map.get("restart") {
         None => Restart::Never,
         Some(node) => match node.string()? {
@@ -315,6 +366,7 @@ fn parse_service(
         },
     };
     let mut provides = Vec::new();
+
     for item in list(map, "provides")? {
         let entry = item.map()?;
         let keys = if package {
@@ -326,6 +378,7 @@ fn parse_service(
         let protocol = entry
             .get("protocol")
             .ok_or(error(item, ErrorKind::Missing("protocol")))?;
+
         let (own_app, allow) = match package {
             true => (
                 entry
@@ -337,6 +390,7 @@ fn parse_service(
             ),
             false => (false, Vec::new()),
         };
+
         provides.push(Provide {
             protocol: protocol.string()?.into(),
             permission: entry
@@ -348,6 +402,7 @@ fn parse_service(
             allow,
         });
     }
+
     let mut boot_handles = Vec::new();
     for item in list(map, "boot_handles")? {
         boot_handles.push(match item.string()? {
@@ -359,6 +414,7 @@ fn parse_service(
             _ => return Err(error(item, ErrorKind::BadBootHandle)),
         });
     }
+
     let priority = match map.get("priority") {
         None => PRIORITY_DEFAULT,
         Some(node) => node.integer(i64::MIN, i64::MAX)?,
@@ -368,6 +424,7 @@ fn parse_service(
         None => STOP_TIMEOUT_DEFAULT,
         Some(node) => node.integer(1, i64::MAX)? as u64,
     };
+
     let service = Service {
         name,
         app_id,
@@ -377,7 +434,11 @@ fn parse_service(
         start,
         restart,
         boot_handles,
-        permissions: permissions(map)?,
+
+        permissions: match package {
+            true => permissions(map)?,
+            false => service_permissions(map)?,
+        },
         namespace: program::namespace(map, &mut unknown)?,
         priority,
         stop_timeout,
@@ -399,6 +460,7 @@ const RESERVED_PERMISSIONS: [&str; 1] = ["system.log_sources.create"];
 /// is invalid.
 fn permissions(map: Map<'_>) -> Result<Vec<String>, Error> {
     let mut permissions = Vec::new();
+
     for item in list(map, "permissions")? {
         let permission = item.string()?;
         if RESERVED_PERMISSIONS.contains(&permission) {
@@ -407,6 +469,17 @@ fn permissions(map: Map<'_>) -> Result<Vec<String>, Error> {
         permissions.push(permission.into());
     }
     Ok(permissions)
+}
+
+/// The permissions of a system service's manifest: no `user` ones, which only
+/// program manifests and grant lists may grant (MIKSPEC-0037.R58).
+fn service_permissions(map: Map<'_>) -> Result<Vec<String>, Error> {
+    for item in list(map, "permissions")? {
+        if item.string()?.starts_with("user.") {
+            return Err(error(item, ErrorKind::BadScope));
+        }
+    }
+    permissions(map)
 }
 
 /// The list of strings at `key`, or none when it is absent.

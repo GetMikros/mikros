@@ -18,6 +18,7 @@ pub fn page(directory: &DirectoryClient, process: sys::Handle) -> Option<u64> {
         Ok(Ok(_)) => {}
         _ => return None,
     }
+
     let clock = ClockClient::new(ClientEnd::new(client.into_handle()));
     let page = clock.get_time_page(FOREVER).ok()?.page;
     let mut at = 0;

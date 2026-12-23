@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 pub fn normalize(path: &str) -> Option<String> {
     let rest = path.strip_prefix('/')?;
     let mut parts: Vec<&str> = Vec::new();
+
     for part in rest.split('/') {
         match part {
             "" | "." => {}
@@ -18,6 +19,7 @@ pub fn normalize(path: &str) -> Option<String> {
             part => parts.push(part),
         }
     }
+
     let mut out = String::new();
     for part in &parts {
         out.push('/');
@@ -53,6 +55,7 @@ mod tests {
         assert_eq!(n("/"), Some("/".into()));
         assert_eq!(n("/var/lib/"), Some("/var/lib".into()));
         assert_eq!(n("//var//./lib"), Some("/var/lib".into()));
+
         assert_eq!(
             n("/etc/../var/lib/accounts"),
             Some("/var/lib/accounts".into())
@@ -67,6 +70,7 @@ mod tests {
     #[test]
     fn paths_overlap_at_component_boundaries() {
         let data = "/system/state/accounts";
+
         for yes in [
             "/system/state/accounts",
             "/system/state/accounts/users",
@@ -77,6 +81,7 @@ mod tests {
             assert!(overlaps(yes, data), "{yes}");
             assert!(overlaps(data, yes), "{yes}");
         }
+
         for no in [
             "/system/state/accounts2",
             "/system/state/account",

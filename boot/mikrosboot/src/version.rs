@@ -14,6 +14,7 @@ pub enum Error {
     NoSystem,
     /// `@system` has no link of this name.
     NoLink(&'static str),
+
     /// The link of this name is not a symbolic link.
     NotALink(&'static str),
     /// The link of this name has a target that names no version.
@@ -35,6 +36,7 @@ impl fmt::Display for Error {
             Error::NoSystem => write!(f, "the system partition has no @system"),
             Error::NoLink(name) => write!(f, "@system/{name} does not exist"),
             Error::NotALink(name) => write!(f, "@system/{name} is not a symbolic link"),
+
             Error::BadTarget(name, target) => {
                 write!(f, "@system/{name} leads to {target:?}, which is no version")
             }
@@ -91,6 +93,7 @@ impl<D: Disk> System<'_, D> {
         let Some(root) = self.volume.lookup(self.dir, name.as_bytes())? else {
             return Ok(None);
         };
+
         let subvolume = root.subvolume != self.dir.subvolume
             && self.volume.is_subvolume_root(root)?
             && self.volume.inode(root)?.kind == Kind::Directory;
@@ -106,6 +109,7 @@ impl<D: Disk> System<'_, D> {
             .volume
             .lookup(self.dir, name.as_bytes())?
             .ok_or(Error::NoLink(name))?;
+
         if self.volume.inode(node)?.kind != Kind::Symlink {
             return Err(Error::NotALink(name));
         }
@@ -125,16 +129,19 @@ pub fn choose<D: Disk>(
     count: impl FnOnce(&str, Option<&str>) -> String,
 ) -> Result<Version, Error> {
     let top = volume.top()?;
+
     let dir = volume.lookup(top, b"@system")?.ok_or(Error::NoSystem)?;
     if volume.inode(dir)?.kind != Kind::Directory {
         return Err(Error::NoSystem);
     }
     let mut system = System { volume, dir };
+
     match request(cmdline) {
         Request::Named(name) => system
             .version(name)?
             .ok_or_else(|| Error::NoVersion(name.to_string())),
         Request::Previous => system.link("previous"),
+
         Request::Current => {
             let current = system.link("current")?;
             let previous = system.link("previous").ok();
@@ -210,6 +217,7 @@ mod tests {
             current.to_string()
         })
         .unwrap();
+
         assert_eq!(chosen.name, "2.0");
         assert_eq!(asked, Some(("2.0".into(), Some("1.0".into()))));
         let fallen = choose(&mut v, "system=current", |_, p| p.unwrap().into()).unwrap();
@@ -225,6 +233,7 @@ mod tests {
             "1.0"
         );
         assert_eq!(choose(&mut v, "system=2.0", uncounted).unwrap().name, "2.0");
+
         let err = |v: &mut Volume<Vec<u8>>, line: &str| choose(v, line, uncounted).unwrap_err();
         assert_eq!(err(&mut v, "system=3.0"), Error::NoVersion("3.0".into()));
         assert_eq!(
@@ -242,6 +251,7 @@ mod tests {
             c.into()
         });
         assert_eq!(chosen.unwrap().name, "2.0");
+
         assert_eq!(
             choose(&mut v, "system=previous", uncounted),
             Err(Error::NoLink("previous"))
@@ -250,6 +260,7 @@ mod tests {
             symlink("3.0", s.join("current")).unwrap();
             symlink("../other", s.join("previous")).unwrap();
         });
+
         assert_eq!(
             choose(&mut v, "", uncounted),
             Err(Error::BadTarget("current", "3.0".into()))
@@ -258,6 +269,7 @@ mod tests {
             choose(&mut v, "system=previous", uncounted),
             Err(Error::BadTarget("previous", "../other".into()))
         );
+
         let mut v = volume(|s| write(s, "current", b"2.0"));
         assert_eq!(
             choose(&mut v, "", uncounted),

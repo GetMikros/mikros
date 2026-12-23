@@ -22,6 +22,7 @@ pub enum StatementKind {
         name: String,
         value: Expr,
     },
+
     /// `name = value`, `name += value` or `name -= value`, where the
     /// target may be `env.NAME` and have a path, as `cfg.port` does.
     Assign {
@@ -29,10 +30,12 @@ pub enum StatementKind {
         op: AssignOp,
         value: Expr,
     },
+
     /// A pipeline of commands, perhaps run in the background.
     Pipeline(Pipeline),
     /// An expression in parentheses at the start of a line.
     Expr(Expr),
+
     If {
         condition: Condition,
         then: Block,
@@ -42,6 +45,7 @@ pub enum StatementKind {
         condition: Condition,
         body: Block,
     },
+
     For {
         name: String,
         items: Expr,
@@ -53,12 +57,14 @@ pub enum StatementKind {
     },
     Fn(Function),
     Param(Param),
+
     Try {
         body: Block,
         name: String,
         handler: Block,
     },
     Use(Word),
+
     Return(Option<Expr>),
     /// `delete $name`, `delete env.NAME`, or with a path, as in
     /// `delete $env.PATH.1`.
@@ -75,6 +81,7 @@ pub struct Extern {
     /// The subcommands below the command, outermost first, whose
     /// arguments these are; none for the command's own.
     pub subcommands: Vec<String>,
+
     pub positional: Vec<Positional>,
     pub options: Vec<Declared>,
     /// Written with `complete` after the parentheses: the program
@@ -217,6 +224,7 @@ pub enum WordPart {
     Bare(String),
     /// Text from quotes or escapes, where they do not.
     Quoted(String),
+
     /// `$name`, `$name.field.0`, or `$name...`.
     Variable(Variable),
     /// A double-quoted string's `{expr}`, or `(expr)` in a word.
@@ -262,6 +270,7 @@ pub enum RedirectionKind {
     Output,
     /// `>>`
     Append,
+
     /// `2>`
     Error,
     /// `2>&1`, whose target is empty.
@@ -284,6 +293,7 @@ pub enum Expr {
     Record(Vec<(String, Expr)>),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
+
     Access(Box<Expr>, Access),
     /// A pipeline in parentheses, whose value or output it gives.
     Pipeline(Box<Pipeline>),
@@ -308,6 +318,7 @@ pub enum Literal {
     Float(f64),
     /// In bytes.
     Size(i64),
+
     /// In nanoseconds.
     Duration(i64),
     Date(Date),
@@ -342,6 +353,7 @@ pub enum Binary {
     Subtract,
     Default,
     Equal,
+
     NotEqual,
     Less,
     LessEqual,
@@ -367,6 +379,7 @@ pub enum Pattern {
     Any,
     Bind(String),
     Range(Literal, Literal),
+
     List {
         items: Vec<Pattern>,
         rest: Option<String>,
@@ -408,9 +421,11 @@ impl Function {
             return None;
         }
         let kind = |key: &str| self.type_of(key).cloned().unwrap_or(ParamType::Any);
+
         Some(Extern {
             command: self.name.clone(),
             subcommands: Vec::new(),
+
             positional: self
                 .arguments
                 .iter()
@@ -422,12 +437,14 @@ impl Function {
                     description: None,
                 })
                 .collect(),
+
             options: self
                 .flags
                 .iter()
                 .map(|(n, _)| Declared {
                     long: Some(n.clone()),
                     short: None,
+
                     kind: match self.bool_flag(n) {
                         true => ParamType::Bool,
                         false => kind(&format!("--{n}")),
@@ -435,6 +452,7 @@ impl Function {
                     description: None,
                 })
                 .collect(),
+
             complete: false,
         })
     }
@@ -454,6 +472,7 @@ pub struct Param {
 pub enum ParamType {
     String,
     Int,
+
     Float,
     Bool,
     Size,
@@ -461,12 +480,14 @@ pub enum ParamType {
     Date,
     /// A file or a folder.
     Path,
+
     Folder,
     File,
     /// A command's name.
     Command,
     List,
     Any,
+
     /// One of the words.
     Choices(Vec<String>),
     /// The name of a thing of the system, which msh lists.
@@ -533,6 +554,7 @@ impl ParamType {
             ParamType::Duration => "duration",
             ParamType::Date => "date",
             ParamType::Path => "path",
+
             ParamType::Folder => "folder",
             ParamType::File => "file",
             ParamType::Command => "command",
@@ -545,6 +567,7 @@ impl ParamType {
                 return format!("from {cached}({})", source.text);
             }
         };
+
         name.into()
     }
 }

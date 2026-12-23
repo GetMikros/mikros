@@ -12,6 +12,7 @@ pub fn main() -> ExitCode {
             std::thread::sleep(duration);
             ExitCode::from(SUCCESS)
         }
+
         Err(why) => {
             complain(&COMMAND, &run, &why);
             ExitCode::from(INVALID)

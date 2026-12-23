@@ -27,6 +27,7 @@ fn writes_packages_that_read_back() {
     let bytes = builder.finish();
     let package = Package::open(&bytes[..]).unwrap();
     let paths: Vec<&str> = package.entries.iter().map(|e| e.path.as_str()).collect();
+
     assert_eq!(
         paths,
         [
@@ -38,6 +39,7 @@ fn writes_packages_that_read_back() {
             "share/up"
         ]
     );
+
     let app = package.find("bin/app").unwrap();
     assert!(app.executable() && app.data_offset.is_multiple_of(ALIGN));
     assert_eq!(package.read(&bytes[..], app).unwrap(), b"\x7fELF program");
@@ -46,6 +48,7 @@ fn writes_packages_that_read_back() {
     assert_eq!(package.checksum(None), checksum);
     // The manifest and the signature file are left out of the checksum.
     let mut changed = sample();
+
     changed.entries.retain(|e| e.0 != MANIFEST);
     changed.file(MANIFEST, b"id: other\n".to_vec(), false);
     assert_eq!(changed.checksum(None), checksum);
@@ -72,6 +75,7 @@ fn reads_compressed_files() {
     let at = entry_at(&bytes, "share/data.txt");
     let mut bytes = bytes;
     let contents = b"some data".to_vec();
+
     let frame = ruzstd::encoding::compress_to_vec(
         &contents[..],
         ruzstd::encoding::CompressionLevel::Fastest,
@@ -80,6 +84,7 @@ fn reads_compressed_files() {
     bytes.extend_from_slice(&frame);
     bytes[at..at + 8].copy_from_slice(&offset.to_le_bytes());
     bytes[at + 0x10..at + 0x18].copy_from_slice(&(frame.len() as u64).to_le_bytes());
+
     bytes[at + 0x21] = 1;
     let package = Package::open(&bytes[..]).unwrap();
     let entry = package.find("share/data.txt").unwrap();
@@ -87,6 +92,7 @@ fn reads_compressed_files() {
     // Two frames are not one.
     let mut two = bytes.clone();
     two.extend_from_slice(&frame);
+
     two[at + 0x10..at + 0x18].copy_from_slice(&(2 * frame.len() as u64).to_le_bytes());
     let package = Package::open(&two[..]).unwrap();
     let entry = package.find("share/data.txt").unwrap();
@@ -105,6 +111,7 @@ fn refuses_packages_that_break_the_format() {
         matches!(Package::open(&bytes[..]), Err(Error::Invalid(_)))
     };
     assert!(refused(&|b| b[0] = b'X'));
+
     assert!(refused(&|b| b[8] = 2));
     assert!(refused(&|b| b[0xC] = 200));
     // Paths out of order: swap the first two entries.
@@ -115,6 +122,7 @@ fn refuses_packages_that_break_the_format() {
         b[first..first + ENTRY].copy_from_slice(&c);
         b[second..second + ENTRY].copy_from_slice(&a);
     }));
+
     let app = entry_at(&good, "bin/app");
     // Data that is not page-aligned, and an unknown type.
     assert!(refused(&|b| b[app] = 1));
@@ -125,6 +133,7 @@ fn refuses_packages_that_break_the_format() {
     assert!(refused(&|b| b[bin + 0x28] = 1));
     // A file whose contents do not match its checksum reads as invalid.
     let mut bytes = good.clone();
+
     let offset = u64::from_le_bytes(bytes[app..app + 8].try_into().unwrap()) as usize;
     bytes[offset] ^= 1;
     let package = Package::open(&bytes[..]).unwrap();
@@ -144,6 +153,7 @@ fn refuses_bad_paths_and_links_and_a_missing_manifest() {
         ("a", ""),
     ] {
         let mut b = Builder::default();
+
         b.file(MANIFEST, MANIFEST_TEXT.to_vec(), false);
         b.symlink(path, target);
         assert!(
@@ -151,6 +161,7 @@ fn refuses_bad_paths_and_links_and_a_missing_manifest() {
             "{path} -> {target}"
         );
     }
+
     for path in ["a//b", "./a", "a/..", "/a"] {
         let mut b = Builder::default();
         b.file(MANIFEST, MANIFEST_TEXT.to_vec(), false);
@@ -159,6 +170,7 @@ fn refuses_bad_paths_and_links_and_a_missing_manifest() {
     }
     let mut b = Builder::default();
     b.file("other.yaml", Vec::new(), false);
+
     assert_eq!(
         Package::open(&b.finish()[..]).unwrap_err(),
         Error::Invalid("no manifest.yaml at the root")

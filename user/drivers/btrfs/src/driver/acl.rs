@@ -52,6 +52,7 @@ impl Open {
         }
         let access = read(&self.node, ACCESS)?.filter(|l| mikros_acl::is_extended(l));
         let directory = self.is_directory()?;
+
         let default = match directory {
             true => read(&self.node, DEFAULT)?,
             false => None,
@@ -65,11 +66,13 @@ impl Open {
     /// which `None` removes, and sets the mode from an access list.
     fn set_list(&self, default: bool, list: Option<Vec<Entry>>) -> Result<(), Error> {
         let mut lists = self.lists()?;
+
         match default {
             true => {
                 write(&self.node, DEFAULT, list.as_deref())?;
                 lists.default = list;
             }
+
             false => {
                 let Some(list) = list else {
                     return Err(Error::Invalid);
@@ -77,6 +80,7 @@ impl Open {
                 let mode = mikros_acl::mode_of(&list, self.attributes()?.mode);
                 let extended = mikros_acl::is_extended(&list).then_some(list);
                 write(&self.node, ACCESS, extended.as_deref())?;
+
                 let changes = Changes {
                     mode: Some(mode & 0o7777),
                     ..Changes::default()
@@ -86,6 +90,7 @@ impl Open {
             }
         }
         *self.lists.borrow_mut() = Some(lists);
+
         Ok(())
     }
 }
@@ -98,6 +103,7 @@ impl Connection {
         let Some(subject) = self.subject.as_ref().filter(|s| s.user != 0) else {
             return Ok(());
         };
+
         let lists = open.lists()?;
         let owner = open.attributes()?.owner;
         match mikros_acl::permits(Some(subject), lists.access.as_deref(), owner, rights.0) {
@@ -115,6 +121,7 @@ impl Connection {
         if let Some(access) = &inherited.access {
             write(node, ACCESS, Some(access))?;
         }
+
         if let Some(default) = &inherited.default {
             write(node, DEFAULT, Some(default))?;
         }
@@ -133,6 +140,7 @@ impl Connection {
     /// to its subject (MIKSPEC-0049.R36).
     pub(crate) fn access(&self) -> Result<NodeAccessResponse, Error> {
         let lists = self.open.lists()?;
+
         let owner = self.open.attributes()?.owner;
         let subject = self.subject.as_ref();
         let rights = mikros_acl::access(subject, lists.access.as_deref(), owner, self.rights.0);
@@ -163,6 +171,7 @@ impl Connection {
             true => None,
             false => Some(mikros_acl::midl::from_midl(&q.entries)?),
         };
+
         let owner = self.open.attributes()?.owner;
         if let Some(subject) = &self.subject
             && mikros_acl::needs_manage(Some(subject), owner)
@@ -182,6 +191,7 @@ impl Connection {
         if self.subject.is_some() {
             return Err(Error::BadState);
         }
+
         let subject = Subject {
             user: q.user,
             app: q.app,
@@ -190,6 +200,7 @@ impl Connection {
             admin: q.admin,
             portable_checksum: Checksum::new(&q.portable_checksum).ok_or(Error::Invalid)?,
         };
+
         self.fs.serve(
             q.node,
             self.open.clone(),

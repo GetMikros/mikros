@@ -60,6 +60,7 @@ fn table(mem: &impl PhysRead, phys: u64, signature: [u8; 4]) -> Result<&[u8], Er
         return Err(Error::BadTable(signature));
     }
     let len = u32_at(header, 4).unwrap_or(0) as usize;
+
     if len < HEADER_SIZE {
         return Err(Error::BadTable(signature));
     }
@@ -84,6 +85,7 @@ impl<'m, M: PhysRead> Tables<'m, M> {
         if &head[..8] != b"RSD PTR " || head[15] < 2 || len < RSDP_SIZE {
             return Err(Error::BadRsdp);
         }
+
         let bytes = mem.read(rsdp, len).ok_or(Error::Unreadable(rsdp))?;
         if !sums_to_zero(&bytes[..20]) || !sums_to_zero(bytes) {
             return Err(Error::BadRsdp);
@@ -97,6 +99,7 @@ impl<'m, M: PhysRead> Tables<'m, M> {
     /// none. Only the first one listed is used.
     pub fn find(&self, signature: [u8; 4]) -> Result<Option<&'m [u8]>, Error> {
         let entries = &self.xsdt[HEADER_SIZE..];
+
         for entry in entries.as_chunks::<8>().0 {
             let phys = u64::from_le_bytes(*entry);
             let header = self.mem.read(phys, 4).ok_or(Error::Unreadable(phys))?;
@@ -124,6 +127,7 @@ impl Ecam {
         if !(self.buses.0..=self.buses.1).contains(&bus) || device > 31 || function > 7 {
             return None;
         }
+
         let at = u64::from(bus - self.buses.0) << 20
             | u64::from(device) << 15
             | u64::from(function) << 12
@@ -141,6 +145,7 @@ pub fn ecams(mcfg: &[u8]) -> impl Iterator<Item = Ecam> + '_ {
         .iter()
         .map(|e| Ecam {
             base: u64::from_le_bytes(e[0..8].try_into().expect("8 bytes")),
+
             segment: u16::from_le_bytes([e[8], e[9]]),
             buses: (e[10], e[11]),
         })
@@ -182,6 +187,7 @@ pub fn pm_timer(fadt: &[u8]) -> Option<PmTimer> {
     const TMR_VAL_EXT: u32 = 1 << 8;
     let wide = u32_at(fadt, FLAGS).is_some_and(|f| f & TMR_VAL_EXT != 0);
     let extended = generic_address(fadt, X_PM_TMR_BLK).filter(|_| fadt.len() >= X_PM_TMR_BLK + 12);
+
     let legacy = || {
         let port = u32_at(fadt, PM_TMR_BLK)?;
         let len = *fadt.get(PM_TMR_LEN)?;

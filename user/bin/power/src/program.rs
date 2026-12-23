@@ -19,6 +19,7 @@ pub fn main() -> ExitCode {
         complain(&COMMAND, &run, message);
         ExitCode::from(status)
     };
+
     let kind = match action::read(&run) {
         Ok(Action::Off) => ShutdownKind::PowerOff,
         Ok(Action::Restart) => ShutdownKind::Restart,
@@ -27,11 +28,13 @@ pub fn main() -> ExitCode {
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail(FAILURE, "cannot reach the service directory");
     };
+
     let client = match directory.connect_unless_denied(CONTROL) {
         Ok(Some(client)) => client,
         Ok(None) => return fail(FAILURE, "not authorized"),
         Err(why) => return fail(FAILURE, &why),
     };
+
     // On success the machine goes down before a reply comes.
     match ControlClient::new(client).shutdown(kind, FOREVER) {
         Ok(Ok(_)) => ExitCode::from(SUCCESS),

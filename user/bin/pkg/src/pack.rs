@@ -1,7 +1,7 @@
 //! `pkg pack`: a package from a folder, whose `manifest.yaml` needs only
 //! `id`, `kind` and `version`, and gets its `checksum` filled in
 //! (MIKSPEC-0101.R28), a pkg-config file for its libraries
-//! (MIKSPEC-0101.R52), and the library packages that its programs and
+//! (MIKSPEC-0101.R85), and the library packages that its programs and
 //! libraries need added to its `needs` (MIKSPEC-0101.R29).
 
 use mikros_cli::{Paint, Role};
@@ -42,11 +42,13 @@ fn collect(items: &mut Vec<(String, Item)>, dir: &Path, prefix: &str) -> Result<
         .collect::<Result<_, _>>()
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     entries.sort_by_key(|e| e.file_name());
+
     for entry in entries {
         let name = entry.file_name();
         let name = name
             .to_str()
             .ok_or_else(|| format!("{}: a name that is not UTF-8", dir.display()))?;
+
         let path = match prefix.is_empty() {
             true => name.to_string(),
             false => format!("{prefix}/{name}"),
@@ -55,6 +57,7 @@ fn collect(items: &mut Vec<(String, Item)>, dir: &Path, prefix: &str) -> Result<
             continue;
         }
         let meta = fs::symlink_metadata(entry.path()).map_err(|e| format!("{path}: {e}"))?;
+
         if meta.file_type().is_symlink() {
             let target = fs::read_link(entry.path()).map_err(|e| format!("{path}: {e}"))?;
             let target = target
@@ -66,6 +69,7 @@ fn collect(items: &mut Vec<(String, Item)>, dir: &Path, prefix: &str) -> Result<
             collect(items, &entry.path(), &path)?;
         } else {
             let contents = fs::read(entry.path()).map_err(|e| format!("{path}: {e}"))?;
+
             let executable = meta.permissions().mode() & 0o111 != 0;
             items.push((
                 path,
@@ -87,14 +91,16 @@ fn package_name(name: &str) -> Option<(&str, &str)> {
 }
 
 /// The pkg-config file of the libraries `paths` of the package `id`, in
-/// `version` (MIKSPEC-0101.R52).
+/// `version` (MIKSPEC-0101.R85), which lies in the package's `pkgconfig/`
+/// and so finds the package's root one folder up.
 pub fn pkg_config(id: &str, description: &str, version: &str, paths: &[&str]) -> String {
     let libs: Vec<String> = paths
         .iter()
         .map(|p| format!("${{prefix}}/{p}.dlib"))
         .collect();
+
     format!(
-        "prefix=${{pcfiledir}}/../..\n\nName: {id}\nDescription: {description}\n\
+        "prefix=${{pcfiledir}}/..\n\nName: {id}\nDescription: {description}\n\
          Version: {version}\nLibs: {}\nCflags: -I${{prefix}}/include\n",
         libs.join(" ")
     )
@@ -112,6 +118,7 @@ pub fn with_needs(text: &str, added: &[(String, String)]) -> String {
         .map(|(id, range)| format!("  {id}: '{range}'"))
         .collect();
     let mut out: Vec<String> = Vec::new();
+
     match lines.iter().position(|l| l.trim_end() == "needs:") {
         Some(at) => {
             // After the last line of the map, which is indented.
@@ -123,12 +130,14 @@ pub fn with_needs(text: &str, added: &[(String, String)]) -> String {
             out.extend(entries);
             out.extend(lines[end..].iter().map(|l| l.to_string()));
         }
+
         None => {
             out.extend(lines.iter().map(|l| l.to_string()));
             out.push("needs:".into());
             out.extend(entries);
         }
     }
+
     let mut text = out.join("\n");
     text.push('\n');
     text
@@ -145,6 +154,7 @@ pub fn pack(
         .map_err(|e| format!("{}: {e}", folder.join(MANIFEST).display()))?;
     let manifest =
         Manifest::parse(text.as_bytes()).map_err(|e| format!("{MANIFEST}: {} {}", e.key, e.why))?;
+
     if manifest.kind.is_none() {
         return Err(format!("{MANIFEST}: kind is missing"));
     }
@@ -157,6 +167,7 @@ pub fn pack(
     // names that its images need.
     let mut libraries: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut needed = BTreeSet::new();
+
     for (_, item) in &items {
         let Item::File { contents, .. } = item else {
             continue;
@@ -169,21 +180,24 @@ pub fn pack(
         }
         needed.extend(names.needed);
     }
-    // A pkg-config file for each library package ID (MIKSPEC-0101.R52).
+
+    // A pkg-config file for each library package ID (MIKSPEC-0101.R85).
     let description = manifest
         .description
         .as_deref()
         .unwrap_or(&manifest.id)
         .to_string();
     let mut pc = Vec::new();
+
     for (id, paths) in &libraries {
         let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-        let file = format!("lib/pkgconfig/{id}.pc");
+        let file = format!("pkgconfig/{id}.pc");
         pc.push((file, pkg_config(id, &description, &version, &paths)));
     }
     // The library packages that it needs and does not hold
     // (MIKSPEC-0101.R29).
     let mut added = Vec::new();
+
     let mut warnings = Vec::new();
     let known: BTreeSet<&str> = manifest.needs.iter().map(|(id, _)| id.as_str()).collect();
     let ids: BTreeSet<&str> = needed
@@ -191,6 +205,7 @@ pub fn pack(
         .filter_map(|n| package_name(n))
         .map(|(id, _)| id)
         .collect();
+
     for id in ids {
         if libraries.contains_key(id) || known.contains(id) || id == manifest.id {
             continue;
@@ -202,12 +217,14 @@ pub fn pack(
             )),
         }
     }
+
     let folders: BTreeSet<String> = items
         .iter()
         .filter(|(_, item)| matches!(item, Item::Folder))
         .map(|(path, _)| path.clone())
         .collect();
     let mut builder = Builder::default();
+
     for (path, item) in items {
         match item {
             Item::Folder => builder.folder(&path),
@@ -218,16 +235,16 @@ pub fn pack(
             Item::Symlink(target) => builder.symlink(&path, &target),
         }
     }
+
     if !pc.is_empty() {
-        for folder in ["lib", "lib/pkgconfig"] {
-            if !folders.contains(folder) {
-                builder.folder(folder);
-            }
+        if !folders.contains("pkgconfig") {
+            builder.folder("pkgconfig");
         }
         for (path, contents) in pc {
             builder.file(&path, contents.into_bytes(), false);
         }
     }
+
     let text = with_needs(&text, &added);
     let checksum = checksum_text(&builder.checksum(manifest.signature.as_deref()));
     let text = with_checksum(&text, &checksum);
@@ -251,6 +268,7 @@ pub fn version_in(libraries: &Path, id: &str) -> Option<String> {
 pub fn run(folder: &str, out: Option<&str>, libraries: &Path, paint: Paint) -> u8 {
     let complain = |message: &str| eprintln!("pkg: {}", paint.paint(Role::Error, message));
     let versions = |id: &str| version_in(libraries, id);
+
     let (bytes, manifest, warnings) = match pack(Path::new(folder), &versions) {
         Ok(packed) => packed,
         Err(why) => {
@@ -258,6 +276,7 @@ pub fn run(folder: &str, out: Option<&str>, libraries: &Path, paint: Paint) -> u
             return mikros_cli::FAILURE;
         }
     };
+
     for warning in warnings {
         eprintln!("pkg: {warning}");
     }
@@ -265,6 +284,7 @@ pub fn run(folder: &str, out: Option<&str>, libraries: &Path, paint: Paint) -> u
     let out = out
         .map(String::from)
         .unwrap_or(format!("{}-{version}.mika", manifest.id));
+
     if let Err(e) = fs::write(&out, bytes) {
         complain(&format!("{out}: {e}"));
         return mikros_cli::FAILURE;
@@ -296,6 +316,7 @@ mod tests {
             "id: org.example.tool\nkind: app\nversion: 0.1.0\n",
         )
         .unwrap();
+
         fs::write(dir.join("bin/tool"), b"program").unwrap();
         fs::set_permissions(dir.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(dir.join("README"), b"read me").unwrap();
@@ -303,6 +324,7 @@ mod tests {
         let (bytes, manifest, warnings) = pack(&dir, &|_| None).unwrap();
         assert!(warnings.is_empty());
         let package = Package::open(&bytes[..]).unwrap();
+
         assert!(package.find("bin/tool").unwrap().executable());
         assert!(!package.find("README").unwrap().executable());
         assert_eq!(
@@ -311,6 +333,7 @@ mod tests {
                 .unwrap(),
             b"bin/tool"
         );
+
         // The checksum that pack filled in is the package's.
         let checksum = checksum_text(&package.checksum(None));
         assert_eq!(manifest.checksum.as_deref(), Some(checksum.as_str()));
@@ -326,7 +349,7 @@ mod tests {
     fn writes_pkg_config_files() {
         assert_eq!(
             pkg_config("org.glfw.dev", "Windows.", "3.4.0", &["3/glfw"]),
-            "prefix=${pcfiledir}/../..\n\nName: org.glfw.dev\nDescription: Windows.\n\
+            "prefix=${pcfiledir}/..\n\nName: org.glfw.dev\nDescription: Windows.\n\
              Version: 3.4.0\nLibs: ${prefix}/3/glfw.dlib\nCflags: -I${prefix}/include\n"
         );
     }
@@ -341,6 +364,7 @@ mod tests {
             ),
             "id: a.b\nneeds:\n  org.a.lib: '>=1.0.0'\n  org.b.lib: '>=1.2.0'\nkind: app\n"
         );
+
         assert_eq!(
             with_needs("id: a.b\nkind: app\n", &added),
             "id: a.b\nkind: app\nneeds:\n  org.b.lib: '>=1.2.0'\n"
@@ -353,6 +377,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pkg-pack-lib-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("3")).unwrap();
+
         fs::write(
             dir.join(MANIFEST),
             "id: org.example.lib\nkind: library\nversion: 3.1.0\ndescription: Draws.\n",
@@ -364,6 +389,7 @@ mod tests {
             "org.example.lib:3/a",
             "libc.so",
         ];
+
         fs::write(
             dir.join("3/a.dlib"),
             image(&needs, Some("org.example.lib:3/a")),
@@ -372,9 +398,10 @@ mod tests {
         let versions = |id: &str| (id == "org.other.lib").then(|| "2.0.1".to_string());
         let (bytes, manifest, warnings) = pack(&dir, &versions).unwrap();
         let package = Package::open(&bytes[..]).unwrap();
-        let pc = package.find("lib/pkgconfig/org.example.lib.pc").unwrap();
+        let pc = package.find("pkgconfig/org.example.lib.pc").unwrap();
         let pc = String::from_utf8(package.read(&bytes[..], pc).unwrap()).unwrap();
         assert!(pc.contains("Libs: ${prefix}/3/a.dlib\n") && pc.contains("Version: 3.1.0\n"));
+
         // Only the library package that is found, not its own nor the
         // system's libraries.
         assert_eq!(manifest.needs.len(), 1);
@@ -406,6 +433,7 @@ mod tests_elf {
             at
         };
         let mut dynamic: Vec<(u64, u64)> = needed.iter().map(|n| (DT_NEEDED, add(n))).collect();
+
         if let Some(soname) = soname {
             dynamic.push((DT_SONAME, add(soname)));
         }
@@ -417,6 +445,7 @@ mod tests_elf {
         dynamic.push((DT_STRSZ, strings.len() as u64));
         dynamic.push((0, 0));
         let total = str_at + strings.len() as u64;
+
         let mut f = vec![0u8; 64];
         f[..4].copy_from_slice(b"\x7fELF");
         f[4] = 2;
@@ -424,6 +453,7 @@ mod tests_elf {
         f[0x20..0x28].copy_from_slice(&phoff.to_le_bytes());
         f[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
         f[0x38..0x3a].copy_from_slice(&2u16.to_le_bytes());
+
         for (kind, offset, size) in [(1u32, 0, total), (2, dyn_at, dyn_len)] {
             let mut ph = vec![0u8; 56];
             ph[..4].copy_from_slice(&kind.to_le_bytes());
@@ -432,6 +462,7 @@ mod tests_elf {
             ph[32..40].copy_from_slice(&size.to_le_bytes());
             f.extend(ph);
         }
+
         for (tag, value) in dynamic {
             f.extend(tag.to_le_bytes());
             f.extend(value.to_le_bytes());

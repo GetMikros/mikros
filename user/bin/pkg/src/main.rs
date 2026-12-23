@@ -20,7 +20,7 @@ fn main() -> std::process::ExitCode {
 }
 
 /// On the build machine, pkg only packs, with the needed libraries'
-/// versions taken from the toolchain's sysroot (MIKSPEC-0101.R52).
+/// versions taken from the toolchain's sysroot (MIKSPEC-0101.R85).
 #[cfg(not(target_os = "mikros"))]
 fn main() -> std::process::ExitCode {
     use mikros_cli::{Paint, complain, start};
@@ -30,6 +30,7 @@ fn main() -> std::process::ExitCode {
         complain(&COMMAND, &run, message);
         mikros_cli::INVALID
     };
+
     let code = match request::read(&run) {
         Ok(Request::Pack {
             folder,
@@ -39,6 +40,7 @@ fn main() -> std::process::ExitCode {
             let libraries = std::path::Path::new(&sysroot).join("libraries");
             pack::run(&folder, out.as_deref(), &libraries, Paint::stderr(&run))
         }
+
         Ok(Request::Pack { .. }) => invalid("pack needs --sysroot on the build machine"),
         Ok(_) => invalid("only pack runs on the build machine"),
         Err(reason) => invalid(&reason),

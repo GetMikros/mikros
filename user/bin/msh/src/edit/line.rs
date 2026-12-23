@@ -88,6 +88,7 @@ impl Line {
         if end == self.text.len() {
             return false;
         }
+
         let column = self.text[self.line_start()..self.cursor].chars().count();
         let below = end + 1;
         let below_end = self.text[below..]
@@ -145,6 +146,7 @@ impl Line {
             at -= c.len_utf8();
             chars.next();
         }
+
         while let Some(&c) = chars.peek().filter(|&&c| word(c)) {
             at -= c.len_utf8();
             chars.next();
@@ -160,6 +162,7 @@ impl Line {
             at += c.len_utf8();
             chars.next();
         }
+
         while let Some(&c) = chars.peek().filter(|&&c| word_char(c)) {
             at += c.len_utf8();
             chars.next();
@@ -240,6 +243,7 @@ impl Line {
         if self.at_end() {
             self.left();
         }
+
         let (Some(a), Some(b)) = (self.before(), self.after()) else {
             return;
         };
@@ -272,6 +276,7 @@ mod tests {
         l.word_left();
         assert_eq!(l.cursor(), 0);
         l.word_right();
+
         assert_eq!(l.cursor(), 2);
         l.right();
         l.right();
@@ -293,6 +298,7 @@ mod tests {
         assert_eq!(l.cursor(), 7);
         assert!(l.up());
         assert_eq!(l.cursor(), 2);
+
         assert!(!l.up());
         assert!(l.down() && l.down());
         assert_eq!(l.cursor(), 9);

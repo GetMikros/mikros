@@ -5,6 +5,7 @@
 //! a session and process group of its own, starts in the user's home,
 //! and has exactly the environment of that user's session, with the
 //! user's home and a `/libraries` in its namespace, which for bob holds the README of his
+
 //! own Libraries folder. It installs a package of an app for its user,
 //! updates it with one that also holds the app probe, starts the probe
 //! from there, and removes the package.
@@ -25,6 +26,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use mikros_rt::exec::Executor;
 use mikros_rt::interfaces::__midl::{OwnedHandle, endpoints};
+
 use mikros_rt::interfaces::mikros::fs::{
     AclEntry, AclTag, Error, Node, NodeAsyncClient, OpenFlags, Rights,
 };
@@ -39,9 +41,22 @@ const TERMINAL: &str = "mikros.terminal.Terminal";
 const SAME_RIGHTS: u32 = 1 << 31;
 const FOREVER: i64 = i64::MAX;
 const SECOND: i64 = 1_000_000_000;
+/// The folders of every user's home folder (MIKSPEC-0100.R16).
+const HOME_FOLDERS: [&str; 9] = [
+    "desktop",
+    "documents",
+    "downloads",
+    "pictures",
+    "music",
+    "videos",
+    "developer",
+    "libraries",
+    "apps",
+];
 /// Bits of a terminal's local flags: canonical input and echo.
 const ICANON: u32 = 0o2;
 const ECHO: u32 = 0o10;
+
 /// The environment that the session of user `name` must have, in order.
 fn expected(name: &str) -> [String; 7] {
     [
@@ -72,6 +87,7 @@ fn strings(mem: &OwnedHandle) -> Option<(Vec<String>, Vec<String>)> {
     {
         return None;
     }
+
     let count = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
     let (arguments, environment) = (count(0) as usize, count(4) as usize);
     let mut all = bytes[8..]
@@ -113,14 +129,17 @@ async fn acls(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     const NAME: &str = "acl-check";
+
     let entry = |tag, id, rights| AclEntry { tag, id, rights };
     let (_, server) = endpoints::<Node>().map_err(|_| 17)?;
+
     let again = home.restrict(user, 0, 1, 1, 0, String::new(), server).await;
     check(matches!(again, Ok(Err(Error::BadState))), 17)?;
     let (file, server) = endpoints::<Node>().map_err(|_| 18)?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
     let opened = home.open(NAME.into(), flags, 0o600, rw, server).await;
+
     check(matches!(opened, Ok(Ok(_))), 18)?;
     let file = NodeAsyncClient::new(file, reactor.clone());
     let owner = file.get_attributes().await.ok().and_then(|r| r.ok());
@@ -128,6 +147,7 @@ async fn acls(
     check(matches!(file.write(0, b"x".to_vec()).await, Ok(Ok(_))), 18)?;
     // Only another user may read it, so its owner may not.
     let none = Rights(0);
+
     let denying = vec![
         entry(AclTag::Owner, 0, none),
         entry(AclTag::User, 4242, Rights::READ),
@@ -135,6 +155,7 @@ async fn acls(
         entry(AclTag::Mask, 0, Rights::READ),
         entry(AclTag::Other, 0, none),
     ];
+
     check(matches!(file.set_acl(false, denying).await, Ok(Ok(_))), 19)?;
     let listed = file.get_acl(false).await.ok().and_then(|r| r.ok());
     check(listed.is_some_and(|l| l.entries.len() == 5), 19)?;
@@ -142,6 +163,7 @@ async fn acls(
         matches!(file.read(0, 1).await, Ok(Err(Error::AccessDenied))),
         20,
     )?;
+
     // Its owner gives it back the entries of a mode.
     let owner_only = vec![
         entry(AclTag::Owner, 0, rw),
@@ -152,6 +174,7 @@ async fn acls(
         matches!(file.set_acl(false, owner_only).await, Ok(Ok(_))),
         21,
     )?;
+
     check(matches!(file.read(0, 1).await, Ok(Ok(_))), 21)?;
     check(
         matches!(home.unlink(NAME.into(), false).await, Ok(Ok(_))),
@@ -170,6 +193,7 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
     const ID: &str = "org.example.hello";
     const FILE: &str = "hello.mika";
     let (home, directory) = (shell.home, shell.directory);
+
     let probe = read_all(shell.system, PROBE, reactor).await?;
     let (installer, server) = endpoints::<Installer>().map_err(|_| 23)?;
     let connected = directory
@@ -180,6 +204,7 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
         )
         .await;
     check(matches!(connected, Ok(Ok(_))), 23)?;
+
     let installer = InstallerAsyncClient::new(installer, reactor.clone());
     // Version 1.0.0, then 1.1.0 over it, which swaps the new subvolume
     // with the old one.
@@ -192,6 +217,7 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
             matches!(file.clone(server, Rights::READ).await, Ok(Ok(_))),
             step,
         )?;
+
         let inspected = installer.inspect(client).await;
         let named =
             matches!(&inspected, Ok(Ok(r)) if r.manifest.starts_with(b"id: org.example.hello"));
@@ -201,6 +227,7 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
             matches!(file.clone(server, Rights::READ).await, Ok(Ok(_))),
             step + 1,
         )?;
+
         let installed = installer
             .install(client, vec![], false, false, vec![])
             .await;
@@ -210,6 +237,7 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
         check(shown, step + 2)?;
         let (program, server) = endpoints::<Node>().map_err(|_| step + 3)?;
         let path = format!("apps/{ID}/package/bin/hello");
+
         let found = home.open(path, OpenFlags(0), 0, Rights::READ, server).await;
         check(matches!(found, Ok(Ok(_))), step + 3)?;
         let program = NodeAsyncClient::new(program, reactor.clone());
@@ -220,6 +248,7 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
             step + 3,
         )?;
     }
+
     run_app(shell, ID, reactor).await?;
     run_command(shell, &installer, ID, reactor).await?;
     run_portable(shell, &probe, reactor).await?;
@@ -228,6 +257,7 @@ async fn packages(shell: &Shell<'_>, reactor: &mikros_rt::exec::Reactor) -> Resu
     let removed = installer.remove(ID.into(), false, false).await;
     check(matches!(removed, Ok(Ok(_))), 28)?;
     let (_, server) = endpoints::<Node>().map_err(|_| 28)?;
+
     let path = format!("apps/{ID}/package/bin/hello");
     let gone = home.open(path, OpenFlags(0), 0, Rights::READ, server).await;
     check(matches!(gone, Ok(Err(Error::NotFound))), 28)?;
@@ -244,6 +274,7 @@ struct Shell<'a> {
     home: &'a NodeAsyncClient,
     /// The entry `/users/<name>/apps`.
     apps: &'a NodeAsyncClient,
+
     /// The entry `/system/commands`.
     commands: &'a NodeAsyncClient,
     system: &'a NodeAsyncClient,
@@ -269,6 +300,7 @@ async fn read_all(
         .open(path.into(), OpenFlags(0), 0, Rights::READ, server)
         .await;
     check(matches!(opened, Ok(Ok(_))), 33)?;
+
     let file = NodeAsyncClient::new(file, reactor.clone());
     let mut bytes = Vec::new();
     loop {
@@ -293,7 +325,9 @@ async fn run_app(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     use mikros_rt::interfaces::mikros::process::{SpawnRequest, StatusKind, WaitOptions};
+
     let path = format!("/users/{}/apps/{id}/package/bin/probe", shell.name);
+
     let request = SpawnRequest {
         path: path.clone(),
         arguments: arguments(&[&path]).ok_or(34)?,
@@ -305,6 +339,7 @@ async fn run_app(
         working_directory: None,
         umask: u32::MAX,
     };
+
     let spawned = shell.launcher.spawn(request).await;
     let pid = spawned.ok().and_then(|r| r.ok()).ok_or(34)?.pid;
     let info = shell.launcher.get_info(pid).await;
@@ -314,6 +349,7 @@ async fn run_app(
         .launcher
         .wait(pid as i32, WaitOptions(0), now() + 60 * SECOND)
         .await;
+
     let status = waited.ok().and_then(|r| r.ok()).ok_or(36)?.status;
     check(status.kind == StatusKind::Exited, 36)?;
     // The probe's own number for the check that failed.
@@ -323,6 +359,7 @@ async fn run_app(
     let note = read_all(shell.home, &format!("apps/{id}/data/note"), reactor).await;
     check(note.as_deref() == Ok(b"from the app".as_slice()), 37)?;
     let (data, server) = endpoints::<Node>().map_err(|_| 38)?;
+
     let opened = shell
         .home
         .open(
@@ -333,6 +370,7 @@ async fn run_app(
             server,
         )
         .await;
+
     check(matches!(opened, Ok(Ok(_))), 38)?;
     let data = NodeAsyncClient::new(data, reactor.clone());
     let owner = data.get_attributes().await.ok().and_then(|r| r.ok());
@@ -340,6 +378,7 @@ async fn run_app(
     let (_, server) = endpoints::<Node>().map_err(|_| 39)?;
     let flags = OpenFlags(OpenFlags::CREATE.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
+
     let made = shell
         .apps
         .open("made".into(), flags, 0o644, rw, server)
@@ -360,17 +399,20 @@ async fn run_command(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     use mikros_rt::interfaces::mikros::base::Status;
+
     use mikros_rt::interfaces::mikros::process::{SpawnRequest, StatusKind, WaitOptions};
     const COMMAND: &str = "hello-probe";
     let listed = shell.commands.read_directory(0, false).await;
     let entries = listed.ok().and_then(|r| r.ok()).ok_or(70)?.entries;
     check(entries.iter().any(|e| e.name == COMMAND), 70)?;
+
     let path = format!("/system/commands/{COMMAND}");
     let home = format!("/users/{}", shell.name);
     let request = SpawnRequest {
         path: path.clone(),
         arguments: arguments(&[&path, "command", &home]).ok_or(71)?,
         handles: Vec::new(),
+
         app_id: None,
         user: CALLER_USER,
         login_session: false,
@@ -378,11 +420,13 @@ async fn run_command(
         working_directory: Some(home.clone()),
         umask: u32::MAX,
     };
+
     let spawned = shell.launcher.spawn(request).await;
     let pid = spawned.ok().and_then(|r| r.ok()).ok_or(71)?.pid;
     let info = shell.launcher.get_info(pid).await;
     let info = info.ok().and_then(|r| r.ok()).ok_or(72)?.info;
     check(info.app_id == id, 72)?;
+
     let waited = shell
         .launcher
         .wait(pid as i32, WaitOptions(0), now() + 60 * SECOND)
@@ -393,6 +437,7 @@ async fn run_command(
     if status.exit_code != 0 {
         return Err(status.exit_code);
     }
+
     let note = read_all(shell.home, "from-command", reactor).await;
     check(note.as_deref() == Ok(b"from the command".as_slice()), 74)?;
     let unlinked = shell.home.unlink("from-command".into(), false).await;
@@ -401,6 +446,7 @@ async fn run_command(
     let manifest = "id: org.example.shell\nkind: app\nversion: 1.0.0\nname: Shell\n\
                     description: Is msh.\nexecutable: bin/msh\ninstall: local\n\
                     bins:\n  - name: msh\n    path: bin/msh\n";
+
     let file = pack(
         shell,
         "shell.mika",
@@ -410,6 +456,7 @@ async fn run_command(
         reactor,
     )
     .await?;
+
     let (client, server) = endpoints::<Node>().map_err(|_| 75)?;
     let cloned = file.clone(server, Rights::READ).await;
     check(matches!(cloned, Ok(Ok(_))), 75)?;
@@ -431,15 +478,18 @@ async fn run_as(
     code: i64,
 ) -> Result<(), i64> {
     use mikros_rt::interfaces::mikros::process::{StatusKind, WaitOptions};
+
     let spawned = shell.launcher.spawn(request).await;
     let pid = spawned.ok().and_then(|r| r.ok()).ok_or(code)?.pid;
     let info = shell.launcher.get_info(pid).await;
+
     let info = info.ok().and_then(|r| r.ok()).ok_or(code)?.info;
     check(info.app_id == id, code)?;
     let waited = shell
         .launcher
         .wait(pid as i32, WaitOptions(0), now() + 60 * SECOND)
         .await;
+
     let status = waited.ok().and_then(|r| r.ok()).ok_or(code)?.status;
     check(status.kind == StatusKind::Exited, code)?;
     match status.exit_code {
@@ -456,6 +506,7 @@ fn request(
     Some(mikros_rt::interfaces::mikros::process::SpawnRequest {
         path: path.into(),
         arguments: arguments(args)?,
+
         handles: Vec::new(),
         app_id: None,
         user: CALLER_USER,
@@ -476,6 +527,7 @@ async fn write_file(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     let (file, server) = endpoints::<Node>().map_err(|_| code)?;
+
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
     let opened = home.open(path.into(), flags, mode, rw, server).await;
@@ -499,6 +551,7 @@ async fn remove(
 ) -> Result<(), i64> {
     let (dir, server) = endpoints::<Node>().map_err(|_| code)?;
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
+
     let opened = home
         .open(folder.into(), OpenFlags::DIRECTORY, 0, rw, server)
         .await;
@@ -525,6 +578,7 @@ async fn run_portable(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     use mikros_rt::interfaces::mikros::base::Status;
+
     const PORTABLE: &str = "org.example.portable";
     const BUILD: &str = "org.example.build";
     let home = format!("/users/{}", shell.name);
@@ -532,6 +586,7 @@ async fn run_portable(
         "id: {PORTABLE}\nkind: app\nversion: 1.0.0\nname: Probe\ndescription: Checks itself.\n\
          executable: bin/probe\nportable: true\n"
     );
+
     pack(
         shell,
         "Probe.mika",
@@ -541,6 +596,7 @@ async fn run_portable(
         reactor,
     )
     .await?;
+
     let package = format!("{home}/Probe.mika");
     let folder = format!("{home}/Probe");
     let args = [package.as_str(), "portable", &folder, &package, PORTABLE];
@@ -551,6 +607,7 @@ async fn run_portable(
         77,
     )?;
     remove(shell.home, "Probe", &["note"], 77, reactor).await?;
+
     // A package starts only by a name that ends in `.mika`.
     let renamed = shell
         .home
@@ -562,6 +619,7 @@ async fn run_portable(
         .await;
     check(matches!(renamed, Ok(Ok(_))), 78)?;
     let other = format!("{home}/probe.pkg");
+
     let spawned = shell
         .launcher
         .spawn(request(&other, &[&other]).ok_or(78)?)
@@ -573,12 +631,14 @@ async fn run_portable(
     let (_, server) = endpoints::<Node>().map_err(|_| 79)?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::DIRECTORY.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
+
     let made = shell
         .home
         .open("build".into(), flags, 0o755, rw, server)
         .await;
     check(matches!(made, Ok(Ok(_))), 79)?;
     let manifest = format!("id: {BUILD}\n");
+
     write_file(
         shell.home,
         "build/manifest.yaml",
@@ -588,6 +648,7 @@ async fn run_portable(
         reactor,
     )
     .await?;
+
     write_file(shell.home, "build/probe", probe, 0o755, 79, reactor).await?;
     let program = format!("{home}/build/probe");
     let folder = format!("{home}/build");
@@ -619,17 +680,20 @@ async fn run_libraries(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     use mikros_rt::interfaces::mikros::process::{SpawnRequest, StatusKind, WaitOptions};
+
     const LIBRARY: &str = "org.example.greet";
     const APP: &str = "org.example.libs";
     let file = |name: &str| format!("{PACKAGE_C}/{name}");
     let program = read_all(shell.system, &file("package-user"), reactor).await?;
     let runpath = read_all(shell.system, &file("librunpath.dlib"), reactor).await?;
     let own = read_all(shell.system, &file("libown.dlib"), reactor).await?;
+
     let greet = read_all(shell.system, &file("greet.dlib"), reactor).await?;
     let library = format!(
         "id: {LIBRARY}\nkind: library\nversion: 1.0.0\nname: Greet\n\
          description: Greets.\ninstall: local\n"
     );
+
     install(
         shell,
         installer,
@@ -640,10 +704,12 @@ async fn run_libraries(
         reactor,
     )
     .await?;
+
     let app = format!(
         "id: {APP}\nkind: app\nversion: 1.0.0\nname: Libraries\n\
          description: Uses libraries.\nexecutable: bin/package-user\ninstall: local\n"
     );
+
     let files = [
         ("bin/package-user", program),
         ("lib/librunpath.dlib", runpath),
@@ -651,6 +717,7 @@ async fn run_libraries(
     ];
     install(shell, installer, "libs.mika", &app, &files, 67, reactor).await?;
     let path = format!("/users/{}/apps/{APP}/package/bin/package-user", shell.name);
+
     let request = SpawnRequest {
         path: path.clone(),
         arguments: arguments(&[&path]).ok_or(68)?,
@@ -662,6 +729,7 @@ async fn run_libraries(
         working_directory: None,
         umask: u32::MAX,
     };
+
     let spawned = shell.launcher.spawn(request).await;
     let pid = spawned.ok().and_then(|r| r.ok()).ok_or(68)?.pid;
     let waited = shell
@@ -670,6 +738,7 @@ async fn run_libraries(
         .await;
     let status = waited.ok().and_then(|r| r.ok()).ok_or(68)?.status;
     check(status.kind == StatusKind::Exited, 68)?;
+
     // The program's own number for the check that failed.
     if status.exit_code != 0 {
         return Err(status.exit_code);
@@ -695,12 +764,14 @@ async fn run_components(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     use mikros_mika::format::{Builder, MANIFEST, checksum_text};
+
     use mikros_rt::interfaces::mikros::base::Status;
     const APP: &str = "org.example.editor";
     const BROKEN: &str = "org.example.broken";
     const SPELL: &str = "org.example.editor.spell";
     const THEMES: &str = "org.example.editor.themes";
     const FILE: &str = "editor.mika";
+
     // A local library package of `id`, as a component.
     let library = |id: &str| {
         let mut inner = Builder::default();
@@ -713,6 +784,7 @@ async fn run_components(
         inner.file(MANIFEST, manifest.into_bytes(), false);
         inner.finish()
     };
+
     let components = "components:\n  - plugins/spell.mika\n  \
                       - path: plugins/themes.mika\n    optional: true\n";
     let manifest = |id: &str| {
@@ -721,11 +793,13 @@ async fn run_components(
              executable: bin/editor\ninstall: local\n{components}"
         )
     };
+
     let files = [
         ("bin/editor", b"editor".to_vec()),
         ("plugins/spell.mika", library(SPELL)),
         ("plugins/themes.mika", library(THEMES)),
     ];
+
     let listed = || async {
         match installer.list(String::new()).await {
             Ok(Ok(r)) => r.packages,
@@ -738,6 +812,7 @@ async fn run_components(
     let refused = install_from(installer, &broken, Vec::new(), 81).await?;
     check(matches!(refused, Err(Status::InvalidArgs)), 81)?;
     check(!listed().await.iter().any(|p| p.id == BROKEN), 81)?;
+
     let file = pack(shell, FILE, &manifest(APP), &files, 82, reactor).await?;
     // A component that the package does not have.
     let wrong = install_from(installer, &file, vec!["plugins/none.mika".into()], 82).await?;
@@ -750,6 +825,7 @@ async fn run_components(
             .iter()
             .any(|p| p.id == id && p.owner == APP && !p.global)
     };
+
     check(owned(SPELL) && !packages.iter().any(|p| p.id == THEMES), 84)?;
     // The optional one, asked for later.
     let installed = install_from(installer, &file, vec!["plugins/themes.mika".into()], 85).await?;
@@ -760,6 +836,7 @@ async fn run_components(
             .iter()
             .any(|p| p.id == id && p.owner == APP && !p.global)
     };
+
     check(owned(SPELL) && owned(THEMES), 85)?;
     let removed = installer.remove(APP.into(), false, false).await;
     check(matches!(removed, Ok(Ok(_))), 86)?;
@@ -781,6 +858,7 @@ async fn install_from(
     code: i64,
 ) -> Result<Result<(), mikros_rt::interfaces::mikros::base::Status>, i64> {
     let (client, server) = endpoints::<Node>().map_err(|_| code)?;
+
     let cloned = file.clone(server, Rights::READ).await;
     check(matches!(cloned, Ok(Ok(_))), code)?;
     let installed = installer
@@ -803,6 +881,7 @@ async fn install(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<(), i64> {
     let file = pack(shell, name, manifest, files, code, reactor).await?;
+
     let (client, server) = endpoints::<Node>().map_err(|_| code)?;
     let cloned = file.clone(server, Rights::READ).await;
     check(matches!(cloned, Ok(Ok(_))), code)?;
@@ -826,6 +905,7 @@ async fn pack(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<NodeAsyncClient, i64> {
     use mikros_mika::format::{Builder, MANIFEST, checksum_text};
+
     let mut builder = Builder::default();
     // Each folder once, before the files in it.
     let mut folders = Vec::new();
@@ -838,6 +918,7 @@ async fn pack(
         }
         builder.file(path, bytes.clone(), true);
     }
+
     let checksum = checksum_text(&builder.checksum(None));
     let manifest = format!("{manifest}checksum: {checksum}\n");
     builder.file(MANIFEST, manifest.into_bytes(), false);
@@ -846,6 +927,7 @@ async fn pack(
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
     let opened = shell.home.open(name.into(), flags, 0o644, rw, server).await;
+
     check(matches!(opened, Ok(Ok(_))), code)?;
     let file = NodeAsyncClient::new(file, reactor.clone());
     for (at, chunk) in bytes.chunks(32768).enumerate() {
@@ -865,6 +947,7 @@ fn arguments(args: &[&str]) -> Option<OwnedHandle> {
         bytes.push(0);
     }
     let mut mem = 0;
+
     // SAFETY: the pointers describe `mem` and `bytes`.
     let made = unsafe { sys::mem_create(bytes.len().next_multiple_of(4096) as u64, 0, &mut mem) };
     if made != mikros_rt::OK {
@@ -889,6 +972,7 @@ async fn write_package(
     reactor: &mikros_rt::exec::Reactor,
 ) -> Result<NodeAsyncClient, i64> {
     use mikros_mika::format::{Builder, MANIFEST, checksum_text};
+
     let mut builder = Builder::default();
     builder.folder("bin");
     builder.file("bin/hello", format!("hello {version}").into_bytes(), true);
@@ -896,6 +980,7 @@ async fn write_package(
         builder.file("bin/probe", probe.to_vec(), true);
     }
     let checksum = checksum_text(&builder.checksum(None));
+
     // The probe is also the package's command.
     let bins = match probe {
         Some(_) => "bins:\n  - name: hello-probe\n    path: bin/probe\n",
@@ -907,6 +992,7 @@ async fn write_package(
     );
     builder.file(MANIFEST, manifest.into_bytes(), false);
     let bytes = builder.finish();
+
     let (file, server) = endpoints::<Node>().map_err(|_| 22)?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
@@ -935,6 +1021,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         return 1;
     };
     let header = managed.header;
+
     let (pid, user) = (header.pid, header.user);
     let app_ok = header.app_id == "system.cli";
     let folder = header.working_directory;
@@ -945,6 +1032,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let mut system = None;
     let mut apps = None;
     let mut commands = None;
+
     for entry in managed.namespace {
         match entry.path.as_str() {
             "/libraries" => libraries = Some(entry.directory),
@@ -953,6 +1041,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             path if path.starts_with("/users/") && path.ends_with("/apps") => {
                 apps = Some(entry.directory);
             }
+
             path if path.starts_with("/users/") => {
                 home = Some(entry.path);
                 home_dir = Some(entry.directory);
@@ -960,6 +1049,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             _ => {}
         }
     }
+
     let token = managed
         .handles
         .into_iter()
@@ -967,9 +1057,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         .map(|h| h.handle);
     let launcher = LauncherAsyncClient::new(header.launcher, reactor.clone());
     let directory = DirectoryAsyncClient::new(header.directory, reactor.clone());
+
     let result: Result<(), i64> = executor.block_on(async {
         check(user != 0, 2)?;
         check(app_ok, 3)?;
+
         let info = launcher
             .get_info(pid)
             .await
@@ -980,6 +1072,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         check(info.login_session == pid, 4)?;
         check(info.session == pid && info.process_group == pid, 14)?;
         let environment = environment.ok_or(5)?;
+
         let name = environment
             .get(1)
             .and_then(|e| e.strip_prefix("USER="))
@@ -988,14 +1081,26 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         check(environment == expected(&name), 5)?;
         check(home.as_deref() == Some(&*format!("/users/{name}")), 12)?;
         check(folder == format!("/users/{name}"), 15)?;
+
         // Only bob's home in tests/console.img holds a Libraries folder
         // with a README; an account that setup made has an empty one.
         let libraries = NodeAsyncClient::new(libraries.ok_or(13)?, reactor.clone());
         let home = NodeAsyncClient::new(home_dir.ok_or(16)?, reactor.clone());
+        // Every home has all its folders, also bob's, which the image made
+        // with one of them (MIKSPEC-0100.R16).
+        for folder in HOME_FOLDERS {
+            let (_, server) = endpoints::<Node>().map_err(|_| 90)?;
+            let flags = OpenFlags::DIRECTORY;
+            let opened = home
+                .open(folder.into(), flags, 0, Rights::READ, server)
+                .await;
+            check(matches!(opened, Ok(Ok(_))), 90)?;
+        }
         acls(&home, user, &reactor).await?;
         let system = NodeAsyncClient::new(system.ok_or(33)?, reactor.clone());
         let apps = NodeAsyncClient::new(apps.ok_or(33)?, reactor.clone());
         let commands = NodeAsyncClient::new(commands.ok_or(70)?, reactor.clone());
+
         let shell = Shell {
             home: &home,
             apps: &apps,
@@ -1007,6 +1112,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             user,
         };
         packages(&shell, &reactor).await?;
+
         if name == "bob" {
             let (_readme, server) = endpoints::<Node>().map_err(|_| 13)?;
             let opened = libraries
@@ -1016,6 +1122,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             // The image made the README user 0's; the accounts service
             // made everything in bob's home that user 0 owned bob's.
             let (readme, server) = endpoints::<Node>().map_err(|_| 16)?;
+
             let opened = home
                 .open(
                     "libraries/README".into(),
@@ -1025,11 +1132,13 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     server,
                 )
                 .await;
+
             check(matches!(opened, Ok(Ok(_))), 16)?;
             let readme = NodeAsyncClient::new(readme, reactor.clone());
             let owner = readme.get_attributes().await.ok().and_then(|r| r.ok());
             check(owner.is_some_and(|a| a.attributes.owner == user), 16)?;
         }
+
         let token = token.ok_or(6)?;
         let (client, server) = endpoints::<Terminal>().map_err(|_| 6)?;
         let connected = directory
@@ -1038,6 +1147,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         check(matches!(connected, Ok(Ok(_))), 6)?;
         let terminal = TerminalAsyncClient::new(client, reactor.clone());
         let t = || duplicate(&token).ok_or(7);
+
         let mut attributes = terminal
             .get_attributes(t()?)
             .await
@@ -1045,12 +1155,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             .and_then(|r| r.ok())
             .ok_or(7)?
             .attributes;
+
         let canonical = attributes.local_flags;
         attributes.local_flags &= !(ICANON | ECHO);
         let raw = terminal
             .set_attributes(t()?, copy(&attributes), When::Now)
             .await;
         check(matches!(raw, Ok(Ok(_))), 7)?;
+
         let written = terminal
             .write(t()?, b"Welcome.\r\n\x1b[6n".to_vec(), FOREVER)
             .await;
@@ -1063,6 +1175,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 _ => return Err(9),
             }
         }
+
         check(answer == b"\x1b[2;1R", 9)?;
         attributes.local_flags = canonical;
         let back = terminal.set_attributes(t()?, attributes, When::Now).await;
@@ -1073,6 +1186,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         check(matches!(line, Ok(Ok(r)) if r.data == b"ls\n"), 11)?;
         Ok(())
     });
+
     match result {
         Ok(()) => 0,
         Err(code) => code,

@@ -22,6 +22,7 @@ pub const REVISION: u16 = 0x08;
 pub const PROG_IF: u16 = 0x09;
 pub const SUBCLASS: u16 = 0x0A;
 pub const CLASS: u16 = 0x0B;
+
 pub const HEADER_TYPE: u16 = 0x0E;
 /// A bridge's secondary bus number and bridge control register.
 pub const SECONDARY_BUS: u16 = 0x19;
@@ -42,6 +43,7 @@ const STATUS_CAPABILITIES: u16 = 1 << 4;
 /// The IDs of the power management, MSI, PCI Express, MSI-X and
 /// Advanced Features capabilities.
 pub const CAP_PM: u8 = 0x01;
+
 pub const CAP_MSI: u8 = 0x05;
 pub const CAP_PCIE: u8 = 0x10;
 pub const CAP_MSIX: u8 = 0x11;
@@ -51,6 +53,7 @@ pub const CAP_AF: u8 = 0x13;
 /// capability's capabilities byte.
 const PCIE_FLR: u32 = 1 << 28;
 const AF_FLR: u32 = 1 << 1;
+
 /// The `No_Soft_Reset` bit of the power management control register.
 const PM_NO_SOFT_RESET: u32 = 1 << 3;
 /// The most capabilities a function's list is followed for.
@@ -61,6 +64,7 @@ const NO_VENDOR: u16 = 0xFFFF;
 /// the type of the rest of the header.
 const MULTI_FUNCTION: u8 = 1 << 7;
 const HEADER_LAYOUT: u8 = 0x7F;
+
 /// A type 0 header has six BARs.
 const BARS: u8 = 6;
 /// The low bits of a BAR: the I/O space bit, the memory type, 64 bits
@@ -103,6 +107,7 @@ pub struct Header {
     pub vendor_id: u16,
     pub device_id: u16,
     pub subsystem_vendor_id: u16,
+
     pub subsystem_id: u16,
     pub revision: u8,
     pub class: u8,
@@ -116,6 +121,7 @@ impl Header {
     pub fn read(config: &impl Config, at: Address) -> Header {
         let byte = |offset| config.read(at, offset, 1) as u8;
         let word = |offset| config.read(at, offset, 2) as u16;
+
         Header {
             vendor_id: word(VENDOR_ID),
             device_id: word(DEVICE_ID),
@@ -138,6 +144,7 @@ impl Header {
             self.subsystem_vendor_id, self.subsystem_id
         );
         let class = format!("c{:02x}{:02x}", self.class, self.subclass);
+
         [
             format!("pci:{subsystem}r{:02x}", self.revision),
             format!("pci:{subsystem}"),
@@ -165,6 +172,7 @@ pub fn bridges(config: &impl Config, bus_start: u8, bus_end: u8) -> Vec<Address>
 /// The functions whose header has `wanted` as its layout.
 fn with_layout(config: &impl Config, bus_start: u8, bus_end: u8, wanted: u8) -> Vec<Address> {
     let mut found = Vec::new();
+
     for bus in bus_start..=bus_end {
         for device in 0..32 {
             let first = Address {
@@ -172,6 +180,7 @@ fn with_layout(config: &impl Config, bus_start: u8, bus_end: u8, wanted: u8) -> 
                 device,
                 function: 0,
             };
+
             if config.read(first, VENDOR_ID, 2) as u16 == NO_VENDOR {
                 continue;
             }
@@ -181,6 +190,7 @@ fn with_layout(config: &impl Config, bus_start: u8, bus_end: u8, wanted: u8) -> 
             } else {
                 1
             };
+
             for function in 0..functions {
                 let at = Address {
                     bus,
@@ -189,6 +199,7 @@ fn with_layout(config: &impl Config, bus_start: u8, bus_end: u8, wanted: u8) -> 
                 };
                 let present = config.read(at, VENDOR_ID, 2) as u16 != NO_VENDOR;
                 let layout = config.read(at, HEADER_TYPE, 1) as u8 & HEADER_LAYOUT;
+
                 if present && layout == wanted {
                     found.push(at);
                 }
@@ -224,6 +235,7 @@ pub const PAGE: u64 = 4096;
 pub enum Claim {
     /// For an I/O BAR, the ports of exactly the BAR.
     Io { base: u64, size: u64 },
+
     /// For a memory BAR, the resource `group` of its function, which
     /// covers the pages from `start` to `end` and is shared by the memory
     /// BARs of the function that touch them.
@@ -253,8 +265,10 @@ pub fn claims(functions: &[&[Bar]]) -> Vec<Vec<Claim>> {
             .map(pages)
             .collect()
     };
+
     let touched: Vec<Vec<Range<u64>>> = functions.iter().map(|bars| memory(bars)).collect();
     let overlap = |a: &Range<u64>, b: &Range<u64>| a.start < b.end && b.start < a.end;
+
     functions
         .iter()
         .enumerate()
@@ -265,15 +279,18 @@ pub fn claims(functions: &[&[Bar]]) -> Vec<Vec<Claim>> {
                     .enumerate()
                     .any(|(g, others)| g != f && others.iter().any(|o| overlap(o, range)))
             };
+
             // The page ranges of the function's memory BARs that get a
             // resource, merged where they overlap.
             let mut groups: Vec<Range<u64>> = Vec::new();
+
             let mut own: Vec<Range<u64>> = bars
                 .iter()
                 .filter(|b| b.kind == BarKind::Mmio)
                 .map(pages)
                 .filter(|range| !shared(range))
                 .collect();
+
             own.sort_by_key(|r| r.start);
             for range in own {
                 match groups.last_mut() {
@@ -281,12 +298,14 @@ pub fn claims(functions: &[&[Bar]]) -> Vec<Vec<Claim>> {
                     _ => groups.push(range),
                 }
             }
+
             bars.iter()
                 .map(|bar| match bar.kind {
                     BarKind::Io => Claim::Io {
                         base: bar.base,
                         size: bar.size,
                     },
+
                     BarKind::Mmio => {
                         let range = pages(bar);
                         if shared(&range) {
@@ -297,6 +316,7 @@ pub fn claims(functions: &[&[Bar]]) -> Vec<Vec<Claim>> {
                             .enumerate()
                             .find(|(_, g)| g.start <= range.start && range.end <= g.end)
                             .expect("each memory BAR that is not shared is in a group");
+
                         Claim::Pages {
                             group,
                             start: covered.start,
@@ -319,6 +339,7 @@ pub fn size_bars(config: &mut impl Config, at: Address) -> Vec<Bar> {
     config.write(at, COMMAND, 2, command & !decoding);
     let mut bars = Vec::new();
     let mut index = 0;
+
     while index < BARS {
         let offset = BAR0 + 4 * u16::from(index);
         let original = config.read(at, offset, 4);
@@ -326,6 +347,7 @@ pub fn size_bars(config: &mut impl Config, at: Address) -> Vec<Bar> {
         config.write(at, offset, 4, u32::MAX);
         let low = config.read(at, offset, 4);
         config.write(at, offset, 4, original);
+
         let (high_original, high) = if wide {
             let high_original = config.read(at, offset + 4, 4);
             config.write(at, offset + 4, 4, u32::MAX);
@@ -335,11 +357,13 @@ pub fn size_bars(config: &mut impl Config, at: Address) -> Vec<Bar> {
         } else {
             (0, 0)
         };
+
         let io = original & BAR_IO != 0;
         let flags = if io { BAR_IO_FLAGS } else { BAR_MEMORY_FLAGS };
         let mask = (u64::from(high) << 32) | u64::from(low & !flags);
         // The lowest address bit that stays set is the size.
         let size = mask.isolate_lowest_one();
+
         if size != 0 {
             bars.push(Bar {
                 index,
@@ -351,6 +375,7 @@ pub fn size_bars(config: &mut impl Config, at: Address) -> Vec<Bar> {
         }
         index += if wide { 2 } else { 1 };
     }
+
     config.write(at, COMMAND, 2, command);
     bars
 }
@@ -371,6 +396,7 @@ fn property_size(properties: &[(String, String)], index: u8) -> Option<Option<u6
     let key = format!("bar{index}");
     let (_, value) = properties.iter().find(|(k, _)| *k == key)?;
     let digits = value.strip_prefix("0x")?;
+
     let lowercase = !digits.is_empty()
         && digits
             .bytes()
@@ -391,8 +417,10 @@ pub fn kept_bars(
     properties: &[(String, String)],
 ) -> Option<Vec<Bar>> {
     let mut bars = Vec::new();
+
     let mut named = 0;
     let mut index = 0;
+
     while index < BARS {
         let offset = BAR0 + 4 * u16::from(index);
         let original = config.read(at, offset, 4);
@@ -402,6 +430,7 @@ pub fn kept_bars(
         } else {
             0
         };
+
         let size = property_size(properties, index);
         if original == 0 && high == 0 {
             if size.is_some() {
@@ -410,6 +439,7 @@ pub fn kept_bars(
             index += 1;
             continue;
         }
+
         let size = size??;
         named += 1;
         let io = original & BAR_IO != 0;
@@ -419,6 +449,7 @@ pub fn kept_bars(
         if size < smallest || base & (size - 1) != 0 {
             return None;
         }
+
         bars.push(Bar {
             index,
             kind: if io { BarKind::Io } else { BarKind::Mmio },
@@ -428,6 +459,7 @@ pub fn kept_bars(
         });
         index += if wide { 2 } else { 1 };
     }
+
     // A `bar` property for a BAR that the registers do not show, such as
     // the upper half of a 64-bit pair, does not match.
     let properties_named = properties
@@ -446,6 +478,7 @@ pub fn capabilities(config: &impl Config, at: Address) -> Vec<(u8, u16)> {
         return found;
     }
     let mut next = config.read(at, CAPABILITIES, 1) as u16 & 0xFC;
+
     while next >= 0x40 && found.len() < CAPABILITIES_MAX {
         let id = config.read(at, next, 1) as u8;
         if found.iter().any(|&(_, offset)| offset == next) {
@@ -464,6 +497,7 @@ const PORT_DOWNSTREAM: u32 = 6;
 /// The ID of the Access Control Services extended capability, and the
 /// offsets of its capability and control registers.
 const EXT_ACS: u32 = 0x000D;
+
 const ACS_CAPABILITY: u16 = 4;
 const ACS_CONTROL: u16 = 6;
 /// The ACS controls that `enable_acs` sets: Source Validation, P2P
@@ -478,6 +512,7 @@ const EXTENDED_MAX: usize = 96;
 /// is followed no further.
 fn extended_capability(config: &impl Config, at: Address, id: u32) -> Option<u16> {
     let mut next = EXTENDED;
+
     for _ in 0..EXTENDED_MAX {
         let header = config.read(at, next, 4);
         if header == 0 || header == u32::MAX {
@@ -486,6 +521,7 @@ fn extended_capability(config: &impl Config, at: Address, id: u32) -> Option<u16
         if header & 0xFFFF == id {
             return Some(next);
         }
+
         let after = (header >> 20) as u16 & 0xFFC;
         if after < EXTENDED || after <= next {
             return None;
@@ -504,6 +540,7 @@ pub fn enable_acs(config: &mut impl Config, at: Address) -> Option<u16> {
         .into_iter()
         .find(|&(id, _)| id == CAP_PCIE)?;
     let port = (config.read(at, pcie + 2, 2) >> 4) & 0xF;
+
     if port != PORT_ROOT && port != PORT_DOWNSTREAM {
         return None;
     }
@@ -521,6 +558,7 @@ pub fn enable_acs(config: &mut impl Config, at: Address) -> Option<u16> {
 pub enum Reset {
     /// A function level reset through the PCI Express capability.
     PcieFlr(u16),
+
     /// A function level reset through the Advanced Features capability.
     AfFlr(u16),
     /// A transition from D3hot to D0 through the power management
@@ -543,16 +581,19 @@ pub enum Reset {
 /// functions of single-function devices are not read.
 pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<Reset> {
     let caps = capabilities(config, at);
+
     let find = |id| {
         caps.iter()
             .find(|(c, _)| *c == id)
             .map(|&(_, offset)| offset)
     };
+
     if let Some(cap) = find(CAP_PCIE)
         && config.read(at, cap + 4, 4) & PCIE_FLR != 0
     {
         return Some(Reset::PcieFlr(cap));
     }
+
     if let Some(cap) = find(CAP_AF)
         && config.read(at, cap + 3, 1) & AF_FLR != 0
     {
@@ -563,6 +604,7 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
     {
         return Some(Reset::PowerCycle(cap));
     }
+
     let bridge = (bus_start..at.bus).find_map(|bus| {
         (0..32u8).find_map(|device| {
             let first = Address {
@@ -570,6 +612,7 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
                 device,
                 function: 0,
             };
+
             if config.read(first, VENDOR_ID, 2) as u16 == NO_VENDOR {
                 return None;
             }
@@ -577,10 +620,12 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
                 0 => 1,
                 _ => 8,
             };
+
             (0..functions)
                 .map(|function| Address {
                     bus,
                     device,
+
                     function,
                 })
                 .find(|&b| {
@@ -590,6 +635,7 @@ pub fn reset_method(config: &impl Config, at: Address, bus_start: u8) -> Option<
                 })
         })
     })?;
+
     let alone = (0..32u8).filter(|&d| d != at.device).all(|device| {
         let other = Address {
             bus: at.bus,

@@ -24,12 +24,14 @@ fn open_gop() -> Option<ScopedProtocol<GraphicsOutput>> {
         // and its console output handle is either null or a valid handle.
         unsafe { Handle::from_ptr(st.as_ref().stdout_handle) }
     });
+
     let open = |handle: Handle| {
         let params = OpenProtocolParams {
             handle,
             agent: boot::image_handle(),
             controller: None,
         };
+
         // SAFETY: GetProtocol does not take ownership of the protocol, so the
         // console driver keeps using it. The menu stops drawing before it
         // starts another image or returns.
@@ -38,6 +40,7 @@ fn open_gop() -> Option<ScopedProtocol<GraphicsOutput>> {
         }
         .ok()
     };
+
     let first = || boot::get_handle_for_protocol::<GraphicsOutput>().ok();
     display::open_output(console, first, open)
 }
@@ -45,6 +48,7 @@ fn open_gop() -> Option<ScopedProtocol<GraphicsOutput>> {
 fn mode_info(index: u32, info: &uefi::proto::console::gop::ModeInfo) -> ModeInfo {
     let kind = match info.pixel_format() {
         PixelFormat::Rgb | PixelFormat::Bgr => Kind::Linear32,
+
         PixelFormat::Bitmask
             if info
                 .pixel_bitmask()
@@ -55,6 +59,7 @@ fn mode_info(index: u32, info: &uefi::proto::console::gop::ModeInfo) -> ModeInfo
         PixelFormat::Bitmask => Kind::Other,
         PixelFormat::BltOnly => Kind::BltOnly,
     };
+
     let (width, height) = info.resolution();
     ModeInfo {
         index,
@@ -75,6 +80,7 @@ impl Screen {
         let current = mode_info(u32::MAX, &gop.current_mode_info());
         let modes: Vec<Mode> = gop.modes().collect();
         let infos = (0..).zip(&modes).map(|(i, m)| mode_info(i, m.info()));
+
         match display::choose(current, infos) {
             Choice::Keep => {}
             Choice::Switch(index) => {
@@ -82,6 +88,7 @@ impl Screen {
             }
             Choice::Unusable => return None,
         }
+
         let (width, height) = gop.current_mode_info().resolution();
         Some(Screen {
             gop,
@@ -103,6 +110,7 @@ impl Screen {
             self.pixels
                 .extend(row.iter().map(|c| BltPixel::new(c.r(), c.g(), c.b())));
         }
+
         let _ = self.gop.blt(BltOp::BufferToVideo {
             buffer: &self.pixels,
             src: BltRegion::Full,

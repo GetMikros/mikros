@@ -6,6 +6,7 @@ fn sets_force_unit_access_only_on_fua_writes() {
     assert_eq!(fua[0] & 0xFF, u32::from(WRITE));
     assert_eq!(fua[12] & FUA, FUA);
     assert_eq!(fua[12] & !FUA, 7);
+
     let plain = Command::read_write(true, 1, 0, 8, 0x1000, 0, false).entry(7);
     assert_eq!(plain[12], 7);
     // A read has no Force Unit Access bit to set.
@@ -21,6 +22,7 @@ fn lays_out_the_submission_queue_entry() {
     let entry = command.entry(0xBEEF);
     assert_eq!(entry[0], 0xBEEF_0001);
     assert_eq!(entry[1], 3);
+
     assert_eq!(entry[2..6], [0; 4]);
     assert_eq!(entry[6..10], [0x2345_6000, 1, 0x8000, 7]);
     assert_eq!(entry[10..12], [0x5678_9ABC, 0x1234]);

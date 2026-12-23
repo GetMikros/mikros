@@ -48,6 +48,7 @@ impl Table {
         }
         let _ = writeln!(out, "{}", self.title);
         let header: Vec<String> = self.header.iter().map(|h| String::from(*h)).collect();
+
         for row in core::iter::once(&header).chain(&self.rows) {
             let mut line = String::new();
             for (i, (cell, w)) in row.iter().zip(&widths).enumerate() {
@@ -58,6 +59,7 @@ impl Table {
             }
             let _ = writeln!(out, "{}", line.trim_end());
         }
+
         out.push('\n');
     }
 }
@@ -95,6 +97,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
             "koid", "user", "app ID", "threads", "handles", "mapped", "name",
         ],
     );
+
     let mut threads = Table::new(
         "Threads",
         &[
@@ -103,6 +106,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
     );
     let mut objects = Table::new("Kernel objects", &["type", "live"]);
     let mut heap = Table::new("Kernel heap", &["block size", "in use", "bytes"]);
+
     let mut memory = Table::new("Memory", &["what", "amount"]);
     let mut cpus = Table::new(
         "Processors",
@@ -112,9 +116,11 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
     let mut budget = None;
     let mut frames = None;
     let mut pending = Vec::new();
+
     for line in snapshot.lines() {
         let fields: Vec<&str> = line.split('\t').collect();
         let cells = |from: usize| fields[from..].iter().map(|f| String::from(*f)).collect();
+
         match (fields[0], fields.len()) {
             ("U", 2) => uptime = seconds(fields[1]),
             ("K", 2) => system.rows.push([uptime.clone(), fields[1].into()].into()),
@@ -123,18 +129,21 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
             ("C", 4) => cpus
                 .rows
                 .push([fields[1].into(), fields[2].into(), seconds(fields[3])].into()),
+
             ("S", 3) => pending.push((String::from(fields[1]), String::from(fields[2]))),
             ("H", 3) if fields[1] == "pages" => {
                 let pages = number(fields[2]);
                 heap.rows
                     .push(["pages".into(), fields[2].into(), size(pages * PAGE)].into());
             }
+
             ("H", 3) => {
                 let bytes = number(fields[1]) * number(fields[2]);
                 heap.rows
                     .push([fields[1].into(), fields[2].into(), size(bytes)].into());
             }
             ("F", 4) => frames = Some((number(fields[1]), number(fields[2]), number(fields[3]))),
+
             ("D", 3) => {
                 let (used, total) = (number(fields[1]), number(fields[2]));
                 memory.rows.push(
@@ -145,6 +154,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
                     .into(),
                 );
             }
+
             ("I", 4) => domains.rows.push(cells(1)),
             ("P", 6) => {
                 let koid = number(fields[1]);
@@ -153,6 +163,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
                     None => (String::new(), String::new()),
                 };
                 let mapped = size(number(fields[4]));
+
                 processes.rows.push(
                     [
                         fields[1].into(),
@@ -166,6 +177,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
                     .into(),
                 );
             }
+
             ("T", 8) => {
                 let mut row: Vec<String> = cells(1);
                 row[5] = seconds(fields[6]);
@@ -174,6 +186,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
             _ => {}
         }
     }
+
     for row in &mut cpus.rows {
         let flag = pending
             .iter()
@@ -185,6 +198,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
             None => String::new(),
         });
     }
+
     if let Some((total, free, pinned)) = frames {
         let pages = budget.map_or(0, |b| b.1);
         let rows: [(&str, u64); 5] = [
@@ -197,6 +211,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
             ),
             ("pinned for DMA", pinned),
         ];
+
         let mut first = Vec::new();
         for (what, frames) in rows {
             first.push([what.into(), format!("{frames} ({})", size(frames * PAGE))].into());
@@ -204,6 +219,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
         first.append(&mut memory.rows);
         memory.rows = first;
     }
+
     if let Some((kernel, _)) = budget {
         memory
             .rows
@@ -215,6 +231,7 @@ pub fn render(snapshot: &str, identity: &dyn Fn(u64) -> Option<Identity>, max: u
     ] {
         table.write(&mut out);
     }
+
     // Cut at the end of the last line that fits.
     if out.len() > max {
         let mut fits = max;

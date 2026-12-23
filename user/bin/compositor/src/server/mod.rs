@@ -6,24 +6,90 @@
 //! to the code of the resource; a request that breaks the protocol is a
 //! protocol error, which is sent to the client and ends its connection.
 
+mod activation;
 mod area;
+mod arrange;
 mod buffer;
+mod cursor_shape;
+mod damage;
+mod dim;
+#[cfg(target_os = "mikros")]
+pub use damage::coalesce as coalesce_damage;
+
+#[cfg(target_os = "mikros")]
+pub use damage::join as join_damage;
+mod data;
+mod fractional;
+mod grabs;
+mod grid;
+mod handles;
+mod holdmax;
+mod inhibit;
+mod keyboard;
+mod keyresize;
+mod layer;
+
 mod material;
 mod panel;
+mod pending;
+mod picker;
+mod picking;
+mod popup;
+mod presentation;
+mod preview;
+mod probe;
+mod resize;
 mod scene;
+mod seat;
+mod shape;
 mod shell;
+mod snap_offer;
+mod snaps;
+mod solve;
+mod swaps;
+
+mod settings;
+mod stretch;
+mod subsurface;
 mod surface;
+mod switcher;
 mod theme;
+mod tiles;
+mod toplevels;
+mod viewport;
+mod window_buttons;
+mod window_preview;
+mod windows;
 mod xdg;
 
 pub use buffer::{BufferId, Imports, Point, TimelineId};
 #[cfg(target_os = "mikros")]
 pub use buffer::{Layout, Memory};
+#[cfg(target_os = "mikros")]
+pub use cursor_shape::shape_name;
+#[cfg(target_os = "mikros")]
+pub use dim::DIM_OPACITY;
+#[cfg(target_os = "mikros")]
+pub use keyboard::Modifiers;
+pub use material::Rounded;
+#[cfg(target_os = "mikros")]
+pub use picker::{PANEL_RADIUS, SLOT_RADIUS};
+#[cfg(target_os = "mikros")]
+pub use picking::View as PickerView;
+#[cfg(target_os = "mikros")]
+pub use seat::Cursor;
 pub use surface::{Rect, Role, Surface, SurfaceId};
+pub use viewport::Viewport;
+#[cfg(target_os = "mikros")]
+pub use window_preview::{GHOST_GREY, Ghost};
 
 use crate::wayland::protocols::{
-    mikros_buffer_v1, mikros_material_v1, mikros_shell_v1, mikros_theme_v1, wl_callback,
-    wl_compositor, wl_display, wl_output, wl_registry, xdg_wm_base,
+    mikros_buffer_v1, mikros_material_v1, mikros_settings_v1, mikros_shell_v1,
+    mikros_snap_offer_v1, mikros_theme_v1, mikros_window_buttons_v1,
+    mikros_window_preview_manager_v1, wl_callback, wl_compositor, wl_data_device_manager,
+    wl_display, wl_output, wl_registry, wl_seat, wl_subcompositor, wp_cursor_shape_manager_v1,
+    wp_fractional_scale_manager_v1, wp_presentation, wp_viewporter, xdg_activation_v1, xdg_wm_base,
+    zwlr_layer_shell_v1, zwp_keyboard_shortcuts_inhibit_manager_v1,
 };
 use crate::wayland::wire::{self, Fd, Interface, NewId, ObjectId, Outgoing};
 use std::collections::BTreeSet;
@@ -35,6 +101,9 @@ const SERVER_IDS: u32 = 0xff00_0000;
 
 /// The ID of the display object of every client.
 const DISPLAY: ObjectId = 1;
+/// The most objects that a client may have, from their creation until
+/// the compositor deletes their IDs (MIKSPEC-0074.R26).
+const OBJECTS_MAX: usize = 16384;
 
 pub type ClientId = u64;
 
@@ -50,17 +119,54 @@ pub enum Resource {
     WmBase,
     Positioner,
     XdgSurface(SurfaceId),
+
     Toplevel(SurfaceId),
     BufferFactory,
     Buffer(BufferId),
     Timeline(TimelineId),
     SurfaceSync(SurfaceId),
     Output,
+
     Shell,
     Materials,
     Material(SurfaceId),
     Theme,
+    Settings,
+    WindowButtons,
+    ToplevelButtons(SurfaceId),
+    PreviewManager,
+    Preview,
+    SnapOffer,
     Panel(SurfaceId),
+    Seat,
+    Pointer,
+
+    Keyboard,
+    CursorShapes,
+    CursorShape,
+    Activation,
+    ActivationToken,
+    ToplevelList,
+    ToplevelHandle(SurfaceId),
+    DataManager,
+    DataSource,
+    DataDevice,
+    DataOffer,
+    FractionalManager,
+
+    FractionalScale(SurfaceId),
+    Viewporter,
+    Viewport(SurfaceId),
+    InhibitManager,
+    Inhibitor(SurfaceId),
+    Presentation,
+
+    Feedback,
+    Subcompositor,
+    Subsurface(SurfaceId),
+    LayerShell,
+    LayerSurface(SurfaceId),
+    Popup(SurfaceId),
 }
 
 /// An object of a client.
@@ -104,15 +210,23 @@ pub struct Client {
     /// The roles of a connection of a shell component, which the
     /// compositor created; None for any other client.
     roles: Option<Vec<String>>,
+    /// The app ID of the client's identity, once the compositor knows it.
+    pub app_id: Option<String>,
+
+    /// The cursor it chose for its surfaces.
+    pub cursor: seat::Cursor,
     /// The events to send to the client.
     pub out: Outgoing,
     /// The protocol error that ended the connection, once one did.
     pub error: Option<ProtocolError>,
+    /// How many objects the compositor made for the client.
+    server_objects: u32,
 }
 
 impl Client {
     fn new() -> Client {
         let mut client = Client::default();
+
         client.objects.insert(
             DISPLAY,
             Object {
@@ -150,6 +264,15 @@ impl Client {
                 id.0, interface.name
             )));
         }
+
+        if self.objects.len() >= OBJECTS_MAX {
+            return Err(ProtocolError::new(
+                DISPLAY,
+                wl_display::error::NO_MEMORY,
+                format!("more than {OBJECTS_MAX} objects"),
+            ));
+        }
+
         let object = Object {
             interface,
             version,
@@ -159,9 +282,32 @@ impl Client {
         Ok(())
     }
 
-    /// Removes the object `id`, whose ID the client may then use again.
+    /// Adds an object that the compositor creates, with an ID of its own
+    /// range, and returns the ID.
+    fn create_server(
+        &mut self,
+        interface: &'static Interface,
+        version: u32,
+        resource: Resource,
+    ) -> ObjectId {
+        let id = SERVER_IDS + self.server_objects;
+        self.server_objects += 1;
+
+        self.objects.insert(
+            id,
+            Object {
+                interface,
+                version,
+                resource,
+            },
+        );
+        id
+    }
+
+    /// Removes the object `id`, whose ID the client may then use again,
+    /// unless the compositor made it.
     fn destroy(&mut self, id: ObjectId) {
-        if self.objects.remove(&id).is_some() {
+        if self.objects.remove(&id).is_some() && id < SERVER_IDS {
             wl_display::send_delete_id(&mut self.out, DISPLAY, id);
         }
     }
@@ -176,6 +322,7 @@ impl Client {
     ) -> Result<Resource, ProtocolError> {
         match self.objects.get(&id) {
             Some(object) if std::ptr::eq(object.interface, interface) => Ok(object.resource),
+
             _ => Err(ProtocolError::invalid_object(format!(
                 "object {id} of a request of {from} is not a {}",
                 interface.name
@@ -193,6 +340,21 @@ pub struct Global {
     pub resource: Resource,
     /// Whether only shell components see it.
     pub components_only: bool,
+    /// The app ID of the only client that sees it, if one does.
+    pub app: Option<&'static str>,
+    /// The roles of which a client needs one to see it, none for any.
+    pub roles: &'static [&'static str],
+}
+
+impl Global {
+    /// Whether `client` sees the global.
+    fn offered_to(&self, client: &Client) -> bool {
+        (client.roles.is_some() || !self.components_only)
+            && self
+                .app
+                .is_none_or(|app| client.app_id.as_deref() == Some(app))
+            && (self.roles.is_empty() || self.roles.iter().any(|r| client.has_role(r)))
+    }
 }
 
 /// Every client and the state of the protocols they speak.
@@ -203,6 +365,51 @@ pub struct Server {
     pub globals: Vec<Global>,
     surfaces: BTreeMap<SurfaceId, Surface>,
     next_surface: SurfaceId,
+
+    /// The mapped toplevels in their stacking order.
+    windows: windows::Windows,
+    /// Activation tokens and the input serials they may name.
+    activation: activation::Activation,
+    /// The window lists of the shell's components.
+    toplevels: toplevels::Lists,
+    /// The forms of the taskbar that the user chose while no window is
+    /// maximized and while one is: 1 for auto, 2 for filled, 3 for
+    /// detached and 4 for floating (MIKSPEC-0075.R49).
+    taskbar_forms: (u32, u32),
+    /// The file name of the wallpaper that the settings name, empty for
+    /// none (MIKSPEC-0075.R44).
+    wallpaper: String,
+    /// The clipboard.
+    data: data::Data,
+
+    /// The fractional scale objects of surfaces.
+    fractional: fractional::Fractional,
+    /// The viewports of surfaces.
+    viewports: viewport::Viewports,
+    /// The shortcut inhibitors of surfaces.
+    inhibitors: inhibit::Inhibitors,
+    /// The subsurfaces and their stacks.
+    subsurfaces: subsurface::Subsurfaces,
+
+    /// The layer surfaces.
+    layers: layer::Layers,
+    /// The positioners and the popups.
+    popups: popup::Popups,
+    /// The presentation feedback that waits for a frame.
+    presentation: presentation::Presentation,
+    /// The windows in order of last focus, and the window switcher.
+    switching: switcher::Switching,
+    /// The fade of the dim of the wallpaper (MIKSPEC-0074.R48).
+    dim: std::cell::RefCell<dim::Fade>,
+    /// The keyboard resize that goes on (MIKSPEC-0110.R23).
+    key_resize: Option<keyresize::KeyResize>,
+    /// The previews of windows in rectangles of the parts' surfaces.
+    previews: window_preview::Previews,
+    /// The offer of the empty slots that is open (MIKSPEC-0110.R26).
+    offers: snap_offer::Offers,
+    /// The layout picker (MIKSPEC-0110.R21).
+    picker: std::cell::RefCell<picking::State>,
+
     /// The rectangles of each client's regions, added or, when false,
     /// taken away, in order.
     regions: BTreeMap<(ClientId, ObjectId), Vec<(bool, Rect)>>,
@@ -210,6 +417,7 @@ pub struct Server {
     serial: u32,
     /// The size of the screen, which fullscreen toplevels get.
     pub screen: Option<(i32, i32)>,
+
     /// The name of the render device that clients allocate buffers on,
     /// and the formats and modifiers that the compositor imports.
     pub buffer_device: String,
@@ -217,9 +425,26 @@ pub struct Server {
     /// The buffers and timelines that `Imports` imported and has not yet
     /// been told to forget.
     imported_buffers: BTreeSet<BufferId>,
+    /// The width and height of each imported buffer.
+    buffer_sizes: BTreeMap<BufferId, (u32, u32)>,
+
+    /// The seat's pointer and keyboard.
+    pub pointer: seat::Pointer,
+    keyboard: keyboard::Keyboard,
+    /// Where the surfaces shown at the last `take_damage` lay, and what
+    /// commits damaged since, in surface coordinates.
+    drawn: BTreeMap<SurfaceId, Rect>,
+    committed: BTreeMap<SurfaceId, Vec<Rect>>,
+
+    /// The frames of windows that were raised, which the next damage
+    /// covers, as the order in which they overlap changed.
+    restacked: Vec<Rect>,
     imported_timelines: BTreeSet<TimelineId>,
     /// The release points of buffers that surfaces no longer show.
     releases: Vec<Point>,
+    /// The settings that the Settings app reads and changes
+    /// (MIKSPEC-0076.R34).
+    settings: settings::State,
     /// The desktop's theme (MIKSPEC-0066.R19).
     theme: crate::theme::Theme,
 }
@@ -227,18 +452,98 @@ pub struct Server {
 impl Server {
     /// A server with the globals that every client gets.
     pub fn new() -> Server {
-        let mut server = Server::default();
+        let mut server = Server {
+            taskbar_forms: (1, 1),
+            ..Server::default()
+        };
         server.add_global(
             &wl_compositor::INTERFACE,
             wl_compositor::VERSION,
             Resource::Compositor,
         );
-        server.add_global(&xdg_wm_base::INTERFACE, 1, Resource::WmBase);
+
+        server.add_global(&xdg_wm_base::INTERFACE, 3, Resource::WmBase);
         server.add_global(&mikros_buffer_v1::INTERFACE, 1, Resource::BufferFactory);
         server.add_global(&wl_output::INTERFACE, 3, Resource::Output);
-        server.add_global(&mikros_shell_v1::INTERFACE, 1, Resource::Shell);
+        server.add_global(&mikros_shell_v1::INTERFACE, 2, Resource::Shell);
         server.add_global(&mikros_material_v1::INTERFACE, 1, Resource::Materials);
         server.add_global(&mikros_theme_v1::INTERFACE, 1, Resource::Theme);
+        server.add_global(
+            &mikros_window_buttons_v1::INTERFACE,
+            1,
+            Resource::WindowButtons,
+        );
+        server.add_role_global(
+            &mikros_window_preview_manager_v1::INTERFACE,
+            window_preview::VERSION,
+            Resource::PreviewManager,
+            window_preview::ROLES,
+        );
+
+        server.add_role_global(
+            &mikros_snap_offer_v1::INTERFACE,
+            snap_offer::VERSION,
+            Resource::SnapOffer,
+            snap_offer::ROLES,
+        );
+        server.add_app_global(
+            &mikros_settings_v1::INTERFACE,
+            1,
+            Resource::Settings,
+            settings::APP,
+        );
+
+        server.add_global(&wl_seat::INTERFACE, seat::SEAT_VERSION, Resource::Seat);
+        server.add_global(
+            &wp_cursor_shape_manager_v1::INTERFACE,
+            cursor_shape::VERSION,
+            Resource::CursorShapes,
+        );
+
+        server.add_global(
+            &wl_data_device_manager::INTERFACE,
+            data::VERSION,
+            Resource::DataManager,
+        );
+        server.add_global(
+            &wp_presentation::INTERFACE,
+            presentation::VERSION,
+            Resource::Presentation,
+        );
+
+        server.add_global(
+            &zwp_keyboard_shortcuts_inhibit_manager_v1::INTERFACE,
+            inhibit::VERSION,
+            Resource::InhibitManager,
+        );
+
+        server.add_global(
+            &wp_viewporter::INTERFACE,
+            viewport::VERSION,
+            Resource::Viewporter,
+        );
+        server.add_global(
+            &wp_fractional_scale_manager_v1::INTERFACE,
+            fractional::VERSION,
+            Resource::FractionalManager,
+        );
+
+        server.add_global(
+            &xdg_activation_v1::INTERFACE,
+            activation::VERSION,
+            Resource::Activation,
+        );
+        server.add_global(
+            &wl_subcompositor::INTERFACE,
+            subsurface::VERSION,
+            Resource::Subcompositor,
+        );
+
+        server.add_global(
+            &zwlr_layer_shell_v1::INTERFACE,
+            layer::VERSION,
+            Resource::LayerShell,
+        );
         server
     }
 
@@ -256,7 +561,37 @@ impl Server {
             version,
             resource,
             components_only: resource == Resource::Shell,
+            app: None,
+            roles: &[],
         });
+    }
+
+    /// Adds a global that only a client with one of `roles` sees.
+    pub fn add_role_global(
+        &mut self,
+        interface: &'static Interface,
+        version: u32,
+        resource: Resource,
+        roles: &'static [&'static str],
+    ) {
+        self.add_global(interface, version, resource);
+        if let Some(global) = self.globals.last_mut() {
+            global.roles = roles;
+        }
+    }
+
+    /// Adds a global that only the client of the app `app` sees.
+    pub fn add_app_global(
+        &mut self,
+        interface: &'static Interface,
+        version: u32,
+        resource: Resource,
+        app: &'static str,
+    ) {
+        self.add_global(interface, version, resource);
+        if let Some(global) = self.globals.last_mut() {
+            global.app = Some(app);
+        }
     }
 
     /// Adds a client, and returns its ID.
@@ -266,12 +601,23 @@ impl Server {
         self.next_client
     }
 
-    /// Adds the connection of a shell component of `roles`, which the
-    /// compositor created, and returns its ID.
-    pub fn connect_component(&mut self, roles: Vec<String>) -> ClientId {
+    /// Adds the connection of a shell component of `roles` and `app_id`,
+    /// which the compositor created, and returns its ID.
+    /// A new client whose app ID the session manager vouched for with the
+    /// identity that it forwarded (MIKSPEC-0066.R40).
+    pub fn connect_client(&mut self, app_id: String) -> ClientId {
+        let id = self.connect();
+        if let Some(client) = self.clients.get_mut(&id) {
+            client.app_id = Some(app_id);
+        }
+        id
+    }
+
+    pub fn connect_component(&mut self, roles: Vec<String>, app_id: String) -> ClientId {
         let id = self.connect();
         if let Some(c) = self.clients.get_mut(&id) {
             c.roles = Some(roles);
+            c.app_id = Some(app_id);
         }
         id
     }
@@ -282,12 +628,31 @@ impl Server {
         let releases = &mut self.releases;
         self.surfaces.retain(|_, s| {
             if s.client == client {
-                releases.extend(s.current.release);
+                releases.extend(s.releases());
             }
             s.client != client
         });
         self.regions.retain(|(c, _), _| *c != client);
+
+        self.forget_client_lists(client);
+        self.forget_client_data(client);
+        self.forget_client_fractional(client);
+        self.forget_client_viewports(client);
+        self.forget_client_inhibitors(client);
+        self.forget_client_presentation(client);
+        self.forget_client_subsurfaces(client);
+        self.forget_client_layers(client);
+        self.forget_client_popups(client);
+        self.forget_client_previews(client);
+        self.forget_client_offer(client);
         self.collect(imports);
+    }
+
+    /// How many protocol objects the clients hold in all, and how many
+    /// surfaces and regions there are, which the log of the frames tells.
+    pub fn object_counts(&self) -> (usize, usize, usize) {
+        let objects = self.clients.values().map(|c| c.objects.len()).sum();
+        (objects, self.surfaces.len(), self.regions.len())
     }
 
     pub fn client(&mut self, client: ClientId) -> Option<&mut Client> {
@@ -315,15 +680,18 @@ impl Server {
     ) {
         let mut fds = VecDeque::from(handles);
         let mut rest = bytes;
+
         while !rest.is_empty() {
             if self.clients.get(&client).is_none_or(|c| c.error.is_some()) {
                 return;
             }
+
             match self.message(imports, client, rest, &mut fds) {
                 Ok(after) => rest = after,
                 Err(error) => {
                     if let Some(c) = self.clients.get_mut(&client) {
                         let message = error.message.as_str();
+
                         wl_display::send_error(
                             &mut c.out,
                             DISPLAY,
@@ -333,6 +701,7 @@ impl Server {
                         );
                         c.error = Some(error);
                     }
+
                     return;
                 }
             }
@@ -351,6 +720,7 @@ impl Server {
         let (header, body, rest) = wire::split(bytes).map_err(|e| {
             ProtocolError::invalid_method(DISPLAY, format!("a broken message: {e:?}"))
         })?;
+
         let c = self.clients.get(&client).expect("a dispatched client");
         let Some(object) = c.objects.get(&header.sender) else {
             return Err(ProtocolError::invalid_object(format!(
@@ -360,6 +730,7 @@ impl Server {
         };
         let (interface, version, resource) = (object.interface, object.version, object.resource);
         let name = interface.name;
+
         let message = interface
             .requests
             .get(usize::from(header.opcode))
@@ -370,12 +741,14 @@ impl Server {
                     format!("invalid opcode {} for {name}", header.opcode),
                 )
             })?;
+
         let args = wire::decode(message, body, fds).map_err(|e| {
             ProtocolError::invalid_method(
                 header.sender,
                 format!("invalid arguments for {name}.{}: {e:?}", message.name),
             )
         })?;
+
         let request = Request {
             client,
             object: header.sender,
@@ -383,6 +756,7 @@ impl Server {
             opcode: header.opcode,
         };
         let decoded = |e| ProtocolError::invalid_method(header.sender, format!("{e:?}"));
+
         match resource {
             Resource::Display => self.display(
                 request,
@@ -392,6 +766,7 @@ impl Server {
                 request,
                 wl_registry::Request::decode(header.opcode, args).map_err(decoded)?,
             )?,
+
             Resource::Callback => {}
             Resource::Compositor | Resource::Surface(_) | Resource::Region => {
                 self.surface_request(imports, request, resource, args)?
@@ -400,6 +775,7 @@ impl Server {
             | Resource::Buffer(_)
             | Resource::Timeline(_)
             | Resource::SurfaceSync(_) => self.buffer_request(imports, request, resource, args)?,
+
             Resource::WmBase
             | Resource::Positioner
             | Resource::XdgSurface(_)
@@ -410,6 +786,58 @@ impl Server {
                 self.material_request(request, resource, args)?
             }
             Resource::Panel(id) => self.panel_request(request, id, args)?,
+
+            Resource::Seat | Resource::Pointer | Resource::Keyboard => {
+                self.seat_request(imports, request, resource, args)?
+            }
+            Resource::CursorShapes | Resource::CursorShape => {
+                self.cursor_shape_request(request, resource, args)?
+            }
+            Resource::DataManager
+            | Resource::DataSource
+            | Resource::DataDevice
+            | Resource::DataOffer => self.data_request(request, resource, args)?,
+
+            Resource::Popup(surface) => self.popup_request(request, surface, args)?,
+            Resource::LayerShell | Resource::LayerSurface(_) => {
+                self.layer_request(request, resource, args)?
+            }
+            Resource::Subcompositor | Resource::Subsurface(_) => {
+                self.subsurface_request(imports, request, resource, args)?
+            }
+            Resource::Presentation => self.presentation_request(request, args)?,
+
+            Resource::Feedback => {
+                return Err(ProtocolError::invalid_method(
+                    request.object,
+                    "feedback has no requests",
+                ));
+            }
+            Resource::InhibitManager | Resource::Inhibitor(_) => {
+                self.inhibit_request(request, resource, args)?
+            }
+            Resource::Viewporter | Resource::Viewport(_) => {
+                self.viewport_request(request, resource, args)?
+            }
+
+            Resource::FractionalManager | Resource::FractionalScale(_) => {
+                self.fractional_request(request, resource, args)?
+            }
+            Resource::ToplevelList | Resource::ToplevelHandle(_) => {
+                self.toplevel_request(request, resource, args)?
+            }
+            Resource::Activation | Resource::ActivationToken => {
+                self.activation_request(request, resource, args)?
+            }
+
+            Resource::Settings => self.settings_request(imports, request, args)?,
+            Resource::WindowButtons | Resource::ToplevelButtons(_) => {
+                self.window_buttons_request(request, resource, args)?
+            }
+            Resource::SnapOffer => self.snap_offer_request(request, args)?,
+            Resource::PreviewManager | Resource::Preview => {
+                self.window_preview_request(request, resource, args)?
+            }
             Resource::Theme => {
                 return Err(ProtocolError::invalid_method(
                     header.sender,
@@ -430,21 +858,21 @@ impl Server {
             .clients
             .get_mut(&request.client)
             .expect("a dispatched client");
+
         match decoded {
             wl_display::Request::Sync { callback } => {
                 c.create(callback, &wl_callback::INTERFACE, 1, Resource::Callback)?;
                 wl_callback::send_done(&mut c.out, callback.0, serial);
                 c.destroy(callback.0);
             }
+
             wl_display::Request::GetRegistry { registry } => {
                 c.create(registry, &wl_registry::INTERFACE, 1, Resource::Registry)?;
-                let component = c.roles.is_some();
-                for global in self
-                    .globals
-                    .iter()
-                    .filter(|g| component || !g.components_only)
-                {
+                let offered: Vec<&Global> =
+                    self.globals.iter().filter(|g| g.offered_to(c)).collect();
+                for global in offered {
                     let name = global.interface.name;
+
                     wl_registry::send_global(
                         &mut c.out,
                         registry.0,
@@ -469,29 +897,30 @@ impl Server {
             id_version,
             id,
         } = decoded;
-        let component = self
-            .clients
-            .get(&request.client)
-            .is_some_and(|c| c.roles.is_some());
+
+        let client = self.clients.get(&request.client);
         let global = self
             .globals
             .iter()
-            .filter(|g| component || !g.components_only)
+            .filter(|g| client.is_some_and(|c| g.offered_to(c)))
             .find(|g| g.name == name && g.interface.name == id_interface)
             .ok_or_else(|| {
                 ProtocolError::invalid_object(format!("invalid global {id_interface} ({name})"))
             })?;
+
         if id_version == 0 || id_version > global.version {
             return Err(ProtocolError::invalid_object(format!(
                 "invalid version {id_version} of {id_interface}"
             )));
         }
+
         let (interface, resource) = (global.interface, global.resource);
         let c = self
             .clients
             .get_mut(&request.client)
             .expect("a dispatched client");
         c.create(id, interface, id_version, resource)?;
+
         if resource == Resource::BufferFactory {
             mikros_buffer_v1::send_device(&mut c.out, id.0, &self.buffer_device);
             for &(format, modifier) in &self.buffer_formats {
@@ -500,11 +929,28 @@ impl Server {
             }
             mikros_buffer_v1::send_done(&mut c.out, id.0);
         }
+
         if resource == Resource::Output {
             self.describe_output(request.client, id.0, id_version);
         }
+        if resource == Resource::Presentation {
+            self.send_presentation_clock(request.client, id.0);
+        }
+
+        if resource == Resource::Seat {
+            self.describe_seat(request.client, id.0, id_version);
+        }
         if resource == Resource::Theme {
             self.send_theme(request.client, id.0);
+        }
+        if resource == Resource::Settings {
+            self.send_settings(request.client, id.0);
+        }
+        if resource == Resource::Shell && self.client_mut(request).has_role("taskbar") {
+            self.send_taskbar_form(request.client, id.0);
+        }
+        if resource == Resource::Shell && self.client_mut(request).has_role("desktop") {
+            self.send_wallpaper_name(request.client, id.0);
         }
         Ok(())
     }
@@ -543,6 +989,10 @@ pub(crate) mod tests {
         pub dropped_buffers: Vec<BufferId>,
         pub dropped_timelines: Vec<TimelineId>,
         pub wallpapers: Vec<BufferId>,
+        /// The user's settings files by name, and the files whose writing
+        /// and removal fail.
+        pub files: BTreeMap<&'static str, String>,
+        pub failing: Vec<&'static str>,
     }
 
     impl Imports for FakeImports {
@@ -567,6 +1017,31 @@ pub(crate) mod tests {
         fn set_wallpaper(&mut self, buffer: BufferId) -> bool {
             self.wallpapers.push(buffer);
             true
+        }
+
+        fn memory(&mut self, _: &[u8]) -> Option<Fd> {
+            self.next += 1;
+            Some(Fd(self.next as u32))
+        }
+
+        fn read_settings(&mut self, file: crate::settings::File) -> Option<String> {
+            self.files.get(file.name()).cloned()
+        }
+
+        fn write_settings(&mut self, file: crate::settings::File, text: &str) -> bool {
+            let fails = self.failing.contains(&file.name());
+            if !fails {
+                self.files.insert(file.name(), text.to_owned());
+            }
+            !fails
+        }
+
+        fn remove_settings(&mut self, file: crate::settings::File) -> bool {
+            let fails = self.failing.contains(&file.name());
+            if !fails {
+                self.files.remove(file.name());
+            }
+            !fails
         }
     }
 
@@ -596,9 +1071,11 @@ pub(crate) mod tests {
         ) -> Vec<(ObjectId, u16, Vec<Arg>)> {
             let c = server.client(self.id).unwrap();
             let mut all = Vec::new();
+
             while let Some((bytes, fds)) = c.out.take() {
                 let mut fds = VecDeque::from(fds);
                 let mut rest = bytes.as_slice();
+
                 while !rest.is_empty() {
                     let (header, body, after) = wire::split(rest).unwrap();
                     let message = &events(header.sender)[usize::from(header.opcode)];
@@ -607,6 +1084,7 @@ pub(crate) mod tests {
                         header.opcode,
                         wire::decode(message, body, &mut fds).unwrap(),
                     ));
+
                     rest = after;
                 }
             }
@@ -641,6 +1119,7 @@ pub(crate) mod tests {
                 .iter()
                 .find(|g| g.interface.name == interface.name)
                 .unwrap();
+
             let args = vec![
                 Arg::Uint(global.name),
                 Arg::Untyped {
@@ -658,6 +1137,7 @@ pub(crate) mod tests {
         let mut server = Server::new();
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 0, vec![Arg::NewId(NewId(2))]);
+
         let events = client.events(&mut server, &|id| match id {
             1 => &wl_display::EVENTS,
             _ => &wl_callback::EVENTS,
@@ -669,12 +1149,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn knows_the_app_id_of_a_client_that_the_session_manager_forwarded() {
+        let mut server = Server::new();
+        let id = server.connect_client("org.example.app".into());
+        let client = server.client(id).unwrap();
+        assert_eq!(client.app_id.as_deref(), Some("org.example.app"));
+        assert!(client.roles.is_none());
+    }
+
+    #[test]
     fn lists_and_binds_the_globals() {
         let mut server = Server::new();
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         let events = client.events(&mut server, &|_| &wl_registry::EVENTS);
         let names: Vec<&Arg> = events.iter().map(|e| &e.2[1]).collect();
+
         assert_eq!(
             names,
             [
@@ -683,13 +1173,76 @@ pub(crate) mod tests {
                 &Arg::String(Some("mikros_buffer_v1".into())),
                 &Arg::String(Some("wl_output".into())),
                 &Arg::String(Some("mikros_material_v1".into())),
-                &Arg::String(Some("mikros_theme_v1".into()))
+                &Arg::String(Some("mikros_theme_v1".into())),
+                &Arg::String(Some("mikros_window_buttons_v1".into())),
+                &Arg::String(Some("wl_seat".into())),
+                &Arg::String(Some("wp_cursor_shape_manager_v1".into())),
+                &Arg::String(Some("wl_data_device_manager".into())),
+                &Arg::String(Some("wp_presentation".into())),
+                &Arg::String(Some("zwp_keyboard_shortcuts_inhibit_manager_v1".into())),
+                &Arg::String(Some("wp_viewporter".into())),
+                &Arg::String(Some("wp_fractional_scale_manager_v1".into())),
+                &Arg::String(Some("xdg_activation_v1".into())),
+                &Arg::String(Some("wl_subcompositor".into())),
+                &Arg::String(Some("zwlr_layer_shell_v1".into()))
             ]
         );
+
         client.bind(&mut server, 2, &wl_compositor::INTERFACE, 3);
         assert_eq!(client.error(&mut server), None);
         let object = server.client(client.id).unwrap().object(3).unwrap();
         assert_eq!((object.version, object.resource), (6, Resource::Compositor));
+    }
+
+    #[test]
+    fn offers_a_global_of_roles_only_to_a_client_with_one() {
+        const ROLES: &[&str] = &["taskbar", "switcher"];
+        let mut server = Server::new();
+        server.add_role_global(&mikros_theme_v1::INTERFACE, 1, Resource::Theme, ROLES);
+        server.globals.last_mut().unwrap().name = 99;
+
+        let listed = |server: &mut Server, id: ClientId| {
+            let client = TestClient {
+                id,
+                imports: Default::default(),
+            };
+            client.send(server, 1, 1, vec![Arg::NewId(NewId(2))]);
+            let events = client.events(server, &|_| &wl_registry::EVENTS);
+            events.iter().filter(|e| e.2[0] == Arg::Uint(99)).count()
+        };
+
+        let plain = server.connect();
+        let app = server.connect_client("org.example.app".into());
+        let other = server.connect_component(vec!["desktop".into()], "a".into());
+        let bare = server.connect_component(vec![], "b".into());
+        let taskbar = server.connect_component(vec!["taskbar".into()], "c".into());
+        let switcher = server.connect_component(vec!["x".into(), "switcher".into()], "d".into());
+
+        for id in [plain, app, other, bare] {
+            assert_eq!(listed(&mut server, id), 0);
+        }
+        for id in [taskbar, switcher] {
+            assert_eq!(listed(&mut server, id), 1);
+        }
+
+        // A client that does not see it cannot bind it either.
+        let client = TestClient {
+            id: other,
+            imports: Default::default(),
+        };
+        let args = vec![
+            Arg::Uint(99),
+            Arg::Untyped {
+                interface: "mikros_theme_v1".into(),
+                version: 1,
+                id: NewId(3),
+            },
+        ];
+        client.send(&mut server, 2, 0, args);
+        assert_eq!(
+            client.error(&mut server),
+            Some(wl_display::error::INVALID_OBJECT)
+        );
     }
 
     #[test]
@@ -698,6 +1251,7 @@ pub(crate) mod tests {
         // An object that does not exist.
         let client = TestClient::new(&mut server);
         client.send(&mut server, 9, 0, vec![]);
+
         assert_eq!(
             client.error(&mut server),
             Some(wl_display::error::INVALID_OBJECT)
@@ -705,6 +1259,7 @@ pub(crate) mod tests {
         let events = client.events(&mut server, &|_| &wl_display::EVENTS);
         assert_eq!(events[0].0, 1);
         assert_eq!(events[0].2[0], Arg::Object(Some(1)));
+
         // An opcode that the interface lacks.
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 7, vec![]);
@@ -712,6 +1267,7 @@ pub(crate) mod tests {
             client.error(&mut server),
             Some(wl_display::error::INVALID_METHOD)
         );
+
         // A new ID in use, a global that does not exist, and a version
         // beyond the global's.
         let client = TestClient::new(&mut server);
@@ -720,6 +1276,7 @@ pub(crate) mod tests {
             client.error(&mut server),
             Some(wl_display::error::INVALID_OBJECT)
         );
+
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
         let bind = |name, version| {
@@ -727,18 +1284,21 @@ pub(crate) mod tests {
                 Arg::Uint(name),
                 Arg::Untyped {
                     interface: "wl_compositor".into(),
+
                     version,
                     id: NewId(3),
                 },
             ]
         };
         client.send(&mut server, 2, 0, bind(9, 1));
+
         assert_eq!(
             client.error(&mut server),
             Some(wl_display::error::INVALID_OBJECT)
         );
         let client = TestClient::new(&mut server);
         client.send(&mut server, 1, 1, vec![Arg::NewId(NewId(2))]);
+
         client.send(&mut server, 2, 0, bind(1, 7));
         assert_eq!(
             client.error(&mut server),

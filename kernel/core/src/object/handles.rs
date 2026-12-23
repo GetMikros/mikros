@@ -26,11 +26,54 @@ fn next_generation(generation: u32) -> u32 {
     }
 }
 
-/// What a handle refers to.
-#[derive(Clone)]
+/// What a handle refers to. The rights are those the entry was made
+/// with: an entry of a paged memory object without the right `MANAGE` is a
+/// use of the object for as long as it exists, so a new entry is made to
+/// change them, and one is made before the old one is dropped.
 pub struct Entry {
     pub object: Arc<dyn Object>,
     pub rights: u32,
+    /// Whether the entry is counted as a use of its object.
+    counted: bool,
+}
+
+impl Entry {
+    pub fn new(object: Arc<dyn Object>, rights: u32) -> Entry {
+        // An entry of a paged memory object is a use of it, unless it has
+        // the right `MANAGE`.
+        let mem =
+            memory_object_of(&object).filter(|m| m.is_paged() && rights & rights::MANAGE == 0);
+        let counted = mem.is_some();
+
+        if let Some(mem) = mem {
+            mem.use_begin();
+        }
+        Entry {
+            object,
+            rights,
+            counted,
+        }
+    }
+}
+
+impl Clone for Entry {
+    fn clone(&self) -> Entry {
+        Entry::new(self.object.clone(), self.rights)
+    }
+}
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        let mem = memory_object_of(&self.object).filter(|_| self.counted);
+        if let Some(mem) = mem {
+            mem.use_end();
+        }
+    }
+}
+
+/// The object behind `object`, if it is a memory object.
+fn memory_object_of(object: &Arc<dyn Object>) -> Option<&crate::memory_object::MemoryObject> {
+    (&**object as &dyn core::any::Any).downcast_ref::<crate::memory_object::MemoryObject>()
 }
 
 struct Slot {
@@ -104,11 +147,13 @@ impl HandleTable {
             let Some(slot) = self.slots.pop() else {
                 break;
             };
+
             if slot.entry.is_some() {
                 self.count -= 1;
             }
             drop(slot);
         }
+
         if self.slots.is_empty() {
             self.free = VecDeque::new();
             return true;
@@ -132,6 +177,7 @@ impl HandleTable {
         if self.closed {
             return Err(Error::BadState);
         }
+
         if self.count >= HANDLE_LIMIT {
             return Err(Error::NoResources);
         }
@@ -141,6 +187,7 @@ impl HandleTable {
                 if let Some(budget) = budget {
                     budget.charge_kernel(SLOT_COST)?;
                 }
+
                 let reserved = self.slots.try_reserve(1).is_ok()
                     // The free list gets room for every slot now, so that
                     // closing a handle never needs memory.
@@ -148,12 +195,14 @@ impl HandleTable {
                         .free
                         .try_reserve(self.slots.len() + 1 - self.free.len())
                         .is_ok();
+
                 if !reserved {
                     if let Some(budget) = budget {
                         budget.release_kernel(SLOT_COST);
                     }
                     return Err(Error::NoMemory);
                 }
+
                 self.slots.push(Slot {
                     generation: 1,
                     entry: None,
@@ -162,8 +211,9 @@ impl HandleTable {
                 self.slots.len() - 1
             }
         };
+
         let slot = &mut self.slots[index];
-        slot.entry = Some(Entry { object, rights });
+        slot.entry = Some(Entry::new(object, rights));
         self.count += 1;
         Ok(value(index, slot.generation))
     }
@@ -196,6 +246,7 @@ impl HandleTable {
         required: u32,
     ) -> Result<&Entry, Error> {
         let entry = self.get(handle)?;
+
         let kind = entry.object.header().kind();
         if !accepted.is_empty() && !accepted.contains(&kind) {
             return Err(Error::WrongType);
@@ -258,6 +309,7 @@ impl HandleTable {
         } else {
             rights
         };
+
         if rights & !source != 0 {
             return Err(Error::InvalidArgs);
         }
@@ -273,6 +325,7 @@ impl HandleTable {
         budget: Option<&Arc<Budget>>,
     ) -> Result<Handle, Error> {
         let entry = self.check(handle, &[], rights::DUPLICATE)?;
+
         let rights = Self::derived(entry.rights, rights)?;
         let object = entry.object.clone();
         self.insert(object, rights, budget)
@@ -282,11 +335,18 @@ impl HandleTable {
     /// `handle` stays open when `rights` is not a subset of its rights.
     pub fn replace(&mut self, handle: Handle, rights: u32) -> Result<Handle, Error> {
         let i = self.index(handle)?;
-        let rights = Self::derived(self.slots[i].entry.as_ref().ok_or(Error::BadHandle)?.rights, rights)?;
+        let (object, old_rights) = {
+            let entry = self.slots[i].entry.as_ref().ok_or(Error::BadHandle)?;
+            (entry.object.clone(), entry.rights)
+        };
+        let rights = Self::derived(old_rights, rights)?;
+        // Create the new entry before dropping the old one so a paged
+        // memory object keeps a use across the replacement.
+        let new_entry = Entry::new(object, rights);
         let slot = &mut self.slots[i];
         slot.generation = next_generation(slot.generation);
-        let entry = slot.entry.as_mut().ok_or(Error::BadHandle)?;
-        entry.rights = rights;
+        let old = slot.entry.replace(new_entry);
+        drop(old);
         Ok(value(i, slot.generation))
     }
 
@@ -301,6 +361,7 @@ impl HandleTable {
         publish: impl FnOnce(Handle) -> Result<(), Error>,
     ) -> Result<Handle, Error> {
         let added = self.slots.len();
+
         let new = self.duplicate(handle, rights, budget)?;
         self.keep_if_published(new, added, publish)
     }
@@ -316,6 +377,7 @@ impl HandleTable {
         publish: impl FnOnce(Handle) -> Result<(), Error>,
     ) -> Result<Handle, Error> {
         let added = self.slots.len();
+
         let new = self.insert(object, rights, budget)?;
         self.keep_if_published(new, added, publish)
     }
@@ -330,6 +392,7 @@ impl HandleTable {
         publish: impl FnOnce(&[Handle]) -> Result<(), Error>,
     ) -> Result<(), Error> {
         assert!(entries.len() <= N);
+
         let added = self.slots.len();
         let mut handles = [HANDLE_INVALID; N];
         let mut inserted = 0;
@@ -340,10 +403,12 @@ impl HandleTable {
             }
             publish(&handles[..inserted])
         })();
+
         if let Err(e) = result {
             for &handle in handles[..inserted].iter().rev() {
                 self.rollback(handle, added);
             }
+
             return Err(e);
         }
         Ok(())
@@ -374,13 +439,20 @@ impl HandleTable {
         publish: impl FnOnce(Handle) -> Result<(), Error>,
     ) -> Result<Handle, Error> {
         let i = self.index(handle)?;
-        let rights = Self::derived(self.slots[i].entry.as_ref().ok_or(Error::BadHandle)?.rights, rights)?;
+        let (object, old_rights) = {
+            let entry = self.slots[i].entry.as_ref().ok_or(Error::BadHandle)?;
+            (entry.object.clone(), entry.rights)
+        };
+        let rights = Self::derived(old_rights, rights)?;
         let next = value(i, next_generation(self.slots[i].generation));
         publish(next)?;
+        // Create the new entry before dropping the old one so a paged
+        // memory object keeps a use across the replacement.
+        let new_entry = Entry::new(object, rights);
         let slot = &mut self.slots[i];
         slot.generation = next_generation(slot.generation);
-        let entry = slot.entry.as_mut().ok_or(Error::BadHandle)?;
-        entry.rights = rights;
+        let old = slot.entry.replace(new_entry);
+        drop(old);
         let new = value(i, slot.generation);
         debug_assert_eq!(new, next);
         Ok(new)
@@ -409,6 +481,7 @@ mod tests {
             t.duplicate_then(a, rights::READ, None, fail),
             Err(Error::InvalidArgs)
         );
+
         assert_eq!(t.len(), 1);
         let mut seen = 0;
         let d = t.duplicate_then(a, rights::READ, None, |h| {
@@ -427,6 +500,7 @@ mod tests {
             t.replace_then(a, rights::WRITE, |_| Ok(())),
             Err(Error::InvalidArgs)
         );
+
         let r = t.replace_then(a, rights::READ, |h| {
             seen = h;
             Ok(())
@@ -446,6 +520,7 @@ mod tests {
         let handles: std::vec::Vec<Handle> = (0..5)
             .map(|_| t.insert(object.clone(), 0, Some(&owner)).unwrap())
             .collect();
+
         t.close(handles[1]).unwrap();
         assert!(!t.destroy_some(2));
         assert_eq!((t.len(), Arc::strong_count(&object)), (2, 3));
@@ -478,10 +553,8 @@ mod tests {
             let free = t.free.clone();
             let count = t.len();
             let charged = kernel_used(&owner);
-            let entries = core::array::from_fn::<_, 4, _>(|_| Entry {
-                object: event(),
-                rights: rights::READ,
-            });
+            let entries = core::array::from_fn::<_, 4, _>(|_| Entry::new(event(), rights::READ));
+
             for _ in 0..8 {
                 assert_eq!(
                     t.insert_many_then::<4>(&entries, Some(&small), |_| {
@@ -492,6 +565,7 @@ mod tests {
                 assert_eq!((t.slots.len(), t.len()), (slots, count));
                 assert_eq!(t.free, free);
                 assert_eq!(kernel_used(&small), 0);
+
                 assert_eq!(kernel_used(&owner), charged);
                 assert_eq!(kernel_used(&root), charged);
                 assert_eq!(t.get(live).unwrap().rights, rights::READ);
@@ -502,6 +576,7 @@ mod tests {
                     assert_eq!(Arc::strong_count(&entry.object), 1);
                 }
             }
+
             drop(t);
             assert_eq!(kernel_used(&root), 0);
         }
@@ -516,6 +591,7 @@ mod tests {
             let mut t = HandleTable::new();
             let live = t.insert(event(), rights::WAIT, Some(&owner)).unwrap();
             let mut old = [HANDLE_INVALID; 3];
+
             for h in &mut old[..reused] {
                 *h = t.insert(event(), 0, Some(&owner)).unwrap();
             }
@@ -525,10 +601,8 @@ mod tests {
             let free = t.free.clone();
             let slots = t.slots.len();
             let charged = kernel_used(&owner);
-            let entries = core::array::from_fn::<_, 3, _>(|_| Entry {
-                object: event(),
-                rights: rights::READ,
-            });
+            let entries = core::array::from_fn::<_, 3, _>(|_| Entry::new(event(), rights::READ));
+
             for _ in 0..8 {
                 let mut seen = [HANDLE_INVALID; 3];
                 assert_eq!(
@@ -539,12 +613,14 @@ mod tests {
                     }),
                     Err(Error::InvalidArgs)
                 );
+
                 assert_eq!((t.slots.len(), t.len()), (slots, 1));
                 assert_eq!(t.free, free);
                 assert_eq!(kernel_used(&batch), 0);
                 assert_eq!(kernel_used(&owner), charged);
                 assert_eq!(kernel_used(&root), charged);
                 assert_eq!(t.get(live).unwrap().rights, rights::WAIT);
+
                 for h in seen {
                     assert_eq!(t.get(h).err(), Some(Error::BadHandle));
                 }
@@ -561,6 +637,7 @@ mod tests {
                     );
                 }
             }
+
             drop(t);
             assert_eq!(kernel_used(&root), 0);
         }
@@ -574,15 +651,10 @@ mod tests {
         let old = t.insert(event(), 0, Some(&root)).unwrap();
         t.close(old).unwrap();
         let entries = [
-            Entry {
-                object: event(),
-                rights: rights::READ,
-            },
-            Entry {
-                object: event(),
-                rights: rights::WRITE,
-            },
+            Entry::new(event(), rights::READ),
+            Entry::new(event(), rights::WRITE),
         ];
+
         let mut seen = [HANDLE_INVALID; 2];
         assert_eq!(
             t.insert_many_then::<4>(&entries, Some(&root), |handles| {
@@ -591,12 +663,14 @@ mod tests {
             }),
             Ok(())
         );
+
         assert_eq!((t.len(), t.slots.len(), t.free.len()), (3, 3, 0));
         assert_eq!(kernel_used(&root), 3 * SLOT_COST);
         assert_eq!(t.get(live).unwrap().rights, rights::WAIT);
         assert_eq!(t.get(old).err(), Some(Error::BadHandle));
         assert_ne!(seen[0], old);
         assert_eq!(seen[0] >> GENERATION_BITS, old >> GENERATION_BITS);
+
         for (handle, entry) in seen.into_iter().zip(&entries) {
             let installed = t.get(handle).unwrap();
             assert_eq!(installed.rights, entry.rights);
@@ -619,6 +693,7 @@ mod tests {
             }),
             Ok(())
         );
+
         assert_eq!(calls, 1);
         assert!(t.is_empty());
         assert!(t.slots.is_empty());
@@ -632,6 +707,7 @@ mod tests {
         assert_ne!(a, HANDLE_INVALID);
         t.close(a).unwrap();
         assert_eq!(t.get(a).err(), Some(Error::BadHandle));
+
         let b = t.insert(event(), 0, None).unwrap();
         assert_eq!(b >> GENERATION_BITS, a >> GENERATION_BITS);
         assert_ne!(b, a);
@@ -684,6 +760,7 @@ mod tests {
             t.check(h + 1, &timer, rights::SIGNAL).err(),
             Some(Error::BadHandle)
         );
+
         assert_eq!(
             t.check(h, &timer, rights::SIGNAL).err(),
             Some(Error::WrongType)
@@ -729,6 +806,7 @@ mod tests {
             t.duplicate(handles[0], rights::SAME_RIGHTS, None),
             Err(Error::NoResources)
         );
+
         // Replacing works on a full table.
         let r = t.replace(handles[0], 0).unwrap();
         assert_eq!(Arc::strong_count(&object), HANDLE_LIMIT + 1);
@@ -749,6 +827,7 @@ mod tests {
         let mut t = HandleTable::new();
         let a = t.insert(event(), rights::DUPLICATE, Some(&small)).unwrap();
         assert_eq!(used(&small), SLOT_COST);
+
         assert_eq!(
             t.duplicate(a, rights::SAME_RIGHTS, Some(&small)),
             Err(Error::NoResources)
@@ -759,6 +838,7 @@ mod tests {
             t.duplicate_then(a, rights::SAME_RIGHTS, Some(&other), fail),
             Err(Error::InvalidArgs)
         );
+
         assert_eq!(
             t.insert_then(event(), 0, Some(&other), fail),
             Err(Error::InvalidArgs)
@@ -766,6 +846,7 @@ mod tests {
         assert_eq!((used(&other), t.len()), (0, 1));
         let b = t.duplicate(a, rights::SAME_RIGHTS, Some(&other)).unwrap();
         assert_eq!(used(&other), SLOT_COST);
+
         // A freed slot is reused without a new charge.
         t.close(b).unwrap();
         t.insert(event(), 0, Some(&small)).unwrap();

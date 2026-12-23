@@ -45,6 +45,7 @@ pub fn destroyed(count: usize) {
     if total < DESTROY_STEP || !none_held() || crate::arch::handling_interrupt() {
         return;
     }
+
     cpu.destroyed.store(0, Ordering::Relaxed);
     let hook = PREEMPT_HOOK.load(Ordering::Acquire);
     if hook != 0 {
@@ -103,6 +104,7 @@ impl<T> SpinLock<T> {
     fn spin(&self) -> Guard<'_, T> {
         #[cfg(feature = "diag")]
         let mut wait = Wait::default();
+
         while self
             .locked
             .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
@@ -115,6 +117,7 @@ impl<T> SpinLock<T> {
                 wait.turn(self);
             }
         }
+
         #[cfg(feature = "diag")]
         self.taken();
         crate::cpu::this()
@@ -149,6 +152,7 @@ impl<T> SpinLock<T> {
                 // held must still come after it.
                 #[cfg(lock_check)]
                 crate::lock_order::acquire(self.class, crate::lock_order::Check::None);
+
                 #[cfg(feature = "diag")]
                 self.taken();
                 crate::cpu::this()
@@ -181,18 +185,21 @@ impl Wait {
         if self.turns % Self::TURNS != 0 {
             return;
         }
+
         let now = crate::arch::monotonic_now();
         let since = *self.since.get_or_insert(now);
         if now.saturating_sub(since) < Self::LIMIT {
             return;
         }
         let at = lock.taken_at.load(Ordering::Relaxed);
+
         // SAFETY: `taken` stores only `&'static Location`s.
         match unsafe { at.as_ref() } {
             Some(at) => panic!(
                 "waited 5 s for the spin lock of class {}, which its holder took at {at}",
                 lock.class.name()
             ),
+
             None => panic!(
                 "waited 5 s for the spin lock of class {}, which was never taken",
                 lock.class.name()
@@ -238,6 +245,7 @@ mod tests {
     #[test]
     fn serializes_access() {
         let counter = SpinLock::new(crate::lock_order::TEST, 0u64);
+
         std::thread::scope(|s| {
             for _ in 0..4 {
                 s.spawn(|| {
@@ -257,6 +265,7 @@ mod tests {
         crate::arch::mock::set_now(0);
         let lock = SpinLock::new(crate::lock_order::TEST, ());
         let (held, line) = (lock.lock(), line!());
+
         std::thread::scope(|s| {
             let waiter = s.spawn(|| drop(lock.lock()));
             // The waiter reads the clock after its first turns.
@@ -267,6 +276,7 @@ mod tests {
             assert!(message.starts_with("waited 5 s for the spin lock of class TEST"));
             assert!(message.contains(&format!("sync.rs:{line}:")), "{message}");
         });
+
         drop(held);
     }
 }

@@ -23,11 +23,13 @@ fuzz_target!(|ops: Vec<Op>| {
     let mut ends = [Some(a), Some(b)];
     let mut queued: [VecDeque<u8>; 2] = Default::default();
     let mut next = 0u8;
+
     for op in ops.iter().take(256) {
         match *op {
             Op::Write { from, len, repeat } => {
                 let (from, to) = (usize::from(from), usize::from(!from));
                 let Some(end) = &ends[from] else { continue };
+
                 for _ in 0..=repeat % 8 {
                     let bytes: Vec<u8> = (0..usize::from(len) * 2)
                         .map(|_| {
@@ -36,6 +38,7 @@ fuzz_target!(|ops: Vec<Op>| {
                         })
                         .collect();
                     let room = QUEUE_BYTES - queued[to].len();
+
                     let expected = if ends[to].is_none() {
                         Err(Error::PeerClosed)
                     } else if room == 0 || (bytes.len() <= ATOMIC_WRITE && bytes.len() > room) {
@@ -43,12 +46,14 @@ fuzz_target!(|ops: Vec<Op>| {
                     } else {
                         Ok(bytes.len().min(room))
                     };
+
                     assert_eq!(end.write(&bytes), expected);
                     if let Ok(n) = expected {
                         queued[to].extend(&bytes[..n]);
                     }
                 }
             }
+
             Op::Read { at, max, consume } => {
                 let at = usize::from(at);
                 let Some(end) = &ends[at] else { continue };
@@ -60,6 +65,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     assert_eq!(result, Err(if closed { Error::PeerClosed } else { Error::ShouldWait }));
                     continue;
                 }
+
                 let n = result.unwrap();
                 assert_eq!(n, buf.len().min(queued[at].len()));
                 assert!(buf[..n].iter().eq(queued[at].iter().take(n)));
@@ -67,10 +73,12 @@ fuzz_target!(|ops: Vec<Op>| {
                     queued[at].drain(..n);
                 }
             }
+
             Op::Close { which } => {
                 ends[usize::from(which)] = None;
             }
         }
+
         for side in 0..2 {
             let Some(end) = &ends[side] else { continue };
             let s = end.header().signals();

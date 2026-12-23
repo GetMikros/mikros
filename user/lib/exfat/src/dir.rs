@@ -90,9 +90,11 @@ impl Iterator for Sets<'_> {
         loop {
             let at = self.slot.checked_mul(ENTRY)?;
             let e = self.bytes.get(at..at + ENTRY)?;
+
             match e[0] {
                 // The walk stays at the end entry.
                 entry::END => return None,
+
                 entry::FILE => {
                     let slot = self.slot;
                     match entry::parse(&self.bytes[at..]) {
@@ -105,6 +107,7 @@ impl Iterator for Sets<'_> {
                         None => self.slot += 1,
                     }
                 }
+
                 _ => self.slot += 1,
             }
         }
@@ -154,6 +157,7 @@ impl<D: Device> Volume<D> {
         let at = self.entry_at(dir, slot)?;
         self.disk.read(at, &mut file)?;
         let count = usize::from(file[1]) + 1;
+
         let mut set = vec![0u8; count * ENTRY];
         for (i, e) in set.chunks_mut(ENTRY).enumerate() {
             let at = self.entry_at(dir, slot + i as u32)?;
@@ -174,6 +178,7 @@ impl<D: Device> Volume<D> {
             return Err(Error::Io);
         }
         let mut places = Vec::with_capacity(count);
+
         let mut set = vec![0u8; count * ENTRY];
         for (i, e) in set.chunks_mut(ENTRY).enumerate() {
             let at = self.entry_at(node.parent, node.slot + i as u32)?;
@@ -199,6 +204,7 @@ impl<D: Device> Volume<D> {
             };
             self.dirs.insert(set.first_cluster, place);
         }
+
         Node {
             name: set.name(),
             parent: dir,
@@ -214,6 +220,7 @@ impl<D: Device> Volume<D> {
         let bytes = self.dir_bytes(dir)?;
         let mut sets = Sets::new(&bytes, from as usize);
         let mut nodes = Vec::new();
+
         while nodes.len() < max {
             let Some((slot, set)) = sets.next() else {
                 break;

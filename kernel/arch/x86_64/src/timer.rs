@@ -49,6 +49,7 @@ pub fn init() {
     let deadline = tsc_deadline();
     DEADLINE_MODE.store(deadline, Ordering::Relaxed);
     apic::write(INITIAL_COUNT, 0);
+
     let mode = if deadline { MODE_TSC_DEADLINE } else { 0 };
     apic::write(LVT_TIMER, mode | u32::from(TIMER_VECTOR));
     apic::write(DIVIDE, DIVIDE_BY_1);
@@ -68,6 +69,7 @@ fn ticks(ns: u64, hz: u64) -> u64 {
 /// end of the range, before the deadline.
 pub fn arm(deadline: i64) {
     let wait = u64::try_from(deadline.saturating_sub(crate::time::now())).unwrap_or(0);
+
     if DEADLINE_MODE.load(Ordering::Relaxed) {
         let at = rdtsc().saturating_add(ticks(wait, crate::time::tsc_hz()).max(1));
         // SAFETY: the MSR exists in TSC-deadline mode, and writing it only

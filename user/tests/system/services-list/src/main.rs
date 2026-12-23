@@ -38,6 +38,7 @@ fn services(s: &Own) -> Result<ServicesClient> {
         what: "making a channel",
         status: 0,
     })?;
+
     let connected = s.services().connect(
         "mikros.service.Services".into(),
         None,
@@ -72,6 +73,7 @@ fn lists_services(s: &Own) -> Result {
     ensure("sorted names", names.windows(2).all(|w| w[0] < w[1]))?;
     let named = |name: &str| entries.iter().find(|e| e.name == name);
     let log = named("logsvc");
+
     ensure(
         "the log service running",
         log.is_some_and(|e| e.state == ServiceState::Running && e.pid != 0 && !e.on_demand),
@@ -80,6 +82,7 @@ fn lists_services(s: &Own) -> Result {
         "the terminal service on demand",
         named("termsvc").is_some_and(|e| e.on_demand),
     )?;
+
     let consistent = entries
         .iter()
         .all(|e| (e.state == ServiceState::Running) == (e.pid != 0));
@@ -106,12 +109,14 @@ fn control_needs_its_permission(s: &Own) -> Result {
         what: "making a channel",
         status: 0,
     })?;
+
     let connected = s.services().connect(
         "mikros.service.ServiceControl".into(),
         None,
         server.into_handle(),
         FOREVER,
     );
+
     ensure("connecting", matches!(connected, Ok(Ok(_))))?;
     let stopped = ServiceControlClient::new(client).stop("logsvc".into(), FOREVER);
     ensure(

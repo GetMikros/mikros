@@ -17,6 +17,7 @@ const BATCH: usize = 32;
 pub async fn serve(log: Rc<Log>, end: ServerEnd<Reader>, reactor: Reactor, spawner: Spawner) {
     let server = Rc::new(ReaderAsyncServer::new(end, reactor));
     let following = Rc::new(Cell::new(false));
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -25,6 +26,7 @@ pub async fn serve(log: Rc<Log>, end: ServerEnd<Reader>, reactor: Reactor, spawn
                 let records = log.after(read.after, max);
                 responder.reply(s, ReaderReadResponse { records })
             }
+
             ReaderRequest::Follow(_, responder) => {
                 if !following.replace(true) {
                     let from = log.latest();
@@ -45,6 +47,7 @@ async fn follow(log: Rc<Log>, server: Rc<ReaderAsyncServer>, mut from: u64) {
             return;
         }
         let records = log.after(from, BATCH);
+
         let Some(last) = records.last() else {
             // Records that came were dropped before they could be sent.
             from = log.latest();

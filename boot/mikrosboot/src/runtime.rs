@@ -44,9 +44,11 @@ pub fn virtual_map(map: &mut [u8], descriptor_size: usize) -> Option<usize> {
     if descriptor_size < MIN_DESCRIPTOR_SIZE {
         return None;
     }
+
     if !map.chunks_exact(descriptor_size).all(fits) {
         return None;
     }
+
     let count = map.len() / descriptor_size;
     let mut kept = 0;
     for i in 0..count {
@@ -54,6 +56,7 @@ pub fn virtual_map(map: &mut [u8], descriptor_size: usize) -> Option<usize> {
         if u64_at(&map[at..], ATTRIBUTE) & EFI_MEMORY_RUNTIME == 0 {
             continue;
         }
+
         let to = kept * descriptor_size;
         map.copy_within(at..at + descriptor_size, to);
         let virt = RUNTIME_WINDOW_BASE + u64_at(&map[to..], PHYS_START);
@@ -112,6 +115,7 @@ mod tests {
         table[0] = 0x1234_5003;
         table[1] = 0x6789_a003;
         table[511] = 0xbcde_f003;
+
         let mut aliased = table;
         alias_window(&mut aliased);
         assert_eq!(aliased[WINDOW_SLOT], table[0]);
@@ -126,6 +130,7 @@ mod tests {
         let data = descriptor(6, 0x7F00_0000, 8, RT);
         let flash = descriptor(11, 0xFFC0_0000, 1024, EFI_MEMORY_RUNTIME | 1);
         let nvs = descriptor(10, 0x7F80_0000, 2, RT);
+
         let mut m = map(&[
             descriptor(7, 0, 0x100, 0xF),
             code,
@@ -135,6 +140,7 @@ mod tests {
             descriptor(11, 0xFEC0_0000, 1, 1),
             nvs,
         ]);
+
         assert_eq!(virtual_map(&mut m, 48), Some(4));
         for (i, (d, phys)) in [
             (code, 0x7E00_0000),
@@ -146,6 +152,7 @@ mod tests {
         .enumerate()
         {
             let got = &m[i * 48..(i + 1) * 48];
+
             assert_eq!(u64_at(got, VIRT_START), RUNTIME_WINDOW_BASE + phys, "{i}");
             assert_eq!(got[..VIRT_START], d[..VIRT_START], "{i}");
             assert_eq!(got[VIRT_START + 8..], d[VIRT_START + 8..], "{i}");
@@ -164,6 +171,7 @@ mod tests {
         let last = descriptor(6, end - 2 * PAGE_SIZE, 2, RT);
         let mut m = map(&[last]);
         assert_eq!(virtual_map(&mut m, 48), Some(1));
+
         for past in [
             descriptor(6, end - PAGE_SIZE, 2, RT),
             descriptor(5, end, 1, RT),
@@ -175,10 +183,12 @@ mod tests {
             descriptor(6, u64::MAX - PAGE_SIZE, 4, RT),
         ] {
             let mut m = map(&[last, past]);
+
             let before = m.clone();
             assert_eq!(virtual_map(&mut m, 48), None);
             assert_eq!(m, before, "left unchanged");
         }
+
         // Other ranges may lie past it.
         let mut m = map(&[last, descriptor(7, end, 1, 0xF)]);
         assert_eq!(virtual_map(&mut m, 48), Some(1));

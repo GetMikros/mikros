@@ -4,6 +4,7 @@
  * HZ times a second, and timers, which that thread runs when they expire.
  */
 #include <linux/ktime.h>
+
 #include <linux/timekeeping.h>
 #include <linux/jiffies.h>
 #include <linux/timer.h>
@@ -212,6 +213,7 @@ static unsigned long tick(void)
 				next = timer->expires;
 		}
 		if (!timer)
+
 			break;
 		hlist_del_init(&timer->entry);
 		WRITE_ONCE(running, timer);
@@ -222,6 +224,7 @@ static unsigned long tick(void)
 		__atomic_fetch_add(&ran, 1, __ATOMIC_RELEASE);
 		mikros_wake(&ran, INT_MAX);
 	}
+
 	spin_unlock(&timers_lock);
 	return next;
 }

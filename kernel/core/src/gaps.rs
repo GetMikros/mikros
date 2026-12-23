@@ -70,6 +70,7 @@ impl Gaps {
         if wanted > u32::MAX as usize {
             return Err(Error::NoMemory);
         }
+
         let more = wanted.saturating_sub(self.nodes.len());
         self.nodes.try_reserve(more).map_err(|_| Error::NoMemory)?;
         let slots = self.nodes.len() + more;
@@ -89,6 +90,7 @@ impl Gaps {
     /// reserved. `len` is not zero and no gap starts at `start`.
     pub fn insert(&mut self, start: u64, len: u64) {
         debug_assert!(len > 0);
+
         let node = Node {
             start,
             len,
@@ -98,11 +100,13 @@ impl Gaps {
             count: 1,
             sum: len,
         };
+
         let i = match self.free.pop() {
             Some(i) => {
                 self.nodes[i as usize] = node;
                 i
             }
+
             None => {
                 assert!(
                     self.nodes.len() < self.nodes.capacity(),
@@ -131,6 +135,7 @@ impl Gaps {
         debug_assert!(n > 0);
         let mut total = 0;
         let mut at = self.root;
+
         while at != NIL {
             let node = self.nodes[at as usize];
             if node.len >= n {
@@ -150,6 +155,7 @@ impl Gaps {
     pub fn place(&self, n: u64, mut r: u64) -> u64 {
         debug_assert!(n > 0);
         let mut at = self.root;
+
         while at != NIL {
             let node = self.nodes[at as usize];
             if node.len < n {
@@ -161,6 +167,7 @@ impl Gaps {
                 at = node.right;
                 continue;
             }
+
             r -= right;
             let own = node.len - n + 1;
             if r < own {
@@ -248,6 +255,7 @@ impl Gaps {
         self.update(at);
         let (l, r) = (self.nodes[at as usize].left, self.nodes[at as usize].right);
         let lean = self.height(l) as i64 - self.height(r) as i64;
+
         if lean > 1 {
             let ll = self.nodes[l as usize].left;
             let lr = self.nodes[l as usize].right;
@@ -256,6 +264,7 @@ impl Gaps {
             }
             return self.rotate_right(at);
         }
+
         if lean < -1 {
             let rl = self.nodes[r as usize].left;
             let rr = self.nodes[r as usize].right;
@@ -271,6 +280,7 @@ impl Gaps {
         if at == NIL {
             return new;
         }
+
         if self.key(new) < self.key(at) {
             let left = self.insert_at(self.nodes[at as usize].left, new);
             self.nodes[at as usize].left = left;
@@ -289,6 +299,7 @@ impl Gaps {
         }
         let node = self.nodes[at as usize];
         let here = self.key(at);
+
         if key < here {
             let left = self.remove_at(node.left, key, removed);
             self.nodes[at as usize].left = left;
@@ -300,6 +311,7 @@ impl Gaps {
             if node.left == NIL {
                 return node.right;
             }
+
             if node.right == NIL {
                 return node.left;
             }
@@ -334,6 +346,7 @@ impl Gaps {
                 return (0, 0, 0);
             }
             let node = g.nodes[at as usize];
+
             let (lh, lc, ls) = walk(g, node.left, out);
             out.push((node.start, node.len));
             let (rh, rc, rs) = walk(g, node.right, out);
@@ -343,6 +356,7 @@ impl Gaps {
             assert_eq!(node.sum, node.len + ls + rs);
             (node.height, node.count, node.sum)
         }
+
         let mut out = Vec::new();
         walk(self, self.root, &mut out);
         assert!(out.windows(2).all(|w| (w[0].1, w[0].0) < (w[1].1, w[1].0)));
@@ -391,6 +405,7 @@ mod tests {
         listed.sort();
         assert_eq!(listed, model.iter().copied().collect::<Vec<_>>());
         let longest = model.iter().map(|&(_, l)| l).max().unwrap_or(0);
+
         for n in 1..=longest + 1 {
             let mut expected = all_places(model, n);
             assert_eq!(g.places(n), expected.len() as u64, "places of {n}");
@@ -410,6 +425,7 @@ mod tests {
             g.insert(start, len);
             model.insert((start, len));
         }
+
         agrees(&g, &model);
         assert_eq!(g.places(3), 1 + 5 + 1);
         assert_eq!(g.places(8), 0);
@@ -423,6 +439,7 @@ mod tests {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
         let mut g = Gaps::new();
         let mut model: BTreeSet<(u64, u64)> = BTreeSet::new();
+
         for step in 0..3000 {
             if model.is_empty() || rng.next() % 3 != 0 {
                 // Gaps of a few repeated lengths, as fragmentation makes.
@@ -431,6 +448,7 @@ mod tests {
                 if model.iter().any(|&(s, _)| s == start) {
                     continue;
                 }
+
                 g.reserve(1).unwrap();
                 g.insert(start, len);
                 model.insert((start, len));
@@ -440,10 +458,12 @@ mod tests {
                 g.remove(start, len);
                 model.remove(&(start, len));
             }
+
             if step % 300 == 0 {
                 agrees(&g, &model);
             }
         }
+
         agrees(&g, &model);
         // The height stays logarithmic.
         let n = model.len() as f64;
@@ -456,6 +476,7 @@ mod tests {
         // only in the long ones, each place equally often.
         let mut g = Gaps::new();
         g.reserve(1004).unwrap();
+
         for i in 0..1000 {
             g.insert(i * 100, 1 + i % 7);
         }
@@ -464,6 +485,7 @@ mod tests {
         }
         let places = g.places(50);
         assert_eq!(places, 11 + 2 + 1 + 50);
+
         let mut rng = Rng(12345);
         let mut hits = std::collections::BTreeMap::new();
         let draws = places * 2000;
@@ -471,6 +493,7 @@ mod tests {
             *hits.entry(g.place(50, rng.next() % places)).or_insert(0u64) += 1;
         }
         assert_eq!(hits.len() as u64, places);
+
         for (&at, &n) in &hits {
             assert!(
                 (1500..2500).contains(&n),
@@ -489,6 +512,7 @@ mod tests {
         g.remove(0, 4);
         g.insert(16, 2);
         g.remove(8, 4);
+
         g.remove(16, 2);
         g.insert(3, 1);
         assert_eq!((g.nodes.capacity(), g.free.capacity()), (cap, free_cap));

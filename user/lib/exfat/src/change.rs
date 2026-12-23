@@ -24,12 +24,14 @@ impl<D: Device> Volume<D> {
         now: Stamp,
     ) -> Result<Node, Error> {
         self.check_writable()?;
+
         let units = check_name(name)?;
         match self.find(dir, name) {
             Ok(_) => return Err(Error::Exists),
             Err(Error::NotFound) => {}
             Err(e) => return Err(e),
         }
+
         let mut set = Set {
             attributes: if directory { DIRECTORY } else { ARCHIVE },
             created: now,
@@ -42,6 +44,7 @@ impl<D: Device> Volume<D> {
             name: units,
         };
         let mut extent = Extent::of(&set, self.layout.cluster_size);
+
         if directory {
             self.grow(&mut extent, 1, true)?;
             extent.apply(&mut set);
@@ -49,6 +52,7 @@ impl<D: Device> Volume<D> {
             set.valid_size = set.size;
         }
         let inserted = self.insert(dir, &set);
+
         if inserted.is_err() && directory {
             // The directory's cluster goes back when its set could not be
             // written.
@@ -69,6 +73,7 @@ impl<D: Device> Volume<D> {
             (false, true) => return Err(Error::NotDirectory),
             _ => {}
         }
+
         if let Some(sub) = node.as_dir()
             && !self.list(sub, 0, 1)?.0.is_empty()
         {
@@ -92,6 +97,7 @@ impl<D: Device> Volume<D> {
         new_name: &str,
     ) -> Result<Node, Error> {
         self.check_writable()?;
+
         let units = check_name(new_name)?;
         let node = self.find(from, name)?;
         let moved = node.as_dir();
@@ -100,6 +106,7 @@ impl<D: Device> Volume<D> {
         {
             return Err(Error::Invalid);
         }
+
         match self.find(to, new_name) {
             Ok(existing) if existing.parent == node.parent && existing.slot == node.slot => {}
             Ok(existing) => {
@@ -110,9 +117,11 @@ impl<D: Device> Volume<D> {
                 }
                 self.remove(to, &existing.name, existing.is_directory())?;
             }
+
             Err(Error::NotFound) => {}
             Err(e) => return Err(e),
         }
+
         let mut set = node.set.clone();
         set.name = units;
         // The new set comes first, so that a crash leaves the node with
@@ -125,6 +134,7 @@ impl<D: Device> Volume<D> {
     /// Whether `dir` is `ancestor` or lies below it.
     fn is_within(&self, dir: Dir, ancestor: Dir) -> Result<bool, Error> {
         let mut current = dir;
+
         for _ in 0..=self.dirs.len() {
             if current == ancestor {
                 return Ok(true);
@@ -149,6 +159,7 @@ impl<D: Device> Volume<D> {
             }
             self.grow_dir(dir)?;
         };
+
         // The file entry goes last: until it is written, its checksum does
         // not hold.
         for (i, e) in encoded.chunks(ENTRY).enumerate().rev() {
@@ -167,6 +178,7 @@ impl<D: Device> Volume<D> {
             Some(size) => size.div_ceil(cluster),
             None => self.clusters(first, false, None)?.len() as u64,
         };
+
         if (count + 1) * cluster > DIR_MAX {
             return Err(Error::NoSpace);
         }
@@ -176,6 +188,7 @@ impl<D: Device> Volume<D> {
             count,
         };
         self.grow(&mut extent, count + 1, true)?;
+
         let Dir::Sub(first) = dir else {
             return Ok(());
         };
@@ -186,6 +199,7 @@ impl<D: Device> Volume<D> {
         node.set.size = (count + 1) * cluster;
         node.set.valid_size = node.set.size;
         self.store(&node)?;
+
         self.dirs.insert(
             first,
             Place {
@@ -204,6 +218,7 @@ impl<D: Device> Volume<D> {
         let first = self.entry_at(node.parent, node.slot)?;
         self.disk.read(first, &mut file)?;
         let count = usize::from(file[1]) + 1;
+
         for i in 0..count {
             let at = self.entry_at(node.parent, node.slot + i as u32)?;
             let mut e = [0u8; ENTRY];
@@ -233,6 +248,7 @@ fn check_name(name: &str) -> Result<Vec<u16>, Error> {
 fn free_slots(bytes: &[u8], count: usize) -> Option<u32> {
     let mut run = 0;
     let mut ended = false;
+
     for (slot, e) in bytes.as_chunks::<ENTRY>().0.iter().enumerate() {
         ended |= e[0] == entry::END;
         run = match ended || e[0] & IN_USE == 0 {

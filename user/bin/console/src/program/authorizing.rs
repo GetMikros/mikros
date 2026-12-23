@@ -6,12 +6,12 @@
 //! the keyboard through the input router, and ending it gives the
 //! keyboard back, so keys typed meanwhile reach no program.
 
-use crate::authorize::{Prompt, Request, Step};
+use crate::authorize::{Prompt, Request, Step, ended_record, shown_record};
 use crate::input::{Owner, SecureKey};
 use crate::program::{Console, now};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::session::TextLoginAsyncClient;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -23,6 +23,11 @@ pub struct Authorizing {
     /// The prompt shown, which only `apply` changes, and the requests
     /// that wait for it to end.
     pub shown: RefCell<Option<Prompt>>,
+    /// The screens shown since the console started, whose number each
+    /// screen takes, and the number of the one shown
+    /// (MIKSPEC-0067.R25).
+    shown_count: Cell<u32>,
+    shown_number: Cell<u32>,
     pending: RefCell<VecDeque<Request>>,
     pub text_login: RefCell<Option<Rc<TextLoginAsyncClient>>>,
 }
@@ -33,6 +38,7 @@ pub enum Event {
     Asked(Request),
     /// `OnAuthorizeEnded`.
     Ended(u32),
+
     /// A key that the input router gave the request.
     Key(u32, SecureKey),
     /// The reply to `Answer`: whether the credentials were refused; the
@@ -62,6 +68,7 @@ impl Console {
     /// one; an event of a request that ended does nothing.
     pub(super) fn apply(self: &Rc<Self>, event: Event) {
         let shown = self.shown_request();
+
         match event {
             Event::Asked(request) => {
                 self.auth.pending.borrow_mut().push_back(request);
@@ -69,6 +76,7 @@ impl Console {
                     self.show_next();
                 }
             }
+
             Event::Ended(request) => {
                 self.auth
                     .pending
@@ -78,6 +86,7 @@ impl Console {
                     self.end_prompt();
                 }
             }
+
             Event::Key(request, key) if shown == Some(request) => {
                 let step = match self.auth.shown.borrow_mut().as_mut() {
                     Some(prompt) => prompt.key(&key),
@@ -85,6 +94,7 @@ impl Console {
                 };
                 drop(key);
                 self.changed.notify();
+
                 match step {
                     Step::Nothing => {}
                     Step::Cancel => {
@@ -95,10 +105,12 @@ impl Console {
                             });
                         }
                     }
+
                     Step::Answer(name, password) => self.answer(request, name, password),
                     Step::AnswerAsk(allowed) => self.answer_ask(request, allowed),
                 }
             }
+
             Event::Answered(request, refused) if shown == Some(request) => {
                 if !refused {
                     return self.end_prompt();
@@ -106,6 +118,7 @@ impl Console {
                 if let Some(prompt) = self.auth.shown.borrow_mut().as_mut() {
                     prompt.failed();
                 }
+
                 // The client learns the answer now, and may write at
                 // once: the lines go first.
                 self.keep_lines();
@@ -116,6 +129,7 @@ impl Console {
                     console.apply(Event::FailureShown(request));
                 });
             }
+
             Event::FailureShown(request) if shown == Some(request) => self.end_prompt(),
             Event::Key(..) | Event::Answered(..) | Event::FailureShown(_) => {}
         }
@@ -164,7 +178,9 @@ impl Console {
         let Some(vt) = self.vt_of(request.console).cloned() else {
             return self.show_next();
         };
+
         let id = request.request;
+        let action = request.action.clone();
         let prompt = vt.with_screen(|s| {
             let (cols, rows) = (s.cols(), s.rows());
             let cursor = s.normal_cursor();
@@ -173,6 +189,13 @@ impl Console {
         });
         *self.auth.shown.borrow_mut() = Some(prompt);
         self.router.borrow_mut().set_owner(Owner::Secure(id), now());
+
+        // The record goes to the log service before a key is read for the
+        // screen, which happens after this returns (MIKSPEC-0067.R25).
+        let number = self.auth.shown_count.get() + 1;
+        self.auth.shown_count.set(number);
+        self.auth.shown_number.set(number);
+        mikros_rt::log!(Info, "{}", shown_record(number, &action));
         self.changed.notify();
     }
 
@@ -196,10 +219,19 @@ impl Console {
     fn end_prompt(&self) {
         self.keep_lines();
         self.router.borrow_mut().set_owner(Owner::Terminal, now());
+
         let prompt = self.auth.shown.borrow_mut().take();
+        let shown = prompt.is_some();
         drop(prompt);
         self.with_screen(|s| s.touch());
         self.changed.notify();
+
+        // The second record, after the first and before the next screen's
+        // (MIKSPEC-0067.R25).
+        if shown {
+            let number = self.auth.shown_number.get();
+            mikros_rt::log!(Info, "{}", ended_record(number));
+        }
         self.show_next();
     }
 }

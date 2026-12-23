@@ -1,9 +1,9 @@
 //! `cargo xtask setup`: checks the host tools and fetches the pinned
-//! firmware.
+//! firmware and the archives of the prebuilt libraries.
 
 use crate::firmware;
 use crate::qemu::{self, Gpu};
-use crate::tools::{Distro, Status, TOOLS, Tool};
+use crate::tools::{Distro, Status, TOOLS, Tool, Version};
 use anyhow::{Context, Result, bail};
 use std::io::{self, BufRead, Write};
 use std::process::Command;
@@ -38,6 +38,12 @@ pub fn run(args: &Args) -> Result<()> {
                 );
                 missing.push(tool);
             }
+
+            Status::Missing if tool.min_version == Version(0, 0, 0) => {
+                println!("missing  {} ({})", tool.name, tool.program);
+                missing.push(tool);
+            }
+
             Status::Missing => {
                 println!(
                     "missing  {} ({}), need {} or newer",
@@ -49,6 +55,12 @@ pub fn run(args: &Args) -> Result<()> {
     }
 
     firmware::fetch()?;
+    // The archives of the prebuilt libraries that the ports pin, whose
+    // SHA-256 is checked before any file of them is used
+    // (MIKSPEC-0062.R18).
+    for port in crate::ports::prebuilt_ports()? {
+        crate::ports::fetch_prebuilt(&port)?;
+    }
 
     if args.gpu == Some(Gpu::Venus) {
         if qemu_supports_venus() {
@@ -99,6 +111,7 @@ fn install(missing: &[&Tool]) -> Result<()> {
         print_install_commands(missing);
         bail!("could not detect a supported Linux distribution for --install");
     };
+
     for tool in missing {
         let command = tool.install_command(distro);
         if !confirm(&format!("Run `{}`?", command.join(" ")))? {
@@ -108,6 +121,7 @@ fn install(missing: &[&Tool]) -> Result<()> {
             .args(&command[1..])
             .status()
             .with_context(|| format!("failed to start `{}`", command[0]))?;
+
         if !status.success() {
             bail!("`{}` failed with {status}", command.join(" "));
         }

@@ -30,6 +30,7 @@ fn installed_for(shared: &Shared, root: &Root, id: &str, user: u32) -> Result<bo
     if installed(root, Kind::App, id, &Scope::Global).is_some() {
         return Ok(true);
     }
+
     if user == 0 {
         return Ok(false);
     }
@@ -50,6 +51,7 @@ fn app_number(shared: &Shared, id: &str) -> Result<u32, Status> {
             Err(_) => return Err(Status::Io),
         }
     }
+
     match AppNumbersClient::new(client).number(id.into(), FOREVER) {
         Ok(Ok(r)) => Ok(r.number),
         Ok(Err(status)) => Err(status),
@@ -66,6 +68,7 @@ fn done<T>(
 ) -> Result<(), Status> {
     match reply {
         Ok(Ok(_)) => Ok(()),
+
         Ok(Err(e)) => Err(super::files::status(e)),
         Err(_) => Err(Status::Io),
     }
@@ -80,6 +83,7 @@ pub fn create(shared: &Shared, caller: &ClientIdentity) -> Result<(), Status> {
         return Err(Status::AccessDenied);
     }
     let root = shared.root()?;
+
     if !installed_for(shared, &root, id, caller.user)? {
         return Err(Status::AccessDenied);
     }
@@ -92,14 +96,17 @@ pub fn create(shared: &Shared, caller: &ClientIdentity) -> Result<(), Status> {
     }
     let number = app_number(shared, id)?;
     shared.subvolumes()?.create(&at)?;
+
     let made = (|| {
         let dir = root.open(&at, OpenFlags::DIRECTORY, 0, RW)?;
         done(dir.set_owner(0, FOREVER))?;
+
         let entries = || {
             vec![
                 AclEntry {
                     tag: AclTag::Owner,
                     id: 0,
+
                     rights: RWX,
                 },
                 AclEntry {
@@ -109,12 +116,14 @@ pub fn create(shared: &Shared, caller: &ClientIdentity) -> Result<(), Status> {
                 },
                 AclEntry {
                     tag: AclTag::App,
+
                     id: number,
                     rights: RWX,
                 },
                 AclEntry {
                     tag: AclTag::Mask,
                     id: 0,
+
                     rights: RWX,
                 },
                 AclEntry {
@@ -124,9 +133,11 @@ pub fn create(shared: &Shared, caller: &ClientIdentity) -> Result<(), Status> {
                 },
             ]
         };
+
         done(dir.set_acl(false, entries(), FOREVER))?;
         done(dir.set_acl(true, entries(), FOREVER))
     })();
+
     if made.is_err() {
         let _ = shared.subvolumes().map(|s| s.delete(&at));
     }
@@ -144,6 +155,7 @@ pub fn open(
     if !mikros_mika::id::is_valid(id) {
         return Err(Status::InvalidArgs);
     }
+
     if !request(
         shared,
         caller,

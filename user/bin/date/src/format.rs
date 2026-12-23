@@ -20,6 +20,7 @@ struct Fields {
     month: u32,
     day: u32,
     hour: u32,
+
     minute: u32,
     second: u32,
     /// From 0 for Sunday.
@@ -34,6 +35,7 @@ impl Fields {
         let days = local.div_euclid(86_400);
         let of_day = local.rem_euclid(86_400) as u32;
         let (year, month, day) = mikros_tz::civil(days);
+
         Fields {
             year,
             month,
@@ -51,6 +53,7 @@ impl Fields {
     fn iso_week(&self) -> (i64, i64) {
         let weekday = i64::from((self.weekday + 6) % 7 + 1);
         let week = (i64::from(self.yearday) + 1 - weekday + 10) / 7;
+
         if week < 1 {
             (self.year - 1, weeks_in(self.year - 1))
         } else if week > weeks_in(self.year) {
@@ -87,6 +90,7 @@ const DAYS: [&str; 7] = [
     "Friday",
     "Saturday",
 ];
+
 const MONTHS: [&str; 12] = [
     "January",
     "February",
@@ -127,6 +131,7 @@ fn convert(c: char, colons: usize, width: Option<usize>, f: &Fields, m: &Moment)
     let day = DAYS[f.weekday as usize];
     let month = MONTHS[f.month as usize - 1];
     let composite = |format: &str| Text(strftime(format, m));
+
     Some(match c {
         'a' => Text(day[..3].into()),
         'A' => Text(day.into()),
@@ -137,6 +142,7 @@ fn convert(c: char, colons: usize, width: Option<usize>, f: &Fields, m: &Moment)
         'd' => Number(i64::from(f.day), '0', 2),
         'D' | 'x' => composite("%m/%d/%y"),
         'e' => Number(i64::from(f.day), ' ', 2),
+
         'F' => composite("%Y-%m-%d"),
         'g' => Number(f.iso_week().0.rem_euclid(100), '0', 2),
         'G' => Number(f.iso_week().0, '0', 4),
@@ -148,6 +154,7 @@ fn convert(c: char, colons: usize, width: Option<usize>, f: &Fields, m: &Moment)
         'm' => Number(i64::from(f.month), '0', 2),
         'M' => Number(i64::from(f.minute), '0', 2),
         'n' => Text("\n".into()),
+
         'N' => {
             let digits = width.unwrap_or(9).clamp(1, 9);
             Text(format!("{:09}", m.nanos)[..digits].into())
@@ -160,12 +167,14 @@ fn convert(c: char, colons: usize, width: Option<usize>, f: &Fields, m: &Moment)
         'S' => Number(i64::from(f.second), '0', 2),
         't' => Text("\t".into()),
         'T' | 'X' => composite("%H:%M:%S"),
+
         'u' => Number(i64::from((f.weekday + 6) % 7 + 1), '0', 1),
         'U' => Number(i64::from((f.yearday + 7 - f.weekday) / 7), '0', 2),
         'V' => Number(f.iso_week().1, '0', 2),
         'w' => Number(i64::from(f.weekday), '0', 1),
         'W' => Number(i64::from((f.yearday + 7 - (f.weekday + 6) % 7) / 7), '0', 2),
         'y' => Number(f.year.rem_euclid(100), '0', 2),
+
         'Y' => Number(f.year, '0', 4),
         'z' => Text(offset(m.offset, colons)),
         'Z' => Text(m.zone.clone()),
@@ -192,6 +201,7 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
     let fields = Fields::of(moment);
     let mut out = String::new();
     let mut rest = format;
+
     while let Some(at) = rest.find('%') {
         out.push_str(&rest[..at]);
         let spec = &rest[at + 1..];
@@ -199,6 +209,7 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
         // `Some(None)` for no padding.
         let mut pad: Option<Option<char>> = None;
         let mut upper = false;
+
         while let Some(&(_, c)) = chars.peek() {
             match c {
                 '-' => pad = Some(None),
@@ -209,6 +220,7 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
             }
             chars.next();
         }
+
         let mut width: Option<usize> = None;
         while let Some(&(_, c)) = chars.peek() {
             let Some(digit) = c.to_digit(10) else { break };
@@ -220,10 +232,12 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
             );
             chars.next();
         }
+
         let mut colons = 0;
         while chars.next_if(|&(_, c)| c == ':').is_some() {
             colons += 1;
         }
+
         // The modifiers E and O choose other forms that the C locale
         // does not have.
         chars.next_if(|&(_, c)| c == 'E' || c == 'O');
@@ -232,11 +246,13 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
             out.push_str(spec);
             return out;
         };
+
         let end = i + c.len_utf8();
         let piece = match (c, colons) {
             ('z', _) | (_, 0) => convert(c, colons, width, &fields, moment),
             _ => None,
         };
+
         let text = match piece {
             None => format!("%{}", &spec[..end]),
             Some(Piece::Number(n, default_pad, default_width)) => padded(
@@ -245,6 +261,7 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
                 width.unwrap_or(default_width),
             ),
             Some(Piece::Text(text)) if c == 'N' => text,
+
             Some(Piece::Text(text)) => {
                 let fill = width.unwrap_or(0).saturating_sub(text.chars().count());
                 let c = match pad {
@@ -254,12 +271,14 @@ pub fn strftime(format: &str, moment: &Moment) -> String {
                 format!("{}{text}", c.to_string().repeat(fill))
             }
         };
+
         match upper {
             true => out.push_str(&text.to_uppercase()),
             false => out.push_str(&text),
         }
         rest = &spec[end..];
     }
+
     out.push_str(rest);
     out
 }
@@ -299,6 +318,7 @@ mod tests {
             strftime("%a, %d %b %Y %H:%M:%S %z", &m),
             "Sun, 15 Nov 2026 10:08:07 +0100"
         );
+
         assert_eq!(strftime("%c", &m), "Sun Nov 15 10:08:07 2026");
         assert_eq!(
             strftime("%D %x %X %R %r", &m),
@@ -322,6 +342,7 @@ mod tests {
             ("%s %N %3N", "1794733687 123456789 123"),
             ("a%%b%nc%td", "a%b\nc\td"),
         ];
+
         for (format, expected) in cases {
             assert_eq!(strftime(format, &m), expected, "{format}");
         }
@@ -365,6 +386,7 @@ mod tests {
             offset: 0,
             zone: "UTC".into(),
         };
+
         assert_eq!(strftime("%F %T %a %s", &m), "1969-12-31 23:59:59 Wed -1");
         let noon = Moment {
             seconds: 12 * 3600,

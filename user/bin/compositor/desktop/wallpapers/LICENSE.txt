@@ -1,0 +1,9 @@
+The images in this folder, default.png and blue.png, were made by the
+Mikros team.
+
+They are licensed under the Creative Commons Attribution 4.0 International
+licence (CC BY 4.0): you may share and adapt them for any purpose, even
+commercially, if you give credit to the Mikros team, link to the licence and
+say whether you changed them.
+
+The licence: https://creativecommons.org/licenses/by/4.0/

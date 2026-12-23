@@ -5,6 +5,7 @@
  * shim up and runs the initcalls of the code built on it.
  */
 #include <linux/kernel.h>
+
 #include <linux/init.h>
 #include <linux/cpumask.h>
 #include <linux/percpu.h>
@@ -12,6 +13,7 @@
 #include <linux/sched.h>
 #include <linux/sched/debug.h>
 #include <linux/capability.h>
+
 #include <linux/random.h>
 #include <linux/notifier.h>
 #include <linux/jiffies.h>
@@ -19,6 +21,7 @@
 #include <linux/ucopysize.h>
 #include <linux/tracepoint-defs.h>
 #include <linux/radix-tree.h>
+
 #include <linux/maple_tree.h>
 #include <linux/utsname.h>
 #include <linux/elf.h>
@@ -52,6 +55,7 @@ unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)] __aligned(PAGE_
 struct uts_namespace init_uts_ns = {
 	.ns.ns_type = ns_common_type(&init_uts_ns),
 	.ns.__ns_ref = REFCOUNT_INIT(2),
+
 	.name = {
 		.sysname	= "Linux",
 		.nodename	= "(none)",
@@ -268,6 +272,7 @@ static int run_initcalls(initcall_t *start, initcall_t *stop)
 /* Sets the shim up, on the calling thread as its first task while the
  * call lasts, and runs the initcalls. 0, or the first initcall's error. */
 int mikros_btrfs_start(void)
+
 {
 	static const struct {
 		initcall_t *start, *stop;
@@ -276,6 +281,7 @@ int mikros_btrfs_start(void)
 		{ __start_mikros_initcall0, __stop_mikros_initcall0 },
 		{ __start_mikros_initcall1, __stop_mikros_initcall1 },
 		{ __start_mikros_initcall2, __stop_mikros_initcall2 },
+
 		{ __start_mikros_initcall3, __stop_mikros_initcall3 },
 		{ __start_mikros_initcall4, __stop_mikros_initcall4 },
 		{ __start_mikros_initcall5, __stop_mikros_initcall5 },
@@ -295,6 +301,7 @@ int mikros_btrfs_start(void)
 	mikros_mm_init();
 	mikros_percpu_init();
 	mikros_node_init();
+
 	/* What start_kernel() sets up before the initcalls. */
 	radix_tree_init();
 	maple_tree_init();
@@ -305,6 +312,7 @@ int mikros_btrfs_start(void)
 	mikros_vfs_init();
 	mikros_block_init();
 	mm_percpu_wq = alloc_workqueue("mm_percpu_wq", WQ_MEM_RECLAIM, 0);
+
 	if (!mm_percpu_wq)
 		panic("no memory for mm_percpu_wq");
 	/* Work for a CPU runs on a worker's own, so nothing may wait in a
@@ -316,6 +324,7 @@ int mikros_btrfs_start(void)
 		if (ret)
 			goto out;
 	}
+
 	/* Nor may counters wait in a CPU's share for such work to fold
 	 * them, which mm/vmstat.c's late initcall lets them. */
 	mikros_node_exact();

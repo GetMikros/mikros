@@ -21,6 +21,7 @@ pub async fn read_all(dir: &NodeAsyncClient, at: &str, reactor: &Reactor) -> Vec
     let directories = match files::list(dir, reactor, at, NodeType::Directory, "").await {
         Ok(names) => names,
         Err(Failure::Fs(Error::NotFound)) => Vec::new(),
+
         Err(failure) => {
             mikros_rt::log!(
                 Error,
@@ -30,6 +31,7 @@ pub async fn read_all(dir: &NodeAsyncClient, at: &str, reactor: &Reactor) -> Vec
         }
     };
     let mut drivers = Vec::new();
+
     for directory in directories {
         let relative = files::join(at, &format!("{directory}/{MANIFEST}"));
         let path = format!("{DRIVERS}/{directory}/{MANIFEST}");
@@ -40,6 +42,7 @@ pub async fn read_all(dir: &NodeAsyncClient, at: &str, reactor: &Reactor) -> Vec
                 continue;
             }
         };
+
         match mikros_manifest::parse_driver(&directory, &bytes) {
             Ok(manifest) => {
                 for u in &manifest.unknown {
@@ -51,8 +54,10 @@ pub async fn read_all(dir: &NodeAsyncClient, at: &str, reactor: &Reactor) -> Vec
                         u.key
                     );
                 }
+
                 drivers.push(manifest.driver);
             }
+
             Err(e) => mikros_rt::log!(
                 Error,
                 "device-manager: {path}:{}:{}: {:?}",
@@ -62,6 +67,7 @@ pub async fn read_all(dir: &NodeAsyncClient, at: &str, reactor: &Reactor) -> Vec
             ),
         }
     }
+
     drivers.sort_by(|a, b| a.name.cmp(&b.name));
     drivers
 }

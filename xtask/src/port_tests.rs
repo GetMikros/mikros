@@ -45,6 +45,7 @@ fn requirement_id(word: &str) -> bool {
 /// begin with `#` are skipped.
 fn expectations(text: &str) -> Result<BTreeMap<String, Expected>> {
     let mut expected = BTreeMap::new();
+
     for (i, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -54,6 +55,7 @@ fn expectations(text: &str) -> Result<BTreeMap<String, Expected>> {
         let (name, what) = (words.next(), words.next());
         let why: Vec<&str> = words.map(|w| w.trim_end_matches(',')).collect();
         let ids = !why.is_empty() && why.iter().all(|w| requirement_id(w));
+
         let what = match (what, why.is_empty()) {
             (Some("pass"), true) => Expected::Pass,
             (Some("host"), true) => Expected::Host,
@@ -65,6 +67,7 @@ fn expectations(text: &str) -> Result<BTreeMap<String, Expected>> {
                 i + 1
             ),
         };
+
         let name = name.unwrap_or_default();
         if expected.insert(name.to_owned(), what).is_some() {
             bail!("line {}: {name} is listed twice", i + 1);
@@ -87,6 +90,7 @@ struct Test {
 /// The plan that has the runner run `tests`.
 fn plan(tests: &[Test]) -> String {
     let mut plan = String::new();
+
     for test in tests {
         plan += &format!("test {}\npath {}\n", test.name, test.path);
         for arg in &test.args {
@@ -95,6 +99,7 @@ fn plan(tests: &[Test]) -> String {
         for var in &test.env {
             plan += &format!("env {var}\n");
         }
+
         if test.expect_fail {
             plan += "expect fail\n";
         }
@@ -138,12 +143,14 @@ fn tests(
     let listed = listed.as_array().context("the test list is not an array")?;
     let mut tests = Vec::new();
     let mut seen = Vec::new();
+
     for test in listed {
         let field = |key: &str| {
             test.get(key)
                 .with_context(|| format!("a test has no {key}"))
         };
         let name = field("name")?.as_str().context("a test's name")?;
+
         seen.push(name);
         let expect_fail = match expected.get(name) {
             Some(Expected::Pass) => false,
@@ -151,12 +158,14 @@ fn tests(
             Some(Expected::Host | Expected::Excluded) => continue,
             None => bail!("user/ports/{}/tests.txt does not list {name}", port.name),
         };
+
         if field("protocol")?.as_str() != Some("exitcode") {
             bail!("{name} does not report its result by its exit code");
         }
         if !field("workdir")?.is_null() {
             bail!("{name} runs in a directory of its own");
         }
+
         let strings = |key: &str| -> Result<Vec<String>> {
             let values = field(key)?.as_array().context(key.to_owned())?;
             values
@@ -165,6 +174,7 @@ fn tests(
                 .collect::<Option<_>>()
                 .with_context(|| format!("{name}'s {key}"))
         };
+
         let args = strings("cmd")?;
         let path = args
             .first()
@@ -173,6 +183,7 @@ fn tests(
             bail!("{name} runs a program from outside the build directory");
         }
         let env = field("env")?.as_object().context("a test's environment")?;
+
         let env = env
             .iter()
             // The libraries are in `/system/libraries`, where the dynamic
@@ -181,6 +192,7 @@ fn tests(
             .map(|(var, value)| Some(format!("{var}={}", paths.on_mikros(value.as_str()?))))
             .collect::<Option<_>>()
             .with_context(|| format!("{name}'s environment"))?;
+
         let timeout = field("timeout")?.as_u64().context("a test's timeout")?;
         tests.push(Test {
             name: format!("{}/{name}", port.name),
@@ -191,6 +203,7 @@ fn tests(
             expect_fail,
         });
     }
+
     if let Some(name) = expected.keys().find(|n| !seen.contains(&n.as_str())) {
         bail!(
             "user/ports/{}/tests.txt lists {name}, which the suite lacks",
@@ -209,6 +222,7 @@ fn suite(port: &Port, built: &Built) -> Result<(Value, BTreeMap<String, Expected
             .arg(&built.build),
     )
     .with_context(|| format!("listing the tests of {}", port.name))?;
+
     let listed: Value = serde_json::from_str(&listed).context("reading Meson's test list")?;
     let file = port.dir.join("tests.txt");
     let text = fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
@@ -222,6 +236,7 @@ fn suite(port: &Port, built: &Built) -> Result<(Value, BTreeMap<String, Expected
 pub fn run_on_host(port: &Port, built: &Built) -> Result<()> {
     let (listed, expected) = suite(port, built)?;
     let listed = listed.as_array().context("the test list is not an array")?;
+
     for test in listed {
         let name = test["name"].as_str().context("a test's name")?;
         if expected.get(name) != Some(&Expected::Host) {
@@ -232,6 +247,7 @@ pub fn run_on_host(port: &Port, built: &Built) -> Result<()> {
             .and_then(|c| c.iter().map(Value::as_str).collect());
         let cmd = cmd.with_context(|| format!("{name}'s command"))?;
         let (program, args) = cmd.split_first().context("a test has no command")?;
+
         let env = test["env"].as_object().context("a test's environment")?;
         let mut command = std::process::Command::new(program);
         command.args(args).current_dir(&built.build);
@@ -256,6 +272,7 @@ pub fn members(port: &Port, built: &Built, plan_file: &Path) -> Result<Vec<(Stri
             .map(str::to_owned)
             .context("a path is not UTF-8")
     };
+
     let paths = Paths {
         build: host(&built.build)?,
         source: host(&built.source)?,
@@ -265,6 +282,7 @@ pub fn members(port: &Port, built: &Built, plan_file: &Path) -> Result<Vec<(Stri
     let tests = tests(port, &paths, &listed, &expected)?;
     fs::write(plan_file, plan(&tests))?;
     let mut members = vec![(PLAN.to_owned(), plan_file.to_owned())];
+
     for test in &tests {
         let relative = &test.path[paths.programs.len() + 1..];
         members.push((test.path[1..].to_owned(), built.build.join(relative)));
@@ -275,9 +293,11 @@ pub fn members(port: &Port, built: &Built, plan_file: &Path) -> Result<Vec<(Stri
             members.push((format!("system/libraries/{name}"), built.build.join(&name)));
         }
     }
+
     for dir in &port.test_data {
         let mut files = Vec::new();
         collect(&built.source.join(dir), &mut files)?;
+
         for path in files {
             let relative = path
                 .strip_prefix(&built.source)?
@@ -303,6 +323,7 @@ pub fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
         .map(|e| e.map(|e| e.path()))
         .collect::<Result<_, _>>()?;
     entries.sort();
+
     for path in entries {
         if path.is_dir() {
             collect(&path, files)?;
@@ -325,6 +346,7 @@ mod tests {
         assert_eq!(expected["a"], Expected::Pass);
         assert_eq!(expected["b"], Expected::Excluded);
         assert_eq!(expected["c"], Expected::Fail);
+
         assert_eq!(expected["d"], Expected::Host);
         assert!(expectations("a excluded\n").is_err());
         assert!(expectations("a excluded needs fork\n").is_err());
@@ -359,6 +381,7 @@ mod tests {
             ]"#,
         )
         .unwrap();
+
         let text = "a pass\nb excluded MIKSPEC-0033.R8\nc expected-fail MIKSPEC-0050.R9\nd host\n";
         let expected = expectations(text).unwrap();
         let tests = tests(
@@ -368,6 +391,7 @@ mod tests {
             &expected,
         )
         .unwrap();
+
         assert_eq!(
             tests,
             [
@@ -377,6 +401,7 @@ mod tests {
                     args: vec!["/system/libexec/p-tests/test-a".into(), "x".into()],
                     env: vec!["top_srcdir=/system/share/p-tests".into()],
                     timeout: 300,
+
                     expect_fail: false,
                 },
                 Test {
@@ -389,6 +414,7 @@ mod tests {
                 },
             ]
         );
+
         assert_eq!(
             plan(&tests[..1]),
             "test xkbcommon/a\npath /system/libexec/p-tests/test-a\n\
@@ -397,6 +423,7 @@ mod tests {
         );
         assert!(plan(&tests[1..]).ends_with("expect fail\ntimeout 50\nend\n"));
         let missing = expectations("a pass\n").unwrap();
+
         assert!(
             super::tests(
                 &ports::load("xkbcommon").unwrap(),
@@ -406,6 +433,7 @@ mod tests {
             )
             .is_err()
         );
+
         let extra = expectations(&format!("{text}e pass\n")).unwrap();
         assert!(
             super::tests(

@@ -22,12 +22,15 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU32, Ordering};
+
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::permissions::{
-    Broker, BrokerAsyncClient, BrokerEvent, Decision, Grant, Prompter,
+    Broker, BrokerAsyncClient, BrokerEvent, Decision, Grant, Permissions, PermissionsAsyncClient,
+    Prompter, SystemGrants, SystemGrantsAsyncClient,
 };
+
 use mikros_rt::interfaces::mikros::process::{
     HandleRole, LauncherAsyncClient, SpawnRequest, StartupHandle, StatusKind, WaitOptions,
 };
@@ -46,9 +49,12 @@ mikros_rt::raw_main!(main);
 const CONTROL_ID: u32 = 0;
 const BROKER: &str = "/system/services/system.permbroker/permbroker";
 const PROTOCOL: &str = "mikros.permissions.Broker";
+const ASK_PROTOCOL: &str = "mikros.permissions.Permissions";
+const GRANTS_PROTOCOL: &str = "mikros.permissions.SystemGrants";
 const CALLER_USER: u32 = u32::MAX;
 const FOREVER: i64 = i64::MAX;
 const PAGE_SIZE: u64 = 4096;
+
 const SEAL_WRITE: u32 = 1 << 3;
 /// Rights of the manifest the broker is given: no `WRITE`.
 const READ_ONLY: u32 = 1 | 1 << 1 | 1 << 2 | 1 << 5 | 1 << 9;
@@ -77,6 +83,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let control_spawner = spawner.clone();
     let asked = Rc::new(Cell::new(0));
     let stub_asked = asked.clone();
+
     let received = executor.block_on(managed::receive_async(
         bootstrap,
         reactor.clone(),
@@ -84,6 +91,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             let at = handles
                 .iter()
                 .position(|h| h.role == HandleRole::User && h.id == CONTROL_ID);
+
             if let Some(at) = at {
                 let end = handles.remove(at).handle;
                 let (reactor, spawner) = (control_reactor.clone(), control_spawner.clone());
@@ -91,6 +99,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         },
     ));
+
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -109,6 +118,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 async fn serve_control(end: OwnedHandle, reactor: Reactor, spawner: Spawner, asked: Rc<Cell<u32>>) {
     let control = ServerEnd::<ProcessDirectory>::new(end);
     let server = ProcessDirectoryAsyncServer::new(control, reactor.clone());
+
     while let Ok(ProcessDirectoryRequest::Bind(request, responder)) = server.next().await {
         let directory = ServerEnd::new(request.directory.into_handle());
         let serving = serve_directory(directory, reactor.clone(), spawner.clone(), asked.clone());
@@ -126,6 +136,7 @@ async fn serve_directory(
     asked: Rc<Cell<u32>>,
 ) {
     let server = DirectoryAsyncServer::new(end, reactor.clone());
+
     while let Ok(request) = server.next().await {
         let DirectoryRequest::Connect(q, r) = request else {
             continue;
@@ -134,6 +145,7 @@ async fn serve_directory(
             let _ = r.reply(server.server(), Err(Status::NotFound));
             continue;
         }
+
         let stub = ServerEnd::<Authorization>::new(q.server);
         spawner.spawn(authorization(stub, reactor.clone(), asked.clone()));
         let _ = r.reply(server.server(), Ok(DirectoryConnectResponse {}));
@@ -147,6 +159,7 @@ static VIA_MANAGER: AtomicU32 = AtomicU32::new(0);
 /// The stub of `Authorization`: allows `test.admin` only, as user 1000.
 async fn authorization(end: ServerEnd<Authorization>, reactor: Reactor, asked: Rc<Cell<u32>>) {
     let server = AuthorizationAsyncServer::new(end, reactor);
+
     while let Ok(AuthorizationRequest::Authorize(q, r)) = server.next().await {
         asked.set(asked.get() + 1);
         if q.via == MANAGER {
@@ -174,6 +187,7 @@ fn memory(bytes: &[u8]) -> OwnedHandle {
 fn manifest(seal: bool, rights: u32) -> OwnedHandle {
     let mem = memory(MANIFEST.as_bytes());
     let mut out = 0;
+
     // SAFETY: the calls take the out pointer only.
     unsafe {
         if seal {
@@ -206,6 +220,7 @@ async fn spawn_broker(
         id: 0,
         handle,
     };
+
     let request = SpawnRequest {
         path: BROKER.into(),
         arguments: arguments(),
@@ -213,6 +228,7 @@ async fn spawn_broker(
             handle(HandleRole::User, manifest),
             handle(HandleRole::Provider, server.into_handle()),
         ],
+
         app_id: Some("system.permbroker".into()),
         user: CALLER_USER,
         login_session: false,
@@ -220,6 +236,7 @@ async fn spawn_broker(
         working_directory: None,
         umask: u32::MAX,
     };
+
     let spawned = launcher.spawn(request).await.ok()?.ok()?;
     Some((spawned.pid, ProviderClient::new(client)))
 }
@@ -264,6 +281,7 @@ fn connect_as(
     reactor: &Reactor,
 ) -> BrokerAsyncClient {
     let (client, server) = endpoints::<Broker>().expect("a channel");
+
     let _ = provider.connect(
         PROTOCOL.into(),
         None,
@@ -271,6 +289,30 @@ fn connect_as(
         process(0, caller, koid),
     );
     BrokerAsyncClient::new(client, reactor.clone())
+}
+
+/// A connection to the broker's `Permissions` on `provider`, for `caller`.
+fn connect_ask(
+    provider: &ProviderClient,
+    caller: &str,
+    reactor: &Reactor,
+) -> PermissionsAsyncClient {
+    let (client, server) = endpoints::<Permissions>().expect("a channel");
+
+    let _ = provider.connect(
+        ASK_PROTOCOL.into(),
+        None,
+        server.into_handle(),
+        process(1, caller, KOID),
+    );
+    PermissionsAsyncClient::new(client, reactor.clone())
+}
+
+async fn ask(p: &PermissionsAsyncClient, permission: &str) -> Result<Decision, Status> {
+    match p.ask(permission.into()).await {
+        Ok(r) => r.map(|r| r.decision),
+        Err(_) => Err(Status::PeerClosed),
+    }
 }
 
 async fn check(b: &BrokerAsyncClient, user: u32, app: &str, p: &str) -> Result<Decision, Status> {
@@ -327,6 +369,55 @@ async fn grant_system(b: &BrokerAsyncClient, app: &str, p: &[&str]) -> Result<()
     }
 }
 
+async fn grant_list(b: &BrokerAsyncClient, app: &str, p: &[&str]) -> Result<(), Status> {
+    let p = p.iter().map(|p| String::from(*p)).collect();
+    match b.grant_list(app.into(), p).await {
+        Ok(r) => r.map(drop),
+        Err(_) => Err(Status::PeerClosed),
+    }
+}
+
+async fn registrations_done(b: &BrokerAsyncClient) -> Result<(), Status> {
+    match b.registrations_done().await {
+        Ok(r) => r.map(drop),
+        Err(_) => Err(Status::PeerClosed),
+    }
+}
+
+/// A connection to `SystemGrants` for `caller`.
+fn connect_grants(
+    provider: &ProviderClient,
+    caller: &str,
+    reactor: &Reactor,
+) -> SystemGrantsAsyncClient {
+    let (client, server) = endpoints::<SystemGrants>().expect("a channel");
+
+    let _ = provider.connect(
+        GRANTS_PROTOCOL.into(),
+        None,
+        server.into_handle(),
+        process(2, caller, KOID),
+    );
+    SystemGrantsAsyncClient::new(client, reactor.clone())
+}
+
+/// The pairs that one call of `SystemGrants.List` returns after `after`.
+async fn list_grants(
+    b: &SystemGrantsAsyncClient,
+    after: (&str, &str),
+) -> Result<Vec<(String, String)>, Status> {
+    match b.list(after.0.into(), after.1.into()).await {
+        Ok(r) => r.map(|r| {
+            r.grants
+                .into_iter()
+                .map(|g| (g.app_id, g.permission))
+                .collect()
+        }),
+
+        Err(_) => Err(Status::PeerClosed),
+    }
+}
+
 const MANAGER: &str = "system.servicemgr";
 const ADMIN: &str = "test.admin";
 const APP: &str = "test.app";
@@ -342,6 +433,7 @@ async fn probe(
     spawner: Spawner,
 ) -> Result<(), i64> {
     let mut step = 0;
+
     let mut check_ = |what: &str, passed: bool| {
         step += 1;
         if !passed {
@@ -376,6 +468,7 @@ async fn probe(
         "checking an undecided user permission",
         check(&manager, 1, APP, "user.camera.use").await == Ok(Decision::Undetermined),
     )?;
+
     c(
         "checking an unknown permission",
         check(&manager, 1, APP, "nope").await == Err(Status::NotFound),
@@ -388,6 +481,7 @@ async fn probe(
         "refusing a caller without system.permissions.read",
         check(&stranger, 1, APP, "default.network.use").await == Err(Status::AccessDenied),
     )?;
+
     c(
         "denying a request without a prompter",
         request(&manager, APP, "user.camera.use").await == Ok(Decision::Denied),
@@ -397,9 +491,10 @@ async fn probe(
         check(&manager, 1, APP, "user.camera.use").await == Ok(Decision::Undetermined),
     )?;
     c(
-        "refusing to grant a user permission as a system one",
-        grant_system(&manager, ADMIN, &["user.camera.use"]).await == Err(Status::InvalidArgs),
+        "refusing to register a default permission",
+        grant_system(&manager, ADMIN, &["default.network.use"]).await == Err(Status::InvalidArgs),
     )?;
+
     let admin_permissions = [
         "system.permissions.read",
         "system.grants.manage",
@@ -421,6 +516,7 @@ async fn probe(
         "granting system.permissions.request",
         grant_system(&manager, ADMIN, &["system.permissions.request"]).await == Ok(()),
     )?;
+
     c(
         "refusing to set a system permission",
         set(&admin, "system.devices.manage", Decision::Allowed).await == Err(Status::InvalidArgs),
@@ -429,17 +525,20 @@ async fn probe(
         "refusing to set an admin permission",
         set(&admin, "admin.time.set", Decision::Denied).await == Err(Status::InvalidArgs),
     )?;
+
     c("refusing them before asking", asked.get() == 0)?;
     c(
         "granting a manager of grants",
         grant_system(&manager, MANAGER_APP, &["system.grants.manage"]).await == Ok(()),
     )?;
     let other = connect_as(&provider, MANAGER_APP, KOID + 1, reactor);
+
     c(
         "refusing another user's grant that no administrator allows",
         set(&other, "user.camera.use", Decision::Denied).await == Err(Status::AccessDenied),
     )?;
     c("asking the administrator", asked.get() == 1)?;
+
     c(
         "setting a grant that an administrator allows",
         set(&admin, "user.camera.use", Decision::Allowed).await == Ok(()),
@@ -449,6 +548,7 @@ async fn probe(
         "checking the grant",
         check(&admin, 1, APP, "user.camera.use").await == Ok(Decision::Allowed),
     )?;
+
     let listed = admin.list_grants(1).await;
     c(
         "listing the grant",
@@ -460,11 +560,13 @@ async fn probe(
         request(&manager, ADMIN, "admin.time.set").await == Ok(Decision::Denied),
     )?;
     c("not asking for no process", asked.get() == 2)?;
+
     c(
         "allowing an admin permission that an administrator allows",
         request_for(&manager, process(1, ADMIN, 5), "admin.time.set").await
             == Ok(Decision::Allowed),
     )?;
+
     c(
         "holding it for that process",
         check_for(&manager, process(1, ADMIN, 5), "admin.time.set").await == Ok(Decision::Allowed),
@@ -474,6 +576,7 @@ async fn probe(
         check_for(&manager, process(1, ADMIN, 6), "admin.time.set").await
             == Ok(Decision::Undetermined),
     )?;
+
     c(
         "denying an admin permission that no administrator allows",
         request_for(&manager, process(1, APP, 8), "admin.time.set").await == Ok(Decision::Denied),
@@ -485,6 +588,7 @@ async fn probe(
     )?;
     // One connection watches at most 256 permissions (MIKSPEC-0037.R47).
     let many = connect(&provider, ADMIN, reactor);
+
     let mut watched = 0;
     while watched < 300 && matches!(many.watch("user.camera.use".into()).await, Ok(Ok(_))) {
         watched += 1;
@@ -493,11 +597,13 @@ async fn probe(
         "watching at most 256 permissions on one connection",
         watched == 256,
     )?;
+
     let refused = many.watch_confirmed("user.camera.use".into()).await;
     c(
         "counting confirmed watches with them",
         matches!(refused, Ok(Err(Status::NoResources))),
     )?;
+
     drop(many);
     let watched = watcher.watch("user.camera.use".into()).await;
     c("watching", watched.is_ok_and(|r| r.is_ok()))?;
@@ -505,6 +611,7 @@ async fn probe(
         "revoking the grant",
         set(&admin, "user.camera.use", Decision::Denied).await == Ok(()),
     )?;
+
     let event = watcher.next_event().await;
     c(
         "telling the watcher",
@@ -520,12 +627,14 @@ async fn probe(
         "watching with confirmation",
         watched.is_ok_and(|r| r.is_ok()),
     )?;
+
     c(
         "allowing a grant to revoke",
         set(&admin, "user.location.read", Decision::Allowed).await == Ok(()),
     )?;
     let confirmed = Rc::new(Cell::new(false));
     let (answering, told) = (confirmer.clone(), confirmed.clone());
+
     spawner.spawn(async move {
         if let Ok(BrokerEvent::OnRevokedConfirmed(e)) = answering.next_event().await
             && e.user == 1
@@ -536,6 +645,7 @@ async fn probe(
             let _ = answering.revocation_done(e.sequence).await;
         }
     });
+
     let start = now();
     c(
         "revoking the grant with confirmation",
@@ -555,6 +665,7 @@ async fn probe(
         "denying what nobody answers",
         request(&admin, APP, "user.microphone.use").await == Ok(Decision::Denied),
     )?;
+
     c(
         "recording nothing for it",
         check(&admin, 1, APP, "user.microphone.use").await == Ok(Decision::Undetermined),
@@ -562,7 +673,169 @@ async fn probe(
     c(
         "not asking for a decided permission",
         request(&admin, APP, "user.camera.use").await == Ok(Decision::Denied),
-    )
+    )?;
+
+    // Grant lists (MIKSPEC-0037.R68) and what lists the grants
+    // (MIKSPEC-0037.R65).
+    const LISTED: &str = "system.mikros.listed";
+    c(
+        "refusing a grant list without system.permissions.set",
+        grant_list(&stranger, LISTED, &["user.camera.use"]).await == Err(Status::AccessDenied),
+    )?;
+    c(
+        "refusing a grant list of an app that is not a system app's",
+        grant_list(&manager, APP, &["user.camera.use"]).await == Err(Status::InvalidArgs),
+    )?;
+
+    c(
+        "refusing a grant list with an unknown name",
+        grant_list(&manager, LISTED, &["user.camera.use", "nope"]).await
+            == Err(Status::InvalidArgs),
+    )?;
+
+    c(
+        "refusing a grant list with a reserved name",
+        grant_list(&manager, LISTED, &["user.full_disk.access"]).await == Err(Status::InvalidArgs),
+    )?;
+    c(
+        "refusing a grant list with a system name it may not hold",
+        grant_list(&manager, LISTED, &["system.devices.manage"]).await == Err(Status::InvalidArgs),
+    )?;
+
+    c(
+        "registering a grant list",
+        grant_list(
+            &manager,
+            LISTED,
+            &[
+                "user.camera.use",
+                "user.power.control",
+                "system.prompts.use",
+            ],
+        )
+        .await
+            == Ok(()),
+    )?;
+
+    c(
+        "replacing a grant list",
+        grant_list(&manager, LISTED, &["user.camera.use", "system.prompts.use"]).await == Ok(()),
+    )?;
+
+    c(
+        "allowing a listed permission to a user without a question",
+        request_for(&manager, identity(1, LISTED), "user.camera.use").await
+            == Ok(Decision::Allowed),
+    )?;
+    c(
+        "not allowing it to user ID 0",
+        check(&manager, 0, LISTED, "user.camera.use").await == Ok(Decision::Undetermined),
+    )?;
+
+    c(
+        "denying a listed system permission to user ID 0",
+        check(&manager, 0, LISTED, "system.prompts.use").await == Ok(Decision::Denied),
+    )?;
+    c(
+        "not allowing what the replaced list held",
+        check(&manager, 1, LISTED, "user.power.control").await == Ok(Decision::Undetermined),
+    )?;
+
+    c("refusing a grant for a listed permission", {
+        let grant = Grant {
+            user: 1,
+            app_id: LISTED.into(),
+            permission: "user.camera.use".into(),
+            decision: Decision::Denied,
+        };
+        let set = other.set_grant(grant).await;
+        matches!(set, Ok(Err(Status::InvalidArgs)))
+    })?;
+    let lister = connect_grants(&provider, MANAGER_APP, reactor);
+    let page = list_grants(&lister, ("", "")).await;
+
+    c(
+        "listing the grants of lists, sorted",
+        page.as_ref().is_ok_and(|p| {
+            p.windows(2).all(|w| w[0] < w[1])
+                && p.contains(&(LISTED.into(), "user.camera.use".into()))
+                && p.contains(&(LISTED.into(), "system.prompts.use".into()))
+        }),
+    )?;
+
+    let last = page
+        .ok()
+        .and_then(|p| p.last().cloned())
+        .unwrap_or_default();
+    c(
+        "listing nothing after the last grant",
+        list_grants(&lister, (&last.0, &last.1)).await == Ok(Vec::new()),
+    )?;
+
+    let nobody = connect_grants(&provider, APP, reactor);
+    c(
+        "refusing to list the grants without system.grants.manage",
+        list_grants(&nobody, ("", "")).await == Err(Status::AccessDenied),
+    )?;
+
+    c(
+        "ending the registrations",
+        registrations_done(&stranger).await == Err(Status::AccessDenied),
+    )?;
+    c(
+        "ending the registrations by the service manager",
+        registrations_done(&manager).await == Ok(()),
+    )?;
+
+    c(
+        "ending them only once",
+        registrations_done(&manager).await == Err(Status::BadState),
+    )?;
+    c(
+        "refusing a grant list afterwards",
+        grant_list(&manager, LISTED, &["user.camera.use"]).await == Err(Status::BadState),
+    )?;
+
+    c(
+        "registering a manifest's permissions afterwards",
+        grant_system(&manager, "test.late", &["admin.time.set"]).await == Ok(()),
+    )?;
+    c(
+        "keeping the list",
+        check(&manager, 1, LISTED, "user.camera.use").await == Ok(Decision::Allowed),
+    )?;
+
+    // `Ask` is for user permissions, with a decision of its own
+    // (MIKSPEC-0094.R5).
+    let asking = connect_ask(&provider, APP, reactor);
+    c(
+        "refusing an unknown permission in Ask",
+        ask(&asking, "nope").await == Err(Status::NotFound),
+    )?;
+
+    c(
+        "refusing a permission that is not a user's in Ask",
+        ask(&asking, "default.network.use").await == Err(Status::InvalidArgs),
+    )?;
+    c(
+        "refusing an admin permission in Ask",
+        ask(&asking, "admin.time.set").await == Err(Status::InvalidArgs),
+    )?;
+
+    c(
+        "answering a decided permission in Ask",
+        ask(&asking, "user.camera.use").await == Ok(Decision::Denied),
+    )?;
+    c(
+        "denying what nobody answers in Ask",
+        ask(&asking, "user.microphone.use").await == Ok(Decision::Denied),
+    )?;
+
+    let mut refused = false;
+    for _ in 0..20 {
+        refused |= ask(&asking, "user.camera.use").await == Err(Status::NoResources);
+    }
+    c("limiting how often Ask is called", refused)
 }
 
 fn now() -> i64 {

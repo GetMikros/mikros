@@ -15,6 +15,7 @@ use mikros_display::rects::{Rect, copied};
 use mikros_gpudev::{Backend, Client, Screen};
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::hardware::Mapping;
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::gpu::{
@@ -34,6 +35,7 @@ const CRTC: u32 = 1;
 const PLANE: u32 = 1;
 /// The bit of the CRTC in `possible_crtcs`.
 const CRTC_BIT: u32 = 1;
+
 /// XRGB8888's fourcc code, and the linear modifier.
 pub const XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
 const LINEAR: u64 = 0;
@@ -49,6 +51,7 @@ struct Buffer {
     _memory: OwnedHandle,
     /// Where the first line starts in the mapping.
     start: u64,
+
     width: u32,
     height: u32,
     /// Bytes per line.
@@ -75,11 +78,16 @@ pub struct Display {
     syncs: RefCell<BTreeMap<u32, Rc<OwnedHandle>>>,
     next_id: Cell<u32>,
     next_commit: Cell<u64>,
+
     active: Cell<bool>,
     shown: Cell<Option<Shown>>,
     /// The commit being presented, and what it will show.
     pending: Cell<Option<(u64, Option<Shown>)>>,
     last_present: Cell<i64>,
+    /// Whether the framebuffer holds what the plane showed last: not the
+    /// log, which draws on it while nobody owns the display, and not
+    /// nothing.
+    content: Cell<bool>,
 }
 
 fn rect(r: &gpu::Rect) -> Rect {
@@ -102,6 +110,7 @@ impl Display {
             framebuffer: RefCell::new(Some(framebuffer)),
             process,
             reactor,
+
             spawner,
             buffers: RefCell::new(BTreeMap::new()),
             syncs: RefCell::new(BTreeMap::new()),
@@ -111,6 +120,7 @@ impl Display {
             shown: Cell::new(None),
             pending: Cell::new(None),
             last_present: Cell::new(i64::MIN / 2),
+            content: Cell::new(false),
         }
     }
 
@@ -140,6 +150,7 @@ impl Display {
         let (width, height) = self.size();
         DisplayResources {
             flags: DisplayFlags(0),
+
             connectors: vec![Connector {
                 id: CONNECTOR,
                 r#type: ConnectorType::BootFramebuffer,
@@ -150,6 +161,7 @@ impl Display {
                 modes: vec![self.mode()],
                 edid: Vec::new(),
             }],
+
             crtcs: vec![CRTC],
             planes: vec![Plane {
                 id: PLANE,
@@ -157,6 +169,7 @@ impl Display {
                 possible_crtcs: CRTC_BIT,
                 max_width: width,
                 max_height: height,
+
                 formats: vec![FormatModifier {
                     format: XRGB8888,
                     modifier: LINEAR,
@@ -173,6 +186,7 @@ impl Display {
         if width > max_width || height > max_height {
             return Err(Status::OutOfRange);
         }
+
         let pitch = width * 4;
         let size = (u64::from(pitch) * u64::from(height)).next_multiple_of(PAGE_SIZE);
         let memory = mikros_rt::objects::memory(size, 0).map_err(|_| Status::NoMemory)?;
@@ -182,6 +196,7 @@ impl Display {
         let client = mikros_rt::objects::duplicate(memory.raw(), SAME_RIGHTS)
             .map_err(|_| Status::NoResources)?;
         let buffer = self.id();
+
         self.buffers.borrow_mut().insert(
             buffer,
             Buffer {
@@ -194,6 +209,7 @@ impl Display {
                 destroyed: false,
             },
         );
+
         Ok(DumbBuffer {
             buffer,
             stride: pitch,
@@ -207,6 +223,7 @@ impl Display {
     /// mapping cannot fault and the image fits in it.
     fn import_memory(&self, q: DisplayImportMemoryRequest) -> Result<u32, Status> {
         let line = q.width.checked_mul(4).ok_or(Status::InvalidArgs)?;
+
         if q.format != XRGB8888
             || q.width == 0
             || q.height == 0
@@ -216,16 +233,19 @@ impl Display {
         {
             return Err(Status::InvalidArgs);
         }
+
         let len = u64::from(q.stride) * u64::from(q.height);
         let end = q.offset.checked_add(len).ok_or(Status::InvalidArgs)?;
         let size = mikros_rt::objects::mappable_size(q.memory.raw()).ok_or(Status::InvalidArgs)?;
         if end > size {
             return Err(Status::InvalidArgs);
         }
+
         let first = q.offset & !(PAGE_SIZE - 1);
         let mapping = Mapping::new(self.process, PERM_READ, q.memory.raw(), first, end - first)
             .map_err(|_| Status::InvalidArgs)?;
         let buffer = self.id();
+
         self.buffers.borrow_mut().insert(
             buffer,
             Buffer {
@@ -233,6 +253,7 @@ impl Display {
                 _memory: q.memory,
                 start: q.offset - first,
                 width: q.width,
+
                 height: q.height,
                 pitch: q.stride,
                 destroyed: false,
@@ -256,6 +277,7 @@ impl Display {
                 || matches!(self.pending.get(), Some((_, Some(s))) if s.buffer == id)
         };
         let mut buffers = self.buffers.borrow_mut();
+
         let gone: Vec<u32> = buffers
             .iter()
             .filter(|(id, b)| b.destroyed && !used(**id))
@@ -286,7 +308,9 @@ impl Display {
         if commit.flags.contains(CommitFlags::ASYNC) {
             return Err(Status::InvalidArgs);
         }
+
         let mut active = self.active.get();
+
         for crtc in &commit.crtcs {
             let mode = self.mode();
             let wrong_mode = crtc.mode.width != mode.width
@@ -296,6 +320,7 @@ impl Display {
                 || crtc.gamma.is_some()
                 || crtc.hdr.is_some()
                 || crtc.colorspace != Colorspace::Default;
+
             if crtc.crtc != CRTC
                 || extras
                 || (crtc.active && (crtc.connector != CONNECTOR || wrong_mode))
@@ -304,9 +329,11 @@ impl Display {
             }
             active = crtc.active;
         }
+
         let mut shown = self.shown.get();
         let mut damage = Vec::new();
         let mut sync = None;
+
         for plane in &commit.planes {
             if plane.plane != PLANE {
                 return Err(Status::InvalidArgs);
@@ -315,6 +342,7 @@ impl Display {
                 shown = None;
                 continue;
             }
+
             let (src, dst) = (rect(&plane.src), rect(&plane.dst));
             let buffers = self.buffers.borrow();
             let buffer = buffers.get(&plane.buffer).filter(|b| !b.destroyed);
@@ -324,6 +352,7 @@ impl Display {
             });
             let on_screen = Rect::new(0, 0, u64::from(width), u64::from(height)).contains(&dst);
             let same_size = src.width == dst.width && src.height == dst.height;
+
             if plane.crtc != CRTC
                 || !fits
                 || !on_screen
@@ -333,6 +362,7 @@ impl Display {
             {
                 return Err(Status::InvalidArgs);
             }
+
             if plane.acquire_sync != 0 {
                 let syncs = self.syncs.borrow();
                 let timeline = syncs.get(&plane.acquire_sync).ok_or(Status::InvalidArgs)?;
@@ -345,6 +375,7 @@ impl Display {
             });
             damage = plane.damage.iter().map(rect).collect();
         }
+
         if shown.is_some() && !active {
             return Err(Status::InvalidArgs);
         }
@@ -362,6 +393,7 @@ impl Display {
             return Err(Status::ShouldWait);
         }
         let id = self.next_commit.get();
+
         self.next_commit.set(id + 1);
         if test_only {
             return Ok(id);
@@ -388,25 +420,43 @@ impl Display {
         if let Some((timeline, value)) = sync {
             let _ = self.reactor.timeline(timeline.raw(), value).await;
         }
+
         let earliest = self.last_present.get().saturating_add(FRAME);
+
         if now() < earliest {
             let _ = self.reactor.sleep_until(earliest).await;
         }
-        let changed = shown != self.shown.get();
+
+        // The damage is what may differ from what the plane showed before,
+        // whichever buffer that was (MIKSPEC-0029.R28), so only a first
+        // commit, one after the log drew on the screen, and one that
+        // changes the part or the place copies the whole plane
+        // (MIKSPEC-0030.R17).
+        let earlier = self.content.get()
+            && self
+                .shown
+                .get()
+                .zip(shown)
+                .is_some_and(|(before, now)| before.src == now.src && before.dst == now.dst);
+
         // Once the owner closed its connection, the screen shows the log.
         let owner = owner.upgrade();
+        let mut copied = false;
+
         if let Some(fb) = self.framebuffer.borrow().as_ref()
             && owner.is_some()
         {
             match shown {
                 Some(s) => {
-                    // A new buffer or place is copied whole.
-                    let damage = if changed { &[][..] } else { &damage[..] };
+                    let damage = if earlier { &damage[..] } else { &[][..] };
                     self.copy(fb, &s, damage);
+                    copied = true;
                 }
                 None => clear(fb),
             }
         }
+
+        self.content.set(copied);
         let done = now();
         self.last_present.set(done);
         self.shown.set(shown);
@@ -422,6 +472,7 @@ impl Display {
         let Some(buffer) = buffers.get(&shown.buffer) else {
             return;
         };
+
         for r in copied(&shown.src, damage) {
             let (dx, dy) = (shown.dst.x - shown.src.x, shown.dst.y - shown.src.y);
             for row in 0..r.height {
@@ -449,6 +500,8 @@ impl Backend for Display {
 
     /// Destroys every buffer and sync object of the closed connection.
     fn closed(&self) {
+        // The screen shows the log from now on.
+        self.content.set(false);
         for b in self.buffers.borrow_mut().values_mut() {
             b.destroyed = true;
         }
@@ -467,6 +520,8 @@ impl Backend for Display {
 
     fn with_screen(&self, draw: &mut dyn FnMut(&dyn Screen)) {
         if let Some(fb) = self.framebuffer.borrow().as_ref() {
+            // What is drawn on it is not what the plane showed.
+            self.content.set(false);
             draw(fb);
         }
     }
@@ -494,6 +549,7 @@ fn clear(fb: &Framebuffer) {
 pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
     while let Ok(request) = server.next().await {
         let s = server.server();
+
         let _ = match request {
             DisplayRequest::GetResources(_, r) => r.reply(
                 s,
@@ -501,6 +557,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     resources: display.resources(),
                 },
             ),
+
             DisplayRequest::CreateDumbBuffer(q, r) => {
                 let created = display.create_dumb(q.width, q.height, q.format);
                 r.reply(
@@ -508,6 +565,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     created.map(|buffer| DisplayCreateDumbBufferResponse { buffer }),
                 )
             }
+
             // The display instance exports no buffers, so no token is
             // one of its own.
             DisplayRequest::ImportBuffer(_, r) => r.reply(s, Err(Status::NotFound)),
@@ -515,6 +573,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                 display.destroy_buffer(q.buffer);
                 Ok(())
             }
+
             DisplayRequest::ImportSync(q, r) => {
                 let sync = display.id();
                 display.syncs.borrow_mut().insert(sync, Rc::new(q.timeline));
@@ -524,6 +583,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                 display.syncs.borrow_mut().remove(&q.sync);
                 Ok(())
             }
+
             DisplayRequest::Commit(q, r) => {
                 let committed = display.commit(q.commit, &server);
                 r.reply(
@@ -531,6 +591,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     committed.map(|commit_id| DisplayCommitResponse { commit_id }),
                 )
             }
+
             DisplayRequest::ImportMemory(q, r) => {
                 let imported = display.import_memory(q);
                 r.reply(

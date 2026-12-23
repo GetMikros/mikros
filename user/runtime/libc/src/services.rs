@@ -10,6 +10,7 @@ use core::mem::ManuallyDrop;
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::log::OwnReaderClient;
+
 use mikros_rt::interfaces::mikros::packages::InstallerClient;
 use mikros_rt::interfaces::mikros::process::HandleRole;
 use mikros_rt::interfaces::mikros::service::{
@@ -27,6 +28,7 @@ const OWN_READER: &str = "mikros.log.OwnReader";
 const INSTALLER: &str = "mikros.packages.Installer";
 /// The bounds of the strings of the calls.
 const PROTOCOL_MAX: usize = 128;
+
 const INSTANCE_MAX: usize = 64;
 const NAME_MAX: usize = 64;
 const ID_MAX: usize = 128;
@@ -71,12 +73,14 @@ unsafe fn string(at: *const u8, max: usize) -> Result<String, i64> {
         return Err(raw(Status::InvalidArgs));
     }
     let mut bytes = Vec::new();
+
     loop {
         // SAFETY: the string goes on until its NUL, as the caller ensures.
         let byte = unsafe { *at.add(bytes.len()) };
         if byte == 0 {
             break;
         }
+
         if bytes.len() == max {
             return Err(raw(Status::InvalidArgs));
         }
@@ -93,6 +97,7 @@ unsafe fn string(at: *const u8, max: usize) -> Result<String, i64> {
 /// `to` must point to `size` writable bytes.
 unsafe fn copy_out(text: &str, to: *mut u8, size: usize) {
     let len = text.len().min(size - 1);
+
     // SAFETY: both ranges are valid, as the caller ensures for `to`.
     unsafe {
         core::ptr::copy_nonoverlapping(text.as_ptr(), to, len);
@@ -140,6 +145,7 @@ unsafe extern "C" fn mikros_service_connect(
 ) -> i64 {
     // SAFETY: the caller gives the handle over in every case.
     let server = unsafe { OwnedHandle::from_raw(server) };
+
     let named = || -> Result<(String, Option<String>), i64> {
         // SAFETY: as the caller ensures.
         let protocol = unsafe { string(protocol, PROTOCOL_MAX) }?;
@@ -150,6 +156,7 @@ unsafe extern "C" fn mikros_service_connect(
         };
         Ok((protocol, instance))
     };
+
     match named() {
         Ok((protocol, instance)) => {
             replied(directory().connect(protocol, instance, server, FOREVER))
@@ -169,6 +176,7 @@ unsafe extern "C" fn mikros_service_register(
     let registered = || -> Result<OwnedHandle, i64> {
         // SAFETY: as the caller ensures.
         let protocol = unsafe { string(protocol, PROTOCOL_MAX) }?;
+
         // SAFETY: as the caller ensures.
         let instance = unsafe { string(instance, INSTANCE_MAX) }?;
         let registrar = RegistrarClient::new(connect(REGISTRAR)?);
@@ -179,6 +187,7 @@ unsafe extern "C" fn mikros_service_register(
             status => Err(status),
         }
     };
+
     if provider.is_null() {
         return raw(Status::InvalidArgs);
     }
@@ -199,6 +208,7 @@ unsafe extern "C" fn mikros_service_unregister(protocol: *const u8, instance: *c
     let removed = || -> Result<i64, i64> {
         // SAFETY: as the caller ensures.
         let protocol = unsafe { string(protocol, PROTOCOL_MAX) }?;
+
         // SAFETY: as the caller ensures.
         let instance = unsafe { string(instance, INSTANCE_MAX) }?;
         let registrar = RegistrarClient::new(connect(REGISTRAR)?);
@@ -214,6 +224,7 @@ unsafe extern "C" fn mikros_service_provider(provider: *mut sys::Handle) -> i64 
     if provider.is_null() {
         return raw(Status::InvalidArgs);
     }
+
     match crate::startup::take_role(HandleRole::Provider) {
         Some(handle) => {
             // SAFETY: the out pointer is valid, as the caller ensures.
@@ -246,22 +257,26 @@ unsafe extern "C" fn mikros_service_accept(
     if protocol.is_null() || instance.is_null() || server.is_null() || client.is_null() {
         return raw(Status::InvalidArgs);
     }
+
     // SAFETY: the caller keeps owning `provider`; this server never
     // closes it.
     let end = unsafe { OwnedHandle::from_raw(provider) };
     let provider = ManuallyDrop::new(ProviderServer::new(ServerEnd::new(end)));
+
     let request = match provider.next(FOREVER) {
         Ok(request) => request,
         Err(_) => return raw(Status::PeerClosed),
     };
     let ProviderRequest::Connect(c) = request;
     let instance_name = c.instance.unwrap_or_default();
+
     // SAFETY: the buffers have the sizes of the header, as the caller
     // ensures, and the out pointers are valid.
     unsafe {
         copy_out(&c.protocol, protocol, PROTOCOL_MAX + 1);
         copy_out(&instance_name, instance, INSTANCE_MAX + 1);
         *server = c.server.into_raw();
+
         (*client).pid = c.client.pid;
         (*client).user = c.client.user;
         copy_out(&c.client.app_id, (*client).app_id.as_mut_ptr(), APP_ID_SIZE);
@@ -287,15 +302,18 @@ unsafe extern "C" fn mikros_service_status(name: *const u8, status: *mut Service
     if status.is_null() {
         return raw(Status::InvalidArgs);
     }
+
     let found = || -> Result<ServiceStatus, i64> {
         // SAFETY: as the caller ensures.
         let name = unsafe { string(name, NAME_MAX) }?;
         let services = ServicesClient::new(connect(SERVICES)?);
         let mut after = None;
+
         loop {
             let page = services
                 .list(after.clone(), FOREVER)
                 .map_err(|_| raw(Status::PeerClosed))?;
+
             if let Some(e) = page.entries.iter().find(|e| e.name == name) {
                 return Ok(ServiceStatus {
                     state: e.state.into_raw(),
@@ -305,12 +323,14 @@ unsafe extern "C" fn mikros_service_status(name: *const u8, status: *mut Service
                     enabled: e.enabled,
                 });
             }
+
             match (page.more, page.entries.last()) {
                 (true, Some(last)) => after = Some(last.name.clone()),
                 _ => return Err(raw(Status::NotFound)),
             }
         }
     };
+
     match found() {
         Ok(found) => {
             // SAFETY: the out pointer is valid, as the caller ensures.
@@ -374,6 +394,7 @@ unsafe extern "C" fn mikros_own_log_read(
     if count.is_null() || (records.is_null() && max > 0) {
         return raw(Status::InvalidArgs);
     }
+
     let read = || -> Result<u32, i64> {
         let reader = OwnReaderClient::new(connect(OWN_READER)?);
         let got = reader
@@ -381,12 +402,14 @@ unsafe extern "C" fn mikros_own_log_read(
             .map_err(|_| raw(Status::PeerClosed))?
             .records;
         let mut n = 0;
+
         for r in got.iter().take(max as usize) {
             // SAFETY: `records` holds `max` records, as the caller
             // ensures, and `n` stays below it.
             unsafe {
                 let to = records.add(n as usize);
                 (*to).sequence = r.sequence;
+
                 (*to).timestamp = r.timestamp;
                 (*to).utc = r.utc;
                 (*to).pid = r.pid;
@@ -394,10 +417,12 @@ unsafe extern "C" fn mikros_own_log_read(
                 (*to).severity = u32::from(r.severity.into_raw());
                 copy_out(&r.message, (*to).message.as_mut_ptr(), MESSAGE_SIZE);
             }
+
             n += 1;
         }
         Ok(n)
     };
+
     match read() {
         Ok(n) => {
             // SAFETY: the out pointer is valid, as the caller ensures.
@@ -428,6 +453,7 @@ extern "C" fn mikros_public_create() -> i64 {
 unsafe extern "C" fn mikros_public_open(id: *const u8, server: sys::Handle) -> i64 {
     // SAFETY: the caller gives the handle over.
     let server = unsafe { OwnedHandle::from_raw(server) };
+
     let opened = || -> Result<i64, i64> {
         // SAFETY: as the caller ensures.
         let id = unsafe { string(id, ID_MAX) }?;

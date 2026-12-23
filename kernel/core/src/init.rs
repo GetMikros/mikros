@@ -9,6 +9,7 @@ use crate::object::channel::{BYTES_MAX, Endpoint, HANDLES_MAX, Message};
 use crate::object::handles::{Entry, HandleTable};
 use crate::object::memory::PAGE_SIZE;
 use crate::object::resource::Resource;
+
 use crate::object::rights::{DUPLICATE, INSPECT, MANAGE, MAP, READ, TRANSFER, WRITE};
 use crate::object::{Name, Object, ObjectType, default_rights};
 use crate::process::Process;
@@ -71,12 +72,14 @@ fn modules(info: &BootInfo) -> BootImage {
     // boot memory, after init has started.
     let entries =
         modules::decode(unsafe { physical(info.modules_phys, count * modules::ENTRY_SIZE as u64) });
+
     // SAFETY: `check` reads a path only once it lies in
     // BootloaderReclaimable memory, as the array does, and the others are
     // read after it.
     let path = |m: &Module| unsafe { physical(m.path_phys, u64::from(m.path_len)) };
     modules::check(&entries, map(), path).unwrap_or_else(|e| panic!("{e}"));
     let sizes: Vec<u64> = entries.iter().map(|m| m.size).collect();
+
     let paths: Vec<&[u8]> = entries.iter().map(path).collect();
     let layout = modules::layout(&sizes, &paths);
     let init = entries
@@ -84,11 +87,13 @@ fn modules(info: &BootInfo) -> BootImage {
         .find(|m| path(m) == b"init")
         .unwrap_or_else(|| panic!("there is no boot module init"));
     let mut runs = Vec::new();
+
     for (m, &offset) in entries.iter().zip(&layout.offsets) {
         if m.size == 0 {
             continue;
         }
         let end = m.size.next_multiple_of(PAGE_SIZE);
+
         // SAFETY: the module's pages lie in BootImage memory, which the
         // direct map covers and which holds no other module.
         let tail = unsafe {
@@ -97,11 +102,13 @@ fn modules(info: &BootInfo) -> BootImage {
                 (end - m.size) as usize,
             )
         };
+
         tail.fill(0);
         runs.push((offset / PAGE_SIZE, m.phys, end / PAGE_SIZE));
     }
     let object = MemoryObject::from_frame_runs(layout.size, &runs)
         .unwrap_or_else(|e| panic!("no memory for the boot image object: {e:?}"));
+
     let mut rest = &layout.index[..];
     // This runs during boot, where no other thread could run.
     let mut work = crate::publish::Work::new(|| {});
@@ -113,6 +120,7 @@ fn modules(info: &BootInfo) -> BootImage {
             Ok(())
         })
         .unwrap_or_else(|e| panic!("no memory for the boot image index: {e:?}"));
+
     BootImage {
         object,
         size: layout.size,
@@ -155,12 +163,14 @@ fn load_segment(process: &Process, file: &[u8], segment: &Segment) {
     if segment.flags & PF_W != 0 {
         perms |= PERM_WRITE;
     }
+
     if segment.flags & PF_X != 0 {
         perms |= PERM_EXECUTE;
     }
     let mem = map(process, pages.start, pages.end - pages.start, perms);
     let data = &file[segment.offset as usize..][..segment.filesz as usize];
     let mut rest = data;
+
     // This runs during boot, where no other thread could run.
     let mut work = crate::publish::Work::new(|| {});
     mem.write(
@@ -169,6 +179,7 @@ fn load_segment(process: &Process, file: &[u8], segment: &Segment) {
         &mut work,
         |chunk| {
             let (now, later) = rest.split_at(chunk.len());
+
             chunk.copy_from_slice(now);
             rest = later;
             Ok(())
@@ -188,6 +199,7 @@ fn load(info: &BootInfo, budget: &Arc<Budget>) -> Loaded {
             info.version_major, info.version_minor
         );
     }
+
     let boot_image = modules(info);
     let file = boot_image.init;
     let elf = elf::parse(file, crate::arch::elf_machine(), {
@@ -203,6 +215,7 @@ fn load(info: &BootInfo, budget: &Arc<Budget>) -> Loaded {
     for segment in &elf.segments {
         load_segment(&process, file, segment);
     }
+
     // The stack is placed with the page below it, which is mapped without
     // access, and without a way to grant any, so that nothing else is
     // placed there.
@@ -210,11 +223,13 @@ fn load(info: &BootInfo, budget: &Arc<Budget>) -> Loaded {
         .aspace()
         .choose(STACK_SIZE + PAGE_SIZE)
         .unwrap_or_else(|e| panic!("no room for the init stack: {e:?}"));
+
     map_up_to(&process, guard, PAGE_SIZE, 0, 0);
     let stack = guard + PAGE_SIZE;
     map(&process, stack, STACK_SIZE, PERM_READ | PERM_WRITE);
     let thread = Process::create_thread(&process, name(), false)
         .unwrap_or_else(|e| panic!("creating the init thread: {e:?}"));
+
     Loaded {
         process,
         thread,
@@ -231,6 +246,7 @@ fn clock_page() -> Result<Arc<MemoryObject>, crate::status::Error> {
     let len = crate::arch::clock_page_header(&mut header);
     header.truncate(len);
     let page = MemoryObject::new(None, PAGE_SIZE, 0)?;
+
     // This runs during boot, where no other thread could run.
     let mut work = crate::publish::Work::new(|| {});
     page.write(0, header.len() as u64, &mut work, |chunk| {
@@ -262,6 +278,7 @@ pub fn start(info: &BootInfo) {
     let budget = Budget::root();
     #[cfg(feature = "diag")]
     crate::diag::set_root_budget(&budget);
+
     let loaded = load(info, &budget);
     // SAFETY: the bootloader leaves the command line in the direct map
     // until the kernel reclaims boot memory, which happens later.
@@ -271,6 +288,7 @@ pub fn start(info: &BootInfo) {
             info.cmdline_len as usize,
         )
     };
+
     let bytes = startup::message(
         info,
         loaded.boot_image.size,
@@ -279,30 +297,20 @@ pub fn start(info: &BootInfo) {
         crate::arch::dma_isolated(),
     );
     let clock_page = clock_page().unwrap_or_else(|e| panic!("no memory for the clock page: {e:?}"));
-    let entry = |object: Arc<dyn Object>, kind| Entry {
-        object,
-        rights: default_rights(kind),
-    };
+    let entry = |object: Arc<dyn Object>, kind| Entry::new(object, default_rights(kind));
+
     let mut handles: Vec<Entry> = vec![
         entry(loaded.process.clone(), ObjectType::Process),
         entry(loaded.thread.clone(), ObjectType::Thread),
         entry(Resource::root(), ObjectType::Resource),
-        Entry {
-            object: loaded.boot_image.object,
-            rights: READ_ONLY,
-        },
+        Entry::new(loaded.boot_image.object, READ_ONLY),
         entry(crate::log::object(), ObjectType::Log),
         entry(budget.clone(), ObjectType::Budget),
-        Entry {
-            object: clock_page,
-            rights: READ_ONLY,
-        },
+        Entry::new(clock_page, READ_ONLY),
     ];
+
     if let Some(fb) = framebuffer(info) {
-        handles.push(Entry {
-            object: fb,
-            rights: PHYSICAL,
-        });
+        handles.push(Entry::new(fb, PHYSICAL));
     }
     if bytes.len() > BYTES_MAX || handles.len() > HANDLES_MAX {
         panic!(
@@ -310,16 +318,19 @@ pub fn start(info: &BootInfo) {
             bytes.len()
         );
     }
+
     let (theirs, ours) = Endpoint::pair(None)
         .unwrap_or_else(|e| panic!("no memory for the bootstrap channel: {e:?}"));
     let message = Message::new(bytes, handles, None)
         .unwrap_or_else(|e| panic!("no memory for the startup message: {e:?}"));
+
     if let Err((e, _)) = ours.write(message) {
         panic!("writing the startup message: {e:?}");
     }
     drop(ours);
     let rights = default_rights(ObjectType::Channel);
     let mut bootstrap = |table: &mut HandleTable| table.insert(theirs.clone(), rights, None);
+
     Process::start(
         &loaded.process,
         &loaded.thread,

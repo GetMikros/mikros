@@ -111,6 +111,7 @@ impl<'a> Iterator for Entries<'a> {
             b'1' | b'2' | b'5' => 0,
             _ => usize::try_from(octal(&header[124..136])?).ok()?,
         };
+
         let offset = self.at + BLOCK;
         let data = self.image.get(offset..offset.checked_add(len)?)?;
         self.at = offset + len.next_multiple_of(BLOCK);
@@ -142,6 +143,7 @@ mod tests {
         h[108..116].copy_from_slice(b"0000012\0");
         h[124..136].copy_from_slice(std::format!("{:011o}\0", data.len()).as_bytes());
         h[136..148].copy_from_slice(b"00000000144\0");
+
         h[156] = flag;
         h[157..157 + link.len()].copy_from_slice(link.as_bytes());
         h[257..263].copy_from_slice(b"ustar\0");
@@ -169,6 +171,7 @@ mod tests {
         let all: Vec<Entry> = entries(&image).collect();
         assert_eq!(all.len(), 4);
         let kinds: Vec<Kind> = all.iter().map(Entry::kind).collect();
+
         assert_eq!(
             kinds,
             [Kind::Directory, Kind::File, Kind::Symlink, Kind::HardLink]
@@ -176,6 +179,7 @@ mod tests {
         let path = |e: &Entry| e.components().collect::<Vec<_>>().join(&b'/');
         assert_eq!(path(&all[0]), b"usr/bin");
         assert_eq!(path(&all[1]), b"usr/lib/libc.so");
+
         assert_eq!(all[1].data, b"code");
         assert_eq!(&image[all[1].offset..all[1].offset + 4], b"code");
         assert_eq!(all[2].link_name(), b"../../bin/sh");

@@ -52,6 +52,7 @@ static UINT32 irq_flags(UINT8 triggering, UINT8 polarity, UINT8 shareable)
     if (triggering == ACPI_LEVEL_SENSITIVE) {
         flags |= MIKROS_ACPI_LEVEL;
     }
+
     if (polarity == ACPI_ACTIVE_LOW) {
         flags |= MIKROS_ACPI_ACTIVE_LOW;
     }
@@ -66,6 +67,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
 {
     struct mikros_acpi_device *device = context;
     ACPI_RESOURCE_DATA *d = &resource->Data;
+
     switch (resource->Type) {
     case ACPI_RESOURCE_TYPE_IO:
         add_resource(device, MIKROS_ACPI_IO, d->Io.Minimum, d->Io.AddressLength, 0);
@@ -76,6 +78,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
     case ACPI_RESOURCE_TYPE_MEMORY24:
         add_resource(device, MIKROS_ACPI_MEMORY, d->Memory24.Minimum,
                      d->Memory24.AddressLength, 0);
+
         break;
     case ACPI_RESOURCE_TYPE_MEMORY32:
         add_resource(device, MIKROS_ACPI_MEMORY, d->Memory32.Minimum,
@@ -87,6 +90,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         break;
     case ACPI_RESOURCE_TYPE_ADDRESS16:
     case ACPI_RESOURCE_TYPE_ADDRESS32:
+
     case ACPI_RESOURCE_TYPE_ADDRESS64: {
         ACPI_RESOURCE_ADDRESS64 address;
         if (ACPI_FAILURE(AcpiResourceToAddress64(resource, &address))) {
@@ -94,6 +98,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         }
         UINT32 kind = address.ResourceType == ACPI_MEMORY_RANGE ? MIKROS_ACPI_MEMORY
                     : address.ResourceType == ACPI_IO_RANGE ? MIKROS_ACPI_IO : 0;
+
         if (kind) {
             add_resource(device, kind, address.Address.Minimum,
                          address.Address.AddressLength, 0);
@@ -101,6 +106,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         break;
     }
     case ACPI_RESOURCE_TYPE_IRQ:
+
         for (UINT8 i = 0; i < d->Irq.InterruptCount; i++) {
             UINT32 flags = irq_flags(d->Irq.Triggering, d->Irq.Polarity, d->Irq.Shareable);
             UINT32 gsi = glue_isa_irq(d->Irq.Interrupts[i], &flags);
@@ -108,6 +114,7 @@ static ACPI_STATUS take_resource(ACPI_RESOURCE *resource, void *context)
         }
         break;
     case ACPI_RESOURCE_TYPE_EXTENDED_IRQ:
+
         for (UINT8 i = 0; i < d->ExtendedIrq.InterruptCount; i++) {
             add_resource(device, MIKROS_ACPI_IRQ, d->ExtendedIrq.Interrupts[i], 1,
                          irq_flags(d->ExtendedIrq.Triggering, d->ExtendedIrq.Polarity,

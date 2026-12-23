@@ -39,12 +39,14 @@ fn parses_every_kind_of_declaration() {
     assert_eq!(file.attrs.available.unwrap().added, Some(1));
     assert_eq!(file.usings[0].text(), "test.other");
     let names: Vec<_> = file.decls.iter().map(|d| d.name.as_str()).collect();
+
     assert_eq!(
         names,
         [
             "LIMIT", "NEGATIVE", "Deadline", "Point", "Color", "Mode", "Shape", "Extra", "Drawing"
         ]
     );
+
     let DeclKind::Struct(members) = &file.decls[3].kind else {
         panic!("Point is a structure")
     };
@@ -52,6 +54,7 @@ fn parses_every_kind_of_declaration() {
     assert!(members[1].ty.optional);
     assert_eq!(members[1].attrs.available.unwrap().removed, Some(3));
     assert!(matches!(&members[2].ty.params[1], Param::Union(r) if r.len() == 2));
+
     assert!(matches!(
         &file.decls[4].kind,
         DeclKind::Enum { strictness: Strictness::Strict, members, .. } if members.len() == 2
@@ -63,6 +66,7 @@ fn parses_every_kind_of_declaration() {
             ..
         }
     ));
+
     let DeclKind::Protocol(methods) = &file.decls[8].kind else {
         panic!("Drawing is a protocol")
     };
@@ -83,6 +87,7 @@ fn rejects_malformed_files() {
         ("library a;\ntype A = strict struct {};", 2, 17),
         ("library a;\nprotocol P { strict @1 strict F(); };", 2, 31),
     ];
+
     for (text, line, col) in cases {
         let err = parse("bad.midl", text).unwrap_err();
         assert_eq!((err.span.line, err.span.col), (line, col), "{text}: {err}");
@@ -99,6 +104,7 @@ fn reports_every_malformed_declaration() {
         /// Documented.\n\
         const C u32 = ;\n\
         const D u32 = 1;\n";
+
     let (file, errors) = crate::parse_all("bad.midl", text);
     let lines: Vec<usize> = errors.iter().map(|e| e.span.line).collect();
     assert_eq!(lines, [2, 3, 6, 10], "{errors:?}");
@@ -124,6 +130,7 @@ fn reports_every_invalid_declaration() {
         type D = struct { c C; };\n\
         type B = struct {};\n\
         protocol P { @1 F(x u32;\n};\n";
+
     let (model, errors) = crate::compile_all(&[("bad.midl", text)], None);
     let lines: Vec<usize> = errors.iter().map(|e| e.span.line).collect();
     assert_eq!(lines, [8, 2, 7, 3, 5], "{errors:?}");
@@ -145,6 +152,7 @@ fn indexes_declarations_and_references() {
         protocol P { @1 F(p Pair) -> (s test.other.Status); };\n";
     let analysis = analyze(&[("t.midl", text), ("other.midl", OTHER)], None);
     assert_eq!(analysis.diagnostics.len(), 1, "{:?}", analysis.diagnostics);
+
     let pair = analysis
         .declarations
         .iter()
@@ -152,6 +160,7 @@ fn indexes_declarations_and_references() {
         .expect("Pair is declared");
     assert_eq!(pair.kind, Kind::Struct);
     assert_eq!((pair.span.line, pair.span.col, pair.end.col), (4, 6, 10));
+
     assert_eq!(pair.doc, ["A pair."]);
     let names: Vec<(&str, Kind)> = analysis
         .declarations
@@ -159,6 +168,7 @@ fn indexes_declarations_and_references() {
         .filter(|d| d.span.file == "t.midl")
         .map(|d| (d.name.as_str(), d.kind))
         .collect();
+
     assert_eq!(
         names,
         [
@@ -172,12 +182,14 @@ fn indexes_declarations_and_references() {
             ("test.main.P.F.s", Kind::Parameter),
         ]
     );
+
     let refs: Vec<((usize, usize, usize), &str)> = analysis
         .references
         .iter()
         .filter(|r| r.span.file == "t.midl")
         .map(|r| ((r.span.line, r.span.col, r.end.col), r.target.as_str()))
         .collect();
+
     assert_eq!(
         refs,
         [
@@ -217,6 +229,7 @@ mod checks {
         else {
             panic!("Point is a structure");
         };
+
         assert_eq!(
             fields[1].ty,
             Type::String {
@@ -224,6 +237,7 @@ mod checks {
                 optional: true
             }
         );
+
         assert_eq!(
             fields[2].ty,
             Type::Handle {
@@ -232,6 +246,7 @@ mod checks {
                 optional: false
             }
         );
+
         let Some(Decl {
             kind: DeclKind::Union { members, .. },
             ..
@@ -239,6 +254,7 @@ mod checks {
         else {
             panic!("Shape is a union");
         };
+
         assert!(matches!(&members[1].ty, Type::Vector { max: 64, .. }));
         let Some(Decl {
             kind: DeclKind::Protocol(methods),
@@ -247,6 +263,7 @@ mod checks {
         else {
             panic!("Drawing is a protocol");
         };
+
         let MethodKind::TwoWay { request, error, .. } = &methods[0].kind else {
             panic!("Draw is two-way");
         };
@@ -268,6 +285,7 @@ mod checks {
                 Some(version),
             )
             .unwrap();
+
             match model.decl("test.sample.Point") {
                 Some(Decl {
                     kind: DeclKind::Struct(fields),
@@ -276,6 +294,7 @@ mod checks {
                 _ => panic!("Point is a structure"),
             }
         };
+
         assert_eq!((at(1), at(2), at(3)), (2, 3, 2));
         let missing =
             "library t;\n@available(added=2)\ntype A = struct {};\ntype B = struct { a A; };\n";
@@ -298,12 +317,14 @@ mod checks {
         fails("type A = struct { a A; };", "contains itself");
         fails("alias A = B; alias B = A;", "refers to itself");
         fails("const A u32 = B; const B u32 = A;", "refers to itself");
+
         fails("type A = bits : i8 { X = 1; };", "unsigned integer");
         fails("type A = enum : u8 { X = 256; };", "does not fit");
         fails(
             "type A = bits : u8 { X = 1; Y = 2; Z = X | Y; W = Q; };",
             "`Q`",
         );
+
         fails("type A = union { 0: x u32; };", "at least 1");
         fails("type A = table { 1: x string<4>?; };", "cannot be optional");
         fails("type A = struct { x u32?; };", "cannot be optional");
@@ -311,6 +332,7 @@ mod checks {
             "type A = struct { x array<u8, 4>?; };",
             "cannot be optional",
         );
+
         fails(
             "type A = struct { x handle<Socket>; };",
             "unknown object type",
@@ -322,6 +344,7 @@ mod checks {
         fails("type A = struct { x client_end<A>; };", "not a protocol");
         fails("protocol P { @1 F(); @1 G(); };", "unique");
         fails("protocol P { @2147483648 F(); };", "2^31");
+
         fails(
             "protocol P { @1 F() -> () error string<4>; };",
             "enumeration or i32",
@@ -372,6 +395,7 @@ mod checks {
             check_one("library t;\nusing test.other;\ntype A = struct { s other.Status; };\n");
         let model = model.unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(status_of(&model, "t.A"), "test.other.Status");
+
         fails(
             "type A = struct { s test.Status; };",
             "not named by `using`",
@@ -390,6 +414,7 @@ mod checks {
                 "library t;\nusing test.other;\nusing more.other;\ntype A = struct {{ s {ty}; }};\n"
             )
         };
+
         let compile_with = |text: &str| {
             compile(
                 &[("t.midl", text), ("other.midl", OTHER), ("more.midl", same)],
@@ -413,6 +438,7 @@ mod checks {
         let compile_with = |text: &str| {
             compile(&[("t.midl", text), ("other.midl", OTHER)], None).map_err(|e| e.to_string())
         };
+
         // `Status` exists only in the used library, and `Own` only in the
         // file's own; the short form is refused for both.
         for ty in ["other.Status", "other.Own"] {
@@ -444,6 +470,7 @@ mod layouts {
         let text = "library t;\ntype S = struct { a u8; b u32; c u16; o S?; s string<9>; h handle; };\ntype E = enum : u16 { A = 1; };\n";
         let model = compile(&[("t.midl", text)], None).unwrap();
         let layout = Layout { model: &model };
+
         let Some(Decl {
             kind: DeclKind::Struct(fields),
             ..
@@ -454,12 +481,14 @@ mod layouts {
         let (shape, offsets) = layout.struct_shape(fields);
         assert_eq!(offsets, [0, 4, 8, 16, 24, 40]);
         assert_eq!(shape, Shape { size: 48, align: 8 });
+
         let e = Type::Named {
             name: "t.E".into(),
             optional: false,
         };
         assert_eq!(layout.shape(&e), Shape { size: 2, align: 2 });
         let message = layout.message_max(&fields[4..]);
+
         assert_eq!(
             message,
             Some(Max {
@@ -476,6 +505,7 @@ fn describes_libraries_in_json() {
     let model = crate::compile(&[("t.midl", text)], None).unwrap();
     let json = crate::json::describe(&model);
     let decls = &json["libraries"][0]["declarations"];
+
     assert_eq!(decls[0]["name"], "S");
     assert_eq!(decls[0]["doc"][0], "S.");
     assert_eq!(decls[0]["size"], 8);

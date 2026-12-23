@@ -23,6 +23,7 @@ fn canonical_lines_wait_for_the_delimiter() {
     assert_eq!(echo(&mut d, b"ls"), b"ls");
     assert!(!d.readable());
     assert_eq!(d.read(10), Read::Empty);
+
     // CR is read as NL.
     assert_eq!(echo(&mut d, b"\r"), b"\n");
     assert!(d.readable());
@@ -54,6 +55,7 @@ fn erase_kill_and_word_erase() {
     assert_eq!(echo(&mut d, b"ab\x7f"), b"ab\x08 \x08");
     // A control character echoed as ^X takes two columns to erase.
     assert_eq!(echo(&mut d, b"\x01\x7f"), b"^A\x08 \x08\x08 \x08");
+
     typed(&mut d, b"cd ef\x17\n");
     assert_eq!(d.read(100), Read::Data(b"acd \n".to_vec()));
     // Kill erases the line on the screen with ECHOKE.
@@ -92,6 +94,7 @@ fn signals_flush_and_echo() {
     assert_eq!(e.echo, b"^C");
     typed(&mut d, b"\n");
     assert_eq!(d.read(100), Read::Data(b"\n".to_vec()));
+
     assert_eq!(d.input(0x1c).signal, Some(Signal::Quit));
     assert_eq!(d.input(0x1a).signal, Some(Signal::Suspend));
     let mut a = Attributes::default();
@@ -123,6 +126,7 @@ fn non_canonical_input() {
     let mut d = Discipline::new(a);
     assert_eq!(echo(&mut d, b"\x7f\r"), b"");
     assert!(!d.readable());
+
     typed(&mut d, b"x");
     assert!(d.readable());
     // CR still becomes NL, and erase is a byte like any other.
@@ -176,6 +180,7 @@ fn output_processing() {
         ..Attributes::default()
     };
     let mut d = Discipline::new(a);
+
     assert_eq!(d.output(b"a\r"), b"a\n");
     a.output_flags = OPOST | ONOCR;
     let mut d = Discipline::new(a);
@@ -193,6 +198,7 @@ fn input_is_bounded() {
         d.input(b'x');
     }
     assert_eq!(d.available(), INPUT_MAX);
+
     let mut d = Discipline::new(Attributes::default());
     for _ in 0..INPUT_MAX + 10 {
         d.input(b'x');

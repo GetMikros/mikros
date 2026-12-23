@@ -59,6 +59,7 @@ fn records() -> Result<Vec<Record>, i32> {
         OwnedHandle::from_raw(raw)
     })));
     let (client, server) = endpoints::<Accounts>().map_err(|_| EIO as i32)?;
+
     match directory.connect(ACCOUNTS.into(), None, server.into_handle(), FOREVER) {
         Ok(Ok(_)) => {}
         _ => return Err(EIO as i32),
@@ -70,6 +71,7 @@ fn records() -> Result<Vec<Record>, i32> {
         full_name: String::new(),
         admin: false,
     }];
+
     let mut after = 0;
     loop {
         let listed = accounts
@@ -79,6 +81,7 @@ fn records() -> Result<Vec<Record>, i32> {
         let Some(last) = listed.last() else {
             return Ok(records);
         };
+
         after = last.id;
         records.extend(listed.into_iter().map(|u| Record {
             id: u.id,
@@ -98,6 +101,7 @@ pub fn getgroups(size: i64, list: *mut u32) -> i64 {
         Err(e) => return -i64::from(e),
     };
     let groups: &[u32] = if admin { &[user, ADMIN_GROUP] } else { &[user] };
+
     if size == 0 {
         return groups.len() as i64;
     }
@@ -118,6 +122,7 @@ unsafe fn put(text: &str, out: *mut u8, size: usize) -> Result<(), i32> {
     if text.len() >= size {
         return Err(ERANGE as i32);
     }
+
     // SAFETY: the caller's buffer holds the text and its NUL.
     unsafe {
         core::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len());
@@ -154,6 +159,7 @@ unsafe extern "C" fn __mikros_user(
 ) -> i32 {
     // SAFETY: musl passes null or a name.
     let name = unsafe { name_of(name) };
+
     let records = match records() {
         Ok(records) => records,
         Err(e) => return e,
@@ -165,6 +171,7 @@ unsafe extern "C" fn __mikros_user(
     let Some(r) = found else {
         return ENOENT as i32;
     };
+
     // SAFETY: musl passes buffers of these sizes and room for the ID.
     let put = unsafe { put(&r.name, user, NAME_SIZE).and(put(&r.full_name, full, FULL_NAME_SIZE)) };
     match put {
@@ -197,10 +204,12 @@ unsafe extern "C" fn __mikros_group(
 ) -> i32 {
     // SAFETY: musl passes null or a name.
     let name = unsafe { name_of(name) };
+
     let records = match records() {
         Ok(records) => records,
         Err(e) => return e,
     };
+
     let admins: Vec<&str> = records
         .iter()
         .filter(|r| r.admin)
@@ -210,6 +219,7 @@ unsafe extern "C" fn __mikros_group(
         Some(name) => name == ADMIN.as_bytes(),
         None => gid == ADMIN_GROUP,
     };
+
     let (found, listed): (Option<(u32, &str)>, &[&str]) = if is_admin {
         (Some((ADMIN_GROUP, ADMIN)), &admins)
     } else {
@@ -219,6 +229,7 @@ unsafe extern "C" fn __mikros_group(
         });
         (own.map(|r| (r.id, r.name.as_str())), &[])
     };
+
     let Some((gid, group_name)) = found else {
         return ENOENT as i32;
     };
@@ -227,10 +238,12 @@ unsafe extern "C" fn __mikros_group(
         list.extend_from_slice(member.as_bytes());
         list.push(0);
     }
+
     list.push(0);
     if list.len() > size {
         return ERANGE as i32;
     }
+
     // SAFETY: musl passes buffers of these sizes and room for the ID.
     match unsafe { put(group_name, group, NAME_SIZE) } {
         Ok(()) => {
@@ -241,6 +254,7 @@ unsafe extern "C" fn __mikros_group(
             }
             0
         }
+
         Err(e) => e,
     }
 }

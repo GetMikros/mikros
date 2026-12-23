@@ -11,6 +11,7 @@ pub fn main() -> ExitCode {
     let run = begin(arguments);
     let text = echoing::text(&run.operands, how);
     let mut out = io::stdout().lock();
+
     match out.write_all(&text).and_then(|()| out.flush()) {
         Ok(()) => ExitCode::from(SUCCESS),
         Err(e) => {
@@ -29,12 +30,14 @@ fn begin(arguments: Vec<String>) -> Run {
     if std::env::var("MSH_COMPLETE").is_ok_and(|v| v == "1") {
         return start(&COMMAND, &mikros_command::list);
     }
+
     match COMMAND.parse(arguments) {
         Parsed::Run(run) => run,
         Parsed::Help(path) => {
             show_help(&COMMAND.help(&path));
             std::process::exit(i32::from(SUCCESS));
         }
+
         Parsed::Invalid(why) => {
             let no_color = std::env::var("NO_COLOR").ok();
             let paint = Paint::new(None, io::stderr().is_terminal(), no_color.as_deref());

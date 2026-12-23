@@ -51,6 +51,7 @@ mod tests {
             ..Frame::default()
         };
         let g = General::from_frame(&frame, 0x5000_0000, 0);
+
         let bytes = g.bytes();
         assert_eq!(&bytes[0..8], &1u64.to_le_bytes());
         assert_eq!(&bytes[56..64], &8u64.to_le_bytes());

@@ -50,6 +50,7 @@ fn mounts_more_filesystems_than_the_shim_has_cpus_for() {
             crate::linux::Mount::new(&source, false, None).unwrap()
         })
         .collect();
+
     for mount in &mounts {
         mount.sync().unwrap();
     }
@@ -99,6 +100,7 @@ impl Image {
         let image = Image(path);
         let file = std::fs::File::create_new(&image.0).unwrap();
         file.set_len(size).unwrap();
+
         let status = std::process::Command::new("mkfs.btrfs")
             .arg("--quiet")
             .args(options)
@@ -125,6 +127,7 @@ impl Image {
             .arg(&self.0)
             .output()
             .expect("the tests need btrfs of btrfs-progs");
+
         assert!(
             output.status.success(),
             "btrfs check: {}{}",
@@ -152,6 +155,7 @@ fn mounts_read_only() {
         true,
     )
     .unwrap();
+
     let mount = crate::linux::Mount::new(c"/dev/mounts-read-only", true, None).unwrap();
     let statfs = mount.statfs().unwrap();
     assert_eq!(statfs.kind, BTRFS_SUPER_MAGIC);

@@ -13,6 +13,7 @@ pub fn patches(dir: &Path) -> Result<Vec<PathBuf>> {
     if !dir.exists() {
         return Ok(Vec::new());
     }
+
     let mut patches: Vec<PathBuf> = fs::read_dir(dir)
         .with_context(|| format!("reading {}", dir.display()))?
         .map(|e| e.map(|e| e.path()))
@@ -31,6 +32,7 @@ pub fn stamp(patches: &[PathBuf]) -> Result<String> {
         hasher.update(fs::read(patch)?);
         hasher.update([0]);
     }
+
     Ok(hasher
         .finalize()
         .iter()
@@ -54,6 +56,7 @@ pub fn patched_source(
     stale: &[&Path],
 ) -> Result<PathBuf> {
     let patches = self::patches(patches)?;
+
     let stamp = self::stamp(&patches)?;
     let source = dir.join(source);
     if fs::read_to_string(source.join(STAMP)).ok().as_deref() == Some(stamp.as_str()) {
@@ -64,6 +67,7 @@ pub fn patched_source(
             fs::remove_dir_all(stale).with_context(|| format!("removing {}", stale.display()))?;
         }
     }
+
     println!("extracting {}", archive.display());
     let unpacked = if archive.extension().is_some_and(|e| e == "xz") {
         let mut tarball = Vec::new();
@@ -76,6 +80,7 @@ pub fn patched_source(
     } else {
         tar::Archive::new(flate2::read::GzDecoder::new(File::open(archive)?)).unpack(dir)
     };
+
     unpacked.with_context(|| format!("extracting {}", archive.display()))?;
     for patch in &patches {
         run(Command::new("patch")

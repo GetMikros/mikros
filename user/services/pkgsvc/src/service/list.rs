@@ -31,6 +31,7 @@ pub fn list(
     after: &str,
 ) -> Result<Vec<PackageInfo>, Status> {
     let root = shared.root()?;
+
     let records = root.records()?;
     let mut scopes = vec![(Scope::Global, Owner::Global)];
     if caller.user != 0 {
@@ -39,12 +40,14 @@ pub fn list(
         scopes.push((Scope::Local(name), Owner::User(caller.user)));
     }
     let mut found = Vec::new();
+
     for (scope, owner) in &scopes {
         for (folder, kind, below) in place::folders(scope) {
             for id in root.folders(&folder)? {
                 if id.as_str() <= after || !mikros_mika::id::is_valid(&id) {
                     continue;
                 }
+
                 let path = match below {
                     Some(below) => format!("{folder}/{id}/{below}/{MANIFEST}"),
                     None => format!("{folder}/{id}/{MANIFEST}"),
@@ -54,9 +57,11 @@ pub fn list(
                 let Ok(bytes) = root.read(&path) else {
                     continue;
                 };
+
                 let Ok(manifest) = Manifest::parse(&bytes) else {
                     continue;
                 };
+
                 found.push(PackageInfo {
                     id: id.clone(),
                     kind: kind_name(kind).into(),
@@ -68,6 +73,7 @@ pub fn list(
             }
         }
     }
+
     found.sort_by(|a, b| a.id.cmp(&b.id));
     found.truncate(LIST_MAX);
     Ok(found)

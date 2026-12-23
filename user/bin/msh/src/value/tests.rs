@@ -21,6 +21,7 @@ fn computes_numbers_by_kind() {
     assert_eq!(ok(B::Add, Int(2), Float(0.5)), Float(2.5));
     assert_eq!(ok(B::Divide, Int(7), Int(2)), Int(3));
     assert_eq!(ok(B::Remainder, Int(7), Int(2)), Int(1));
+
     assert_eq!(
         binary(B::Divide, &Int(1), &Int(0)),
         Err("division by zero".into())
@@ -40,6 +41,7 @@ fn computes_sizes_durations_and_dates_by_kind() {
     assert_eq!(ok(B::Multiply, Int(3), Duration(5)), Duration(15));
     assert_eq!(ok(B::Divide, Duration(10), Float(4.0)), Duration(3));
     assert!(binary(B::Add, &Size(1), &Duration(1)).is_err());
+
     assert!(binary(B::Add, &Size(1), &Int(1)).is_err());
     assert!(binary(B::Divide, &Int(1), &Size(1)).is_err());
     let day = 86_400_000_000_000;
@@ -63,6 +65,7 @@ fn joins_strings_and_lists_and_compares_values() {
         List(vec![Int(1), Int(2)])
     );
     assert_eq!(ok(B::Equal, Int(1), Float(1.0)), Bool(true));
+
     assert_eq!(ok(B::Equal, Int(1), String("1".into())), Bool(false));
     let r1 = Record(vec![("a".into(), Int(1)), ("b".into(), Int(2))]);
     let r2 = Record(vec![("b".into(), Int(2)), ("a".into(), Int(1))]);
@@ -99,6 +102,7 @@ fn writes_scalars_as_literals() {
     assert_eq!(scalar_text(&Size(1500)), "1500b");
     assert_eq!(scalar_text(&Duration(90_000_000_000)), "90s");
     assert_eq!(scalar_text(&Duration(3_600_000_000_000)), "1h");
+
     assert_eq!(scalar_text(&date(2026, 11, 10, None)), "2026-11-10");
     assert_eq!(
         scalar_text(&date(2026, 11, 10, Some(3600))),
@@ -126,6 +130,7 @@ fn writes_values_for_programs_and_the_prompt() {
     use Value::*;
     let list = List(vec![String("a".into()), Int(2)]);
     assert_eq!(program_text(&list), "a\n2\n");
+
     let rows = List(vec![
         Record(vec![
             ("name".into(), String("a".into())),
@@ -136,6 +141,7 @@ fn writes_values_for_programs_and_the_prompt() {
             ("size".into(), Size(5)),
         ]),
     ]);
+
     assert_eq!(
         program_text(&rows),
         "{\"name\":\"a\",\"size\":1000}\n{\"name\":\"bcd\",\"size\":5}\n"
@@ -153,6 +159,7 @@ fn matches_regular_expressions() {
         ok(B::Matches, text.clone(), String(r"-\d+\.".into())),
         Bool(true)
     );
+
     assert_eq!(
         ok(B::NotMatches, text.clone(), String("^x".into())),
         Bool(true)

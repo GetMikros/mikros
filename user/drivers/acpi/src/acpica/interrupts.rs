@@ -52,6 +52,7 @@ pub fn read_sci() -> Result<(), Status> {
     if status != AE_OK {
         return Err(status);
     }
+
     let options = if flags & SCI_LEVEL != 0 { LEVEL } else { 0 }
         | if flags & SCI_ACTIVE_LOW != 0 {
             ACTIVE_LOW
@@ -60,6 +61,7 @@ pub fn read_sci() -> Result<(), Status> {
         };
     *SCI.lock() = Some(Sci {
         number,
+
         gsi,
         options,
     });
@@ -78,6 +80,7 @@ fn wait(waiting: usize) {
     // SAFETY: `AcpiOsInstallInterruptHandler` passes a box for this
     // thread alone.
     let waiting = unsafe { Box::from_raw(waiting as *mut Waiting) };
+
     while !REMOVED.load(Ordering::Acquire) {
         let mut observed = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -89,6 +92,7 @@ fn wait(waiting: usize) {
                 &mut observed,
             )
         };
+
         if status != mikros_rt::OK || observed & SIGNALED == 0 {
             continue;
         }
@@ -112,6 +116,7 @@ extern "C" fn AcpiOsInstallInterruptHandler(
     let Some(sci) = *SCI.lock() else {
         return AE_NOT_EXIST;
     };
+
     // Only the SCI has a handler.
     if number != sci.number {
         return AE_BAD_PARAMETER;
@@ -119,6 +124,7 @@ extern "C" fn AcpiOsInstallInterruptHandler(
     if INSTALLED.swap(true, Ordering::AcqRel) {
         return AE_ALREADY_EXISTS;
     }
+
     REMOVED.store(false, Ordering::Release);
     let installed = install(sci, handler, context);
     if installed != AE_OK {
@@ -139,6 +145,7 @@ fn install(sci: Sci, handler: Handler, context: *mut c_void) -> Status {
             return AE_ERROR;
         }
     };
+
     let mut interrupt = 0;
     // SAFETY: the out pointer is valid for the call.
     let created =
@@ -146,6 +153,7 @@ fn install(sci: Sci, handler: Handler, context: *mut c_void) -> Status {
     if created != mikros_rt::OK {
         return AE_ERROR;
     }
+
     let waiting = Box::into_raw(Box::new(Waiting {
         handler,
         context: context as usize,
@@ -153,6 +161,7 @@ fn install(sci: Sci, handler: Handler, context: *mut c_void) -> Status {
         interrupt: unsafe { OwnedHandle::from_raw(interrupt) },
         _resource: resource,
     }));
+
     if crate::acpica::threads::spawn(
         crate::acpica::process(),
         b"acpi-sci",
@@ -163,6 +172,7 @@ fn install(sci: Sci, handler: Handler, context: *mut c_void) -> Status {
     } else {
         // SAFETY: the thread did not start, so the box is still ours.
         drop(unsafe { Box::from_raw(waiting) });
+
         AE_ERROR
     }
 }

@@ -4,12 +4,14 @@
 use mikros_cli::{Kind, Operand, Opt, Run, Spec};
 use std::path::{Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some(
         "path",
         Kind::Path,
         "the sources, then the target unless -t names it",
     )],
+
     options: &[
         Opt::both("recursive", 'r', "copy folders with what they hold"),
         Opt::short('R', "copy folders with what they hold, as -r"),
@@ -18,6 +20,7 @@ pub static COMMAND: Spec = Spec {
             'f',
             "remove a destination that cannot be opened, and try again",
         ),
+
         Opt::both("interactive", 'i', "ask before replacing a destination"),
         Opt::both("no-clobber", 'n', "never replace a destination"),
         Opt::both(
@@ -25,6 +28,7 @@ pub static COMMAND: Spec = Spec {
             'u',
             "copy only over destinations older than their source",
         ),
+
         Opt::both("verbose", 'v', "name each file as it is copied"),
         Opt::both("link", 'l', "make hard links instead of copying"),
         Opt::both(
@@ -32,25 +36,30 @@ pub static COMMAND: Spec = Spec {
             's',
             "make symbolic links instead of copying",
         ),
+
         Opt::both(
             "target-directory",
             't',
             "copy every source into this folder",
         )
         .takes("folder", Kind::Folder),
+
         Opt::both(
             "no-target-directory",
             'T',
             "take the target as the destination, even a folder",
         ),
+
         Opt::short('p', "keep the times, the mode and the access control lists"),
         Opt::both("archive", 'a', "as -r -p, copying links as links"),
+
         Opt::long(
             "reflink",
             "share contents where the file system can: auto, always or never",
         )
         .takes("when", Kind::Choice(&["auto", "always", "never"])),
     ],
+
     ..Spec::new(
         "cp",
         "Copies files, and folders with -r, to the target, or into it when\n\
@@ -90,6 +99,7 @@ pub struct Options {
     pub preserve: bool,
     /// Follows links among the sources, which a recursive copy does not.
     pub follow: bool,
+
     pub make: Make,
     pub clobber: Clobber,
     pub force: bool,
@@ -103,6 +113,7 @@ impl Options {
     pub fn of(run: &Run) -> Options {
         let archive = run.has("-a");
         let recursive = archive || run.has("-r") || run.has("-R");
+
         Options {
             recursive,
             preserve: archive || run.has("-p"),
@@ -112,12 +123,14 @@ impl Options {
                 (_, true) => Make::Symbolic,
                 _ => Make::Copy,
             },
+
             // Of -n, -i and -f, the last one given decides.
             clobber: match run.last_of(&["-n", "-i", "-f"]) {
                 Some("-n") => Clobber::Never,
                 Some("-i") => Clobber::Ask,
                 _ => Clobber::Always,
             },
+
             force: run.has("-f"),
             update: run.has("-u"),
             verbose: run.has("-v"),
@@ -152,10 +165,11 @@ pub fn conflict(run: &Run) -> Option<&'static str> {
     None
 }
 
-/// Pairs each source of `operands` with its destination: in the folder
-/// `target` of `-t`; the last operand itself with `-T` or when it is
-/// not a folder, for one source; or in the last operand when
-/// `is_folder` says it is one.
+// A destination is in the folder `target` of `-t`; the last operand itself
+// with `-T` or when it is not a folder, for one source; or in the last
+// operand when `is_folder` says it is one.
+
+/// Pairs each source of `operands` with its destination.
 pub fn plan(
     operands: &[String],
     target: Option<&str>,
@@ -166,11 +180,14 @@ pub fn plan(
         if !is_folder(Path::new(folder)) {
             return Err(Refused::Failed(format!("target {folder} is not a folder")));
         }
+
         Ok(sources.iter().map(|s| inside(folder, s)).collect())
     };
+
     if let Some(folder) = target {
         return into(folder, operands);
     }
+
     if operands.len() < 2 {
         let first = operands.first().map_or("", String::as_str);
         return Err(Refused::Invalid(format!(
@@ -178,6 +195,7 @@ pub fn plan(
         )));
     }
     let (last, sources) = operands.split_last().expect("two operands");
+
     if no_target {
         if operands.len() > 2 {
             return Err(Refused::Invalid(format!("extra operand {last}")));
@@ -253,6 +271,7 @@ mod tests {
             (o.make, o.clobber, o.reflink),
             (Make::Copy, Clobber::Always, Reflink::Auto)
         );
+
         let o = Options::of(&run(&["-a", "a", "b"]));
         assert!(o.recursive && o.preserve && !o.follow);
         let o = Options::of(&run(&["-Rin", "--reflink=never", "a", "b"]));
@@ -260,12 +279,14 @@ mod tests {
         assert_eq!((o.clobber, o.reflink), (Clobber::Never, Reflink::Never));
         assert_eq!(Options::of(&run(&["-s", "a", "b"])).make, Make::Symbolic);
         assert_eq!(Options::of(&run(&["-li", "a", "b"])).clobber, Clobber::Ask);
+
         // The last of -n, -i and -f decides.
         assert_eq!(Options::of(&run(&["-ni", "a", "b"])).clobber, Clobber::Ask);
         assert_eq!(
             Options::of(&run(&["-if", "a", "b"])).clobber,
             Clobber::Always
         );
+
         assert_eq!(
             conflict(&run(&["-ls", "a", "b"])),
             Some("-l and -s cannot be given together")
@@ -285,6 +306,7 @@ mod tests {
             Ok(vec![pair("a", "dir/a"), pair("x/b/", "dir/b")])
         );
         assert_eq!(pairs(&["a", "dir"], None, true), Ok(vec![pair("a", "dir")]));
+
         assert_eq!(
             pairs(&["a", "b"], Some("dir2"), false),
             Ok(vec![pair("a", "dir2/a"), pair("b", "dir2/b")])
@@ -307,6 +329,7 @@ mod tests {
             pairs(&["a", "b", "c"], None, true),
             Err(Refused::Invalid("extra operand c".into()))
         );
+
         assert_eq!(
             pairs(&["a", "b", "c"], None, false),
             Err(Refused::Failed("target c is not a folder".into()))

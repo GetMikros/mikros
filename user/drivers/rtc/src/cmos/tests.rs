@@ -50,6 +50,7 @@ fn decodes_12_hour_values() {
         hours: 12 | PM,
         ..midnight
     };
+
     assert_eq!(decode(&noon, BINARY_12), Some(946_684_800 + 12 * 3600));
     let one_pm = Registers {
         hours: 1 | PM,
@@ -85,6 +86,7 @@ fn refuses_values_that_are_no_date_and_time() {
     ] {
         assert_eq!(decode(&r, BCD_24), None, "{r:?}");
     }
+
     assert!(decode(&bcd(0x00, 0x00, 0x00, 0x29, 0x02, 0x28), BCD_24).is_some());
 }
 
@@ -98,6 +100,7 @@ fn encodes_in_the_clocks_format_with_the_day_of_the_week() {
             ..bcd(0x30, 0x45, 0x13, 0x09, 0x11, 0x26)
         }
     );
+
     let r = encode(MONDAY, BINARY_12, true).unwrap();
     assert_eq!((r.hours, r.year, r.century), (1 | PM, 26, Some(20)));
     // 2000-01-01 was a Saturday.

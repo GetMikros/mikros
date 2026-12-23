@@ -17,6 +17,7 @@ fn entries() -> Vec<u8> {
     put(16, &[0x11; 16]);
     put(32, &2048u64.to_le_bytes());
     put(40, &4095u64.to_le_bytes());
+
     for (i, unit) in "EFI system".encode_utf16().enumerate() {
         put(56 + 2 * i, &unit.to_le_bytes());
     }
@@ -36,6 +37,7 @@ fn header_block(lba: u64, entries: &[u8]) -> Vec<u8> {
     put(12, &92u32.to_le_bytes());
     put(24, &lba.to_le_bytes());
     put(32, &9999u64.to_le_bytes());
+
     put(40, &34u64.to_le_bytes());
     put(48, &9966u64.to_le_bytes());
     put(72, &2u64.to_le_bytes());
@@ -73,6 +75,7 @@ fn reads_a_valid_table() {
     );
     assert_eq!(header.entries_size(), 512);
     let partitions = header.partitions(&entries).expect("a valid array");
+
     assert_eq!(partitions.len(), 2);
     let esp = &partitions[0];
     assert_eq!((esp.index, esp.first_lba, esp.last_lba), (1, 2048, 4095));
@@ -93,6 +96,7 @@ fn refuses_tables_that_do_not_check() {
     let mut signature = block.clone();
     signature[0] = b'X';
     assert!(header(&signature, 1).is_none());
+
     let mut changed = block.clone();
     changed[40] ^= 1;
     assert!(header(&changed, 1).is_none());

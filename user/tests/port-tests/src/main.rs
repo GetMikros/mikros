@@ -10,12 +10,14 @@
 //! - `path <path>`: the program to run;
 //! - `arg <argument>`: the next argument, the first being the program's
 //!   name;
+
 //! - `env <name>=<value>`: a variable of its environment;
 //! - `timeout <seconds>`: how long it may run before it is killed;
 //! - `expect fail`: the test is expected to fail, not to pass.
 //!
 //! Each test runs in turn, with one stream as its standard output and
 //! error, and passes when it exits with 0. The runner logs every result,
+
 //! and the end of the output of each test that unexpectedly failed, to
 //! the `USER` startup handle with ID 2, and exits with the number of
 //! tests whose result was not the expected one.
@@ -38,6 +40,7 @@ use core::task::Poll;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::fs::{Node, NodeAsyncClient, OpenFlags, Rights};
 use mikros_rt::interfaces::mikros::process::{
     ExitStatus, HandleRole, LauncherAsyncClient, SpawnRequest, StartupHandle, StatusKind,
@@ -59,6 +62,7 @@ const PLAN: &str = "system/share/port-tests/plan";
 const STDOUT_STREAM: u32 = 1 | 2 << 28;
 const STDERR_STREAM: u32 = 2 | 2 << 28;
 const KILL: u32 = 9;
+
 const CALLER_USER: u32 = u32::MAX;
 const FOREVER: i64 = i64::MAX;
 const PAGE_SIZE: u64 = 4096;
@@ -87,6 +91,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
     let control_reactor = reactor.clone();
+
     let received = executor.block_on(managed::receive_async(
         bootstrap,
         reactor.clone(),
@@ -94,6 +99,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             let at = handles
                 .iter()
                 .position(|h| h.role == HandleRole::User && h.id == CONTROL_ID);
+
             if let Some(at) = at {
                 let end = handles.remove(at).handle;
                 let tasks = spawner.clone();
@@ -101,6 +107,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         },
     ));
+
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
@@ -112,6 +119,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     if let Some(log) = &log {
         mikros_rt::log::set_handle(log.raw());
     }
+
     let root = managed
         .namespace
         .iter()
@@ -123,6 +131,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     let root = NodeAsyncClient::new(root, reactor.clone());
     let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
+
     let failed = executor.block_on(async move {
         let Some(plan) = read(&root, &reactor, PLAN).await else {
             mikros_rt::log!(Error, "port tests: reading the plan failed");
@@ -133,12 +142,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             return PANIC_EXIT_CODE;
         };
         let mut unexpected = 0;
+
         for test in &tests {
             if !run(&launcher, &reactor, test).await {
                 unexpected += 1;
             }
         }
         let expected = tests.len() as i64 - unexpected;
+
         mikros_rt::log!(
             Info,
             "port tests: {expected} of {} as expected",
@@ -146,6 +157,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         );
         unexpected
     });
+
     drop(log);
     failed
 }
@@ -180,6 +192,7 @@ async fn read(root: &NodeAsyncClient, reactor: &Reactor, path: &str) -> Option<V
         .ok()?;
     let file = NodeAsyncClient::new(client, reactor.clone());
     let mut bytes = Vec::new();
+
     loop {
         let data = file
             .read(bytes.len() as u64, READ_MAX)
@@ -187,6 +200,7 @@ async fn read(root: &NodeAsyncClient, reactor: &Reactor, path: &str) -> Option<V
             .ok()?
             .ok()?
             .data;
+
         if data.is_empty() {
             return Some(bytes);
         }
@@ -199,6 +213,7 @@ fn parse(plan: &[u8]) -> Option<Vec<Test>> {
     let plan = core::str::from_utf8(plan).ok()?;
     let mut tests = Vec::new();
     let mut test: Option<Test> = None;
+
     for line in plan.lines() {
         let (key, value) = line.split_once(' ').unwrap_or((line, ""));
         match (key, &mut test) {
@@ -209,6 +224,7 @@ fn parse(plan: &[u8]) -> Option<Vec<Test>> {
                 })
             }
             ("path", Some(t)) => t.path = value.into(),
+
             ("arg", Some(t)) => t.args.push(value.into()),
             ("env", Some(t)) => t.env.push(value.into()),
             ("timeout", Some(t)) => t.timeout = value.parse().ok()?,
@@ -229,9 +245,11 @@ async fn run(launcher: &LauncherAsyncClient, reactor: &Reactor, test: &Test) -> 
         mikros_rt::log!(Error, "port test {name}: duplicating its stream failed");
         return false;
     };
+
     let request = SpawnRequest {
         path: test.path.as_str().into(),
         arguments: arguments(&test.args, &test.env),
+
         handles: alloc::vec![
             StartupHandle {
                 role: HandleRole::Stdout,
@@ -244,6 +262,7 @@ async fn run(launcher: &LauncherAsyncClient, reactor: &Reactor, test: &Test) -> 
                 handle: stderr,
             },
         ],
+
         app_id: None,
         user: CALLER_USER,
         login_session: false,
@@ -251,6 +270,7 @@ async fn run(launcher: &LauncherAsyncClient, reactor: &Reactor, test: &Test) -> 
         working_directory: None,
         umask: u32::MAX,
     };
+
     let pid = match launcher.spawn(request).await {
         Ok(Ok(r)) => r.pid,
         result => {
@@ -258,6 +278,7 @@ async fn run(launcher: &LauncherAsyncClient, reactor: &Reactor, test: &Test) -> 
             return false;
         }
     };
+
     let deadline = now().saturating_add(test.timeout.saturating_mul(1_000_000_000));
     let ended = async {
         if let Some(status) = wait(launcher, pid, deadline).await {
@@ -267,6 +288,7 @@ async fn run(launcher: &LauncherAsyncClient, reactor: &Reactor, test: &Test) -> 
         wait(launcher, pid, FOREVER).await.map(|s| (s, true))
     };
     let (ended, tail) = join(ended, collect(&output, reactor)).await;
+
     let failure = match ended {
         Some((status, false)) if status.kind == StatusKind::Exited && status.exit_code == 0 => None,
         Some((_, true)) => Some(String::from("killed after its timeout")),
@@ -276,6 +298,7 @@ async fn run(launcher: &LauncherAsyncClient, reactor: &Reactor, test: &Test) -> 
         Some((status, false)) => Some(alloc::format!("ended by signal {}", status.term_signal)),
         None => Some(String::from("waiting for it failed")),
     };
+
     match (failure, test.expect_fail) {
         (None, false) => mikros_rt::log!(Info, "port test {name}: passed"),
         (Some(why), true) => mikros_rt::log!(Info, "port test {name}: {why}, as expected"),
@@ -283,6 +306,7 @@ async fn run(launcher: &LauncherAsyncClient, reactor: &Reactor, test: &Test) -> 
             mikros_rt::log!(Error, "port test {name}: passed, but is expected to fail");
             return false;
         }
+
         (Some(why), false) => {
             mikros_rt::log!(Error, "port test {name}: {why}");
             let tail = String::from_utf8_lossy(tail.as_slices().0);
@@ -309,11 +333,13 @@ async fn wait(launcher: &LauncherAsyncClient, pid: u32, deadline: i64) -> Option
 async fn collect(stream: &OwnedHandle, reactor: &Reactor) -> VecDeque<u8> {
     let mut tail = VecDeque::with_capacity(TAIL);
     let mut buffer = alloc::vec![0u8; PAGE_SIZE as usize];
+
     loop {
         let mut actual = 0;
         // SAFETY: the pointers describe `buffer` and `actual`.
         let status =
             unsafe { sys::stream_read(stream.raw(), buffer.as_mut_ptr(), PAGE_SIZE, &mut actual) };
+
         if status == mikros_rt::OK {
             for &byte in &buffer[..actual as usize] {
                 if tail.len() == TAIL {
@@ -325,6 +351,7 @@ async fn collect(stream: &OwnedHandle, reactor: &Reactor) -> VecDeque<u8> {
             // Any other status means the peer closed and every byte was
             // read.
             let waiting = status == i64::from(mikros_rt::midl::SHOULD_WAIT);
+
             if !waiting
                 || reactor
                     .signals(stream.raw(), READABLE | PEER_CLOSED)
@@ -335,6 +362,7 @@ async fn collect(stream: &OwnedHandle, reactor: &Reactor) -> VecDeque<u8> {
             }
         }
     }
+
     tail.make_contiguous();
     tail
 }
@@ -343,6 +371,7 @@ async fn collect(stream: &OwnedHandle, reactor: &Reactor) -> VecDeque<u8> {
 async fn join<A: Future, B: Future>(a: A, b: B) -> (A::Output, B::Output) {
     let (mut a, mut b) = (pin!(a), pin!(b));
     let (mut x, mut y) = (None, None);
+
     poll_fn(|cx| {
         if x.is_none() {
             x = match a.as_mut().poll(cx) {
@@ -350,12 +379,14 @@ async fn join<A: Future, B: Future>(a: A, b: B) -> (A::Output, B::Output) {
                 Poll::Pending => None,
             };
         }
+
         if y.is_none() {
             y = match b.as_mut().poll(cx) {
                 Poll::Ready(v) => Some(v),
                 Poll::Pending => None,
             };
         }
+
         match (x.is_some(), y.is_some()) {
             (true, true) => Poll::Ready((x.take().unwrap(), y.take().unwrap())),
             _ => Poll::Pending,
@@ -373,6 +404,7 @@ fn arguments(args: &[String], env: &[String]) -> OwnedHandle {
         bytes.extend_from_slice(string.as_bytes());
         bytes.push(0);
     }
+
     let size = (bytes.len() as u64).next_multiple_of(PAGE_SIZE);
     let mut mem = 0;
     // SAFETY: the pointers describe `mem` and `bytes`.

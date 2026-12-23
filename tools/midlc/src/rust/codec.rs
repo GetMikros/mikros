@@ -9,12 +9,14 @@ impl Gen<'_> {
     pub(super) fn rust_type(&self, ty: &Type) -> String {
         let rt = self.rt();
         let opt = |t: String, optional: bool| if optional { format!("Option<{t}>") } else { t };
+
         match ty {
             Type::Bool => "bool".into(),
             Type::Int(int) => int.name().into(),
             Type::F32 => "f32".into(),
             Type::F64 => "f64".into(),
             Type::String { optional, .. } => opt("::alloc::string::String".into(), *optional),
+
             Type::Vector {
                 element, optional, ..
             } => opt(
@@ -23,6 +25,7 @@ impl Gen<'_> {
             ),
             Type::Array { element, len } => format!("[{}; {len}]", self.rust_type(element)),
             Type::Handle { optional, .. } => opt(format!("{rt}::OwnedHandle"), *optional),
+
             Type::Endpoint {
                 client,
                 protocol,
@@ -31,6 +34,7 @@ impl Gen<'_> {
                 let end = if *client { "ClientEnd" } else { "ServerEnd" };
                 opt(format!("{rt}::{end}<{}>", self.path(protocol)), *optional)
             }
+
             Type::Named { name, optional } => {
                 let path = self.path(name);
                 match self.decl_of(name) {
@@ -47,6 +51,7 @@ impl Gen<'_> {
     /// move, with its inline part at `at`, through encoder `e`.
     pub(super) fn encode(&self, ty: &Type, value: &str, at: &str) -> String {
         let le = |v: &str| format!("e.put({at}, &({v}).to_le_bytes());\n");
+
         match ty {
             Type::Bool => format!("e.put({at}, &[u8::from({value})]);\n"),
             Type::Int(_) | Type::F32 | Type::F64 => le(value),
@@ -59,6 +64,7 @@ impl Gen<'_> {
                 max,
                 optional: false,
             } if is_byte(element) => format!("e.bytes({at}, &{value}, {max})?;\n"),
+
             Type::Vector {
                 element,
                 max,
@@ -70,24 +76,28 @@ impl Gen<'_> {
                     self.fresh("i"),
                     self.fresh("x"),
                 );
+
                 let size = self.size(element);
                 let inner = self.encode(element, &x, &format!("{base} + {i} * {size}"));
                 format!(
                     "let {v} = {value};\ne.vector({at}, {v}.len(), {max})?;\nlet {base} = e.alloc({v}.len() * {size});\nfor ({i}, {x}) in {v}.into_iter().enumerate() {{\n{inner}}}\n"
                 )
             }
+
             Type::Array { element, .. } => {
                 let (i, x) = (self.fresh("i"), self.fresh("x"));
                 let size = self.size(element);
                 let inner = self.encode(element, &x, &format!("{at} + {i} * {size}"));
                 format!("for ({i}, {x}) in {value}.into_iter().enumerate() {{\n{inner}}}\n")
             }
+
             Type::Handle {
                 optional: false, ..
             } => format!("e.handle({at}, {value});\n"),
             Type::Endpoint {
                 optional: false, ..
             } => format!("e.handle({at}, {value}.into_handle());\n"),
+
             Type::Named { name, optional } => match self.decl_of(name) {
                 DeclKind::Struct(_) if *optional => {
                     let (s, o) = (self.fresh("s"), self.fresh("o"));
@@ -99,6 +109,7 @@ impl Gen<'_> {
                         "if let Some({s}) = {value} {{\ne.present({at});\nlet {o} = e.alloc({size});\n(*{s}).__encode(e, {o})?;\n}}\n"
                     )
                 }
+
                 DeclKind::Union { .. } if *optional => {
                     let s = self.fresh("s");
                     format!("if let Some({s}) = {value} {{\n{s}.__encode(e, {at})?;\n}}\n")
@@ -107,6 +118,7 @@ impl Gen<'_> {
                 DeclKind::Bits { .. } => le(&format!("{value}.0")),
                 _ => format!("{value}.__encode(e, {at})?;\n"),
             },
+
             // Optional strings, vectors, handles and endpoints: an absent
             // value leaves its zeroed marker.
             _ => {
@@ -123,6 +135,7 @@ impl Gen<'_> {
     pub(super) fn decode(&self, ty: &Type, at: &str) -> String {
         let rt = self.rt();
         let get = |t: &str, n: u64| format!("{t}::from_le_bytes(d.get::<{n}>({at})?)");
+
         let need = |e: String, optional: bool| {
             if optional {
                 e
@@ -130,6 +143,7 @@ impl Gen<'_> {
                 format!("{e}.ok_or({rt}::Error::Invalid)?")
             }
         };
+
         match ty {
             Type::Bool => format!("d.bool({at})?"),
             Type::Int(int) => get(int.name(), int.size()),
@@ -141,6 +155,7 @@ impl Gen<'_> {
                 max,
                 optional,
             } if is_byte(element) => need(format!("d.bytes({at}, {max})?"), *optional),
+
             Type::Vector {
                 element,
                 max,
@@ -153,10 +168,12 @@ impl Gen<'_> {
                     self.fresh("i"),
                 );
                 let size = self.size(element);
+
                 let inner = self.decode(element, &format!("{base} + {i} * {size}"));
                 let body = format!(
                     "{{\nlet {base} = d.claim({n}.checked_mul({size}).ok_or({rt}::Error::Invalid)?)?;\nlet mut {v} = ::alloc::vec::Vec::new();\n{v}.try_reserve_exact({n}).map_err(|_| {rt}::Error::Invalid)?;\nfor {i} in 0..{n} {{\n{v}.push({inner});\n}}\n{v}\n}}"
                 );
+
                 match optional {
                     true => format!(
                         "match d.vector({at}, {max})? {{\nNone => None,\nSome({n}) => Some({body}),\n}}"
@@ -166,6 +183,7 @@ impl Gen<'_> {
                     ),
                 }
             }
+
             Type::Array { element, len } => {
                 let (v, i) = (self.fresh("v"), self.fresh("i"));
                 let size = self.size(element);
@@ -174,6 +192,7 @@ impl Gen<'_> {
                     "{{\nlet mut {v} = ::alloc::vec::Vec::with_capacity({len});\nfor {i} in 0..{len} {{\n{v}.push({inner});\n}}\nmatch {v}.try_into() {{\nOk(a) => a,\nErr(_) => unreachable!(\"the array has its length\"),\n}}\n}}"
                 )
             }
+
             Type::Handle {
                 object,
                 rights,
@@ -185,6 +204,7 @@ impl Gen<'_> {
                     *optional,
                 )
             }
+
             Type::Endpoint {
                 client, optional, ..
             } => {
@@ -193,6 +213,7 @@ impl Gen<'_> {
                 let handle = format!("d.handle({at}, Some(4), None)?.map({rt}::{end}::new)");
                 need(handle, *optional)
             }
+
             Type::Named { name, optional } => {
                 let path = self.path(name);
                 match self.decl_of(name) {
@@ -205,6 +226,7 @@ impl Gen<'_> {
                             "match d.presence({at})? {{\nfalse => None,\ntrue => {{\nlet o = d.claim({size})?;\nSome(::alloc::boxed::Box::new({path}::__decode(d, o)?))\n}}\n}}"
                         )
                     }
+
                     DeclKind::Union { .. } => {
                         need(format!("{path}::__decode(d, {at})?"), *optional)
                     }
@@ -214,6 +236,7 @@ impl Gen<'_> {
                             get(underlying.name(), underlying.size())
                         )
                     }
+
                     _ => format!("{path}::__decode(d, {at})?"),
                 }
             }
@@ -230,6 +253,7 @@ fn is_byte(element: &Type) -> bool {
 /// `ty` without its `?`.
 fn required(ty: &Type) -> Type {
     let mut ty = ty.clone();
+
     match &mut ty {
         Type::String { optional, .. }
         | Type::Vector { optional, .. }

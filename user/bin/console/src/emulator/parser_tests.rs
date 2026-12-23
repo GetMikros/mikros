@@ -36,6 +36,7 @@ fn utf8() {
         parse("é€😀".as_bytes()),
         vec![Action::Print('é'), Action::Print('€'), Action::Print('😀')]
     );
+
     // A cut sequence, an overlong form and a stray continuation byte.
     assert_eq!(
         parse(&[0xC3, b'a', 0xE0, 0x80, 0x80, 0x80]),
@@ -56,6 +57,7 @@ fn control_sequences() {
         vec![csi(b"", &[Some(12), Some(40)], b'H')]
     );
     assert_eq!(parse(b"\x1b[;5H"), vec![csi(b"", &[None, Some(5)], b'H')]);
+
     assert_eq!(parse(b"\x1b[?1049h"), vec![csi(b"?", &[Some(1049)], b'h')]);
     assert_eq!(parse(b"\x1b[ q"), vec![csi(b" ", &[], b'q')]);
     // Controls inside a sequence act at once.
@@ -87,6 +89,7 @@ fn escape_sequences() {
             last: b'7'
         }]
     );
+
     assert_eq!(
         parse(b"\x1b(0"),
         vec![Action::Esc {
@@ -121,6 +124,7 @@ fn bounded_parameters() {
     for _ in 0..100 {
         long.extend_from_slice(b"1;");
     }
+
     long.extend_from_slice(b"99999999m");
     let out = parse(&long);
     let Action::Csi { params, .. } = &out[0] else {

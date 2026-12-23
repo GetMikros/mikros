@@ -37,6 +37,7 @@ pub fn encode(entry: &Entry) -> String {
             out.push_str(&format!("#path {path}\n"));
         }
     }
+
     if entry.line.starts_with(['#', '\\']) {
         out.push('\\');
     }
@@ -50,6 +51,7 @@ pub fn decode(text: &str) -> Vec<Entry> {
     let mut entries = Vec::new();
     let mut next = Entry::default();
     let mut open: Option<String> = None;
+
     for line in text.lines() {
         let mut part = line;
         if open.is_none() {
@@ -58,12 +60,14 @@ pub fn decode(text: &str) -> Vec<Entry> {
                 next.paths.clear();
                 continue;
             }
+
             if let Some(path) = line.strip_prefix("#path ") {
                 next.paths.push(path.to_owned());
                 continue;
             }
             part = line.strip_prefix('\\').unwrap_or(line);
         }
+
         let mut text = match open.take() {
             Some(mut text) => {
                 text.push('\n');
@@ -71,11 +75,13 @@ pub fn decode(text: &str) -> Vec<Entry> {
             }
             None => String::new(),
         };
+
         match part.strip_suffix('\\') {
             Some(start) => {
                 text.push_str(start);
                 open = Some(text);
             }
+
             None => {
                 text.push_str(part);
                 let place = std::mem::take(&mut next);
@@ -86,6 +92,7 @@ pub fn decode(text: &str) -> Vec<Entry> {
             }
         }
     }
+
     if let Some(text) = open {
         entries.push(Entry { line: text, ..next });
     }
@@ -108,6 +115,7 @@ mod tests {
             encode(&"pwd".into()),
         ]
         .concat();
+
         assert_eq!(text, "ls\nif x {\\\n  y\\\n}\npwd\n");
         assert_eq!(lines(&decode(&text)), ["ls", "if x {\n  y\n}", "pwd"]);
         assert_eq!(lines(&decode("a\\")), ["a"]);
@@ -121,12 +129,14 @@ mod tests {
             folder: Some("/Users/ada".into()),
             paths: vec!["Developer".into()],
         };
+
         let text = [
             encode(&entry),
             encode(&"# a comment".into()),
             encode(&"ls".into()),
         ]
         .concat();
+
         assert_eq!(
             text,
             "#folder /Users/ada\n#path Developer\ncd Developer\n\\# a comment\nls\n"

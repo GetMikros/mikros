@@ -13,6 +13,7 @@ use mikros_mika::format::MANIFEST;
 use mikros_mika::manifest::Manifest;
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::fs::{
     Attributes, DirEntry, Error, FilesystemInfo, Node, NodeAccessResponse, NodeClient,
     NodeCloneResponse, NodeGetAttributesResponse, NodeOpenRequest, NodeOpenResponse,
@@ -44,12 +45,14 @@ struct Subject {
 /// The commands that the packages of `scope` have.
 pub fn provided(root: &Root, scope: &Scope) -> Result<Provided, Status> {
     let mut found = Provided::new();
+
     for (folder, kind, _) in place::folders(scope) {
         let ids = match root.folders(&folder) {
             Ok(ids) => ids,
             Err(Status::NotFound) => continue,
             Err(e) => return Err(e),
         };
+
         for id in ids.into_iter().filter(|id| mikros_mika::id::is_valid(id)) {
             let Some(at) = place::subvolume(kind, &id, scope) else {
                 continue;
@@ -60,6 +63,7 @@ pub fn provided(root: &Root, scope: &Scope) -> Result<Provided, Status> {
             let Ok(manifest) = Manifest::parse(&bytes) else {
                 continue;
             };
+
             for bin in manifest.bins {
                 found.entry(bin.name).or_default().push(Command {
                     id: id.clone(),
@@ -76,6 +80,7 @@ fn visible(shared: &Shared, user: Option<u32>) -> Result<BTreeMap<String, Comman
     let root = shared.root()?;
     let owners = root.owners()?;
     let global = owners.resolve(Owner::Global, &provided(&root, &Scope::Global)?);
+
     let local = match user.filter(|u| *u != 0) {
         Some(user) => {
             let directory = shared.directory.lock().map_err(|_| Status::Internal)?;
@@ -128,6 +133,7 @@ pub fn command_owner(
     if caller.app_id != PROCESS_MANAGER {
         return Err(Status::AccessDenied);
     }
+
     visible(shared, Some(user))?
         .remove(name)
         .map(|c| c.id)
@@ -160,6 +166,7 @@ fn folder_attributes() -> Attributes {
         owner: 0,
         size: 0,
         allocated: 0,
+
         links: 2,
         inode: 1,
         created: 0,
@@ -194,6 +201,7 @@ fn open(
     subject: Option<Subject>,
 ) -> Result<NodeOpenResponse, Error> {
     let changes = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0 | OpenFlags::APPEND.0);
+
     if q.flags.0 & changes.0 != 0 || !rights.contains(q.rights) {
         return Err(read_only(q.rights));
     }
@@ -205,6 +213,7 @@ fn open(
             redirect: None,
         });
     };
+
     let user = subject.as_ref().map(|s| s.user);
     let command = visible(shared, user)
         .map_err(error)?
@@ -214,6 +223,7 @@ fn open(
         return Err(Error::NotDirectory);
     }
     let root = shared.root().map_err(error)?;
+
     // The package's file itself, never a link to it.
     let flags = OpenFlags(q.flags.0 | OpenFlags::NO_FOLLOW.0);
     let Some(subject) = subject else {
@@ -225,6 +235,7 @@ fn open(
             redirect: None,
         });
     };
+
     // Opened for the install service, then bound to the subject, whose
     // access the file system checks.
     let (node, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
@@ -232,6 +243,7 @@ fn open(
         .open_on(&command.file, flags, q.rights, server)
         .map_err(error)?;
     let node = NodeClient::new(node);
+
     let Subject {
         user,
         app,
@@ -240,6 +252,7 @@ fn open(
         admin,
         portable_checksum,
     } = subject;
+
     match node.restrict(
         user,
         app,
@@ -252,8 +265,10 @@ fn open(
     ) {
         Ok(Ok(_)) => Ok(NodeOpenResponse {
             r#type: opened.r#type,
+
             redirect: None,
         }),
+
         Ok(Err(e)) => Err(e),
         Err(_) => Err(Error::Io),
     }
@@ -271,8 +286,10 @@ fn read_directory(
     if !rights.contains(Rights::READ) {
         return Err(Error::AccessDenied);
     }
+
     let seen = visible(shared, subject.as_ref().map(|s| s.user)).map_err(error)?;
     let root = shared.root().map_err(error)?;
+
     let entries: Vec<DirEntry> = seen
         .into_iter()
         .enumerate()
@@ -284,6 +301,7 @@ fn read_directory(
                 .flatten()
                 .and_then(|file| file.get_attributes(FOREVER).ok()?.ok())
                 .map(|a| Box::new(a.attributes));
+
             DirEntry {
                 name,
                 r#type: NodeType::File,
@@ -292,6 +310,7 @@ fn read_directory(
             }
         })
         .collect();
+
     let next = cookie + entries.len() as u64;
     Ok(NodeReadDirectoryResponse { entries, next })
 }
@@ -301,6 +320,7 @@ fn read_directory(
 fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Option<Subject>) {
     use NodeRequest as R;
     let server = NodeServer::new(end);
+
     while let Ok(request) = server.next(FOREVER) {
         let s = &server;
         // A reply that cannot be sent means that the client went away,
@@ -312,6 +332,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                     attributes: folder_attributes(),
                 }),
             ),
+
             R::Clone(q, r) => match rights.contains(q.rights) {
                 true => {
                     spawn(shared.clone(), q.node, q.rights, subject.clone());
@@ -320,6 +341,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                 false => r.reply(s, Err(Error::AccessDenied)),
             },
             R::Sync(_, r) => r.reply(s, Ok(NodeSyncResponse {})),
+
             R::QueryFilesystem(_, r) => r.reply(
                 s,
                 Ok(NodeQueryFilesystemResponse {
@@ -327,6 +349,7 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                         r#type: "commands".into(),
                         block_size: 4096,
                         total_bytes: 0,
+
                         free_bytes: 0,
                         read_only: true,
                         label: String::new(),
@@ -334,15 +357,18 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                     },
                 }),
             ),
+
             R::Open(q, r) => r.reply(s, open(shared, q, rights, subject.clone())),
             R::ReadDirectory(q, r) => r.reply(
                 s,
                 read_directory(shared, rights, subject.clone(), q.cookie, q.attributes),
             ),
+
             R::Restrict(q, r) => r.reply(
                 s,
                 match &subject {
                     Some(_) => Err(Error::BadState),
+
                     None => {
                         let subject = Subject {
                             user: q.user,
@@ -352,11 +378,13 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
                             admin: q.admin,
                             portable_checksum: q.portable_checksum,
                         };
+
                         spawn(shared.clone(), q.node, rights, Some(subject));
                         Ok(NodeRestrictResponse {})
                     }
                 },
             ),
+
             R::Read(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::ReadNext(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Write(_, r) => r.reply(s, Err(Error::IsDirectory)),
@@ -364,12 +392,14 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
             R::Append(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Truncate(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Seek(_, r) => r.reply(s, Err(Error::Invalid)),
+
             R::ReadLink(_, r) => r.reply(s, Err(Error::Invalid)),
             R::GetMemoryObject(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::GetAcl(_, r) => r.reply(s, Err(Error::NotSupported)),
             // Without lists, the connection's rights alone decide.
             R::Access(_, r) => r.reply(s, Ok(NodeAccessResponse { rights })),
+
             R::Lock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Unlock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Watch(_, r) => r.reply(s, Err(Error::NotSupported)),
@@ -377,12 +407,14 @@ fn serve(shared: &Arc<Shared>, end: ServerEnd<Node>, rights: Rights, subject: Op
             // Everything that would change the folder.
             R::SetOwner(_, r) => r.reply(s, Err(read_only(rights))),
             R::SetAcl(_, r) => r.reply(s, Err(read_only(rights))),
+
             R::SetAttributes(_, r) => r.reply(s, Err(read_only(rights))),
             R::CloneRange(_, r) => r.reply(s, Err(read_only(rights))),
             R::Unlink(_, r) => r.reply(s, Err(read_only(rights))),
             R::GetToken(_, r) => r.reply(s, Err(read_only(rights))),
             R::Rename(_, r) => r.reply(s, Err(read_only(rights))),
             R::Link(_, r) => r.reply(s, Err(read_only(rights))),
+
             R::CreateSymlink(_, r) => r.reply(s, Err(read_only(rights))),
             R::BindSocket(_, r) => r.reply(s, Err(read_only(rights))),
             R::ConnectSocket(_, r) => r.reply(s, Err(read_only(rights))),

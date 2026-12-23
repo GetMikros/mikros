@@ -16,6 +16,7 @@ pub static COMMAND: Spec = Spec {
         "json",
         "write the services as a JSON array of objects",
     )],
+
     subcommands: &[
         Spec {
             operands: NAME,
@@ -31,11 +32,13 @@ pub static COMMAND: Spec = Spec {
         },
         Spec {
             operands: NAME,
+
             options: START_NOW,
             ..Spec::new("enable", "Enables a service, so that it starts at boot.")
         },
         Spec {
             operands: NAME,
+
             options: STOP_NOW,
             ..Spec::new(
                 "disable",
@@ -57,6 +60,7 @@ pub enum Call {
     Start,
     Stop,
     Restart,
+
     /// Enabling or disabling it, and with `now` starting or stopping it
     /// too (MIKSPEC-0098.R30).
     Enable {
@@ -77,6 +81,7 @@ pub enum Request {
 /// What `run` asks.
 pub fn read(run: &Run) -> Request {
     let now = run.has("--now");
+
     let call = match run.subcommand() {
         None => {
             return Request::List {
@@ -84,6 +89,7 @@ pub fn read(run: &Run) -> Request {
             };
         }
         Some("start") => Call::Start,
+
         Some("stop") => Call::Stop,
         Some("restart") => Call::Restart,
         Some("enable") => Call::Enable { now },
@@ -98,6 +104,7 @@ pub struct Service {
     pub name: String,
     /// The state's name, in lowercase.
     pub state: String,
+
     pub on_demand: bool,
     /// 0 when it does not run.
     pub pid: u32,
@@ -122,6 +129,7 @@ fn state_role(state: &str) -> Option<Role> {
 /// to the right, and `yes` or `no` for whether it is enabled.
 pub fn text(services: &[Service], paint: Paint) -> String {
     let header = ["NAME", "STATE", "PID", "RESTARTS", "ENABLED"];
+
     let rows: Vec<Vec<Cell>> = services
         .iter()
         .map(|s| {
@@ -130,6 +138,7 @@ pub fn text(services: &[Service], paint: Paint) -> String {
                 pid => (pid.to_string(), Some(Role::Number)),
             };
             let enabled = if s.enabled { "yes" } else { "no" };
+
             vec![
                 (s.name.clone(), None),
                 (s.state.clone(), state_role(&s.state)),
@@ -162,6 +171,7 @@ pub fn json(services: &[Service]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -227,6 +237,7 @@ mod tests {
             call(Call::Restart, "-odd")
         );
         assert_eq!(read_args(&["start", "a"]), call(Call::Start, "a"));
+
         assert_eq!(
             read_args(&["enable", "--now", "a"]),
             call(Call::Enable { now: true }, "a")
@@ -235,6 +246,7 @@ mod tests {
             read_args(&["disable", "a"]),
             call(Call::Disable { now: false }, "a")
         );
+
         assert_eq!(
             read_args(&["--help", "stop"]),
             Err("help for [\"stop\"]".into())
@@ -250,6 +262,7 @@ mod tests {
             read_args(&["stop", "a", "b"]),
             invalid("unexpected argument b")
         );
+
         assert_eq!(
             read_args(&["stop", "--now", "a"]),
             invalid("unknown option --now")
@@ -266,6 +279,7 @@ mod tests {
                 ..service("termsvc", "not_started", 0, 12)
             },
         ];
+
         assert_eq!(
             text(&services, Paint::never()),
             "NAME        STATE        PID  RESTARTS  ENABLED\n\
@@ -284,6 +298,7 @@ mod tests {
         let services = [service("a", "failed", 0, 3), service("bb", "running", 7, 0)];
         let paint = |sgr: &str, t: &str| format!("\x1b[{sgr}m{t}\x1b[0m");
         let grey = |t| paint("90", t);
+
         let expected = [
             format!(
                 "{}  {}    {}  {}  {}",
@@ -300,6 +315,7 @@ mod tests {
             ),
             format!("bb    {}    7         0  yes", paint("32", "running"),),
         ];
+
         assert_eq!(text(&services, on), expected.join("\n") + "\n");
     }
 
@@ -311,6 +327,7 @@ mod tests {
             exit_status: -3,
             ..service("termsvc", "exited", 0, 1)
         };
+
         assert_eq!(
             json(&[on_demand]),
             "[{\"name\":\"termsvc\",\"state\":\"exited\",\"on_demand\":true,\"pid\":0,\
@@ -323,6 +340,7 @@ mod tests {
         assert_eq!(lowercase("NotStarted"), "not_started");
         assert_eq!(lowercase("Internal"), "internal");
         assert_eq!(failure("x", "not_found", None), "x: no such service");
+
         assert_eq!(
             failure("logsvc", "not_supported", Some("running")),
             "logsvc: in the boot image"

@@ -25,6 +25,7 @@ pub fn alloc_contiguous(count: u64, align: u64, limit: u64) -> Option<u64> {
     if crate::fuzz::alloc_fails(crate::fuzz::FRAMES) {
         return None;
     }
+
     FRAMES
         .lock()
         .as_mut()?
@@ -179,6 +180,7 @@ impl<'a> Frames<'a> {
         }
         let end = self.frames().min(limit / PAGE_SIZE);
         let mut start = 0;
+
         while start + count <= end {
             match (start..start + count).find(|&f| !self.is_free(f)) {
                 None => {
@@ -203,6 +205,7 @@ impl<'a> Frames<'a> {
             "out-of-range frame free {phys:#x} ({count} frames)"
         );
         let end = first.saturating_add(count).min(self.frames());
+
         if let Some(frame) = (first..end).find(|&f| self.is_free(f)) {
             panic!(
                 "freeing frame {:#x}, which is free already, in a free of {count} frames from {phys:#x}",
@@ -247,6 +250,7 @@ mod tests {
         frames.add_kind(map.iter().copied(), Kind::Usable);
         assert_eq!(frames.free_count(), 1106);
         let mut got = Vec::new();
+
         while let Some(phys) = frames.alloc() {
             got.push(phys / PAGE_SIZE);
         }
@@ -264,6 +268,7 @@ mod tests {
     )]
     fn panics_on_a_frame_freed_twice() {
         let mut bits = vec![0; 1];
+
         let mut frames = Frames::new(&mut bits);
         frames.add(2, 4);
         let first = frames.alloc_contiguous(2, 1, u64::MAX).unwrap();
@@ -279,6 +284,7 @@ mod tests {
         let mut bits = vec![0; bitmap_words(map.iter().copied())];
         let mut frames = Frames::new(&mut bits);
         frames.add_kind(map.iter().copied(), Kind::Usable);
+
         frames.add_kind(map.iter().copied(), Kind::BootloaderReclaimable);
         assert_eq!(frames.free_count(), 1116);
         // Allocating changes what is free, not what is managed.
@@ -298,6 +304,7 @@ mod tests {
             frames.alloc_contiguous(10, 8, u64::MAX),
             Some(16 * PAGE_SIZE)
         );
+
         assert_eq!(
             frames.alloc_contiguous(512, 512, u64::MAX),
             Some(512 * PAGE_SIZE)
@@ -305,6 +312,7 @@ mod tests {
         assert_eq!(frames.alloc_contiguous(512, 512, u64::MAX), None);
         assert_eq!(frames.alloc_contiguous(1, 3, u64::MAX), None);
         assert_eq!(frames.alloc_contiguous(1, 1024, u64::MAX), None);
+
         assert_eq!(frames.alloc_contiguous(0, 1, u64::MAX), None);
         // Frames 2 and 3 are still free, below every other free run.
         assert_eq!(frames.alloc_contiguous(4, 1, 8 * PAGE_SIZE), None);
@@ -321,6 +329,7 @@ mod tests {
         let mut frames = Frames::new(&mut bits);
         frames.add_kind(map.iter().copied(), Kind::Usable);
         frames.reserve(0, 3);
+
         assert_eq!(frames.alloc(), Some(3 * PAGE_SIZE));
         let run = frames.alloc_contiguous(8, 8, u64::MAX).unwrap();
         assert_eq!(run, 8 * PAGE_SIZE);

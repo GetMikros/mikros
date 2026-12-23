@@ -1,0 +1,26 @@
+# The service manifest of the settings service, installed as
+# system/services/system.settingsvc/service.yaml.
+name: settingsvc
+binary: /system/services/system.settingsvc/settingsvc
+start: boot
+restart: always
+# After the permission broker and the log service, which it asks and logs
+# to.
+after: [permbroker, logsvc]
+# The folder of its generations, which it reads and writes.
+namespace:
+  - path: /system/state/settingsvc
+    rights: rw
+  # The schemas that the system image declares.
+  - path: /system/share/settings
+    rights: r
+  # The base copies of the system apps, which hold their schemas.
+  - path: /system/apps
+    rights: r
+permissions: [system.permissions.request]
+provides:
+  - protocol: mikros.settings.Preferences
+  - protocol: mikros.settings.Registry
+  # Only clients that hold the permission may connect.
+  - protocol: mikros.settings.Admin
+    permission: system.settings.manage

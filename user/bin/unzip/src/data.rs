@@ -31,6 +31,7 @@ pub fn overlapping<F: Read + Seek>(file: &mut F, directory: &Directory) -> Resul
         spans.push((record.offset, end, &record.name));
     }
     spans.sort();
+
     for pair in spans.windows(2) {
         if pair[0].1 > pair[1].0 {
             return Err(format!(
@@ -39,6 +40,7 @@ pub fn overlapping<F: Read + Seek>(file: &mut F, directory: &Directory) -> Resul
             ));
         }
     }
+
     if let Some((_, end, name)) = spans.last()
         && *end > directory.start
     {
@@ -56,6 +58,7 @@ pub fn open<'a, F: Read + Seek>(
     if record.flags & ENCRYPTED != 0 {
         return Err("it is encrypted, which unzip does not take".into());
     }
+
     if record.method != STORED && record.method != DEFLATED {
         return Err(format!(
             "it is compressed with method {}, which unzip does not take",
@@ -63,6 +66,7 @@ pub fn open<'a, F: Read + Seek>(
         ));
     }
     let begin = start(file, record)?;
+
     file.seek(io::SeekFrom::Start(begin))
         .map_err(|e| format!("cannot read the archive: {e}"))?;
     let raw = file.take(record.compressed);
@@ -127,6 +131,7 @@ pub mod tests {
         pub deflate: bool,
         /// The mode, with its type, when it stores one.
         pub mode: Option<u32>,
+
         /// What the central directory says instead of the truth.
         pub size: Option<u64>,
         pub crc: Option<u32>,
@@ -141,6 +146,7 @@ pub mod tests {
             data: data.to_vec(),
             deflate: true,
             mode: Some(0o100644),
+
             size: None,
             crc: None,
             offset: None,
@@ -153,6 +159,7 @@ pub mod tests {
     pub fn archive(entries: &[Crafted]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut central = Vec::new();
+
         for e in entries {
             let packed = match e.deflate {
                 true => {
@@ -162,10 +169,12 @@ pub mod tests {
                 }
                 false => e.data.clone(),
             };
+
             let method = e.method.unwrap_or(if e.deflate { 8 } else { 0 });
             let crc = e.crc.unwrap_or_else(|| crc32fast::hash(&e.data));
             let size = e.size.unwrap_or(e.data.len() as u64) as u32;
             let offset = e.offset.unwrap_or(out.len() as u64) as u32;
+
             let fixed = |out: &mut Vec<u8>| {
                 out.extend(20u16.to_le_bytes());
                 out.extend(e.flags.to_le_bytes());
@@ -178,6 +187,7 @@ pub mod tests {
                 out.extend(0u16.to_le_bytes());
             };
             out.extend(LOCAL.to_le_bytes());
+
             fixed(&mut out);
             out.extend(e.name.as_bytes());
             out.extend(&packed);
@@ -190,6 +200,7 @@ pub mod tests {
             central.extend(offset.to_le_bytes());
             central.extend(e.name.as_bytes());
         }
+
         let start = out.len() as u32;
         let size = central.len() as u32;
         out.extend(central);
@@ -206,6 +217,7 @@ pub mod tests {
     fn read_all(bytes: &[u8]) -> Vec<Result<(Vec<u8>, u32), String>> {
         let mut file = io::Cursor::new(bytes);
         let directory = central::read(&mut file).unwrap();
+
         directory
             .records
             .iter()
@@ -224,6 +236,7 @@ pub mod tests {
         stored.deflate = false;
         let bytes = archive(&[crafted("d", &[b'z'; 5000]), stored]);
         let read = read_all(&bytes);
+
         let (data, crc) = read[0].as_ref().unwrap();
         assert_eq!((data.len(), *crc), (5000, crc32fast::hash(&[b'z'; 5000])));
         assert_eq!(read[1].as_ref().unwrap().0, b"stored data");
@@ -253,6 +266,7 @@ pub mod tests {
         let directory = central::read(&mut file).unwrap();
         let why = overlapping(&mut file, &directory).unwrap_err();
         assert!(why.contains("overlap"), "{why}");
+
         // A record whose local header lies in another's data.
         let mut quoted = crafted("q", &[0; 200]);
         quoted.deflate = false;
@@ -272,6 +286,7 @@ pub mod tests {
         let mut bytes = archive(&[first]);
         // The compressed size reaches past where the directory starts.
         let at = bytes.len() - 22 - 46 - 1 + 20;
+
         bytes[at..at + 4].copy_from_slice(&100u32.to_le_bytes());
         let mut file = io::Cursor::new(&bytes);
         let directory = central::read(&mut file).unwrap();

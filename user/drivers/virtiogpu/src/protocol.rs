@@ -170,6 +170,13 @@ pub fn resource_flush(resource: u32, rect: Rect, fence: Option<u64>) -> Vec<u8> 
         .done()
 }
 
+/// `command` with `fence`: it asks for its response to carry the fence.
+pub fn fenced(mut command: Vec<u8>, fence: u64) -> Vec<u8> {
+    command[4..8].copy_from_slice(&FLAG_FENCE.to_le_bytes());
+    command[8..16].copy_from_slice(&fence.to_le_bytes());
+    command
+}
+
 /// A cursor command: a new image, `resource` with its hot spot, or only
 /// a move.
 fn cursor(kind: u32, scanout: u32, x: u32, y: u32, resource: u32, hot: (u32, u32)) -> Vec<u8> {
@@ -197,11 +204,13 @@ pub fn move_cursor(scanout: u32, x: u32, y: u32) -> Vec<u8> {
 /// those that follow each other merged into one.
 pub fn entries(addresses: &[u64], page: u32) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
+
     for &address in addresses {
         match entries.last_mut() {
             Some(last) if last.address + u64::from(last.length) == address => {
                 last.length += page;
             }
+
             _ => entries.push(Entry {
                 address,
                 length: page,
@@ -225,9 +234,11 @@ pub fn scanouts(bytes: &[u8], count: usize) -> Option<Vec<Scanout>> {
     if response_type(bytes)? != RESP_OK_DISPLAY_INFO {
         return None;
     }
+
     (0..count.min(MAX_SCANOUTS))
         .map(|i| {
             let at = HEADER_SIZE + i * 24;
+
             Some(Scanout {
                 rect: Rect {
                     x: u32_at(bytes, at)?,
@@ -263,6 +274,7 @@ mod tests {
             height: 4,
         };
         let c = resource_flush(7, rect, Some(9));
+
         assert_eq!(c.len(), 48);
         assert_eq!(u32_at(&c, 0), Some(0x0104));
         assert_eq!(u32_at(&c, 4), Some(1));
@@ -272,6 +284,27 @@ mod tests {
             (Some(1), Some(4), Some(7))
         );
         assert_eq!(u32_at(&resource_flush(7, rect, None), 4), Some(0));
+    }
+
+    #[test]
+    fn any_command_can_be_fenced_afterwards() {
+        let rect = Rect {
+            x: 1,
+            y: 2,
+            width: 3,
+            height: 4,
+        };
+        let c = fenced(set_scanout(0, 5, rect), 11);
+
+        assert_eq!(u32_at(&c, 0), Some(0x0103));
+        assert_eq!(u32_at(&c, 4), Some(1));
+        assert_eq!(u64::from_le_bytes(c[8..16].try_into().unwrap()), 11);
+        assert_eq!(c, {
+            let mut plain = set_scanout(0, 5, rect);
+            plain[4..8].copy_from_slice(&1u32.to_le_bytes());
+            plain[8..16].copy_from_slice(&11u64.to_le_bytes());
+            plain
+        });
     }
 
     #[test]
@@ -286,6 +319,7 @@ mod tests {
         assert_eq!(transfer_to_host_2d(1, rect, 0).len(), 56);
         assert_eq!(update_cursor(0, 1, 2, 3, (4, 5)).len(), 56);
         assert_eq!(move_cursor(0, 1, 2).len(), 56);
+
         let entries = [
             Entry {
                 address: 0x1000,
@@ -296,6 +330,7 @@ mod tests {
                 length: 0x1000,
             },
         ];
+
         let c = attach_backing(5, &entries);
         assert_eq!(c.len(), 32 + 2 * 16);
         assert_eq!((u32_at(&c, 24), u32_at(&c, 28)), (Some(5), Some(2)));
@@ -321,6 +356,7 @@ mod tests {
         info[HEADER_SIZE + 12..HEADER_SIZE + 16].copy_from_slice(&800u32.to_le_bytes());
         info[HEADER_SIZE + 16..HEADER_SIZE + 20].copy_from_slice(&1u32.to_le_bytes());
         let scanouts = scanouts(&info, 2).unwrap();
+
         assert_eq!(scanouts.len(), 2);
         assert_eq!(
             (scanouts[0].rect.width, scanouts[0].rect.height),

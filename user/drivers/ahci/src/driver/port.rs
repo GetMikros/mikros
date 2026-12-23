@@ -9,6 +9,7 @@ use crate::driver::hba::{TimedOut, wait};
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
+
 use core::future::poll_fn;
 use core::sync::atomic::{Ordering, fence};
 use core::task::{Poll, Waker};
@@ -23,6 +24,7 @@ const FB: u64 = 0x08;
 const IS: u64 = 0x10;
 const IE: u64 = 0x14;
 const CMD: u64 = 0x18;
+
 const TFD: u64 = 0x20;
 const SIG: u64 = 0x24;
 const SSTS: u64 = 0x28;
@@ -30,6 +32,7 @@ const SCTL: u64 = 0x2C;
 const SERR: u64 = 0x30;
 const SACT: u64 = 0x34;
 const CI: u64 = 0x38;
+
 /// `PxCMD`: start, spin-up device, FIS receive enable, FIS receive
 /// running, and command list running.
 const CMD_ST: u32 = 1 << 0;
@@ -37,6 +40,7 @@ const CMD_SUD: u32 = 1 << 1;
 const CMD_FRE: u32 = 1 << 4;
 const CMD_FR: u32 = 1 << 14;
 const CMD_CR: u32 = 1 << 15;
+
 /// `PxTFD`: busy and data request.
 const TFD_BUSY: u32 = 1 << 7 | 1 << 3;
 /// `PxIS` and `PxIE`: the errors that stop the port (task file, host bus
@@ -44,12 +48,14 @@ const TFD_BUSY: u32 = 1 << 7 | 1 << 3;
 /// the driver takes: those, a D2H register FIS, a PIO setup FIS, a DMA
 /// setup FIS, a set device bits FIS, and a descriptor processed.
 const IS_FATAL: u32 = 1 << 30 | 1 << 29 | 1 << 28 | 1 << 27;
+
 const IE_ALL: u32 = IS_FATAL | 1 << 5 | 1 << 3 | 1 << 2 | 1 << 1 | 1 << 0;
 /// `PxSSTS`: an established connection, and the active state.
 const DET_ESTABLISHED: u32 = 3;
 const IPM_ACTIVE: u32 = 1 << 8;
 /// The signature of a SATA disk.
 const SIG_SATA: u32 = 0x0000_0101;
+
 /// Where the command list, the received-FIS area and the command tables
 /// lie in the port's memory; a command table's size; and the most PRD
 /// entries in one table.
@@ -57,6 +63,7 @@ const COMMAND_LIST: u64 = 0;
 const RECEIVED_FIS: u64 = 1024;
 const TABLES: u64 = 2048;
 pub const PRD_MAX: usize = 264;
+
 const TABLE_SIZE: u64 = 0x80 + 16 * PRD_MAX as u64;
 /// How long a port may take to stop, a link to come up, and the device
 /// to stop being busy.
@@ -64,6 +71,7 @@ const STOP_LIMIT: i64 = 500 * MS;
 /// How long a port has to confirm that it stopped before its commands
 /// fail, after which the function is reset (MIKSPEC-0080.R12).
 const STOP_CONFIRM: i64 = 5000 * MS;
+
 /// How often the port looks for commands that take too long.
 const WATCH_EVERY: i64 = 1000 * MS;
 const LINK_LIMIT: i64 = 1000 * MS;
@@ -91,6 +99,7 @@ struct State {
     /// The outstanding commands that are queued, and when each was issued.
     queued: u32,
     timeouts: Timeouts,
+
     /// Set while a command that is not queued holds the port, and while
     /// it is being recovered.
     exclusive: bool,
@@ -108,6 +117,7 @@ pub struct Port {
     /// FISes and command tables, which `renew_tables` replaces.
     memory: Rc<Memory>,
     tables: RefCell<Contiguous>,
+
     /// The resets that the port did not confirm by stopping, after which
     /// the memory pinned for its disk before is not reused.
     pub unconfirmed: Unconfirmed,
@@ -122,6 +132,7 @@ impl Port {
     /// memory from `memory`.
     pub fn new(number: u32, hba: Rc<Mmio>, slots: u32, memory: Rc<Memory>) -> Result<Port, Status> {
         let tables = tables(&memory, slots)?;
+
         Ok(Port {
             number,
             hba,
@@ -131,12 +142,14 @@ impl Port {
             unconfirmed: Unconfirmed::default(),
             slots,
             depth: Cell::new(1),
+
             state: RefCell::new(State {
                 held: 0,
                 outstanding: 0,
                 queued: 0,
                 timeouts: Timeouts::default(),
                 exclusive: false,
+
                 recovering: false,
                 results: [None; 32],
                 wakers: Default::default(),
@@ -159,6 +172,7 @@ impl Port {
     fn renew_tables(&self) {
         let fresh = match tables(&self.memory, self.slots) {
             Ok(fresh) => fresh,
+
             Err(status) => {
                 mikros_rt::log!(
                     Error,
@@ -168,6 +182,7 @@ impl Port {
                 return;
             }
         };
+
         let old = self.tables.replace(fresh);
         let fresh = self.tables.borrow();
         for slot in 0..u64::from(self.slots) {
@@ -196,6 +211,7 @@ impl Port {
             (tables.physical(COMMAND_LIST), tables.physical(RECEIVED_FIS))
         };
         self.hba.write64(self.base + CLB, list);
+
         self.hba.write64(self.base + FB, fis);
         self.write(SERR, u32::MAX);
         self.write(IS, u32::MAX);
@@ -260,6 +276,7 @@ impl Port {
         if data.len() > PRD_MAX {
             return Err(Status::InvalidArgs);
         }
+
         let slot = poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
             let free = if state.recovering || state.exclusive {
@@ -271,6 +288,7 @@ impl Port {
             } else {
                 None
             };
+
             match free {
                 Some(slot) => {
                     state.held |= 1 << slot;
@@ -278,6 +296,7 @@ impl Port {
                     state.results[slot as usize] = None;
                     Poll::Ready(slot)
                 }
+
                 None => {
                     state.waiting.push(cx.waker().clone());
                     Poll::Pending
@@ -285,6 +304,7 @@ impl Port {
             }
         })
         .await;
+
         self.fill(slot, ata, data, write, queued);
         {
             let mut state = self.state.borrow_mut();
@@ -292,6 +312,7 @@ impl Port {
             if queued {
                 state.queued |= 1 << slot;
             }
+
             state.timeouts.issued(slot, now());
             fence(Ordering::SeqCst);
             if queued {
@@ -299,6 +320,7 @@ impl Port {
             }
             self.write(CI, 1 << slot);
         }
+
         let result = poll_fn(|cx| {
             let mut state = self.state.borrow_mut();
             match state.results[slot as usize] {
@@ -310,6 +332,7 @@ impl Port {
             }
         })
         .await;
+
         let waiting = {
             let mut state = self.state.borrow_mut();
             state.held &= !(1 << slot);
@@ -318,6 +341,7 @@ impl Port {
             }
             core::mem::take(&mut state.waiting)
         };
+
         for waker in waiting {
             waker.wake();
         }
@@ -331,6 +355,7 @@ impl Port {
         // The FIS is 5 dwords.
         let dw0 = 5 | u32::from(write) << 6 | (data.len() as u32) << 16;
         m.write32(header, dw0);
+
         m.write32(header + 4, 0);
         let table = TABLES + TABLE_SIZE * u64::from(slot);
         let count = if queued {
@@ -338,6 +363,7 @@ impl Port {
         } else {
             ata.count
         };
+
         let fis = [
             FIS_H2D,
             FIS_COMMAND,
@@ -356,12 +382,14 @@ impl Port {
             0,
             0,
         ];
+
         for (i, byte) in fis.iter().enumerate() {
             m.write8(table + i as u64, *byte);
         }
         for i in fis.len() as u64..20 {
             m.write8(table + i, 0);
         }
+
         for (i, (address, len)) in data.iter().enumerate() {
             let entry = table + 0x80 + 16 * i as u64;
             m.write64(entry, *address);
@@ -378,6 +406,7 @@ impl Port {
         if is == 0 {
             return Event::None;
         }
+
         self.write(IS, is);
         let mut state = self.state.borrow_mut();
         let failed = is & IS_FATAL != 0;
@@ -385,6 +414,7 @@ impl Port {
             true => state.outstanding,
             false => state.outstanding & !(self.read(CI) | self.read(SACT)),
         };
+
         for slot in (0..32).filter(|s| done & 1 << s != 0) {
             state.timeouts.completed(slot as u32);
             state.results[slot] = Some(if failed {
@@ -396,6 +426,7 @@ impl Port {
                 waker.wake();
             }
         }
+
         state.outstanding &= !done;
         state.queued &= !done;
         if failed {
@@ -431,6 +462,7 @@ impl Port {
     ) {
         loop {
             let _ = reactor.sleep_until(now() + WATCH_EVERY).await;
+
             let action = {
                 let mut state = self.state.borrow_mut();
                 match state.recovering {
@@ -438,6 +470,7 @@ impl Port {
                     false => state.timeouts.check(now()),
                 }
             };
+
             match action {
                 Action::Wait => {}
                 Action::Reissue => {
@@ -449,6 +482,7 @@ impl Port {
                     self.reset(reactor, spin_up, Recovery::Reissue, &manager)
                         .await;
                 }
+
                 Action::Fail => {
                     mikros_rt::log!(
                         Error,
@@ -478,6 +512,7 @@ impl Port {
         manager: &DeviceManagerAsyncClient,
     ) {
         self.state.borrow_mut().recovering = true;
+
         self.write(CMD, self.read(CMD) & !CMD_ST);
         let stopped = wait(reactor, STOP_CONFIRM, || self.read(CMD) & CMD_CR == 0).await;
         if stopped.is_err() {
@@ -490,11 +525,13 @@ impl Port {
             let _ = manager.request_reset().await;
             self.renew_tables();
         }
+
         let sctl = self.read(SCTL) & !0xF;
         self.write(SCTL, sctl | 1);
         let _ = reactor.sleep_until(now() + 2 * MS).await;
         self.write(SCTL, sctl);
         let _ = wait(reactor, LINK_LIMIT, || self.linked()).await;
+
         if recovery == Recovery::Fail {
             let mut state = self.state.borrow_mut();
             let outstanding = core::mem::take(&mut state.outstanding);
@@ -506,9 +543,11 @@ impl Port {
                 }
             }
         }
+
         if self.set_up(reactor, spin_up).await.is_ok() {
             let _ = self.start(reactor).await;
         }
+
         if recovery == Recovery::Reissue {
             let state = self.state.borrow();
             fence(Ordering::SeqCst);
@@ -519,6 +558,7 @@ impl Port {
                 self.write(CI, state.outstanding);
             }
         }
+
         let waiting = {
             let mut state = self.state.borrow_mut();
             state.recovering = false;

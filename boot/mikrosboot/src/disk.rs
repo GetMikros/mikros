@@ -59,6 +59,7 @@ mod tests {
             start: 16,
             size: 32,
         };
+
         let mut buf = vec![0; 4];
         slice.read(2, &mut buf).unwrap();
         assert_eq!(buf, [18, 19, 20, 21]);

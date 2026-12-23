@@ -18,6 +18,7 @@ pub enum Kind {
     Size,
     File,
     Folder,
+
     /// A file or a folder.
     Path,
     Command,
@@ -41,6 +42,7 @@ impl Kind {
             Kind::Folder => "folder".into(),
             Kind::Path => "path".into(),
             Kind::Command => "command".into(),
+
             Kind::Choice(words) => format!("[{}]", words.join(" ")),
             Kind::Service => "service".into(),
             Kind::User => "user".into(),
@@ -219,6 +221,7 @@ pub struct Spec {
     pub operands: &'static [Operand],
     pub options: &'static [Opt],
     pub subcommands: &'static [Spec],
+
     /// Whether options end at the first operand, for commands whose
     /// operands are a command to run.
     pub stops: bool,
@@ -237,6 +240,7 @@ impl Spec {
             name,
             about,
             operands: &[],
+
             options: &[],
             subcommands: &[],
             stops: false,
@@ -337,6 +341,7 @@ impl Spec {
             }
         }
         let mut options: Vec<&'static Opt> = Vec::new();
+
         for level in levels.iter().rev() {
             for o in level.options {
                 let clash = options.iter().any(|p| {
@@ -348,6 +353,7 @@ impl Spec {
                 }
             }
         }
+
         options.extend(COMMON);
         options
     }
@@ -362,9 +368,11 @@ impl Spec {
         let mut operands: Vec<String> = Vec::new();
         let mut ended = false;
         let mut arguments = arguments.into_iter();
+
         while let Some(argument) = arguments.next() {
             let here = self.below(&path);
             let operand_anyway = here.dash_operand.is_some_and(|is| is(&argument));
+
             if ended || argument == "-" || !argument.starts_with('-') || operand_anyway {
                 let sub = here.subcommands.iter().find(|s| s.name == argument);
                 match sub {
@@ -376,11 +384,13 @@ impl Spec {
                 }
                 continue;
             }
+
             if argument == "--" {
                 ended = true;
                 continue;
             }
             let options = self.options_at(&path);
+
             if let Some(long) = argument.strip_prefix("--") {
                 let (name, inline) = match long.split_once('=') {
                     Some((name, value)) => (name, Some(value.to_string())),
@@ -392,6 +402,7 @@ impl Spec {
                 else {
                     return Parsed::Invalid(format!("unknown option --{name}"));
                 };
+
                 let value = match (option.value, inline) {
                     (None, Some(_)) => {
                         return Parsed::Invalid(format!("option --{name} takes no value"));
@@ -403,9 +414,11 @@ impl Spec {
                         None => return Parsed::Invalid(format!("option --{name} needs a value")),
                     },
                 };
+
                 given.push((option, value));
                 continue;
             }
+
             let shorts: Vec<char> = argument[1..].chars().collect();
             let mut i = 0;
             while i < shorts.len() {
@@ -418,6 +431,7 @@ impl Spec {
                     i += 1;
                     continue;
                 }
+
                 let rest: String = shorts[i + 1..].iter().collect();
                 let value = match rest.is_empty() {
                     false => rest,
@@ -430,6 +444,7 @@ impl Spec {
                 break;
             }
         }
+
         if given.iter().any(|(o, _)| std::ptr::eq(*o, &HELP)) {
             return Parsed::Help(path);
         }
@@ -440,12 +455,14 @@ impl Spec {
                 return Parsed::Invalid(format!("invalid value {value} for {}", option.name()));
             }
         }
+
         let here = self.below(&path);
         let least = here.operands.iter().filter(|o| !o.optional).count();
         let most = match here.operands.iter().any(|o| o.rest) {
             true => usize::MAX,
             false => here.operands.len(),
         };
+
         if operands.len() < least {
             let missing = &here.operands[operands.len().min(here.operands.len() - 1)];
             return Parsed::Invalid(format!("missing operand {}", missing.shown()));
@@ -453,6 +470,7 @@ impl Spec {
         if operands.len() > most {
             return Parsed::Invalid(format!("unexpected argument {}", operands[most]));
         }
+
         Parsed::Run(Run {
             subcommands: path,
             given,
@@ -522,6 +540,7 @@ mod tests {
         assert_eq!(r.operands, ["x", "y"]);
         let r = run(&LIST, &["-n", "7", "--sort", "name", "-", "--", "-l"]);
         assert_eq!(r.values("-n"), ["7"]);
+
         assert_eq!(r.operands, ["-", "-l"]);
         assert!(!r.has("-l"));
         let r = run(&LIST, &["-l", "-l", "--color=never"]);
@@ -542,6 +561,7 @@ mod tests {
         invalid(&["--nope"], "unknown option --nope");
         invalid(&["-n"], "option -n needs a value");
         invalid(&["--sort"], "option --sort needs a value");
+
         invalid(&["--json=1"], "option --json takes no value");
         invalid(&["--sort=age"], "invalid value age for --sort");
         invalid(&["--color=red"], "invalid value red for --color");
@@ -558,6 +578,7 @@ mod tests {
         assert_eq!(r.subcommand(), Some("stop"));
         assert!(r.has("--force") && r.has("--json"));
         assert_eq!(r.operands, ["logsvc"]);
+
         assert_eq!(
             parse(&TOOL, &["-f", "stop", "x"]),
             Parsed::Invalid("unknown option -f".into())
@@ -566,6 +587,7 @@ mod tests {
             parse(&TOOL, &["stop"]),
             Parsed::Invalid("missing operand <name>".into())
         );
+
         assert_eq!(
             parse(&TOOL, &["stop", "a", "b"]),
             Parsed::Invalid("unexpected argument b".into())
@@ -574,6 +596,7 @@ mod tests {
             parse(&TOOL, &["list", "x"]),
             Parsed::Invalid("unexpected argument x".into())
         );
+
         assert_eq!(
             parse(&TOOL, &["stop", "--help"]),
             Parsed::Help(vec!["stop"])

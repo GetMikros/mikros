@@ -89,6 +89,7 @@ impl State {
                     .iter()
                     .any(|m| m.handles.iter().any(|h| h.object == entry.object))
             });
+
         if !held {
             let peer = e.peer;
             let messages: Vec<Message> = self
@@ -96,6 +97,7 @@ impl State {
                 .remove(&entry.object)
                 .map(|e| e.queue.into_iter().collect())
                 .unwrap_or_default();
+
             if let Some(p) = self.endpoints.get_mut(&peer) {
                 p.peer_closed = true;
             }
@@ -115,12 +117,14 @@ impl State {
             }
             return Err(PEER_CLOSED);
         };
+
         // A message shorter than a header, which the kernel writes too,
         // replies to no call.
         let txid = message
             .bytes
             .get(..4)
             .map_or(0, |b| u32::from_le_bytes(b.try_into().expect("4 bytes")));
+
         match target.calls.get_mut(&txid) {
             Some(slot @ None) => *slot = Some(message),
             _ => target.queue.push_back(message),
@@ -171,6 +175,7 @@ pub fn channel_create() -> Result<(u32, u32), i32> {
             ..Endpoint::default()
         },
     );
+
     s.endpoints.insert(
         b,
         Endpoint {
@@ -178,11 +183,13 @@ pub fn channel_create() -> Result<(u32, u32), i32> {
             ..Endpoint::default()
         },
     );
+
     let rights = READ | WRITE | 0x2 | 0x40;
     Ok((
         s.add(Entry {
             object: a,
             kind: CHANNEL,
+
             rights,
         }),
         s.add(Entry {
@@ -226,6 +233,7 @@ pub fn channel_write(ch: u32, bytes: &[u8], handles: &[u32]) -> Result<(), i32> 
     let mut guard = state();
     let s = guard.as_mut().expect("initialized");
     let entries = take_all(s, handles);
+
     let result = match endpoint_of(s, ch) {
         Ok(from) => s.deliver(
             from,
@@ -234,6 +242,7 @@ pub fn channel_write(ch: u32, bytes: &[u8], handles: &[u32]) -> Result<(), i32> 
                 handles: entries,
             },
         ),
+
         Err(e) => {
             for h in entries {
                 s.release(h);
@@ -241,6 +250,7 @@ pub fn channel_write(ch: u32, bytes: &[u8], handles: &[u32]) -> Result<(), i32> 
             Err(e)
         }
     };
+
     CHANGED.notify_all();
     result
 }
@@ -258,6 +268,7 @@ pub fn channel_read(ch: u32) -> Result<(Vec<u8>, Vec<u32>), i32> {
         .endpoints
         .get_mut(&at)
         .expect("open handles have endpoints");
+
     match endpoint.queue.pop_front() {
         Some(message) => Ok(received(s, message)),
         None if endpoint.peer_closed => Err(PEER_CLOSED),
@@ -272,18 +283,21 @@ pub fn channel_call(
     _deadline: i64,
 ) -> Result<(Vec<u8>, Vec<u32>), i32> {
     let mut guard = state();
+
     let s = guard.as_mut().expect("initialized");
     let entries = take_all(s, handles);
     let at = endpoint_of(s, ch)?;
     s.next_txid += 1;
     let txid = 0x8000_0000 | s.next_txid;
     let mut bytes = bytes.to_vec();
+
     bytes[..4].copy_from_slice(&txid.to_le_bytes());
     s.endpoints
         .get_mut(&at)
         .expect("open")
         .calls
         .insert(txid, None);
+
     s.deliver(
         at,
         Message {
@@ -291,6 +305,7 @@ pub fn channel_call(
             handles: entries,
         },
     )?;
+
     CHANGED.notify_all();
     loop {
         let s = guard.as_mut().expect("initialized");
@@ -303,6 +318,7 @@ pub fn channel_call(
                 .expect("the reply is there");
             return Ok(received(s, reply));
         }
+
         if endpoint.peer_closed {
             endpoint.calls.remove(&txid);
             return Err(PEER_CLOSED);
@@ -310,6 +326,7 @@ pub fn channel_call(
         let (g, timeout) = CHANGED
             .wait_timeout(guard, Duration::from_secs(5))
             .unwrap_or_else(|e| e.into_inner());
+
         guard = g;
         if timeout.timed_out() {
             return Err(TIMED_OUT);
@@ -326,6 +343,7 @@ pub fn wait_readable(ch: u32, _deadline: i64) -> Result<(), i32> {
         if !endpoint.queue.is_empty() || endpoint.peer_closed {
             return Ok(());
         }
+
         let (g, timeout) = CHANGED
             .wait_timeout(guard, Duration::from_secs(5))
             .unwrap_or_else(|e| e.into_inner());
@@ -352,6 +370,7 @@ pub fn readable(_reactor: &Reactor, ch: u32) -> impl Future<Output = Result<(), 
             Err(e) => return Poll::Ready(Err(e)),
         };
         let endpoint = &s.endpoints[&at];
+
         if !endpoint.queue.is_empty() || endpoint.peer_closed {
             return Poll::Ready(Ok(()));
         }
@@ -418,6 +437,7 @@ pub mod c {
                 unsafe { *out = h };
                 0
             }
+
             Err(s) => i64::from(s),
         }
     }
@@ -428,9 +448,11 @@ pub mod c {
     ///
     /// `buf` must have room for `len` bytes and `out_len` be writable.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_object_get_info(
         handle: u32,
         topic: u32,
+
         buf: *mut u8,
         len: u64,
         out_len: *mut u64,
@@ -438,6 +460,7 @@ pub mod c {
         if topic != 1 || len < 24 {
             return INVALID_ARGS;
         }
+
         let Some((kind, rights)) = super::handle_info(handle) else {
             return i64::from(super::BAD_HANDLE);
         };
@@ -457,9 +480,11 @@ pub mod c {
     ///
     /// `observed` must be writable.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_object_wait_one(
         handle: u32,
         _signals: u32,
+
         deadline: i64,
         observed: *mut u32,
     ) -> i64 {
@@ -472,10 +497,12 @@ pub mod c {
     ///
     /// `bytes` and `handles` must point at `len` and `count` items.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_channel_write(
         channel: u32,
         bytes: *const u8,
         len: u64,
+
         handles: *const u32,
         count: u64,
     ) -> i64 {
@@ -490,12 +517,15 @@ pub mod c {
     ///
     /// The buffers must have room for their capacities and the out
     /// pointers be writable.
+    #[rustfmt::skip]
     unsafe fn copy_out(
         (data, handles): (Vec<u8>, Vec<u32>),
         bytes: *mut u8,
         bytes_cap: u64,
+
         handle_buf: *mut u32,
         handles_cap: u64,
+
         out_len: *mut u64,
         out_count: *mut u64,
     ) -> i64 {
@@ -503,6 +533,7 @@ pub mod c {
             handles.into_iter().for_each(super::handle_close);
             return BUFFER_TOO_SMALL;
         }
+
         // SAFETY: the caller's buffers have room, as just checked.
         unsafe {
             std::ptr::copy_nonoverlapping(data.as_ptr(), bytes, data.len());
@@ -517,12 +548,15 @@ pub mod c {
     ///
     /// As for `copy_out`.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_channel_read(
         channel: u32,
         bytes: *mut u8,
         bytes_cap: u64,
+
         handles: *mut u32,
         handles_cap: u64,
+
         out_len: *mut u64,
         out_count: *mut u64,
     ) -> i64 {
@@ -533,29 +567,34 @@ pub mod c {
                     message,
                     bytes,
                     bytes_cap,
+
                     handles,
                     handles_cap,
+
                     out_len,
                     out_count,
                 )
             },
+
             Err(s) => i64::from(s),
         }
     }
 
-    /// The call's arguments are eight words: the request's bytes and
-    /// their length, its handles and their count, and the buffers for the
-    /// reply's bytes and handles with their capacities. `out` gets the
-    /// reply's length and handle count.
-    ///
+    // The call's arguments are eight words: the request's bytes and
+    // their length, its handles and their count, and the buffers for the
+    // reply's bytes and handles with their capacities. `out` gets the
+    // reply's length and handle count.
+
     /// # Safety
     ///
     /// `args` must point at the eight words, which describe valid
     /// buffers, and `out` at room for two.
     #[unsafe(no_mangle)]
+    #[rustfmt::skip]
     pub unsafe extern "C" fn mikros_channel_call(
         channel: u32,
         _options: u32,
+
         deadline: i64,
         args: *const u8,
         out: *mut u8,
@@ -563,6 +602,7 @@ pub mod c {
         // SAFETY: the caller's arguments, as the function says.
         unsafe {
             let a = slice::from_raw_parts(args.cast::<u64>(), 8);
+
             let bytes = items(a[0] as *const u8, a[1]);
             let handles = items(a[2] as *const u32, a[3]);
             let out = out.cast::<u64>();
@@ -571,8 +611,10 @@ pub mod c {
                     reply,
                     a[4] as *mut u8,
                     a[5],
+
                     a[6] as *mut u32,
                     a[7],
+
                     out,
                     out.add(1),
                 ),

@@ -23,6 +23,7 @@ const NO_LINE: u8 = 0xFF;
 /// The command register's bit that disables INTx, and the status
 /// register's bit of a pending INTx.
 const INTERRUPT_DISABLE: u32 = 1 << 10;
+
 const INTERRUPT_STATUS: u32 = 1 << 3;
 /// `interrupt_create` options.
 const LEVEL: u32 = 1 << 0;
@@ -31,6 +32,7 @@ const SIGNALED: u32 = 1 << 3;
 /// Handle rights.
 const DUPLICATE: u32 = 1 << 0;
 const TRANSFER: u32 = 1 << 1;
+
 const WRITE: u32 = 1 << 3;
 const WAIT: u32 = 1 << 6;
 const INSPECT: u32 = 1 << 9;
@@ -40,6 +42,7 @@ const INSPECT: u32 = 1 << 9;
 const MSI_ENABLE: u32 = 1 << 0;
 const MSI_64: u32 = 1 << 7;
 const MSIX_ENABLE: u32 = 1 << 15;
+
 const MSIX_MASK: u32 = 1 << 14;
 const MSIX_TABLE_SIZE: u32 = 0x7FF;
 const MSIX_BIR: u32 = 0x7;
@@ -80,6 +83,7 @@ struct Route {
 pub async fn get_interrupt(bus: &Rc<Bus>, function: &Rc<Function>) -> Result<OwnedHandle, Status> {
     let route = route(bus, function).await?;
     let current = function.intx.borrow().as_ref().map(|i| i.gsi);
+
     if current != Some(route.gsi) {
         if let Some(old) = current {
             leave(bus, function, old);
@@ -92,6 +96,7 @@ pub async fn get_interrupt(bus: &Rc<Bus>, function: &Rc<Function>) -> Result<Own
         });
         line.functions.borrow_mut().push(function.clone());
     }
+
     let intx = function.intx.borrow();
     let event = &intx.as_ref().ok_or(Status::BadState)?.event;
     duplicate(event, DUPLICATE | TRANSFER | WAIT | INSPECT)
@@ -119,12 +124,14 @@ async fn route(bus: &Bus, function: &Function) -> Result<Route, Status> {
         Ok(Ok(listed)) => listed.instances.into_iter().next(),
         _ => None,
     };
+
     if let Some(instance) = instance {
         let (client, server) = endpoints::<Acpi>().map_err(|_| Status::NoResources)?;
         let connected = bus
             .directory
             .connect(ACPI.into(), Some(instance), server.into_handle())
             .await;
+
         match connected {
             Ok(Ok(_)) => {}
             Ok(Err(status)) => return Err(status),
@@ -132,6 +139,7 @@ async fn route(bus: &Bus, function: &Function) -> Result<Route, Status> {
         }
         let acpi = AcpiAsyncClient::new(client, bus.reactor.clone());
         let at = function.at;
+
         return match acpi
             .get_pci_route(bus.segment, at.bus, at.device, pin)
             .await
@@ -141,10 +149,12 @@ async fn route(bus: &Bus, function: &Function) -> Result<Route, Status> {
                 level: r.route.level,
                 active_low: r.route.active_low,
             }),
+
             Ok(Err(status)) => Err(status),
             Err(_) => Err(Status::PeerClosed),
         };
     }
+
     let line = (&bus.ecam).read(function.at, INTERRUPT_LINE, 1) as u8;
     if line == NO_LINE {
         return Err(Status::NotSupported);
@@ -163,6 +173,7 @@ async fn line(bus: &Rc<Bus>, route: &Route) -> Result<Rc<Line>, Status> {
     if let Some(line) = bus.lines.borrow().get(&route.gsi) {
         return Ok(line.clone());
     }
+
     let granted = bus
         .manager
         .request_resource(KIND_IRQ, u64::from(route.gsi), 1, true)
@@ -172,6 +183,7 @@ async fn line(bus: &Rc<Bus>, route: &Route) -> Result<Rc<Line>, Status> {
         Ok(Err(status)) => return Err(status),
         Err(_) => return Err(Status::PeerClosed),
     };
+
     // Another function may have taken the line meanwhile.
     if let Some(line) = bus.lines.borrow().get(&route.gsi) {
         return Ok(line.clone());
@@ -180,6 +192,7 @@ async fn line(bus: &Rc<Bus>, route: &Route) -> Result<Rc<Line>, Status> {
         if route.level { LEVEL } else { 0 } | if route.active_low { ACTIVE_LOW } else { 0 };
     let interrupt = hardware::interrupt(resource.raw(), route.gsi, options)
         .map_err(|s| Status::from_raw(s as i32))?;
+
     let line = Rc::new(Line {
         _resource: resource,
         interrupt,
@@ -208,6 +221,7 @@ async fn watch(bus: Rc<Bus>, line: Rc<Line>) {
         .is_ok()
     {
         let mut config = &bus.ecam;
+
         for function in line.functions.borrow().iter() {
             let at = function.at;
             if config.read(at, STATUS, 2) & INTERRUPT_STATUS == 0 {
@@ -219,6 +233,7 @@ async fn watch(bus: Rc<Bus>, line: Rc<Line>) {
                 let _ = mikros_rt::objects::signal(intx.event.raw(), 0, SIGNALED);
             }
         }
+
         let _ = hardware::interrupt_ack(line.interrupt.raw());
     }
 }
@@ -244,6 +259,7 @@ pub async fn enable_msi(
     count: u32,
 ) -> Result<(Msi, Vec<OwnedHandle>), Status> {
     let at = function.at;
+
     let mut config = &bus.ecam;
     let caps = capabilities(&config, at);
     let msix = caps.iter().find(|(id, _)| *id == CAP_MSIX).copied();
@@ -252,6 +268,7 @@ pub async fn enable_msi(
     if count == 0 {
         return Err(Status::InvalidArgs);
     }
+
     let (_, cap) = capability;
     let control = config.read(at, cap + 2, 2);
     let n = match msix {
@@ -261,6 +278,7 @@ pub async fn enable_msi(
     let resource = msi_resource(bus).await?;
     let bti = function.bti.as_ref().map_err(|s| *s)?;
     let mut messages = vec![0u8; 16 * n as usize];
+
     let interrupts = hardware::msi_interrupts(resource.raw(), bti.raw(), n, 0, &mut messages)
         .map_err(|s| Status::from_raw(s as i32))?;
     let message = |i: usize| {
@@ -270,6 +288,7 @@ pub async fn enable_msi(
         (address, data)
     };
     let mut table = None;
+
     if msix.is_some() {
         let (mapped, first) = map_table(function, process, config.read(at, cap + 4, 4), n)?;
         for i in 0..n as usize {
@@ -281,10 +300,12 @@ pub async fn enable_msi(
             mapped.write32(entry + 12, 0);
         }
         table = Some(mapped);
+
         config.write(at, cap + 2, 2, (control | MSIX_ENABLE) & !MSIX_MASK);
     } else {
         let (address, data) = message(0);
         config.write(at, cap + 4, 4, address as u32);
+
         let data_at = if control & MSI_64 != 0 {
             config.write(at, cap + 8, 4, (address >> 32) as u32);
             cap + 12
@@ -295,12 +316,14 @@ pub async fn enable_msi(
         // One message: the multiple message enable field stays 0.
         config.write(at, cap + 2, 2, (control & !(0b111 << 4)) | MSI_ENABLE);
     }
+
     let command = config.read(at, COMMAND, 2);
     config.write(at, COMMAND, 2, command | INTERRUPT_DISABLE);
     let mut given = Vec::new();
     for interrupt in &interrupts {
         given.push(duplicate(interrupt, TRANSFER | WAIT | WRITE | INSPECT)?);
     }
+
     let state = Msi {
         at,
         capability,
@@ -317,6 +340,7 @@ pub fn disable(bus: &Bus, msi: Msi) {
     let mut config = &bus.ecam;
     let (id, cap) = msi.capability;
     let control = config.read(msi.at, cap + 2, 2);
+
     let enable = if id == CAP_MSIX {
         MSIX_ENABLE
     } else {
@@ -339,6 +363,7 @@ fn map_table(
 ) -> Result<(Mapping, u64), Status> {
     let index = (table & MSIX_BIR) as u8;
     let offset = u64::from(table & !MSIX_BIR);
+
     let (bar, resource) = function
         .bars
         .iter()
@@ -346,6 +371,7 @@ fn map_table(
         .ok_or(Status::NotSupported)?;
     let resource = resource.as_ref().map_err(|s| *s)?;
     let start = (bar.base + offset) & !(PAGE_SIZE - 1);
+
     let end = (bar.base + offset + 16 * u64::from(n)).next_multiple_of(PAGE_SIZE);
     let kernel = |s: sys::Status| Status::from_raw(s as i32);
     let mem = hardware::physical_memory(resource.raw(), start, end - start, UNCACHED_DEVICE)
@@ -361,6 +387,7 @@ async fn msi_resource(bus: &Bus) -> Result<OwnedHandle, Status> {
         return duplicate(resource, 1 << 31);
     }
     let granted = bus.manager.request_resource(KIND_MSI, 0, 0, false).await;
+
     let resource = match granted {
         Ok(Ok(granted)) => granted.resource,
         Ok(Err(status)) => return Err(status),

@@ -45,6 +45,7 @@ unsafe extern "C" {
     fn tcgetpgrp(fd: c_int) -> c_int;
     fn isatty(fd: c_int) -> c_int;
     fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
+
     fn kill(pid: c_int, sig: c_int) -> c_int;
     fn signal(sig: c_int, handler: extern "C" fn(c_int)) -> usize;
     fn sigprocmask(how: c_int, set: *const u64, old: *mut u64) -> c_int;
@@ -102,6 +103,7 @@ pub fn set_foreground(group: i32) -> io::Result<()> {
     let mut block = [0u64; 16];
     block[0] = 1 << (SIGTTOU - 1);
     let mut was = [0u64; 16];
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         sigprocmask(SIG_BLOCK, block.as_ptr(), was.as_mut_ptr());
@@ -122,6 +124,7 @@ pub fn wait(pid: i32, block: bool) -> io::Result<Option<(i32, Change)>> {
     if got == 0 {
         return Ok(None);
     }
+
     let change = if status & 0x7f == 0 {
         Change::Exited((status >> 8) & 0xff)
     } else if status & 0xff == 0x7f {
@@ -163,6 +166,7 @@ pub fn host_name() -> String {
 /// gives it, when there is such a user.
 pub fn home_of(name: &str) -> Option<String> {
     let name = CString::new(name).ok()?;
+
     // SAFETY: the name is a C string; the entry, when there is one, stays
     // valid until the next call, and its folder is copied before then.
     unsafe {
@@ -181,6 +185,7 @@ pub fn local_time() -> i64 {
         gmtoff: 0,
         zone: std::ptr::null(),
     };
+
     // SAFETY: the pointers are valid for the calls.
     unsafe {
         let now = time(std::ptr::null_mut());

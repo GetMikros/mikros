@@ -7,6 +7,7 @@ use crate::elf::Kernel;
 use crate::load::{self, Layout};
 use crate::memmap::{self, Map, Region};
 use crate::paging::BOOT_STACK_SIZE;
+
 use alloc::vec;
 use alloc::vec::Vec;
 use boot_protocol::x86_64::DIRECT_MAP_LIMIT;
@@ -31,6 +32,7 @@ pub struct Prepared {
     pub modules_area: (u64, u64),
     /// The boot module array, and its number of entries.
     pub modules_phys: u64,
+
     pub modules_count: u64,
     pub stack_phys: u64,
     pub trampoline: Option<u64>,
@@ -42,6 +44,7 @@ pub struct Prepared {
     pub entries_capacity: usize,
     /// The buffer for the final firmware memory map.
     pub firmware_map_phys: u64,
+
     pub firmware_map_size: usize,
     /// A copy of the firmware's Memory Attributes Table, as start and
     /// size, when it has one whose header `attributes::size` accepts;
@@ -53,6 +56,7 @@ pub struct Prepared {
     pub framebuffer: Option<Framebuffer>,
     /// The PCI function that provides the framebuffer, when one was found.
     pub framebuffer_pci: Option<PciLocation>,
+
     pub rsdp: u64,
     pub system_table: u64,
     pub rng_seed: Option<[u8; 32]>,
@@ -72,6 +76,7 @@ impl Prepared {
             Some(Region {
                 start: self.kernel_phys,
                 pages: load::pages(self.layout.size),
+
                 kind: Kind::KernelImage,
             }),
             (self.modules_area.1 > 0).then_some(Region {
@@ -81,6 +86,7 @@ impl Prepared {
             }),
             Some(Region {
                 start: self.stack_phys,
+
                 pages: BOOT_STACK_SIZE / PAGE_SIZE,
                 kind: Kind::KernelStack,
             }),
@@ -91,6 +97,7 @@ impl Prepared {
             }),
             Some(Region {
                 start: self.tables_phys,
+
                 pages: self.tables,
                 kind: Kind::PageTables,
             }),
@@ -112,6 +119,7 @@ impl Prepared {
         for (start, pages, uefi_type, attribute) in firmware.clone() {
             map.push_firmware(start, pages, uefi_type, attribute)?;
         }
+
         map.sort()?;
         let ranges = firmware.map(|(start, pages, uefi_type, _)| (start, pages, uefi_type));
         let entries = attributes::entries(table);
@@ -120,6 +128,7 @@ impl Prepared {
                 map.overlay(region)?;
             }
         }
+
         for region in self.overlays().into_iter().flatten() {
             map.overlay(region)?;
         }
@@ -138,6 +147,7 @@ impl Prepared {
         } else {
             0
         };
+
         BootInfo {
             magic: MAGIC,
             version_major: VERSION_MAJOR,
@@ -148,6 +158,7 @@ impl Prepared {
             memory_map_phys: entries.as_ptr() as u64,
             memory_map_count: entries.len() as u64,
             memory_map_entry_size: size_of::<MemoryMapEntry>() as u64,
+
             kernel_phys_base: self.kernel_phys,
             kernel_virt_base: self.layout.virt_base,
             kernel_size: self.layout.size,
@@ -159,6 +170,7 @@ impl Prepared {
             } else {
                 self.info_phys + CMDLINE_OFFSET
             },
+
             cmdline_len: self.cmdline_len,
             firmware_table_phys: self.rsdp,
             uefi_system_table_phys: self.system_table,
@@ -168,6 +180,7 @@ impl Prepared {
             arch_data0: self.trampoline.unwrap_or(0),
             arch_data1: 0,
             boot_time_ns: optional.boot_time_ns,
+
             framebuffer_pci_segment: pci.map_or(0, |p| p.segment),
             framebuffer_pci_bus: pci.map_or(0, |p| p.bus),
             framebuffer_pci_devfn: pci.map_or(0, |p| p.devfn),
@@ -185,6 +198,7 @@ impl Prepared {
 pub fn module_array(modules: &[(u64, u64)], paths: &[&str], array_phys: u64) -> Vec<u8> {
     let entry = size_of::<BootModule>();
     let mut bytes = vec![0u8; entry * modules.len()];
+
     for (i, (&(phys, size), path)) in modules.iter().zip(paths).enumerate() {
         let path_phys = array_phys + bytes.len() as u64;
         bytes.extend_from_slice(path.as_bytes());

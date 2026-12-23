@@ -25,6 +25,7 @@ pub struct View {
     pub rights: Rights,
     /// The root directory of each layer.
     pub roots: Vec<Rc<NodeAsyncClient>>,
+
     /// The directories that the view's tokens name, by the token's
     /// object ID.
     pub tokens: RefCell<BTreeMap<u64, Dir>>,
@@ -72,6 +73,7 @@ pub async fn open_in(
     reactor: &Reactor,
 ) -> Result<(NodeAsyncClient, NodeType), Error> {
     let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
+
     let opened = flat(
         dir.open(name.into(), OpenFlags::NO_FOLLOW, 0, Rights::READ, server)
             .await,
@@ -87,6 +89,7 @@ async fn open_searchable(
     reactor: &Reactor,
 ) -> Result<NodeAsyncClient, Error> {
     let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
+
     let flags = OpenFlags(OpenFlags::NO_FOLLOW.0 | OpenFlags::DIRECTORY.0);
     let rights = Rights(Rights::READ.0 | Rights::EXECUTE.0);
     flat(dir.open(name.into(), flags, 0, rights, server).await)?;
@@ -130,14 +133,17 @@ impl Dir {
         if name.starts_with(WHITEOUT) {
             return Ok(Found::Missing);
         }
+
         let reactor = &self.view.reactor;
         let whiteout = format!("{WHITEOUT}{name}");
         let mut merged: Vec<Option<Rc<NodeAsyncClient>>> = alloc::vec![None; self.layers.len()];
         let mut found_dir = false;
+
         for (i, layer) in self.layers.iter().enumerate() {
             let Some(dir) = layer else {
                 continue;
             };
+
             match open_in(dir, name, reactor).await {
                 Ok((node, NodeType::Directory)) => {
                     // A view that runs programs searches its layers'
@@ -147,11 +153,13 @@ impl Dir {
                     let node = match self.view.rights.contains(Rights::EXECUTE) {
                         true => match open_searchable(dir, name, reactor).await {
                             Ok(searchable) => searchable,
+
                             Err(Error::AccessDenied) => node,
                             Err(e) => return Err(e),
                         },
                         false => node,
                     };
+
                     let opaque = has(&node, OPAQUE, reactor).await?;
                     merged[i] = Some(Rc::new(node));
                     found_dir = true;
@@ -159,15 +167,18 @@ impl Dir {
                         break;
                     }
                 }
+
                 Ok(_) if found_dir => break,
                 Ok((_, kind)) => return Ok(Found::Other { layer: i, kind }),
                 Err(Error::NotFound) => {}
                 Err(e) => return Err(e),
             }
+
             if has(dir, &whiteout, reactor).await? {
                 break;
             }
         }
+
         match found_dir {
             true => {
                 let mut path = self.path.clone();
@@ -178,6 +189,7 @@ impl Dir {
                     layers: merged,
                 }))
             }
+
             false => Ok(Found::Missing),
         }
     }
@@ -189,15 +201,18 @@ impl Dir {
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut hidden: BTreeSet<String> = BTreeSet::new();
         let mut out = Vec::new();
+
         for dir in self.layers.iter().flatten() {
             let mut cookie = 0;
             let mut whiteouts = Vec::new();
+
             loop {
                 let listed = flat(dir.read_directory(cookie, attributes).await)?;
                 if listed.entries.is_empty() {
                     break;
                 }
                 cookie = listed.next;
+
                 for entry in listed.entries {
                     if let Some(name) = entry.name.strip_prefix(WHITEOUT) {
                         whiteouts.push(String::from(name));
@@ -209,6 +224,7 @@ impl Dir {
             }
             hidden.extend(whiteouts);
         }
+
         Ok(out)
     }
 }

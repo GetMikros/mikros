@@ -26,6 +26,7 @@ pub fn encode(users: &Users) -> Vec<u8> {
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&users.next.to_le_bytes());
     out.extend_from_slice(&(users.users.len() as u32).to_le_bytes());
+
     for r in users.users.values() {
         out.extend_from_slice(&r.id.to_le_bytes());
         out.push(match r.kind {
@@ -36,6 +37,7 @@ pub fn encode(users: &Users) -> Vec<u8> {
             LoginMode::Console => 1,
             LoginMode::Desktop => 2,
         });
+
         for s in [&r.name, &r.full_name, &r.hash] {
             out.extend_from_slice(&(s.len() as u16).to_le_bytes());
             out.extend_from_slice(s.as_bytes());
@@ -52,6 +54,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
         magic if magic == MAGIC_1 => false,
         _ => return Err(Corrupt),
     };
+
     let next = r.u32()?;
     if !(FIRST_ID..=LAST_ID + 1).contains(&next) {
         return Err(Corrupt);
@@ -59,6 +62,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
     let count = r.u32()?;
     let mut users = BTreeMap::new();
     let mut last = None;
+
     for _ in 0..count {
         let id = r.u32()?;
         if id < FIRST_ID || id >= next || last.is_some_and(|l| id <= l) {
@@ -70,6 +74,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
             [2] => Kind::Admin,
             _ => return Err(Corrupt),
         };
+
         let login = match modes {
             false => LoginMode::Desktop,
             true => match r.take(1)? {
@@ -78,6 +83,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
                 _ => return Err(Corrupt),
             },
         };
+
         let name = r.string()?;
         let full_name = r.string()?;
         let hash = r.string()?;
@@ -85,6 +91,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
         if !valid_name(&name) || taken || full_name.len() > FULL_NAME_MAX || hash.len() > HASH_MAX {
             return Err(Corrupt);
         }
+
         let record = Record {
             id,
             name,
@@ -95,6 +102,7 @@ pub fn decode(bytes: &[u8]) -> Result<Users, Corrupt> {
         };
         users.insert(id, record);
     }
+
     if !r.0.is_empty() {
         return Err(Corrupt);
     }

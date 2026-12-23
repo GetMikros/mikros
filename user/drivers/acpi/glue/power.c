@@ -76,11 +76,13 @@ static ACPI_STATUS watch_button(ACPI_HANDLE handle, UINT32 level, void *context,
 /* Calls `on_press(context)` each time the fixed power button event or a
  * power button device's notification comes. Returns an ACPI_STATUS. */
 UINT32 mikros_acpi_watch_power_button(void (*on_press)(void *context), void *context)
+
 {
     pressed = on_press;
     pressed_context = context;
     ACPI_STATUS status = AcpiInstallFixedEventHandler(ACPI_EVENT_POWER_BUTTON,
                                                       fixed_power_button, NULL);
+
     if (ACPI_SUCCESS(status)) {
         status = AcpiEnableEvent(ACPI_EVENT_POWER_BUTTON, 0);
     }
@@ -99,6 +101,7 @@ UINT32 mikros_acpi_watch_power_button(void (*on_press)(void *context), void *con
  * reset register only when the FADT reports it, or one in another address
  * space. */
 UINT32 mikros_acpi_power_register(UINT32 index, UINT32 *space, UINT64 *address, UINT32 *bytes)
+
 {
     struct {
         ACPI_GENERIC_ADDRESS *at;
@@ -107,6 +110,7 @@ UINT32 mikros_acpi_power_register(UINT32 index, UINT32 *space, UINT64 *address, 
         UINT32 length;
     } registers[] = {
         {&AcpiGbl_FADT.XPm1aControlBlock, 0},
+
         {&AcpiGbl_FADT.XPm1bControlBlock, 0},
         {(AcpiGbl_FADT.Flags & ACPI_FADT_RESET_REGISTER) ? &AcpiGbl_FADT.ResetRegister : NULL, 0},
         {&AcpiGbl_FADT.XPm1aEventBlock, AcpiGbl_FADT.Pm1EventLength},
@@ -114,13 +118,16 @@ UINT32 mikros_acpi_power_register(UINT32 index, UINT32 *space, UINT64 *address, 
         {&AcpiGbl_FADT.XGpe0Block, AcpiGbl_FADT.Gpe0BlockLength},
         {&AcpiGbl_FADT.XGpe1Block, AcpiGbl_FADT.Gpe1BlockLength},
     };
+
     if (index >= ACPI_ARRAY_LENGTH(registers)) {
         return AE_BAD_PARAMETER;
     }
     ACPI_GENERIC_ADDRESS *r = registers[index].at;
+
     if (!r || !r->Address) {
         return AE_NOT_EXIST;
     }
+
     switch (r->SpaceId) {
     case ACPI_ADR_SPACE_SYSTEM_MEMORY:
         *space = MIKROS_ACPI_SPACE_MEMORY;
@@ -131,6 +138,7 @@ UINT32 mikros_acpi_power_register(UINT32 index, UINT32 *space, UINT64 *address, 
     default:
         return AE_NOT_EXIST;
     }
+
     *address = r->Address;
     if (registers[index].length) {
         *bytes = registers[index].length;
@@ -149,6 +157,7 @@ struct region_visit {
  * which are evaluated first, as when a method first uses it, when they
  * have not been yet. One whose address cannot be evaluated is left out. */
 static ACPI_STATUS visit_region(ACPI_HANDLE handle, UINT32 level, void *context, void **ret)
+
 {
     (void)level;
     (void)ret;
@@ -157,6 +166,7 @@ static ACPI_STATUS visit_region(ACPI_HANDLE handle, UINT32 level, void *context,
     if (!region || region->Common.Type != ACPI_TYPE_REGION) {
         return AE_OK;
     }
+
     if (!(region->Common.Flags & AOPOBJ_DATA_VALID)) {
         AcpiExEnterInterpreter();
         ACPI_STATUS status = AcpiDsGetRegionArguments(region);

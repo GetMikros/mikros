@@ -56,6 +56,7 @@ fn kernel_value(t: &str) -> &str {
 fn types_expr(check: &HandleCheck) -> String {
     match &check.types {
         None => "None".to_owned(),
+
         Some(types) => format!(
             "Some(&[{}])",
             types
@@ -97,6 +98,7 @@ fn kernel_param(arg: &Arg) -> String {
 fn arg_model(arg: &Arg) -> String {
     match (&arg.ty, &arg.handle) {
         (Type::Int(t), _) => format!("ArgModel::{}", t.to_ascii_uppercase()),
+
         (Type::Handle, Some(check)) => format!(
             "ArgModel::Checked {{ types: {}, rights: {}, allow_invalid: {} }}",
             types_expr(check),
@@ -124,9 +126,11 @@ fn arg_model(arg: &Arg) -> String {
 /// and `CALLS`, the model of every call.
 pub fn fuzz_harness(table: &Table, arch: &str) -> String {
     let mut out = String::from(HEADER);
+
     out.push_str("pub mod handlers {\n    #[allow(unused_imports)]\n    use super::*;\n");
     // The fuzz build has no calls of the diagnostic build.
     let calls = || calls_for(table, arch).filter(|c| !c.diag_only);
+
     for call in calls() {
         let params = call
             .args
@@ -134,12 +138,14 @@ pub fn fuzz_harness(table: &Table, arch: &str) -> String {
             .map(|a| format!("{}: {}", a.name, kernel_param(a)))
             .collect::<Vec<_>>()
             .join(", ");
+
         let values = call
             .args
             .iter()
             .map(|a| format!("{}.record()", a.name))
             .collect::<Vec<_>>()
             .join(", ");
+
         let cfg = kernel_cfg(call).replace('\n', "\n    ");
         let _ = writeln!(
             out,
@@ -150,6 +156,7 @@ pub fn fuzz_harness(table: &Table, arch: &str) -> String {
             call.name, call.number
         );
     }
+
     out.push_str("}\n\n/// The model of every call.\npub static CALLS: &[CallModel] = &[\n");
     for call in calls() {
         let args = call
@@ -158,12 +165,14 @@ pub fn fuzz_harness(table: &Table, arch: &str) -> String {
             .map(arg_model)
             .collect::<Vec<_>>()
             .join(", ");
+
         let _ = writeln!(
             out,
             "    CallModel {{ number: {}, fuzz_only: {}, args: &[{args}] }},",
             call.number, call.fuzz_only
         );
     }
+
     out.push_str("];\n");
     out
 }
@@ -182,6 +191,7 @@ pub fn fuzz_harness(table: &Table, arch: &str) -> String {
 /// `Option<Checked>` when `HANDLE_INVALID` is allowed.
 pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
     let mut out = String::from(HEADER);
+
     for call in calls_for(table, arch) {
         let _ = writeln!(
             out,
@@ -193,6 +203,7 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
             call.number
         );
     }
+
     // Each call decodes its arguments in a function of its own, so that
     // `dispatch` does not reserve the locals of every call at once, which
     // unoptimized builds do, on the stack below every handler.
@@ -203,6 +214,7 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
          let _ = args;\n    \
          match number {\n",
     );
+
     for call in calls_for(table, arch) {
         let cfg = kernel_cfg(call).replace('\n', "\n        ");
         let _ = writeln!(
@@ -213,6 +225,7 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
         );
     }
     out.push_str("        _ => kernel_core::status::Error::BadSyscall as i64,\n    }\n}\n");
+
     for call in calls_for(table, arch) {
         let _ = writeln!(
             out,
@@ -227,7 +240,9 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
             kernel_cfg(call),
             call.name
         );
+
         let mut names = Vec::new();
+
         for (i, arg) in call.args.iter().enumerate() {
             let raw = format!("args[{i}]");
             let value = match (&arg.ty, &arg.handle) {
@@ -237,9 +252,11 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
                     "i64" => format!("{raw} as i64"),
                     _ => raw,
                 },
+
                 (Type::Handle, Some(check)) => {
                     let (types, rights) = (types_expr(check), rights_expr(check));
                     let checked = format!("handle({raw} as u32, {types}, {rights})");
+
                     if check.allow_invalid {
                         format!(
                             "match {raw} as u32 {{\n                \
@@ -259,6 +276,7 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
                         )
                     }
                 }
+
                 (Type::Handle, None) => format!("{raw} as u32"),
                 (Type::Const(t), _) => format!("UserIn::<{}>::new({raw})", kernel_value(t)),
                 (Type::Mut(t), _) => {
@@ -270,9 +288,11 @@ pub fn kernel_dispatch(table: &Table, arch: &str) -> String {
                     format!("{wrapper}::<{}>::new({raw})", kernel_value(t))
                 }
             };
+
             let _ = writeln!(out, "            let {} = {value};", arg.name);
             names.push(arg.name.as_str());
         }
+
         let _ = writeln!(
             out,
             "            status(handlers::{}({}))\n}}",
@@ -309,6 +329,7 @@ fn user_register(arg: &crate::table::Arg) -> String {
 /// function for it.
 pub fn user_bindings_x86_64(table: &Table) -> String {
     let mut out = String::from(HEADER);
+
     out.push_str(
         "/// A handle value.\npub type Handle = u32;\n\
          /// The status a system call returns.\npub type Status = i64;\n\n",
@@ -319,6 +340,7 @@ pub fn user_bindings_x86_64(table: &Table) -> String {
     // MIKSPEC-0068.R4); the others, and the C library itself and the
     // programs of mikros-rt's own runtime, execute SYSCALL.
     let mut through_libc = String::new();
+
     for call in calls_for(table, "x86_64") {
         let params = call
             .args
@@ -327,6 +349,7 @@ pub fn user_bindings_x86_64(table: &Table) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         let production = !call.fuzz_only && !call.diag_only;
+
         if production {
             let names = call
                 .args
@@ -339,6 +362,7 @@ pub fn user_bindings_x86_64(table: &Table) -> String {
                 "        pub(super) fn mikros_{name}({params}) -> Status;",
                 name = call.name,
             );
+
             let _ = writeln!(
                 out,
                 "/// `{name}`: {spec}, through the C library.\n///\n/// # Safety\n///\n\
@@ -351,7 +375,9 @@ pub fn user_bindings_x86_64(table: &Table) -> String {
                 spec = call.spec.join(", "),
             );
         }
+
         let mut registers = String::new();
+
         for (arg, reg) in call.args.iter().zip(X86_64_ARG_REGISTERS) {
             let _ = writeln!(
                 registers,
@@ -363,6 +389,7 @@ pub fn user_bindings_x86_64(table: &Table) -> String {
             true => "#[cfg(feature = \"runtime\")]\n",
             false => user_cfg(call),
         };
+
         let _ = writeln!(
             out,
             "/// `{name}`: {spec}.\n///\n/// # Safety\n///\n\
@@ -387,6 +414,7 @@ pub fn user_bindings_x86_64(table: &Table) -> String {
             number = call.number,
         );
     }
+
     let _ = writeln!(
         out,
         "/// The C library's system call functions.\n\

@@ -1,0 +1,67 @@
+#!/bin/bash
+# cargo-mikros SUBCOMMAND [ARGS]: runs `cargo SUBCOMMAND` for the target
+# x86_64-unknown-mikros, with the standard library built from the patched
+# source in this release's rust/ directory, linked by the Clang of the
+# toolchain archive against the sysroot archive.
+#
+# The three archives of one release are unpacked side by side:
+#
+#   sysroot/      from mikros-sysroot-<commit>.tar.zst
+#   llvm/         from mikros-toolchain-<commit>.tar.zst
+#   rust/         from mikros-rust-<commit>.tar.zst, with this script
+#
+# MIKROS_EXTRA_RUSTFLAGS holds more rustc flags, separated by spaces.
+set -e
+
+die() {
+    echo "cargo-mikros: $*" >&2
+    exit 1
+}
+
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+root=$(dirname "$here")
+clang="$root/llvm/install/bin/clang"
+config="$root/sysroot/x86_64-unknown-mikros.cfg"
+library="$here/library"
+
+[ -x "$clang" ] || die "$clang is missing: unpack the toolchain archive of the same release in $root"
+[ -f "$config" ] || die "$config is missing: unpack the sysroot archive of the same release in $root"
+[ -d "$library" ] || die "$library is missing"
+
+pin=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$here/rust-toolchain.toml")
+[ -n "$pin" ] || die "no channel in $here/rust-toolchain.toml"
+export RUSTUP_TOOLCHAIN="$pin"
+if ! rustc --version > /dev/null 2>&1; then
+    die "the toolchain $pin is not installed: rustup toolchain install $pin --profile minimal"
+fi
+
+# The patched library source builds only with the rustc it was made for.
+want=$(sed -n 's/^rustc-commit: *//p' "$here/rust-manifest.yaml")
+have=$(rustc -vV | sed -n 's/^commit-hash: *//p')
+[ "$want" = "$have" ] || die "rustc is $have, but the library source is for $want"
+
+libc=$(echo "$library"/vendor/libc-0.*)
+[ -d "$libc" ] || die "the library source has no single libc crate"
+
+export __CARGO_TESTS_ONLY_SRC_ROOT="$library"
+flags=(
+    "-Clinker=$clang"
+    "-Clinker-flavor=gcc"
+    "-Clink-arg=--config=$config"
+    "-Clink-arg=-Wno-unused-command-line-argument"
+)
+for flag in $MIKROS_EXTRA_RUSTFLAGS; do
+    flags+=("$flag")
+done
+IFS=$'\x1f'
+export CARGO_ENCODED_RUSTFLAGS="${flags[*]}"
+unset IFS
+
+[ $# -ge 1 ] || die "usage: cargo-mikros SUBCOMMAND [ARGS]"
+sub=$1
+shift
+# The crates.io crates that use libc take the copy that knows Mikros.
+exec cargo \
+    --config "patch.crates-io.libc.path=\"$libc\"" \
+    -Zjson-target-spec -Zbuild-std=std,panic_unwind -Zbuild-std-features=panic-unwind \
+    "$sub" --target "$here/x86_64-unknown-mikros.json" "$@"

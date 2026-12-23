@@ -7,6 +7,7 @@ mod candidates;
 pub mod command;
 pub mod declarations;
 pub mod glob;
+
 pub mod listings;
 pub mod params;
 pub mod pattern;
@@ -77,6 +78,7 @@ pub struct Shell<S: System> {
     pub interactive: bool,
     /// The script's name, for error messages.
     pub script: Option<String>,
+
     /// The line and command running, for errors.
     line: usize,
     command: String,
@@ -87,6 +89,7 @@ pub struct Shell<S: System> {
     /// functions running, which the programs they start take before
     /// their own.
     inherited: Vec<(RedirectionKind, String)>,
+
     /// The entries made at the prompt, oldest first, for `history`.
     pub history: Vec<crate::edit::history::Entry>,
     /// The folder listings kept for completion and suggestions.
@@ -96,6 +99,7 @@ pub struct Shell<S: System> {
     declarations: declarations::Declarations,
     /// The commands whose declarations files were looked for.
     looked_up: std::collections::HashSet<String>,
+
     /// The aliases, by name, with the words each stands for.
     aliases: BTreeMap<String, Vec<String>>,
     /// While completion runs a pipeline: when it must have ended.
@@ -123,11 +127,14 @@ impl<S: System> Shell<S> {
                             .map(|p| Value::String(p.into()))
                             .collect(),
                     ),
+
                     false => Value::String(value),
                 };
+
                 (name, value)
             })
             .collect();
+
         let mut shell = Shell {
             system,
             frames: vec![Frame::default()],
@@ -138,6 +145,7 @@ impl<S: System> Shell<S> {
             line: 0,
             command: String::new(),
             captures: Vec::new(),
+
             inherited: Vec::new(),
             history: Vec::new(),
             listings: listings::Listings::default(),
@@ -148,6 +156,7 @@ impl<S: System> Shell<S> {
             cached: BTreeMap::new(),
             things: Default::default(),
         };
+
         shell.set_global("status", Value::Int(0));
         shell.set_global("args", Value::List(Vec::new()));
         shell
@@ -193,11 +202,13 @@ impl<S: System> Shell<S> {
         if name.is_empty() || name.contains('/') || !self.looked_up.insert(name.to_owned()) {
             return;
         }
+
         let home = self.env("HOME").map(scalar_text);
         let mut files: Vec<String> = home
             .map(|h| format!("{h}/.msh/completions/{name}.msh"))
             .into_iter()
             .collect();
+
         files.push(format!("/system/share/msh/completions/{name}.msh"));
         let Some(text) = files.iter().find_map(|f| self.system.read_file(f).ok()) else {
             return;
@@ -205,6 +216,7 @@ impl<S: System> Shell<S> {
         let Ok(block) = crate::parse::parse(&text) else {
             return;
         };
+
         let (status, line, command) = (self.status(), self.line, self.command.clone());
         self.captures.push(Vec::new());
         let _ = self.top(&block);
@@ -275,6 +287,7 @@ impl<S: System> Shell<S> {
 
     /// Sets an environment variable, or removes it for `null`.
     pub fn set_env(&mut self, name: &str, value: Value) {
+        let set = !matches!(value, Value::Null);
         match value {
             Value::Null => {
                 self.environment.remove(name);
@@ -283,6 +296,7 @@ impl<S: System> Shell<S> {
                 self.environment.insert(name.into(), value);
             }
         }
+        self.system.variable(name, set);
     }
 
     /// The environment as programs get it, with `extra` set too.
@@ -291,6 +305,7 @@ impl<S: System> Shell<S> {
         for (name, value) in extra {
             all.insert(name.clone(), value.clone());
         }
+
         all.into_iter()
             .map(|(name, value)| {
                 let text = match &value {
@@ -316,6 +331,7 @@ impl<S: System> Shell<S> {
                 .cloned()
                 .ok_or_else(|| self.fail(format!("`${}` is not set", v.name)))?,
         };
+
         for access in &v.path {
             value = self.access(&value, access)?;
         }
@@ -338,6 +354,7 @@ impl<S: System> Shell<S> {
         let Access::Computed(expr) = access else {
             return Ok(access.clone());
         };
+
         match self.eval(expr)? {
             Value::Int(index) => match usize::try_from(index) {
                 Ok(index) => Ok(Access::Item(index)),
@@ -366,6 +383,7 @@ impl<S: System> Shell<S> {
     pub fn eval(&mut self, expr: &Expr) -> Result<Value, Flow> {
         Ok(match expr {
             Expr::Literal(literal) => Value::from(literal),
+
             Expr::String(parts) => {
                 let mut text = String::new();
                 for part in parts {
@@ -376,12 +394,14 @@ impl<S: System> Shell<S> {
                 }
                 Value::String(text)
             }
+
             Expr::Variable(v) => {
                 if v.spread {
                     return Err(self.fail("`...` expands arguments, not expressions".into()));
                 }
                 self.variable(v)?
             }
+
             Expr::List(items) => {
                 let mut values = Vec::new();
                 for item in items {
@@ -391,11 +411,13 @@ impl<S: System> Shell<S> {
                                 values.extend(self.expand(word)?);
                             }
                         }
+
                         other => values.push(self.eval(other)?),
                     }
                 }
                 Value::List(values)
             }
+
             Expr::Record(fields) => {
                 let mut values = Vec::new();
                 for (key, e) in fields {
@@ -407,6 +429,7 @@ impl<S: System> Shell<S> {
                 let v = self.eval(operand)?;
                 value::unary(*op, &v).map_err(|e| self.fail(e))?
             }
+
             Expr::Binary(Binary::And, a, b) => {
                 let a = self.eval(a)?;
                 match a.truth().map_err(|e| self.fail(e))? {
@@ -414,6 +437,7 @@ impl<S: System> Shell<S> {
                     true => Value::Bool(self.eval(b)?.truth().map_err(|e| self.fail(e))?),
                 }
             }
+
             Expr::Binary(Binary::Or, a, b) => {
                 let a = self.eval(a)?;
                 match a.truth().map_err(|e| self.fail(e))? {
@@ -421,6 +445,7 @@ impl<S: System> Shell<S> {
                     false => Value::Bool(self.eval(b)?.truth().map_err(|e| self.fail(e))?),
                 }
             }
+
             Expr::Binary(Binary::Default, a, b) => {
                 let unset = matches!(&**a, Expr::Variable(v) if !self.is_set(v));
                 match unset {
@@ -431,6 +456,7 @@ impl<S: System> Shell<S> {
                     },
                 }
             }
+
             Expr::Binary(op, a, b) => {
                 let (a, b) = (self.eval(a)?, self.eval(b)?);
                 value::binary(*op, &a, &b).map_err(|e| self.fail(e))?
@@ -441,6 +467,7 @@ impl<S: System> Shell<S> {
             }
             Expr::Pipeline(p) => self.pipeline(p, true)?,
             Expr::Block(_) => return Err(self.fail("a block is not a value".into())),
+
             Expr::Words(words) => {
                 let mut values = Vec::new();
                 for word in words {
@@ -448,6 +475,7 @@ impl<S: System> Shell<S> {
                 }
                 Value::List(values)
             }
+
             Expr::Propagate(e) => match self.eval(e) {
                 Err(Flow::Error(failure)) if self.in_function() => {
                     return Err(Flow::Return(failure.value()));
@@ -476,6 +504,7 @@ impl<S: System> Shell<S> {
     /// each statement's value at the prompt unless it is `null`.
     pub fn top(&mut self, block: &Block) -> Result<(), Flow> {
         self.collect_functions(block)?;
+
         for statement in &block.statements {
             let value = self.statement(statement)?;
             if self.interactive && value != Value::Null {
@@ -495,6 +524,7 @@ impl<S: System> Shell<S> {
                 self.definable(&f.name)?;
             }
         }
+
         for statement in &block.statements {
             if let StatementKind::Fn(f) = &statement.kind {
                 self.functions.insert(f.name.clone(), Rc::new(f.clone()));
@@ -527,6 +557,7 @@ impl<S: System> Shell<S> {
         self.line = statement.line;
         self.command.clear();
         self.in_time()?;
+
         match &statement.kind {
             StatementKind::Let { name, value } => {
                 let value = self.eval(value)?;
@@ -539,10 +570,12 @@ impl<S: System> Shell<S> {
                 Ok(Value::Null)
             }
             StatementKind::Pipeline(p) => self.pipeline(p, false),
+
             StatementKind::Expr(e) => self.eval(e),
             StatementKind::If {
                 condition,
                 then,
+
                 otherwise,
             } => {
                 if self.condition(condition)? {
@@ -552,6 +585,7 @@ impl<S: System> Shell<S> {
                 }
                 Ok(Value::Null)
             }
+
             StatementKind::While { condition, body } => {
                 while self.condition(condition)? {
                     self.in_time()?;
@@ -559,6 +593,7 @@ impl<S: System> Shell<S> {
                 }
                 Ok(Value::Null)
             }
+
             StatementKind::For { name, items, body } => {
                 let items = match self.eval(items)? {
                     Value::List(items) => items,
@@ -568,6 +603,7 @@ impl<S: System> Shell<S> {
                         );
                     }
                 };
+
                 for item in items {
                     self.in_time()?;
                     self.scoped(false, |s| {
@@ -577,6 +613,7 @@ impl<S: System> Shell<S> {
                 }
                 Ok(Value::Null)
             }
+
             StatementKind::Match { value, arms } => {
                 let value = self.eval(value)?;
                 for arm in arms {
@@ -584,6 +621,7 @@ impl<S: System> Shell<S> {
                     if !pattern::matches(&arm.pattern, &value, &mut bound) {
                         continue;
                     }
+
                     let ran = self.scoped(false, |s| {
                         for (name, v) in bound {
                             s.define(&name, v);
@@ -596,12 +634,14 @@ impl<S: System> Shell<S> {
                         }
                         s.block(&arm.body).map(Some)
                     })?;
+
                     if let Some(value) = ran {
                         return Ok(value);
                     }
                 }
                 Err(self.fail(format!("no arm of `match` matches {}", scalar_text(&value))))
             }
+
             StatementKind::Fn(f) => {
                 self.definable(&f.name)?;
                 self.functions.insert(f.name.clone(), Rc::new(f.clone()));
@@ -609,9 +649,11 @@ impl<S: System> Shell<S> {
             }
             // A script's options are checked and set before it runs.
             StatementKind::Param(_) => Ok(Value::Null),
+
             StatementKind::Try {
                 body,
                 name,
+
                 handler,
             } => {
                 match self.scoped(false, |s| s.block(body)) {
@@ -621,12 +663,14 @@ impl<S: System> Shell<S> {
                             s.block(handler)
                         })?;
                     }
+
                     other => {
                         other?;
                     }
                 }
                 Ok(Value::Null)
             }
+
             StatementKind::Use(word) => {
                 let path = self.expand_one(word)?;
                 let source = self.system.read_file(&path).map_err(|e| self.fail(e))?;
@@ -639,10 +683,12 @@ impl<S: System> Shell<S> {
                 self.declarations.declare(declared.clone());
                 Ok(Value::Null)
             }
+
             StatementKind::Delete(target) => {
                 self.delete(target)?;
                 Ok(Value::Null)
             }
+
             StatementKind::Return(value) => {
                 let value = match value {
                     Some(e) => self.eval(e)?,
@@ -662,12 +708,14 @@ impl<S: System> Shell<S> {
             true => self.env(&target.name).cloned(),
             false => self.lookup(&target.name).cloned(),
         };
+
         let mut whole = match current {
             Some(whole) => whole,
             None if target.environment && target.path.is_empty() && op == AssignOp::Set => {
                 self.set_env(&target.name, value);
                 return Ok(());
             }
+
             None => {
                 let name = match target.environment {
                     true => format!("$env.{}", target.name),
@@ -676,6 +724,7 @@ impl<S: System> Shell<S> {
                 return Err(self.fail(format!("`{name}` is not set; `let` creates it")));
             }
         };
+
         change(&mut whole, &path, op, value).map_err(|e| self.fail(e))?;
         match target.environment {
             true => self.set_env(&target.name, whole),
@@ -692,6 +741,7 @@ impl<S: System> Shell<S> {
             false => format!("`${}` is not set", target.name),
         };
         let path = self.components(&target.path)?;
+
         let Some((last, parents)) = path.split_last() else {
             let frame = self
                 .visible()
@@ -701,20 +751,24 @@ impl<S: System> Shell<S> {
                 (false, Some(i)) => self.frames[i].variables.remove(&target.name).is_some(),
                 (false, None) => false,
             };
+
             return match removed {
                 true => Ok(()),
                 false => Err(self.fail(unset())),
             };
         };
+
         let current = match target.environment {
             true => self.env(&target.name).cloned(),
             false => self.lookup(&target.name).cloned(),
         };
+
         let mut whole = current.ok_or_else(|| self.fail(unset()))?;
         let mut parent = &mut whole;
         for access in parents {
             parent = slot(parent, access).map_err(|e| self.fail(e))?;
         }
+
         match (last, parent) {
             (Access::Field(name), Value::Record(fields)) => {
                 let at = fields.iter().position(|(k, _)| k == name);
@@ -722,6 +776,7 @@ impl<S: System> Shell<S> {
                     at.ok_or_else(|| self.fail(format!("the record has no field `{name}`")))?;
                 fields.remove(at);
             }
+
             (Access::Item(index), Value::List(items)) if *index < items.len() => {
                 items.remove(*index);
             }
@@ -730,6 +785,7 @@ impl<S: System> Shell<S> {
                 return Err(self.fail(message));
             }
         }
+
         match target.environment {
             true => self.set_env(&target.name, whole),
             false => *self.lookup_mut(&target.name).expect("looked up") = whole,
@@ -746,6 +802,7 @@ impl<S: System> Shell<S> {
                 let value = self.eval(e)?;
                 value.truth().map_err(|e| self.fail(e))
             }
+
             Condition::Command(p) => match self.pipeline(p, false) {
                 Ok(_) => Ok(true),
                 Err(Flow::Error(_)) => Ok(false),
@@ -762,6 +819,7 @@ fn change(value: &mut Value, path: &[Access], op: AssignOp, new: Value) -> Resul
         *value = combine(op, std::mem::replace(value, Value::Null), new)?;
         return Ok(());
     };
+
     if let (Access::Field(name), Value::Record(fields)) = (access, &mut *value)
         && rest.is_empty()
         && op == AssignOp::Set
@@ -781,6 +839,7 @@ fn slot<'a>(value: &'a mut Value, access: &Access) -> Result<&'a mut Value, Stri
             .find(|(k, _)| k == name)
             .map(|(_, v)| v)
             .ok_or_else(|| format!("the record has no field `{name}`")),
+
         (Access::Item(index), Value::List(items)) => items
             .get_mut(*index)
             .ok_or_else(|| format!("the list has no item {index}")),
@@ -795,6 +854,7 @@ fn slot<'a>(value: &'a mut Value, access: &Access) -> Result<&'a mut Value, Stri
 fn combine(op: AssignOp, current: Value, new: Value) -> Result<Value, String> {
     Ok(match (op, current) {
         (AssignOp::Set, _) => new,
+
         (AssignOp::Append, Value::List(mut items)) => {
             items.push(new);
             Value::List(items)
@@ -803,12 +863,14 @@ fn combine(op: AssignOp, current: Value, new: Value) -> Result<Value, String> {
             Value::String(more) => Value::String(text + &more),
             other => return Err(format!("`+=` cannot add a {} to a string", other.kind())),
         },
+
         (AssignOp::Append, other) => {
             return Err(format!(
                 "`+=` appends to a list or a string, not a {}",
                 other.kind()
             ));
         }
+
         (AssignOp::Remove, Value::List(mut items)) => {
             items.retain(|item| !value::equal(item, &new));
             Value::List(items)

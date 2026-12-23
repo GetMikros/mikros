@@ -44,6 +44,7 @@ enum Resolved {
         layer: usize,
         kind: NodeType,
     },
+
     Missing {
         parent: Dir,
         name: String,
@@ -54,6 +55,7 @@ enum Resolved {
 impl Connection {
     async fn handle(&self, request: NodeRequest, s: &NodeServer) {
         use NodeRequest as R;
+
         // A reply that cannot be sent means that the client went away,
         // which the next read finds.
         let _ = match request {
@@ -64,6 +66,7 @@ impl Connection {
             R::ReadDirectory(q, r) => r.reply(s, self.read_directory(q.cookie, q.attributes).await),
             R::Open(q, r) => r.reply(s, self.open(q).await),
             R::Read(_, r) => r.reply(s, Err(Error::IsDirectory)),
+
             R::ReadNext(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::Seek(_, r) => r.reply(s, Err(Error::Invalid)),
             R::ReadLink(_, r) => r.reply(s, Err(Error::Invalid)),
@@ -75,6 +78,7 @@ impl Connection {
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::SetOwner(q, r) => r.reply(s, self.set_owner(q.owner).await),
             R::GetAcl(q, r) => r.reply(s, self.get_acl(q.default).await),
+
             R::Access(_, r) => r.reply(s, self.access().await),
             R::SetAcl(q, r) => r.reply(s, self.set_acl(q).await),
             R::Restrict(q, r) => r.reply(s, self.restrict(q).await),
@@ -85,6 +89,7 @@ impl Connection {
             R::CloneRange(_, r) => r.reply(s, Err(Error::IsDirectory)),
             R::SetAttributes(q, r) => r.reply(s, self.set_attributes(q).await),
             R::Unlink(q, r) => r.reply(s, self.unlink(&q.name, q.directory).await),
+
             R::GetToken(_, r) => r.reply(s, self.token()),
             R::Rename(q, r) => r.reply(s, self.rename(q).await),
             R::Link(q, r) => r.reply(s, self.link(q).await),
@@ -165,6 +170,7 @@ impl Connection {
     ) -> Result<NodeCreateSymlinkResponse, Error> {
         self.may_change()?;
         check_name(&q.name)?;
+
         if self.dir.shows(&q.name).await? {
             return Err(Error::Exists);
         }
@@ -191,6 +197,7 @@ impl Connection {
         q: NodeConnectSocketRequest,
     ) -> Result<NodeConnectSocketResponse, Error> {
         self.may_change()?;
+
         match self.dir.lookup(&q.name).await? {
             Found::Missing => Err(Error::NotFound),
             Found::Other {
@@ -200,6 +207,7 @@ impl Connection {
                 let upper = self.dir.upper().await?;
                 flat(upper.connect_socket(q.name, q.r#type, q.connection).await)
             }
+
             Found::Other {
                 kind: NodeType::Socket,
                 ..
@@ -231,8 +239,10 @@ impl Connection {
             return Err(Error::BadState);
         }
         let mut roots = Vec::with_capacity(view.roots.len());
+
         for root in &view.roots {
             let (client, server) = endpoints::<Node>().map_err(|_| Error::Io)?;
+
             flat(
                 root.restrict(
                     q.user,
@@ -245,8 +255,10 @@ impl Connection {
                 )
                 .await,
             )?;
+
             roots.push(Rc::new(NodeAsyncClient::new(client, view.reactor.clone())));
         }
+
         let bound = Rc::new(View {
             writable: view.writable,
             rights: view.rights,
@@ -256,6 +268,7 @@ impl Connection {
             reactor: view.reactor.clone(),
             spawner: view.spawner.clone(),
         });
+
         let mut dir = Dir::root(bound);
         for name in &self.dir.path {
             dir = match dir.lookup(name).await? {
@@ -303,6 +316,7 @@ impl Connection {
     ) -> Result<NodeReadDirectoryResponse, Error> {
         self.require(Rights::READ)?;
         let entries = self.dir.entries(attributes).await?;
+
         let from = usize::try_from(cookie)
             .unwrap_or(usize::MAX)
             .min(entries.len());
@@ -324,6 +338,7 @@ impl Connection {
         }
         let path = path.strip_suffix('/').unwrap_or(path);
         let mut rest: Vec<String> = Vec::new();
+
         for c in path.split('/') {
             match c {
                 "" => return Err(Error::Invalid),
@@ -335,6 +350,7 @@ impl Connection {
         rest.reverse();
         let mut stack: Vec<Dir> = alloc::vec![self.dir.clone()];
         let mut followed = 0;
+
         while let Some(name) = rest.pop() {
             match name.as_str() {
                 "." => continue,
@@ -346,18 +362,21 @@ impl Connection {
                 _ => {}
             }
             let at = stack.last().expect("the stack holds the directory").clone();
+
             match at.lookup(&name).await? {
                 Found::Dir(dir) => stack.push(dir),
                 Found::Missing if rest.is_empty() => {
                     return Ok(Resolved::Missing { parent: at, name });
                 }
                 Found::Missing => return Err(Error::NotFound),
+
                 Found::Other { layer, kind }
                     if kind != NodeType::Symlink || (rest.is_empty() && no_follow) =>
                 {
                     if !rest.is_empty() {
                         return Err(Error::NotDirectory);
                     }
+
                     return Ok(Resolved::Other {
                         parent: at,
                         name,
@@ -365,6 +384,7 @@ impl Connection {
                         kind,
                     });
                 }
+
                 Found::Other { layer, .. } => {
                     followed += 1;
                     if followed > LINKS_MAX {
@@ -373,6 +393,7 @@ impl Connection {
                     let holder = at.layers[layer].as_ref().ok_or(Error::Io)?;
                     let (link, _) = open_in(holder, &name, &at.view.reactor).await?;
                     let target = flat(link.read_link().await)?.target;
+
                     if stays_within(stack.len() - 1, &target) {
                         rest.extend(
                             target
@@ -383,6 +404,7 @@ impl Connection {
                         );
                         continue;
                     }
+
                     let mut redirect = target;
                     for c in rest.iter().rev() {
                         redirect.push('/');
@@ -392,6 +414,7 @@ impl Connection {
                 }
             }
         }
+
         Ok(Resolved::Dir(
             stack.pop().expect("the stack holds the directory"),
         ))
@@ -409,6 +432,7 @@ impl Connection {
         }
         let want_dir = flags.contains(OpenFlags::DIRECTORY) || q.path.ends_with('/');
         let exclusive = flags.contains(OpenFlags::CREATE) && flags.contains(OpenFlags::EXCLUSIVE);
+
         match self
             .resolve(&q.path, flags.contains(OpenFlags::NO_FOLLOW))
             .await?
@@ -418,6 +442,7 @@ impl Connection {
                 redirect: Some(target),
             }),
             Resolved::Dir(_) if exclusive => Err(Error::Exists),
+
             Resolved::Dir(dir) => {
                 if flags.contains(OpenFlags::TRUNCATE) {
                     return Err(Error::IsDirectory);
@@ -430,6 +455,7 @@ impl Connection {
             }
             Resolved::Other { .. } if exclusive => Err(Error::Exists),
             Resolved::Other { .. } if want_dir => Err(Error::NotDirectory),
+
             Resolved::Other {
                 parent,
                 name,
@@ -439,6 +465,7 @@ impl Connection {
                 // A file of a lower layer is copied up before it changes,
                 // and the client then talks to the writable layer's server.
                 let rights = Rights(q.rights.0 & self.rights.0);
+
                 let opened = if changes {
                     let upper = parent.copy_up(&name, layer, kind).await?;
                     flat(upper.open(name, flags, q.mode, rights, q.node).await)?
@@ -447,6 +474,7 @@ impl Connection {
                     let holder = parent.layers[layer].as_ref().ok_or(Error::Io)?;
                     flat(holder.open(name, flags, q.mode, rights, q.node).await)?
                 };
+
                 Ok(NodeOpenResponse {
                     r#type: if opened.redirect.is_some() {
                         opened.r#type
@@ -456,9 +484,11 @@ impl Connection {
                     redirect: opened.redirect,
                 })
             }
+
             Resolved::Missing { parent, name } if flags.contains(OpenFlags::CREATE) => {
                 check_name(&name)?;
                 let rights = Rights(q.rights.0 & self.rights.0);
+
                 if flags.contains(OpenFlags::DIRECTORY) {
                     parent.make_directory(&name, q.mode).await?;
                     let Found::Dir(made) = parent.lookup(&name).await? else {
@@ -470,6 +500,7 @@ impl Connection {
                         redirect: None,
                     });
                 }
+
                 let upper = parent.upper().await?;
                 parent.unwhite(&upper, &name).await?;
                 let opened = flat(upper.open(name, flags, q.mode, rights, q.node).await)?;
@@ -478,6 +509,7 @@ impl Connection {
                     redirect: opened.redirect,
                 })
             }
+
             Resolved::Missing { .. } => Err(Error::NotFound),
         }
     }
@@ -490,6 +522,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
         return false;
     }
     let mut depth = depth as isize;
+
     for c in target.split('/') {
         match c {
             "" | "." => {}
@@ -499,6 +532,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
                     return false;
                 }
             }
+
             _ => depth += 1,
         }
     }

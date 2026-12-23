@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
         Kind::File,
         "the files to copy, - for standard input",
     )],
+
     options: &[
         Opt::both("number", 'n', "number every line"),
         Opt::both(
@@ -89,6 +90,7 @@ impl Lines {
     /// Appends `input`, as shown, to `out`.
     pub fn feed(&mut self, input: &[u8], out: &mut Vec<u8>) {
         let show = self.show;
+
         for &byte in input {
             if self.at_start {
                 if byte == b'\n' {
@@ -96,6 +98,7 @@ impl Lines {
                     if show.squeeze && self.blanks > 1 {
                         continue;
                     }
+
                     if show.number && !show.nonblank {
                         self.prefix(out);
                     }
@@ -105,12 +108,14 @@ impl Lines {
                     out.push(b'\n');
                     continue;
                 }
+
                 self.blanks = 0;
                 self.at_start = false;
                 if show.number || show.nonblank {
                     self.prefix(out);
                 }
             }
+
             if byte == b'\n' {
                 if show.ends {
                     out.push(b'$');
@@ -139,10 +144,12 @@ fn shown(byte: u8, show: Show, out: &mut Vec<u8>) {
         }
         return;
     }
+
     if !show.nonprinting {
         out.push(byte);
         return;
     }
+
     let low = match byte >= 0x80 {
         true => {
             out.extend_from_slice(b"M-");
@@ -150,6 +157,7 @@ fn shown(byte: u8, show: Show, out: &mut Vec<u8>) {
         }
         false => byte,
     };
+
     match low {
         // Below 128, a tab is shown above; above, it is `M-^I`.
         0..0x20 => out.extend_from_slice(&[b'^', low + 0x40]),

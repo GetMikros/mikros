@@ -45,6 +45,7 @@ fn selects(mask: WatchMask, kind: WatchKind) -> bool {
         WatchKind::Created => WatchMask::CREATED,
         WatchKind::Removed => WatchMask::REMOVED,
         WatchKind::Modified => WatchMask::MODIFIED,
+
         WatchKind::Attributes => WatchMask::ATTRIBUTES,
         WatchKind::MovedFrom | WatchKind::MovedTo => WatchMask::MOVED,
         WatchKind::SelfRemoved | WatchKind::SelfMoved => WatchMask::SELF,
@@ -66,6 +67,7 @@ impl Watches {
     ) {
         self.list.borrow_mut().push(Watch {
             owner,
+
             node,
             mask,
             cookie,
@@ -100,6 +102,7 @@ impl Watches {
     /// `OVERFLOW` first. A watch whose watcher has closed ends.
     pub fn notify(&self, node: Key, events: &[WatchEvent]) {
         let mut list = self.list.borrow_mut();
+
         list.retain_mut(|w| {
             if w.node != node {
                 return true;
@@ -112,6 +115,7 @@ impl Watches {
             if selected.is_empty() {
                 return true;
             }
+
             if w.overflowed {
                 let overflow = alloc::vec![event(WatchKind::Overflow, 0, "")];
                 match w.watcher.on_events(w.cookie, overflow) {
@@ -120,6 +124,7 @@ impl Watches {
                     Err(_) => return true,
                 }
             }
+
             match w.watcher.on_events(w.cookie, selected) {
                 Ok(()) => true,
                 Err(MidlError::Closed) => false,

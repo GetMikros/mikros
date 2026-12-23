@@ -32,6 +32,7 @@ struct Tm {
     min: c_int,
     hour: c_int,
     mday: c_int,
+
     mon: c_int,
     year: c_int,
     wday: c_int,
@@ -57,6 +58,7 @@ pub fn main() -> ExitCode {
         }
     };
     let mut failed = false;
+
     for operand in &run.operands {
         if let Err(why) = touch(Path::new(operand), &times, run.has("-c")) {
             complain(&COMMAND, &run, &why);
@@ -80,6 +82,7 @@ fn times(run: &Run) -> Result<[Timespec; 2], (String, u8)> {
         sec: 0,
         nsec: UTIME_NOW,
     };
+
     let (access, modified) = if let Some(text) = run.value("-d") {
         let when = stamps::date(text, today());
         let when = when.ok_or((format!("invalid date {text}"), INVALID))?;
@@ -92,6 +95,7 @@ fn times(run: &Run) -> Result<[Timespec; 2], (String, u8)> {
         (time, time)
     } else if let Some(file) = run.value("-r") {
         let m = fs::metadata(file).map_err(|e| (format!("cannot access {file}: {e}"), FAILURE))?;
+
         let access = Timespec {
             sec: m.atime(),
             nsec: m.atime_nsec(),
@@ -104,6 +108,7 @@ fn times(run: &Run) -> Result<[Timespec; 2], (String, u8)> {
     } else {
         (now, now)
     };
+
     let which = Which::of(run);
     let omit = Timespec {
         sec: 0,
@@ -124,10 +129,12 @@ fn resolve(when: When) -> Option<Timespec> {
             let sec = i64::try_from(now.as_secs()).ok()?.checked_add(offset)?;
             (sec, now.subsec_nanos())
         }
+
         When::Seconds(sec, nsec) => (sec, nsec),
         When::Civil(civil, nsec, Zone::Offset(east)) => (civil.utc() - east, nsec),
         When::Civil(civil, nsec, Zone::Local) => (local(civil)?, nsec),
     };
+
     Some(Timespec {
         sec,
         nsec: i64::from(nsec),
@@ -142,6 +149,7 @@ fn local(civil: Civil) -> Option<i64> {
         hour: c_int::try_from(civil.hour).ok()?,
         mday: c_int::try_from(civil.day).ok()?,
         mon: c_int::try_from(civil.month).ok()? - 1,
+
         year: c_int::try_from(civil.year - 1900).ok()?,
         wday: 0,
         yday: 0,
@@ -150,6 +158,7 @@ fn local(civil: Civil) -> Option<i64> {
         gmtoff: 0,
         zone: std::ptr::null(),
     };
+
     // SAFETY: the pointer is valid for the call.
     let seconds = unsafe { mktime(&mut tm) };
     // -1 is also one second before 1970, which then reads 59 seconds.
@@ -165,6 +174,7 @@ fn today() -> Today {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
     let mut tm = std::mem::MaybeUninit::<Tm>::zeroed();
+
     // SAFETY: both pointers are valid for the call.
     if unsafe { localtime_r(&now, tm.as_mut_ptr()) }.is_null() {
         // UTC's date, as `YYYY-MM-DD...`.
@@ -175,6 +185,7 @@ fn today() -> Today {
             day: utc[8..10].parse().unwrap_or(1),
         };
     }
+
     // SAFETY: `localtime_r` filled it in.
     let tm = unsafe { tm.assume_init() };
     Today {
@@ -188,12 +199,14 @@ fn today() -> Today {
 /// following a link.
 fn touch(path: &Path, times: &[Timespec; 2], no_create: bool) -> Result<(), String> {
     let shown = path.display();
+
     match fs::metadata(path) {
         Ok(_) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => {
             if no_create {
                 return Ok(());
             }
+
             OpenOptions::new()
                 .write(true)
                 .create(true)
@@ -203,6 +216,7 @@ fn touch(path: &Path, times: &[Timespec; 2], no_create: bool) -> Result<(), Stri
         }
         Err(e) => return Err(format!("cannot touch {shown}: {e}")),
     }
+
     let c_path = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| format!("cannot touch {shown}: the path holds a NUL"))?;
     // SAFETY: the path is NUL-terminated and `times` holds two.

@@ -17,6 +17,7 @@ pub fn init(info: &BootInfo) -> u64 {
         .clone()
         .find(|e| e.kind == Kind::Usable as u32 && e.page_count >= pages)
         .unwrap_or_else(|| panic!("no memory for the frame bitmap of {pages} pages"));
+
     let address = info.direct_map_base + home.phys_start;
     // SAFETY: the range is Usable, so nothing else uses it, it lies in the
     // direct map, and it holds at least `words` words. The bitmap's frames
@@ -38,6 +39,7 @@ impl kernel_core::acpi::PhysRead for DirectMem<'_> {
     fn read(&self, phys: u64, len: usize) -> Option<&[u8]> {
         let end = phys.checked_add(len as u64)?;
         let mut page = phys / PAGE_SIZE * PAGE_SIZE;
+
         while page < end {
             let covered = memory_map(self.0).any(|e| {
                 let start = e.phys_start;
@@ -47,11 +49,13 @@ impl kernel_core::acpi::PhysRead for DirectMem<'_> {
                     .any(|&k| k as u32 == e.kind)
                     && (start..stop).contains(&page)
             });
+
             if !covered {
                 return None;
             }
             page += PAGE_SIZE;
         }
+
         // SAFETY: every page of the range is in the kernel's direct map,
         // which maps it readable, and boot memory is not reclaimed while
         // this reader is used.

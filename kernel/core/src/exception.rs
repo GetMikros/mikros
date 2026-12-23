@@ -7,6 +7,7 @@ pub mod kind {
     pub const UNDEFINED_INSTRUCTION: u32 = 3;
     pub const ARITHMETIC: u32 = 4;
     pub const FLOATING_POINT: u32 = 5;
+
     pub const BREAKPOINT: u32 = 6;
     pub const DEBUG: u32 = 7;
     pub const PROTECTION: u32 = 8;
@@ -70,6 +71,7 @@ mod tests {
             report_id: 7,
         }
         .bytes();
+
         assert_eq!(&r[0..8], &[2, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(u64::from_le_bytes(r[8..16].try_into().unwrap()), 0x11);
         assert_eq!(u64::from_le_bytes(r[16..24].try_into().unwrap()), 0x22);

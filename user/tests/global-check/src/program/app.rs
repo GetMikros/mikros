@@ -56,6 +56,7 @@ unsafe extern "C" {
     fn mikros_service_register(protocol: *const u8, instance: *const u8, provider: *mut u32)
     -> i64;
     fn mikros_service_connect(protocol: *const u8, instance: *const u8, server: u32) -> i64;
+
     fn mikros_service_accept(
         provider: u32,
         protocol: *mut u8,
@@ -128,6 +129,7 @@ pub fn hold() -> Result<(), Failed> {
     let mut line = String::new();
     let _ = std::io::stdin().lock().read_line(&mut line);
     let mut bytes = Vec::new();
+
     ensure(
         file.read_to_end(&mut bytes).is_err(),
         56,
@@ -138,6 +140,68 @@ pub fn hold() -> Result<(), Failed> {
         57,
         "the folder after the revocation",
     )?;
+    Ok(())
+}
+
+/// The process that starts before any folder is decided: it lists its
+/// pending entries, and then does what it is told on its input, which
+/// `pending.rs` drives.
+pub fn pending() -> Result<(), Failed> {
+    use std::io::{BufRead, Read};
+    use std::os::unix::fs::PermissionsExt;
+    let names: Vec<String> = std::fs::read_dir("/users/ada")
+        .or(failed(67, "listing ada's home"))?
+        .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()))
+        .collect();
+
+    ensure(
+        ["documents", "pictures"]
+            .iter()
+            .all(|n| names.iter().any(|name| name == n)),
+        67,
+        &format!("the pending entries in {names:?}"),
+    )?;
+    let shown = std::fs::metadata("/users/ada/pictures").or(failed(67, "the pictures entry"))?;
+
+    ensure(
+        shown.is_dir() && shown.permissions().mode() & 0o777 == 0o555,
+        67,
+        "the pictures entry before an answer",
+    )?;
+    println!("ready");
+    let mut input = std::io::stdin().lock();
+    let mut line = String::new();
+
+    let mut next = |line: &mut String| {
+        line.clear();
+        let _ = input.read_line(line);
+        line.trim().to_string()
+    };
+    ensure(next(&mut line) == "pictures", 68, "the first word")?;
+    let refused = std::fs::File::open("/users/ada/pictures/none");
+
+    ensure(
+        refused
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied),
+        68,
+        &format!("the denied pictures folder gave {refused:?}"),
+    )?;
+
+    println!("denied");
+    ensure(next(&mut line) == "documents", 69, "the second word")?;
+    documents().map_err(|Failed(_, what)| Failed(69, what))?;
+    let mut open = std::fs::File::open(NOTE).or(failed(69, "opening the note"))?;
+    println!("allowed");
+    ensure(next(&mut line) == "after", 70, "the third word")?;
+    let mut bytes = Vec::new();
+
+    ensure(
+        open.read_to_end(&mut bytes).is_err() && std::fs::read(NOTE).is_err(),
+        70,
+        "the note after the revocation",
+    )?;
+    println!("closed");
     Ok(())
 }
 
@@ -153,6 +217,7 @@ fn public() -> Result<(), Failed> {
     )?;
     // SAFETY: as above.
     let again = unsafe { mikros_public_create() };
+
     ensure(
         again == ALREADY_EXISTS,
         41,
@@ -179,6 +244,7 @@ fn services() -> Result<(), Failed> {
     let running = status_of(SERVICE).is_ok_and(|s| s.state == RUNNING && s.pid > 0);
     ensure(running, 44, "the service's status")?;
     let name = c(SERVICE);
+
     // SAFETY: the pointer is valid for the call.
     let stopped = unsafe { mikros_service_stop(name.as_ptr().cast()) };
     ensure(
@@ -186,6 +252,7 @@ fn services() -> Result<(), Failed> {
         45,
         &format!("mikros_service_stop gave {stopped}"),
     )?;
+
     wait_state(SERVICE, EXITED, 45)?;
     // SAFETY: as above.
     let started = unsafe { mikros_service_start(name.as_ptr().cast()) };
@@ -203,6 +270,7 @@ fn services() -> Result<(), Failed> {
 /// one starts 32 records on.
 fn logs() -> Result<(), Failed> {
     let mut after = 0;
+
     for _ in 0..2000 {
         let mut records: Vec<LogRecord> = Vec::with_capacity(32);
         let mut count = 0;
@@ -215,6 +283,7 @@ fn logs() -> Result<(), Failed> {
             after += 32;
             continue;
         };
+
         after = last.sequence;
         let mut seen = false;
         for r in &records {
@@ -222,6 +291,7 @@ fn logs() -> Result<(), Failed> {
             ensure(app_id == DAEMON, 47, &format!("a record of {app_id}"))?;
             seen |= text(&r.message).contains(STARTED);
         }
+
         if seen {
             return Ok(());
         }
@@ -235,6 +305,7 @@ fn logs() -> Result<(), Failed> {
 fn protocols() -> Result<(), Failed> {
     let (protocol, instance) = (c(&format!("{DAEMON}.Echo")), c("one"));
     let mut provider = 0;
+
     // SAFETY: the pointers are valid for the call.
     let registered = unsafe {
         mikros_service_register(
@@ -243,11 +314,13 @@ fn protocols() -> Result<(), Failed> {
             &mut provider,
         )
     };
+
     ensure(
         registered == OK,
         48,
         &format!("registering gave {registered}"),
     )?;
+
     let (mut ours, mut theirs) = (0, 0);
     // SAFETY: the out pointers are valid.
     let made = unsafe { mikros_channel_create(0, &mut ours, &mut theirs) };
@@ -256,6 +329,7 @@ fn protocols() -> Result<(), Failed> {
     let connected = unsafe {
         mikros_service_connect(protocol.as_ptr().cast(), instance.as_ptr().cast(), theirs)
     };
+
     ensure(connected == OK, 49, &format!("connecting gave {connected}"))?;
     let (mut name, mut named) = ([0u8; 129], [0u8; 65]);
     let mut server = 0;
@@ -265,6 +339,7 @@ fn protocols() -> Result<(), Failed> {
         app_id: [0; 129],
         koid: 0,
     };
+
     // SAFETY: the buffers have the sizes of the header.
     let accepted = unsafe {
         mikros_service_accept(
@@ -275,6 +350,7 @@ fn protocols() -> Result<(), Failed> {
             &mut client,
         )
     };
+
     ensure(accepted == OK, 49, &format!("accepting gave {accepted}"))?;
     let expected = (text(&name), text(&named), text(&client.app_id));
     ensure(
@@ -282,6 +358,7 @@ fn protocols() -> Result<(), Failed> {
         49,
         &format!("the connection {expected:?}"),
     )?;
+
     // SAFETY: the handles are ours.
     unsafe {
         mikros_handle_close(server);
@@ -289,6 +366,7 @@ fn protocols() -> Result<(), Failed> {
     }
     let other = c("org.example.other.Echo");
     let mut unused = 0;
+
     // SAFETY: the pointers are valid for the call.
     let refused = unsafe {
         mikros_service_register(other.as_ptr().cast(), instance.as_ptr().cast(), &mut unused)

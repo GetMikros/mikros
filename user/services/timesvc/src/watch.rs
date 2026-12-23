@@ -28,12 +28,14 @@ pub async fn watch(
     spawner: Spawner,
 ) {
     let directory = Rc::new(directory);
+
     for protocol in [FILESYSTEM, RTC] {
         if !matches!(directory.watch(protocol.into()).await, Ok(Ok(_))) {
             mikros_rt::log!(Warning, "time: watching {protocol} failed");
         }
     }
     let (mut root_seen, mut rtc_seen) = (false, false);
+
     let mut seen = |protocol: &str, instance: String| {
         if protocol == FILESYSTEM && instance == ROOT && !root_seen {
             root_seen = true;
@@ -45,6 +47,7 @@ pub async fn watch(
             spawner.spawn(task);
         }
     };
+
     // Instances published before the watches were set are only listed.
     for protocol in [FILESYSTEM, RTC] {
         for instance in listed(&directory, protocol).await {

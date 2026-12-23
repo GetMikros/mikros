@@ -47,6 +47,7 @@ impl Timeouts {
             return Action::Wait;
         }
         let mut fail = false;
+
         for (at, times) in self.slots.iter_mut().flatten() {
             if late(*at) {
                 *times += 1;
@@ -54,6 +55,7 @@ impl Timeouts {
             }
             *at = now;
         }
+
         if fail {
             self.slots = [None; 32];
             return Action::Fail;
@@ -85,6 +87,7 @@ mod tests {
         t.issued(5, 20 * S);
         // Slot 0 is late: both are issued again, from 30 s.
         assert_eq!(t.check(30 * S), Action::Reissue);
+
         assert_eq!(t.check(59 * S), Action::Wait);
         assert_eq!(t.check(60 * S), Action::Reissue);
         // The third time slot 0 takes too long, they all fail.
@@ -100,6 +103,7 @@ mod tests {
         assert_eq!(t.check(60 * S), Action::Reissue);
         // A new command in that slot starts again from none.
         t.completed(1);
+
         t.issued(1, 60 * S);
         assert_eq!(t.check(90 * S), Action::Reissue);
         t.issued(2, 90 * S);

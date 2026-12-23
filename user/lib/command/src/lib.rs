@@ -32,6 +32,7 @@ impl Directory {
     /// of it, so that the handle stays its owner's.
     pub fn new(handle: sys::Handle) -> Option<Directory> {
         let mut raw = 0;
+
         // SAFETY: the out pointer is valid for the call.
         if unsafe { sys::handle_duplicate(handle, SAME_RIGHTS, &mut raw) } != mikros_rt::OK {
             return None;
@@ -61,6 +62,7 @@ impl Directory {
     pub fn connect_unless_denied<P>(&self, name: &str) -> Result<Option<ClientEnd<P>>, String> {
         let refused = |what: String| format!("cannot connect to {name}: {what}");
         let (client, server) = endpoints::<P>().map_err(|e| refused(format!("{e:?}")))?;
+
         match self
             .0
             .connect(name.into(), None, server.into_handle(), FOREVER)
@@ -78,6 +80,7 @@ impl Directory {
 /// things.
 pub fn list(kind: mikros_cli::Kind, prefix: &str) -> alloc::vec::Vec<String> {
     use mikros_cli::Kind;
+
     let thing = match kind {
         Kind::Service => Thing::Service,
         Kind::User => Thing::User,
@@ -87,6 +90,7 @@ pub fn list(kind: mikros_cli::Kind, prefix: &str) -> alloc::vec::Vec<String> {
         Kind::Device => Thing::Device,
         _ => return alloc::vec::Vec::new(),
     };
+
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return alloc::vec::Vec::new();
     };

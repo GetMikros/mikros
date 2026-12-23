@@ -35,6 +35,7 @@ struct Lister<'a> {
     hidden: Hidden,
     paint: Paint,
     columns: Option<usize>,
+
     /// Whether long lines or JSON need access and lists.
     details: bool,
     failed: bool,
@@ -50,6 +51,7 @@ pub fn main() -> ExitCode {
         true => Paint::never(),
         false => Paint::stdout(&run),
     };
+
     let mut lister = Lister {
         run: &run,
         show,
@@ -61,6 +63,7 @@ pub fn main() -> ExitCode {
         out: String::new(),
         all: Vec::new(),
     };
+
     let operands: Vec<String> = match run.operands.is_empty() {
         true => vec![".".into()],
         false => run.operands.clone(),
@@ -70,6 +73,7 @@ pub fn main() -> ExitCode {
         true => listing::json(&lister.all),
         false => std::mem::take(&mut lister.out),
     };
+
     let written = std::io::stdout().write_all(text.as_bytes());
     match lister.failed || written.is_err() {
         true => ExitCode::from(FAILURE),
@@ -83,6 +87,7 @@ fn columns() -> Option<usize> {
         return None;
     }
     let mut size = Winsize::default();
+
     // SAFETY: the pointer is valid for a `Winsize`.
     let got = unsafe { ioctl(1, TIOCGWINSZ, &mut size as *mut Winsize) };
     match got == 0 && size.cols > 0 {
@@ -97,10 +102,12 @@ impl Lister<'_> {
     fn list(&mut self, operands: &[String]) {
         let mut files = Vec::new();
         let mut folders = Vec::new();
+
         for operand in operands {
             let path = Path::new(operand);
             // Operands are followed, as their entries are not.
             let metadata = fs::metadata(path).or_else(|_| fs::symlink_metadata(path));
+
             match metadata {
                 Err(e) => self.fail(&format!("cannot access {operand}: {e}")),
                 Ok(m) if m.is_dir() && !self.run.has("-d") => folders.push(PathBuf::from(operand)),
@@ -111,12 +118,15 @@ impl Lister<'_> {
                 }
             }
         }
+
         let titled = operands.len() > 1 || self.run.has("-R");
         let had_files = !files.is_empty();
         self.show_entries(files);
+
         let mut first = !had_files;
         let mut queue: Vec<PathBuf> = folders.into_iter().rev().collect();
         queue.sort_by(|a, b| b.cmp(a));
+
         while let Some(folder) = queue.pop() {
             if !first {
                 self.out.push('\n');
@@ -126,6 +136,7 @@ impl Lister<'_> {
                 self.out.push_str(&format!("{}:\n", folder.display()));
             }
             let entries = self.folder(&folder);
+
             if self.run.has("-R") {
                 let mut below: Vec<PathBuf> = entries
                     .iter()
@@ -148,12 +159,14 @@ impl Lister<'_> {
                 return Vec::new();
             }
         };
+
         let mut entries = Vec::new();
         if self.hidden == Hidden::All {
             for name in [".", ".."] {
                 entries.extend(self.entry(&folder.join(name), name, true));
             }
         }
+
         for item in listing {
             let item = match item {
                 Ok(item) => item,
@@ -162,11 +175,13 @@ impl Lister<'_> {
                     continue;
                 }
             };
+
             let name = item.file_name().to_string_lossy().into_owned();
             if self.hidden.shows(&name) {
                 entries.extend(self.entry(&item.path(), &name, false));
             }
         }
+
         listing::order(&mut entries, self.run);
         entries
     }
@@ -178,6 +193,7 @@ impl Lister<'_> {
             true => fs::metadata(path).or_else(|_| fs::symlink_metadata(path)),
             false => fs::symlink_metadata(path),
         };
+
         let metadata = match metadata {
             Ok(m) => m,
             Err(e) => {
@@ -190,6 +206,7 @@ impl Lister<'_> {
             Type::Link => fs::read_link(path).ok().map(|t| t.display().to_string()),
             _ => None,
         };
+
         let (colour, target_colour) = match self.paint.on() {
             true => (
                 EntryType::from_metadata(path, &metadata),
@@ -199,16 +216,19 @@ impl Lister<'_> {
             ),
             false => (EntryType::Other, EntryType::Other),
         };
+
         let (access, acl) = match self.details {
             true => details(path, kind != Type::Link),
             false => (None, false),
         };
+
         Some(Entry {
             name: name.into(),
             kind,
             size: metadata.len(),
             modified: metadata.mtime(),
             inode: metadata.ino(),
+
             access,
             acl,
             target,

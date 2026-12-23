@@ -19,6 +19,7 @@ pub fn main() -> ExitCode {
         }
         failed = true;
     }
+
     for error in &written.errors {
         complain(&COMMAND, &run, error);
         failed = true;
@@ -27,6 +28,7 @@ pub fn main() -> ExitCode {
         complain(&COMMAND, &run, why);
         failed = true;
     }
+
     match failed {
         true => ExitCode::from(FAILURE),
         false => ExitCode::from(SUCCESS),

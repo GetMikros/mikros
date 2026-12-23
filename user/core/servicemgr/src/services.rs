@@ -10,6 +10,7 @@ use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::format;
 use alloc::rc::Rc;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -47,6 +48,7 @@ pub async fn start(
 ) {
     let (services, manifests): (Vec<Service>, Vec<Vec<u8>>) =
         read_all(&fs, at, &reactor).await.into_iter().unzip();
+
     let order = order(&services, broker::NAME, &[TMPFS]);
     for (i, why) in &order.blocked {
         mikros_rt::log!(
@@ -55,12 +57,14 @@ pub async fn start(
             services[*i].name
         );
     }
+
     mikros_rt::log!(
         Info,
         "read {} service manifests; {} services start at boot",
         services.len(),
         order.start.len()
     );
+
     dir.set_services(&services, |i| {
         if order.blocked.iter().any(|(b, _)| *b == i) {
             Initially::Never
@@ -73,6 +77,7 @@ pub async fn start(
     let start = order.start.clone();
     let own = me.clone();
     let sources = Sources::new(own, reactor.clone(), dir.spawner().clone());
+
     let supervisor = Rc::new(Supervisor {
         launcher,
         boot,
@@ -85,12 +90,14 @@ pub async fn start(
         manifests: RefCell::new(manifests),
         broker: RefCell::new(None),
         active: RefCell::new(BTreeSet::new()),
+
         held: RefCell::new(BTreeSet::new()),
         removed: RefCell::new(BTreeSet::new()),
         state: RefCell::new(None),
         starting: RefCell::new(BTreeSet::new()),
         restarts: RefCell::new(BTreeMap::new()),
         demanded: RefCell::new(VecDeque::new()),
+
         demand_waker: RefCell::new(None),
         running: RefCell::new(Vec::new()),
         stopping: Cell::new(false),
@@ -98,12 +105,14 @@ pub async fn start(
         root: RefCell::new(None),
         selftest,
     });
+
     let weak = Rc::downgrade(&supervisor);
     supervisor.dir.set_demand(Rc::new(move |name: &str| {
         if let Some(supervisor) = weak.upgrade() {
             supervisor.demand(name);
         }
     }));
+
     let weak = Rc::downgrade(&supervisor);
     supervisor
         .dir
@@ -112,6 +121,7 @@ pub async fn start(
             None => (Vec::new(), false),
         }));
     let weak = Rc::downgrade(&supervisor);
+
     supervisor.dir.set_manage(Rc::new(move |call, name| {
         let supervisor = weak.upgrade();
         Box::pin(async move {
@@ -121,6 +131,7 @@ pub async fn start(
             }
         })
     }));
+
     // The packages, and the app of a service of a package, for the calls
     // that apps make for their own (MIKSPEC-0036.R50, MIKSPEC-0036.R52).
     let weak = Rc::downgrade(&supervisor);
@@ -133,6 +144,7 @@ pub async fn start(
             }
         })
     }));
+
     let weak = Rc::downgrade(&supervisor);
     supervisor.dir.set_app_of(Rc::new(move |name: &str| {
         let supervisor = weak.upgrade()?;
@@ -141,6 +153,7 @@ pub async fn start(
         (!app_id.starts_with("system.")).then_some(app_id)
     }));
     let weak = Rc::downgrade(&supervisor);
+
     supervisor.dir.set_shutdown(Rc::new(move |kind| {
         let supervisor = weak.upgrade();
         Box::pin(async move {
@@ -150,6 +163,7 @@ pub async fn start(
             }
         })
     }));
+
     supervisor
         .dir
         .spawner()
@@ -162,6 +176,7 @@ pub async fn start(
         .spawner()
         .clone()
         .spawn(crate::root::follow(supervisor.clone()));
+
     // `order` puts the broker first whenever anything starts; without
     // it, nothing else can.
     let Some((&first, rest)) = start.split_first() else {
@@ -170,6 +185,7 @@ pub async fn start(
         }
         return;
     };
+
     if !supervisor.start(first).await {
         for s in supervisor.services.borrow().iter() {
             supervisor.dir.never(&s.name);
@@ -195,6 +211,7 @@ pub async fn read_all(
 ) -> Vec<(Service, Vec<u8>)> {
     let names = match files::list(fs, reactor, at, NodeType::Directory, "").await {
         Ok(names) => names,
+
         Err(Failure::Fs(Error::NotFound)) => Vec::new(),
         Err(failure) => {
             mikros_rt::log!(Error, "listing {SERVICES} failed: {failure:?}");
@@ -202,6 +219,7 @@ pub async fn read_all(
         }
     };
     let mut services = Vec::new();
+
     for name in names {
         let path = format!("{SERVICES}/{name}/{}", mikros_manifest::SERVICE_FILE);
         if !name.starts_with(mikros_manifest::SERVICE_PREFIX) {
@@ -209,6 +227,7 @@ pub async fn read_all(
             continue;
         }
         let relative = files::join(&files::join(at, &name), mikros_manifest::SERVICE_FILE);
+
         let bytes = match files::read(fs, reactor, &relative, mikros_yaml::SIZE_MAX).await {
             Ok(bytes) => bytes,
             Err(failure) => {
@@ -216,6 +235,7 @@ pub async fn read_all(
                 continue;
             }
         };
+
         match mikros_manifest::parse(&name, &bytes) {
             Ok(manifest) => {
                 for u in &manifest.unknown {
@@ -227,8 +247,10 @@ pub async fn read_all(
                         u.key
                     );
                 }
+
                 services.push((manifest.service, bytes));
             }
+
             Err(e) => {
                 mikros_rt::log!(Error, "{path}:{}:{}: {:?}", e.line, e.column, e.kind);
             }

@@ -31,6 +31,7 @@ use host::Host;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DriverAsyncServer, DriverConnectChildResponse, DriverPrepareShutdownResponse, DriverRequest,
     DriverStartRequest, DriverStartResponse, DriverStopResponse,
@@ -62,6 +63,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -69,6 +71,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverAsyncServer::new(end, reactor.clone());
     let process = managed.header.process.raw();
@@ -77,15 +80,18 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         reactor.clone(),
     ));
     let mut started: Option<Started> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     let Some(directory) = directory.take() else {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     };
+
                     match start(request, process, directory, &reactor, &spawner).await {
                         Ok(now) => {
                             started = Some(now);
@@ -94,6 +100,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
@@ -101,6 +108,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::Reconnect(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 // The device manager is about to exit: the resources that
                 // methods run at power-off and restart may need are taken
                 // while it still grants them, the firmware memory it gives
@@ -110,11 +118,13 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let kept = crate::acpica::power::keep_firmware_memory(
                         request.firmware_memory,
                     );
+
                     let (held, failed) = crate::acpica::power::hold_operation_regions();
                     mikros_rt::log!(
                         Info,
                         "acpi: holding {held} operation regions for power-off and restart, {failed} refused, and {kept} firmware memory ranges"
                     );
+
                     if request.power_off {
                         let prepared = crate::acpica::power::prepare_power_off();
                         if prepared != crate::acpica::AE_OK {
@@ -126,6 +136,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     responder.reply(s, Ok(DriverPrepareShutdownResponse {}))
                 }
+
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -138,6 +149,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 },
             };
         }
+
         // The device manager exits at shutdown without stopping the
         // server, whose connections, the service manager's among them,
         // are served until the machine is powered off or restarted.
@@ -168,6 +180,7 @@ async fn start(
         .iter()
         .find(|p| p.key == RSDP)
         .and_then(|p| host::rsdp(&p.value));
+
     let Some(rsdp) = rsdp else {
         mikros_rt::log!(Error, "acpi: the device has no valid rsdp property");
         return Err(Status::InvalidArgs);
@@ -176,12 +189,14 @@ async fn start(
     if !crate::acpica::install(host, process) {
         return Err(Status::NoResources);
     }
+
     if let Err(failed) = crate::acpica::start() {
         mikros_rt::log!(Error, "acpi: starting ACPICA failed: {failed:#x}");
         return Err(service::status(failed));
     }
     let acpi = Rc::new(Acpi::new(broker(&directory, reactor).await));
     service::watch_button(acpi.clone(), reactor.clone(), spawner);
+
     // The devices come first, as adding them holds up this thread, so
     // that the service is served as soon as it is published.
     let children = devices::add(host);
@@ -189,6 +204,7 @@ async fn start(
     let published = host
         .manager()
         .publish_service(CLASS.into(), client, FOREVER);
+
     if !matches!(published, Ok(Ok(_))) {
         mikros_rt::log!(Error, "acpi: publishing the acpi service failed");
         return Err(Status::Internal);

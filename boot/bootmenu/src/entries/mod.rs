@@ -27,6 +27,7 @@ pub struct Entry {
     pub name: String,
     pub detail: Option<String>,
     pub color: Color,
+
     /// Path of the icon on the boot volume, with `\` separators and a leading
     /// `\`.
     pub icon: Option<String>,
@@ -69,6 +70,7 @@ pub enum ErrorKind {
     DuplicateKey(String),
     EmptyValue(String),
     ExpectedList,
+
     ExpectedValue(String),
     MissingKey(&'static str),
     InvalidId,
@@ -84,6 +86,7 @@ impl fmt::Display for Error {
         if let Some(line) = self.line {
             write!(f, "line {line}: ")?;
         }
+
         match &self.kind {
             ErrorKind::NotUtf8 => write!(f, "the file is not valid UTF-8"),
             ErrorKind::Tab => write!(f, "tab in indentation"),
@@ -94,6 +97,7 @@ impl fmt::Display for Error {
             ErrorKind::ExpectedList => write!(f, "`entries` must hold a list"),
             ErrorKind::ExpectedValue(key) => write!(f, "`{key}` must hold a single value"),
             ErrorKind::MissingKey(key) => write!(f, "entry has no `{key}`"),
+
             ErrorKind::InvalidId => {
                 write!(f, "`id` may only hold ASCII letters, digits, `-` and `_`")
             }
@@ -114,6 +118,7 @@ impl Config {
     pub fn for_missing_file() -> Config {
         let mikros = |id: &str, detail: Option<&str>, args: Option<&str>| Entry {
             id: id.to_string(),
+
             name: "Mikros".to_string(),
             detail: detail.map(str::to_string),
             color: Color::DEFAULT_TILE,
@@ -121,9 +126,11 @@ impl Config {
             path: "\\EFI\\Mikros\\mikrosboot.efi".to_string(),
             args: args.map(str::to_string),
         };
+
         Config {
             default: None,
             timeout: Some(0),
+
             entries: alloc::vec![
                 mikros("mikros", None, None),
                 mikros(
@@ -137,6 +144,7 @@ impl Config {
                     Some("nodrivers")
                 ),
             ],
+
             detect: true,
         }
     }
@@ -156,6 +164,7 @@ impl Config {
             line: None,
             kind: ErrorKind::NotUtf8,
         })?;
+
         let lines = content_lines(text)?;
         Parser {
             lines: &lines,
@@ -220,6 +229,7 @@ impl<'a> Parser<'a, '_> {
             }
             let pair = pair(line.text, line.number)?;
             self.next += 1;
+
             if seen.contains(&pair.key) {
                 return Err(error(
                     pair.line,
@@ -227,6 +237,7 @@ impl<'a> Parser<'a, '_> {
                 ));
             }
             seen.push(pair.key);
+
             match pair.key {
                 "entries" => {
                     if pair.value.is_some() {
@@ -238,6 +249,7 @@ impl<'a> Parser<'a, '_> {
                     default_line = pair.line;
                     config.default = Some(scalar(pair)?.text);
                 }
+
                 "timeout" => {
                     let value = scalar(pair)?;
                     let digits =
@@ -247,6 +259,7 @@ impl<'a> Parser<'a, '_> {
                         timeout.ok_or_else(|| error(value.line, ErrorKind::InvalidTimeout))?;
                     config.timeout = Some(timeout);
                 }
+
                 "detect" => {
                     let value = scalar(pair)?;
                     config.detect = match value.text.as_str() {
@@ -284,6 +297,7 @@ impl<'a> Parser<'a, '_> {
             if line.indent > dash {
                 return Err(error(line.number, ErrorKind::Indentation));
             }
+
             let (entry, start) = self.entry(dash)?;
             if entries.iter().any(|e| e.id == entry.id) {
                 return Err(error(start, ErrorKind::DuplicateId(entry.id)));
@@ -300,6 +314,7 @@ impl<'a> Parser<'a, '_> {
         let start = first.number;
         let after_dash = &first.text[1..];
         let content = after_dash.trim_start_matches(' ');
+
         if content.is_empty() {
             return Err(error(start, ErrorKind::Syntax("list item has no key")));
         }
@@ -317,6 +332,7 @@ impl<'a> Parser<'a, '_> {
                     ErrorKind::DuplicateKey(pair.key.to_string()),
                 ));
             }
+
             if ENTRY_KEYS.contains(&pair.key) {
                 if let Some(line) = self.peek()
                     && line.indent > column
@@ -340,6 +356,7 @@ impl<'a> Parser<'a, '_> {
                 _ => break,
             }
         }
+
         Ok((entry_from_pairs(pairs, start)?, start))
     }
 }
@@ -359,6 +376,7 @@ fn entry_from_pairs(pairs: Vec<Pair<'_>>, start: usize) -> Result<Entry, Error> 
         }
         let key = pair.key;
         let value = scalar(pair)?;
+
         match key {
             "id" => {
                 let valid = value
@@ -370,6 +388,7 @@ fn entry_from_pairs(pairs: Vec<Pair<'_>>, start: usize) -> Result<Entry, Error> 
                 }
                 id = Some(value.text);
             }
+
             "name" => name = Some(value.text),
             "detail" => detail = Some(value.text),
             "color" => {
@@ -400,6 +419,7 @@ fn scalar(pair: Pair<'_>) -> Result<Value, Error> {
         Some(raw) => value(raw, pair.line)?,
         None => String::new(),
     };
+
     if text.is_empty() {
         return Err(error(
             pair.line,

@@ -50,6 +50,7 @@ fn layout(image: &[u8]) -> Result<Layout> {
     }
     let coff = pe + 4;
     let sections = usize::from(u16_at(image, coff + 2)?);
+
     let optional = coff + 20;
     let optional_size = usize::from(u16_at(image, coff + 16)?);
     let (directories, count) = match u16_at(image, optional)? {
@@ -60,12 +61,14 @@ fn layout(image: &[u8]) -> Result<Layout> {
     if count <= CERT_TABLE {
         bail!("the PE image has no certificate table entry");
     }
+
     let table = optional + optional_size;
     let mut ranges = Vec::new();
     for i in 0..sections {
         let header = table + i * 40;
         let size = u32_at(image, header + 16)?;
         let offset = u32_at(image, header + 20)?;
+
         if size != 0 {
             if offset + size > image.len() {
                 bail!("a section of the PE image lies past its end");
@@ -73,6 +76,7 @@ fn layout(image: &[u8]) -> Result<Layout> {
             ranges.push((offset, offset + size));
         }
     }
+
     ranges.sort();
     Ok(Layout {
         checksum: optional + 64,
@@ -91,6 +95,7 @@ fn digest(image: &[u8], layout: &Layout) -> Result<[u8; 32]> {
     hash.update(&image[..layout.checksum]);
     hash.update(&image[layout.checksum + 4..layout.cert_entry]);
     hash.update(&image[layout.cert_entry + 8..layout.headers]);
+
     let mut hashed = layout.headers;
     for &(start, end) in &layout.sections {
         hash.update(&image[start..end]);
@@ -113,6 +118,7 @@ pub fn signed_data(
     signed: &[u8],
 ) -> Result<Vec<u8>> {
     let sha256 = key::algorithm(key::SHA256);
+
     let (attributes, signature) = match attributes {
         Some(attributes) => {
             let set = der::set_of(attributes);
@@ -124,6 +130,7 @@ pub fn signed_data(
         }
         None => (Vec::new(), key.sign(signed)?),
     };
+
     let signer = der::seq(&[
         &der::small_uint(1),
         &der::seq(&[&key.issuer, &key.serial]),
@@ -136,6 +143,7 @@ pub fn signed_data(
         Some(content) => der::context(0, &[content]),
         None => Vec::new(),
     };
+
     let signed_data = der::seq(&[
         &der::small_uint(1),
         &der::set_of(&[&sha256]),
@@ -175,6 +183,7 @@ pub fn sign(image: &[u8], key: &Key) -> Result<Vec<u8>> {
         .collect();
     let link = der::context(0, &[&der::context(2, &[&der::tlv(0x80, &obsolete)])]);
     let pe_image_data = der::seq(&[&der::tlv(0x03, &[0]), &link]);
+
     let indirect = der::seq(&[
         &der::seq(&[&der::oid(SPC_PE_IMAGE_DATA), &pe_image_data]),
         &der::seq(&[&key::algorithm(key::SHA256), &der::octets(&digest)]),
@@ -182,12 +191,14 @@ pub fn sign(image: &[u8], key: &Key) -> Result<Vec<u8>> {
     // The message digest covers the content's value, without its tag and
     // length.
     let value = der::Reader(&indirect).expect(der::SEQUENCE)?.content;
+
     let attributes = [
         attribute(CONTENT_TYPE, &der::oid(SPC_INDIRECT_DATA)),
         attribute(MESSAGE_DIGEST, &der::octets(&Sha256::digest(value))),
         attribute(SPC_SP_OPUS_INFO, &der::seq(&[])),
     ];
     let attributes: Vec<&[u8]> = attributes.iter().map(Vec::as_slice).collect();
+
     let pkcs7 = signed_data(
         key,
         SPC_INDIRECT_DATA,
@@ -202,6 +213,7 @@ pub fn sign(image: &[u8], key: &Key) -> Result<Vec<u8>> {
     image.extend_from_slice(&WIN_CERT_REVISION_2_0.to_le_bytes());
     image.extend_from_slice(&WIN_CERT_TYPE_PKCS_SIGNED_DATA.to_le_bytes());
     image.extend_from_slice(&pkcs7);
+
     image.resize(image.len().next_multiple_of(8), 0);
     let size = image.len() - offset;
     let entry = layout.cert_entry;
@@ -227,6 +239,7 @@ mod tests {
         image[coff + 16] = 240;
         let optional = coff + 20;
         image[optional..optional + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+
         image[optional + 60..optional + 64].copy_from_slice(&0x200u32.to_le_bytes());
         image[optional + 108] = 16;
         let table = optional + 240;
@@ -248,6 +261,7 @@ mod tests {
         let mut changed = original.clone();
         changed[layout.checksum] = 1;
         changed[layout.cert_entry + 7] = 1;
+
         assert_eq!(
             digest(&original, &layout).unwrap(),
             digest(&changed, &layout).unwrap()
@@ -265,6 +279,7 @@ mod tests {
         let key = load_or_create(&dir.0).unwrap();
         let unsigned = image();
         let signed = sign(&unsigned, &key).unwrap();
+
         let layout = layout(&signed).unwrap();
         let offset = u32_at(&signed, layout.cert_entry).unwrap();
         let size = u32_at(&signed, layout.cert_entry + 4).unwrap();
@@ -272,6 +287,7 @@ mod tests {
         assert_eq!(offset + size, signed.len());
         assert_eq!(size % 8, 0);
         let length = u32_at(&signed, offset).unwrap();
+
         assert!(length <= size && length + 8 > size);
         assert_eq!(&signed[offset + 4..offset + 8], [0, 2, 2, 0]);
         der::Reader(&signed[offset + 8..offset + length])
@@ -280,6 +296,7 @@ mod tests {
         // The digest of the signed image, as the firmware computes it,
         // is the one in the signature.
         let mut unpadded = signed[..offset].to_vec();
+
         unpadded[layout.cert_entry..layout.cert_entry + 8].fill(0);
         let digest = digest(&unpadded, &layout).unwrap();
         assert!(signed.windows(32).any(|w| w == digest));

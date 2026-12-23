@@ -14,6 +14,7 @@ unsafe extern "C" {
         len: u32,
         read_only: bool,
     ) -> i32;
+
     fn mikros_btrfs_subvolume_delete(dir: *mut c_void, name: *const c_char, len: u32) -> i32;
     fn mikros_btrfs_subvolume_set_read_only(root: *mut c_void, read_only: bool) -> i32;
     fn mikros_btrfs_subvolumes(
@@ -52,6 +53,7 @@ impl Node<'_> {
     /// root `source` is, read-only if `read_only`.
     pub fn snapshot(&self, source: &Node<'_>, name: &[u8], read_only: bool) -> Result<(), i32> {
         let len = name_len(name)?;
+
         // SAFETY: both nodes are alive, and the name is `len` bytes.
         result(unsafe {
             mikros_btrfs_subvolume_snapshot(
@@ -89,6 +91,7 @@ impl Node<'_> {
         mut entry_fn: impl FnMut(&[u8], u64, bool) -> bool,
     ) -> Result<(), i32> {
         let mut callback: SubvolumeFn<'_> = &mut entry_fn;
+
         // SAFETY: the node is alive; the shim calls `subvolume` with the
         // callback only during the call.
         result(unsafe {

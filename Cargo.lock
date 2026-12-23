@@ -923,12 +923,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mikros-manifest"
+version = "0.0.0"
+dependencies = [
+ "mikros-yaml",
+]
+
+[[package]]
 name = "mikros-mika"
 version = "0.0.0"
 dependencies = [
  "mikros-yaml",
  "ruzstd",
  "sha2",
+]
+
+[[package]]
+name = "mikros-schema"
+version = "0.0.0"
+dependencies = [
+ "mikros-yaml",
 ]
 
 [[package]]
@@ -1295,6 +1309,14 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct",
  "serde",
+]
+
+[[package]]
+name = "settingsgen"
+version = "0.0.0"
+dependencies = [
+ "mikros-schema",
+ "mikros-yaml",
 ]
 
 [[package]]
@@ -1909,6 +1931,7 @@ dependencies = [
  "midlc",
  "mikros-curpack",
  "mikros-exfat",
+ "mikros-manifest",
  "mikros-mika",
  "mikros-userdb",
  "mikrosboot",

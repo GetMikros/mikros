@@ -29,6 +29,7 @@ impl Mmio {
     ) -> Result<Mmio, Status> {
         let start = base & !(PAGE_SIZE - 1);
         let end = (base + len.max(1)).next_multiple_of(PAGE_SIZE);
+
         let mut mem = 0;
         // SAFETY: the out pointer is valid for the call.
         kernel(unsafe {
@@ -40,9 +41,11 @@ impl Mmio {
                 &mut mem,
             )
         })?;
+
         // SAFETY: the kernel just created the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(mem) };
         let mut mapped = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         kernel(unsafe {
             sys::vm_map(
@@ -55,6 +58,7 @@ impl Mmio {
                 &mut mapped,
             )
         })?;
+
         Ok(Mmio {
             at: mapped + (base - start),
             len,

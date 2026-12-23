@@ -1,0 +1,10 @@
+# Access policy of the methods of preferences.midl (MIKSPEC-0023.R47).
+# Every client has the keys of its own app ID only (MIKSPEC-0108.R2).
+
+Preferences.Get: public
+Preferences.GetAll: public
+Preferences.Set: public
+Preferences.Reset: public
+Preferences.Watch: public
+Preferences.Unwatch: public
+Preferences.GetSchema: public

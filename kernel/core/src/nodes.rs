@@ -184,6 +184,7 @@ pub fn claim(count: usize) -> Result<Claim, Error> {
     if tests::CLAIMS_FAIL.with(|fail| fail.get()) {
         return Err(Error::NoMemory);
     }
+
     loop {
         let missing = {
             let mut reserve = RESERVE.lock();
@@ -200,6 +201,7 @@ pub fn claim(count: usize) -> Result<Claim, Error> {
             }
             count - available
         };
+
         for _ in 0..missing {
             let block = heap_alloc(block_layout()).ok_or(Error::NoMemory)?;
             RESERVE.lock().push(block);
@@ -216,6 +218,7 @@ impl Drop for Claim {
     fn drop(&mut self) {
         leave_claim();
         let mut surplus = None;
+
         {
             let mut reserve = RESERVE.lock();
             reserve.claimed = reserve.claimed.saturating_sub(self.count);
@@ -227,6 +230,7 @@ impl Drop for Claim {
                 surplus = Some(block.cast::<Free>());
             }
         }
+
         while let Some(free) = surplus {
             // SAFETY: the list holds the surplus blocks.
             surplus = unsafe { free.read().next };
@@ -244,6 +248,7 @@ unsafe impl Allocator for Nodes {
             return Err(AllocError);
         }
         let heap = heap_layout(layout).ok_or(AllocError)?;
+
         let (block, origin) = match heap_alloc(heap) {
             Some(block) => (block, FROM_HEAP),
             None if heap.size() <= BLOCK => {
@@ -258,6 +263,7 @@ unsafe impl Allocator for Nodes {
             }
             None => return Err(AllocError),
         };
+
         // SAFETY: the block starts with room for the header.
         unsafe { block.cast::<u64>().write(origin) };
         // SAFETY: the node follows the header inside the block.
@@ -271,6 +277,7 @@ unsafe impl Allocator for Nodes {
         // SAFETY: the node came from `allocate`, which put the header in
         // front of it.
         let block = unsafe { ptr.sub(HEADER) };
+
         // SAFETY: as above.
         match unsafe { block.cast::<u64>().read() } {
             FROM_RESERVE => RESERVE.lock().push(block),
@@ -319,6 +326,7 @@ pub(crate) mod tests {
             map.insert(i, i * 2);
             heap_full(false);
         }
+
         assert_eq!(map.len(), 1000);
         assert!(map.iter().all(|(&k, &v)| v == k * 2));
         heap_full(true);
@@ -346,9 +354,11 @@ pub(crate) mod tests {
         let node = 16 + 11 * entry + 12 * size_of::<usize>();
         assert!(node + HEADER <= BLOCK);
         let mut map: Map<u64, Region<std::sync::Arc<()>, usize>> = map();
+
         for i in 0..200 {
             let _claim = claim_insert().unwrap();
             heap_full(true);
+
             map.insert(
                 i,
                 Region {
@@ -357,6 +367,7 @@ pub(crate) mod tests {
                     offset: 0,
                     perms: 0,
                     max: 0,
+
                     inheritance: 0,
                     mem: std::sync::Arc::new(()),
                     removal: 0,
@@ -366,6 +377,7 @@ pub(crate) mod tests {
             );
             heap_full(false);
         }
+
         assert_eq!(map.len(), 200);
     }
 

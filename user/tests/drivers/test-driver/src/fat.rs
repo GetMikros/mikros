@@ -4,7 +4,11 @@
 
 use crate::now;
 use alloc::vec::Vec;
+use core::future::poll_fn;
+use core::pin::pin;
+use core::task::Poll;
 use mikros_rt::exec::Reactor;
+
 use mikros_rt::interfaces::__midl::{ClientEnd, endpoints};
 use mikros_rt::interfaces::mikros::fs::{
     Error, Filesystem, FilesystemAsyncClient, LockKind, MemoryFlags, Node, NodeAsyncClient,
@@ -25,8 +29,68 @@ const PAGE: u64 = 4096;
 
 type Reply<T> = Result<Result<T, Error>, mikros_rt::interfaces::__midl::Error>;
 
+#[track_caller]
 pub fn ok<T>(reply: Reply<T>) -> Option<T> {
-    reply.ok()?.ok()
+    let value = reply.ok().and_then(Result::ok);
+
+    if value.is_none() {
+        let at = core::panic::Location::caller();
+        mikros_rt::log!(
+            Error,
+            "test-driver: a call failed at {}:{}",
+            at.file(),
+            at.line()
+        );
+    }
+    value
+}
+
+/// A result as an option, which says where it was lost when it is an error.
+pub trait Kept<T> {
+    fn kept(self) -> Option<T>;
+}
+
+impl<T, E: core::fmt::Debug> Kept<T> for Result<T, E> {
+    #[track_caller]
+    fn kept(self) -> Option<T> {
+        match self {
+            Ok(value) => Some(value),
+
+            Err(e) => {
+                let at = core::panic::Location::caller();
+                mikros_rt::log!(
+                    Error,
+                    "test-driver: a call failed at {}:{}: {e:?}",
+                    at.file(),
+                    at.line()
+                );
+
+                None
+            }
+        }
+    }
+}
+
+/// A step that came back with nothing, which says which step.
+pub trait Must<T> {
+    fn must(self) -> Option<T>;
+}
+
+impl<T> Must<T> for Option<T> {
+    #[track_caller]
+    fn must(self) -> Option<T> {
+        if self.is_none() {
+            let at = core::panic::Location::caller();
+            mikros_rt::log!(
+                Error,
+                "test-driver: a step did not finish at {}:{}",
+                at.file(),
+                at.line()
+            );
+        }
+
+        self
+    }
 }
 
 pub fn failed<T>(reply: Reply<T>) -> Option<Error> {
@@ -34,7 +98,7 @@ pub fn failed<T>(reply: Reply<T>) -> Option<Error> {
 }
 
 /// A connection to the root of `instance` of the `filesystem` service,
-/// read and write, once it appears, without asking any other instance's
+/// read, write and execute, once it appears, without asking any other instance's
 /// server anything.
 pub async fn named(
     directory: &DirectoryAsyncClient,
@@ -42,6 +106,7 @@ pub async fn named(
     instance: &str,
 ) -> Option<NodeAsyncClient> {
     let deadline = now() + PUBLISH_LIMIT;
+
     loop {
         let listed = directory.list(FILESYSTEM.into()).await;
         if matches!(&listed, Ok(Ok(l)) if l.instances.iter().any(|i| i == instance)) {
@@ -53,14 +118,18 @@ pub async fn named(
                     server.into_handle(),
                 )
                 .await;
+
             expect(matches!(connected, Ok(Ok(_))))?;
             let fs =
                 FilesystemAsyncClient::new(ClientEnd::new(client.into_handle()), reactor.clone());
             let (node, node_server) = endpoints::<Node>().ok()?;
-            let rights = Rights(Rights::READ.0 | Rights::WRITE.0);
+            // A connection that can also run what it finds, which
+            // connections opened from it can have too.
+            let rights = Rights(Rights::READ.0 | Rights::WRITE.0 | Rights::EXECUTE.0);
             ok(fs.get_root(node_server, rights).await)?;
             return Some(NodeAsyncClient::new(node, reactor.clone()));
         }
+
         if now() > deadline {
             return None;
         }
@@ -76,6 +145,7 @@ pub async fn root(
     kind: &str,
 ) -> Option<NodeAsyncClient> {
     let deadline = now() + PUBLISH_LIMIT;
+
     loop {
         if let Ok(Ok(listed)) = directory.list(FILESYSTEM.into()).await {
             for instance in listed.instances {
@@ -86,10 +156,12 @@ pub async fn root(
                 if !matches!(connected, Ok(Ok(_))) {
                     continue;
                 }
+
                 let fs = FilesystemAsyncClient::new(
                     ClientEnd::new(client.into_handle()),
                     reactor.clone(),
                 );
+
                 if ok(fs.query_filesystem().await).is_some_and(|q| q.info.r#type == kind) {
                     let (node, node_server) = endpoints::<Node>().ok()?;
                     ok(fs
@@ -99,6 +171,7 @@ pub async fn root(
                 }
             }
         }
+
         if now() > deadline {
             return None;
         }
@@ -114,6 +187,7 @@ pub async fn open(
     reactor: &Reactor,
 ) -> Result<(NodeAsyncClient, NodeType), Option<Error>> {
     let (node, server) = endpoints::<Node>().map_err(|_| None)?;
+
     let rights = Rights(Rights::READ.0 | Rights::WRITE.0);
     match dir.open(path.into(), flags, 0o644, rights, server).await {
         Ok(Ok(opened)) => Ok((NodeAsyncClient::new(node, reactor.clone()), opened.r#type)),
@@ -148,6 +222,7 @@ async fn check(
 ) -> Option<()> {
     let root = root(directory, reactor, "fat32").await?;
     let info = ok(root.query_filesystem().await)?.info;
+
     expect(info.r#type == "fat32" && !info.read_only && info.free_bytes > 0)?;
     let listed = ok(root.read_directory(0, true).await)?.entries;
     expect(
@@ -176,6 +251,7 @@ async fn check(
     expect(ok(file.write(0, b"hello fat".to_vec()).await)?.written == 9)?;
     expect(ok(file.append(b"!".to_vec()).await)?.offset == 9)?;
     let attributes = ok(file.get_attributes().await)?.attributes;
+
     expect(
         attributes.size == 10 && attributes.mode == 0o644 && attributes.r#type == NodeType::File,
     )?;
@@ -197,6 +273,7 @@ async fn check(
     let (moved, _) = open(&root, "moved.txt", OpenFlags(0), reactor).await.ok()?;
     expect(ok(moved.read(0, 100).await)?.data == b"hello fat!")?;
     expect(ok(file.get_attributes().await)?.attributes.size == 10)?;
+
     ok(root.unlink("Moved.txt".into(), false).await)?;
     let gone = open(&root, "Moved.txt", OpenFlags(0), reactor).await;
     expect(matches!(gone, Err(Some(Error::NotFound))))?;
@@ -217,6 +294,7 @@ async fn memory(file: &NodeAsyncClient, process: sys::Handle) -> Option<()> {
     expect(bytes(view, 10) == b"HELLO fat!")?;
     let flags = MemoryFlags(MemoryFlags::PRIVATE.0 | MemoryFlags::WRITE.0);
     let private = ok(file.get_memory_object(flags).await)?.memory;
+
     let copy = map(private.raw(), process, PERM_READ | PERM_WRITE)?;
     expect(bytes(copy, 10) == b"HELLO fat!")?;
     // SAFETY: the copy is mapped writable at `copy` for a page.
@@ -257,6 +335,7 @@ pub async fn locks(file: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     expect(failed(shared) == Some(Error::WouldBlock))?;
     // The exclusive lock reaches to the end of the file.
     let past = other.lock(LockKind::Exclusive, 1000, 1, false).await;
+
     expect(failed(past) == Some(Error::WouldBlock))?;
     ok(file.unlock(0, 4).await)?;
     ok(other.lock(LockKind::Shared, 0, 4, false).await)?;
@@ -267,10 +346,72 @@ pub async fn locks(file: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
     drop(other);
     ok(file.lock(LockKind::Exclusive, 0, 4, true).await)?;
     ok(file.unlock(0, 0).await)?;
+    waiting_lock(file, reactor).await
+}
+
+/// Whether an `Unlock` of a connection is answered while a `Lock` that
+/// waits on it is still waiting, and the `Lock` is granted once the other
+/// holder lets go (MIKSPEC-0049.R38).
+async fn waiting_lock(file: &NodeAsyncClient, reactor: &Reactor) -> Option<()> {
+    const RW: Rights = Rights(Rights::READ.0 | Rights::WRITE.0);
+    const SETTLE: i64 = 200_000_000;
+    const LIMIT: i64 = 3_000_000_000;
+    let clone = async || {
+        let (client, server) = endpoints::<Node>().ok()?;
+        ok(file.clone(server, RW).await)?;
+        Some(NodeAsyncClient::new(client, reactor.clone()))
+    };
+
+    let (holder, waiter) = (clone().await?, clone().await?);
+    ok(holder.lock(LockKind::Exclusive, 0, 4, false).await)?;
+    let mut locking = pin!(waiter.lock(LockKind::Exclusive, 0, 4, true));
+    // Let the lock reach the server and wait there.
+    let mut settle = pin!(reactor.sleep_until(now() + SETTLE));
+    let waited = poll_fn(|cx| {
+        if locking.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(false);
+        }
+        settle.as_mut().poll(cx).map(|_| true)
+    })
+    .await;
+
+    expect(waited)?;
+    let mut unlocking = pin!(waiter.unlock(8, 1));
+    let mut timeout = pin!(reactor.sleep_until(now() + LIMIT));
+
+    let answered = poll_fn(|cx| {
+        if locking.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(None);
+        }
+        if unlocking.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Some(true));
+        }
+
+        match timeout.as_mut().poll(cx).is_ready() {
+            true => Poll::Ready(Some(false)),
+            false => Poll::Pending,
+        }
+    })
+    .await;
+
+    expect(answered == Some(true))?;
+    ok(holder.unlock(0, 0).await)?;
+    ok(locking.await)?;
     Some(())
 }
 
+#[track_caller]
 pub fn expect(condition: bool) -> Option<()> {
+    if !condition {
+        let at = core::panic::Location::caller();
+
+        mikros_rt::log!(
+            Error,
+            "test-driver: a check failed at {}:{}",
+            at.file(),
+            at.line()
+        );
+    }
     condition.then_some(())
 }
 
@@ -288,11 +429,13 @@ pub async fn logged(
     reactor: &Reactor,
 ) -> Option<()> {
     const CHUNK: u32 = 32768;
+
     const AGAIN: i64 = 1_000_000_000;
     /// Emulated processors take long to bring the file systems up.
     const LOG_LIMIT: i64 = 180_000_000_000;
     let deadline = now() + LOG_LIMIT;
     let mut text = Vec::new();
+
     loop {
         if let Ok((file, _)) = open(dir, path, OpenFlags(0), reactor).await {
             loop {
@@ -302,10 +445,12 @@ pub async fn logged(
                 }
                 text.extend_from_slice(&data);
             }
+
             if contains(&text, line) {
                 return Some(());
             }
         }
+
         expect(now() < deadline)?;
         let _ = reactor.sleep_until(now() + AGAIN).await;
     }

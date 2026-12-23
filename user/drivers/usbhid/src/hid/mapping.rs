@@ -18,6 +18,7 @@ const KEYBOARD_APPLICATION: u16 = 0x06;
 const X: u16 = 0x30;
 const Y: u16 = 0x31;
 const WHEEL: u16 = 0x38;
+
 const AC_PAN: u16 = 0x0238;
 /// The keyboard usage of a report with more keys down than it can
 /// carry.
@@ -39,6 +40,7 @@ const KEYS: &[(u16, u16)] = &[
     (0x22, KEY_5), (0x23, KEY_6), (0x24, KEY_7), (0x25, KEY_8), (0x26, KEY_9),
     (0x27, KEY_0), (0x28, KEY_ENTER), (0x29, KEY_ESC), (0x2A, KEY_BACKSPACE),
     (0x2B, KEY_TAB), (0x2C, KEY_SPACE), (0x2D, KEY_MINUS), (0x2E, KEY_EQUAL),
+
     (0x2F, KEY_LEFTBRACE), (0x30, KEY_RIGHTBRACE), (0x31, KEY_BACKSLASH),
     (0x32, KEY_BACKSLASH), (0x33, KEY_SEMICOLON), (0x34, KEY_APOSTROPHE),
     (0x35, KEY_GRAVE), (0x36, KEY_COMMA), (0x37, KEY_DOT), (0x38, KEY_SLASH),
@@ -49,6 +51,7 @@ const KEYS: &[(u16, u16)] = &[
     (0x4A, KEY_HOME), (0x4B, KEY_PAGEUP), (0x4C, KEY_DELETE), (0x4D, KEY_END),
     (0x4E, KEY_PAGEDOWN), (0x4F, KEY_RIGHT), (0x50, KEY_LEFT), (0x51, KEY_DOWN),
     (0x52, KEY_UP), (0x53, KEY_NUMLOCK), (0x54, KEY_KPSLASH), (0x55, KEY_KPASTERISK),
+
     (0x56, KEY_KPMINUS), (0x57, KEY_KPPLUS), (0x58, KEY_KPENTER), (0x59, KEY_KP1),
     (0x5A, KEY_KP2), (0x5B, KEY_KP3), (0x5C, KEY_KP4), (0x5D, KEY_KP5), (0x5E, KEY_KP6),
     (0x5F, KEY_KP7), (0x60, KEY_KP8), (0x61, KEY_KP9), (0x62, KEY_KP0), (0x63, KEY_KPDOT),
@@ -59,6 +62,7 @@ const KEYS: &[(u16, u16)] = &[
     (0x77, KEY_FRONT), (0x78, KEY_STOP), (0x79, KEY_AGAIN), (0x7A, KEY_UNDO), (0x7B, KEY_CUT),
     (0x7C, KEY_COPY), (0x7D, KEY_PASTE), (0x7E, KEY_FIND), (0x7F, KEY_MUTE),
     (0x80, KEY_VOLUMEUP), (0x81, KEY_VOLUMEDOWN), (0x85, KEY_KPCOMMA), (0x87, KEY_RO),
+
     (0x88, KEY_KATAKANAHIRAGANA), (0x89, KEY_YEN), (0x8A, KEY_HENKAN), (0x8B, KEY_MUHENKAN),
     (0x8C, KEY_KPJPCOMMA), (0x90, KEY_HANGEUL), (0x91, KEY_HANJA), (0x92, KEY_KATAKANA),
     (0x93, KEY_HIRAGANA), (0x94, KEY_ZENKAKUHANKAKU), (0xE0, KEY_LEFTCTRL),
@@ -77,6 +81,7 @@ pub enum Application {
 /// The applications of `descriptor` that become devices, by index.
 pub fn applications(descriptor: &Descriptor) -> Vec<(usize, Application)> {
     let mut found = Vec::new();
+
     for (at, &u) in descriptor.applications.iter().enumerate() {
         let kind = match u {
             _ if u == usage(GENERIC_DESKTOP, KEYBOARD_APPLICATION) => Application::Keyboard,
@@ -108,6 +113,7 @@ fn target(field: &Field, u: u32) -> Option<Target> {
             1..=5 => Some(Target::Key(BUTTONS[usize::from(id) - 1])),
             _ => None,
         },
+
         GENERIC_DESKTOP => {
             let axis = match id {
                 X => REL_X,
@@ -115,6 +121,7 @@ fn target(field: &Field, u: u32) -> Option<Target> {
                 WHEEL => return Some(Target::Relative(REL_WHEEL)),
                 _ => return None,
             };
+
             // ABS_X and ABS_Y have the codes of REL_X and REL_Y.
             Some(if field.relative() {
                 Target::Relative(axis)
@@ -122,6 +129,7 @@ fn target(field: &Field, u: u32) -> Option<Target> {
                 Target::Absolute(axis)
             })
         }
+
         CONSUMER if id == AC_PAN => Some(Target::Relative(REL_HWHEEL)),
         _ => None,
     }
@@ -171,10 +179,12 @@ impl Device {
             .filter(|f| f.application == Some(at) && !f.constant())
             .cloned()
             .collect();
+
         let values = fields
             .iter()
             .map(|f| vec![None; f.count.min(1024) as usize])
             .collect();
+
         let held = fields.iter().map(|_| Vec::new()).collect();
         let mut device = Device {
             fields,
@@ -190,10 +200,12 @@ impl Device {
     fn find_leds(&self, descriptor: &Descriptor) -> Option<LedReport> {
         let mut report = None;
         let mut leds = Vec::new();
+
         for (at, field) in self.fields.iter().enumerate() {
             if field.kind != Kind::Output || !field.variable() {
                 continue;
             }
+
             for n in 0..field.count.min(1024) {
                 let Some(u) = field.variable_usage(n) else {
                     continue;
@@ -201,12 +213,14 @@ impl Device {
                 let Some(&(_, code)) = LEDS.iter().find(|&&(id, _)| u == usage(LED, id)) else {
                     continue;
                 };
+
                 // The LEDs of the first output report that has any.
                 if *report.get_or_insert(field.report_id) == field.report_id {
                     leds.push((code, at, n));
                 }
             }
         }
+
         let id = report?;
         let len = descriptor.report_len_of(Kind::Output, id)?;
         Some((id, len, leds))
@@ -220,12 +234,14 @@ impl Device {
             absolute_axes: Vec::new(),
             leds: 0,
         };
+
         for field in self.fields.iter().filter(|f| f.kind == Kind::Input) {
             let n = if field.variable() {
                 field.count
             } else {
                 u32::MAX
             };
+
             let mut add = |t| match t {
                 Target::Key(key) => {
                     set_bit(&mut c.keys, key);
@@ -235,6 +251,7 @@ impl Device {
                     c.relative_axes |= 1 << axis;
                     c.event_types |= 1 << EV_REL;
                 }
+
                 Target::Absolute(axis) => {
                     if !c.absolute_axes.iter().any(|a| a.code == axis) {
                         c.absolute_axes.push(Axis {
@@ -246,6 +263,7 @@ impl Device {
                     c.event_types |= 1 << EV_ABS;
                 }
             };
+
             for span in &field.usages {
                 // A variable field uses at most `count` usages.
                 let last = span
@@ -258,6 +276,7 @@ impl Device {
                 }
             }
         }
+
         if let Some((_, _, leds)) = &self.leds {
             for &(code, _, _) in leds {
                 c.leds |= 1 << code;
@@ -276,6 +295,7 @@ impl Device {
             (false, data) => (0, data),
         };
         let mine = |f: &Field| f.kind == Kind::Input && f.report_id == id;
+
         // A keyboard that could not tell its keys reports ErrorRollOver.
         let roll_over = usage(KEYBOARD, ERROR_ROLL_OVER);
         let rolled_over = self
@@ -287,10 +307,12 @@ impl Device {
             return Vec::new();
         }
         let mut events = Vec::new();
+
         for (at, field) in self.fields.iter().enumerate() {
             if !mine(field) {
                 continue;
             }
+
             if field.variable() {
                 for n in 0..field.count.min(1024) {
                     let Some(value) = field.value(data, n) else {
@@ -300,6 +322,7 @@ impl Device {
                         continue;
                     };
                     let previous = self.values[at][n as usize].replace(value);
+
                     match t {
                         Target::Key(key) => {
                             let down = value != 0;
@@ -312,6 +335,7 @@ impl Device {
                         Target::Absolute(axis) if previous != Some(value) => {
                             events.push((EV_ABS, axis, value))
                         }
+
                         Target::Absolute(_) => {}
                     }
                 }
@@ -323,6 +347,7 @@ impl Device {
                         _ => None,
                     })
                     .collect();
+
                 let held = &self.held[at];
                 for &key in held.iter().filter(|k| !keys.contains(k)) {
                     events.push((EV_KEY, key, 0));
@@ -332,6 +357,7 @@ impl Device {
                         events.push((EV_KEY, key, 1));
                     }
                 }
+
                 self.held[at] = keys;
             }
         }
@@ -348,6 +374,7 @@ impl Device {
         if self.report_ids {
             report[0] = *id;
         }
+
         for &(code, at, n) in map {
             if leds & (1 << code) == 0 {
                 continue;
@@ -356,6 +383,7 @@ impl Device {
             // An LED is on with its logical maximum, usually 1.
             let value = field.logical_maximum.max(1) as u32;
             let start = field.offset + field.size * n;
+
             for bit in 0..field.size.min(32) {
                 if value & (1 << bit) != 0 {
                     let at = (start + bit) as usize;
@@ -365,6 +393,7 @@ impl Device {
                 }
             }
         }
+
         Some(report)
     }
 }

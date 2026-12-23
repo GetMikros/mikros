@@ -7,6 +7,7 @@
 //! time, in the order in which they first came, before any other. When
 //! no channel comes within 10 seconds, or the driver stops, they fail
 //! with `IO`. A new channel's disk must be the old one: the same block
+
 //! size and count, model and serial, and the same GPT disk GUID when it
 //! had a GPT; otherwise the requests fail with `IO` and none is sent
 //! (MIKSPEC-0044.R21).
@@ -81,6 +82,7 @@ pub struct Link {
     /// Counted up by each new channel.
     generation: Cell<u64>,
     state: Cell<State>,
+
     /// The number of the next request, the requests sent and not
     /// completed, and those to send again before any other.
     next: Cell<u64>,
@@ -112,6 +114,7 @@ impl Link {
         spawner: Spawner,
     ) -> Rc<Link> {
         let block_size = u64::from(identity.block_size);
+
         Rc::new(Link {
             process,
             identity,
@@ -121,6 +124,7 @@ impl Link {
             disk: RefCell::new(disk),
             generation: Cell::new(0),
             state: Cell::new(State::Up),
+
             next: Cell::new(0),
             unfinished: RefCell::new(BTreeSet::new()),
             replay: RefCell::new(VecDeque::new()),
@@ -145,6 +149,7 @@ impl Link {
         poll_fn(|cx| {
             match self.state.get() {
                 State::Failed => return Poll::Ready(Err(Status::Io)),
+
                 State::Up => match self.replay.borrow().front() {
                     None => return Poll::Ready(Ok(())),
                     Some(&first) if first == number => return Poll::Ready(Ok(())),
@@ -152,6 +157,7 @@ impl Link {
                 },
                 State::Down => {}
             }
+
             self.waiting.borrow_mut().push(cx.waker().clone());
             Poll::Pending
         })
@@ -181,6 +187,7 @@ impl Link {
     fn expire(self: &Rc<Self>) {
         let generation = self.generation.get();
         let link = self.clone();
+
         self.spawner.spawn(async move {
             let now = mikros_rt::objects::now();
             let _ = link.reactor.sleep_until(now + RECONNECT_LIMIT).await;
@@ -206,6 +213,7 @@ impl Link {
     {
         let number = self.next.get();
         self.next.set(number + 1);
+
         loop {
             if let Err(status) = self.turn(number).await {
                 self.finish(number);
@@ -214,6 +222,7 @@ impl Link {
             let disk = self.disk.borrow().clone();
             let generation = self.generation.get();
             self.unfinished.borrow_mut().insert(number);
+
             match attempt(disk).await {
                 Ok(result) => {
                     self.finish(number);
@@ -231,6 +240,7 @@ impl Link {
     /// lock.
     pub async fn reconnect(self: &Rc<Self>, bus: OwnedHandle) -> Result<(), Status> {
         self.state.set(State::Down);
+
         self.generation.set(self.generation.get() + 1);
         let set_up = self.set_up(bus).await;
         if set_up.is_err() {
@@ -244,6 +254,7 @@ impl Link {
             ClientEnd::new(bus),
             self.reactor.clone(),
         ));
+
         if !self.same_disk(&disk).await? {
             mikros_rt::log!(
                 Error,
@@ -253,6 +264,7 @@ impl Link {
             return Err(Status::Io);
         }
         let ids: Vec<u32> = self.buffers.borrow().keys().copied().collect();
+
         for id in ids {
             let Some(size) = self.buffers.borrow().get(&id).map(|b| b.size) else {
                 continue;
@@ -260,6 +272,7 @@ impl Link {
             let created = flatten(disk.create_buffer(size).await)?;
             let view = self.map(&created.memory, size)?;
             let mut buffers = self.buffers.borrow_mut();
+
             // A buffer destroyed meanwhile goes on the new disk too.
             let Some(buffer) = buffers.get_mut(&id) else {
                 drop(buffers);
@@ -267,6 +280,7 @@ impl Link {
                 let _ = disk.destroy_buffer(created.buffer);
                 continue;
             };
+
             if buffer.client.is_none() {
                 buffer.client = Some(self.map(&buffer.memory, size)?);
             }
@@ -274,6 +288,7 @@ impl Link {
             // The old disk memory goes, with its mapping.
             buffer.copy = Some((created.memory, view));
         }
+
         if self.locked.get() {
             flatten(disk.lock_writable().await)?;
         }
@@ -293,6 +308,7 @@ impl Link {
             && info.block_count == id.block_count
             && info.model == id.model
             && info.serial == id.serial;
+
         if !same {
             return Ok(false);
         }
@@ -323,12 +339,14 @@ impl Link {
         let created = self
             .request(|disk| async move { disk.create_buffer(size).await })
             .await?;
+
         let Ok(memory) = duplicate(&created.memory) else {
             let _ = self.disk.borrow().destroy_buffer(created.buffer);
             return Err(Status::NoResources);
         };
         let id = self.next_buffer.get();
         self.next_buffer.set(id + 1);
+
         self.buffers.borrow_mut().insert(
             id,
             Buffer {
@@ -339,6 +357,7 @@ impl Link {
                 copy: None,
             },
         );
+
         Ok(BlockCreateBufferResponse {
             buffer: id,
             memory: created.memory,
@@ -365,6 +384,7 @@ impl Link {
         let buffers = self.buffers.borrow();
         let buffer = buffers.get(&id).ok_or(Status::InvalidArgs)?;
         let end = offset.checked_add(len).ok_or(Status::InvalidArgs)?;
+
         if end > buffer.size {
             return Err(Status::InvalidArgs);
         }
@@ -383,6 +403,7 @@ impl Link {
         count: u32,
     ) -> Result<(), Status> {
         let len = u64::from(count) * self.block_size;
+
         self.request(|disk| {
             let link = self.clone();
             async move {
@@ -391,6 +412,7 @@ impl Link {
                     Err(status) => return Ok(Err(status)),
                 };
                 let read = disk.read(buffer, offset, block, count).await;
+
                 if let (Ok(Ok(_)), Some((client, disk))) = (&read, views) {
                     // The disk filled its memory.
                     client.copy_from(offset, &disk, offset, len);
@@ -411,6 +433,7 @@ impl Link {
         fua: bool,
     ) -> Result<(), Status> {
         let len = u64::from(count) * self.block_size;
+
         self.request(|disk| {
             let link = self.clone();
             async move {
@@ -418,6 +441,7 @@ impl Link {
                     Ok(found) => found,
                     Err(status) => return Ok(Err(status)),
                 };
+
                 if let Some((client, disk)) = views {
                     disk.copy_from(offset, &client, offset, len);
                 }

@@ -18,23 +18,24 @@ use mikros_test::*;
 mikros_rt::managed_main!(main);
 
 fn main(m: &Managed) -> i64 {
-    mikros_test::run(
-        m,
-        &[
-            ("threads", threads),
-            ("user_bases_set_and_kept", user_bases_set_and_kept),
-            ("thread_lists", thread_lists),
-            ("futexes", futexes),
-            ("new_thread_starts_clean", new_thread_starts_clean),
-            ("registers_survive_preemption", registers_survive_preemption),
-            ("extended_state_round_trip", extended_state_round_trip),
-            ("suspend_threads", suspend_threads),
-            ("suspend_blocked_waits", suspend_blocked_waits),
-            ("suspend_in_call", suspend_in_call),
-            ("suspended_sleep_goes_on", suspended_sleep_goes_on),
-            ("debugging_needs_manage", debugging_needs_manage),
-        ],
-    )
+    #[rustfmt::skip]
+    let checks: &[Check] = &[
+        ("threads", threads),
+        ("user_bases_set_and_kept", user_bases_set_and_kept),
+        ("thread_lists", thread_lists),
+        ("futexes", futexes),
+        ("new_thread_starts_clean", new_thread_starts_clean),
+        ("registers_survive_preemption", registers_survive_preemption),
+        ("extended_state_round_trip", extended_state_round_trip),
+
+        ("suspend_threads", suspend_threads),
+        ("suspend_blocked_waits", suspend_blocked_waits),
+        ("suspend_in_call", suspend_in_call),
+        ("suspended_sleep_goes_on", suspended_sleep_goes_on),
+        ("debugging_needs_manage", debugging_needs_manage),
+    ];
+
+    mikros_test::run(m, checks)
 }
 
 const STATE_SUSPENDED: u32 = 5;
@@ -80,6 +81,7 @@ fn threads(s: &Own) -> Result {
     let at = map(s.process, stack, stack_size)?;
     let mut thread = 0;
     let name = b"worker";
+
     // SAFETY: the pointers describe `name` and `thread`.
     let status =
         unsafe { sys::thread_create(s.process, name.as_ptr(), name.len() as u64, &mut thread) };
@@ -88,6 +90,7 @@ fn threads(s: &Own) -> Result {
     // stack 8 bytes below a 16-byte boundary.
     let entry = thread_entry as *const () as u64;
     let top = 0x7FFF_FFFF_F000;
+
     // SAFETY: the calls take no pointers; the stack is mapped and unused.
     unsafe {
         // Addresses outside the user range are refused and leave the
@@ -96,6 +99,7 @@ fn threads(s: &Own) -> Result {
             "refusing entry 0",
             sys::thread_start(thread, 0, at, 0, 0) == -10,
         )?;
+
         ensure(
             "refusing a stack past the user range",
             sys::thread_start(thread, entry, top + PAGE_SIZE, 0, 0) == -10,
@@ -107,6 +111,7 @@ fn threads(s: &Own) -> Result {
         let status = sys::thread_start(thread, entry, at + stack_size - 8, 77, 0);
         check("starting the thread", status)?;
     }
+
     for _ in 0..1000 {
         if THREAD_RAN.load(Ordering::Acquire) == 77 {
             return Ok(());
@@ -137,6 +142,7 @@ extern "sysv64" fn futex_waiter(addr: u64, index: u64) -> ! {
 /// `at`-th, once one has, or a failure after `in_time`.
 fn futex_woken(at: usize) -> Result<u64> {
     let deadline = in_time();
+
     loop {
         let index = FUTEX_ORDER[at].load(Ordering::Acquire);
         if index != 0 {
@@ -154,6 +160,7 @@ fn futexes(s: &Own) -> Result {
     let first = map(s.process, mem, PAGE_SIZE)?;
     let second = map(s.process, mem, PAGE_SIZE)?;
     let word = first + 64;
+
     // SAFETY: the calls read the mapped word or check the address.
     unsafe {
         ensure(
@@ -164,6 +171,7 @@ fn futexes(s: &Own) -> Result {
             "needing alignment",
             sys::futex_wait((word + 2) as *const u32, 0, i64::MAX) == -10,
         )?;
+
         ensure(
             "needing a mapping",
             sys::futex_wait(0x1000 as *const u32, 0, i64::MAX) == -10,
@@ -173,6 +181,7 @@ fn futexes(s: &Own) -> Result {
             sys::futex_wait(word as *const u32, 0, soon()) == TIMED_OUT,
         )?;
     }
+
     // Each waiter is blocked before the next starts, so that they wait
     // in the order of their indices.
     for index in 1..=3 {
@@ -181,6 +190,7 @@ fn futexes(s: &Own) -> Result {
     }
     ensure("waking one", futex_wake(word, 1)? == 1)?;
     ensure("waking the oldest", futex_woken(0)? == 1)?;
+
     // The second mapping reaches the same futex. Waiters are woken one
     // at a time, as threads woken together may run in either order.
     ensure("waking the next", futex_wake(second + 64, 1)? == 1)?;
@@ -201,12 +211,14 @@ fn thread_lists(s: &Own) -> Result {
     let thread = spawn(s, wait_forever, u64::from(event))?;
     let id = koid(thread)?;
     let (koids, count) = thread_list(s.process)?;
+
     ensure(
         "listing this thread",
         koids[..count].contains(&koid(s.thread)?),
     )?;
     ensure("listing the new thread", koids[..count].contains(&id))?;
     let (status, got) = get_thread(s.process, id);
+
     check("getting the thread", status)?;
     let (basic, created) = (info::<0x18>(got, 1)?, info::<0x18>(thread, 1)?);
     ensure(
@@ -214,6 +226,7 @@ fn thread_lists(s: &Own) -> Result {
         u64_at(&basic, 0) == id && u32_at(&basic, 0x14) == u32_at(&created, 0x14),
     )?;
     let mut short = [0u8; 8];
+
     let mut len = 0;
     // SAFETY: the pointers and length describe `short` and `len`.
     let status = unsafe { sys::object_get_info(s.process, 7, short.as_mut_ptr(), 8, &mut len) };
@@ -226,6 +239,7 @@ fn thread_lists(s: &Own) -> Result {
     ensure("listing only for processes", status == -12)?;
     // SAFETY: the call takes no pointers.
     check("killing", unsafe { sys::task_kill(thread) })?;
+
     ensure("ending", wait(thread, TERMINATED, in_time()).0 == 0)?;
     let (koids, count) = thread_list(s.process)?;
     ensure("leaving out dead threads", !koids[..count].contains(&id))?;
@@ -242,6 +256,7 @@ fn thread_lists(s: &Own) -> Result {
 /// The calling thread's FS and GS bases.
 fn user_bases() -> (u64, u64) {
     let (fs, gs);
+
     // SAFETY: the kernel enables FSGSBASE, which QEMU reports, so the
     // instructions only read the bases.
     unsafe {
@@ -253,6 +268,7 @@ fn user_bases() -> (u64, u64) {
             options(nomem, nostack, preserves_flags),
         )
     };
+
     (fs, gs)
 }
 
@@ -261,6 +277,7 @@ fn user_bases() -> (u64, u64) {
 /// or a base outside the user address range.
 fn user_bases_set_and_kept(_: &Own) -> Result {
     let before = user_bases();
+
     let set = |which, value| {
         // SAFETY: the call takes no pointers.
         check("setting a base", unsafe {
@@ -272,6 +289,7 @@ fn user_bases_set_and_kept(_: &Own) -> Result {
     set(1, wanted.1)?;
     ensure("setting the bases", user_bases() == wanted)?;
     sleep_ms(2);
+
     ensure("keeping the bases", user_bases() == wanted)?;
     // SAFETY: the calls take no pointers.
     unsafe {
@@ -284,6 +302,7 @@ fn user_bases_set_and_kept(_: &Own) -> Result {
             sys::thread_set_user_base(1, 0xFFFF_8000_0000_0000) == INVALID_ARGS,
         )?;
     }
+
     ensure("keeping the bases when refusing", user_bases() == wanted)?;
     set(0, before.0)?;
     set(1, before.1)
@@ -304,6 +323,7 @@ const GENERAL_PATTERN: [u64; 15] = {
 static YMM_PATTERN: [[u64; 4]; 16] = {
     let mut p = [[0; 4]; 16];
     let mut n = 0;
+
     while n < 16 {
         let mut lane = 0;
         while lane < 4 {
@@ -322,6 +342,7 @@ static YMM_PATTERN: [[u64; 4]; 16] = {
 fn new_thread_starts_clean(s: &Own) -> Result {
     let (a, b) = (0x1111_2222_3333_4444, 0x5555_6666_7777_8888);
     let thread = spawn2(s, start_probe, a, b)?;
+
     ensure(
         "ending the probe",
         wait(thread, TERMINATED, in_time()).0 == 0,
@@ -333,6 +354,7 @@ fn new_thread_starts_clean(s: &Own) -> Result {
             core::ptr::read_volatile(&raw const START_YMM),
         )
     };
+
     let (rsi, rdi, rsp) = (state[4], state[5], state[7]);
     ensure("passing the arguments", rdi == a && rsi == b)?;
     ensure("aligning the stack as after a call", rsp % 16 == 8)?;
@@ -341,6 +363,7 @@ fn new_thread_starts_clean(s: &Own) -> Result {
         .enumerate()
         .all(|(i, &v)| matches!(i, 4 | 5 | 7) || v == 0);
     ensure("clearing the other registers", others)?;
+
     ensure("starting with RFLAGS 0x202", state[16] == 0x202)?;
     ensure("clearing the bases", state[17] == 0 && state[18] == 0)?;
     ensure(
@@ -357,6 +380,7 @@ fn registers_survive_preemption(s: &Own) -> Result {
     KEEPER_READY.store(0, Ordering::Release);
     CLOBBERER_RAN.store(0, Ordering::Release);
     let keeper = spawn2(s, register_keeper, 0, 0)?;
+
     // This thread runs again only once the keeper, holding its patterns,
     // has been switched out.
     let deadline = in_time();
@@ -365,12 +389,14 @@ fn registers_survive_preemption(s: &Own) -> Result {
         sleep_ms(1);
     }
     let clobberer = spawn2(s, register_clobberer, 0, 0)?;
+
     for thread in [keeper, clobberer] {
         ensure(
             "ending the threads",
             wait(thread, TERMINATED, in_time()).0 == 0,
         )?;
     }
+
     // SAFETY: the keeper wrote what it found and ended.
     let (kept, kept_ymm) = unsafe {
         (
@@ -406,6 +432,7 @@ core::arch::global_asm!(
     "start_probe:",
     "mov [rip + {state}], rax",
     "mov [rip + {state} + 8], rbx",
+
     "mov [rip + {state} + 16], rcx",
     "mov [rip + {state} + 24], rdx",
     "mov [rip + {state} + 32], rsi",
@@ -416,6 +443,7 @@ core::arch::global_asm!(
     "mov [rip + {state} + 72], r9",
     "mov [rip + {state} + 80], r10",
     "mov [rip + {state} + 88], r11",
+
     "mov [rip + {state} + 96], r12",
     "mov [rip + {state} + 104], r13",
     "mov [rip + {state} + 112], r14",
@@ -426,6 +454,7 @@ core::arch::global_asm!(
     "mov [rip + {state} + 136], rax",
     "rdgsbase rax",
     "mov [rip + {state} + 144], rax",
+
     "fnstcw word ptr [rip + {state} + 152]",
     "stmxcsr dword ptr [rip + {state} + 160]",
     "vmovdqu [rip + {start_ymm}], ymm0",
@@ -436,6 +465,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {start_ymm} + 160], ymm5",
     "vmovdqu [rip + {start_ymm} + 192], ymm6",
     "vmovdqu [rip + {start_ymm} + 224], ymm7",
+
     "vmovdqu [rip + {start_ymm} + 256], ymm8",
     "vmovdqu [rip + {start_ymm} + 288], ymm9",
     "vmovdqu [rip + {start_ymm} + 320], ymm10",
@@ -445,6 +475,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {start_ymm} + 448], ymm14",
     "vmovdqu [rip + {start_ymm} + 480], ymm15",
     "jmp {done}",
+
     ".global register_keeper",
     "register_keeper:",
     "mov rax, {g0}",
@@ -455,6 +486,7 @@ core::arch::global_asm!(
     "mov rdi, {g5}",
     "mov rbp, {g6}",
     "mov r8, {g7}",
+
     "mov r9, {g8}",
     "mov r10, {g9}",
     "mov r11, {g10}",
@@ -465,6 +497,7 @@ core::arch::global_asm!(
     "vmovdqu ymm0, [rip + {pattern}]",
     "vmovdqu ymm1, [rip + {pattern} + 32]",
     "vmovdqu ymm2, [rip + {pattern} + 64]",
+
     "vmovdqu ymm3, [rip + {pattern} + 96]",
     "vmovdqu ymm4, [rip + {pattern} + 128]",
     "vmovdqu ymm5, [rip + {pattern} + 160]",
@@ -475,6 +508,7 @@ core::arch::global_asm!(
     "vmovdqu ymm10, [rip + {pattern} + 320]",
     "vmovdqu ymm11, [rip + {pattern} + 352]",
     "vmovdqu ymm12, [rip + {pattern} + 384]",
+
     "vmovdqu ymm13, [rip + {pattern} + 416]",
     "vmovdqu ymm14, [rip + {pattern} + 448]",
     "vmovdqu ymm15, [rip + {pattern} + 480]",
@@ -485,6 +519,7 @@ core::arch::global_asm!(
     "je 2b",
     "mov [rip + {kept}], rax",
     "mov [rip + {kept} + 8], rbx",
+
     "mov [rip + {kept} + 16], rcx",
     "mov [rip + {kept} + 24], rdx",
     "mov [rip + {kept} + 32], rsi",
@@ -495,6 +530,7 @@ core::arch::global_asm!(
     "mov [rip + {kept} + 72], r10",
     "mov [rip + {kept} + 80], r11",
     "mov [rip + {kept} + 88], r12",
+
     "mov [rip + {kept} + 96], r13",
     "mov [rip + {kept} + 104], r14",
     "mov [rip + {kept} + 112], r15",
@@ -505,6 +541,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {kept_ymm} + 128], ymm4",
     "vmovdqu [rip + {kept_ymm} + 160], ymm5",
     "vmovdqu [rip + {kept_ymm} + 192], ymm6",
+
     "vmovdqu [rip + {kept_ymm} + 224], ymm7",
     "vmovdqu [rip + {kept_ymm} + 256], ymm8",
     "vmovdqu [rip + {kept_ymm} + 288], ymm9",
@@ -515,6 +552,7 @@ core::arch::global_asm!(
     "vmovdqu [rip + {kept_ymm} + 448], ymm14",
     "vmovdqu [rip + {kept_ymm} + 480], ymm15",
     "jmp {done}",
+
     ".global register_clobberer",
     "register_clobberer:",
     "mov rax, -1",
@@ -525,6 +563,7 @@ core::arch::global_asm!(
     "mov rdi, rax",
     "mov rbp, rax",
     "mov r8, rax",
+
     "mov r9, rax",
     "mov r10, rax",
     "mov r11, rax",
@@ -535,6 +574,7 @@ core::arch::global_asm!(
     "vpcmpeqd ymm0, ymm0, ymm0",
     "vmovdqa ymm1, ymm0",
     "vmovdqa ymm2, ymm0",
+
     "vmovdqa ymm3, ymm0",
     "vmovdqa ymm4, ymm0",
     "vmovdqa ymm5, ymm0",
@@ -545,11 +585,13 @@ core::arch::global_asm!(
     "vmovdqa ymm10, ymm0",
     "vmovdqa ymm11, ymm0",
     "vmovdqa ymm12, ymm0",
+
     "vmovdqa ymm13, ymm0",
     "vmovdqa ymm14, ymm0",
     "vmovdqa ymm15, ymm0",
     "mov qword ptr [rip + {ran}], 1",
     "jmp {done}",
+
     state = sym START_STATE,
     start_ymm = sym START_YMM,
     pattern = sym YMM_PATTERN,
@@ -560,6 +602,7 @@ core::arch::global_asm!(
     done = sym end_asm_thread,
     g0 = const GENERAL_PATTERN[0],
     g1 = const GENERAL_PATTERN[1],
+
     g2 = const GENERAL_PATTERN[2],
     g3 = const GENERAL_PATTERN[3],
     g4 = const GENERAL_PATTERN[4],
@@ -570,6 +613,7 @@ core::arch::global_asm!(
     g9 = const GENERAL_PATTERN[9],
     g10 = const GENERAL_PATTERN[10],
     g11 = const GENERAL_PATTERN[11],
+
     g12 = const GENERAL_PATTERN[12],
     g13 = const GENERAL_PATTERN[13],
     g14 = const GENERAL_PATTERN[14],
@@ -591,6 +635,7 @@ fn suspend_threads(s: &Own) -> Result {
         sys::thread_create(s.process, name.as_ptr(), name.len() as u64, &mut fresh)
     })?;
     ensure("refusing a new thread", suspend(fresh) == BAD_STATE)?;
+
     ensure(
         "refusing to resume a new thread",
         resume_thread(fresh) == BAD_STATE,
@@ -598,6 +643,7 @@ fn suspend_threads(s: &Own) -> Result {
     let thread = spawn(s, spin, 0)?;
     sleep_ms(5);
     ensure("spinning", SPINS.load(Ordering::Acquire) > 0)?;
+
     ensure(
         "hiding the registers of a running thread",
         general_registers(thread).0 == BAD_STATE,
@@ -605,6 +651,7 @@ fn suspend_threads(s: &Own) -> Result {
     suspend_and_wait(thread)?;
     let (status, regs) = general_registers(thread);
     check("reading the registers", status)?;
+
     ensure(
         "stopping in user code",
         (0x1_0000..0x7FFF_FFFF_F000).contains(&u64_at(&regs, 0x80)),
@@ -612,6 +659,7 @@ fn suspend_threads(s: &Own) -> Result {
     let count = SPINS.load(Ordering::Acquire);
     sleep_ms(20);
     ensure("not running", SPINS.load(Ordering::Acquire) == count)?;
+
     check("suspending again", suspend(thread))?;
     check("resuming once", resume_thread(thread))?;
     sleep_ms(10);
@@ -619,6 +667,7 @@ fn suspend_threads(s: &Own) -> Result {
         "counting suspensions",
         SPINS.load(Ordering::Acquire) == count && thread_state(thread)? == STATE_SUSPENDED,
     )?;
+
     check("resuming", resume_thread(thread))?;
     sleep_ms(10);
     ensure("running again", SPINS.load(Ordering::Acquire) > count)?;
@@ -651,6 +700,7 @@ static EXTENDED_GO: AtomicU64 = AtomicU64::new(0);
 /// thread that is not suspended are refused.
 fn extended_state_round_trip(s: &Own) -> Result {
     EXTENDED_READY.store(0, Ordering::Release);
+
     EXTENDED_GO.store(0, Ordering::Release);
     let thread = spawn2(s, extended_keeper, 0, 0)?;
     let deadline = in_time();
@@ -658,6 +708,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         ensure("starting the keeper", now() < deadline)?;
         sleep_ms(1);
     }
+
     let read = |buf: &mut [u8], kind| {
         // SAFETY: the pointer and length describe `buf`.
         unsafe { sys::thread_read_state(thread, kind, buf.as_mut_ptr(), buf.len() as u64) }
@@ -667,6 +718,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         "refusing a thread that is not suspended",
         read(&mut state, 1) == BAD_STATE,
     )?;
+
     suspend_and_wait(thread)?;
     ensure(
         "refusing a buffer too short",
@@ -675,6 +727,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
     ensure("refusing another kind", read(&mut state, 3) == INVALID_ARGS)?;
     check("reading the extended state", read(&mut state, 1))?;
     let size = u64_at(&state, 0) as usize;
+
     ensure("giving the size", (576..=state.len() - 8).contains(&size))?;
     // The XSAVE image follows the size; its legacy region keeps MXCSR at
     // offset 24 and XMM0 and XMM1 at 160 and 176.
@@ -683,6 +736,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         "holding XMM0",
         [u64_at(&state, xmm0), u64_at(&state, xmm0 + 8)] == EXTENDED_PATTERN[0],
     )?;
+
     state.copy_within(xmm0..xmm0 + 16, xmm1);
     let write = |buf: &[u8]| {
         // SAFETY: the pointer and length lie in `buf`.
@@ -690,6 +744,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
     };
     let mut bad = state;
     bad[mxcsr..mxcsr + 4].copy_from_slice(&(0x1F80u32 | 1 << 31).to_le_bytes());
+
     ensure("refusing a reserved MXCSR bit", write(&bad) == INVALID_ARGS)?;
     check("writing the extended state", write(&state))?;
     check("resuming", resume_thread(thread))?;
@@ -698,6 +753,7 @@ fn extended_state_round_trip(s: &Own) -> Result {
         "ending the keeper",
         wait(thread, TERMINATED, in_time()).0 == 0,
     )?;
+
     // SAFETY: the keeper wrote what it found and ended.
     let found = unsafe { core::ptr::read_volatile(&raw const EXTENDED_FOUND) };
     ensure("keeping XMM0", found[..2] == EXTENDED_PATTERN[0])?;
@@ -719,9 +775,11 @@ core::arch::global_asm!(
     "pause",
     "cmp qword ptr [rip + {go}], 0",
     "je 2b",
+
     "movdqu [rip + {found}], xmm0",
     "movdqu [rip + {found} + 16], xmm1",
     "jmp {done}",
+
     pattern = sym EXTENDED_PATTERN,
     ready = sym EXTENDED_READY,
     go = sym EXTENDED_GO,
@@ -752,6 +810,7 @@ fn suspend_blocked_waits(s: &Own) -> Result {
     check("creating an event", unsafe {
         sys::event_create(0, &mut event)
     })?;
+
     let thread = spawn(s, wait_for_user0, u64::from(event))?;
     wait_until_blocked(thread)?;
     suspend_and_wait(thread)?;
@@ -761,6 +820,7 @@ fn suspend_blocked_waits(s: &Own) -> Result {
         "waiting again",
         WAIT_STATUS.load(Ordering::Acquire) == u64::MAX,
     )?;
+
     suspend_and_wait(thread)?;
     signal(event, 0, USER0)?;
     sleep_ms(10);
@@ -768,6 +828,7 @@ fn suspend_blocked_waits(s: &Own) -> Result {
         "not returning while suspended",
         WAIT_STATUS.load(Ordering::Acquire) == u64::MAX,
     )?;
+
     check("resuming", resume_thread(thread))?;
     ensure("ending", wait(thread, TERMINATED, in_time()).0 == 0)?;
     ensure(
@@ -800,12 +861,14 @@ fn suspend_in_call(s: &Own) -> Result {
     check("creating a channel", unsafe {
         sys::channel_create(0, &mut ours, &mut theirs)
     })?;
+
     let thread = spawn(s, call_peer, u64::from(theirs))?;
     let request = read_message(ours, 1000)?;
     ensure(
         "receiving the request",
         &request.bytes[4..request.len] == b"ping",
     )?;
+
     wait_until_blocked(thread)?;
     suspend_and_wait(thread)?;
     let (status, regs) = general_registers(thread);
@@ -818,6 +881,7 @@ fn suspend_in_call(s: &Own) -> Result {
     check("replying", unsafe {
         sys::channel_write(ours, reply.as_ptr(), 8, core::ptr::null(), 0)
     })?;
+
     sleep_ms(10);
     ensure(
         "not returning while suspended",
@@ -828,6 +892,7 @@ fn suspend_in_call(s: &Own) -> Result {
     ensure("taking the reply", CALL_STATUS.load(Ordering::Acquire) == 0)?;
     let mut probe = [0u8; 64];
     let (mut len, mut count) = (0u64, 0u64);
+
     // SAFETY: the pointers describe `probe`, `len` and `count`.
     let status = unsafe {
         sys::channel_read(
@@ -840,6 +905,7 @@ fn suspend_in_call(s: &Own) -> Result {
             &mut count,
         )
     };
+
     ensure("writing the request once", status == SHOULD_WAIT)
 }
 
@@ -848,12 +914,14 @@ fn suspend_in_call(s: &Own) -> Result {
 fn debugging_needs_manage(s: &Own) -> Result {
     use right::*;
     let (mut thread, mut process, mut out) = (0, 0, 0);
+
     // SAFETY: the out pointers are valid for the calls.
     unsafe {
         check(
             "duplicating the thread",
             sys::handle_duplicate(s.thread, DUPLICATE | WAIT | INSPECT, &mut thread),
         )?;
+
         check(
             "duplicating the process",
             sys::handle_duplicate(s.process, DUPLICATE | WAIT | INSPECT, &mut process),
@@ -861,6 +929,7 @@ fn debugging_needs_manage(s: &Own) -> Result {
     }
     ensure("refusing to suspend", suspend(thread) == ACCESS_DENIED)?;
     ensure("refusing to resume", resume_thread(thread) == ACCESS_DENIED)?;
+
     let koid = koid(s.thread)?;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::process_get_thread(process, koid, &mut out) };
@@ -870,6 +939,7 @@ fn debugging_needs_manage(s: &Own) -> Result {
         "refusing to read memory",
         read_memory(process, at, &mut [0u8; 8]) == ACCESS_DENIED,
     )?;
+
     ensure(
         "refusing to write memory",
         write_memory(process, at, &[0u8; 8]) == ACCESS_DENIED,
@@ -889,6 +959,7 @@ fn suspended_sleep_goes_on(s: &Own) -> Result {
     wait_until_blocked(thread)?;
     suspend_and_wait(thread)?;
     check("resuming", resume_thread(thread))?;
+
     ensure(
         "ending the sleeper",
         wait(thread, TERMINATED, in_time()).0 == 0,

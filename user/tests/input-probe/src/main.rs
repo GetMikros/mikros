@@ -61,6 +61,7 @@ pub fn failed<T>(what: &str) -> Option<T> {
 pub async fn first<A: Future, B: Future>(a: A, b: B) -> Option<A::Output> {
     let mut a = pin!(a);
     let mut b = pin!(b);
+
     poll_fn(|cx| {
         if let Poll::Ready(out) = a.as_mut().poll(cx) {
             return Poll::Ready(Some(out));
@@ -84,6 +85,7 @@ pub async fn instances(
     count: usize,
 ) -> Option<Vec<String>> {
     let deadline = now() + PUBLISH_LIMIT;
+
     loop {
         if let Ok(Ok(listed)) = directory.list(service.into()).await {
             let names: Vec<String> = listed
@@ -95,6 +97,7 @@ pub async fn instances(
                 return Some(names);
             }
         }
+
         if now() >= deadline {
             return None;
         }
@@ -109,6 +112,7 @@ pub async fn connect<P>(
     instance: String,
 ) -> Option<ClientEnd<P>> {
     let (client, server) = endpoints::<P>().ok()?;
+
     let connected = directory
         .connect(service.into(), Some(instance), server.into_handle())
         .await;
@@ -128,6 +132,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     if let Some(log) = managed
         .handles
         .iter()
@@ -136,6 +141,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         mikros_rt::log::set_handle(log.handle.raw());
     }
     let header = managed.header;
+
     // SAFETY: nothing reads it yet.
     unsafe { PROCESS = header.process.raw() };
     let directory = DirectoryAsyncClient::new(header.directory, reactor.clone());
@@ -148,6 +154,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
         mikros_rt::log!(Info, "input-probe: closed the display");
         watched.pressed_b(&reactor).await
     });
+
     if passed.is_some() {
         mikros_rt::log!(Info, "input-probe: PASSED");
     }

@@ -26,6 +26,7 @@ use disk::Disk;
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverConnectChildResponse,
     DriverReconnectResponse, DriverRequest, DriverStartRequest, DriverStartResponse,
@@ -85,6 +86,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -92,21 +94,25 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     else {
         return PANIC_EXIT_CODE;
     };
+
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = Rc::new(DriverAsyncServer::new(end, reactor.clone()));
     let process = managed.header.process.raw();
     let mut disk: Option<Rc<Disk>> = None;
     let device = Rc::new(DiskDevice::default());
     let writer = mikros_storage::Writer::default();
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &reactor, &spawner).await {
                         Ok((started, manager)) => {
                             let started = Rc::new(started);
                             disk = Some(started.clone());
+
                             let replied = responder.reply(s, Ok(DriverStartResponse {}));
                             let (device, writer) = (device.clone(), writer.clone());
                             let (reactor, tasks) = (reactor.clone(), spawner.clone());
@@ -114,9 +120,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             spawner.spawn(added);
                             replied
                         }
+
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     if let Some(disk) = &disk {
                         disk.transport.stop(&reactor).await;
@@ -124,6 +132,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 // A restarted PCI bus driver gives a new bus channel.
                 DriverRequest::Reconnect(request, responder) => match &disk {
                     Some(disk) => {
@@ -132,12 +141,14 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
                 DriverRequest::ResetChild(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let Some(disk) = disk.clone() else {
                         let _ = responder.reply(s, Err(Status::BadState));
@@ -145,6 +156,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     };
                     let (device, server, writer) = (device.clone(), server.clone(), writer.clone());
                     let (reactor, spawner2) = (reactor.clone(), spawner.clone());
+
                     spawner.spawn(async move {
                         if request.device != device.get().await {
                             let _ = responder.reply(server.server(), Err(Status::NotFound));
@@ -154,10 +166,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         mikros_storage::serve_bus(disk, request.bus, writer, reactor, spawner2)
                             .await;
                     });
+
                     Ok(())
                 }
             };
         }
+
         0
     })
 }
@@ -174,10 +188,12 @@ async fn start(
     spawner: &Spawner,
 ) -> Result<(Disk, DeviceManagerAsyncClient), Status> {
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
+
     let dma = request
         .resources
         .into_iter()
         .find(|r| kind(r) == Some(KIND_DMA));
+
     let dma = dma.ok_or(Status::InvalidArgs)?;
     let device = DeviceAsyncClient::new(ClientEnd::new(bus), reactor.clone());
     let started =
@@ -186,6 +202,7 @@ async fn start(
         mikros_virtio::Error::Bus(status) => status,
         _ => Status::Internal,
     })?;
+
     let queue = started.queues[0].clone();
     let disk = Disk::new(started.transport, started.features, queue, dma, process).await?;
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
@@ -205,13 +222,16 @@ async fn add_disk(
     spawner: Spawner,
 ) {
     let info = mikros_storage::Disk::info(&*disk);
+
     let properties = mikros_storage::disk_properties(&info);
     let added = manager
         .add_device(DISK_NAME.into(), vec![DISK_ID.into()], properties, vec![])
         .await;
+
     if let Ok(Ok(added)) = added {
         device.set(added.id);
     }
+
     if let Ok((client, server)) = endpoints::<Provider>()
         && let Ok(Ok(_)) = manager.publish_service(SERVICE_CLASS.into(), client).await
     {
@@ -223,6 +243,7 @@ async fn add_disk(
             spawner.clone(),
         ));
     }
+
     core::future::pending::<()>().await;
     drop(manager);
 }

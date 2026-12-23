@@ -27,6 +27,7 @@ pub fn command() -> Result<Command> {
     let dir = crate::workspace_root().join("target/meson");
     let archive = dir.join(format!("{SOURCE}.tar.gz"));
     crate::fetch::cached(&format!("Meson {MESON} source"), URL, SHA256, &archive)?;
+
     let source = crate::port::patched_source(
         &archive,
         &dir,

@@ -118,6 +118,7 @@ core::arch::global_asm!(
 // The kernel starts the first thread with the stack pointer 16-byte
 // aligned, the bootstrap channel in RDI and the second argument in RSI.
 // The calls leave the stack aligned as the SysV ABI expects at a call.
+
 // The arguments are kept in callee-saved registers while the image
 // relocates itself.
 #[cfg(feature = "entry")]

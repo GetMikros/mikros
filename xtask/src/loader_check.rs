@@ -75,6 +75,7 @@ mod tests {
                 0x51, 0x6a
             ]
         );
+
         assert_eq!(MP_SERVICES[..4], [0x05, 0xa6, 0xdd, 0x3f]);
         assert_eq!(
             MP_SERVICES[8..],

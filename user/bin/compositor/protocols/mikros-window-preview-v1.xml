@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="mikros_window_preview_v1">
+  <description summary="MIKSPEC-0076.R39"/>
+
+  <interface name="mikros_window_preview_manager_v1" version="1">
+    <description summary="MIKSPEC-0076.R39"/>
+
+    <request name="create_preview">
+      <arg name="id" type="new_id" interface="mikros_window_preview_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="window" type="object" interface="mikros_toplevel_handle_v1"/>
+    </request>
+
+    <request name="destroy" type="destructor"/>
+  </interface>
+
+  <interface name="mikros_window_preview_v1" version="1">
+    <description summary="MIKSPEC-0076.R39"/>
+
+    <request name="set_rectangle">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </request>
+
+    <request name="set_radius">
+      <arg name="radius" type="uint"/>
+    </request>
+
+    <request name="destroy" type="destructor"/>
+
+    <event name="gone"/>
+  </interface>
+</protocol>

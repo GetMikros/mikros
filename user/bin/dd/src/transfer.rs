@@ -55,6 +55,7 @@ pub struct Settings {
     /// Whether `bs=` was given, so that each block read is written as
     /// it is.
     pub same_blocks: bool,
+
     pub count: Option<u64>,
     pub skip: u64,
     pub seek: u64,
@@ -74,6 +75,7 @@ impl Settings {
             ibs: BLOCK,
             obs: BLOCK,
             same_blocks: false,
+
             count: None,
             skip: 0,
             seek: 0,
@@ -84,6 +86,7 @@ impl Settings {
             status: Status::Default,
         };
         let mut bs = None;
+
         for operand in operands {
             let Some((key, value)) = operand.split_once('=') else {
                 return Err(format!("unknown operand {operand}"));
@@ -96,6 +99,7 @@ impl Settings {
                     .filter(|&n| n > 0)
                     .ok_or_else(|| format!("invalid size in {operand}"))
             };
+
             match key {
                 "if" => s.input = Some(value.into()),
                 "of" => s.output = Some(value.into()),
@@ -105,6 +109,7 @@ impl Settings {
                 "count" => s.count = Some(number()?),
                 "skip" => s.skip = number()?,
                 "seek" => s.seek = number()?,
+
                 "conv" => {
                     for conversion in value.split(',') {
                         match conversion {
@@ -116,6 +121,7 @@ impl Settings {
                         }
                     }
                 }
+
                 "status" => {
                     s.status = match value {
                         "none" => Status::None,
@@ -127,6 +133,7 @@ impl Settings {
                 _ => return Err(format!("unknown operand {operand}")),
             }
         }
+
         if let Some(bs) = bs {
             s.ibs = bs;
             s.obs = bs;
@@ -183,9 +190,11 @@ pub fn copy<I: Input, W: Write>(
     progress: &mut dyn FnMut(&Tally),
 ) -> Result<(), Failure> {
     let ibs = settings.ibs;
+
     let mut block = vec![0u8; ibs];
     let mut pending: Vec<u8> = Vec::new();
     let mut blocks = 0u64;
+
     while settings.count.is_none_or(|most| blocks < most) {
         let read = loop {
             match input.read(&mut block) {
@@ -194,6 +203,7 @@ pub fn copy<I: Input, W: Write>(
             }
         };
         blocks += 1;
+
         let mut length = match read {
             Ok(0) => break,
             Ok(n) => {
@@ -203,6 +213,7 @@ pub fn copy<I: Input, W: Write>(
                 }
                 n
             }
+
             Err(e) if settings.noerror && input.pass(ibs as u64) => {
                 error(&e);
                 match settings.sync {
@@ -213,20 +224,24 @@ pub fn copy<I: Input, W: Write>(
                     false => continue,
                 }
             }
+
             Err(e) => {
                 flush(settings, output, &mut pending, tally)?;
                 return Err(Failure::Read(e));
             }
         };
+
         if settings.sync && length < ibs {
             block[length..].fill(0);
             length = ibs;
         }
+
         match settings.same_blocks {
             true => put(settings, output, &block[..length], tally)?,
             false => {
                 pending.extend_from_slice(&block[..length]);
                 let whole = pending.len() / settings.obs * settings.obs;
+
                 for chunk in pending[..whole].chunks(settings.obs) {
                     put(settings, output, chunk, tally)?;
                 }
@@ -235,6 +250,7 @@ pub fn copy<I: Input, W: Write>(
         }
         progress(tally);
     }
+
     flush(settings, output, &mut pending, tally)?;
     output.flush().map_err(Failure::Write)
 }
@@ -248,6 +264,7 @@ fn flush<W: Write>(
 ) -> Result<(), Failure> {
     if !pending.is_empty() {
         put(settings, output, pending, tally)?;
+
         pending.clear();
     }
     Ok(())
@@ -261,6 +278,7 @@ fn put<W: Write>(
     tally: &mut Tally,
 ) -> Result<(), Failure> {
     output.write_all(record).map_err(Failure::Write)?;
+
     match record.len() == settings.obs {
         true => tally.full_out += 1,
         false => tally.partial_out += 1,
@@ -289,6 +307,7 @@ pub fn transfer(bytes: u64, elapsed: Duration) -> String {
         true => String::new(),
         false => format!(" ({})", size::human(bytes)),
     };
+
     format!(
         "{bytes} bytes{shown} copied, {seconds:.3} s, {}/s",
         size::human(rate)
@@ -301,6 +320,7 @@ pub fn report(tally: &Tally, elapsed: Duration, status: Status) -> String {
         "{}+{} records in\n{}+{} records out\n",
         tally.full_in, tally.partial_in, tally.full_out, tally.partial_out
     );
+
     match status {
         Status::None => String::new(),
         Status::Noxfer => records,
@@ -358,6 +378,7 @@ mod tests {
         let mut out = Vec::new();
         let mut tally = Tally::default();
         let mut errors = 0;
+
         let done = copy(
             s,
             input,
@@ -377,6 +398,7 @@ mod tests {
         assert_eq!((s.count, s.skip, s.seek), (Some(3), 1, 2000));
         assert_eq!((s.skipped(), s.sought()), (4096, 2000 * 4096));
         let s = settings(&["ibs=1M", "obs=100", "conv=notrunc,sync", "status=noxfer"]);
+
         assert_eq!((s.ibs, s.obs, s.same_blocks), (1 << 20, 100, false));
         assert!(s.notrunc && s.sync && !s.noerror && !s.fsync);
         assert_eq!(s.status, Status::Noxfer);
@@ -407,6 +429,7 @@ mod tests {
         assert!(done.is_ok());
         assert_eq!(out, input.data.get_ref()[..]);
         assert_eq!((tally.full_in, tally.partial_in), (2, 1));
+
         assert_eq!(
             (tally.full_out, tally.partial_out, tally.bytes),
             (2, 1, 250)
@@ -445,6 +468,7 @@ mod tests {
         assert!(matches!(done, Err(Failure::Read(_))));
         assert_eq!((out.len(), tally.full_in), (100, 1));
         let s = settings(&["bs=100", "conv=noerror,sync"]);
+
         let mut input = fake(300);
         input.bad = Some(100);
         let (done, out, tally, errors) = run(&s, &mut input);
@@ -476,6 +500,7 @@ mod tests {
             bytes: 2560,
         };
         let second = Duration::from_secs(1);
+
         assert_eq!(
             report(&tally, second, Status::Default),
             "2+1 records in\n2+1 records out\n2560 bytes (2.5K) copied, 1.000 s, 2.5K/s\n"
@@ -484,6 +509,7 @@ mod tests {
             report(&tally, second, Status::Noxfer),
             "2+1 records in\n2+1 records out\n"
         );
+
         assert_eq!(report(&tally, second, Status::None), "");
         assert_eq!(
             transfer(100, Duration::from_millis(500)),

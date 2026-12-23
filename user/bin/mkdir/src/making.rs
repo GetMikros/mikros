@@ -11,6 +11,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Folder,
         "the folders to create",
     )],
+
     options: &[
         Opt::both(
             "parents",
@@ -80,17 +81,20 @@ impl Mode {
             Mode::Symbolic(clauses) => clauses,
         };
         let mut mode = mode & ALL;
+
         for clause in clauses {
             let (who, mask) = match clause.who {
                 0 => (ALL, !umask),
                 who => (who, ALL),
             };
+
             for &(op, perms) in &clause.actions {
                 let bits = match perms {
                     Perms::Bits(bits, big_x) => {
                         let x = big_x && (folder || mode & 0o111 != 0);
                         bits | if x { 0o111 } else { 0 }
                     }
+
                     Perms::Copy(from) => {
                         let shift = match from {
                             'u' => 6,
@@ -100,6 +104,7 @@ impl Mode {
                         ((mode >> shift) & 0o7) * 0o111
                     }
                 };
+
                 let bits = bits & who & mask;
                 mode = match op {
                     '+' => mode | bits,
@@ -108,6 +113,7 @@ impl Mode {
                 };
             }
         }
+
         mode
     }
 }
@@ -117,6 +123,7 @@ impl Mode {
 fn clause(text: &str) -> Option<Clause> {
     let mut chars = text.chars().peekable();
     let mut who = 0;
+
     while let Some(&c) = chars.peek() {
         who |= match c {
             'u' => 0o4700,
@@ -128,15 +135,18 @@ fn clause(text: &str) -> Option<Clause> {
         chars.next();
     }
     let mut actions = Vec::new();
+
     while let Some(op) = chars.next() {
         if !matches!(op, '+' | '-' | '=') {
             return None;
         }
+
         let perms = match chars.peek() {
             Some(&c @ ('u' | 'g' | 'o')) => {
                 chars.next();
                 Perms::Copy(c)
             }
+
             _ => {
                 let (mut bits, mut big_x) = (0, false);
                 while let Some(&c) = chars.peek() {
@@ -145,6 +155,7 @@ fn clause(text: &str) -> Option<Clause> {
                         'w' => 0o222,
                         'x' => 0o111,
                         's' => 0o6000,
+
                         't' => 0o1000,
                         'X' => {
                             big_x = true;
@@ -154,9 +165,11 @@ fn clause(text: &str) -> Option<Clause> {
                     };
                     chars.next();
                 }
+
                 Perms::Bits(bits, big_x)
             }
         };
+
         actions.push((op, perms));
     }
     (!actions.is_empty()).then_some(Clause { who, actions })
@@ -199,6 +212,7 @@ mod tests {
         assert_eq!(mode("o=", true), 0o770);
         assert_eq!(mode("g=u", true), 0o777);
         assert_eq!(mode("=rx", true), 0o555);
+
         assert_eq!(mode("-w", true), 0o577);
         assert_eq!(mode("+t", true), 0o1777);
         assert_eq!(mode("u+s,g-x", true), 0o4767);

@@ -27,6 +27,7 @@ type InterfaceInfo = struct {
     speed Speed;
     number u8;
     class u8;
+
     subclass u8;
     protocol u8;
     endpoints vector<EndpointInfo, 30>;

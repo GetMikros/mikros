@@ -17,6 +17,7 @@ pub fn cached(what: &str, url: &str, sha256: &str, path: &Path) -> Result<()> {
         println!("ok       {what}");
         return Ok(());
     }
+
     println!("fetching {what}");
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
@@ -81,6 +82,7 @@ fn sha256_file(path: &Path) -> Result<String> {
         File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1 << 16];
+
     loop {
         let n = file.read(&mut buffer)?;
         if n == 0 {

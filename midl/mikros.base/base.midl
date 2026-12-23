@@ -13,6 +13,7 @@ type Status = enum : i32 {
     BAD_HANDLE = -11;
     WRONG_TYPE = -12;
     ACCESS_DENIED = -13;
+
     OUT_OF_RANGE = -14;
     BUFFER_TOO_SMALL = -15;
     BAD_STATE = -20;

@@ -33,6 +33,7 @@ pub fn table(rows: &[Row], paint: Paint) -> String {
             ]
         })
         .collect();
+
     columns(
         &["ID", "VERSION", "KIND", "WHERE"],
         &rows,
@@ -54,6 +55,7 @@ pub fn json(rows: &[Row]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", items.join(","))
 }
 
@@ -78,11 +80,13 @@ pub fn describe(m: &Manifest, paint: Paint) -> String {
         .as_ref()
         .map(|v| v.to_string())
         .unwrap_or_default();
+
     text.push_str(&format!("{name} ({}) {version}\n", m.id));
     if let Some(description) = &m.description {
         text.push_str(&format!("  {}\n", paint.paint(Role::String, description)));
     }
     text.push_str(&format!("  kind: {}\n", kind_name(m.kind)));
+
     // Where it goes, which its manifest alone names (MIKSPEC-0101.R57).
     text.push_str(match m.global {
         true => "  installed: globally, for every user\n",
@@ -91,6 +95,7 @@ pub fn describe(m: &Manifest, paint: Paint) -> String {
     if let Some(executable) = &m.executable {
         text.push_str(&format!("  program: {executable}\n"));
     }
+
     for bin in &m.bins {
         text.push_str(&format!("  command: {} ({})\n", bin.name, bin.path));
     }
@@ -100,6 +105,7 @@ pub fn describe(m: &Manifest, paint: Paint) -> String {
             m.id
         ));
     }
+
     for component in &m.components {
         let optional = if component.optional {
             " (optional)"
@@ -108,6 +114,7 @@ pub fn describe(m: &Manifest, paint: Paint) -> String {
         };
         text.push_str(&format!("  component: {}{optional}\n", component.path));
     }
+
     if let Some(driver) = &m.driver {
         text.push_str(&format!("  driver: {driver}\n"));
     }
@@ -127,6 +134,7 @@ pub fn describe_driver(driver: &mikros_manifest::Driver) -> String {
         false => driver.matches.join(", "),
     };
     text.push_str(&format!("  matches: {matches}\n"));
+
     let needs: Vec<&str> = driver
         .needs
         .iter()
@@ -136,6 +144,7 @@ pub fn describe_driver(driver: &mikros_manifest::Driver) -> String {
             Need::Bus => "the bus",
         })
         .collect();
+
     match needs.is_empty() {
         true => text.push_str("  needs: nothing beyond its devices\n"),
         false => text.push_str(&format!("  needs: {}\n", needs.join(", "))),
@@ -151,6 +160,7 @@ pub fn update_warnings(id: &str, installed: &str, version: &str, paint: Paint) -
     let mut text = format!(
         "{warning} {id} {installed} is installed; this file cannot be checked to come from the same developer\n"
     );
+
     let older = match (
         mikros_mika::version::Version::parse(version),
         mikros_mika::version::Version::parse(installed),
@@ -158,6 +168,7 @@ pub fn update_warnings(id: &str, installed: &str, version: &str, paint: Paint) -
         (Some(new), Some(old)) => new < old,
         _ => false,
     };
+
     if older {
         text.push_str(&format!(
             "{warning} {version} is older than the installed {installed}\n"
@@ -191,6 +202,7 @@ mod tests {
              org.example.editor  1.2.0    app      global\n\
              org.x.lib           10.0.0   library  local\n"
         );
+
         assert_eq!(
             json(&rows[..1]),
             "[{\"id\":\"org.example.editor\",\"version\":\"1.2.0\",\"kind\":\"app\",\"where\":\"global\"}]\n"
@@ -211,6 +223,7 @@ mod tests {
               description: Edits.\nexecutable: bin/editor\nservices:\n  index: s.yaml\n",
         )
         .unwrap();
+
         let text = describe(&m, Paint::never());
         assert!(text.starts_with(
             "Editor (org.example.editor) 1.0.0\n  Edits.\n  kind: app\n  \
@@ -218,6 +231,7 @@ mod tests {
         ));
         let mut local = m.clone();
         local.global = false;
+
         assert!(
             describe(&local, Paint::never()).contains("\n  installed: locally, for this user\n")
         );
@@ -226,6 +240,7 @@ mod tests {
         ));
         let same = update_warnings("org.x.y", "1.0.0", "1.0.0", Paint::never());
         assert_eq!(same.lines().count(), 1);
+
         assert!(same.starts_with(
             "warning: org.x.y 1.0.0 is installed; this file cannot be checked to come from the same developer"
         ));
@@ -243,6 +258,7 @@ mod tests {
         let driver = mikros_manifest::parse_driver("org.example.drv", text)
             .unwrap()
             .driver;
+
         assert_eq!(
             describe_driver(&driver),
             "  matches: pci:v8086d100e\n  needs: DMA\n"

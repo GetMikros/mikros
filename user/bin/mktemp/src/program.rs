@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
     };
     let state = RandomState::new();
     let mut count = 0u64;
+
     let mut random = || {
         count += 1;
         let mut hasher = state.build_hasher();
@@ -39,6 +40,7 @@ pub fn main() -> ExitCode {
         hasher.finish()
     };
     let mut last = None;
+
     for _ in 0..TRIES {
         let path = plan.path(Some(&mut random));
         match make(&path, run.has("-d"), run.has("-u")) {
@@ -49,6 +51,7 @@ pub fn main() -> ExitCode {
                     Err(_) => ExitCode::from(FAILURE),
                 };
             }
+
             Err(e) if e.kind() == ErrorKind::AlreadyExists => last = Some(e),
             Err(e) => {
                 last = Some(e);
@@ -56,6 +59,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     if !run.has("-q") {
         let what = if run.has("-d") { "folder" } else { "file" };
         let why = last.map_or("every name is taken".into(), |e| e.to_string());
@@ -76,6 +80,7 @@ fn make(path: &Path, folder: bool, dry: bool) -> std::io::Result<()> {
             Err(e) => Err(e),
         };
     }
+
     match folder {
         true => DirBuilder::new().mode(0o700).create(path),
         false => OpenOptions::new()

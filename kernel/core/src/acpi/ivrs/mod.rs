@@ -18,6 +18,7 @@ fn u16_at(b: &[u8], at: usize) -> Option<u16> {
 pub struct Unit {
     /// The block type: 0x10, 0x11 or 0x40.
     pub kind: u8,
+
     pub segment: u16,
     /// The IOMMU's own device ID, and the offset of its capability block
     /// in its configuration space.
@@ -25,6 +26,7 @@ pub struct Unit {
     pub capability: u16,
     /// The physical address of its registers.
     pub base: u64,
+
     /// The device IDs whose DMA and interrupts it handles.
     pub devices: Vec<RangeInclusive<u16>>,
     /// The I/O APICs behind it, by ID, with the device ID their
@@ -88,6 +90,7 @@ pub fn dte_bits(setting: u8) -> [u64; 2] {
 fn device_entries(bytes: &[u8], unit: &mut Unit) {
     let mut at = 0;
     let mut start = None;
+
     while let Some(&kind) = bytes.get(at) {
         let len = match kind {
             0..64 => 4,
@@ -98,9 +101,11 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
                 None => break,
             },
         };
+
         let Some(entry) = bytes.get(at..at + len) else {
             break;
         };
+
         let id = u16_at(entry, 1).unwrap_or(0);
         let setting = entry[3];
         // Alias entries give the ID the devices' DMA arrives with.
@@ -113,6 +118,7 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
                 unit.settings.push((alias..=alias, setting));
             }
         };
+
         match kind {
             1 => add(unit, 0..=u16::MAX, None, setting),
             2 | 66 | 70 => add(unit, id..=id, alias, setting),
@@ -122,6 +128,7 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
                     add(unit, first..=id, alias, setting);
                 }
             }
+
             72 => {
                 let device = u16_at(entry, 5).unwrap_or(0);
                 // Variety 1 is an I/O APIC; its handle is the APIC ID.
@@ -132,6 +139,7 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
             }
             _ => {}
         }
+
         at += len;
     }
 }
@@ -141,12 +149,14 @@ fn device_entries(bytes: &[u8], unit: &mut Unit) {
 pub fn units(ivrs: &[u8]) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::new();
     let mut at = BLOCKS;
+
     while let (Some(&kind), Some(len)) = (ivrs.get(at), u16_at(ivrs, at + 2)) {
         let len = usize::from(len);
         let Some(b) = ivrs.get(at..at + len).filter(|_| len >= 4) else {
             break;
         };
         at += len;
+
         let entries = match kind {
             0x10 => 24,
             0x11 | 0x40 => 40,
@@ -157,6 +167,7 @@ pub fn units(ivrs: &[u8]) -> Vec<Unit> {
         else {
             continue;
         };
+
         let mut unit = Unit {
             kind,
             segment,
@@ -168,6 +179,7 @@ pub fn units(ivrs: &[u8]) -> Vec<Unit> {
             aliases: Vec::new(),
             settings: Vec::new(),
         };
+
         device_entries(b.get(entries..).unwrap_or(&[]), &mut unit);
         match units.iter_mut().find(|u| u.base == base) {
             Some(old) if old.kind < kind => *old = unit,
@@ -201,12 +213,14 @@ pub struct Reserved {
 pub fn reserved(ivrs: &[u8]) -> Vec<Reserved> {
     let mut out = Vec::new();
     let mut at = BLOCKS;
+
     while let (Some(&kind), Some(len)) = (ivrs.get(at), u16_at(ivrs, at + 2)) {
         let len = usize::from(len);
         let Some(b) = ivrs.get(at..at + len).filter(|_| len >= 4) else {
             break;
         };
         at += len;
+
         let (Some(first), Some(aux), Some(base), Some(length)) =
             (u16_at(b, 4), u16_at(b, 6), u64_at(b, 16), u64_at(b, 24))
         else {
@@ -218,12 +232,14 @@ pub fn reserved(ivrs: &[u8]) -> Vec<Reserved> {
             0x22 => Devices::Range(first..=aux),
             _ => continue,
         };
+
         let flags = b[1];
         out.push(Reserved {
             // These blocks name devices of segment 0.
             segment: 0,
             devices,
             base,
+
             length,
             read: flags & 1 << 1 != 0,
             write: flags & 1 << 2 != 0,

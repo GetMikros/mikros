@@ -27,6 +27,7 @@ impl Connection {
     ) -> Result<NodeSetAttributesResponse, Error> {
         self.require_write()?;
         self.allowed(&self.open, Rights::WRITE)?;
+
         let changes = Changes {
             mode: q
                 .mask
@@ -36,6 +37,7 @@ impl Connection {
                 .mask
                 .contains(AttributeMask::ACCESSED)
                 .then(|| fs::time(q.accessed)),
+
             modified: q
                 .mask
                 .contains(AttributeMask::MODIFIED)
@@ -43,6 +45,7 @@ impl Connection {
             owner: None,
             group: None,
         };
+
         self.open.node.set_attributes(&changes).map_err(error)?;
         self.fs.changed(&self.open, WatchKind::Attributes);
         Ok(NodeSetAttributesResponse {})
@@ -55,6 +58,7 @@ impl Connection {
         if self.subject.is_some_and(|s| s.user != 0) {
             return Err(Error::AccessDenied);
         }
+
         let changes = Changes {
             mode: None,
             accessed: None,
@@ -87,6 +91,7 @@ impl Connection {
         self.allowed(&self.open, Rights::READ)?;
         self.file()?;
         let mut data = vec![0u8; count.min(READ_MAX) as usize];
+
         let done = match self.open.node.read_nowait(offset, &mut data) {
             Ok(n) if n == 0 || n == data.len() => {
                 data.truncate(n);
@@ -96,6 +101,7 @@ impl Connection {
             Err(EAGAIN) => 0,
             Err(e) => return Err(error(e)),
         };
+
         let node = self.open.node.clone();
         blocking(&self.fs.reactor, move || {
             let n = node
@@ -122,19 +128,27 @@ impl Connection {
         data: Vec<u8>,
     ) -> Result<(u32, u64), Error> {
         self.require_write()?;
+
         self.allowed(&self.open, Rights::WRITE)?;
         self.file()?;
+        self.not_run()?;
+        // An object to run from is not given while this write is under
+        // way, as it would change the file under the runner.
+        let _writing = self.fs.shares.writing(self.open.key);
         let node = self.open.node.clone();
+
         let written = blocking(&self.fs.reactor, move || {
             let mut done = 0;
             let mut at = offset;
             let mut start = None;
+
             // The shim writes a piece at a time; one request writes all.
             while done < data.len() {
                 let (n, wrote_at) = match at {
                     Some(at) => (node.write(at, &data[done..]).map_err(error)?, at),
                     None => node.append(&data[done..]).map_err(error)?,
                 };
+
                 start.get_or_insert(wrote_at);
                 done += n;
                 at = Some(wrote_at + n as u64);
@@ -142,9 +156,11 @@ impl Connection {
                     break;
                 }
             }
+
             Ok((done as u32, start.unwrap_or(offset.unwrap_or(0))))
         })
         .await?;
+
         self.fs.resized(&self.open, None);
         self.fs.changed(&self.open, WatchKind::Modified);
         Ok(written)
@@ -160,10 +176,20 @@ impl Connection {
         Ok(NodeWriteNextResponse { written })
     }
 
+    /// Fails with `BUSY` while the file is run from an object that is in
+    /// use.
+    pub(crate) fn not_run(&self) -> Result<(), Error> {
+        match self.fs.busy_for_change(&self.open) {
+            true => Err(Error::Busy),
+            false => Ok(()),
+        }
+    }
+
     pub(crate) fn truncate(&self, size: u64) -> Result<(), Error> {
         self.require_write()?;
         self.allowed(&self.open, Rights::WRITE)?;
         self.file()?;
+        self.not_run()?;
         // A memory object of the file loses the pages cut off first.
         self.fs.resized(&self.open, Some(size));
         self.open.node.truncate(size).map_err(error)?;
@@ -180,14 +206,17 @@ impl Connection {
         self.require_write()?;
         self.allowed(&self.open, Rights::WRITE)?;
         self.file()?;
+        self.not_run()?;
         let (_, server_end) = koids(q.source.handle()).ok_or(Error::Invalid)?;
         let connection = self.fs.connections.borrow().get(&server_end).cloned();
         let (source, rights) = connection.ok_or(Error::CrossDevice)?;
+
         if !rights.contains(Rights::READ) {
             return Err(Error::AccessDenied);
         }
         // The source's list is met by this connection's subject.
         self.allowed(&source, Rights::READ)?;
+
         self.open
             .node
             .clone_range(q.offset, &source.node, q.source_offset, q.length)
@@ -206,24 +235,52 @@ impl Connection {
     /// `EXECUTE`, and `WRITE` without `PRIVATE` a connection that may
     /// change the file system.
     pub(crate) fn memory(&self, flags: MemoryFlags) -> Result<NodeGetMemoryObjectResponse, Error> {
-        self.allowed(&self.open, Rights::READ)?;
+        let read = self.allowed(&self.open, Rights::READ).is_ok();
+
+        let may_execute = self.allowed(&self.open, Rights::EXECUTE).is_ok();
+        if !read && !may_execute {
+            return Err(Error::AccessDenied);
+        }
+
         self.file()?;
         let private = flags.contains(MemoryFlags::PRIVATE);
         let write = flags.contains(MemoryFlags::WRITE);
         let execute = flags.contains(MemoryFlags::EXECUTE);
-        if execute {
-            self.allowed(&self.open, Rights::EXECUTE)?;
+        if execute && !may_execute {
+            return Err(Error::AccessDenied);
         }
-        if write && !private {
-            self.require_write()?;
+
+        if write {
             self.allowed(&self.open, Rights::WRITE)?;
+            if !private {
+                self.require_write()?;
+            }
         }
+
         let file = self.fs.shared(&self.open)?;
-        let rights = crate::driver::share::rights(write, execute);
+        // An object to write, or to run from, waits while the other is in
+        // use; the check and the making of the object are one step, as
+        // the calls of this server run one at a time.
+        if !private && write && file.busy_for_change() {
+            return Err(Error::Busy);
+        }
+
+        if !private
+            && execute
+            && (file.busy_for_execute() || self.fs.shares.is_writing(self.open.key))
+        {
+            return Err(Error::Busy);
+        }
+
+        let rights = crate::driver::share::rights(read, write, execute);
         let memory = match private {
             true if write || !self.open.node.unchangeable() => file.clone_private(rights)?,
             true => file.handle_pinned(rights)?,
-            false => file.handle(rights)?,
+            false => {
+                let memory = file.handle(rights)?;
+                file.gave(execute, write);
+                memory
+            }
         };
         Ok(NodeGetMemoryObjectResponse { memory })
     }
@@ -237,6 +294,7 @@ impl Connection {
         if let Some(file) = self.fs.shares.get(self.open.key) {
             file.harvest();
         }
+
         if self.fs.system_layout {
             let mount = self.fs.mount;
             return blocking(&self.fs.reactor, move || mount.sync().map_err(error)).await;
@@ -251,6 +309,7 @@ impl Connection {
         origin: SeekOrigin,
     ) -> Result<NodeSeekResponse, Error> {
         self.file().map_err(|_| Error::Invalid)?;
+
         let base = match origin {
             SeekOrigin::Start => 0,
             SeekOrigin::Current => self.cursor,

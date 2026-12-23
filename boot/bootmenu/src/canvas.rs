@@ -32,6 +32,7 @@ impl Color {
             let a = u32::from(alpha);
             ((u32::from(top) * a + u32::from(bottom) * (255 - a) + 127) / 255) as u8
         };
+
         Color::rgb(
             mix(self.r(), under.r()),
             mix(self.g(), under.g()),
@@ -83,6 +84,7 @@ impl Canvas {
         if alpha == 0 || x < 0 || y < 0 {
             return;
         }
+
         let (x, y) = (x as usize, y as usize);
         if x >= self.width || y >= self.height {
             return;
@@ -109,6 +111,7 @@ impl Canvas {
         if width == 0 {
             return;
         }
+
         for (row, line) in mask.chunks(width).enumerate() {
             for (column, &alpha) in line.iter().enumerate() {
                 self.blend(x + column as i32, y + row as i32, color, alpha);

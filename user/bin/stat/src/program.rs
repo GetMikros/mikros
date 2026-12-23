@@ -51,11 +51,13 @@ pub fn main() -> ExitCode {
     let mut failed = false;
     let mut out = String::new();
     let mut all = Vec::new();
+
     for path in &run.operands {
         let Some(facts) = gather(&run, path, &mut names) else {
             failed = true;
             continue;
         };
+
         match &form {
             Form::Text => {
                 if !out.is_empty() {
@@ -67,6 +69,7 @@ pub fn main() -> ExitCode {
             Form::Json => all.push(facts),
         }
     }
+
     if form == Form::Json {
         out = facts::json(&all);
     }
@@ -85,6 +88,7 @@ fn gather(run: &Run, path: &str, names: &mut Names) -> Option<Facts> {
         true => fs::metadata(path),
         false => fs::symlink_metadata(path),
     };
+
     let metadata = match metadata {
         Ok(m) => m,
         Err(e) => {
@@ -97,6 +101,7 @@ fn gather(run: &Run, path: &str, names: &mut Names) -> Option<Facts> {
         Type::Link => fs::read_link(path).ok().map(|t| t.display().to_string()),
         _ => None,
     };
+
     let (access, acl, default_acl) = lists(Path::new(path), kind, names);
     Some(Facts {
         name: path.into(),
@@ -107,6 +112,7 @@ fn gather(run: &Run, path: &str, names: &mut Names) -> Option<Facts> {
         inode: metadata.ino(),
         links: metadata.nlink(),
         access,
+
         owner: names.user(metadata.uid()),
         mode: metadata.mode() & 0o7777,
         // The C library's `stat` carries no creation time; std says so.
@@ -142,6 +148,7 @@ fn lists(path: &Path, kind: Type, names: &mut Names) -> Lists {
         return (None, None, None);
     };
     let access = node::access(&node).ok().map(node::rwx);
+
     let mut list = |default: bool| -> Option<Vec<AclLine>> {
         let entries = node::acl(&node, default).ok()?;
         let lines = entries
@@ -153,6 +160,7 @@ fn lists(path: &Path, kind: Type, names: &mut Names) -> Lists {
             .collect();
         Some(lines)
     };
+
     let acl = list(false);
     let default_acl = match kind {
         Type::Folder => list(true),
@@ -193,6 +201,7 @@ impl Names {
         let directory = self.directory.get_or_insert_with(|| {
             mikros_command::Directory::new(std::os::mikros::directory().as_raw_handle())
         });
+
         let id = directory
             .as_ref()
             .and_then(|d| d.app_id(app))
@@ -207,6 +216,7 @@ impl Names {
             OWNER => Tag::Owner,
             USER => Tag::User(self.user(id)),
             GROUP => Tag::Group,
+
             APP => Tag::App(self.app(id)),
             MASK => Tag::Mask,
             OTHER => Tag::Other,
@@ -219,6 +229,7 @@ impl Names {
 fn lookup(user: u32) -> String {
     // SAFETY: the call takes no pointers.
     let entry = unsafe { getpwuid(user) };
+
     // SAFETY: a non-null entry and its name stay valid until the next
     // call of getpwuid.
     match unsafe { entry.as_ref() } {

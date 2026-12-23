@@ -57,6 +57,7 @@ pub fn setup<P: Ports>(
     other: &mut impl FnMut(Port, u8),
 ) -> Result<Protocol, Error> {
     let mut protocol = Protocol::Standard;
+
     for (rates, wanted) in [
         ([200, 200, 80], Protocol::FiveButton),
         ([200, 100, 80], Protocol::Wheel),
@@ -64,6 +65,7 @@ pub fn setup<P: Ports>(
         for rate in rates {
             controller.send_all(Port::Second, &[SET_SAMPLE_RATE, rate], other)?;
         }
+
         controller.send(Port::Second, GET_ID, other)?;
         let id = controller.receive(Port::Second, ACK_TIMEOUT, other);
         if id == Some(wanted as u8) {
@@ -71,6 +73,7 @@ pub fn setup<P: Ports>(
             break;
         }
     }
+
     controller.send(Port::Second, ENABLE_REPORTING, other)?;
     Ok(protocol)
 }
@@ -102,6 +105,7 @@ impl Decoder {
         if self.len == 0 && byte & ALWAYS_ONE == 0 {
             return None;
         }
+
         self.packet[self.len] = byte;
         self.len += 1;
         if self.len < self.protocol.packet_len() {
@@ -115,6 +119,7 @@ impl Decoder {
         let [first, x, y, extra] = self.packet;
         let mut buttons = first & 0b111;
         let mut wheel = 0;
+
         match self.protocol {
             Protocol::Standard => {}
             Protocol::Wheel => wheel = i32::from(extra as i8),
@@ -125,12 +130,14 @@ impl Decoder {
                 buttons |= (extra >> 4 & 0b11) << 3;
             }
         }
+
         let signed =
             |value: u8, sign: u8| i32::from(value) - if first & sign != 0 { 256 } else { 0 };
         let dx = signed(x, X_SIGN);
         // The mouse counts upwards as positive.
         let dy = -signed(y, Y_SIGN);
         let mut events = Vec::new();
+
         for (n, &button) in self.protocol.buttons().iter().enumerate() {
             let now = buttons & (1 << n) != 0;
             if now != (self.buttons & (1 << n) != 0) {
@@ -141,6 +148,7 @@ impl Decoder {
         if dx != 0 {
             events.push((EV_REL, REL_X, dx));
         }
+
         if dy != 0 {
             events.push((EV_REL, REL_Y, dy));
         }

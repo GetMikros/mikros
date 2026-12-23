@@ -50,6 +50,7 @@ impl Parser<'_> {
             return self.unary();
         }
         let mut left = self.level(level + 1)?;
+
         loop {
             let save = self.pos;
             self.skip_spaces();
@@ -60,6 +61,7 @@ impl Parser<'_> {
                 self.pos = save;
                 return Ok(left);
             };
+
             self.pos += text.len();
             // An operator at the end of a line continues the expression.
             self.skip_blank();
@@ -79,6 +81,7 @@ impl Parser<'_> {
         if !self.looking_at(text) {
             return false;
         }
+
         let next = self.peek_at(text.len());
         match text {
             // Not `<=`, `>=`, `=~`, `==`.
@@ -96,6 +99,7 @@ impl Parser<'_> {
             let operand = self.unary()?;
             return Ok(Expr::Unary(Unary::Negate, Box::new(operand)));
         }
+
         if self.at_keyword("not") {
             self.pos += 3;
             let operand = self.unary()?;
@@ -108,12 +112,14 @@ impl Parser<'_> {
     pub(super) fn operand(&mut self) -> Result<Expr> {
         self.skip_spaces();
         let start = self.pos;
+
         let mut expr = match self.peek() {
             None => return Err(self.incomplete("an expression is missing")),
             Some('$') => Expr::Variable(self.variable()?),
             Some('"') => Expr::String(self.double_quoted()?),
             Some('\'') => Expr::Literal(Literal::String(self.single_quoted()?)),
             Some('(') => self.paren()?,
+
             Some('[') => self.list()?,
             Some('{') => self.record_or_block()?,
             _ if self.at_number() => Expr::Literal(self.number()?),
@@ -121,6 +127,7 @@ impl Parser<'_> {
                 self.pos += 4;
                 Expr::Literal(Literal::Bool(true))
             }
+
             _ if self.at_keyword("false") => {
                 self.pos += 5;
                 Expr::Literal(Literal::Bool(false))
@@ -129,6 +136,7 @@ impl Parser<'_> {
                 self.pos += 4;
                 Expr::Literal(Literal::Null)
             }
+
             _ => {
                 return Err(self.error_at(
                     start,
@@ -136,6 +144,7 @@ impl Parser<'_> {
                 ));
             }
         };
+
         // Variables took their accesses already.
         for access in self.path(true)? {
             expr = Expr::Access(Box::new(expr), access);
@@ -149,9 +158,11 @@ impl Parser<'_> {
     pub(super) fn paren(&mut self) -> Result<Expr> {
         self.expect('(', "`(`")?;
         self.skip_blank();
+
         let expr = if self.at_expression() || self.peek() == Some('-') && self.at_negative() {
             let expr = self.expression()?;
             self.skip_blank();
+
             // `("text" | wc -c)`: a value piped on.
             match self.peek() == Some('|') {
                 true => {
@@ -162,11 +173,13 @@ impl Parser<'_> {
                     self.rest_of_pipeline(&mut pipeline, false)?;
                     Expr::Pipeline(Box::new(pipeline))
                 }
+
                 false => expr,
             }
         } else {
             Expr::Pipeline(Box::new(self.pipeline(false)?))
         };
+
         self.skip_blank();
         self.expect(')', "`)`")?;
         // `(command)?` returns its error to the caller.
@@ -188,6 +201,7 @@ impl Parser<'_> {
     fn list(&mut self) -> Result<Expr> {
         self.expect('[', "`[`")?;
         let mut items = Vec::new();
+
         loop {
             self.skip_blank();
             match self.peek() {
@@ -196,6 +210,7 @@ impl Parser<'_> {
                     self.pos += 1;
                     return Ok(Expr::List(items));
                 }
+
                 Some(',') => self.pos += 1,
                 _ if self.at_expression() => items.push(self.operand()?),
                 _ => items.push(Expr::Words(vec![self.word()?])),
@@ -208,6 +223,7 @@ impl Parser<'_> {
         let start = self.pos;
         self.pos += 1;
         self.skip_blank();
+
         let record = match self.peek() {
             Some('}') => true,
             Some('"' | '\'') => {
@@ -218,18 +234,22 @@ impl Parser<'_> {
                 self.pos = save;
                 colon
             }
+
             _ => self.peek_name().is_some_and(|name| {
                 let after = self.pos + name.chars().count();
                 self.chars.get(after) == Some(&':')
             }),
         };
+
         if !record {
             self.pos = start + 1;
             return Ok(Expr::Block(self.statements(Some('}'))?));
         }
+
         let mut fields = Vec::new();
         loop {
             self.skip_blank();
+
             match self.peek() {
                 None => return Err(self.incomplete("`}` is missing")),
                 Some('}') => {
@@ -237,6 +257,7 @@ impl Parser<'_> {
                     return Ok(Expr::Record(fields));
                 }
                 Some(',') => self.pos += 1,
+
                 _ => {
                     let key = self.key()?;
                     self.skip_spaces();

@@ -20,6 +20,7 @@ pub struct Form {
 pub fn escape(name: &[u8]) -> (bool, Vec<u8>) {
     let mut out = Vec::with_capacity(name.len());
     let mut escaped = false;
+
     for &b in name {
         let with = match b {
             b'\\' => b'\\',
@@ -30,6 +31,7 @@ pub fn escape(name: &[u8]) -> (bool, Vec<u8>) {
                 continue;
             }
         };
+
         out.extend_from_slice(&[b'\\', with]);
         escaped = true;
     }
@@ -42,6 +44,7 @@ pub fn line(algorithm: &Algorithm, hash: &str, name: &[u8], form: Form, paint: P
         true => (false, name.to_vec()),
         false => escape(name),
     };
+
     let kind = paint.entry_type(OsStr::from_bytes(name));
     let shown = paint_bytes(paint, Role::Path(kind), &shown);
     let hash = paint.paint(Role::Number, hash);
@@ -49,6 +52,7 @@ pub fn line(algorithm: &Algorithm, hash: &str, name: &[u8], form: Form, paint: P
     if escaped {
         out.push(b'\\');
     }
+
     if form.tag {
         out.extend_from_slice(format!("{} (", algorithm.name).as_bytes());
         out.extend_from_slice(&shown);
@@ -59,6 +63,7 @@ pub fn line(algorithm: &Algorithm, hash: &str, name: &[u8], form: Form, paint: P
         out.extend_from_slice(if form.binary { b" *" } else { b"  " });
         out.extend_from_slice(&shown);
     }
+
     out.push(if form.zero { 0 } else { b'\n' });
     out
 }
@@ -94,6 +99,7 @@ pub struct Listed {
 pub fn parse(algorithm: &Algorithm, line: &[u8]) -> Option<Listed> {
     let digits = algorithm.digits;
     let line = line.strip_suffix(b"\r").unwrap_or(line);
+
     let start = line.iter().position(|b| !matches!(b, b' ' | b'\t'))?;
     let mut line = &line[start..];
     let escaped = line.first() == Some(&b'\\');
@@ -101,11 +107,13 @@ pub fn parse(algorithm: &Algorithm, line: &[u8]) -> Option<Listed> {
         line = &line[1..];
     }
     let prefix = format!("{} (", algorithm.name);
+
     let (hash, name) = match line.strip_prefix(prefix.as_bytes()) {
         Some(rest) => {
             let at = rest.windows(4).rposition(|w| w == b") = ")?;
             (&rest[at + 4..], &rest[..at])
         }
+
         None => {
             if line.len() < digits + 2 || !matches!(line[digits + 1], b' ' | b'*') {
                 return None;
@@ -116,6 +124,7 @@ pub fn parse(algorithm: &Algorithm, line: &[u8]) -> Option<Listed> {
             (&line[..digits], &line[digits + 2..])
         }
     };
+
     if hash.len() != digits || !hash.iter().all(u8::is_ascii_hexdigit) || name.is_empty() {
         return None;
     }
@@ -132,11 +141,13 @@ pub fn parse(algorithm: &Algorithm, line: &[u8]) -> Option<Listed> {
 fn unescape(name: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(name.len());
     let mut bytes = name.iter();
+
     while let Some(&b) = bytes.next() {
         if b != b'\\' {
             out.push(b);
             continue;
         }
+
         out.push(match bytes.next()? {
             b'\\' => b'\\',
             b'n' => b'\n',
@@ -168,6 +179,7 @@ impl Tally {
             1 => format!("WARNING: 1 {one}"),
             n => format!("WARNING: {n} {many}"),
         };
+
         if self.improper > 0 {
             warnings.push(counted(
                 self.improper,
@@ -175,6 +187,7 @@ impl Tally {
                 "lines are improperly formatted",
             ));
         }
+
         if self.unread > 0 {
             warnings.push(counted(
                 self.unread,
@@ -182,6 +195,7 @@ impl Tally {
                 "listed files could not be read",
             ));
         }
+
         if self.mismatched > 0 {
             warnings.push(counted(
                 self.mismatched,
@@ -232,6 +246,7 @@ mod tests {
             binary: true,
             ..text
         };
+
         assert_eq!(line(b"f", binary).unwrap(), "ab *f\n");
         let tag = Form { tag: true, ..text };
         assert_eq!(line(b"f", tag).unwrap(), "SHA256 (f) = ab\n");
@@ -248,12 +263,14 @@ mod tests {
                 name: name.to_vec(),
             })
         };
+
         assert_eq!(parse(format!("{ABC}  f").as_bytes()), listed(b"f"));
         assert_eq!(parse(format!("{ABC} *a b\r").as_bytes()), listed(b"a b"));
         assert_eq!(
             parse(format!("  SHA256 (x) = y) = {ABC}").as_bytes()),
             listed(b"x) = y")
         );
+
         assert_eq!(
             parse(format!("{}  f", ABC.to_uppercase()).as_bytes()),
             listed(b"f")
@@ -262,6 +279,7 @@ mod tests {
             parse(format!("\\{ABC}  a\\nb\\\\").as_bytes()),
             listed(b"a\nb\\")
         );
+
         let bad = |line: String| assert_eq!(parse(line.as_bytes()), None, "{line}");
         bad(format!("{ABC} f"));
         bad(format!("{ABC}  "));
@@ -279,6 +297,7 @@ mod tests {
             mismatched: 2,
             unread: 0,
         };
+
         assert_eq!(
             tally.warnings(),
             [

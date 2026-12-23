@@ -32,12 +32,14 @@ pub struct Pager {
     lines: Vec<String>,
     /// The rows that the lines take in the window's width.
     rows: Vec<String>,
+
     /// The row where each line starts.
     first: Vec<usize>,
     /// Whether the whole input has been read.
     ended: bool,
     columns: usize,
     height: usize,
+
     /// The first row on the screen.
     top: usize,
     /// Whether the last screen was asked for before the whole input was
@@ -45,6 +47,7 @@ pub struct Pager {
     to_end: bool,
     /// The text typed after `/`, while it is typed.
     typing: Option<String>,
+
     /// The text of the last search, and the line it found last.
     searched: Option<String>,
     matched: Option<usize>,
@@ -64,6 +67,7 @@ impl Pager {
             rows: Vec::new(),
             first: Vec::new(),
             ended: false,
+
             columns: columns.max(1),
             height: height.max(2),
             top: 0,
@@ -84,6 +88,7 @@ impl Pager {
         if self.to_end {
             self.top = self.last_top();
         }
+
         let found = self
             .searched
             .as_ref()
@@ -115,6 +120,7 @@ impl Pager {
             self.first.push(self.rows.len());
             self.rows.extend(cut(text, self.columns));
         }
+
         self.top = self
             .first
             .get(line)
@@ -146,6 +152,7 @@ impl Pager {
         if let Some(message) = self.message {
             last = message.into();
         }
+
         if let Some(text) = &self.typing {
             last = format!("/{text}");
         }
@@ -162,12 +169,14 @@ impl Pager {
         self.to_end = false;
         self.pending = false;
         self.message = None;
+
         if let Some(text) = &mut self.typing {
             match key {
                 Key::Char(c) => text.push(c),
                 Key::Backspace if !text.is_empty() => {
                     text.pop();
                 }
+
                 Key::Enter => {
                     let text = self.typing.take().unwrap_or_default();
                     if !text.is_empty() {
@@ -180,6 +189,7 @@ impl Pager {
             }
             return Next::Show;
         }
+
         match key {
             Key::Char(' ' | 'f') | Key::PageDown => self.top = (self.top + page).min(last),
             Key::Char('b') | Key::PageUp => self.top = self.top.saturating_sub(page),
@@ -190,6 +200,7 @@ impl Pager {
                 self.top = last;
                 self.to_end = !self.ended;
             }
+
             Key::Char('/') => self.typing = Some(String::new()),
             Key::Char('n') => self.search(true),
             Key::Char('N') => self.search(false),
@@ -211,6 +222,7 @@ impl Pager {
             let row = self.first[*line];
             row >= self.top && row < self.top + self.page()
         };
+
         let from = self
             .matched
             .filter(on_screen)
@@ -220,6 +232,7 @@ impl Pager {
             true => (from + 1..self.lines.len()).find(has),
             false => (0..from).rev().find(has),
         };
+
         match found {
             Some(line) => self.show_match(line),
             None if forward && !self.ended => self.pending = true,
@@ -257,6 +270,7 @@ pub fn cut(line: &str, columns: usize) -> Vec<String> {
     let mut rows = Vec::new();
     let mut row = String::new();
     let (mut width, mut column) = (0, 0);
+
     for c in line.chars() {
         let shown = match c {
             '\t' => " ".repeat(TAB - column % TAB),
@@ -264,6 +278,7 @@ pub fn cut(line: &str, columns: usize) -> Vec<String> {
             c if c.is_control() => char::REPLACEMENT_CHARACTER.to_string(),
             c => c.to_string(),
         };
+
         for c in shown.chars() {
             if width == columns {
                 rows.push(std::mem::take(&mut row));
@@ -274,6 +289,7 @@ pub fn cut(line: &str, columns: usize) -> Vec<String> {
             column += 1;
         }
     }
+
     rows.push(row);
     rows
 }
@@ -313,6 +329,7 @@ mod tests {
         let mut pager = Pager::new("notes", 20, 5);
         pager.push("one".into());
         pager.push("two".into());
+
         assert_eq!(
             pager.shown(),
             Shown {
@@ -333,18 +350,21 @@ mod tests {
             assert_eq!(pager.handle(key), Next::Show);
             first_row(&pager)
         };
+
         assert_eq!(press(Key::Char(' ')), "line 5");
         assert_eq!(press(Key::PageDown), "line 7");
         assert_eq!(press(Key::Char('f')), "line 7");
         assert_eq!(press(Key::Char('b')), "line 3");
         assert_eq!(press(Key::PageUp), "line 1");
         assert_eq!(press(Key::Char('k')), "line 1");
+
         assert_eq!(press(Key::Enter), "line 2");
         assert_eq!(press(Key::Char('j')), "line 3");
         assert_eq!(press(Key::Down), "line 4");
         assert_eq!(press(Key::Up), "line 3");
         assert_eq!(press(Key::Char('G')), "line 7");
         assert_eq!(press(Key::Char('g')), "line 1");
+
         assert_eq!(press(Key::End), "line 7");
         assert_eq!(press(Key::Home), "line 1");
         let mut pager = numbered(10);
@@ -360,6 +380,7 @@ mod tests {
         assert_eq!(pager.wanted(), 5);
         pager.handle(Key::Char('G'));
         assert_eq!(pager.wanted(), usize::MAX);
+
         for line in ["b", "c", "d"] {
             pager.push(line.into());
         }
@@ -377,6 +398,7 @@ mod tests {
         }
         pager.end();
         pager.handle(Key::Down);
+
         pager.handle(Key::Down);
         assert_eq!(first_row(&pager), "b");
         pager.resize(5, 3);
@@ -393,6 +415,7 @@ mod tests {
             pager.push(line.into());
         }
         pager.end();
+
         let mut keys = |keys: &str| {
             for c in keys.chars() {
                 pager.handle(if c == '\n' { Key::Enter } else { Key::Char(c) });
@@ -400,6 +423,7 @@ mod tests {
             let shown = pager.shown();
             (shown.rows.first().cloned().unwrap_or_default(), shown.last)
         };
+
         assert_eq!(keys("/gam"), ("alpha".into(), "/gam".into()));
         assert_eq!(keys("\n"), ("gamma".into(), "file".into()));
         assert_eq!(keys("/beta\n"), ("beta 2".into(), "file (END)".into()));
@@ -422,6 +446,7 @@ mod tests {
         ] {
             pager.handle(key);
         }
+
         assert_eq!(pager.shown().last, "/li");
         pager.handle(Key::Escape);
         assert_eq!(pager.shown().last, "file");
@@ -439,6 +464,7 @@ mod tests {
             pager.handle(key);
         }
         assert_eq!(pager.wanted(), usize::MAX);
+
         pager.push("b".into());
         pager.push("z here".into());
         assert_eq!(pager.shown().rows, ["b", "z here"]);

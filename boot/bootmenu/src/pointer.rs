@@ -40,11 +40,13 @@ impl Tracker {
     ) -> Vec<Event> {
         let scale = |delta: i32, resolution: u64| -> i32 {
             let delta = i64::from(delta);
+
             match resolution {
                 0 => delta as i32,
                 r => (delta * PIXELS_PER_MM / r.min(i64::MAX as u64) as i64) as i32,
             }
         };
+
         let x = self.x.saturating_add(scale(dx, resolution.0));
         let y = self.y.saturating_add(scale(dy, resolution.1));
         self.update(x, y, pressed)
@@ -63,9 +65,11 @@ impl Tracker {
             if max <= min || size <= 0 {
                 return None;
             }
+
             let offset = u128::from(value.clamp(min, max) - min);
             Some((offset * (size as u128 - 1) / u128::from(max - min)) as i32)
         };
+
         let x = map(x, x_range, self.width).unwrap_or(self.x);
         let y = map(y, y_range, self.height).unwrap_or(self.y);
         self.update(x, y, pressed)
@@ -79,6 +83,7 @@ impl Tracker {
             (self.x, self.y) = (x, y);
             events.push(Event::PointerMoved(x, y));
         }
+
         if pressed != self.pressed {
             self.pressed = pressed;
             events.push(if pressed {
@@ -125,6 +130,7 @@ mod tests {
             t.relative(5, -3, (0, 0), false),
             [Event::PointerMoved(55, 37)]
         );
+
         assert_eq!(
             t.relative(16, 8, (8, 8), false),
             [Event::PointerMoved(71, 45)]
@@ -143,6 +149,7 @@ mod tests {
             t.absolute((0, 0), (0, 1000), (0, 1000), false),
             [Event::PointerMoved(0, 0)]
         );
+
         assert_eq!(
             t.absolute((500, 1000), (0, 1000), (0, 1000), false),
             [Event::PointerMoved(50, 50)]
@@ -169,6 +176,7 @@ mod tests {
         let mut canvas = Canvas::new(30, 30);
         canvas.clear(Color(0x202020));
         draw(&mut canvas, 10, 10);
+
         assert!(
             canvas.get(9, 14).r() > 0x90,
             "white outline beside the left edge"

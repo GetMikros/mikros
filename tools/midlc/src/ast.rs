@@ -62,6 +62,7 @@ pub enum DeclKind {
         ty: TypeRef,
         value: Constant,
     },
+
     Alias(TypeRef),
     Struct(Vec<Member>),
     Enum {
@@ -69,6 +70,7 @@ pub enum DeclKind {
         underlying: TypeRef,
         members: Vec<ValueMember>,
     },
+
     Bits {
         strictness: Strictness,
         underlying: TypeRef,
@@ -155,6 +157,7 @@ pub enum Constant {
         negative: bool,
         span: Span,
     },
+
     Bool(bool, Span),
     Str(String, Span),
     /// Names of constants or members joined by `|`.

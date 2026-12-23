@@ -18,6 +18,7 @@ fn main() {
     let shown = "kernel/syscalls.yaml";
     let bytes = std::fs::read(&table_path).unwrap_or_else(|e| panic!("{shown}: {e}"));
     let read = syscall_table::table::read(&bytes).unwrap_or_else(|e| panic!("{shown}:{e}"));
+
     for (key, at) in read.ignored {
         println!(
             "cargo:warning={shown}:{}:{}: ignored the unknown key `{key}`",

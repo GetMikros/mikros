@@ -37,6 +37,7 @@ pub async fn follow(supervisor: Rc<Supervisor>) {
     // The disabled services, before any of the root's starts
     // (MIKSPEC-0036.R49).
     let state = NodeAsyncClient::new(state, reactor.clone());
+
     supervisor
         .dir
         .set_disabled(crate::disabled::read(&state, &reactor).await);
@@ -45,6 +46,7 @@ pub async fn follow(supervisor: Rc<Supervisor>) {
     mikros_rt::log!(Info, "the root file system is available");
     // Read before any service whose manifest the root holds starts.
     let new = new_services(&supervisor, &system).await;
+
     let names: Vec<_> = supervisor
         .services
         .borrow()
@@ -53,7 +55,9 @@ pub async fn follow(supervisor: Rc<Supervisor>) {
         .chain(new.iter().map(|s| s.0.name.clone()))
         .collect();
     register_programs(&supervisor, &system, &names).await;
+    crate::grants::register(&supervisor, &system).await;
     give_drivers(&supervisor, &system, &drivers).await;
+
     start_services(&supervisor, new).await;
     // And those of the packages installed for every user.
     if let Err(e) = crate::packages::changed(&supervisor).await {
@@ -76,11 +80,13 @@ async fn give_drivers(
 ) {
     let given = async {
         let (node, server) = endpoints::<Node>().map_err(|e| alloc::format!("{e:?}"))?;
+
         match system.clone(server, Rights::READ).await {
             Ok(Ok(_)) => {}
             failed => return Err(alloc::format!("opening /system: {failed:?}")),
         }
         let (folder, server) = endpoints::<Node>().map_err(|e| alloc::format!("{e:?}"))?;
+
         match drivers.clone(server, Rights::READ).await {
             Ok(Ok(_)) => {}
             failed => return Err(alloc::format!("opening /system/drivers: {failed:?}")),
@@ -91,6 +97,7 @@ async fn give_drivers(
             .dir
             .connect(me, ROOT_DRIVERS.into(), None, server.into_handle())
             .await;
+
         connected.map_err(|status| alloc::format!("connecting: {status:?}"))?;
         let client = RootDriversAsyncClient::new(client, supervisor.reactor.clone());
         match client.root_available(node, folder).await {
@@ -98,6 +105,7 @@ async fn give_drivers(
             failed => Err(alloc::format!("{failed:?}")),
         }
     };
+
     if let Err(why) = given.await {
         mikros_rt::log!(
             Warning,
@@ -117,6 +125,37 @@ async fn new_services(
         .collect()
 }
 
+/// The entries of `permissions`, a program manifest's, that may be
+/// registered: an `admin` or `user` entry that breaks the rules, or that
+/// the broker does not know (`known`, sorted), is logged and left out
+/// (MIKSPEC-0037.R59).
+fn usable_permissions(
+    path: &str,
+    permissions: Vec<alloc::string::String>,
+    known: &[alloc::string::String],
+) -> Vec<alloc::string::String> {
+    permissions
+        .into_iter()
+        .filter(|name| {
+            let source = mikros_manifest::Source::Program;
+
+            if let Err(why) = mikros_manifest::check_grant(name, source) {
+                mikros_rt::log!(Error, "{path}: {name} is ignored: {why:?}");
+                false
+            } else if known.binary_search(name).is_err() {
+                mikros_rt::log!(
+                    Error,
+                    "{path}: {name} is ignored: the broker does not know it"
+                );
+
+                false
+            } else {
+                true
+            }
+        })
+        .collect()
+}
+
 /// Registers the permissions of each valid program manifest with the
 /// broker. A manifest that is not valid, or whose app ID is that of a
 /// service among `services`, is logged and ignored.
@@ -126,6 +165,7 @@ async fn register_programs(
     services: &[alloc::string::String],
 ) {
     let reactor = &supervisor.reactor;
+
     let names = match files::list(system, reactor, PROGRAMS, NodeType::File, SUFFIX).await {
         Ok(names) => names,
         Err(Failure::Fs(Error::NotFound)) => Vec::new(),
@@ -134,6 +174,7 @@ async fn register_programs(
             return;
         }
     };
+
     let Some(broker) = supervisor.broker.borrow().clone() else {
         mikros_rt::log!(
             Error,
@@ -141,7 +182,9 @@ async fn register_programs(
         );
         return;
     };
+    let known = crate::grants::known_permissions(&broker).await;
     let mut registered = 0;
+
     for name in names {
         let path = format!("{PROGRAMS_PATH}/{name}");
         let relative = files::join(PROGRAMS, &name);
@@ -152,6 +195,7 @@ async fn register_programs(
                 continue;
             }
         };
+
         let program = match mikros_manifest::parse_program(&name, &bytes) {
             Ok(manifest) => manifest.program,
             Err(e) => {
@@ -162,9 +206,11 @@ async fn register_programs(
                     e.column,
                     e.kind
                 );
+
                 continue;
             }
         };
+
         let service = services
             .iter()
             .any(|s| program.app_id == format!("system.{s}"));
@@ -176,7 +222,9 @@ async fn register_programs(
             );
             continue;
         }
-        match broker::grant(&broker, &program.app_id, program.permissions).await {
+
+        let permissions = usable_permissions(&path, program.permissions, &known);
+        match broker::grant(&broker, &program.app_id, permissions).await {
             Ok(()) => registered += 1,
             Err(why) => mikros_rt::log!(Error, "{path}: {why}"),
         }
@@ -194,6 +242,7 @@ pub async fn start_services(
         return;
     }
     let first = supervisor.services.borrow().len();
+
     let (added, manifests): (Vec<_>, Vec<_>) = new.into_iter().unzip();
     supervisor
         .services
@@ -205,6 +254,7 @@ pub async fn start_services(
     for (i, why) in plan.blocked.iter().filter(|(i, _)| *i >= first) {
         mikros_rt::log!(Error, "service {} will not start: {why:?}", all[*i].name);
     }
+
     supervisor.dir.add_services(first, &added, |i| {
         if plan.blocked.iter().any(|(b, _)| *b == i) {
             Initially::Never
@@ -214,11 +264,13 @@ pub async fn start_services(
             Initially::Idle
         }
     });
+
     mikros_rt::log!(
         Info,
         "read {} more service manifests from the root file system",
         added.len()
     );
+
     for &i in plan.start.iter().filter(|&&i| i >= first) {
         if supervisor.dir.is_disabled(&all[i].name) {
             mikros_rt::log!(Info, "service {} is disabled", all[i].name);

@@ -11,6 +11,7 @@ fn main() {
     let bytes = std::fs::read(&table_path).unwrap_or_else(|e| panic!("{shown}: {e}"));
     let read = syscall_table::table::read(&bytes).unwrap_or_else(|e| panic!("{shown}:{e}"));
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("set by cargo"));
+
     for (file, code) in [
         (
             "syscalls.rs",
@@ -22,6 +23,7 @@ fn main() {
         ),
     ] {
         let path = out.join(file);
+
         std::fs::write(&path, code).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
 }

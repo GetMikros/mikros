@@ -22,6 +22,7 @@ pub struct Framebuffer {
     pub phys_base: u64,
     pub size: u64,
     pub width: u32,
+
     pub height: u32,
     pub stride: u32,
     pub format: u32,
@@ -48,6 +49,7 @@ pub struct Startup {
     pub log: Handle,
     pub budget: Handle,
     pub clock_page: Handle,
+
     pub framebuffer: Option<Framebuffer>,
     pub firmware_table_phys: u64,
     pub boot_image_size: u64,
@@ -72,6 +74,7 @@ impl Startup {
             .iter()
             .map(|e| MemoryRange {
                 phys_start: u64_at(e, 0),
+
                 page_count: u64_at(e, 8),
                 kind: u32_at(e, 16),
             })
@@ -100,6 +103,7 @@ fn decode(bytes: &'static [u8], handles: &[Handle]) -> Option<Startup> {
     }
     let flags = u32_at(bytes, 0x04);
     let has_framebuffer = flags & FRAMEBUFFER_PRESENT != 0;
+
     if handles.len() != FIXED_HANDLES + usize::from(has_framebuffer) {
         return None;
     }
@@ -110,12 +114,14 @@ fn decode(bytes: &'static [u8], handles: &[Handle]) -> Option<Startup> {
         return None;
     }
     let memory_map = range(bytes, map_offset, map_len)?;
+
     let framebuffer = has_framebuffer.then(|| Framebuffer {
         memory: handles[FIXED_HANDLES],
         phys_base: u64_at(bytes, 0x10),
         size: u64_at(bytes, 0x18),
         width: u32_at(bytes, 0x20),
         height: u32_at(bytes, 0x24),
+
         stride: u32_at(bytes, 0x28),
         format: u32_at(bytes, 0x2C),
         red_mask: u32_at(bytes, 0x30),
@@ -123,6 +129,7 @@ fn decode(bytes: &'static [u8], handles: &[Handle]) -> Option<Startup> {
         blue_mask: u32_at(bytes, 0x38),
         reserved_mask: u32_at(bytes, 0x3C),
     });
+
     Some(Startup {
         process: handles[0],
         thread: handles[1],
@@ -132,6 +139,7 @@ fn decode(bytes: &'static [u8], handles: &[Handle]) -> Option<Startup> {
         budget: handles[5],
         clock_page: handles[6],
         framebuffer,
+
         firmware_table_phys: u64_at(bytes, 0x08),
         boot_image_size: u64_at(bytes, 0x40),
         arch: u32_at(bytes, 0x58),
@@ -173,7 +181,9 @@ pub(crate) fn receive(bootstrap: Handle) -> Option<&'static Startup> {
             &mut *BUFFERS.startup.get(),
         )
     };
+
     let (mut len, mut count) = (0u64, 0u64);
+
     // SAFETY: the pointers and capacities describe the buffers above.
     let status = unsafe {
         sys::channel_read(
@@ -186,6 +196,7 @@ pub(crate) fn receive(bootstrap: Handle) -> Option<&'static Startup> {
             &mut count,
         )
     };
+
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(bootstrap) };
     if status != crate::OK {
@@ -193,6 +204,7 @@ pub(crate) fn receive(bootstrap: Handle) -> Option<&'static Startup> {
     }
     let received = &handles[..count as usize];
     let bytes: &'static [u8] = &bytes[..len as usize];
+
     let Some(decoded) = decode(bytes, received) else {
         for &h in received {
             // SAFETY: closing takes no pointers.

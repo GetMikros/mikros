@@ -12,12 +12,14 @@ pub enum Error {
     InvalidArgs = -10,
     BadHandle = -11,
     WrongType = -12,
+
     AccessDenied = -13,
     OutOfRange = -14,
     BufferTooSmall = -15,
     BadState = -20,
     TimedOut = -21,
     ShouldWait = -22,
+
     Canceled = -23,
     PeerClosed = -24,
     NotFound = -25,

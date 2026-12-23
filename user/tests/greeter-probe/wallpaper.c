@@ -101,6 +101,7 @@ static const struct wl_buffer_listener buffer_listener = {.release = release};
 /* Fills the `size` bytes at `pixels` from `file`, or with the test colour
  * without one: 0 on success. */
 static int fill(uint32_t *pixels, size_t size, const char *file)
+
 {
 	if (!file) {
 		for (size_t i = 0; i < size / 4; i++)
@@ -110,6 +111,7 @@ static int fill(uint32_t *pixels, size_t size, const char *file)
 	int fd = open(file, O_RDONLY);
 	if (fd < 0)
 		return -1;
+
 	size_t at = 0;
 	while (at < size) {
 		ssize_t n = read(fd, (uint8_t *)pixels + at, size - at);
@@ -128,6 +130,7 @@ int wallpaper(const char *file)
 	int fd = channel == 0 ? -1 : mikros_fd_from_handle(channel, KIND_CHANNEL);
 	struct wl_display *display = fd < 0 ? NULL : wl_display_connect_to_fd(fd);
 	if (!display)
+
 		return 80;
 	struct wl_registry *registry = wl_display_get_registry(display);
 	wl_registry_add_listener(registry, &registry_listener, &w);
@@ -144,6 +147,7 @@ int wallpaper(const char *file)
 	if (memory < 0 || ftruncate(memory, (off_t)size) != 0 ||
 	    fcntl(memory, F_ADD_SEALS, F_SEAL_SHRINK) != 0)
 		return 83;
+
 	uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, memory, 0);
 	if (pixels == MAP_FAILED)
 		return 84;
@@ -158,6 +162,7 @@ int wallpaper(const char *file)
 	mikros_shell_v1_set_wallpaper(w.shell, w.output, buffer);
 	if (wl_display_roundtrip(display) < 0)
 		return 86;
+
 	close(memory);
 	if (!w.released)
 		return 87;

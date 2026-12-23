@@ -10,6 +10,7 @@ use crate::driver::work::blocking;
 use crate::linux::node::{
     Attributes as BtrfsAttributes, Kind, MODE_DIRECTORY, MODE_SYMLINK, MODE_TYPE, Node as BtrfsNode,
 };
+
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -61,6 +62,7 @@ impl Connection {
         {
             return Ok(Some(booted.clone()));
         }
+
         let found = match dir.node.lookup_cached(name.as_bytes()) {
             Err(EAGAIN) => {
                 let node = dir.node.clone();
@@ -69,6 +71,7 @@ impl Connection {
             }
             found => found,
         };
+
         match found {
             Ok(node) => Ok(Some(self.fs.open(node, dir.key, name)?)),
             Err(ENOENT) => Ok(None),
@@ -87,15 +90,18 @@ impl Connection {
         name: &str,
     ) -> Result<Option<(Rc<Open>, String)>, Error> {
         let booted = dir.key == self.fs.root.key && self.fs.booted.is_some();
+
         if booted && mikros_casefold::equal(fs::BOOTED, name) {
             let found = self.lookup(dir, fs::BOOTED).await?;
             return Ok(found.map(|open| (open, String::from(fs::BOOTED))));
         }
+
         let node = dir.node.clone();
         let wanted = String::from(name);
         let found = blocking(&self.fs.reactor, move || {
             folded_entry(&node, &wanted, booted)
         });
+
         match found.await.map_err(error)? {
             Some(entry) => {
                 let open = self.lookup(dir, &entry).await?;
@@ -115,6 +121,7 @@ impl Connection {
     ) -> Result<Option<(Rc<Open>, String)>, Error> {
         match self.lookup(dir, name).await? {
             Some(open) => Ok(Some((open, String::from(name)))),
+
             None if self.folded => self.lookup_folded(dir, name).await,
             None => Ok(None),
         }
@@ -144,9 +151,11 @@ impl Connection {
     async fn resolve(&self, path: &str, flags: OpenFlags) -> Result<Resolved, Error> {
         let reached = |open: &Rc<Open>| Reached {
             node: open.node.clone(),
+
             key: open.key,
             found: None,
         };
+
         let walk = Walk {
             start: reached(&self.open),
             root: self.fs.root.key,
@@ -154,6 +163,7 @@ impl Connection {
             path: String::from(path),
             flags,
         };
+
         let (walked, named) = match walk.run(true)? {
             (Walked::Uncached, _) => blocking(&self.fs.reactor, move || walk.run(false)).await?,
             done => done,
@@ -161,6 +171,7 @@ impl Connection {
         for (key, dir, name) in &named {
             self.fs.note_name(*key, *dir, name);
         }
+
         Ok(match walked {
             Walked::Node(node) => Resolved::Node(self.reopen(node)),
             Walked::Missing { parent, name } => Resolved::Missing {
@@ -193,6 +204,7 @@ impl Connection {
         }
         self.directory()?;
         let want_dir = q.flags.contains(OpenFlags::DIRECTORY) || q.path.ends_with('/');
+
         let open = match self.resolve(&q.path, q.flags).await? {
             Resolved::Redirect(target) => {
                 return Ok(NodeOpenResponse {
@@ -200,6 +212,7 @@ impl Connection {
                     redirect: Some(target),
                 });
             }
+
             Resolved::Missing { parent, name } if q.flags.contains(OpenFlags::CREATE) => {
                 self.require_write()?;
                 self.allowed(&parent, Rights::WRITE)?;
@@ -210,6 +223,7 @@ impl Connection {
                     true => Kind::Directory,
                     false => Kind::File,
                 };
+
                 let node = parent
                     .node
                     .create(name.as_bytes(), kind, q.mode & MODE_BITS)
@@ -220,6 +234,7 @@ impl Connection {
                     .notify(parent.key, &[event(WatchKind::Created, 0, &name)]);
                 self.fs.open(node, parent.key, &name)?
             }
+
             Resolved::Missing { .. } => return Err(Error::NotFound),
             Resolved::Node(open) if q.flags.contains(OpenFlags::CREATE | OpenFlags::EXCLUSIVE) => {
                 let booted = self.fs.booted.as_ref().is_some_and(|u| u.key == open.key);
@@ -231,6 +246,7 @@ impl Connection {
             }
             Resolved::Node(open) => open,
         };
+
         let r#type = fs::node_type(open.attributes()?.mode);
         if want_dir && r#type != NodeType::Directory {
             return Err(Error::NotDirectory);
@@ -238,13 +254,18 @@ impl Connection {
         if r#type == NodeType::Socket {
             return Err(Error::Invalid);
         }
+
         if q.flags.contains(OpenFlags::TRUNCATE) && r#type == NodeType::File {
             self.require_write()?;
             self.allowed(&open, Rights::WRITE)?;
+            if self.fs.busy_for_change(&open) {
+                return Err(Error::Busy);
+            }
             self.fs.resized(&open, Some(0));
             open.node.truncate(0).map_err(error)?;
             self.fs.changed(&open, WatchKind::Modified);
         }
+
         let append = q.flags.contains(OpenFlags::APPEND);
         let folded = q.flags.contains(OpenFlags::CASE_INSENSITIVE);
         self.fs
@@ -264,6 +285,7 @@ impl Connection {
     ) -> Result<NodeReadDirectoryResponse, Error> {
         self.allowed(&self.open, Rights::READ)?;
         self.directory()?;
+
         let mut found: Vec<(String, u64, u32)> = Vec::new();
         let root = self.open.key == self.fs.root.key;
         // The root's `system` comes first, and hides any of the subvolume's.
@@ -273,15 +295,18 @@ impl Connection {
         {
             found.push((String::from(fs::BOOTED), booted.key.1, DT_DIR));
         }
+
         let hide_booted = root && self.fs.booted.is_some();
         let node = self.open.node.clone();
         let read = blocking(&self.fs.reactor, move || {
             let mut next = cookie;
+
             node.read_dir(&mut next, |name, inode, kind| {
                 if found.len() == ENTRIES_MAX {
                     return false;
                 }
                 let hidden = hide_booted && name == fs::BOOTED.as_bytes();
+
                 if name != b"." && name != b".." && !hidden {
                     let name = String::from_utf8_lossy(name).into_owned();
                     found.push((name, inode, kind));
@@ -290,12 +315,14 @@ impl Connection {
             })
             .map(|_| (found, next))
         });
+
         let (found, next) = read.await.map_err(error)?;
         let looked = match attributes {
             true => self.entry_attributes(&found).await?,
             false => Vec::new(),
         };
         let mut entries = Vec::with_capacity(found.len());
+
         for (at, (name, inode, kind)) in found.into_iter().enumerate() {
             let attrs = match attributes {
                 true => match &looked[at] {
@@ -305,6 +332,7 @@ impl Connection {
                 },
                 false => None,
             };
+
             entries.push(DirEntry {
                 name,
                 r#type: match kind {
@@ -313,6 +341,7 @@ impl Connection {
                     DT_SOCK => NodeType::Socket,
                     _ => NodeType::File,
                 },
+
                 inode,
                 attributes: attrs,
             });
@@ -331,6 +360,7 @@ impl Connection {
         let root = self.open.key == self.fs.root.key;
         let mut looked: Vec<Option<BtrfsAttributes>> = found.iter().map(|_| None).collect();
         let mut missed = Vec::new();
+
         for (at, (name, _, _)) in found.iter().enumerate() {
             if root
                 && name == fs::BOOTED
@@ -339,6 +369,7 @@ impl Connection {
                 looked[at] = Some(booted.attributes()?);
                 continue;
             }
+
             match self.open.node.lookup_cached(name.as_bytes()) {
                 Ok(node) => looked[at] = Some(node.attributes().map_err(error)?),
                 Err(ENOENT) => {}
@@ -346,6 +377,7 @@ impl Connection {
                 Err(e) => return Err(error(e)),
             }
         }
+
         if missed.is_empty() {
             return Ok(looked);
         }
@@ -358,6 +390,7 @@ impl Connection {
             }
             read
         });
+
         for (at, attributes) in read.await {
             match attributes {
                 Ok(attributes) => looked[at] = Some(attributes),
@@ -412,6 +445,7 @@ enum Walked {
         parent: Reached,
         name: String,
     },
+
     Redirect(String),
     /// A walk from the dentry cache alone met a name that the cache does
     /// not know, a link to follow or a name to find under case folding,
@@ -442,6 +476,7 @@ impl Walk {
         let mut stack = vec![self.start.clone()];
         let mut named = Vec::new();
         let mut followed = 0;
+
         while let Some(name) = rest.pop() {
             let at = stack.last().expect("the stack holds the start").clone();
             match name.as_str() {
@@ -453,9 +488,11 @@ impl Walk {
                 }
                 _ => {}
             }
+
             if at.node.attributes().map_err(error)?.mode & MODE_TYPE != MODE_DIRECTORY {
                 return Err(Error::NotDirectory);
             }
+
             let found = match self.child(&at, &name, cached)? {
                 Step::Found(node) => Some(node),
                 Step::Uncached => return Ok((Walked::Uncached, named)),
@@ -468,12 +505,14 @@ impl Walk {
                 },
                 Step::Missing => None,
             };
+
             let Some(node) = found else {
                 if rest.is_empty() {
                     return Ok((Walked::Missing { parent: at, name }, named));
                 }
                 return Err(Error::NotFound);
             };
+
             if let Some((dir, found_as)) = &node.found {
                 named.push((node.key, *dir, found_as.clone()));
             }
@@ -482,6 +521,7 @@ impl Walk {
                 stack.push(node);
                 continue;
             }
+
             if cached {
                 return Ok((Walked::Uncached, named));
             }
@@ -490,6 +530,7 @@ impl Walk {
                 return Err(Error::Loop);
             }
             let target = read_target(&node.node)?;
+
             if stays_within(stack.len() - 1, &target) {
                 rest.extend(
                     target
@@ -500,6 +541,7 @@ impl Walk {
                 );
                 continue;
             }
+
             let mut redirect = target;
             for c in rest.iter().rev() {
                 redirect.push('/');
@@ -507,6 +549,7 @@ impl Walk {
             }
             return Ok((Walked::Redirect(redirect), named));
         }
+
         let end = stack.pop().expect("the stack holds the start");
         Ok((Walked::Node(end), named))
     }
@@ -520,10 +563,12 @@ impl Walk {
         {
             return Ok(Step::Found(booted.clone()));
         }
+
         let found = match cached {
             true => at.node.lookup_cached(name.as_bytes()),
             false => at.node.lookup(name.as_bytes()),
         };
+
         match found {
             Ok(node) => {
                 let key = fs::key(&node)?;
@@ -533,6 +578,7 @@ impl Walk {
                     found: Some((at.key, String::from(name))),
                 }))
             }
+
             Err(ENOENT) => Ok(Step::Missing),
             Err(EAGAIN) => Ok(Step::Uncached),
             Err(e) => Err(error(e)),
@@ -547,6 +593,7 @@ impl Walk {
             true => Some(String::from(fs::BOOTED)),
             false => folded_entry(&at.node, name, booted).map_err(error)?,
         };
+
         let Some(entry) = entry else {
             return Ok(None);
         };
@@ -567,12 +614,15 @@ fn folded_entry(
     booted: bool,
 ) -> Result<Option<String>, i32> {
     let mut cookie = 0;
+
     loop {
         let mut found = None;
         let mut seen = false;
+
         node.read_dir(&mut cookie, |entry, _, _| {
             seen = true;
             let hidden = booted && entry == fs::BOOTED.as_bytes();
+
             if entry != b"."
                 && entry != b".."
                 && !hidden
@@ -584,6 +634,7 @@ fn folded_entry(
             }
             true
         })?;
+
         if found.is_some() || !seen {
             return Ok(found);
         }
@@ -597,6 +648,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
         return false;
     }
     let mut depth = depth as isize;
+
     for c in target.split('/') {
         match c {
             "" | "." => {}
@@ -606,6 +658,7 @@ fn stays_within(depth: usize, target: &str) -> bool {
                     return false;
                 }
             }
+
             _ => depth += 1,
         }
     }
@@ -619,6 +672,7 @@ fn components(path: &str) -> Result<Vec<String>, Error> {
     }
     let path = path.strip_suffix('/').unwrap_or(path);
     let mut parts = Vec::new();
+
     for part in path.split('/') {
         match part {
             "" => return Err(Error::Invalid),

@@ -18,6 +18,7 @@ fn echo(channel: Handle) -> Result {
     // SAFETY: the pointer and length describe part of `reply`.
     let status = unsafe { sys::mem_read(mem, 0, reply[6..].as_mut_ptr(), 16) };
     check("reading the received memory object", status)?;
+
     // SAFETY: the pointers and lengths describe `reply` and `request`.
     let status = unsafe {
         sys::channel_write(

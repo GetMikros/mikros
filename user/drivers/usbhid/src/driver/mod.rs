@@ -4,6 +4,7 @@
 //! whose length the interface's HID descriptor gives, selects the report
 //! protocol on boot interfaces, sends SET_IDLE with duration 0 to
 //! keyboards, ignoring a stall, and publishes an input device for each
+
 //! keyboard, mouse and pointer application collection. It then keeps
 //! interrupt IN transfers queued on the interface's input endpoint and
 //! turns each report into events for the devices. `SetLeds` sends the
@@ -22,6 +23,7 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use mikros_evdev::{Event, group};
 use mikros_inputdev::{Backend, InputDevice};
+
 use mikros_rt::exec::{Executor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
@@ -75,6 +77,7 @@ impl Backend for Leds {
             .led_report(leds)
             .ok_or(Status::NotSupported)?;
         let bus = self.hid.bus.borrow().clone();
+
         match self.hid.output {
             Some(endpoint) => crate::driver::usb::interrupt_out(&bus, endpoint, report).await,
             None => {
@@ -95,6 +98,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let Ok(mut managed) = received else {
         return PANIC_EXIT_CODE;
     };
+
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
     let Some(at) = managed
@@ -107,15 +111,18 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let end = ServerEnd::new(managed.handles.remove(at).handle);
     let server = DriverAsyncServer::new(end, reactor.clone());
     let mut running: Option<(Rc<Hid>, DeviceManagerAsyncClient)> = None;
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(request, responder) => {
                     if running.is_some() {
                         let _ = responder.reply(s, Err(Status::BadState));
                         continue;
                     }
+
                     match start(request, &reactor, &spawner).await {
                         Ok(r) => {
                             running = Some(r);
@@ -124,10 +131,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(request, responder) => match &running {
                     Some((hid, _)) => {
                         let bus = ClientEnd::<Interface>::new(request.bus);
@@ -138,6 +147,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     }
                     None => responder.reply(s, Err(Status::BadState)),
                 },
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -149,6 +159,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 }
             };
         }
+
         PANIC_EXIT_CODE
     })
 }
@@ -169,11 +180,13 @@ fn device_info(info: &InterfaceInfo, application: Application, device: &Device) 
         Application::Mouse => "mouse",
         Application::Pointer => "pointer",
     };
+
     let mut name: String = match info.product.is_empty() {
         true => format!("USB {kind}"),
         false => format!("{} {kind}", info.product),
     };
     name.truncate(name.floor_char_boundary(128));
+
     DeviceInfo {
         name,
         bus: Bus::Usb,
@@ -183,6 +196,7 @@ fn device_info(info: &InterfaceInfo, application: Application, device: &Device) 
         event_types: c.event_types,
         keys: c.keys,
         relative_axes: c.relative_axes,
+
         absolute_axes: c
             .absolute_axes
             .iter()
@@ -193,6 +207,7 @@ fn device_info(info: &InterfaceInfo, application: Application, device: &Device) 
                 resolution: 0,
             })
             .collect(),
+
         leds: c.leds,
     }
 }
@@ -207,6 +222,7 @@ async fn start(
         ClientEnd::new(bus),
         reactor.clone(),
     ));
+
     let info = match bus.get_info().await {
         Ok(reply) => reply.info,
         Err(_) => return Err(Status::PeerClosed),
@@ -215,6 +231,7 @@ async fn start(
         Ok(reply) => reply.data,
         Err(_) => return Err(Status::PeerClosed),
     };
+
     let number = info.number;
     let len =
         crate::driver::usb::report_descriptor_len(&configuration, number).ok_or_else(|| {
@@ -223,6 +240,7 @@ async fn start(
         })?;
     let input = endpoint(&info, true).ok_or(Status::NotSupported)?;
     let bytes = crate::driver::usb::report_descriptor(&bus, number, len).await?;
+
     if info.subclass == BOOT {
         crate::driver::usb::set_report_protocol(&bus, number).await?;
     }
@@ -231,6 +249,7 @@ async fn start(
         Status::NotSupported
     })?;
     let applications = mapping::applications(&parsed);
+
     if applications
         .iter()
         .any(|&(_, a)| a == Application::Keyboard)
@@ -238,6 +257,7 @@ async fn start(
         // A device that does not support idle rates stalls the request.
         let _ = crate::driver::usb::set_idle(&bus, number).await;
     }
+
     let hid = Rc::new(Hid {
         bus: RefCell::new(bus),
         generation: Cell::new(0),
@@ -249,6 +269,7 @@ async fn start(
         devices: RefCell::new(Vec::new()),
     });
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
+
     for (at, application) in applications {
         let device = Rc::new(RefCell::new(Device::new(&parsed, at)));
         let device_info = device_info(&info, application, &device.borrow());
@@ -256,6 +277,7 @@ async fn start(
             hid: hid.clone(),
             device: device.clone(),
         };
+
         let input = InputDevice::new(device_info, leds, reactor.clone());
         input.publish(&manager, spawner).await?;
         mikros_rt::log!(
@@ -264,6 +286,7 @@ async fn start(
         );
         hid.devices.borrow_mut().push((device, input));
     }
+
     spawner.spawn(read(hid.clone()));
     Ok((hid, manager))
 }
@@ -275,11 +298,13 @@ async fn read(hid: Rc<Hid>) {
     hid.generation.set(generation);
     let bus = hid.bus.borrow().clone();
     let reader = hid.clone();
+
     let status = crate::driver::usb::poll(bus, hid.input, hid.input_len, move |report| {
         if reader.generation.get() != generation {
             return;
         }
         let timestamp = mikros_rt::objects::now();
+
         for (device, input) in reader.devices.borrow().iter() {
             let events = device.borrow_mut().decode(&report);
             if !events.is_empty() {
@@ -291,6 +316,7 @@ async fn read(hid: Rc<Hid>) {
         }
     })
     .await;
+
     if hid.generation.get() == generation {
         mikros_rt::log!(
             Warning,

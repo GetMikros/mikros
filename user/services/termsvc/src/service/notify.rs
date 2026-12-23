@@ -13,6 +13,7 @@ impl Notify {
     /// Completes after the next `notify`.
     pub async fn changed(&self) {
         let mut waiting = false;
+
         poll_fn(|cx| {
             if waiting {
                 return Poll::Ready(());

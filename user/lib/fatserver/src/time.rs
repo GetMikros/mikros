@@ -50,6 +50,7 @@ impl Clock {
         zoneinfo: Option<NodeClient>,
     ) -> Clock {
         let clock = connect(directory);
+
         Clock {
             name,
             page: clock.as_ref().and_then(|c| time_page(c, process)),
@@ -69,6 +70,7 @@ impl Clock {
             // process runs.
             unsafe { core::ptr::read_volatile(at as *const u64) }
         };
+
         let offset = loop {
             let before = read(page) as u32;
             fence(Ordering::Acquire);
@@ -94,6 +96,7 @@ impl Clock {
         {
             return local.clone();
         }
+
         let local = match self.rules(&name) {
             Some(rules) => {
                 mikros_rt::log!(
@@ -103,6 +106,7 @@ impl Clock {
                 );
                 Local::zone(rules)
             }
+
             None => {
                 mikros_rt::log!(
                     Error,
@@ -130,6 +134,7 @@ impl Clock {
             return None;
         }
         let deadline = monotonic().saturating_add(CALL_NS);
+
         let (node, server) = endpoints::<Node>().ok()?;
         let opened = dir.open(name.into(), OpenFlags(0), 0, Rights::READ, server, deadline);
         if !matches!(opened, Ok(Ok(_))) {
@@ -137,12 +142,14 @@ impl Clock {
         }
         let file = NodeClient::new(node);
         let mut bytes = Vec::new();
+
         loop {
             let data = file
                 .read(bytes.len() as u64, READ_MAX, deadline)
                 .ok()?
                 .ok()?
                 .data;
+
             if data.is_empty() {
                 break;
             }
@@ -151,6 +158,7 @@ impl Clock {
                 return None;
             }
         }
+
         mikros_tz::Zone::parse(&bytes).ok()
     }
 }
@@ -190,6 +198,7 @@ pub fn zoneinfo(namespace: &mut Vec<NamespaceEntry>) -> Option<NodeClient> {
         return Some(dir);
     }
     let (node, server) = endpoints::<Node>().ok()?;
+
     let opened = dir.open(
         rest.into(),
         OpenFlags::DIRECTORY,

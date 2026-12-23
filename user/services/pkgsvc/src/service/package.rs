@@ -9,6 +9,7 @@
 use super::{FOREVER, Given};
 use mikros_mika::format::{Entry, Kind, Package};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
+
 use mikros_rt::interfaces::mikros::fs::{
     Attributes, DirEntry, Error, FilesystemInfo, MemoryFlags, Node, NodeAccessResponse,
     NodeCloneResponse, NodeGetAttributesResponse, NodeGetMemoryObjectResponse, NodeOpenRequest,
@@ -27,6 +28,7 @@ const RX: Rights = Rights(Rights::READ.0 | Rights::EXECUTE.0);
 const ENTRIES_MAX: usize = 32;
 const READ_MAX: usize = 32768;
 const PAGE: u64 = 4096;
+
 /// Handle rights of the memory objects handed out.
 const DUPLICATE: u32 = 1 << 0;
 const TRANSFER: u32 = 1 << 1;
@@ -71,9 +73,11 @@ impl Opened {
         if path.is_empty() {
             return Some(Found::Folder);
         }
+
         match self.package.find(path) {
             Some(entry) if entry.kind == Kind::Folder => Some(Found::Folder),
             Some(entry) => Some(Found::Entry(entry)),
+
             // A folder that only the paths below it name.
             None => {
                 let prefix = format!("{path}/");
@@ -94,6 +98,7 @@ impl Opened {
             false => format!("{path}/"),
         };
         let mut names = BTreeSet::new();
+
         for entry in &self.package.entries {
             let Some(rest) = entry.path.strip_prefix(&prefix) else {
                 continue;
@@ -102,6 +107,7 @@ impl Opened {
                 Some((name, _)) => (name, true),
                 None => (rest, false),
             };
+
             let kind = match (below, entry.kind) {
                 (true, _) | (false, Kind::Folder) => NodeType::Directory,
                 (false, Kind::File) => NodeType::File,
@@ -109,6 +115,7 @@ impl Opened {
             };
             names.insert((String::from(name), kind_order(kind)));
         }
+
         names
             .into_iter()
             .map(|(name, kind)| (name, node_type(kind)))
@@ -129,6 +136,7 @@ impl Opened {
         let count = (count as usize)
             .min(READ_MAX)
             .min((entry.size - offset) as usize);
+
         if entry.compressed {
             let contents = self.contents(entry)?;
             return Ok(contents[offset as usize..offset as usize + count].to_vec());
@@ -143,10 +151,15 @@ impl Opened {
     /// A memory object of `entry`, executable when `execute`: a clone of
     /// the package file's for a file that is not compressed and lies on
     /// its pages, and otherwise a new object with its contents.
-    fn memory(&self, entry: &Entry, execute: bool) -> Result<OwnedHandle, Error> {
-        let rights =
-            DUPLICATE | TRANSFER | READ | MAP | INSPECT | if execute { EXECUTE } else { 0 };
+    fn memory(&self, entry: &Entry, read: bool, execute: bool) -> Result<OwnedHandle, Error> {
+        let rights = DUPLICATE
+            | TRANSFER
+            | MAP
+            | INSPECT
+            | if read { READ } else { 0 }
+            | if execute { EXECUTE } else { 0 };
         let len = entry.size.next_multiple_of(PAGE).max(PAGE);
+
         if !entry.compressed && entry.data_offset.is_multiple_of(PAGE) {
             let package = self.package_memory()?;
             if let Some((mem, executable)) = package.as_ref()
@@ -156,6 +169,7 @@ impl Opened {
                 // SAFETY: the out pointer is valid for the call.
                 let status =
                     unsafe { sys::mem_clone(mem.raw(), 0, entry.data_offset, len, &mut raw) };
+
                 if status == mikros_rt::OK {
                     // SAFETY: the kernel just made the handle for us.
                     let clone = unsafe { OwnedHandle::from_raw(raw) };
@@ -163,6 +177,7 @@ impl Opened {
                 }
             }
         }
+
         let contents = self.contents(entry)?;
         let mut raw = 0;
         // SAFETY: the out pointer is valid for the call.
@@ -171,6 +186,7 @@ impl Opened {
         }
         // SAFETY: the kernel just made the handle for us.
         let mem = unsafe { OwnedHandle::from_raw(raw) };
+
         // SAFETY: the pointer describes `contents`.
         let written =
             unsafe { sys::mem_write(mem.raw(), 0, contents.as_ptr(), contents.len() as u64) };
@@ -188,6 +204,7 @@ impl Opened {
         &self,
     ) -> Result<std::sync::MutexGuard<'_, Option<(OwnedHandle, bool)>>, Error> {
         let mut memory = self.memory.lock().map_err(|_| Error::Io)?;
+
         if memory.is_none() {
             let file = self.file.lock().map_err(|_| Error::Io)?;
             let ask = |flags| match file.0.get_memory_object(flags, FOREVER) {
@@ -199,6 +216,7 @@ impl Opened {
                 None => ask(MemoryFlags(0)).map(|mem| (mem, false)),
             };
         }
+
         Ok(memory)
     }
 }
@@ -239,6 +257,7 @@ fn attributes(found: &Found<'_>, inode: u64) -> Attributes {
         Found::Entry(e) if e.executable() => (NodeType::File, 0o555, e.size),
         Found::Entry(e) => (NodeType::File, 0o444, e.size),
     };
+
     Attributes {
         r#type,
         mode,
@@ -246,6 +265,7 @@ fn attributes(found: &Found<'_>, inode: u64) -> Attributes {
         size,
         allocated: size,
         links: 1,
+
         inode,
         created: 0,
         modified: 0,
@@ -259,6 +279,7 @@ fn attributes(found: &Found<'_>, inode: u64) -> Attributes {
 /// root.
 fn resolve(from: &str, path: &str) -> Option<String> {
     let mut parts: Vec<&str> = from.split('/').filter(|p| !p.is_empty()).collect();
+
     for part in path.split('/') {
         match part {
             "" | "." => {}
@@ -291,6 +312,7 @@ fn open(
         return Err(read_only(q.rights));
     }
     let path = resolve(from, &q.path).ok_or(Error::NotFound)?;
+
     let r#type = match opened.find(&path).ok_or(Error::NotFound)? {
         Found::Folder => NodeType::Directory,
         Found::Entry(entry) if entry.kind == Kind::Symlink => {
@@ -302,10 +324,12 @@ fn open(
                     redirect: Some(target),
                 });
             }
+
             NodeType::Symlink
         }
         Found::Entry(_) => NodeType::File,
     };
+
     if r#type != NodeType::Directory && q.flags.contains(OpenFlags::DIRECTORY) {
         return Err(Error::NotDirectory);
     }
@@ -324,6 +348,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
     let Some(found) = opened.find(&path) else {
         return;
     };
+
     let inode = opened
         .package
         .entries
@@ -336,6 +361,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
     };
     let file = entry.filter(|e| e.kind == Kind::File);
     let mut cursor = 0u64;
+
     while let Ok(request) = server.next(FOREVER) {
         let s = &server;
         // A reply that cannot be sent means that the client went away,
@@ -347,6 +373,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     attributes: attributes(&found, inode),
                 }),
             ),
+
             R::Clone(q, r) => match rights.contains(q.rights) {
                 true => {
                     spawn(opened.clone(), q.node, path.clone(), q.rights);
@@ -359,6 +386,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                 spawn(opened.clone(), q.node, path.clone(), rights);
                 r.reply(s, Ok(NodeRestrictResponse {}))
             }
+
             R::Sync(_, r) => r.reply(s, Ok(NodeSyncResponse {})),
             R::QueryFilesystem(_, r) => r.reply(
                 s,
@@ -366,6 +394,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     info: FilesystemInfo {
                         r#type: "package".into(),
                         block_size: PAGE as u32,
+
                         total_bytes: 0,
                         free_bytes: 0,
                         read_only: true,
@@ -374,14 +403,17 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     },
                 }),
             ),
+
             R::Open(q, r) => match entry {
                 Some(_) => r.reply(s, Err(Error::NotDirectory)),
                 None => r.reply(s, open(opened, &path, rights, q)),
             },
+
             R::ReadDirectory(q, r) => {
                 let listed = match (entry, rights.contains(Rights::READ)) {
                     (Some(_), _) => Err(Error::NotDirectory),
                     (None, false) => Err(Error::AccessDenied),
+
                     (None, true) => {
                         let entries: Vec<DirEntry> = opened
                             .names(&path)
@@ -391,17 +423,20 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                             .take(ENTRIES_MAX)
                             .map(|(i, (name, r#type))| DirEntry {
                                 name,
+
                                 r#type,
                                 inode: i as u64 + 2,
                                 attributes: None,
                             })
                             .collect();
+
                         let next = q.cookie + entries.len() as u64;
                         Ok(NodeReadDirectoryResponse { entries, next })
                     }
                 };
                 r.reply(s, listed)
             }
+
             R::Read(q, r) => r.reply(
                 s,
                 match file {
@@ -411,6 +446,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     None => Err(Error::IsDirectory),
                 },
             ),
+
             R::ReadNext(q, r) => r.reply(
                 s,
                 match file {
@@ -421,6 +457,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     None => Err(Error::IsDirectory),
                 },
             ),
+
             R::Seek(q, r) => r.reply(
                 s,
                 match file {
@@ -431,6 +468,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                             SeekOrigin::End => Some(e.size as i64),
                             SeekOrigin::Unknown(_) => None,
                         };
+
                         match base
                             .and_then(|base| base.checked_add(q.offset))
                             .filter(|at| *at >= 0)
@@ -442,9 +480,11 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                             None => Err(Error::Invalid),
                         }
                     }
+
                     None => Err(Error::Invalid),
                 },
             ),
+
             R::ReadLink(_, r) => r.reply(
                 s,
                 match entry.filter(|e| e.kind == Kind::Symlink) {
@@ -455,9 +495,16 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     None => Err(Error::Invalid),
                 },
             ),
+
             R::GetMemoryObject(q, r) => r.reply(
                 s,
                 match file {
+                    Some(_)
+                        if !rights.contains(Rights::READ) && !rights.contains(Rights::EXECUTE) =>
+                    {
+                        Err(Error::AccessDenied)
+                    }
+
                     Some(_) if q.flags.contains(MemoryFlags::WRITE) => Err(read_only(rights)),
                     Some(_)
                         if q.flags.contains(MemoryFlags::EXECUTE)
@@ -465,19 +512,26 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
                     {
                         Err(Error::AccessDenied)
                     }
+
                     Some(e) => opened
-                        .memory(e, q.flags.contains(MemoryFlags::EXECUTE))
+                        .memory(
+                            e,
+                            rights.contains(Rights::READ),
+                            q.flags.contains(MemoryFlags::EXECUTE),
+                        )
                         .map(|memory| NodeGetMemoryObjectResponse { memory }),
                     None => Err(Error::IsDirectory),
                 },
             ),
             R::GetRevocableMemoryObject(_, r) => r.reply(s, Err(Error::NotSupported)),
+
             R::GetAcl(_, r) => r.reply(s, Err(Error::NotSupported)),
             // Without lists, the connection's rights alone decide.
             R::Access(_, r) => r.reply(s, Ok(NodeAccessResponse { rights })),
             R::Lock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Unlock(_, r) => r.reply(s, Err(Error::NotSupported)),
             R::Watch(_, r) => r.reply(s, Err(Error::NotSupported)),
+
             R::Unwatch(_, r) => r.reply(s, Err(Error::NotSupported)),
             // Everything that would change the package.
             R::Write(_, r) => r.reply(s, Err(read_only(rights))),
@@ -485,6 +539,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
             R::Append(_, r) => r.reply(s, Err(read_only(rights))),
             R::Truncate(_, r) => r.reply(s, Err(read_only(rights))),
             R::SetOwner(_, r) => r.reply(s, Err(read_only(rights))),
+
             R::SetAcl(_, r) => r.reply(s, Err(read_only(rights))),
             R::SetAttributes(_, r) => r.reply(s, Err(read_only(rights))),
             R::CloneRange(_, r) => r.reply(s, Err(read_only(rights))),
@@ -492,6 +547,7 @@ fn serve(opened: &Arc<Opened>, end: ServerEnd<Node>, path: String, rights: Right
             R::GetToken(_, r) => r.reply(s, Err(read_only(rights))),
             R::Rename(_, r) => r.reply(s, Err(read_only(rights))),
             R::Link(_, r) => r.reply(s, Err(read_only(rights))),
+
             R::CreateSymlink(_, r) => r.reply(s, Err(read_only(rights))),
             R::BindSocket(_, r) => r.reply(s, Err(read_only(rights))),
             R::ConnectSocket(_, r) => r.reply(s, Err(read_only(rights))),

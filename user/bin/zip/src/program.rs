@@ -25,6 +25,7 @@ impl Report for Told<'_> {
     fn did(&mut self, what: &str, name: &str, how: &str) {
         if !self.run.has("-q") {
             let name = self.paint.entry(name);
+
             let line = match how.is_empty() {
                 true => format!("{what:>8}: {name}\n"),
                 false => format!(
@@ -56,6 +57,7 @@ pub fn main() -> ExitCode {
     let archive = Path::new(&run.operands[0]);
     let paths = &run.operands[1..];
     let mut old: Option<(BufReader<File>, Directory)> = None;
+
     if archive.exists() {
         let opened =
             File::open(archive).map_err(|e| format!("cannot open {}: {e}", archive.display()));
@@ -65,10 +67,12 @@ pub fn main() -> ExitCode {
                 central::read(&mut file).map_err(|why| format!("{}: {why}", archive.display()))?;
             Ok((file, directory))
         });
+
         match read {
             Ok(read) => old = Some(read),
             Err(why) => {
                 told.error(&why);
+
                 return ExitCode::from(FAILURE);
             }
         }
@@ -79,6 +83,7 @@ pub fn main() -> ExitCode {
         ));
         return ExitCode::from(FAILURE);
     }
+
     let members = match run.has("-d") {
         true => Vec::new(),
         false => {
@@ -88,6 +93,7 @@ pub fn main() -> ExitCode {
                 links: run.has("-y"),
                 exclude: run.values("-x").iter().map(|p| Pattern::new(p)).collect(),
             };
+
             let key = fs::metadata(archive).ok().map(|m| (m.dev(), m.ino()));
             let members = update::gather(paths, &options, key, &mut told);
             if members.is_empty() && old.is_none() {
@@ -97,12 +103,14 @@ pub fn main() -> ExitCode {
             members
         }
     };
+
     let temporary = beside(archive);
     let made = OpenOptions::new()
         .write(true)
         .read(true)
         .create_new(true)
         .open(&temporary);
+
     let file = match made {
         Ok(file) => file,
         Err(e) => {
@@ -110,6 +118,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let out = BufWriter::with_capacity(64 * 1024, file);
     let written = match (&mut old, run.has("-d")) {
         (Some((from, directory)), true) => update::delete(out, from, directory, paths, &mut told),
@@ -120,10 +129,12 @@ pub fn main() -> ExitCode {
             args::level(&run),
             &mut told,
         ),
+
         (None, _) => {
             update::update::<_, BufReader<File>>(out, None, &members, args::level(&run), &mut told)
         }
     };
+
     let placed = written
         .and_then(|(out, length)| {
             let file = out.into_inner().map_err(|e| e.into_error())?;
@@ -136,6 +147,7 @@ pub fn main() -> ExitCode {
             }
             fs::rename(&temporary, archive)
         });
+
     if let Err(e) = placed {
         let _ = fs::remove_file(&temporary);
         told.error(&format!("cannot write {}: {e}", archive.display()));

@@ -15,6 +15,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the folders to walk, or the current one",
     )],
+
     options: &[
         Opt::short('L', "follow links, before the paths"),
         Opt::long("json", "write the entries as a JSON array of objects"),
@@ -56,6 +57,7 @@ const fn takes(name: &'static str, label: &'static str, kind: Kind, help: &'stat
     }
 }
 
+#[rustfmt::skip]
 pub static PRIMARIES: &[Primary] = &[
     takes(
         "name",
@@ -63,6 +65,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "the name matches the pattern of *, ? and [...]",
     ),
+
     takes(
         "iname",
         "pattern",
@@ -75,6 +78,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "the path matches the pattern",
     ),
+
     takes(
         "type",
         "type",
@@ -87,6 +91,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "the size in the unit, rounded up, is more than, less than or n; bytes without one",
     ),
+
     takes(
         "mtime",
         "[+|-]days",
@@ -99,6 +104,7 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Text,
         "it was modified more than, less than or n whole minutes ago",
     ),
+
     takes(
         "newer",
         "file",
@@ -106,6 +112,7 @@ pub static PRIMARIES: &[Primary] = &[
         "it was modified after the file",
     ),
     primary("empty", "the entry is an empty file or folder"),
+
     takes(
         "maxdepth",
         "levels",
@@ -118,12 +125,14 @@ pub static PRIMARIES: &[Primary] = &[
         Kind::Int,
         "test no entry fewer levels below the paths",
     ),
+
     primary("print", "write the path and a newline; true"),
     primary("print0", "write the path and NUL; true"),
     primary(
         "delete",
         "remove the entry, a folder after its entries; true when removed",
     ),
+
     takes(
         "exec",
         "command",
@@ -135,6 +144,7 @@ pub static PRIMARIES: &[Primary] = &[
         "a",
         "true when both sides are; also when nothing is between them",
     ),
+
     primary("o", "true when either side is"),
 ];
 
@@ -160,6 +170,7 @@ pub fn split(arguments: &[String]) -> (Vec<String>, Vec<String>) {
     let mut paths = Vec::new();
     let mut expression = Vec::new();
     let mut i = 0;
+
     let mut leading = true;
     let long = |at: usize, options: &mut Vec<String>| -> usize {
         options.push(arguments[at].clone());
@@ -171,6 +182,7 @@ pub fn split(arguments: &[String]) -> (Vec<String>, Vec<String>) {
             false => at + 1,
         }
     };
+
     while i < arguments.len() {
         let word = arguments[i].as_str();
         if leading && (word == "--" || word == "-L") {
@@ -178,6 +190,7 @@ pub fn split(arguments: &[String]) -> (Vec<String>, Vec<String>) {
                 options.push(word.into());
             }
             leading = word == "-L";
+
             i += 1;
         } else if word.starts_with("--") && word != "--" {
             i = long(i, &mut options);
@@ -190,6 +203,7 @@ pub fn split(arguments: &[String]) -> (Vec<String>, Vec<String>) {
         }
     }
     let mut exec = false;
+
     while i < arguments.len() {
         let word = arguments[i].as_str();
         if exec {
@@ -199,14 +213,17 @@ pub fn split(arguments: &[String]) -> (Vec<String>, Vec<String>) {
             exec = true;
         } else if word.starts_with("--") && word != "--" {
             i = long(i, &mut options);
+
             continue;
         } else if named(word).is_some_and(|p| p.value.is_some()) && i + 1 < arguments.len() {
             expression.push(word.to_string());
             i += 1;
         }
+
         expression.push(arguments[i].clone());
         i += 1;
     }
+
     options.push("--".into());
     options.extend(paths);
     (options, expression)
@@ -224,6 +241,7 @@ pub fn help() -> String {
             None => (format!("-{}", p.name), p.help),
         })
         .collect();
+
     rows.push(("! <expression>".into(), "true when the expression is false"));
     rows.push(("( <expression> )".into(), "the expression, grouped"));
     let width = rows
@@ -231,6 +249,7 @@ pub fn help() -> String {
         .map(|(r, _)| r.chars().count())
         .max()
         .unwrap_or(0);
+
     text.push_str("\nExpression:\n");
     for (row, what) in rows {
         let _ = writeln!(text, "  {row:width$}  {what}");
@@ -267,6 +286,7 @@ pub fn candidates(words: &[String], list: Lister) -> Vec<Candidate> {
         Some((last, done)) => (done, last.as_str()),
         None => (&[][..], ""),
     };
+
     if let Some(before) = done.last() {
         if let Some((_, kind)) = named(before).and_then(|p| p.value) {
             let spec: &'static Spec = match kind {
@@ -277,10 +297,12 @@ pub fn candidates(words: &[String], list: Lister) -> Vec<Candidate> {
             };
             return of_spec(spec, &[last.to_string()], list);
         }
+
         if long_takes_next(before) {
             return of_spec(&COMMAND, &[before.clone(), last.to_string()], list);
         }
     }
+
     let mut found = of_spec(&COMMAND, &[last.to_string()], list);
     if last.starts_with('-') && !last.starts_with("--") {
         found.extend(
@@ -316,6 +338,7 @@ mod tests {
         let (head, expression) = split_of(&["!", "-type", "d"]);
         assert_eq!(head, ["--"]);
         assert_eq!(expression, ["!", "-type", "d"]);
+
         let (head, expression) = split_of(&["a", "-exec", "x", "--json", "{}", "+", "--json"]);
         assert_eq!(head, ["--json", "--", "a"]);
         assert_eq!(expression, ["-exec", "x", "--json", "{}", "+"]);
@@ -364,6 +387,7 @@ mod tests {
         if std::env::var("MIKROS_BLESS").is_ok_and(|v| v == "1") {
             std::fs::write(path, &wanted).unwrap();
         }
+
         let file = std::fs::read_to_string(path).unwrap_or_default();
         assert!(
             file == wanted,

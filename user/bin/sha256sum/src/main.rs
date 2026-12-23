@@ -8,23 +8,27 @@ use mikros_sums::Algorithm;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::any(
         "file",
         Kind::File,
         "the files to hash, or the lists to check, or - for standard input",
     )],
+
     options: &[
         Opt::both(
             "binary",
             'b',
             "mark the files as read in binary mode, with *",
         ),
+
         Opt::both(
             "text",
             't',
             "mark the files as read in text mode, the default",
         ),
+
         Opt::both(
             "zero",
             'z',
@@ -32,6 +36,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::long("tag", "write lines in the BSD form: SHA256 (name) = sum"),
         Opt::both("check", 'c', "read sums from the files and check them"),
+
         Opt::long(
             "quiet",
             "with -c, do not print OK for each file that matches",
@@ -41,6 +46,7 @@ pub static COMMAND: Spec = Spec {
             "strict",
             "with -c, fail on lines that are not lines of sums",
         ),
+
         Opt::both(
             "warn",
             'w',
@@ -48,6 +54,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::long("json", "write the sums as a JSON array of objects"),
     ],
+
     ..Spec::new(
         "sha256sum",
         "Prints the SHA-256 sum of each file, or of standard input, or with -c\n\
@@ -87,6 +94,7 @@ mod tests {
             digest(&mut &b"abc"[..]).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+
         assert_eq!(
             digest(&mut &b""[..]).unwrap(),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

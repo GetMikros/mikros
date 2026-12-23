@@ -5,6 +5,7 @@
 //! its last packet or look reported. A level-triggered entry is reported
 //! at every wait for as long as a look at its object finds it ready; an
 //! edge-triggered one once per packet, and a one-shot one once until it
+
 //! is changed.
 //!
 //! The port is `READABLE` while a packet is queued on it, which makes
@@ -29,6 +30,7 @@ pub const EPOLLERR: u32 = 0x008;
 pub const EPOLLHUP: u32 = 0x010;
 pub const EPOLLRDNORM: u32 = 0x040;
 pub const EPOLLRDBAND: u32 = 0x080;
+
 pub const EPOLLWRNORM: u32 = 0x100;
 pub const EPOLLWRBAND: u32 = 0x200;
 pub const EPOLLMSG: u32 = 0x400;
@@ -55,6 +57,7 @@ const KNOWN: u32 = EPOLLIN
     | EPOLLWAKEUP
     | EPOLLONESHOT
     | EPOLLET;
+
 const INPUT: u32 = EPOLLIN | EPOLLRDNORM;
 const OUTPUT: u32 = EPOLLOUT | EPOLLWRNORM;
 
@@ -111,6 +114,7 @@ struct Entry {
     fd: i32,
     description: Weak<Description>,
     key: u64,
+
     /// The events asked for, with the flags.
     events: u32,
     data: u64,
@@ -159,11 +163,13 @@ fn watched(description: &Description) -> Result<Watched<'_>, i64> {
             _description: core::marker::PhantomData,
             kind: Kind::Stream,
         }),
+
         Description::Epoll(epoll) => Ok(Watched {
             handle: epoll.port.raw(),
             _description: core::marker::PhantomData,
             kind: Kind::Port,
         }),
+
         Description::Timer(timer) => Ok(Watched {
             handle: timer.timer.raw(),
             _description: core::marker::PhantomData,
@@ -176,6 +182,7 @@ fn watched(description: &Description) -> Result<Watched<'_>, i64> {
             _description: core::marker::PhantomData,
             kind: Kind::Terminal,
         }),
+
         // As regular files on Linux, which a memory object is too; a
         // handle descriptor has no readiness.
         Description::File(..)
@@ -191,12 +198,14 @@ fn watched(description: &Description) -> Result<Watched<'_>, i64> {
 /// descriptor only readable once its timer expired.
 fn signals(watched: &Watched, events: u32) -> u32 {
     let input = events & INPUT != 0;
+
     match watched.kind {
         Kind::Stream => {
             let mut signals = PEER_CLOSED;
             if input {
                 signals |= READABLE;
             }
+
             if events & OUTPUT != 0 {
                 signals |= WRITABLE;
             }
@@ -204,12 +213,14 @@ fn signals(watched: &Watched, events: u32) -> u32 {
         }
         Kind::Port if input => READABLE,
         Kind::Timer if input => crate::timerfd::SIGNALED,
+
         Kind::Port | Kind::Timer => 0,
         Kind::Terminal => {
             let mut signals = 0;
             if input {
                 signals |= crate::terminal::USER0;
             }
+
             if events & OUTPUT != 0 {
                 signals |= crate::terminal::USER1;
             }
@@ -227,6 +238,7 @@ fn reported(events: u32, observed: u32) -> u32 {
     if observed & (WRITABLE | crate::terminal::USER1) != 0 {
         out |= events & OUTPUT;
     }
+
     if observed & PEER_CLOSED != 0 {
         out |= EPOLLHUP | events & EPOLLRDHUP;
     }
@@ -247,9 +259,11 @@ pub fn create(flags: i64) -> i64 {
     let mut port = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { sys::port_create(0, &mut port) };
+
     if status != mikros_rt::OK {
         return -errno::from_status(status);
     }
+
     let epoll = Epoll {
         // SAFETY: the kernel just created the handle for us.
         port: unsafe { OwnedHandle::from_raw(port) },
@@ -297,6 +311,7 @@ fn loops(from: &Arc<Description>, target: &Arc<Description>, depth: usize) -> bo
     if Arc::ptr_eq(from, target) || depth >= NESTS_MAX {
         return true;
     }
+
     let Description::Epoll(epoll) = &**target else {
         return false;
     };
@@ -325,11 +340,13 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
     }
     let fd = fd as i32;
     let watched = watched(&target)?;
+
     let wanted = match op {
         EPOLL_CTL_ADD | EPOLL_CTL_MOD => {
             if event.is_null() {
                 return Err(EFAULT);
             }
+
             // SAFETY: musl passes the caller's event, which may be
             // unaligned.
             let event = unsafe { event.read_unaligned() };
@@ -338,9 +355,11 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
             }
             Some(event)
         }
+
         EPOLL_CTL_DEL => None,
         _ => return Err(EINVAL),
     };
+
     if op == EPOLL_CTL_ADD && watched.kind == Kind::Port && loops(&instance, &target, 0) {
         return Err(ELOOP);
     }
@@ -348,6 +367,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
     // Entries whose description closed are gone.
     state.entries.retain(|e| e.description.strong_count() > 0);
     let at = state.entries.iter().position(|e| e.is(fd, &target));
+
     let at = match (op, at) {
         (EPOLL_CTL_ADD, Some(_)) => return Err(EEXIST),
         (EPOLL_CTL_ADD, None) => None,
@@ -360,6 +380,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
             Some(at)
         }
     };
+
     let Some(event) = wanted else {
         if let Some(at) = at {
             state.entries.swap_remove(at);
@@ -369,6 +390,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
     let key = state.next_key;
     state.next_key += 1;
     let signals = signals(&watched, event.events);
+
     // SAFETY: the call takes no pointers.
     let status =
         unsafe { sys::object_wait_async(watched.handle, epoll.port.raw(), key, signals, EDGE) };
@@ -378,6 +400,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
         }
         return Err(errno::from_status(status));
     }
+
     let entry = Entry {
         fd,
         description: Arc::downgrade(&target),
@@ -387,6 +410,7 @@ fn control(epfd: i64, op: i64, fd: i64, event: *const Event) -> Result<(), i64> 
         observed: 0,
         spent: false,
     };
+
     match at {
         Some(at) => state.entries[at] = entry,
         None => state.entries.push(entry),
@@ -409,9 +433,11 @@ pub fn pwait(
     if max <= 0 || max > i64::from(i32::MAX) {
         return -EINVAL;
     }
+
     if !mask.is_null() && mask_size != 8 {
         return -EINVAL;
     }
+
     // SAFETY: musl passes a mask or null.
     let mask = unsafe { mask.as_ref() }.copied();
     let instance = match instance(epfd) {
@@ -421,6 +447,7 @@ pub fn pwait(
     let Description::Epoll(epoll) = &*instance else {
         unreachable!("an instance's description");
     };
+
     let deadline = match deadline(timeout_ms) {
         Ok(deadline) => deadline,
         Err(e) => return -e,
@@ -458,6 +485,7 @@ fn wait(
             note(epoll, packet);
         }
         let n = collect(epoll, out);
+
         if n != 0 {
             return Ok(n);
         }
@@ -465,6 +493,7 @@ fn wait(
             // SAFETY: the call takes no pointers.
             unsafe { sys::signal_set_wait_mask(mask) };
         }
+
         match take(epoll, deadline)? {
             Some(packet) => note(epoll, packet),
             None => return Ok(0),
@@ -485,6 +514,7 @@ fn take(epoll: &Epoll, deadline: i64) -> Result<Option<Taken>, i64> {
     let mut packet = [0u8; PACKET_SIZE];
     // SAFETY: the pointer refers to a whole packet.
     let status = unsafe { sys::port_wait(epoll.port.raw(), deadline, packet.as_mut_ptr()) };
+
     match status {
         mikros_rt::OK => {
             let word =
@@ -494,6 +524,7 @@ fn take(epoll: &Epoll, deadline: i64) -> Result<Option<Taken>, i64> {
                 observed: (word(8) == SIGNAL).then(|| word(OBSERVED)),
             }))
         }
+
         TIMED_OUT => Ok(None),
         // An interruption is EINTR, as for every wait.
         status => Err(errno::from_status(status)),
@@ -524,6 +555,7 @@ fn collect(epoll: &Epoll, out: &mut [Event]) -> usize {
     state.entries.retain(|e| e.description.strong_count() > 0);
     let mut n = 0;
     let mut moved = Vec::new();
+
     for (i, entry) in state.entries.iter_mut().enumerate() {
         if entry.spent {
             continue;
@@ -536,6 +568,7 @@ fn collect(epoll: &Epoll, out: &mut [Event]) -> usize {
         if events == 0 || n == out.len() {
             continue;
         }
+
         if edge {
             entry.observed = 0;
         }
@@ -547,11 +580,13 @@ fn collect(epoll: &Epoll, out: &mut [Event]) -> usize {
         n += 1;
         moved.push(i);
     }
+
     // The reported entries move to the end, in the order they were in.
     for (count, i) in moved.into_iter().enumerate() {
         let entry = state.entries.remove(i - count);
         state.entries.push(entry);
     }
+
     for entry in &state.entries {
         if !entry.spent && reported(entry.events, entry.observed) != 0 {
             let mut packet = [0u8; PACKET_SIZE];
@@ -573,6 +608,7 @@ fn look(entry: &Entry) -> u32 {
     let Ok(watched) = watched(&description) else {
         return 0;
     };
+
     let signals = signals(&watched, entry.events);
     let mut observed = 0;
     // SAFETY: the out pointer is valid for the call; the deadline has

@@ -34,11 +34,13 @@ UINT32 mikros_acpi_use_apic(void)
  * interrupt. */
 static ACPI_STATUS route_in(ACPI_PCI_ROUTING_TABLE *table, UINT8 device, UINT8 pin, UINT32 *gsi,
                             UINT32 *flags)
+
 {
     for (; table->Length; table = ACPI_ADD_PTR(ACPI_PCI_ROUTING_TABLE, table, table->Length)) {
         if (ACPI_HIWORD(ACPI_LODWORD(table->Address)) != device || table->Pin != pin) {
             continue;
         }
+
         if (!table->Source[0]) {
             /* A fixed GSI, level-triggered and active low. */
             *gsi = table->SourceIndex;
@@ -49,6 +51,7 @@ static ACPI_STATUS route_in(ACPI_PCI_ROUTING_TABLE *table, UINT8 device, UINT8 p
         if (ACPI_FAILURE(AcpiGetHandle(NULL, table->Source, &link))) {
             return AE_NOT_FOUND;
         }
+
         struct mikros_acpi_device current = { 0 };
         glue_current_resources(link, &current);
         for (UINT32 i = 0; i < current.resource_count; i++) {
@@ -58,6 +61,7 @@ static ACPI_STATUS route_in(ACPI_PCI_ROUTING_TABLE *table, UINT8 device, UINT8 p
                 return AE_OK;
             }
         }
+
         return AE_NOT_FOUND;
     }
     return AE_NOT_FOUND;
@@ -82,12 +86,14 @@ static ACPI_STATUS find_roots(ACPI_HANDLE handle, UINT32 level, void *context, v
     }
     BOOLEAN root = (info->Valid & ACPI_VALID_HID) && glue_is_host_bridge(info->HardwareId.String);
     ACPI_FREE(info);
+
     if (!root) {
         return AE_OK;
     }
     UINT64 segment = 0, bus = 0;
     glue_integer(handle, METHOD_NAME__SEG, &segment);
     glue_integer(handle, METHOD_NAME__BBN, &bus);
+
     if (segment == roots->segment && roots->count < ROOTS_MAX) {
         roots->handles[roots->count] = handle;
         roots->buses[roots->count] = (UINT8)bus;
@@ -109,6 +115,7 @@ struct chain {
  * bus: NULL when no child is. */
 static ACPI_HANDLE bridge_toward(ACPI_HANDLE parent, UINT16 segment, UINT8 bus, UINT8 target,
                                  UINT8 *device, UINT8 *secondary)
+
 {
     ACPI_HANDLE child = NULL;
     while (ACPI_SUCCESS(AcpiGetNextObject(ACPI_TYPE_DEVICE, parent, child, &child))) {
@@ -116,6 +123,7 @@ static ACPI_HANDLE bridge_toward(ACPI_HANDLE parent, UINT16 segment, UINT8 bus, 
         if (!glue_integer(child, METHOD_NAME__ADR, &address)) {
             continue;
         }
+
         ACPI_PCI_ID id = {
             .Segment = segment,
             .Bus = bus,
@@ -123,12 +131,14 @@ static ACPI_HANDLE bridge_toward(ACPI_HANDLE parent, UINT16 segment, UINT8 bus, 
             .Function = ACPI_LOWORD(ACPI_LODWORD(address)) & 0x7,
         };
         UINT64 type, buses;
+
         if (ACPI_FAILURE(AcpiOsReadPciConfiguration(&id, HEADER_TYPE, &type, 8)) ||
             (type & 0x7F) != TYPE_BRIDGE ||
             ACPI_FAILURE(AcpiOsReadPciConfiguration(&id, BUS_NUMBERS, &buses, 32))) {
             continue;
         }
         UINT8 first = (UINT8)(buses >> 8), last = (UINT8)(buses >> 16);
+
         if (first > bus && first <= target && target <= last) {
             *device = (UINT8)id.Device;
             *secondary = first;
@@ -141,10 +151,12 @@ static ACPI_HANDLE bridge_toward(ACPI_HANDLE parent, UINT16 segment, UINT8 bus, 
 /* Finds the bridges down to bus `bus` of `segment`: FALSE when no root
  * bridge's bridges reach it. */
 static BOOLEAN find_chain(UINT16 segment, UINT8 bus, struct chain *chain)
+
 {
     struct roots roots = { .segment = segment };
     AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, find_roots, NULL,
                       &roots, NULL);
+
     for (UINT32 r = 0; r < roots.count; r++) {
         if (roots.buses[r] > bus) {
             continue;
@@ -153,6 +165,7 @@ static BOOLEAN find_chain(UINT16 segment, UINT8 bus, struct chain *chain)
         chain->devices[0] = 0;
         chain->count = 1;
         UINT8 at = roots.buses[r];
+
         while (at != bus && chain->count < DEPTH_MAX) {
             UINT8 device, secondary;
             ACPI_HANDLE next = bridge_toward(chain->bridges[chain->count - 1], segment, at, bus,
@@ -165,6 +178,7 @@ static BOOLEAN find_chain(UINT16 segment, UINT8 bus, struct chain *chain)
             chain->count++;
             at = secondary;
         }
+
         if (at == bus) {
             return TRUE;
         }
@@ -177,6 +191,7 @@ static BOOLEAN find_chain(UINT16 segment, UINT8 bus, struct chain *chain)
  * ACPI_STATUS, AE_NOT_FOUND when no entry applies. */
 UINT32 mikros_acpi_pci_route(UINT16 segment, UINT8 bus, UINT8 device, UINT8 pin, UINT32 *gsi,
                              UINT32 *flags)
+
 {
     if (pin < 1 || pin > 4 || device > 31) {
         return AE_BAD_PARAMETER;
@@ -185,6 +200,7 @@ UINT32 mikros_acpi_pci_route(UINT16 segment, UINT8 bus, UINT8 device, UINT8 pin,
     if (!find_chain(segment, bus, &chain)) {
         return AE_NOT_FOUND;
     }
+
     for (UINT32 i = chain.count; i-- > 0;) {
         ACPI_BUFFER table = { .Length = ACPI_ALLOCATE_BUFFER };
         ACPI_STATUS status = AcpiGetIrqRoutingTable(chain.bridges[i], &table);
@@ -193,6 +209,7 @@ UINT32 mikros_acpi_pci_route(UINT16 segment, UINT8 bus, UINT8 device, UINT8 pin,
             ACPI_FREE(table.Pointer);
             return status;
         }
+
         if (status != AE_NOT_FOUND || i == 0) {
             return status;
         }

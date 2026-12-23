@@ -43,6 +43,7 @@ pub async fn write(
     disabled: &BTreeSet<String>,
 ) -> Result<(), Status> {
     let mut text = Vec::new();
+
     for name in disabled {
         text.extend_from_slice(name.as_bytes());
         text.push(b'\n');
@@ -50,11 +51,13 @@ pub async fn write(
     let (file, server) = endpoints::<Node>().map_err(|_| Status::NoResources)?;
     let flags = OpenFlags(OpenFlags::CREATE.0 | OpenFlags::TRUNCATE.0);
     let rw = Rights(Rights::READ.0 | Rights::WRITE.0);
+
     match state.open(FILE.into(), flags, 0o644, rw, server).await {
         Ok(Ok(_)) => {}
         _ => return Err(Status::Io),
     }
     let file = NodeAsyncClient::new(file, reactor.clone());
+
     if !text.is_empty() {
         match file.write(0, text).await {
             Ok(Ok(_)) => {}

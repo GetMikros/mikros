@@ -17,6 +17,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let operands: Vec<String> = match run.operands.is_empty() {
         true => vec!["-".into()],
         false => run.operands.clone(),
@@ -26,9 +27,11 @@ pub fn main() -> ExitCode {
     let mut out = BufWriter::new(io::stdout().lock());
     let mut failed = false;
     let mut first = true;
+
     for operand in &operands {
         let mut input: Box<dyn BufRead> = match operand.as_str() {
             "-" => Box::new(io::stdin().lock()),
+
             path => match File::open(path) {
                 Ok(file) => Box::new(BufReader::new(file)),
                 Err(e) => {
@@ -39,6 +42,7 @@ pub fn main() -> ExitCode {
             },
         };
         let mut copied = Ok(());
+
         if titled {
             let title = heading::title(operand, first, paint);
             copied = out.write_all(title.as_bytes()).map_err(Failed::Write);
@@ -47,6 +51,7 @@ pub fn main() -> ExitCode {
         if copied.is_ok() {
             copied = heading::copy(part, &mut input, &mut out);
         }
+
         match copied {
             Ok(()) => {}
             Err(Failed::Read(e)) => {
@@ -56,6 +61,7 @@ pub fn main() -> ExitCode {
             Err(Failed::Write(e)) => return written(&run, e),
         }
     }
+
     if let Err(e) = out.flush() {
         return written(&run, e);
     }

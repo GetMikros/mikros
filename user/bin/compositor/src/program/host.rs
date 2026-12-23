@@ -1,16 +1,21 @@
-//! Buffers of the compositor's own in host memory, which stay mapped and
-//! which the shaders read: the pixels of the wallpaper and of its haze,
-//! and the values of each frame. The wallpaper's pixels are read from the
-//! client's buffer, whose memory the renderer imports as host-visible.
+//! Buffers of the compositor's own in host memory, which stay mapped: the
+//! pixels of the wallpaper and of its haze, which the shaders read, and
+//! the values of each frame. The pixels that a layer shows come with an
+//! image that each frame fills from the buffer. The wallpaper's pixels
+//! are read from the client's buffer, whose memory the renderer imports
+//! as host-visible.
 
-use super::render::{ClientBuffer, Error, Pixels, Renderer};
+use super::render::{ClientBuffer, Error, Picture, Pixels, Renderer, Source};
 use ash::vk;
 
 /// A buffer of the compositor's own in host memory, mapped: the pixels of
-/// a wallpaper or a haze, or the values of a frame.
+/// a wallpaper, a cursor or a haze, or the values of a frame.
 pub struct HostBuffer {
     pub(super) buffer: vk::Buffer,
     memory: vk::DeviceMemory,
+    /// The image that shows the pixels of a wallpaper or a cursor.
+    picture: Option<Picture>,
+
     pub(super) size: u64,
     mapped: *mut u8,
     pub width: u32,
@@ -20,16 +25,24 @@ pub struct HostBuffer {
 }
 
 impl HostBuffer {
-    /// Its pixels, opaque rows of its width.
-    pub fn pixels(&self) -> Pixels {
-        Pixels {
-            buffer: self.buffer,
+    /// Its pixels, rows of its width, when it has an image to show them.
+    pub fn pixels(&self) -> Option<Pixels> {
+        let picture = self.picture.as_ref()?;
+
+        Some(Pixels {
+            image: picture.image,
+            view: picture.view,
+            layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            source: Some(Source {
+                buffer: self.buffer,
+                row: self.width,
+                first: 0,
+            }),
+
             width: self.width,
             height: self.height,
-            row: self.width,
-            first: 0,
             alpha: self.alpha,
-        }
+        })
     }
 }
 
@@ -41,6 +54,7 @@ impl HostBuffer {
             at as u64 + bytes as u64 <= self.size,
             "a write beyond the buffer"
         );
+
         // SAFETY: the mapping is at least `size` bytes long, and no frame
         // being drawn reads the buffer.
         unsafe {
@@ -54,6 +68,7 @@ impl Renderer {
     pub fn read(&self, source: &ClientBuffer) -> Result<Vec<u32>, Error> {
         let (width, height) = (source.width as usize, source.height as usize);
         let mut pixels = Vec::with_capacity(width * height);
+
         // SAFETY: the memory is host-visible, as `import` chose it, and
         // holds the buffer's rows; nothing else maps it.
         unsafe {
@@ -63,6 +78,7 @@ impl Renderer {
                 vk::WHOLE_SIZE,
                 vk::MemoryMapFlags::empty(),
             )?;
+
             for y in 0..height {
                 let row = base
                     .cast::<u8>()
@@ -81,12 +97,13 @@ impl Renderer {
         let size = size.max(16);
         let info = vk::BufferCreateInfo::default()
             .size(size)
-            .usage(vk::BufferUsageFlags::STORAGE_BUFFER);
+            .usage(vk::BufferUsageFlags::STORAGE_BUFFER | vk::BufferUsageFlags::TRANSFER_SRC);
         // SAFETY: the create info lives for the call.
         let buffer = unsafe { d.create_buffer(&info, None)? };
         // SAFETY: the buffer belongs to the device.
         let needs = unsafe { d.get_buffer_memory_requirements(buffer) };
         let flags = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+
         let memory = self
             .memory_type(needs.memory_type_bits, flags)
             .and_then(|index| {
@@ -96,6 +113,7 @@ impl Renderer {
                 // SAFETY: the info lives for the call.
                 Ok(unsafe { d.allocate_memory(&info, None)? })
             });
+
         let memory = match memory {
             Ok(memory) => memory,
             Err(e) => {
@@ -104,22 +122,26 @@ impl Renderer {
                 return Err(e);
             }
         };
+
         // SAFETY: the memory was made for the buffer, is host-visible, and
         // stays mapped until `forget_host`.
         let mapped = unsafe {
             d.bind_buffer_memory(buffer, memory, 0)
                 .and_then(|()| d.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty()))
         };
+
         match mapped {
             Ok(mapped) => Ok(HostBuffer {
                 buffer,
                 memory,
+                picture: None,
                 size,
                 mapped: mapped.cast(),
                 width: 0,
                 height: 0,
                 alpha: false,
             }),
+
             Err(e) => {
                 // SAFETY: the buffer and the memory are unused.
                 unsafe {
@@ -140,13 +162,40 @@ impl Renderer {
         height: u32,
     ) -> Result<HostBuffer, Error> {
         let mut buffer = self.host_buffer(std::mem::size_of_val(pixels) as u64)?;
+
         buffer.write(0, pixels);
         buffer.width = width;
         buffer.height = height;
         Ok(buffer)
     }
 
-    pub fn forget_host(&self, buffer: HostBuffer) {
+    /// A buffer of host memory that holds `pixels`, rows of `width` by
+    /// `height` pixels that a layer shows, with an image for them.
+    pub fn host_picture(
+        &self,
+        pixels: &[u32],
+        width: u32,
+        height: u32,
+        alpha: bool,
+    ) -> Result<HostBuffer, Error> {
+        let mut buffer = self.host_pixels(pixels, width, height)?;
+
+        match self.picture(width, height) {
+            Ok(picture) => buffer.picture = Some(picture),
+            Err(e) => {
+                self.forget_host(buffer);
+                return Err(e);
+            }
+        }
+        buffer.alpha = alpha;
+        Ok(buffer)
+    }
+
+    pub fn forget_host(&self, mut buffer: HostBuffer) {
+        if let Some(picture) = buffer.picture.take() {
+            self.forget_picture(picture);
+        }
+
         // SAFETY: no frame being drawn uses the buffer, and its memory is
         // mapped.
         unsafe {

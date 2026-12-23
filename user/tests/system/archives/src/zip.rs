@@ -30,6 +30,7 @@ fn zip_round_trip() -> Result<(), Failure> {
         "creating",
         created.status == 0 && created.err.is_empty(),
     )?;
+
     ensure(
         &created,
         "naming each entry",
@@ -42,6 +43,7 @@ fn zip_round_trip() -> Result<(), Failure> {
         .skip(1)
         .filter_map(|l| l.split_whitespace().last())
         .collect();
+
     ensure(
         &listed,
         "listing every entry",
@@ -55,6 +57,7 @@ fn zip_round_trip() -> Result<(), Failure> {
                 "src/sub/b.txt",
             ],
     )?;
+
     let tested = run_in(&dir, UNZIP, &["-tq", "a.zip"], None)?;
     ensure(
         &tested,
@@ -62,6 +65,7 @@ fn zip_round_trip() -> Result<(), Failure> {
         tested.status == 0 && tested.out.is_empty(),
     )?;
     let extracted = run_in(&dir, UNZIP, &["-q", "-d", "out", "a.zip"], None)?;
+
     ensure(
         &extracted,
         "extracting",
@@ -77,6 +81,7 @@ fn zip_replaces_and_removes() -> Result<(), Failure> {
     dir.write("a", b"first")?;
     dir.write("b", b"other")?;
     let created = run_in(&dir, ZIP, &["-q", "a.zip", "a", "b"], None)?;
+
     ensure(&created, "creating", created.status == 0)?;
     dir.write("a", b"second")?;
     let updated = run_in(&dir, ZIP, &["a.zip", "a"], None)?;
@@ -85,6 +90,7 @@ fn zip_replaces_and_removes() -> Result<(), Failure> {
         "updating",
         updated.status == 0 && updated.out.contains("updating: a"),
     )?;
+
     let piped = run_in(&dir, UNZIP, &["-p", "a.zip", "a"], None)?;
     ensure(&piped, "the new contents", piped.out == "second")?;
     let removed = run_in(&dir, ZIP, &["-d", "a.zip", "b"], None)?;
@@ -107,6 +113,7 @@ fn zip_names_what_is_missing() -> Result<(), Failure> {
         "naming the path",
         run.err.starts_with("zip: cannot access none: "),
     )?;
+
     let listed = run_in(&dir, UNZIP, &["-l", "a.zip"], None)?;
     ensure(
         &listed,
@@ -121,6 +128,7 @@ fn unzip_lists_json_and_pipes() -> Result<(), Failure> {
     let created = run_in(&dir, ZIP, &["-q9", "a.zip", "f"], None)?;
     ensure(&created, "creating", created.status == 0)?;
     let json = run_in(&dir, UNZIP, &["-l", "--json", "a.zip"], None)?;
+
     ensure(
         &json,
         "the entry's object",
@@ -130,6 +138,7 @@ fn unzip_lists_json_and_pipes() -> Result<(), Failure> {
                 .starts_with("[{\"path\":\"f\",\"size\":1000,\"compressed\":")
             && json.out.contains("\"modified\":\""),
     )?;
+
     let piped = run_in(&dir, UNZIP, &["-p", "a.zip"], None)?;
     ensure(
         &piped,
@@ -165,6 +174,7 @@ fn crc32(data: &[u8]) -> u32 {
 fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
+
     for (name, data) in entries {
         let offset = out.len() as u32;
         let mut fixed = Vec::new();
@@ -176,6 +186,7 @@ fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
         fixed.extend((data.len() as u32).to_le_bytes());
         fixed.extend((data.len() as u32).to_le_bytes());
         fixed.extend((name.len() as u16).to_le_bytes());
+
         fixed.extend(0u16.to_le_bytes());
         out.extend(0x0403_4b50u32.to_le_bytes());
         out.extend(&fixed);
@@ -188,6 +199,7 @@ fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
         central.extend(offset.to_le_bytes());
         central.extend(name.as_bytes());
     }
+
     let start = out.len() as u32;
     let size = central.len() as u32;
     out.extend(central);
@@ -211,6 +223,7 @@ fn unzip_refuses_entries_that_lead_out() -> Result<(), Failure> {
     )?;
     let run = run_in(&dir, UNZIP, &["-q", "-d", "out", "bad.zip"], None)?;
     ensure(&run, "failing", run.status == 1)?;
+
     ensure(
         &run,
         "naming the entry",

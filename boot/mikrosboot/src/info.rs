@@ -23,11 +23,13 @@ pub fn optional(
     let boot_time = boot_time
         .and_then(|t| i64::try_from(t).ok())
         .and_then(|t| Some((t, t.checked_mul(NANOS_PER_SECOND)?)));
+
     let present = [
         (framebuffer.is_some(), flags::FRAMEBUFFER_PRESENT),
         (rng_seed.is_some(), flags::RNG_SEED_VALID),
         (boot_time.is_some(), flags::BOOT_TIME_VALID),
     ];
+
     Optional {
         flags: present
             .iter()
@@ -63,6 +65,7 @@ mod tests {
             ..Framebuffer::default()
         };
         let o = optional(Some(fb), Some([7; 32]), Some(1_700_000_000));
+
         assert_eq!(o.flags, DEFINED);
         assert_eq!(
             (o.framebuffer, o.rng_seed, o.boot_time, o.boot_time_ns),

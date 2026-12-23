@@ -40,6 +40,7 @@ struct Thread {
     /// time when it started, and the time it had since.
     start_lag: f64,
     start_vtime: f64,
+
     received: f64,
     /// The run time of other threads since it was queued, and the most
     /// it may be.
@@ -93,6 +94,7 @@ impl Model {
         }
         let e = self.threads[t].entity;
         let saved = e.saved_lag() as f64;
+
         let lag = if self.threads[t].ever_ran() && saved <= 0.0 { saved } else { 0.0 };
         self.start(t, lag);
         self.fair.enqueue(t as u8, e);
@@ -108,6 +110,7 @@ impl Model {
         };
         let t = usize::from(id);
         assert!(self.threads[t].runnable);
+
         let slice = self.fair.slice();
         let ran = if block { ns.clamp(0, slice) } else { slice };
         self.fair.charge(ran);
@@ -115,6 +118,7 @@ impl Model {
         self.vtime += ran as f64 / total;
         self.threads[t].received += ran as f64;
         self.threads[t].ran_once = true;
+
         for (i, other) in self.threads.iter_mut().enumerate() {
             if other.runnable && i != t {
                 other.waited += ran;
@@ -127,6 +131,7 @@ impl Model {
                 );
             }
         }
+
         self.threads[t].waited = 0;
         if block {
             self.stop(t);
@@ -144,6 +149,7 @@ impl Model {
             assert_eq!(queued.is_some(), th.runnable, "thread {t}");
             let Some(queued) = queued else { continue };
             let lag = self.lag(t);
+
             assert!(
                 (queued as f64 - lag).abs() <= ROUNDING,
                 "thread {t}: lag {queued} where {lag} was expected"
@@ -162,6 +168,7 @@ impl Thread {
 fuzz_target!(|ops: Vec<Op>| {
     let mut m = Model {
         fair: Fair::default(),
+
         threads: (0..THREADS)
             .map(|_| Thread {
                 entity: Entity::new(16),
@@ -169,6 +176,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 runnable: false,
                 start_lag: 0.0,
                 start_vtime: 0.0,
+
                 received: 0.0,
                 waited: 0,
                 limit: 0,
@@ -177,6 +185,7 @@ fuzz_target!(|ops: Vec<Op>| {
             .collect(),
         vtime: 0.0,
     };
+
     for op in ops.iter().take(1024) {
         match *op {
             Op::Wake(id) => m.wake(usize::from(id) % THREADS),
@@ -189,10 +198,12 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Reweigh { id, priority } => {
                 let t = usize::from(id) % THREADS;
                 let w = weight(u32::from(priority) % (MAX_PRIORITY + 1));
                 assert_eq!(m.fair.reweigh(t as u8, w), m.threads[t].runnable);
+
                 if m.threads[t].runnable {
                     let lag = m.stop(t);
                     m.threads[t].weight = w as f64;
@@ -202,6 +213,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     m.threads[t].weight = w as f64;
                 }
             }
+
             Op::Remove(id) => {
                 let t = usize::from(id) % THREADS;
                 let removed = m.fair.remove(t as u8);
@@ -212,6 +224,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
             }
         }
+
         m.check();
     }
 });

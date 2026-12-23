@@ -43,6 +43,7 @@ impl Names {
     /// the smallest number not given to a device of the class yet.
     pub fn get(&self, device: u64, class: &str, nth: usize) -> String {
         let mut given = self.given.borrow_mut();
+
         given
             .entry((device, class.into(), nth))
             .or_insert_with(|| {
@@ -71,6 +72,7 @@ impl Names {
     /// whether there are more than `PAGE` of them.
     fn page(&self, class: Option<&str>, after: Option<&str>) -> (Vec<(String, String, u64)>, bool) {
         let current = self.current.borrow();
+
         let mut found = current
             .iter()
             .filter(|((c, _), _)| class.is_none_or(|class| c == class))
@@ -92,6 +94,7 @@ fn description(device: &Device) -> String {
         (None, Some(id)) => format!("{} {id}", device.name),
         (None, None) => device.name.clone(),
     };
+
     if text.len() > DESCRIPTION_MAX {
         let mut end = DESCRIPTION_MAX;
         while !text.is_char_boundary(end) {
@@ -105,11 +108,13 @@ fn description(device: &Device) -> String {
 /// Serves `Devices` on `end` until it closes.
 pub async fn serve(m: Rc<Manager>, end: ServerEnd<Devices>) {
     let server = DevicesAsyncServer::new(end, m.reactor.clone());
+
     while let Ok(DevicesRequest::List(request, responder)) = server.next().await {
         let (page, more) = m
             .names
             .page(request.class.as_deref(), request.after.as_deref());
         let devices = m.devices.borrow();
+
         let entries = page
             .into_iter()
             .map(|(class, name, device)| DeviceEntry {

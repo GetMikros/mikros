@@ -36,12 +36,14 @@ enum Op {
         /// No budget, the unlimited one or the limited one.
         budget: u8,
     },
+
     /// Queues `count` copies of a real-time signal, to reach the limit.
     AddMany {
         set: u8,
         signo: u8,
         count: u16,
     },
+
     Take {
         set: u8,
         allowed: u64,
@@ -87,6 +89,7 @@ impl Model {
         if self.queued >= RT_QUEUE_MAX {
             return Err(Error::ShouldWait);
         }
+
         if budget == Some(1) && self.charged[1] == self.room {
             return Err(Error::NoResources);
         }
@@ -106,6 +109,7 @@ impl Model {
         }
         let queue = set.realtime.get_mut(&signo).unwrap();
         let (info, budget) = queue.pop_front().unwrap();
+
         if queue.is_empty() {
             set.realtime.remove(&signo);
         }
@@ -158,6 +162,7 @@ fuzz_target!(|input: Input| {
     let budgets = [root.clone(), limited.clone()];
     let mut sets: Vec<Pending> = (0..SETS).map(|_| Pending::default()).collect();
     let mut queued = 0usize;
+
     let mut m = Model {
         sets: (0..SETS).map(|_| Set::default()).collect(),
         queued: 0,
@@ -165,12 +170,14 @@ fuzz_target!(|input: Input| {
         room,
     };
     let signo = |n: u8| u32::from(n) % SIG_MAX + 1;
+
     for op in input.ops.iter().take(512) {
         match *op {
             Op::Add {
                 set,
                 signo: n,
                 fields,
+
                 budget,
             } => {
                 let s = usize::from(set) % SETS;
@@ -179,6 +186,7 @@ fuzz_target!(|input: Input| {
                 let result = sets[s].add(i, &mut queued, b.map(|b| &budgets[b]));
                 assert_eq!(result, m.add(s, i, b));
             }
+
             Op::AddMany { set, signo: n, count } => {
                 let s = usize::from(set) % SETS;
                 let i = info(u32::from(n) % (SIG_MAX - SIG_RT_MIN + 1) + SIG_RT_MIN, Fields {
@@ -188,6 +196,7 @@ fuzz_target!(|input: Input| {
                     address: 0,
                     exception_type: 0,
                 });
+
                 for _ in 0..usize::from(count) % (RT_QUEUE_MAX + 2) {
                     let result = sets[s].add(i, &mut queued, None);
                     assert_eq!(result, m.add(s, i, None));
@@ -196,6 +205,7 @@ fuzz_target!(|input: Input| {
                     }
                 }
             }
+
             Op::Take { set, allowed } => {
                 let s = usize::from(set) % SETS;
                 let taken = sets[s].take(allowed, &mut queued);
@@ -205,6 +215,7 @@ fuzz_target!(|input: Input| {
                     check_bytes(&i);
                 }
             }
+
             Op::Discard { set, signals } => {
                 let s = usize::from(set) % SETS;
                 sets[s].discard(signals, &mut queued);
@@ -212,6 +223,7 @@ fuzz_target!(|input: Input| {
                 assert_eq!(sets[s].mask() & signals, 0);
             }
         }
+
         for (p, set) in sets.iter().zip(&m.sets) {
             assert_eq!(p.mask(), set.mask());
         }
@@ -221,6 +233,7 @@ fuzz_target!(|input: Input| {
         // The root also counts what is charged to its child.
         assert_eq!(used(&root), (m.charged[0] + m.charged[1]) * QUEUED_COST);
     }
+
     // Discarding every signal releases every charge.
     for set in &mut sets {
         set.discard(u64::MAX, &mut queued);

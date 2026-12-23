@@ -42,6 +42,7 @@ pub fn scope(
     if global {
         return Ok((Scope::Global, Owner::Global));
     }
+
     let directory = shared.directory.lock().map_err(|_| Status::Internal)?;
     let name = user_name(&directory, caller.user)?;
     Ok((Scope::Local(name), Owner::User(caller.user)))
@@ -94,6 +95,7 @@ pub(super) fn component(
     optional: bool,
 ) -> Result<Component, Status> {
     let entry = package.find(path).ok_or(Status::InvalidArgs)?;
+
     let bytes = package
         .read(given, entry)
         .map_err(|_| Status::InvalidArgs)?;
@@ -101,6 +103,7 @@ pub(super) fn component(
     if !manifest.id.starts_with(&format!("{}.", owner.id)) {
         return Err(Status::InvalidArgs);
     }
+
     Ok(Component {
         package: inner,
         bytes,
@@ -135,6 +138,7 @@ pub fn install(
 ) -> Result<(), Status> {
     let given = Given(NodeClient::new(q.package));
     let (package, manifest, _) = open(&given)?;
+
     if let Some(path) = q
         .components
         .iter()
@@ -143,12 +147,14 @@ pub fn install(
         eprintln!("pkgsvc: {} has no component {path}", manifest.id);
         return Err(Status::InvalidArgs);
     }
+
     let (_, owner) = scope(shared, caller, manifest.global)?;
     let root = shared.root()?;
     let mut all = Vec::new();
     for c in &manifest.components {
         all.push(component(&package, &given, &manifest, &c.path, c.optional)?);
     }
+
     let package_one = One {
         source: &given,
         package: &package,
@@ -159,6 +165,7 @@ pub fn install(
         commands: &q.commands,
     };
     let of_component = |c| one_of(c, (&manifest.id, owner), q.dev);
+
     let plan = |root: &Root| -> Result<Plan, Status> {
         // Every required component, the optional ones it names and those
         // of it that are installed, which are updated with it
@@ -166,6 +173,7 @@ pub fn install(
         // kept (MIKSPEC-0101.R71).
         let records = root.records()?;
         let (mut taken, mut left_out) = (Vec::new(), Vec::new());
+
         for (c, m) in all.iter().zip(&manifest.components) {
             let named = q.components.contains(&m.path);
             let installed = records.0.iter().any(|((s, id), r)| {
@@ -178,6 +186,7 @@ pub fn install(
                 false => left_out.push(c),
             }
         }
+
         // What this install brings may satisfy what its components need.
         let coming: Vec<(&str, Option<&Version>)> = core::iter::once(&manifest)
             .chain(taken.iter().map(|c| &c.manifest))
@@ -185,6 +194,7 @@ pub fn install(
             .collect();
         let checked = check_one(shared, caller, root, &package_one, &coming)?;
         let mut components = Vec::new();
+
         for c in taken {
             components.push((
                 c,
@@ -197,6 +207,7 @@ pub fn install(
             left_out,
         })
     };
+
     // Everything is checked before the question, and before anything is
     // written. admin.packages.install is asked for once for everything
     // that goes for every user, without the change held, as a question
@@ -209,6 +220,7 @@ pub fn install(
         true => global.iter().map(|m| m.id.clone()).collect(),
         false => Vec::new(),
     };
+
     // Checked again while the change is held, as another one may have
     // changed what is installed meanwhile; the answer covers only what
     // was asked for. An optional component that goes for every user is
@@ -219,6 +231,7 @@ pub fn install(
         components,
         left_out,
     } = plan(&txn)?;
+
     let permitted = |m: &Manifest, c: &Checked| c.scope != Scope::Global || granted.contains(&m.id);
     let needed_and_refused = !permitted(&manifest, &checked)
         || components
@@ -229,6 +242,7 @@ pub fn install(
     }
     write_one(shared, &txn, package_one, checked)?;
     let mut kept = left_out;
+
     for (c, checked) in components {
         if !permitted(&c.manifest, &checked) {
             eprintln!("pkgsvc: the optional {} is left out", c.manifest.id);
@@ -298,17 +312,21 @@ pub(super) fn check_one<S: format::Source + ?Sized>(
     coming: &[(&str, Option<&Version>)],
 ) -> Result<Checked, Status> {
     let (package, manifest) = (one.package, one.manifest);
+
     let kind = manifest.kind.ok_or(Status::InvalidArgs)?;
     if kind == Kind::Driver {
         super::drivers::check(package, one.source, manifest)?;
     }
     super::services::check(package, one.source, manifest)?;
+
+    super::grants::check(root, package, one.source, manifest, one.owner_of.is_some())?;
     if !manifest.installable {
         return Err(Status::InvalidArgs);
     }
     if kind == Kind::Driver && !manifest.global {
         return Err(Status::InvalidArgs);
     }
+
     // A command of the system's keeps its name (MIKSPEC-0101.R44).
     if let Some(bin) = manifest.bins.iter().find(|b| system_has(root, &b.name)) {
         eprintln!(
@@ -318,6 +336,7 @@ pub(super) fn check_one<S: format::Source + ?Sized>(
         return Err(Status::AlreadyExists);
     }
     let (scope, owner) = scope(shared, caller, manifest.global)?;
+
     // Not for every user and for this user at once.
     let other = match &scope {
         Scope::Global => scope_of_caller(shared, caller).ok(),
@@ -328,9 +347,11 @@ pub(super) fn check_one<S: format::Source + ?Sized>(
     {
         return Err(Status::AlreadyExists);
     }
+
     // Every package it needs, in a version of its range.
     for (needed, range) in &manifest.needs {
         let local = scope_of_caller(shared, caller).ok();
+
         let found = [Some(Scope::Global), local]
             .into_iter()
             .flatten()
@@ -342,6 +363,7 @@ pub(super) fn check_one<S: format::Source + ?Sized>(
                     .filter_map(|(_, v)| v.cloned()),
             )
             .any(|version| range.contains(&version));
+
         if !found {
             eprintln!(
                 "pkgsvc: {} needs {needed}, which is not installed",
@@ -365,12 +387,18 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
     let at = place::subvolume(kind, &manifest.id, &scope).ok_or(Status::InvalidArgs)?;
     // What the scope's other packages have of its commands.
     let others = super::commands::others(root, &scope, &manifest.id)?;
+
+    // Whether the version that this replaces had a schema for the settings
+    // service (MIKSPEC-0101.R91).
+    let had_schema = super::settings::had_schema(root, &at);
+
     // An old version of a library that a program still needs is kept
     // (MIKSPEC-0101.R51).
     let old = installed(root, kind, &manifest.id, &scope);
     let old_manifest = old.as_ref().and_then(|_| {
         Manifest::parse(&root.read(&format!("{at}/{}", format::MANIFEST)).ok()?).ok()
     });
+
     let keep = match (kind, &scope, old) {
         (Kind::Library, Scope::Global, Some(old)) => {
             let new = super::kept::package_files(package, one.dev);
@@ -378,6 +406,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
         }
         _ => None,
     };
+
     write(
         root,
         shared,
@@ -388,6 +417,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
         one.dev,
         keep.as_deref(),
     )?;
+
     let record = Record {
         owner: one.owner_of.map(|(id, _)| id.into()),
         owner_in: one.owner_of.map(|(_, scope)| scope),
@@ -395,6 +425,7 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
     };
     root.update_records(|records| records.set(owner, &manifest.id, record))?;
     let names: Vec<String> = manifest.bins.iter().map(|b| b.name.clone()).collect();
+
     super::commands::installed(root, owner, &manifest.id, &names, one.commands, &others)?;
     // A driver marked for boot changes the boot list (MIKSPEC-0101.R20).
     if kind == Kind::Driver {
@@ -405,12 +436,19 @@ pub(super) fn write_one<S: format::Source + ?Sized>(
     let old_services = old_manifest
         .as_ref()
         .is_some_and(|m| !m.services.is_empty());
+
     if scope == Scope::Global && (!manifest.services.is_empty() || old_services) {
         if !manifest.services.is_empty() {
             super::services::make_folders(root, &manifest.id)?;
         }
         super::services::changed(shared);
     }
+
+    // The schema of a package, a component as well, which is a package of
+    // its own, goes to the settings service once it is written
+    // (MIKSPEC-0101.R91).
+    let source = one.source;
+    super::settings::installed(shared, source, package, manifest, owner, had_schema);
     Ok(())
 }
 
@@ -433,12 +471,14 @@ fn write<S: format::Source + ?Sized>(
     keep: Option<&str>,
 ) -> Result<(), Status> {
     let (parent, name) = at.rsplit_once('/').ok_or(Status::InvalidArgs)?;
+
     root.make_folders(parent)?;
     let new = format!("{parent}/.new-{name}");
     let subvolumes = shared.subvolumes()?;
     // What an install that failed half-way left.
     let _ = subvolumes.delete(&new);
     subvolumes.create(&new)?;
+
     let written = (|| {
         for entry in &package.entries {
             // Headers only for those who build against the package.
@@ -447,6 +487,7 @@ fn write<S: format::Source + ?Sized>(
                 continue;
             }
             let path = format!("{new}/{}", entry.path);
+
             match entry.kind {
                 EntryKind::Folder => root.make_folders(&path)?,
                 EntryKind::File => {
@@ -456,6 +497,7 @@ fn write<S: format::Source + ?Sized>(
                     let mode = if entry.executable() { 0o755 } else { 0o644 };
                     root.write_file(&path, &contents, mode)?;
                 }
+
                 EntryKind::Symlink => {
                     let target = package
                         .read(given, entry)
@@ -465,11 +507,13 @@ fn write<S: format::Source + ?Sized>(
                 }
             }
         }
+
         if read_only {
             subvolumes.set_read_only(&new, true)?;
         }
         root.replace(parent, &format!(".new-{name}"), name, &subvolumes, keep)
     })();
+
     if written.is_err() {
         let _ = subvolumes.delete(&new);
     }

@@ -11,6 +11,7 @@ pub fn main() -> ExitCode {
     let run = start(&COMMAND, &mikros_command::list);
     let block = repeating::block(&repeating::line(&run.operands), 8192);
     let mut out = io::stdout().lock();
+
     loop {
         if let Err(e) = out.write_all(&block) {
             return match e.kind() {

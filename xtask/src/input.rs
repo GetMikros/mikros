@@ -4,6 +4,7 @@
 //! image owns the basic display driver's display and fills it with one
 //! colour, which the screen must show; then it waits for keys and mouse
 //! movement, which the runner sends through the QEMU monitor until the
+
 //! probe has had A pressed on every keyboard and the mouse moved and
 //! clicked. The USB keyboard, which QEMU sends keys to first, is removed
 //! once it had A pressed, so that the PS/2 keyboard gets the next ones.
@@ -31,6 +32,7 @@ const PAINT: [u8; 3] = [0x12, 0x34, 0x56];
 /// black.
 const LOG_TEXT: [u8; 3] = [0xD0, 0xD0, 0xD0];
 const LOG_BACKGROUND: [u8; 3] = [0, 0, 0];
+
 /// The monitor commands that send input: the A key, a move to the right
 /// and down, and a left click.
 const INPUT: [&str; 4] = [
@@ -39,6 +41,7 @@ const INPUT: [&str; 4] = [
     "mouse_button 1",
     "mouse_button 0",
 ];
+
 /// The line the probe logs once the USB keyboard had A pressed, and the
 /// QEMU ID of that keyboard, which `test::test_args` gives it. QEMU sends
 /// keys to the USB keyboard while it is there, so it is removed then, and
@@ -53,6 +56,7 @@ const ROUND: Duration = Duration::from_millis(500);
 /// one taken after it gave the display up.
 fn verdict(code: Option<i32>, serial: &str, screen: &[u8], log: &[u8]) -> Result<(), String> {
     crate::test::verdict(code, serial)?;
+
     if !serial.contains(PASSED) {
         return Err(format!("{PASSED:?} is missing"));
     }
@@ -61,6 +65,7 @@ fn verdict(code: Option<i32>, serial: &str, screen: &[u8], log: &[u8]) -> Result
         Some(pixels) if pixels.iter().all(|&p| p == PAINT) => {}
         Some(_) => return Err("the screen does not show the probe's colour".into()),
     }
+
     let Some(pixels) = scenario::ppm_pixels(log) else {
         return Err("the log's screen dump is not a PPM image".into());
     };
@@ -81,11 +86,13 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     image::create_with(kind, built, &dir.join("disk.img"), "test=input", &[])?;
     let log = dir.join("serial.log");
     let socket = scenario::monitor_socket(dir);
     let mut qemu = scenario::start(machine, dir, false)?;
     let deadline = Instant::now() + timeout;
+
     let ended = (|| {
         scenario::wait_for_line(&log, PAINTED, &mut qemu, deadline)?;
         // The display driver copies a commit after a frame's time, and
@@ -95,6 +102,7 @@ pub fn run(
         scenario::wait_for_line(&log, WAITING, &mut qemu, deadline)?;
         let mut removed = false;
         let mut log_screen = None;
+
         loop {
             if let Some(status) = qemu.try_wait()? {
                 return Ok((status, screen, log_screen.unwrap_or_default()));
@@ -102,12 +110,14 @@ pub fn run(
             if Instant::now() > deadline {
                 bail!("timed out sending input");
             }
+
             let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
             let mut commands = Vec::new();
             if !removed && serial.contains(USB_PRESSED) {
                 commands.push(format!("device_del {USB_KEYBOARD}"));
                 removed = true;
             }
+
             if serial.contains(CLOSED) {
                 if log_screen.is_none() {
                     // The driver draws the log once the connection closed,
@@ -115,12 +125,14 @@ pub fn run(
                     std::thread::sleep(Duration::from_secs(2));
                     log_screen = Some(scenario::screen_dump(&socket, &dir.join("log.ppm"))?);
                 }
+
                 if !serial.contains(PROBE_PASSED) {
                     commands.push("sendkey b".into());
                 }
             } else if !serial.contains(PROBE_PASSED) {
                 commands.extend(INPUT.iter().map(|c| c.to_string()));
             }
+
             for command in commands {
                 // QEMU may end the run, and close the monitor, meanwhile.
                 if let Err(e) = scenario::monitor(&socket, &command) {
@@ -133,14 +145,17 @@ pub fn run(
                     }
                 }
             }
+
             std::thread::sleep(ROUND);
         }
     })();
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let (status, screen, log_screen) = ended
         .with_context(|| format!("the input run failed; serial output in {}", log.display()))?;
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+
     if let Err(why) = verdict(status.code(), &serial, &screen, &log_screen) {
         bail!(
             "the input run failed: {why}; serial output in {}",
@@ -177,6 +192,7 @@ mod tests {
     fn needs_the_log_once_the_display_is_given_up() {
         let passed = Some(crate::test::PASSED);
         let paint = ppm(PAINT, PAINT);
+
         // The paint left, a blank screen, other colours, no dump.
         for log in [
             ppm(PAINT, LOG_TEXT),

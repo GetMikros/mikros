@@ -27,6 +27,7 @@ const RELEASED: &str = "device-manager: released the kernel console";
 ///   in that order.
 fn handed_over(serial: &str) -> Result<(), String> {
     let lines: Vec<&str> = serial.lines().collect();
+
     let find = |text: &str| lines.iter().position(|l| l.contains(text));
     let bound = lines
         .iter()
@@ -39,6 +40,7 @@ fn handed_over(serial: &str) -> Result<(), String> {
         .map_or(rest, |(n, _)| n);
     let added = find(&format!("added device {id}, {name}, as "))
         .ok_or_else(|| format!("device {id}, {name}, was not added"))?;
+
     if !lines[added].contains(", bar0 ") {
         return Err(format!("{name} was added without its BAR sizes"));
     }
@@ -48,12 +50,14 @@ fn handed_over(serial: &str) -> Result<(), String> {
             "the kernel console was released after {name} was added"
         ));
     }
+
     let steps = [
         format!("started driver basicgraphics for device {id} as pid"),
         format!("driver test-takeover takes over device {id}, {name}, from driver basicgraphics"),
         format!("stopped driver basicgraphics for device {id}, which another driver takes over"),
         format!("started driver test-takeover for device {id} as pid"),
     ];
+
     let mut after = 0;
     for step in &steps {
         let at = lines[after..]
@@ -75,14 +79,17 @@ pub fn run(
     timeout: Duration,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     let system = built
         .takeover_image
         .as_deref()
         .context("the test build has no takeover archive")?;
+
     image::create_with_system(kind, built, system, &dir.join("disk.img"), "test=takeover")?;
     let log = dir.join("serial.log");
     let mut qemu = scenario::start(machine, dir, false)?;
     let deadline = Instant::now() + timeout;
+
     let status = loop {
         if let Some(status) = qemu.try_wait()? {
             break Some(status);
@@ -92,6 +99,7 @@ pub fn run(
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let Some(status) = status else {
@@ -101,12 +109,14 @@ pub fn run(
         );
     };
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+
     let checked = crate::test::verdict(status.code(), &serial)
         .and_then(|()| match serial.contains(PASSED) {
             true => Ok(()),
             false => Err(format!("{PASSED:?} is missing")),
         })
         .and_then(|()| handed_over(&serial));
+
     if let Err(why) = checked {
         bail!(
             "the takeover run failed: {why}; serial output in {}",
@@ -140,6 +150,7 @@ mod tests {
             lines.insert(2, released);
             lines.join("\n")
         };
+
         assert!(handed_over(&late_release).is_err());
         let swapped = LOG.replace("started driver test-takeover", "started driver test-x");
         assert!(handed_over(&swapped).is_err());

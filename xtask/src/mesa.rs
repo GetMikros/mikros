@@ -56,6 +56,7 @@ pub fn build() -> Result<PathBuf> {
     let source = source(&port)?;
     check_extensions(&source)?;
     let llvm = crate::llvm_port::build_library()?;
+
     let wayland = crate::wayland::build()?;
     crate::wayland::install_protocols()?;
     let mut options = port.options.clone();
@@ -63,6 +64,7 @@ pub fn build() -> Result<PathBuf> {
         "-Dbuild.pkg_config_path={}",
         wayland.scanner.display()
     ));
+
     options.push(format!(
         "-Dmikros-buffer-xml={}",
         crate::workspace_root().join(BUFFER_PROTOCOL).display()
@@ -72,6 +74,7 @@ pub fn build() -> Result<PathBuf> {
         "--native-file={}",
         crate::glslang::native_file()?.display()
     ));
+
     let install = crate::build_systems::meson(&port.name, &source, &options)?;
     crate::build_systems::check_installed(
         &install,

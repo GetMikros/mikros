@@ -4,20 +4,24 @@
 use mikros_cli::{Kind, Operand, Opt, Spec};
 use std::path::{Component, Path, PathBuf};
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[Operand::some(
         "target",
         Kind::Path,
         "what to link to, then the link's name or the folder for the links",
     )],
+
     options: &[
         Opt::both("symbolic", 's', "create symbolic links, not hard links"),
         Opt::both("force", 'f', "remove names that exist"),
+
         Opt::both(
             "no-dereference",
             'n',
             "treat a name that is a link to a folder as a file",
         ),
+
         Opt::both(
             "relative",
             'r',
@@ -25,6 +29,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::both("target-directory", 't', "create the links in this folder")
             .takes("folder", Kind::Folder),
+
         Opt::both(
             "no-target-directory",
             'T',
@@ -32,6 +37,7 @@ pub static COMMAND: Spec = Spec {
         ),
         Opt::both("verbose", 'v', "name each link created"),
     ],
+
     ..Spec::new(
         "ln",
         "Creates links: ln target [name], ln target... folder or ln -t folder target....\n\
@@ -55,9 +61,10 @@ pub enum Wrong {
     NotFolder(String),
 }
 
-/// The links that `operands` ask for, with `into` the folder of `-t` and
-/// `no_folder` for `-T`; `is_folder` tells whether a name is a folder to
-/// put links in.
+// `into` is the folder of `-t` and `no_folder` is `-T`; `is_folder` tells
+// whether a name is a folder to put links in.
+
+/// The links that `operands` ask for.
 pub fn plan(
     operands: &[String],
     into: Option<&str>,
@@ -69,10 +76,12 @@ pub fn plan(
             .iter()
             .map(|t| Link {
                 target: t.clone(),
+
                 name: join(folder, base(t)),
             })
             .collect()
     };
+
     match (into, no_folder, operands) {
         (Some(_), true, _) => Err(Wrong::Usage("-t and -T cannot be combined".into())),
         (Some(folder), false, targets) => Ok(into_folder(folder, targets)),
@@ -85,6 +94,7 @@ pub fn plan(
         (None, true, [_, _, extra, ..]) => {
             Err(Wrong::Usage(format!("unexpected argument {extra}")))
         }
+
         (None, _, [target]) => Ok(vec![Link {
             target: target.clone(),
             name: base(target).into(),
@@ -93,6 +103,7 @@ pub fn plan(
             target: target.clone(),
             name: name.clone(),
         }]),
+
         (None, _, [targets @ .., folder]) => match is_folder(folder) {
             true => Ok(into_folder(folder, targets)),
             false => Err(Wrong::NotFolder(folder.clone())),
@@ -120,6 +131,7 @@ fn join(folder: &str, name: &str) -> String {
 /// names alone.
 pub fn normalized(cwd: &Path, path: &Path) -> PathBuf {
     let mut out = PathBuf::from("/");
+
     for component in cwd.join(path).components() {
         match component {
             Component::Normal(name) => out.push(name),
@@ -142,6 +154,7 @@ pub fn relative(from: &Path, to: &Path) -> PathBuf {
     for _ in common..from.len() {
         out.push("..");
     }
+
     for c in &to[common..] {
         out.push(c);
     }
@@ -176,6 +189,7 @@ mod tests {
             Ok(vec![link("x/a", "dir/a")])
         );
         assert_eq!(links(&["a", "dir"], None, true), Ok(vec![link("a", "dir")]));
+
         assert_eq!(
             links(&["a", "b", "dir/"], None, false),
             Ok(vec![link("a", "dir/a"), link("b", "dir/b")])
@@ -192,6 +206,7 @@ mod tests {
             links(&["a", "b", "c"], None, false),
             Err(Wrong::NotFolder("c".into()))
         );
+
         assert!(matches!(
             links(&["a"], Some("t"), true),
             Err(Wrong::Usage(_))

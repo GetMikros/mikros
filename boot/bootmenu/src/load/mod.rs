@@ -43,6 +43,7 @@ pub fn load_config(file: Result<Vec<u8>, ReadError>) -> Loaded {
         notice: Some(format!("Couldn't use {ENTRIES_PATH}: {problem}")),
         missing: false,
     };
+
     match file {
         Ok(bytes) => match Config::parse(&bytes) {
             Ok(config) => Loaded {
@@ -52,6 +53,7 @@ pub fn load_config(file: Result<Vec<u8>, ReadError>) -> Loaded {
             },
             Err(err) => unusable(format!("{err}")),
         },
+
         Err(ReadError::NotFound) => Loaded {
             config: Config::for_missing_file(),
             notice: None,
@@ -76,6 +78,7 @@ pub fn icon(file: Result<Vec<u8>, ReadError>) -> Result<bmp::Image, String> {
         ReadError::NotFound => String::from("the file was not found"),
         ReadError::Other(problem) => problem,
     })?;
+
     let image = bmp::decode(&bytes).map_err(|err| match err {
         bmp::Error::NotBmp => String::from("not a BMP image"),
         bmp::Error::Truncated => String::from("the image is truncated"),
@@ -97,6 +100,7 @@ pub fn build_menu<P>(
     firmware_ui: bool,
 ) -> Menu {
     let mut notices: Vec<String> = config_notice.into_iter().collect();
+
     let cards = config
         .entries
         .iter()
@@ -106,6 +110,7 @@ pub fn build_menu<P>(
                 .as_deref()
                 .and_then(|path| match load_icon(path) {
                     Ok(image) => Some(image),
+
                     Err(reason) => {
                         notices.push(format!(
                             "Couldn't load the icon {path} of {}: {reason}",
@@ -114,6 +119,7 @@ pub fn build_menu<P>(
                         None
                     }
                 });
+
             Card {
                 name: entry.name.clone(),
                 detail: entry.detail.clone(),
@@ -123,6 +129,7 @@ pub fn build_menu<P>(
         })
         .chain(detected.iter().map(|system| Card {
             name: system.name.clone(),
+
             detail: system.other_disk.then(|| String::from("Other disk")),
             color: Color::rgb(
                 entries::Color::DEFAULT_TILE.r,
@@ -132,6 +139,7 @@ pub fn build_menu<P>(
             icon: None,
         }))
         .collect::<Vec<_>>();
+
     let notice = (!notices.is_empty()).then(|| notices.join("; "));
     let mut buttons = vec![Power::Restart, Power::ShutDown];
     if firmware_ui {
@@ -139,6 +147,7 @@ pub fn build_menu<P>(
     }
     let focus =
         (!cards.is_empty()).then(|| (Item::Card(config.default_index()), FocusSource::Keyboard));
+
     Menu {
         cards,
         buttons,

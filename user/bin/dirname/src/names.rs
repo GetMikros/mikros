@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the names whose folders to write",
     )],
+
     options: &[Opt::both(
         "zero",
         'z',
@@ -27,6 +28,7 @@ pub fn dirname(name: &str) -> String {
         return "/".into();
     }
     let trimmed = name.trim_end_matches('/');
+
     let Some(at) = trimmed.rfind('/') else {
         return ".".into();
     };
@@ -43,6 +45,7 @@ pub fn output(run: &Run, paint: Paint) -> String {
         true => '\0',
         false => '\n',
     };
+
     let mut text = String::new();
     for name in &run.operands {
         text.push_str(&paint.entry(dirname(name)));

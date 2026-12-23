@@ -15,6 +15,7 @@ const BOHC: u64 = 0x28;
 const CAP_S64A: u32 = 1 << 31;
 const CAP_SNCQ: u32 = 1 << 30;
 const CAP_SSS: u32 = 1 << 27;
+
 const CAP_NCS_SHIFT: u32 = 8;
 /// `GHC`: AHCI enable, interrupt enable, and HBA reset.
 const GHC_AE: u32 = 1 << 31;
@@ -45,6 +46,7 @@ pub struct Capabilities {
 /// `limit` nanoseconds.
 pub async fn wait(reactor: &Reactor, limit: i64, done: impl Fn() -> bool) -> Result<(), TimedOut> {
     let deadline = now() + limit;
+
     loop {
         if done() {
             return Ok(());

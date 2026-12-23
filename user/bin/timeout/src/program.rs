@@ -38,9 +38,11 @@ pub fn main() -> ExitCode {
     // SAFETY: the call takes no pointers. It fails for a process that
     // leads its session, which then signals the command alone.
     let group = !plan.foreground && unsafe { setpgid(0, 0) } == 0;
+
     let (program, arguments) = plan.command.split_first().expect("read with a command");
     let mut child = match Command::new(program).args(arguments).spawn() {
         Ok(child) => child,
+
         Err(e) => {
             complain(&COMMAND, &run, &format!("{program}: {e}"));
             return match e.kind() {
@@ -51,9 +53,11 @@ pub fn main() -> ExitCode {
     };
     let pid = child.id() as i32;
     let fired = Arc::new(AtomicBool::new(false));
+
     if let Some(limit) = plan.limit {
         let fired = fired.clone();
         let (signal, kill_after) = (plan.signal, plan.kill_after);
+
         std::thread::spawn(move || {
             std::thread::sleep(limit);
             fired.store(true, Ordering::SeqCst);
@@ -64,6 +68,7 @@ pub fn main() -> ExitCode {
             }
         });
     }
+
     match child.wait() {
         Ok(status) => ExitCode::from(limits::status(
             fired.load(Ordering::SeqCst),
@@ -71,6 +76,7 @@ pub fn main() -> ExitCode {
             status.code(),
             status.signal(),
         )),
+
         Err(e) => {
             complain(&COMMAND, &run, &format!("waiting for {program}: {e}"));
             ExitCode::from(CANNOT_RUN)
@@ -84,6 +90,7 @@ pub fn main() -> ExitCode {
 /// STOP or CONT, so that a stopped command sees it.
 fn send(pid: i32, sig: i32, group: bool) {
     let group = group && sig != SIGKILL && sig != SIGSTOP;
+
     let send_to = |sig: i32| {
         // SAFETY: the calls take no pointers.
         unsafe {
@@ -94,6 +101,7 @@ fn send(pid: i32, sig: i32, group: bool) {
             }
         }
     };
+
     send_to(sig);
     if ![SIGKILL, SIGSTOP, SIGCONT].contains(&sig) {
         send_to(SIGCONT);

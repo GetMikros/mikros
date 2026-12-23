@@ -1,7 +1,10 @@
 # The default shell, installed as system/share/desktop/shell.yaml
-# (MIKSPEC-0075.R19, MIKSPEC-0077.R9, MIKSPEC-0077.R11):
+# (MIKSPEC-0075.R19, MIKSPEC-0077.R13, MIKSPEC-0077.R11):
 # /system/config/desktop/shell.yaml replaces it as a whole.
 shell: system.mikros.files
 file-picker: system.mikros.files.picker
 greeter: system.mikros.greeter
 prompts: system.mikros.prompts
+# The image of the desktop: a file of /system/share/desktop/wallpapers
+# (MIKSPEC-0075.R44). A user may override it in their own shell.yaml.
+wallpaper: default.png

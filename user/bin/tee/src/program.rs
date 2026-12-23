@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
         name: "standard output".into(),
         writer: Some(Box::new(io::stdout())),
     }];
+
     for name in &run.operands {
         let opened = OpenOptions::new()
             .write(true)
@@ -34,6 +35,7 @@ pub fn main() -> ExitCode {
             .append(run.has("-a"))
             .truncate(!run.has("-a"))
             .open(name);
+
         match opened {
             Ok(file) => outputs.push(Output {
                 name: name.clone(),
@@ -45,6 +47,7 @@ pub fn main() -> ExitCode {
             }
         }
     }
+
     let copied = copying::copy(&mut io::stdin().lock(), &mut outputs, run.has("-p"));
     for (name, e) in &copied.failed {
         complain(&COMMAND, &run, &format!("{name}: {e}"));
@@ -52,6 +55,7 @@ pub fn main() -> ExitCode {
     if let Some(e) = &copied.read {
         complain(&COMMAND, &run, &format!("standard input: {e}"));
     }
+
     failed |= !copied.failed.is_empty() || copied.read.is_some() || copied.closed;
     match failed {
         true => ExitCode::from(FAILURE),

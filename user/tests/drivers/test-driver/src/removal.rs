@@ -30,12 +30,14 @@ pub async fn works(
     let Ok((client, server)) = endpoints::<Broker>() else {
         return false;
     };
+
     let connected = directory
         .connect(BROKER.into(), None, server.into_handle())
         .await;
     if !matches!(connected, Ok(Ok(_))) {
         return false;
     }
+
     let broker = BrokerAsyncClient::new(ClientEnd::new(client.into_handle()), reactor.clone());
     let grant = Grant {
         user,
@@ -43,12 +45,14 @@ pub async fn works(
         permission: VOLUMES.into(),
         decision: Decision::Allowed,
     };
+
     if !matches!(broker.set_grant(grant).await, Ok(Ok(_))) {
         return false;
     }
     let Ok((client, server)) = endpoints::<Removal>() else {
         return false;
     };
+
     let connected = directory
         .connect(REMOVAL.into(), None, server.into_handle())
         .await;
@@ -56,12 +60,14 @@ pub async fn works(
         return false;
     }
     let removal = RemovalAsyncClient::new(ClientEnd::new(client.into_handle()), reactor.clone());
+
     let listed = match removal.list().await {
         Ok(listed) => listed.disks,
         Err(_) => return false,
     };
     let usb_only = listed.len() <= 1 && listed.iter().all(|d| d.serial == "mikros");
     let refused = matches!(removal.eject(device).await, Ok(Err(Status::NotFound)));
+
     if !(usb_only && refused) {
         mikros_rt::log!(
             Error,

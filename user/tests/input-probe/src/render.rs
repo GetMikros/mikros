@@ -55,6 +55,7 @@ pub async fn works(
     display: &DisplayAsyncClient,
 ) -> Option<()> {
     let device = open(directory, reactor, Capabilities::RENDER).await?;
+
     let (_, server) = endpoints::<Display>().ok()?;
     if !matches!(
         device.open_display(server, None).await,
@@ -62,6 +63,7 @@ pub async fn works(
     ) {
         return failed("refusing OpenDisplay on the render instance");
     }
+
     let render = connection(directory, reactor).await?;
     let info = memory_info(&render).await?;
     let empty = info.device_local_total == 0
@@ -72,6 +74,7 @@ pub async fn works(
     if !empty {
         return failed("the memory information of a new connection");
     }
+
     let created = render.create_buffer(PAGE_SIZE + 1, BufferFlags(0)).await;
     let Ok(Ok(created)) = created else {
         return failed("CreateBuffer");
@@ -79,6 +82,7 @@ pub async fn works(
     let Some(memory) = created.memory else {
         return failed("a memory object for a buffer without CPU_VISIBLE");
     };
+
     let info = memory_info(&render).await?;
     if created.buffer == 0
         || info.connection_used != 2 * PAGE_SIZE
@@ -86,6 +90,7 @@ pub async fn works(
     {
         return failed("the buffer's ID and memory");
     }
+
     let too_large = render
         .create_buffer(info.connection_limit, BufferFlags::CPU_VISIBLE)
         .await;
@@ -97,6 +102,7 @@ pub async fn works(
     };
     let token = exported.token;
     let other = connection(directory, reactor).await?;
+
     let duplicate = objects::duplicate(token.raw(), SAME_RIGHTS).ok()?;
     let imported = other.import_buffer(duplicate).await;
     let Ok(Ok(imported)) = imported else {
@@ -108,10 +114,12 @@ pub async fn works(
     objects::write_memory(memory.raw(), 0, &PATTERN).ok()?;
     let mut read = [0u8; 4];
     objects::read_memory(shared.raw(), 0, &mut read).ok()?;
+
     if imported.size != 2 * PAGE_SIZE || read != PATTERN {
         return failed("sharing the buffer's memory through its token");
     }
     let stranger = objects::event(0).ok()?;
+
     if !matches!(
         other.import_buffer(stranger).await,
         Ok(Err(Status::NotFound))
@@ -122,6 +130,7 @@ pub async fn works(
     if !matches!(shown, Ok(Err(Status::NotFound))) {
         return failed("refusing the render instance's token on the display");
     }
+
     let command = render.driver_command(1, Vec::new(), Vec::new()).await;
     if !matches!(command, Ok(Err(Status::NotSupported))) {
         return failed("refusing driver commands");
@@ -129,12 +138,14 @@ pub async fn works(
     if !matches!(render.set_priority(RenderPriority::Normal).await, Ok(Ok(_))) {
         return failed("SetPriority NORMAL");
     }
+
     if !matches!(
         render.set_priority(RenderPriority::High).await,
         Ok(Err(Status::AccessDenied))
     ) {
         return failed("refusing HIGH without its permission");
     }
+
     // Once both connections destroyed the buffer, it no longer counts.
     let before = memory_info(&render).await?.system_used;
     other.destroy_buffer(imported.buffer).ok()?;
@@ -158,6 +169,7 @@ async fn imports_memory(render: &RenderAsyncClient) -> Option<()> {
         return failed("ImportMemory");
     };
     let before = memory_info(render).await?;
+
     let Ok(Ok(twice)) = render.import_memory(again).await else {
         return failed("ImportMemory of the same object again");
     };
@@ -170,6 +182,7 @@ async fn imports_memory(render: &RenderAsyncClient) -> Option<()> {
     {
         return failed("the imported memory object's buffer");
     }
+
     let resizable = objects::memory(size, RESIZABLE).ok()?;
     if !matches!(
         render.import_memory(resizable).await,
@@ -177,6 +190,7 @@ async fn imports_memory(render: &RenderAsyncClient) -> Option<()> {
     ) {
         return failed("refusing a memory object that may shrink");
     }
+
     let sealed = objects::memory(size, RESIZABLE).ok()?;
     // SAFETY: the call takes no pointers.
     let status = unsafe { mikros_rt::sys::mem_seal(sealed.raw(), SEAL_SHRINK) };

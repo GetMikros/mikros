@@ -7,6 +7,7 @@ use crate::ps2::keyboard_leds;
 use crate::ps2::mouse;
 use crate::ps2::scancode::Decoder;
 use alloc::rc::{Rc, Weak};
+
 use alloc::vec::Vec;
 use core::cell::{OnceCell, RefCell};
 use mikros_evdev::codes::EV_KEY;
@@ -37,6 +38,12 @@ impl Hub {
         }
     }
 
+    /// Whether a byte waits in the controller, which no interrupt will
+    /// announce when it arrived while the line was masked.
+    pub fn pending(&self) -> bool {
+        self.controller.borrow_mut().pending()
+    }
+
     /// Reads what the devices sent.
     pub fn drain(&self) {
         for _ in 0..DRAIN_MAX {
@@ -58,6 +65,7 @@ impl Hub {
             return;
         };
         let mut changes = Vec::new();
+
         self.decoder
             .borrow_mut()
             .feed(byte, |change| changes.push(change));
@@ -78,6 +86,7 @@ impl Hub {
         let Some(events) = decoder.borrow_mut().feed(byte) else {
             return;
         };
+
         let Some(device) = device.upgrade() else {
             return;
         };
@@ -111,6 +120,7 @@ impl Backend for KeyboardLeds {
                 stray.push((port, byte, now()))
             })
         };
+
         for (port, byte, timestamp) in stray {
             self.0.byte(port, byte, timestamp);
         }

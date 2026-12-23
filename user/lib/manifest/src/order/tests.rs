@@ -12,6 +12,7 @@ fn service(name: &str, start: Start, after: &[&str]) -> Service {
         provides: vec![],
         after: after.iter().map(|a| a.to_string()).collect(),
         start,
+
         restart: Restart::Never,
         boot_handles: vec![],
         permissions: vec![],
@@ -78,6 +79,7 @@ fn duplicate_names_block_every_copy_and_their_dependents() {
         boot("b", &["a"]),
     ];
     let o = order(&services, FIRST, &[]);
+
     assert_eq!(o.start, [0]);
     assert_eq!(
         o.blocked,
@@ -94,6 +96,7 @@ fn unknown_dependencies_block() {
     let services = [boot(FIRST, &[]), boot("a", &["nowhere"]), boot("b", &["a"])];
     let o = order(&services, FIRST, &[]);
     assert_eq!(o.start, [0]);
+
     assert_eq!(
         o.blocked,
         [
@@ -112,6 +115,7 @@ fn on_demand_dependencies_start_at_boot() {
         service("unused", Start::OnDemand, &[]),
         boot(FIRST, &[]),
     ];
+
     let o = order(&services, FIRST, &[]);
     assert_eq!(o.start, [4, 2, 1, 0]);
     assert!(o.blocked.is_empty());
@@ -126,6 +130,7 @@ fn blocked_on_demand_dependencies_block_their_dependents() {
         service("unused", Start::OnDemand, &["nowhere"]),
     ];
     let o = order(&services, FIRST, &[]);
+
     assert_eq!(o.start, [0]);
     assert_eq!(
         o.blocked,
@@ -147,6 +152,7 @@ fn cycles_block_their_members_and_dependents() {
         boot("ok", &[]),
     ];
     let o = order(&services, FIRST, &[]);
+
     assert_eq!(o.start, [0, 5]);
     assert_eq!(
         o.blocked,

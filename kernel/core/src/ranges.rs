@@ -22,6 +22,7 @@ impl fmt::Display for Error {
                     "the range of {size:#x} bytes at {start:#x} is not allocated"
                 )
             }
+
             Error::NoMemory => write!(f, "no memory for more free ranges"),
         }
     }
@@ -37,6 +38,7 @@ pub trait Room {
     type Handle: Copy;
     /// Room for `count` free ranges, or `None` without memory.
     fn take(count: usize) -> Option<(Slots, Self::Handle)>;
+
     /// Gives back the room for `count` free ranges that `take` gave with
     /// `handle`.
     ///
@@ -55,6 +57,7 @@ pub const INLINE: usize = 64;
 /// holes while there is memory.
 pub struct Ranges<R: Room> {
     start: u64,
+
     end: u64,
     /// Start and end of each free range, while they fit.
     inline: [(u64, u64); INLINE],
@@ -83,6 +86,7 @@ impl<R: Room> Ranges<R> {
         } else {
             0
         };
+
         Ranges {
             start,
             end,
@@ -101,6 +105,7 @@ impl<R: Room> Ranges<R> {
             inline[len] = (start, hole_start);
             len += 1;
         }
+
         if start <= hole_end && hole_end < end {
             inline[len] = (hole_end, end);
             len += 1;
@@ -139,12 +144,14 @@ impl<R: Room> Ranges<R> {
         if self.len < count {
             return true;
         }
+
         let Some((room, handle)) = R::take(2 * count) else {
             return false;
         };
         // SAFETY: the new room holds twice as many ranges as the old, and
         // nothing else uses it.
         unsafe { core::ptr::copy_nonoverlapping(self.slots().as_ptr(), room.as_ptr(), self.len) };
+
         let taken = Taken {
             slots: room,
             handle,
@@ -163,6 +170,7 @@ impl<R: Room> Ranges<R> {
         if size == 0 || !align.is_power_of_two() {
             return None;
         }
+
         for i in 0..self.len {
             let (start, end) = self.slots()[i];
             let Some(at) = start.checked_next_multiple_of(align) else {
@@ -172,10 +180,12 @@ impl<R: Room> Ranges<R> {
                 continue;
             }
             let after = (at + size, end);
+
             match (at > start, after.0 < end) {
                 (false, false) => self.remove(i),
                 (false, true) => self.slots_mut()[i] = after,
                 (true, false) => self.slots_mut()[i].1 = at,
+
                 (true, true) => {
                     if !self.make_room() {
                         // No room to split; try another range.
@@ -185,6 +195,7 @@ impl<R: Room> Ranges<R> {
                     self.insert(i + 1, after);
                 }
             }
+
             return Some(at);
         }
         None
@@ -197,6 +208,7 @@ impl<R: Room> Ranges<R> {
         if size == 0 || start < self.start || end > self.end {
             return Err(bad);
         }
+
         let free = &self.slots()[..self.len];
         // The first free range that starts at or after `end`.
         let i = free.partition_point(|&(s, _)| s < end);
@@ -205,6 +217,7 @@ impl<R: Room> Ranges<R> {
         }
         let joins_left = i > 0 && free[i - 1].1 == start;
         let joins_right = i < self.len && free[i].0 == end;
+
         match (joins_left, joins_right) {
             (true, true) => {
                 let right = self.slots()[i].1;
@@ -213,6 +226,7 @@ impl<R: Room> Ranges<R> {
             }
             (true, false) => self.slots_mut()[i - 1].1 = end,
             (false, true) => self.slots_mut()[i].0 = start,
+
             (false, false) => {
                 if !self.make_room() {
                     return Err(Error::NoMemory);
@@ -784,6 +798,7 @@ mod tests {
         assert_eq!(r.alloc(0x1000, 0x1_0000), Some(0x1_0000));
         // The gap below the aligned range stays free and is used first.
         assert_eq!(r.count(), 2);
+
         assert_eq!(r.alloc(0x1000, 0x1000), Some(0x3000));
         r.free(0x1000, 0x2000).unwrap();
         r.free(0x1_0000, 0x1000).unwrap();
@@ -802,6 +817,7 @@ mod tests {
         assert_eq!(r.alloc(0x1000, 0x1000), Some(0xC000));
         r.free(0x8000, 0x4000).unwrap();
         r.free(0x1000, 0x3000).unwrap();
+
         r.free(0xC000, 0x1000).unwrap();
         assert_eq!(r.count(), 2);
         // Room only across the hole.
@@ -837,6 +853,7 @@ mod tests {
         for &page in pages.iter().step_by(2) {
             r.free(page, 0x1000).unwrap();
         }
+
         assert_eq!(r.count(), PAGES as usize / 2);
         // The lowest hole is used first.
         assert_eq!(r.alloc(0x1000, 0x1000), Some(0));
@@ -854,6 +871,7 @@ mod tests {
     fn needs_memory_only_for_more_room() {
         let mut r = Ranges::new(0, 0x100_0000);
         assert_eq!(r.alloc(0x100_0000, 1), Some(0));
+
         // Free ranges of three pages, each after a page in use.
         for i in 0..INLINE as u64 {
             r.free(i * 0x4000 + 0x1000, 0x3000).unwrap();
@@ -861,12 +879,14 @@ mod tests {
         NO_MEMORY.set(true);
         let next = INLINE as u64 * 0x4000;
         assert_eq!(r.free(next + 0x2000, 0x1000), Err(Error::NoMemory));
+
         // Freeing next to a free range needs no more room.
         r.free(next, 0x1000).unwrap();
         assert_eq!(r.count(), INLINE);
         // Each range has an aligned page only in its middle, which splits
         // it.
         assert_eq!(r.alloc(0x1000, 0x2000), None);
+
         NO_MEMORY.set(false);
         assert_eq!(r.alloc(0x1000, 0x2000), Some(0x2000));
         assert_eq!(r.count(), INLINE + 1);

@@ -9,6 +9,7 @@ use mikros_cli::{FAILURE, INVALID, Paint, Run, SUCCESS, complain, start};
 use mikros_command::Directory;
 use mikros_mika::manifest::Manifest;
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, endpoints};
+
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::fs::{Node, NodeClient, Rights};
 use mikros_rt::interfaces::mikros::packages::{InstallerClient, PackageInfo};
@@ -45,6 +46,7 @@ fn connection(path: &str) -> Result<ClientEnd<Node>, String> {
     let handle = file.handle().map_err(|e| format!("{path}: {e}"))?;
     // SAFETY: the handle is ours.
     let handle = unsafe { OwnedHandle::from_raw(handle.into_raw_handle()) };
+
     let node = NodeClient::new(ClientEnd::new(handle));
     let (client, server) = endpoints::<Node>().map_err(|e| format!("{path}: {e:?}"))?;
     match node.clone(server, Rights::READ, FOREVER) {
@@ -56,6 +58,7 @@ fn connection(path: &str) -> Result<ClientEnd<Node>, String> {
 /// Every installed package that `List` gives, by ID.
 fn installed(installer: &InstallerClient) -> Result<Vec<PackageInfo>, String> {
     let mut all: Vec<PackageInfo> = Vec::new();
+
     loop {
         let after = all.last().map(|p| p.id.clone()).unwrap_or_default();
         let page = match installer.list(after, FOREVER) {
@@ -63,6 +66,7 @@ fn installed(installer: &InstallerClient) -> Result<Vec<PackageInfo>, String> {
             Ok(Err(status)) => return Err(format!("listing the packages: {status:?}")),
             Err(e) => return Err(format!("listing the packages: {e:?}")),
         };
+
         if page.is_empty() {
             return Ok(all);
         }
@@ -75,6 +79,7 @@ fn installed(installer: &InstallerClient) -> Result<Vec<PackageInfo>, String> {
 /// this one, as its manifest names them.
 fn installed_commands(id: &str) -> Vec<String> {
     let home = std::env::var("HOME").unwrap_or_default();
+
     [
         format!("/apps/{id}/manifest.yaml"),
         format!("{home}/apps/{id}/package/manifest.yaml"),
@@ -126,6 +131,7 @@ fn install(
     paint: Paint,
 ) -> Result<(), String> {
     let mut packages = Vec::new();
+
     for file in files {
         let manifest = match installer.inspect(connection(file)?, FOREVER) {
             Ok(Ok(r)) => r.manifest,
@@ -136,6 +142,7 @@ fn install(
             Manifest::parse(&manifest).map_err(|e| format!("{file}: {} {}", e.key, e.why))?;
         packages.push((file.clone(), manifest));
     }
+
     let needs: Vec<(String, Vec<String>)> = packages
         .iter()
         .map(|(_, m)| {
@@ -146,9 +153,11 @@ fn install(
         })
         .collect();
     let order = order(&needs).map_err(|id| format!("{id} needs itself through other packages"))?;
+
     for at in order {
         let (file, manifest) = &packages[at];
         let installed = installed(installer)?;
+
         if let Some(old) = installed.iter().find(|p| p.id == manifest.id) {
             let version = manifest
                 .version
@@ -160,15 +169,18 @@ fn install(
                 show::update_warnings(&manifest.id, &old.version, &version, paint)
             );
         }
+
         print!("{}", show::describe(manifest, paint));
         if let Some(driver) = driver_of(file, manifest) {
             print!("{}", show::describe_driver(&driver));
         }
+
         if !agrees("install? [y/N] ") {
             println!("{} is not installed", manifest.id);
             continue;
         }
         let mut components = Vec::new();
+
         // Only optional components are asked for (MIKSPEC-0101.R63).
         for component in &manifest.components {
             let path = &component.path;
@@ -176,16 +188,19 @@ fn install(
             if let Some(m) = component_of(file, path) {
                 print!("{}", show::describe(&m, paint));
             }
+
             if !component.optional {
                 println!("installed with it");
             } else if agrees(&format!("install {path}? [y/N] ")) {
                 components.push(path.clone());
             }
         }
+
         // A command that another installed package has stays with it
         // unless it goes to this one (MIKSPEC-0101.R44).
         let own = installed_commands(&manifest.id);
         let mut commands = Vec::new();
+
         for bin in &manifest.bins {
             let taken = Path::new(COMMANDS).join(&bin.name).exists();
             if !taken || own.contains(&bin.name) {
@@ -196,6 +211,7 @@ fn install(
                 commands.push(bin.name.clone());
             }
         }
+
         status(
             &manifest.id,
             installer
@@ -209,6 +225,7 @@ fn install(
                 )
                 .map(|r| r.map(|_| ())),
         )?;
+
         println!("installed {}", manifest.id);
     }
     Ok(())
@@ -222,11 +239,13 @@ pub fn main() -> ExitCode {
         Ok(request) => request,
         Err(reason) => return fail(INVALID, &reason),
     };
+
     // On Mikros, the needed libraries' versions are those installed for
     // every user or for this one (MIKSPEC-0101.R29).
     if let Request::Pack {
         folder,
         out,
+
         sysroot,
     } = &request
     {
@@ -237,6 +256,7 @@ pub fn main() -> ExitCode {
         let code = crate::pack::run(folder, out.as_deref(), &libraries, Paint::stderr(&run));
         return ExitCode::from(code);
     }
+
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail(FAILURE, "cannot reach the service directory");
     };
@@ -244,12 +264,14 @@ pub fn main() -> ExitCode {
         Ok(client) => InstallerClient::new(client),
         Err(why) => return fail(FAILURE, &why),
     };
+
     let done = match request {
         Request::Install {
             files,
             dependency,
             dev,
         } => install(&installer, &files, dependency, dev, paint),
+
         Request::Add { id, component } => status(
             &component,
             installer
@@ -257,6 +279,7 @@ pub fn main() -> ExitCode {
                 .map(|r| r.map(|_| ())),
         )
         .map(|()| println!("installed {component}")),
+
         Request::Remove { id, keep_data } => installed(&installer).and_then(|all| {
             let package = all
                 .iter()
@@ -269,6 +292,7 @@ pub fn main() -> ExitCode {
                     .map(|r| r.map(|_| ())),
             )
         }),
+
         Request::List { json } => installed(&installer).map(|all| {
             let rows: Vec<Row> = all
                 .into_iter()
@@ -279,14 +303,17 @@ pub fn main() -> ExitCode {
                     global: p.global,
                 })
                 .collect();
+
             match json {
                 true => print!("{}", show::json(&rows)),
                 false => print!("{}", show::table(&rows, paint)),
             }
         }),
+
         Request::Info(target) => info(&installer, &target, paint),
         Request::Pack { .. } => Ok(()),
     };
+
     match done {
         Ok(()) => ExitCode::from(SUCCESS),
         Err(why) => fail(FAILURE, &why),
@@ -302,17 +329,20 @@ fn info(installer: &InstallerClient, target: &str, paint: Paint) -> Result<(), S
             Ok(Err(status)) => return Err(format!("{target}: {status:?}")),
             Err(e) => return Err(format!("{target}: {e:?}")),
         };
+
         let manifest =
             Manifest::parse(&manifest).map_err(|e| format!("{target}: {} {}", e.key, e.why))?;
         print!("{}", show::describe(&manifest, paint));
         return Ok(());
     }
+
     let all = installed(installer)?;
     let p = all
         .iter()
         .find(|p| p.id == target)
         .ok_or(format!("{target} is neither a package file nor installed"))?;
     let place = if p.global { "global" } else { "local" };
+
     println!(
         "{} ({}) {}\n  kind: {}\n  where: {place}",
         p.name, p.id, p.version, p.kind

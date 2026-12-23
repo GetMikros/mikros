@@ -30,6 +30,7 @@ pub enum Error {
     Missing(String),
     /// The path names a file but leads to something else.
     NotAFile(String),
+
     /// The path names a directory, or leads through one, but leads to
     /// something else.
     NotADirectory(String),
@@ -37,6 +38,7 @@ pub enum Error {
     AbsoluteLink(String),
     /// A symbolic link on the path leads out of the system version.
     Outside(String),
+
     /// The path leads through more than `LINKS_MAX` symbolic links.
     Links(String),
     /// A file below a directory has a name that is not valid UTF-8, or a
@@ -60,6 +62,7 @@ impl fmt::Display for Error {
             Error::Line(n) => write!(f, "line {n} of boot/modules is not valid"),
             Error::Missing(p) => write!(f, "{p} does not exist"),
             Error::NotAFile(p) => write!(f, "{p} is not a regular file"),
+
             Error::NotADirectory(p) => write!(f, "{p} is not a directory"),
             Error::AbsoluteLink(p) => write!(f, "{p} leads through a link with an absolute target"),
             Error::Outside(p) => write!(f, "{p} leads out of the system version"),
@@ -90,6 +93,7 @@ fn valid(path: &str) -> bool {
 pub fn parse(list: &[u8]) -> Result<Vec<Line<'_>>, Error> {
     let text = core::str::from_utf8(list).map_err(|_| Error::NotUtf8)?;
     let mut lines = Vec::new();
+
     for (i, line) in text.split('\n').enumerate() {
         let line = line.trim_matches([' ', '\t']);
         if line.is_empty() || line.starts_with('#') {
@@ -99,6 +103,7 @@ pub fn parse(list: &[u8]) -> Result<Vec<Line<'_>>, Error> {
             Some(path) => (path, true),
             None => (line, false),
         };
+
         if !valid(path) {
             return Err(Error::Line(i + 1));
         }
@@ -142,6 +147,7 @@ impl<D: Disk> Walk<'_, D> {
         path: &str,
     ) -> Result<Resolved, Error> {
         let mut queue: Vec<Vec<u8>> = components.iter().rev().map(|c| c.to_vec()).collect();
+
         while let Some(name) = queue.pop() {
             match &name[..] {
                 b"" | b"." => continue,
@@ -152,11 +158,13 @@ impl<D: Disk> Walk<'_, D> {
                 }
                 _ => {}
             }
+
             let dir = *dirs.last().expect("the root is never left");
             let node = self
                 .volume
                 .lookup(dir, &name)?
                 .ok_or_else(|| Error::Missing(path.to_string()))?;
+
             match self.volume.inode(node)?.kind {
                 Kind::Directory => dirs.push(node),
                 Kind::Symlink => {
@@ -164,16 +172,19 @@ impl<D: Disk> Walk<'_, D> {
                     if *links > LINKS_MAX {
                         return Err(Error::Links(path.to_string()));
                     }
+
                     let target = self.volume.read_link(node)?;
                     if target.starts_with(b"/") {
                         return Err(Error::AbsoluteLink(path.to_string()));
                     }
                     queue.extend(target.split(|&b| b == b'/').rev().map(<[u8]>::to_vec));
                 }
+
                 kind if queue.is_empty() => return Ok(Resolved { dirs, node, kind }),
                 _ => return Err(Error::NotADirectory(path.to_string())),
             }
         }
+
         let node = *dirs.last().expect("the root is never left");
         Ok(Resolved {
             dirs,
@@ -188,6 +199,7 @@ impl<D: Disk> Walk<'_, D> {
         if self.seen.contains(&path) {
             return Ok(());
         }
+
         if self.modules.len() == MODULES_MAX {
             return Err(Error::TooMany);
         }
@@ -207,6 +219,7 @@ impl<D: Disk> Walk<'_, D> {
         found: &mut Vec<(String, Node)>,
     ) -> Result<(), Error> {
         let dir = *dirs.last().expect("a directory");
+
         for (name, _) in self.volume.entries(dir)? {
             let path = match core::str::from_utf8(&name) {
                 Ok(name) => alloc::format!("{prefix}/{name}"),
@@ -215,6 +228,7 @@ impl<D: Disk> Walk<'_, D> {
             // Resolving the entry by its name follows it if it is a link.
             let mut links = links;
             let r = self.resolve(dirs.to_vec(), &[&name], &mut links, &path)?;
+
             match r.kind {
                 Kind::File if path.len() > PATH_MAX => return Err(Error::BadPath(path)),
                 Kind::File => found.push((path, r.node)),
@@ -225,6 +239,7 @@ impl<D: Disk> Walk<'_, D> {
                 return Err(Error::TooMany);
             }
         }
+
         Ok(())
     }
 }
@@ -237,11 +252,13 @@ pub fn modules<D: Disk>(
     list: &[u8],
 ) -> Result<Vec<Module>, Error> {
     let lines = parse(list)?;
+
     let mut walk = Walk {
         volume,
         modules: Vec::new(),
         seen: BTreeSet::new(),
     };
+
     for line in lines {
         let components: Vec<&[u8]> = line.path.split('/').map(str::as_bytes).collect();
         let mut links = 0;
@@ -253,6 +270,7 @@ pub fn modules<D: Disk>(
             walk.add(line.path.to_string(), r.node)?;
             continue;
         }
+
         if r.kind != Kind::Directory {
             return Err(Error::NotADirectory(alloc::format!("{}/", line.path)));
         }
@@ -279,12 +297,14 @@ pub fn drivers<D: Disk>(volume: &mut Volume<D>) -> Result<Vec<Module>, Error> {
     let Some(dir) = volume.lookup(top, DRIVERS.as_bytes())? else {
         return Ok(Vec::new());
     };
+
     let list = match file(volume, dir, DRIVERS_LIST) {
         Ok(list) => list,
         Err(Error::Missing(_)) => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
     let mut bytes = vec![0; list.size as usize];
+
     volume.read(list.node, &mut bytes)?;
     let mut found = modules(volume, dir, &bytes)?;
     for module in &mut found {
@@ -303,6 +323,7 @@ pub fn file<D: Disk>(volume: &mut Volume<D>, root: Node, path: &str) -> Result<M
     };
     let components: Vec<&[u8]> = path.split('/').map(str::as_bytes).collect();
     let r = walk.resolve(vec![root], &components, &mut 0, path)?;
+
     if r.kind != Kind::File {
         return Err(Error::NotAFile(path.to_string()));
     }

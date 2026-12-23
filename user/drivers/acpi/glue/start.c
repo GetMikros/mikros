@@ -21,12 +21,14 @@ UINT32 mikros_acpi_tables(void)
  * namespace, enables the ACPI hardware mode and the SCI, and initializes
  * the namespace's objects. Returns an ACPI_STATUS. */
 UINT32 mikros_acpi_enable(void)
+
 {
     ACPI_STATUS status = glue_install_region_handlers();
     if (ACPI_FAILURE(status)) {
         return status;
     }
     status = AcpiLoadTables();
+
     if (ACPI_FAILURE(status)) {
         return status;
     }

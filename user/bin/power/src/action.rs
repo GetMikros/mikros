@@ -62,6 +62,7 @@ mod tests {
             read_all(&["sideways"]),
             invalid("unexpected argument sideways")
         );
+
         assert_eq!(
             read_all(&["off", "now"]),
             invalid("unexpected argument now")

@@ -37,6 +37,7 @@ pub fn exit<B: BootServices>(services: &mut B) -> Result<FinalMap, Option<B::Err
             Err(e) if attempt == 0 => return Err(Some(e)),
             Err(_) => return Err(None),
         };
+
         if services.exit(key) {
             return Ok(map);
         }
@@ -90,6 +91,7 @@ mod tests {
             if self.map_fails_at == Some(n) {
                 return Err("buffer too small");
             }
+
             let map = FinalMap {
                 size: 48 * (n + 1),
                 descriptor_size: 48,
@@ -114,6 +116,7 @@ mod tests {
     #[test]
     fn exits_with_the_first_map() {
         let mut fw = Fake::new(0);
+
         assert_eq!(
             exit(&mut fw),
             Ok(FinalMap {
@@ -130,6 +133,7 @@ mod tests {
         let mut fw = Fake::new(2);
         let map = exit(&mut fw).unwrap();
         assert_eq!(map.size, 48 * 3, "the map whose key was accepted");
+
         assert_eq!(
             fw.calls,
             [
@@ -141,6 +145,7 @@ mod tests {
                 Call::Exit(102)
             ]
         );
+
         let mut fw = Fake::new(EXIT_ATTEMPTS - 1);
         assert!(exit(&mut fw).is_ok());
     }

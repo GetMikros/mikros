@@ -19,6 +19,7 @@ pub const FPE: u32 = 8;
 pub const KILL: u32 = 9;
 pub const SEGV: u32 = 11;
 pub const CHLD: u32 = 17;
+
 pub const CONT: u32 = 18;
 pub const STOP: u32 = 19;
 pub const TSTP: u32 = 20;
@@ -113,6 +114,7 @@ impl Action {
             restorer: u64_at(bytes, 0x10),
             flags: u32_at(bytes, 0x18),
         };
+
         let handler = action.handler > HANDLER_IGNORE;
         if action.flags & !FLAGS != 0
             || u32_at(bytes, 0x1C) != 0
@@ -241,15 +243,18 @@ impl Pending {
     ) -> Result<(), Error> {
         if info.signo < SIG_RT_MIN {
             let slot = &mut self.standard[info.signo as usize - 1];
+
             if slot.is_none() {
                 *slot = Some(info);
                 self.bits |= bit(info.signo);
             }
             return Ok(());
         }
+
         if *queued >= RT_QUEUE_MAX {
             return Err(Error::ShouldWait);
         }
+
         if let Some(budget) = budget {
             budget.charge_kernel(QUEUED_COST)?;
         }
@@ -258,6 +263,7 @@ impl Pending {
             info,
             charged: budget.cloned(),
         };
+
         if let Some(queue) = self.realtime.get_mut(&info.signo) {
             queue.try_reserve(1).map_err(|_| Error::NoMemory)?;
             queue.push_back(entry);
@@ -265,6 +271,7 @@ impl Pending {
             let mut queue = VecDeque::new();
             queue.try_reserve(1).map_err(|_| Error::NoMemory)?;
             queue.push_back(entry);
+
             let _claim = nodes::claim_insert()?;
             self.realtime.insert(info.signo, queue);
             self.bits |= bit(info.signo);
@@ -284,6 +291,7 @@ impl Pending {
             self.bits &= !bit(signo);
             return self.standard[signo as usize - 1].take();
         }
+
         let queue = self.realtime.get_mut(&signo)?;
         let entry = queue.pop_front();
         if queue.is_empty() {
@@ -302,6 +310,7 @@ impl Pending {
         if !valid(signo) {
             return false;
         }
+
         if signo < SIG_RT_MIN {
             let index = signo as usize - 1;
             match self.standard[index].take() {
@@ -314,9 +323,11 @@ impl Pending {
                 None => return to.standard[index].is_some(),
             }
         }
+
         let Some(queue) = self.realtime.get_mut(&signo) else {
             return to.realtime.contains_key(&signo);
         };
+
         let target = match to.realtime.get_mut(&signo) {
             Some(target) => target,
             None => {
@@ -327,6 +338,7 @@ impl Pending {
                 to.realtime.get_mut(&signo).expect("just inserted")
             }
         };
+
         if target.try_reserve(1).is_err() {
             if target.is_empty() {
                 to.realtime.remove(&signo);
@@ -334,6 +346,7 @@ impl Pending {
             return false;
         }
         let entry = queue.pop_front().expect("no queue is empty");
+
         if queue.is_empty() {
             self.realtime.remove(&signo);
             self.bits &= !bit(signo);
@@ -403,11 +416,13 @@ mod tests {
             restorer: 0x40_1000,
             flags: ONSTACK | RESETHAND,
         };
+
         assert_eq!(Action::parse(&a.bytes(), user), Ok(a));
         let mut b = a.bytes();
         b[0x1C] = 1;
         assert_eq!(Action::parse(&b, user), Err(Error::InvalidArgs));
         let bad_restorer = Action { restorer: 0, ..a };
+
         assert_eq!(
             Action::parse(&bad_restorer.bytes(), user),
             Err(Error::InvalidArgs)
@@ -417,6 +432,7 @@ mod tests {
             restorer: 0,
             ..a
         };
+
         assert!(Action::parse(&ignore.bytes(), user).unwrap().ignores(SEGV));
         let flags = Action { flags: 1 << 4, ..a };
         assert_eq!(Action::parse(&flags.bytes(), user), Err(Error::InvalidArgs));
@@ -434,6 +450,7 @@ mod tests {
         p.add(info(33, 1), &mut queued, None).unwrap();
         p.add(info(40, 2), &mut queued, None).unwrap();
         assert_eq!(queued, 3);
+
         assert_eq!(p.mask(), bit(SEGV) | bit(33) | bit(40));
         assert_eq!(p.mask(), p.scanned());
         assert_eq!(p.take(!0, &mut queued), Some(info(SEGV, 1)));
@@ -457,6 +474,7 @@ mod tests {
         assert!(process.move_one(40, &mut thread));
         assert_eq!(process.mask(), bit(40));
         assert_eq!(thread.mask(), bit(SEGV) | bit(40));
+
         assert_eq!(
             (process.mask(), thread.mask()),
             (process.scanned(), thread.scanned())
@@ -464,6 +482,7 @@ mod tests {
         // Nothing to move, but pending in the thread already.
         assert!(process.move_one(SEGV, &mut thread));
         assert!(!process.move_one(33, &mut thread));
+
         assert_eq!(queued, 3);
         assert_eq!(thread.take(!0, &mut queued), Some(info(SEGV, 1)));
         assert_eq!(thread.take(!0, &mut queued), Some(info(40, 0)));
@@ -478,6 +497,7 @@ mod tests {
         let mut p = Pending::default();
         let mut queued = RT_QUEUE_MAX - 1;
         p.add(info(50, 0), &mut queued, None).unwrap();
+
         assert_eq!(
             p.add(info(50, 0), &mut queued, None),
             Err(Error::ShouldWait)
@@ -507,12 +527,14 @@ mod tests {
         let mut queued = 0;
         p.add(info(40, 1), &mut queued, Some(&small)).unwrap();
         assert_eq!(used(&small), QUEUED_COST);
+
         // Over the limit, nothing is queued.
         assert_eq!(
             p.add(info(41, 1), &mut queued, Some(&small)),
             Err(Error::NoResources)
         );
         assert_eq!((p.mask(), queued), (bit(40), 1));
+
         // Standard signals are not queued and not charged.
         p.add(info(SEGV, 1), &mut queued, Some(&small)).unwrap();
         assert_eq!(p.take(bit(40), &mut queued), Some(info(40, 1)));
@@ -528,6 +550,7 @@ mod tests {
         assert_eq!(for_exception(kind::PAGE_FAULT), SEGV);
         assert_eq!(for_exception(kind::GENERAL), SEGV);
         assert_eq!(for_exception(kind::UNDEFINED_INSTRUCTION), ILL);
+
         assert_eq!(for_exception(kind::FLOATING_POINT), FPE);
         assert_eq!(for_exception(kind::DEBUG), TRAP);
         assert_eq!(for_exception(kind::OUT_OF_MEMORY), BUS);
@@ -546,6 +569,7 @@ mod tests {
             address: 0x1234,
             exception_type: 2,
         };
+
         let b = i.bytes();
         assert_eq!(&b[0..8], &[11, 0, 0, 0, 2, 0, 0, 0]);
         assert_eq!(

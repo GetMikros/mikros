@@ -122,6 +122,7 @@ impl Thread {
             return None;
         }
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         let mapped = unsafe {
             sys::vm_map(
@@ -134,6 +135,7 @@ impl Thread {
                 &mut at,
             )
         };
+
         // The mapping keeps the stack's memory.
         // SAFETY: closing takes no pointers.
         unsafe { sys::handle_close(stack) };
@@ -142,6 +144,7 @@ impl Thread {
         }
         let name = b"fat-driver";
         let mut thread = 0;
+
         // SAFETY: the name and the out pointer are valid for the call.
         let created =
             unsafe { sys::thread_create(process, name.as_ptr(), name.len() as u64, &mut thread) };
@@ -157,6 +160,7 @@ impl Thread {
     /// start.
     pub fn start(self, server: DriverServer, process: sys::Handle) -> bool {
         let serving = Box::into_raw(Box::new((server, process)));
+
         // SAFETY: the stack is mapped and unused, 8 bytes below a 16-byte
         // boundary as a function's entry expects; `serve` takes the box.
         let started = unsafe {
@@ -168,6 +172,7 @@ impl Thread {
                 0,
             )
         };
+
         // SAFETY: closing takes no pointers; the thread runs without it.
         unsafe { sys::handle_close(self.thread) };
         if started != mikros_rt::OK {
@@ -182,6 +187,7 @@ extern "sysv64" fn serve(serving: u64, _: u64) -> ! {
     // SAFETY: `Thread::start` made the pointer from a box for this
     // thread alone.
     let (server, process) = *unsafe { Box::from_raw(serving as *mut (DriverServer, sys::Handle)) };
+
     loop {
         let Ok(request) = server.next(FOREVER) else {
             // Nothing can reconnect the partition any more.
@@ -189,6 +195,7 @@ extern "sysv64" fn serve(serving: u64, _: u64) -> ! {
             END.end(CLOSED);
             break;
         };
+
         let _ = match request {
             DriverRequest::Start(_, responder) => responder.reply(&server, Err(Status::BadState)),
             DriverRequest::Stop(_, responder) => {
@@ -199,10 +206,12 @@ extern "sysv64" fn serve(serving: u64, _: u64) -> ! {
                 END.advance(2);
                 break;
             }
+
             DriverRequest::Reconnect(request, responder) => {
                 let reconnected = GATE.reconnect(request.bus, process);
                 responder.reply(&server, reconnected.map(|()| DriverReconnectResponse {}))
             }
+
             DriverRequest::PrepareShutdown(_, responder) => {
                 responder.reply(&server, Err(Status::NotSupported))
             }
@@ -214,6 +223,7 @@ extern "sysv64" fn serve(serving: u64, _: u64) -> ! {
             }
         };
     }
+
     // The channel stays open until the program ends.
     core::mem::forget(server);
     // SAFETY: the call takes no pointers; nothing of this thread is used

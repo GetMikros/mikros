@@ -15,6 +15,7 @@ pub enum Key {
     Escape,
     Up,
     Down,
+
     Right,
     Left,
     Home,
@@ -58,6 +59,7 @@ pub fn encode(key: Key, mods: Modifiers, modes: &Modes) -> Vec<u8> {
             (false, false) => alloc::vec![0x1B, b'[', last],
         }
     };
+
     // Keys that send CSI n ~.
     let tilde = |n: u8| -> Vec<u8> {
         match mods.any() {
@@ -65,12 +67,14 @@ pub fn encode(key: Key, mods: Modifiers, modes: &Modes) -> Vec<u8> {
             false => format!("\x1b[{n}~").into_bytes(),
         }
     };
+
     let alt = |mut bytes: Vec<u8>| {
         if mods.alt {
             bytes.insert(0, 0x1B);
         }
         bytes
     };
+
     match key {
         Key::Char(c) => alt(character(c, mods.ctrl)),
         Key::Enter if modes.newline => alt(b"\r\n".to_vec()),
@@ -78,6 +82,7 @@ pub fn encode(key: Key, mods: Modifiers, modes: &Modes) -> Vec<u8> {
         Key::Tab if mods.shift => b"\x1b[Z".to_vec(),
         Key::Tab => alt(b"\t".to_vec()),
         Key::Backspace if mods.ctrl => alt(alloc::vec![0x08]),
+
         Key::Backspace => alt(alloc::vec![0x7F]),
         Key::Escape => alt(alloc::vec![0x1B]),
         Key::Up => cursor(b'A'),
@@ -86,10 +91,12 @@ pub fn encode(key: Key, mods: Modifiers, modes: &Modes) -> Vec<u8> {
         Key::Left => cursor(b'D'),
         Key::Home => cursor(b'H'),
         Key::End => cursor(b'F'),
+
         Key::Insert => tilde(2),
         Key::Delete => tilde(3),
         Key::PageUp => tilde(5),
         Key::PageDown => tilde(6),
+
         Key::Function(n @ 1..=4) => {
             let last = b'P' + (n - 1);
             match mods.any() {
@@ -110,6 +117,7 @@ fn character(c: char, ctrl: bool) -> Vec<u8> {
             'a'..='z' | 'A'..='Z' => return alloc::vec![(c as u8) & 0x1F],
             '@' | ' ' | '2' => return alloc::vec![0],
             '[' | '3' => return alloc::vec![0x1B],
+
             '\\' | '4' => return alloc::vec![0x1C],
             ']' | '5' => return alloc::vec![0x1D],
             '^' | '6' => return alloc::vec![0x1E],
@@ -118,6 +126,7 @@ fn character(c: char, ctrl: bool) -> Vec<u8> {
             _ => {}
         }
     }
+
     let mut buffer = [0u8; 4];
     c.encode_utf8(&mut buffer).as_bytes().to_vec()
 }

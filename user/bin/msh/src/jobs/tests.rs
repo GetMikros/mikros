@@ -13,6 +13,7 @@ fn numbers_jobs_and_tracks_current_and_previous() {
     assert_eq!(jobs.current(), Some(2));
     assert_eq!(jobs.previous(), Some(1));
     assert_eq!(jobs.find("%%"), Ok(2));
+
     assert_eq!(jobs.find("%+"), Ok(2));
     assert_eq!(jobs.find("%"), Ok(2));
     assert_eq!(jobs.find("%-"), Ok(1));
@@ -48,6 +49,7 @@ fn a_job_is_done_once_every_process_ended_with_the_last_ones_status() {
     jobs.ended(11, Ended::Exited(3), true);
     assert_eq!(jobs.get(1).unwrap().state, State::Running);
     jobs.ended(10, Ended::Signaled(13), false);
+
     assert_eq!(jobs.get(1).unwrap().state, State::Done(Ended::Exited(3)));
     let done = jobs.remove_done();
     assert_eq!(done.len(), 1);

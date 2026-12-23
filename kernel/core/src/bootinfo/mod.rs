@@ -31,6 +31,7 @@ impl fmt::Display for Error {
         match *self {
             Error::Truncated => write!(f, "boot information is truncated"),
             Error::BadMagic => write!(f, "boot information has a wrong magic value"),
+
             Error::UnsupportedVersion(major, minor) => {
                 write!(f, "boot protocol {major}.{minor} is not supported")
             }
@@ -67,6 +68,7 @@ pub fn size(header: &[u8]) -> Result<usize, Error> {
     }
     let major = u16_at(header, 0x08)?;
     let minor = u16_at(header, 0x0A)?;
+
     if major != VERSION_MAJOR {
         return Err(Error::UnsupportedVersion(major, minor));
     }
@@ -90,6 +92,7 @@ pub fn size(header: &[u8]) -> Result<usize, Error> {
 /// none.
 pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
     let size = size(data)?;
+
     // The fields of version 1.0 lie below the checked size.
     let d = data.get(..size).ok_or(Error::Truncated)?;
     let minor = u16_at(d, 0x0A)?;
@@ -98,6 +101,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         info_flags &= !flags::RUNTIME_SERVICES_MAPPED;
     }
     let mut boot_time = u64_at(d, 0xD0)? as i64;
+
     let boot_time_ns = if size >= BOOT_INFO_SIZE_1_1 as usize && minor >= 1 {
         u64_at(d, 0xE8)? as i64
     } else if info_flags & flags::BOOT_TIME_VALID != 0 {
@@ -110,6 +114,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
     } else {
         0
     };
+
     let pci = if size >= BOOT_INFO_SIZE_1_3 as usize && minor >= 3 && d[0xF4] == 1 {
         (u16_at(d, 0xF0)?, d[0xF2], d[0xF3], 1)
     } else {
@@ -120,6 +125,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
     } else {
         (0, 0)
     };
+
     let framebuffer = Framebuffer {
         phys_base: u64_at(d, 0x80)?,
         size: u64_at(d, 0x88)?,
@@ -132,6 +138,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         blue_mask: u32_at(d, 0xA8)?,
         reserved_mask: u32_at(d, 0xAC)?,
     };
+
     Ok(BootInfo {
         magic: MAGIC,
         version_major: u16_at(d, 0x08)?,
@@ -140,6 +147,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         arch: u32_at(d, 0x10)?,
         flags: info_flags,
         memory_map_phys: u64_at(d, 0x18)?,
+
         memory_map_count: u64_at(d, 0x20)?,
         memory_map_entry_size: u64_at(d, 0x28)?,
         kernel_phys_base: u64_at(d, 0x30)?,
@@ -149,6 +157,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         boot_image_phys: u64_at(d, 0x50)?,
         boot_image_size: u64_at(d, 0x58)?,
         cmdline_phys: u64_at(d, 0x60)?,
+
         cmdline_len: u64_at(d, 0x68)?,
         firmware_table_phys: u64_at(d, 0x70)?,
         uefi_system_table_phys: u64_at(d, 0x78)?,
@@ -158,6 +167,7 @@ pub fn decode(data: &[u8]) -> Result<BootInfo, Error> {
         arch_data0: u64_at(d, 0xD8)?,
         arch_data1: u64_at(d, 0xE0)?,
         boot_time_ns,
+
         framebuffer_pci_segment: pci.0,
         framebuffer_pci_bus: pci.1,
         framebuffer_pci_devfn: pci.2,
@@ -189,6 +199,7 @@ pub fn memory_map(
     if entry_size < MIN_ENTRY_SIZE {
         return Err(Error::BadEntrySize(entry_size));
     }
+
     let step = usize::try_from(entry_size).map_err(|_| Error::BadEntrySize(entry_size))?;
     Ok(data.chunks_exact(step).map(|e| MemoryMapEntry {
         phys_start: u64::from_le_bytes(e[0..8].try_into().unwrap_or_default()),
@@ -205,6 +216,7 @@ pub enum FramebufferError {
     Empty,
     /// Its stride is less than its width.
     NarrowStride,
+
     /// Its size is less than its stride times its height times 4 bytes.
     TooSmall,
     /// Its range runs past the end of the physical address space.
@@ -219,6 +231,7 @@ impl fmt::Display for FramebufferError {
             FramebufferError::Empty => "the framebuffer has no pixels",
             FramebufferError::NarrowStride => "the framebuffer stride is less than its width",
             FramebufferError::TooSmall => "the framebuffer is smaller than its lines",
+
             FramebufferError::RangeOverflow => "the framebuffer range overflows",
             FramebufferError::NotInMemoryMap => {
                 "the framebuffer is not in Framebuffer memory map ranges"
@@ -236,6 +249,7 @@ pub fn check_framebuffer(
     if fb.width == 0 || fb.height == 0 {
         return Err(FramebufferError::Empty);
     }
+
     if fb.stride < fb.width {
         return Err(FramebufferError::NarrowStride);
     }
@@ -245,6 +259,7 @@ pub fn check_framebuffer(
     if lines.is_none_or(|n| n > fb.size) {
         return Err(FramebufferError::TooSmall);
     }
+
     let end = fb
         .phys_base
         .checked_add(fb.size)
@@ -252,6 +267,7 @@ pub fn check_framebuffer(
     // Moves through the range from range to range of the map, which may
     // be in any order.
     let mut at = fb.phys_base;
+
     while at < end {
         at = map
             .clone()
@@ -259,6 +275,7 @@ pub fn check_framebuffer(
             .filter_map(|e| {
                 let len = e.page_count.checked_mul(4096)?;
                 let range_end = e.phys_start.checked_add(len)?;
+
                 (e.phys_start <= at && at < range_end).then_some(range_end)
             })
             .max()

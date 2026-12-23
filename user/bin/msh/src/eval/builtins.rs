@@ -105,6 +105,7 @@ pub fn run<S: System>(
         return super::text::run(shell, name, args, input);
     }
     let values = shell.values(name, args)?;
+
     match name {
         "cd" => {
             shell.at_most(name, &values, 1)?;
@@ -117,6 +118,7 @@ pub fn run<S: System>(
                     .ok_or_else(|| shell.fail("there is no previous folder".into()))?,
                 Some(path) => path.to_owned(),
             };
+
             let old = shell.system.current_dir();
             shell
                 .system
@@ -127,12 +129,14 @@ pub fn run<S: System>(
             shell.set_env("PWD", Value::String(new));
             Ok(Value::Null)
         }
+
         "pwd" => {
             shell.at_most(name, &values, 0)?;
             let folder = shell.system.current_dir();
             shell.write(Stream::Output, format!("{folder}\n").as_bytes());
             Ok(Value::Null)
         }
+
         "exit" => {
             shell.at_most(name, &values, 1)?;
             let status = match values.first() {
@@ -140,6 +144,7 @@ pub fn run<S: System>(
                     Some(Value::Int(n)) => *n,
                     _ => 0,
                 },
+
                 Some(Value::Int(n)) => *n,
                 Some(v) => scalar_text(v).parse().map_err(|_| {
                     shell.fail(format!("`exit` takes a status, not `{}`", scalar_text(v)))
@@ -147,12 +152,14 @@ pub fn run<S: System>(
             };
             Err(Flow::Exit(status))
         }
+
         "print" => {
             let (newline, values) = match values.first() {
                 Some(Value::String(flag)) if flag == "-n" || flag == "--n" => (false, &values[1..]),
                 _ => (true, &values[..]),
             };
             let texts: Vec<String> = input.iter().chain(values).map(text).collect();
+
             let mut out = texts.join(" ");
             if newline {
                 out.push('\n');
@@ -160,6 +167,7 @@ pub fn run<S: System>(
             shell.write(Stream::Output, out.as_bytes());
             Ok(Value::Null)
         }
+
         "source" => {
             if values.len() != 1 {
                 return Err(shell.fail("`source` takes a script's path".into()));
@@ -168,16 +176,21 @@ pub fn run<S: System>(
             let source = shell.system.read_file(&path).map_err(|e| shell.fail(e))?;
             let block =
                 crate::parse::parse(&source).map_err(|e| shell.fail(format!("{path}: {e}")))?;
+
             let (line, command) = (shell.line, shell.command.clone());
+            shell.system.sourcing(true);
             let ran = shell
                 .collect_functions(&block)
                 .and_then(|()| shell.block(&block));
+            shell.system.sourcing(false);
             shell.line = line;
             shell.command = command;
             ran.map(|_| Value::Null)
         }
+
         "env" => {
             shell.at_most(name, &values, 0)?;
+
             let rows = shell
                 .environment
                 .iter()
@@ -190,6 +203,7 @@ pub fn run<S: System>(
                 .collect();
             Ok(Value::List(rows))
         }
+
         "jobs" => {
             shell.at_most(name, &values, 0)?;
             for line in shell.system.jobs() {
@@ -197,12 +211,14 @@ pub fn run<S: System>(
             }
             Ok(Value::Null)
         }
+
         "fg" | "bg" => {
             if name == "fg" {
                 shell.needs_terminal(name)?;
             }
             shell.at_most(name, &values, 1)?;
             let id = values.first().map_or_else(|| "%+".to_owned(), scalar_text);
+
             let ran = shell
                 .system
                 .resume(&id, name == "fg")
@@ -213,6 +229,7 @@ pub fn run<S: System>(
                 None => Ok(Value::Null),
             }
         }
+
         "kill" => {
             let texts: Vec<String> = values.iter().map(scalar_text).collect();
             let (number, targets) = match texts.as_slice() {
@@ -224,6 +241,7 @@ pub fn run<S: System>(
             };
             let number =
                 number.ok_or_else(|| shell.fail("`kill` does not know that signal".into()))?;
+
             if targets.is_empty() {
                 return Err(shell.fail("`kill` takes a job or process ID".into()));
             }
@@ -235,6 +253,7 @@ pub fn run<S: System>(
             }
             Ok(Value::Null)
         }
+
         "exec" => {
             shell.needs_terminal(name)?;
             let mut texts: Vec<String> = values.iter().map(scalar_text).collect();
@@ -246,10 +265,12 @@ pub fn run<S: System>(
             let why = shell.system.exec(program);
             Err(shell.fail(why))
         }
+
         "history" => {
             let folders =
                 matches!(values.first(), Some(Value::String(flag)) if flag == "--folders");
             shell.at_most(name, &values[usize::from(folders)..], 0)?;
+
             let lines: Vec<String> = shell
                 .history
                 .iter()
@@ -262,11 +283,13 @@ pub fn run<S: System>(
                     false => format!("{:5}  {}\n", i + 1, entry.line),
                 })
                 .collect();
+
             for line in lines {
                 shell.write(Stream::Output, line.as_bytes());
             }
             Ok(Value::Null)
         }
+
         "alias" => shell.alias(&values),
         "unalias" => shell.unalias(&values),
         _ => unreachable!("not a built-in command"),

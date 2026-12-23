@@ -32,6 +32,7 @@ pub fn main() -> ExitCode {
     let Some(directory) = Directory::new(std::os::mikros::directory().as_raw_handle()) else {
         return fail("cannot reach the service directory");
     };
+
     let user = match named {
         None => caller,
         Some(name) => match uid(&directory, name) {
@@ -44,6 +45,7 @@ pub fn main() -> ExitCode {
         Ok(client) => BrokerClient::new(client),
         Err(why) => return fail(&why),
     };
+
     match request {
         Request::List { json, .. } => match broker.list_grants(user, FOREVER) {
             Ok(Ok(listed)) => {
@@ -56,6 +58,7 @@ pub fn main() -> ExitCode {
                             WireDecision::Denied => "denied",
                             _ => return None,
                         };
+
                         Some(Grant {
                             user: g.user,
                             app_id: g.app_id,
@@ -64,17 +67,21 @@ pub fn main() -> ExitCode {
                         })
                     })
                     .collect();
+
                 match json {
                     true => write(&listing::json(&grants)),
                     false => write(&listing::text(&grants, Paint::stdout(&run))),
                 }
             }
+
             Ok(Err(status)) => fail(&failure(None, &format!("{status:?}"))),
             Err(error) => fail(&format!("ListGrants failed: {error:?}")),
         },
+
         Request::Set {
             decision,
             app_id,
+
             permission,
             ..
         } => {
@@ -87,6 +94,7 @@ pub fn main() -> ExitCode {
                     Decision::Deny => WireDecision::Denied,
                 },
             };
+
             match broker.set_grant(grant, FOREVER) {
                 Ok(Ok(_)) => ExitCode::from(SUCCESS),
                 Ok(Err(status)) => fail(&failure(Some(&permission), &format!("{status:?}"))),
@@ -105,6 +113,7 @@ fn failure(permission: Option<&str>, status: &str) -> String {
 fn uid(directory: &Directory, name: &str) -> Result<Option<u32>, String> {
     let accounts = AccountsClient::new(directory.connect(ACCOUNTS)?);
     let mut after = 0;
+
     loop {
         let users = accounts
             .list_users(after, FOREVER)
@@ -113,6 +122,7 @@ fn uid(directory: &Directory, name: &str) -> Result<Option<u32>, String> {
         let Some(last) = users.last().map(|u| u.id) else {
             return Ok(None);
         };
+
         if let Some(user) = users.iter().find(|u| u.name == name) {
             return Ok(Some(user.id));
         }

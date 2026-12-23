@@ -28,6 +28,7 @@ pub enum Blocked {
     DuplicateName,
     /// `after` names a service that no manifest has.
     UnknownAfter(String),
+
     /// A service it waits for never starts.
     Dependency(String),
     /// It waits for itself through `after`.
@@ -53,6 +54,7 @@ enum State {
 /// slice.
 pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
     let mut count = BTreeMap::<&str, usize>::new();
+
     for s in services {
         *count.entry(&s.name).or_default() += 1;
     }
@@ -68,6 +70,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
     let mut deps = vec![Vec::new(); services.len()];
     let mut idle = vec![None; services.len()];
     let mut needed = Vec::new();
+
     for (i, s) in services.iter().enumerate() {
         if count[s.name.as_str()] > 1 {
             state[i] = State::Blocked;
@@ -80,6 +83,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
             idle[i] = Some(resolved);
             continue;
         }
+
         match resolved {
             Ok(d) => {
                 deps[i] = d;
@@ -97,12 +101,14 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
     while let Some(i) = needed.pop() {
         for k in 0..deps[i].len() {
             let j = deps[i][k];
+
             match idle[j].take() {
                 Some(Ok(d)) => {
                     state[j] = State::Pending;
                     deps[j] = d;
                     needed.push(j);
                 }
+
                 Some(Err(why)) => {
                     state[j] = State::Blocked;
                     out.blocked.push((j, why));
@@ -120,6 +126,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
         .collect();
     let rest = (0..services.len()).filter(|i| !first_ones.contains(i));
     let scan: Vec<usize> = first_ones.iter().copied().chain(rest).collect();
+
     'scan: loop {
         for &i in &scan {
             if state[i] != State::Pending {
@@ -131,6 +138,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
                     .push((i, Blocked::Dependency(services[j].name.clone())));
                 continue 'scan;
             }
+
             if deps[i].iter().all(|&j| state[j] == State::Started) {
                 state[i] = State::Started;
                 out.start.push(i);
@@ -145,6 +153,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
         if state[i] != State::Pending {
             continue;
         }
+
         let why = if reaches(&deps, &state, i, i) {
             Blocked::Cycle
         } else {
@@ -157,6 +166,7 @@ pub fn order(services: &[Service], first: &str, early: &[&str]) -> Order {
         };
         out.blocked.push((i, why));
     }
+
     out.blocked.sort_by_key(|&(i, _)| i);
     out
 }
@@ -169,12 +179,14 @@ fn resolve(
     first: &str,
 ) -> Result<Vec<usize>, Blocked> {
     let mut deps = Vec::new();
+
     if s.name != first {
         match index.get(first) {
             Some(&j) => deps.push(j),
             None => return Err(Blocked::NoFirst),
         }
     }
+
     for name in &s.after {
         let Some(&j) = index.get(name.as_str()) else {
             return Err(if count.contains_key(name.as_str()) {
@@ -183,6 +195,7 @@ fn resolve(
                 Blocked::UnknownAfter(name.clone())
             });
         };
+
         if !deps.contains(&j) {
             deps.push(j);
         }
@@ -195,6 +208,7 @@ fn resolve(
 fn reaches(deps: &[Vec<usize>], state: &[State], from: usize, to: usize) -> bool {
     let mut seen = vec![false; deps.len()];
     let mut stack: Vec<usize> = deps[from].clone();
+
     while let Some(i) = stack.pop() {
         if i == to {
             return true;

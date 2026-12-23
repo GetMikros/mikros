@@ -24,6 +24,7 @@ pub struct Device {
     pub class: u8,
     pub max_packet0: u8,
     pub vendor: u16,
+
     pub product: u16,
     pub version: u16,
     pub manufacturer: u8,
@@ -39,6 +40,7 @@ impl Device {
             return None;
         }
         let le = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+
         Some(Device {
             usb: le(2),
             class: bytes[4],
@@ -46,6 +48,7 @@ impl Device {
             vendor: le(8),
             product: le(10),
             version: le(12),
+
             manufacturer: bytes[14],
             product_string: bytes[15],
             serial: bytes[16],
@@ -121,6 +124,7 @@ impl Configuration {
             interfaces: Vec::new(),
         };
         let mut at = 0;
+
         while at + 2 <= bytes.len() {
             let length = usize::from(bytes[at]);
             if length < 2 || at + length > bytes.len() {
@@ -128,6 +132,7 @@ impl Configuration {
             }
             let d = &bytes[at..at + length];
             let interfaces = &mut configuration.interfaces;
+
             match d[1] {
                 INTERFACE if length >= 9 => interfaces.push(Interface {
                     number: d[2],
@@ -137,6 +142,7 @@ impl Configuration {
                     protocol: d[7],
                     endpoints: Vec::new(),
                 }),
+
                 ENDPOINT if length >= 7 => {
                     if let Some(interface) = interfaces.last_mut() {
                         interface.endpoints.push(Endpoint {
@@ -149,6 +155,7 @@ impl Configuration {
                         });
                     }
                 }
+
                 SS_COMPANION if length >= 6 => {
                     let last = interfaces.last_mut().and_then(|i| i.endpoints.last_mut());
                     if let Some(endpoint) = last {
@@ -158,6 +165,7 @@ impl Configuration {
                 }
                 _ => {}
             }
+
             at += length;
         }
         Some(configuration)
@@ -177,6 +185,7 @@ pub fn string(bytes: &[u8]) -> String {
         return String::new();
     }
     let length = usize::from(bytes[0]).clamp(2, bytes.len());
+
     let units = bytes[2..length]
         .as_chunks::<2>()
         .0
@@ -214,6 +223,7 @@ pub fn languages(bytes: &[u8]) -> Vec<u16> {
         return Vec::new();
     }
     let length = usize::from(bytes[0]).clamp(2, bytes.len());
+
     bytes[2..length]
         .as_chunks::<2>()
         .0

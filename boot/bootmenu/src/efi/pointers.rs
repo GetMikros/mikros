@@ -63,6 +63,7 @@ impl Pointers {
     /// Reads the pointers and returns the resulting menu events.
     pub fn read(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
+
         if let Some(pointer) = &mut self.relative
             && let Ok(Some(state)) = pointer.read_state()
         {
@@ -74,6 +75,7 @@ impl Pointers {
                 bool::from(state.left_button),
             ));
         }
+
         if let Some(pointer) = &mut self.absolute
             && let Ok(Some(state)) = pointer.read_state()
         {
@@ -85,6 +87,7 @@ impl Pointers {
                 state.active_buttons & 1 != 0,
             ));
         }
+
         events
     }
 }

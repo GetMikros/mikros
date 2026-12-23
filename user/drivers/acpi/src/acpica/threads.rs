@@ -36,6 +36,7 @@ pub fn current() -> u64 {
     unsafe {
         core::arch::asm!("mov {}, rsp", out(reg) sp, options(nomem, nostack, preserves_flags))
     };
+
     STACKS
         .iter()
         .position(|(low, end)| {
@@ -51,12 +52,14 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
     if index >= MAX_THREADS {
         return false;
     }
+
     let mut stack = 0;
     // SAFETY: the out pointer is valid for the call.
     if unsafe { sys::mem_create(STACK_SIZE, 0, &mut stack) } != mikros_rt::OK {
         return false;
     }
     let mut low = 0;
+
     // SAFETY: the out pointer is valid; the kernel picks a free range.
     let mapped = unsafe {
         sys::vm_map(
@@ -69,9 +72,11 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
             &mut low,
         )
     };
+
     // The mapping keeps the stack's memory.
     // SAFETY: closing takes no pointers.
     unsafe { sys::handle_close(stack) };
+
     if mapped != mikros_rt::OK {
         return false;
     }
@@ -79,6 +84,7 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
     // SAFETY: the name and the out pointer are valid for the call.
     let created =
         unsafe { sys::thread_create(process, name.as_ptr(), name.len() as u64, &mut thread) };
+
     if created != mikros_rt::OK {
         // SAFETY: nothing uses the range.
         unsafe { sys::vm_unmap(process, low, STACK_SIZE) };
@@ -87,6 +93,7 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
     // The thread sees its slot once it starts, after these stores.
     STACKS[index].0.store(low, Ordering::Release);
     STACKS[index].1.store(low + STACK_SIZE, Ordering::Release);
+
     // SAFETY: the stack is mapped and unused, 8 bytes below a 16-byte
     // boundary as a function's entry expects.
     let started = unsafe {
@@ -98,6 +105,7 @@ pub fn spawn(process: sys::Handle, name: &[u8], entry: fn(usize), arg: usize) ->
             arg as u64,
         )
     };
+
     // SAFETY: closing takes no pointers; the thread runs without it.
     unsafe { sys::handle_close(thread) };
     started == mikros_rt::OK
@@ -154,6 +162,7 @@ pub fn start(process: sys::Handle) -> bool {
 fn serve(queue: usize) {
     // SAFETY: `start` passes one of the static queues.
     let queue = unsafe { &*(queue as *const Queue) };
+
     loop {
         queue.ready.take(1, FOREVER);
         let Some((callback, context)) = queue.work.lock().pop_front() else {

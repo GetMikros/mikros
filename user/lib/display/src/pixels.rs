@@ -21,6 +21,7 @@ impl Channel {
         }
         let shift = mask.trailing_zeros();
         let bits = mask.count_ones();
+
         // The bits of a channel must be one run.
         let run = mask >> shift;
         if run & run.wrapping_add(1) != 0 {
@@ -58,6 +59,7 @@ impl Converter {
             MASKS => (red, green, blue),
             _ => return None,
         };
+
         Some(Converter {
             channels: [Channel::of(red)?, Channel::of(green)?, Channel::of(blue)?],
         })

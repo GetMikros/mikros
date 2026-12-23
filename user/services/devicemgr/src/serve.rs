@@ -8,6 +8,7 @@ use crate::supervise::{self, Done, Manager};
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use mikros_manifest::Need;
+
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
 use mikros_rt::interfaces::mikros::driver::{
@@ -36,10 +37,12 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
     use DeviceManagerRequest as R;
     let server = Rc::new(DeviceManagerAsyncServer::new(end, m.reactor.clone()));
     let published = Rc::new(Published::default());
+
     while let Ok(request) = server.next().await {
         let (m, server, published) = (m.clone(), server.clone(), published.clone());
         m.spawner.clone().spawn(async move {
             let s = server.server();
+
             let _ = match request {
                 R::AddDevice(request, responder) => {
                     // A driver whose device is gone gets no reply: it is
@@ -49,6 +52,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     };
                     let reply = added.map(|(id, _)| DeviceManagerAddDeviceResponse { id });
                     let replied = responder.reply(s, reply);
+
                     // Its driver starts, or a kept device's driver gets a
                     // new bus channel, once the bus driver knows its ID,
                     // which it may need to serve `ConnectChild`.
@@ -56,6 +60,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                         Ok((id, Added::Bound)) => {
                             m.spawner.spawn(supervise::supervise(m.clone(), id))
                         }
+
                         Ok((id, Added::Again)) => {
                             m.spawner.spawn(supervise::reconnect(m.clone(), id))
                         }
@@ -65,10 +70,12 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     }
                     replied
                 }
+
                 R::RemoveDevice(request, responder) => {
                     let removed = remove_device(&m, caller, request.id).await;
                     responder.reply(s, removed.map(|()| DeviceManagerRemoveDeviceResponse {}))
                 }
+
                 R::PublishService(request, responder) => {
                     let (class, provider) = (request.class, request.provider);
                     let filesystem = class == "filesystem";
@@ -78,22 +85,26 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
                     }
                     responder.reply(s, id.map(|id| DeviceManagerPublishServiceResponse { id }))
                 }
+
                 R::RequestResource(request, responder) => {
                     let resource = request_resource(&m, caller, &request);
                     let reply =
                         resource.map(|resource| DeviceManagerRequestResourceResponse { resource });
                     responder.reply(s, reply)
                 }
+
                 R::RequestReset(_, responder) => {
                     let reset = request_reset(&m, caller).await;
                     responder.reply(s, reset.map(|()| DeviceManagerRequestResetResponse {}))
                 }
+
                 R::GetKeptChild(request, responder) => {
                     let kept = m
                         .devices
                         .borrow()
                         .kept_child(caller, &request.name)
                         .map(crate::start::description);
+
                     let reply = kept
                         .map(|device| DeviceManagerGetKeptChildResponse { device })
                         .ok_or(Status::NotFound);
@@ -102,6 +113,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
             };
         });
     }
+
     publish::unregister_all(&m, &published).await;
     crate::volumes::driver_ended(&m, caller).await;
     done.set();
@@ -114,6 +126,7 @@ pub async fn serve(m: Rc<Manager>, caller: u64, end: ServerEnd<DeviceManager>, d
 async fn request_reset(m: &Manager, caller: u64) -> Result<(), Status> {
     let client = {
         let devices = m.devices.borrow();
+
         let parent = devices
             .get(caller)
             .and_then(|d| d.parent)
@@ -123,6 +136,7 @@ async fn request_reset(m: &Manager, caller: u64) -> Result<(), Status> {
             .and_then(|p| p.client.clone())
             .ok_or(Status::BadState)?
     };
+
     let reset = client.reset_child(caller).await;
     mikros_rt::log!(
         Info,
@@ -143,6 +157,7 @@ enum Added {
     /// Added a new device and bound a driver to it, which starts once the
     /// root partition is decided, since the device is a candidate.
     Held,
+
     /// Added a new device, which has no driver.
     Unbound,
     /// Gave back a device that was kept for the restarted driver of its
@@ -168,6 +183,7 @@ async fn add_device(
     request: DeviceManagerAddDeviceRequest,
 ) -> Option<Result<(u64, Added), Status>> {
     let ids = &request.hardware_ids;
+
     if !ids.iter().all(|id| mikros_manifest::is_hardware_id(id)) {
         return Some(Err(Status::InvalidArgs));
     }
@@ -179,6 +195,7 @@ async fn add_device(
         .boot_display
         .as_ref()
         .filter(|boot| boot.is(caller, &request.name));
+
     let mut hardware_ids = request.hardware_ids;
     if boot.is_some() {
         hardware_ids.push(boot_display::DISPLAY_BOOT_FRAMEBUFFER.into());
@@ -187,6 +204,7 @@ async fn add_device(
         .devices
         .borrow_mut()
         .take_kept(caller, &request.name, &hardware_ids);
+
     if let Some(id) = kept {
         return Some(Ok((id, Added::Again)));
     }
@@ -195,6 +213,7 @@ async fn add_device(
         .into_iter()
         .map(|p| (p.key, p.value))
         .collect();
+
     if let Some(boot) = boot {
         properties.extend(boot.properties.iter().cloned());
         boot.given.set(boot_display::Given::Function);
@@ -207,6 +226,7 @@ async fn add_device(
     let mut devices = m.devices.borrow_mut();
     // The device may have been removed while its driver's request waited.
     devices.get(caller)?;
+
     if cache::applies(ids) && m.profiles.boot_esp(&properties, caller, &devices) {
         properties.push((cache::BOOT_ESP.into(), "true".into()));
     }
@@ -218,6 +238,7 @@ async fn add_device(
         Some(caller),
         request.resources,
     );
+
     let bound = devices.bind_device(id, &m.drivers.borrow());
     let added = match (bound, m.profiles.added(id, &devices, bound)) {
         (true, true) => Added::Held,
@@ -236,6 +257,7 @@ fn root_file_system(m: &Rc<Manager>, caller: u64, id: u64) {
     if !m.profiles.is_root(caller) {
         return;
     }
+
     let m2 = m.clone();
     m.spawner.spawn(async move {
         let instance = alloc::format!("{id}");
@@ -250,6 +272,7 @@ fn root_file_system(m: &Rc<Manager>, caller: u64, id: u64) {
 /// `ACCESS_DENIED` when its parent is another device.
 async fn remove_device(m: &Rc<Manager>, caller: u64, id: u64) -> Result<(), Status> {
     let parent = m.devices.borrow().get(id).map(|d| d.parent);
+
     match parent {
         None => Err(Status::NotFound),
         Some(parent) if parent != Some(caller) => Err(Status::AccessDenied),
@@ -271,6 +294,7 @@ fn request_resource(
     request: &DeviceManagerRequestResourceRequest,
 ) -> Result<OwnedHandle, Status> {
     let devices = m.devices.borrow();
+
     let device = devices.get(caller).ok_or(Status::BadState)?;
     let bound = device.driver.as_ref().ok_or(Status::BadState)?;
     let drivers = m.drivers.borrow();
@@ -279,6 +303,7 @@ fn request_resource(
     if !driver.needs.contains(&Need::Bus) {
         return Err(Status::AccessDenied);
     }
+
     let (kind, base, size) = (request.kind, request.base, request.size);
     if ![KIND_MMIO, KIND_IOPORT, KIND_IRQ, KIND_MSI, KIND_BTI].contains(&kind) {
         return Err(Status::InvalidArgs);
@@ -286,6 +311,7 @@ fn request_resource(
     if kind == KIND_MMIO && !may_map(m, &driver.name, base, size) {
         return Err(Status::AccessDenied);
     }
+
     if kind == KIND_BTI {
         let (first, end) = requester_ids(device).ok_or(Status::AccessDenied)?;
         let covered = base
@@ -309,6 +335,7 @@ fn may_map(m: &Manager, driver: &str, base: u64, size: u64) -> bool {
     let end = base.saturating_add(size);
     let overlaps = |&(start, len): &(u64, u64)| start < end && base < start.saturating_add(len);
     let within = |&(start, len): &(u64, u64)| start <= base && end <= start.saturating_add(len);
+
     if driver == ACPI_SERVER {
         return true;
     }
@@ -326,6 +353,7 @@ fn requester_ids(device: &Device) -> Option<(u64, u64)> {
     if !device.hardware_ids.iter().any(|id| id == HOST_BRIDGE) {
         return None;
     }
+
     let property = |key: &str| {
         let (_, value) = device.properties.iter().find(|(k, _)| k == key)?;
         value.parse::<u64>().ok()

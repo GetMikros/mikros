@@ -41,6 +41,7 @@ impl Node {
             return Err(self.error(ErrorKind::WrongType));
         };
         let digits = |s: &str, radix: u32| !s.is_empty() && s.chars().all(|c| c.is_digit(radix));
+
         let value = if let Some(hex) = text.strip_prefix("0x") {
             if !digits(hex, 16) {
                 return Err(self.error(ErrorKind::WrongType));
@@ -52,6 +53,7 @@ impl Node {
             }
             text.parse().ok()
         };
+
         match value {
             Some(value) if (min..=max).contains(&value) => Ok(value),
             _ => Err(self.error(ErrorKind::OutOfRange)),

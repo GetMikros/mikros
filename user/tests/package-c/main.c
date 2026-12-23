@@ -18,6 +18,7 @@ int main(void)
 		return 62;
 	if (strcmp(from_library_package(), "library package") != 0)
 		return 63;
+
 	void *lib = dlopen("org.example.greet:greet", RTLD_NOW);
 	if (!lib || dlsym(lib, "from_library_package") != (void *)from_library_package)
 		return 64;

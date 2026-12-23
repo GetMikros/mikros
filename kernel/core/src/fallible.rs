@@ -8,6 +8,7 @@ use alloc::sync::Arc;
 pub fn try_arc<T>(value: T) -> Result<Arc<T>, Error> {
     let mut arc = Arc::<T>::try_new_uninit().map_err(|_| Error::NoMemory)?;
     let slot = Arc::get_mut(&mut arc).expect("a new Arc is not shared");
+
     // Written through the pointer, which copies `value` once even in
     // unoptimized builds, where large values would otherwise take
     // several copies' worth of stack.

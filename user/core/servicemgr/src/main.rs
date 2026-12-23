@@ -18,8 +18,10 @@ mod broker;
 mod control;
 mod directory;
 mod disabled;
+mod grants;
 mod launch;
 mod manage;
+
 mod packages;
 mod registrar;
 mod root;
@@ -35,6 +37,7 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use mikros_rt::exec::{Executor, Reactor};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
+
 use mikros_rt::interfaces::mikros::fs::NodeAsyncClient;
 use mikros_rt::interfaces::mikros::process::{HandleRole, LauncherAsyncClient, StartupHandle};
 use mikros_rt::interfaces::mikros::service::{
@@ -55,6 +58,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let spawner = executor.spawner().clone();
     let dir = Dir::new(reactor.clone(), spawner.clone());
     let control_reactor = reactor.clone();
+
     let control_dir = dir.clone();
     let control_spawner = spawner.clone();
     let mut control = Some(move |handles: &mut Vec<StartupHandle>| {
@@ -66,6 +70,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             control_spawner.spawn(serve_control(end, control_reactor, control_dir));
         }
     });
+
     let received = executor.block_on(managed::receive_async(
         bootstrap,
         reactor.clone(),
@@ -75,6 +80,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             }
         },
     ));
+
     let Ok(mut managed) = received else {
         // Dropping the partial state closed every handle received.
         return PANIC_EXIT_CODE;
@@ -83,6 +89,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     if let Some(log) = boot.log() {
         log::set_handle(log.raw());
     }
+
     boot.make_priority();
     let boot = Rc::new(boot);
     match managed::take_entry(&mut managed.namespace, services::SERVICES) {
@@ -92,6 +99,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
             // process handle that the allocator maps memory with among
             // them, stays open with `managed` while the program runs.
             let header = &mut managed.header;
+
             let me = ClientIdentity {
                 pid: header.pid,
                 user: header.user,
@@ -100,8 +108,10 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 koid: mikros_rt::midl::koid(header.process.raw()).unwrap_or(0),
                 portable_checksum: Default::default(),
             };
+
             let selftest = selftest::requested(managed.header.arguments.raw());
             let launcher = LauncherAsyncClient::new(managed.header.launcher, reactor.clone());
+
             spawner.spawn(services::start(
                 fs,
                 at,
@@ -113,8 +123,10 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 selftest,
             ));
         }
+
         None => mikros_rt::log!(Error, "the namespace has no {}", services::SERVICES),
     }
+
     // The control endpoint stays served, and the boot handles, the log
     // among them, stay open.
     executor.block_on(core::future::pending::<()>());
@@ -126,6 +138,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
 /// the process manager closes it.
 async fn serve_control(end: OwnedHandle, reactor: Reactor, dir: Rc<Dir>) {
     let server = ProcessDirectoryAsyncServer::new(ServerEnd::<ProcessDirectory>::new(end), reactor);
+
     while let Ok(request) = server.next().await {
         let _ = match request {
             ProcessDirectoryRequest::Bind(request, responder) => {
@@ -133,6 +146,7 @@ async fn serve_control(end: OwnedHandle, reactor: Reactor, dir: Rc<Dir>) {
                 dir.serve(request.directory, request.client);
                 responder.reply(server.server(), Ok(ProcessDirectoryBindResponse {}))
             }
+
             ProcessDirectoryRequest::RootAvailable(request, responder) => {
                 let given = dir.give_root(request.usr, request.etc, request.drivers, request.state);
                 responder.reply(

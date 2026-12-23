@@ -1,5 +1,5 @@
 //! hostname on Mikros: the C library's `gethostname` reads the host name
-//! from `/system/config/hostname` (MIKSPEC-0100.R10).
+//! from `/system/config/hostname` (MIKSPEC-0100.R22).
 
 use crate::name::{COMMAND, shown};
 use mikros_cli::{FAILURE, SUCCESS, complain, start};
@@ -20,6 +20,7 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let line = format!("{}\n", shown(&name, run.has("-s")));
     match std::io::stdout().write_all(line.as_bytes()) {
         Ok(()) => ExitCode::from(SUCCESS),

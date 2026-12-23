@@ -43,6 +43,7 @@ impl<S: System> Shell<S> {
     /// The built-in command `alias`, with its arguments `values`.
     pub(super) fn alias(&mut self, values: &[Value]) -> Result<Value, Flow> {
         let texts: Vec<String> = values.iter().map(scalar_text).collect();
+
         match texts.as_slice() {
             [] => {
                 let lines: String = self.aliases.iter().map(|(n, w)| shown(n, w)).collect();
@@ -55,6 +56,7 @@ impl<S: System> Shell<S> {
                 };
                 self.write(Stream::Output, line.as_bytes());
             }
+
             [name, equals, words @ ..] if equals == "=" => {
                 if name == SUDO {
                     return Err(self.fail("sudo cannot be an alias".into()));
@@ -64,6 +66,7 @@ impl<S: System> Shell<S> {
                 }
                 self.aliases.insert(name.clone(), words.to_vec());
             }
+
             _ => {
                 return Err(self.fail("`alias` takes `name = words…`, a name, or nothing".into()));
             }
@@ -105,6 +108,7 @@ impl<S: System> Shell<S> {
             }
             StatementKind::Pipeline(p) => self.expand_pipeline(p),
             StatementKind::Expr(e) | StatementKind::Return(Some(e)) => self.expand_expr(e),
+
             StatementKind::If {
                 condition,
                 then,
@@ -116,14 +120,17 @@ impl<S: System> Shell<S> {
                     self.expand_block(otherwise);
                 }
             }
+
             StatementKind::While { condition, body } => {
                 self.expand_condition(condition);
                 self.expand_block(body);
             }
+
             StatementKind::For { items, body, .. } => {
                 self.expand_expr(items);
                 self.expand_block(body);
             }
+
             StatementKind::Match { value, arms } => {
                 self.expand_expr(value);
                 for arm in arms {
@@ -133,12 +140,14 @@ impl<S: System> Shell<S> {
                     self.expand_block(&mut arm.body);
                 }
             }
+
             StatementKind::Try { body, handler, .. } => {
                 self.expand_block(body);
                 self.expand_block(handler);
             }
             // A function keeps its words, wherever it is defined.
             StatementKind::Fn(_) => {}
+
             StatementKind::Param(_)
             | StatementKind::Use(_)
             | StatementKind::Return(None)
@@ -171,6 +180,7 @@ impl<S: System> Shell<S> {
             },
             _ => None,
         };
+
         if let Some(words) = alias {
             let words = words.iter().map(|w| {
                 Argument::Word(Word {
@@ -179,12 +189,14 @@ impl<S: System> Shell<S> {
             });
             simple.words.splice(0..1, words);
         }
+
         for argument in &mut simple.words {
             match argument {
                 Argument::Word(word) => self.expand_word(word),
                 Argument::Block(block) => self.expand_block(block),
             }
         }
+
         for (_, word) in &mut simple.environment {
             self.expand_word(word);
         }
@@ -225,10 +237,12 @@ impl<S: System> Shell<S> {
                     }
                 }
             }
+
             Expr::Variable(v) => self.expand_variable(v),
             Expr::List(items) => items.iter_mut().for_each(|e| self.expand_expr(e)),
             Expr::Record(fields) => fields.iter_mut().for_each(|(_, e)| self.expand_expr(e)),
             Expr::Unary(_, e) | Expr::Propagate(e) => self.expand_expr(e),
+
             Expr::Binary(_, a, b) => {
                 self.expand_expr(a);
                 self.expand_expr(b);
@@ -237,6 +251,7 @@ impl<S: System> Shell<S> {
                 self.expand_expr(e);
                 self.expand_access(access);
             }
+
             Expr::Pipeline(p) => self.expand_pipeline(p),
             Expr::Block(block) => self.expand_block(block),
             Expr::Words(words) => words.iter_mut().for_each(|w| self.expand_word(w)),

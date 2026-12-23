@@ -7,6 +7,7 @@
 //! key repeat, and shows either its own login prompt or the terminal of
 //! setup or of the user's session. It runs six such text consoles, each
 //! with its own login prompt, setup or session, and shows one at a time:
+
 //! Ctrl, Alt and F1 to F6 show the others, which keep their contents
 //! meanwhile. With a desktop installed, which the session manager says
 //! with the argument `--desktop`, screen 1 is the desktop's and the text
@@ -23,6 +24,7 @@ mod keyboard;
 mod login;
 mod logpane;
 mod notify;
+
 #[cfg(mikros_diag)]
 mod overview;
 mod palette;
@@ -41,6 +43,7 @@ use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::gpu::DisplayAsyncClient;
 use mikros_rt::interfaces::mikros::input::{DeviceAsyncClient, DeviceEvent};
 use mikros_rt::interfaces::mikros::service::DirectoryAsyncClient;
+
 use mikros_rt::interfaces::mikros::session::{
     SeatAddDisplayRequest, SeatAddInputRequest, SeatAsyncServer, SeatRequest, TextLoginAsyncClient,
 };
@@ -80,6 +83,7 @@ pub struct Console {
     /// The instance of the display drawn on, which is drawn on again when
     /// the session manager gives it again.
     display_instance: RefCell<Option<String>>,
+
     reactor: Reactor,
     spawner: Spawner,
     directory: DirectoryAsyncClient,
@@ -88,6 +92,7 @@ pub struct Console {
     /// The text consoles, 1 to 6, and the index of the one shown.
     vts: Vec<Rc<Vt>>,
     shown: Cell<usize>,
+
     /// Whether the session manager closed `TextLogin`.
     closed: Cell<bool>,
     log: LogPane,
@@ -96,6 +101,7 @@ pub struct Console {
     /// In the diagnostic build, the system overview.
     #[cfg(mikros_diag)]
     overview: overview::Overview,
+
     /// The size of the grid of cells, once a display came.
     grid: Cell<(usize, usize)>,
     /// Woken when the screen changed, and when the held key changed.
@@ -146,12 +152,28 @@ impl Console {
     fn switch_to_screen(&self, screen: u8) {
         match (self.desktop, screen) {
             (false, number) => self.switch_to(number),
+
             (true, 1) => {
                 if let Some(seat) = self.seat.borrow().as_ref() {
                     let _ = seat.server().send_on_switch_requested(1);
                 }
             }
             (true, number) => self.switch_to(number - 1),
+        }
+    }
+
+    /// Tells the session manager which screen shows when the console
+    /// switched among its own since `before`, the index of the console
+    /// that was shown, by its own doing (MIKSPEC-0066.R45).
+    fn report_shown(&self, before: usize) {
+        let now = self.shown.get();
+
+        if now == before {
+            return;
+        }
+        let screen = now as u8 + 1 + u8::from(self.desktop);
+        if let Some(seat) = self.seat.borrow().as_ref() {
+            let _ = seat.server().send_on_screen_shown(screen);
         }
     }
 
@@ -162,6 +184,7 @@ impl Console {
         if self.router.borrow().owner() != Owner::Terminal {
             return;
         }
+
         let Some(index) = usize::from(number)
             .checked_sub(1)
             .filter(|&i| i < self.vts.len())
@@ -188,6 +211,7 @@ impl Console {
         if self.authorizing() || whole {
             return Layout { log: rows, view: 0 };
         }
+
         match self.vt().session.get() {
             true => Layout { log: 0, view: rows },
             false => {
@@ -251,6 +275,7 @@ impl Console {
     fn input(self: &Rc<Self>, input: TerminalInput) {
         let bytes = input.into_bytes();
         let vt = self.vt().clone();
+
         match vt.term() {
             Some(term) => {
                 let reactor = self.reactor.clone();
@@ -274,6 +299,7 @@ impl Console {
         // The layout and grid drawn, which, when they change, make the
         // whole screen be drawn again.
         let mut drawn: Option<(Layout, (usize, usize))> = None;
+
         loop {
             self.changed.changed().await;
             let (layout, grid) = (self.layout(), self.grid.get());
@@ -284,6 +310,7 @@ impl Console {
                 Some(_) => (0..layout.log).collect(),
                 None => Vec::new(),
             };
+
             let (mut rows, cursor) = self.with_screen(|s| {
                 if whole {
                     s.touch();
@@ -294,6 +321,7 @@ impl Console {
             rows.extend(drawn_cursor.into_iter().chain(cursor_row));
             rows.retain(|&row| row < layout.view);
             rows.sort_unstable();
+
             rows.dedup();
             drawn_cursor = cursor_row;
             let damaged: Vec<usize> = log_rows
@@ -302,6 +330,7 @@ impl Console {
                 .chain(rows.iter().map(|row| row + layout.log))
                 .collect();
             let mut renderer = self.renderer.borrow_mut().take();
+
             if let Some(r) = renderer.as_mut() {
                 if let Some(log) = &log {
                     r.draw(log, &log_rows, 0);
@@ -326,6 +355,7 @@ impl Console {
                 }
                 None => self.keys.changed().await,
             }
+
             let modes = self.modes();
             let keyboard = self.keyboard.borrow();
             let route = self.router.borrow_mut().repeat(now(), |code| {
@@ -344,12 +374,14 @@ impl Console {
         display: ClientEnd<mikros_rt::interfaces::mikros::gpu::Display>,
     ) {
         let drawn_on = self.display_instance.borrow().clone();
+
         if drawn_on.is_some_and(|drawn_on| drawn_on != instance) {
             return;
         }
         *self.display_instance.borrow_mut() = Some(instance);
         *self.renderer.borrow_mut() = None;
         let display = DisplayAsyncClient::new(display, self.reactor.clone());
+
         let renderer = match Renderer::new(display, process::current()).await {
             Ok(renderer) => renderer,
             Err(why) => {
@@ -357,9 +389,11 @@ impl Console {
                 return;
             }
         };
+
         let (cols, rows) = renderer.grid();
         self.grid.set((cols, rows));
         *self.renderer.borrow_mut() = Some(renderer);
+
         // Every console gets the grid: a session's terminal all its rows,
         // the login prompt and setup's terminal those below the log.
         for vt in self.vts.clone() {
@@ -372,6 +406,7 @@ impl Console {
                 None => vt.with_screen(|s| s.resize(cols, vt_rows)),
             }
         }
+
         self.with_screen(|s| s.touch());
         self.changed.notify();
     }
@@ -384,6 +419,7 @@ impl Console {
         accepted: bool,
     ) {
         let device = DeviceAsyncClient::new(device, self.reactor.clone());
+
         let Ok(info) = device.get_info().await else {
             return;
         };
@@ -391,6 +427,7 @@ impl Console {
         if !keyboard {
             return;
         }
+
         // Key events of a keyboard that is not accepted are not acted on.
         if !accepted {
             eprintln!(
@@ -399,6 +436,7 @@ impl Console {
             );
             return;
         }
+
         // A keyboard given again starts without held keys, whose releases
         // went to the other owner.
         {
@@ -406,6 +444,7 @@ impl Console {
                 layout: LAYOUT.into(),
                 ..Default::default()
             };
+
             match mikros_xkb::Keymap::new(&names) {
                 Some(keymap) => *self.keyboard.borrow_mut() = Some(Keyboard::new(keymap)),
                 None => {
@@ -414,6 +453,7 @@ impl Console {
                 }
             }
         }
+
         while let Ok(DeviceEvent::OnEvents(batch)) = device.next_event().await {
             for event in batch
                 .events
@@ -426,6 +466,7 @@ impl Console {
                     .borrow_mut()
                     .as_mut()
                     .map(|k| k.key(event.code, event.value, &modes));
+
                 let repeats = self
                     .keyboard
                     .borrow()
@@ -434,6 +475,7 @@ impl Console {
                 if event.value == 0 {
                     self.router.borrow_mut().release(event.code);
                 }
+
                 self.keys.notify();
                 let held = self
                     .keyboard
@@ -443,6 +485,7 @@ impl Console {
                 if self.log_held.replace(held) != held {
                     self.changed.notify();
                 }
+
                 #[cfg(mikros_diag)]
                 {
                     let shown = self
@@ -454,6 +497,7 @@ impl Console {
                         self.changed.notify();
                     }
                 }
+
                 match pressed {
                     Some(Pressed::Bytes(bytes)) => {
                         // The key goes to the owner of the keyboard when
@@ -465,15 +509,27 @@ impl Console {
                             repeats,
                             now(),
                         );
+
                         self.deliver(route);
                     }
-                    Some(Pressed::Switch(screen)) => self.switch_to_screen(screen),
+
+                    Some(Pressed::Switch(screen)) => {
+                        let before = self.shown.get();
+                        self.switch_to_screen(screen);
+                        self.report_shown(before);
+                    }
                     Some(Pressed::LogView) | Some(Pressed::Nothing) | None => {}
                     #[cfg(mikros_diag)]
                     Some(Pressed::Overview) => {}
                 }
             }
         }
+
+        // The device is gone, as when the desktop takes the keyboard: the
+        // release of a key held meanwhile goes to its new reader, so the
+        // key must not go on repeating here.
+        self.router.borrow_mut().stop_repeat();
+        self.keys.notify();
     }
 
     async fn serve_seat(self: Rc<Self>, seat: OwnedHandle) {
@@ -482,12 +538,14 @@ impl Console {
             self.reactor.clone(),
         ));
         *self.seat.borrow_mut() = Some(server.clone());
+
         while let Ok(request) = server.next().await {
             match request {
                 SeatRequest::AddDisplay(SeatAddDisplayRequest { instance, display }) => {
                     self.spawner
                         .spawn(self.clone().add_display(instance, display));
                 }
+
                 SeatRequest::AddInput(SeatAddInputRequest {
                     instance,
                     device,
@@ -496,6 +554,7 @@ impl Console {
                     self.spawner
                         .spawn(self.clone().add_input(instance, device, accepted));
                 }
+
                 // The desktop's screen is not the console's to show.
                 SeatRequest::SetScreen(screen) => match (self.desktop, screen.screen) {
                     (true, 1) => {}
@@ -510,6 +569,7 @@ impl Console {
 pub(crate) async fn first<A: std::future::Future, B: std::future::Future>(a: A, b: B) {
     let mut a = std::pin::pin!(a);
     let mut b = std::pin::pin!(b);
+
     std::future::poll_fn(|cx| {
         if a.as_mut().poll(cx).is_ready() || b.as_mut().poll(cx).is_ready() {
             std::task::Poll::Ready(())
@@ -525,14 +585,23 @@ pub fn main() {
         eprintln!("console: the TextLogin and Seat channels are missing");
         std::process::exit(1);
     };
+
     let Some(directory) = duplicate(std::os::mikros::directory().as_raw_handle()) else {
         std::process::exit(1);
     };
+
+    // The records about the authorization screen go to the log service
+    // (MIKSPEC-0067.R25), through a handle of the directory of its own,
+    // since connecting calls on the channel before anything else uses it.
+    if let Some(second) = duplicate(std::os::mikros::directory().as_raw_handle()) {
+        mikros_rt::log::connect(&ClientEnd::new(second));
+    }
     let Ok(mut executor) = Executor::new() else {
         std::process::exit(1);
     };
     let reactor = executor.reactor().clone();
     let spawner = executor.spawner().clone();
+
     let console = Rc::new(Console {
         desktop: std::env::args().skip(1).any(|a| a == "--desktop"),
         seat: RefCell::new(None),
@@ -545,6 +614,7 @@ pub fn main() {
         vts: (1..=CONSOLES)
             .map(|n| Vt::new(n, render::MIN_COLS, PROMPT_ROWS))
             .collect(),
+
         shown: Cell::new(0),
         closed: Cell::new(false),
         log: LogPane::new(),
@@ -557,6 +627,7 @@ pub fn main() {
         auth: authorizing::Authorizing::default(),
         router: RefCell::new(Router::default()),
     });
+
     let text_login = Rc::new(TextLoginAsyncClient::new(
         ClientEnd::new(text_login),
         reactor.clone(),
@@ -565,6 +636,7 @@ pub fn main() {
     spawner.spawn(console.clone().serve_seat(seat));
     spawner.spawn(console.clone().redraw());
     spawner.spawn(logpane::follow(console.clone()));
+
     #[cfg(mikros_diag)]
     spawner.spawn(overview::follow(console.clone()));
     spawner.spawn(console.clone().repeat());

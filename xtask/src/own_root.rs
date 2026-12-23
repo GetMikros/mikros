@@ -30,13 +30,16 @@ pub fn run(
     extra: &str,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
+
     let system = build::test_image_path(kind, &format!("{name}.img"));
+
     let command_line = format!("test={name} {extra}");
     let command_line = command_line.trim();
     image::create_with_system(kind, built, &system, &dir.join("disk.img"), command_line)?;
     let log = dir.join("serial.log");
     let mut qemu = scenario::start(machine, dir, false)?;
     let deadline = Instant::now() + timeout;
+
     let status = loop {
         if let Some(status) = qemu.try_wait()? {
             break Some(status);
@@ -46,6 +49,7 @@ pub fn run(
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+
     let _ = qemu.kill();
     let _ = qemu.wait();
     let Some(status) = status else {
@@ -56,12 +60,14 @@ pub fn run(
     };
     let serial = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
     let passed = format!("SCENARIO {name} PASSED");
+
     let checked = crate::test::verdict(status.code(), &serial).and_then(|()| {
         match serial.contains(&passed) {
             true => Ok(()),
             false => Err(format!("{passed:?} is missing")),
         }
     });
+
     if let Err(why) = checked {
         bail!(
             "the {name} run failed: {why}; serial output in {}",
@@ -87,6 +93,7 @@ fn root_config_file(disk: &Path, name: &str) -> Result<Option<Vec<u8>>> {
     const SECTOR: u32 = 512;
     let file = File::open(disk).with_context(|| format!("opening {}", disk.display()))?;
     let last = file.metadata()?.len() / u64::from(SECTOR) - 1;
+
     let mut image = Image(file);
     let partitions =
         gpt::partitions(&mut image, SECTOR, last).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -94,6 +101,7 @@ fn root_config_file(disk: &Path, name: &str) -> Result<Option<Vec<u8>>> {
     let (start, size) = root
         .range(SECTOR, last)
         .context("the root partition is not on the disk")?;
+
     let disk = Slice {
         disk: image,
         start,
@@ -102,6 +110,7 @@ fn root_config_file(disk: &Path, name: &str) -> Result<Option<Vec<u8>>> {
     let mut volume = Volume::open(disk).map_err(|e| anyhow::anyhow!("{e}"))?;
     let fail = |e: mikrosboot::btrfs::Error| anyhow::anyhow!("{e}");
     let top = volume.top().map_err(fail)?;
+
     let config = volume
         .lookup(top, b"config")
         .map_err(fail)?
@@ -125,6 +134,7 @@ pub fn run_live(
     timeout: Duration,
 ) -> Result<()> {
     run(machine, kind, built, dir, timeout, "live", "live")?;
+
     let disk = dir.join("disk.img");
     let kept = root_config_file(&disk, "live-probe.conf")?;
     let made = root_config_file(&disk, "live-probe.new")?;

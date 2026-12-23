@@ -16,6 +16,7 @@ fn stat_shows_a_file() -> Result<(), Failure> {
     let dir = scratch("stat")?;
     let file = dir.write("a", b"12345")?;
     let run = run(&utility("stat"), &[&file])?;
+
     ensure(&run, "succeeding", run.status == 0 && run.err.is_empty())?;
     let has = |line: &str| run.out.lines().any(|l| l == line);
     ensure(&run, "the name", has(&format!("    Name: {file}")))?;
@@ -23,6 +24,7 @@ fn stat_shows_a_file() -> Result<(), Failure> {
     ensure(&run, "the size", has("    Size: 5"))?;
     let starts = |start: &str| run.out.lines().any(|l| l.starts_with(start));
     ensure(&run, "what the caller may do", starts("  Access: rw"))?;
+
     ensure(&run, "the owner", starts("   Owner: "))?;
     ensure(&run, "the stored mode", starts("    Mode: 0"))?;
     // tmpfs, which holds $TMPDIR, keeps times since boot, so only the
@@ -31,6 +33,7 @@ fn stat_shows_a_file() -> Result<(), Failure> {
         let t = l.strip_prefix("Modified: ").unwrap_or("");
         t.len() >= 16 && t.as_bytes()[4] == b'-' && t.as_bytes()[10] == b' '
     };
+
     ensure(&run, "the modified time", run.out.lines().any(time))?;
     ensure(&run, "the access control list", starts("     ACL: "))?;
     ensure(&run, "the owner's entry", run.out.contains("owner:rw"))?;
@@ -44,6 +47,7 @@ fn stat_formats_and_json() -> Result<(), Failure> {
     let file = dir.write("a", b"12345")?;
     let format = run(&utility("stat"), &["-c", "%n %s %F %h %a", &file])?;
     ensure(&format, "succeeding with -c", format.status == 0)?;
+
     let expected_start = format!("{file} 5 file 1 rw");
     ensure(
         &format,
@@ -52,6 +56,7 @@ fn stat_formats_and_json() -> Result<(), Failure> {
     )?;
     let json = run(&utility("stat"), &["--json", &file, &file])?;
     ensure(&json, "succeeding with --json", json.status == 0)?;
+
     ensure(
         &json,
         "an object per path",
@@ -59,6 +64,7 @@ fn stat_formats_and_json() -> Result<(), Failure> {
             && json.out.trim_end().ends_with("}]")
             && json.out.matches("\"type\":\"file\",\"size\":5,").count() == 2,
     )?;
+
     ensure(
         &json,
         "the stored mode and the lists",
@@ -75,6 +81,7 @@ fn stat_folders_and_links() -> Result<(), Failure> {
     let folder = dir.folder("f")?;
     let file = dir.write("a", b"12345")?;
     let shown = run(&utility("stat"), &[&folder])?;
+
     ensure(
         &shown,
         "a folder",
@@ -86,6 +93,7 @@ fn stat_folders_and_links() -> Result<(), Failure> {
         shown.out.contains("\n Default: "),
     )?;
     let link = dir.at("l");
+
     holds(
         "making a link",
         std::os::unix::fs::symlink(&file, &link).is_ok(),
@@ -97,6 +105,7 @@ fn stat_folders_and_links() -> Result<(), Failure> {
         "the link and its target",
         plain.out.contains("    Type: link\n") && plain.out.contains(&format!(" -> {file}\n")),
     )?;
+
     let followed = run(&utility("stat"), &["-L", &link])?;
     ensure(
         &followed,
@@ -113,11 +122,13 @@ fn stat_names_what_is_missing() -> Result<(), Failure> {
     let missing = dir.at("nothing");
     let run_ = run(&utility("stat"), &[&missing, &file])?;
     ensure(&run_, "failing", run_.status == 1)?;
+
     ensure(
         &run_,
         "naming the missing path",
         run_.err.starts_with("stat: cannot stat ") && run_.err.contains("nothing"),
     )?;
+
     ensure(
         &run_,
         "still showing the file",

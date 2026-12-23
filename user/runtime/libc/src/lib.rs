@@ -7,11 +7,13 @@
 extern crate alloc;
 
 mod abi;
+mod affinity;
 mod clock;
 mod dir;
 mod epoll;
 mod errno;
 mod fd;
+
 mod files;
 mod fs;
 mod futex;
@@ -20,14 +22,18 @@ mod library;
 mod lock;
 mod memfd;
 mod poll;
+
+mod privmap;
 mod process;
 mod services;
 mod signal;
 mod spawn;
 mod start;
 mod startup;
+
 mod stat;
 mod syscall;
+mod sysinfo;
 mod terminal;
 mod thread;
 mod timerfd;

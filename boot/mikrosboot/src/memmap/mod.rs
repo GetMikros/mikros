@@ -10,6 +10,7 @@ pub(crate) mod uefi_type {
     pub const BOOT_SERVICES_CODE: u32 = 3;
     pub const BOOT_SERVICES_DATA: u32 = 4;
     pub const RUNTIME_SERVICES_CODE: u32 = 5;
+
     pub const RUNTIME_SERVICES_DATA: u32 = 6;
     pub const CONVENTIONAL: u32 = 7;
     pub const UNUSABLE: u32 = 8;
@@ -30,6 +31,7 @@ pub const EFI_MEMORY_RUNTIME: u64 = 1 << 63;
 pub fn firmware_kind(uefi_type: u32, attribute: u64) -> Kind {
     use uefi_type::*;
     let runtime = attribute & EFI_MEMORY_RUNTIME != 0;
+
     let kind = match uefi_type {
         CONVENTIONAL | BOOT_SERVICES_CODE | BOOT_SERVICES_DATA => Kind::Usable,
         LOADER_CODE | LOADER_DATA => Kind::BootloaderReclaimable,
@@ -42,6 +44,7 @@ pub fn firmware_kind(uefi_type: u32, attribute: u64) -> Kind {
         UNUSABLE => Kind::Bad,
         _ => Kind::Reserved,
     };
+
     if runtime && !kind.is_firmware_runtime() {
         Kind::FirmwareRuntime
     } else {
@@ -89,6 +92,7 @@ impl fmt::Display for Error {
         match self {
             Error::Full => write!(f, "the memory map buffer is full"),
             Error::Overlap(at) => write!(f, "firmware memory ranges overlap at {at:#x}"),
+
             Error::AboveDirectMapLimit(end) => {
                 write!(
                     f,
@@ -158,6 +162,7 @@ impl<'a> Map<'a> {
         if pages == 0 {
             return Ok(());
         }
+
         let len = self.len;
         self.insert(
             len,
@@ -185,6 +190,7 @@ impl<'a> Map<'a> {
     /// adding it where no range covered it.
     pub fn overlay(&mut self, r: Region) -> Result<(), Error> {
         let mut i = 0;
+
         while i < self.len {
             let e = region(&self.buf[i]);
             if e.end() <= r.start || e.start >= r.end() {
@@ -197,6 +203,7 @@ impl<'a> Map<'a> {
                 self.insert(i, Region { pages, ..e })?;
                 i += 1;
             }
+
             if e.end() > r.end() {
                 let pages = (e.end() - r.end()) / PAGE_SIZE;
                 self.insert(
@@ -207,9 +214,11 @@ impl<'a> Map<'a> {
                         kind: e.kind,
                     },
                 )?;
+
                 i += 1;
             }
         }
+
         let at = self.entries().partition_point(|e| e.phys_start < r.start);
         self.insert(at, r)
     }
@@ -217,6 +226,7 @@ impl<'a> Map<'a> {
     /// Merges adjacent ranges of the same kind.
     pub fn merge(&mut self) {
         let mut i = 1;
+
         while i < self.len {
             let (prev, cur) = (region(&self.buf[i - 1]), region(&self.buf[i]));
             if prev.kind == cur.kind && prev.end() == cur.start {

@@ -28,6 +28,7 @@ enum Op {
     Write { from: bool, len: u16, repeat: u8, handles: u8 },
     Read { at: bool, refuse: bool },
     Close { which: bool },
+
     /// Starts a call through end 0.
     Call,
     /// Writes from end 1 a reply to an earlier call, picked by index,
@@ -48,18 +49,21 @@ fuzz_target!(|ops: Vec<Op>| {
     // Calls of end 0: their ID and whether their reply arrived.
     let mut calls: Vec<(u32, bool)> = Vec::new();
     let mut abandoned: Vec<u32> = Vec::new();
+
     for op in ops.iter().take(512) {
         match *op {
             Op::Write { from, len, repeat, handles } => {
                 let (from, to) = (usize::from(from), usize::from(!from));
                 let Some(end) = &ends[from] else { continue };
+
                 for _ in 0..=repeat % 4 {
                     sequence = sequence.wrapping_add(1);
                     let bytes = vec![sequence; usize::from(len) % 70_000];
                     let handles: Vec<Entry> = (0..handles % 4)
-                        .map(|_| Entry { object: object.clone(), rights: ALL })
+                        .map(|_| Entry::new(object.clone(), ALL))
                         .collect();
                     let count = handles.len();
+
                     let message = Message::new(bytes.clone(), handles, None).unwrap();
                     match end.write(message) {
                         Ok(_) => queued[to].push_back((bytes, count)),
@@ -67,6 +71,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     }
                 }
             }
+
             Op::Read { at, refuse } => {
                 let at = usize::from(at);
                 let Some(end) = &ends[at] else { continue };
@@ -75,6 +80,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     assert_eq!(Some((bytes.to_vec(), handles.len())), expected);
                     if refuse { Err(Error::BufferTooSmall) } else { Ok(()) }
                 });
+
                 match (result, expected) {
                     (Ok(()), Some(_)) => {
                         assert!(!refuse);
@@ -86,6 +92,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     (r, e) => panic!("read gave {r:?} with {e:?} queued"),
                 }
             }
+
             Op::Call => {
                 let Some(end) = &ends[0] else { continue };
                 if ends[1].is_none() {
@@ -97,6 +104,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 assert!(!calls.iter().any(|c| c.0 == id) && !abandoned.contains(&id));
                 calls.push((id, false));
             }
+
             Op::Reply { call, raw } => {
                 let Some(end) = &ends[1] else { continue };
                 let id = match raw {
@@ -107,6 +115,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 let message = Message::new(id.to_le_bytes().to_vec(), Vec::new(), None).unwrap();
                 let result = end.write(message);
                 let open = calls.iter().position(|c| c.0 == id && !c.1);
+
                 if ends[0].is_none() {
                     assert!(result.is_err());
                 } else if let Some(i) = open {
@@ -119,6 +128,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     queued[0].push_back((id.to_le_bytes().to_vec(), 0));
                 }
             }
+
             Op::TakeReply(i) => {
                 let Some(end) = &ends[0] else { continue };
                 if calls.is_empty() {
@@ -126,6 +136,7 @@ fuzz_target!(|ops: Vec<Op>| {
                 }
                 let i = usize::from(i) % calls.len();
                 let (id, arrived) = calls[i];
+
                 let reply = end.take_reply(id).expect("replies carry no endpoints");
                 assert_eq!(reply.is_some(), arrived);
                 if let Some(reply) = reply {
@@ -133,6 +144,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     calls.swap_remove(i);
                 }
             }
+
             Op::Abandon(i) => {
                 let Some(end) = &ends[0] else { continue };
                 if calls.is_empty() {
@@ -144,6 +156,7 @@ fuzz_target!(|ops: Vec<Op>| {
                     abandoned.push(id);
                 }
             }
+
             Op::Close { which } => {
                 let which = usize::from(which);
                 ends[which] = None;

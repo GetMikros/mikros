@@ -20,6 +20,7 @@ use core::cell::{Cell, RefCell};
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::permissions::{
     Broker, BrokerAsyncClient, Decision, Prompter, PrompterAskResponse, PrompterAsyncServer,
     PrompterRequest,
@@ -27,6 +28,7 @@ use mikros_rt::interfaces::mikros::permissions::{
 use mikros_rt::interfaces::mikros::process::{
     ElevationsAsyncClient, LauncherAsyncClient, ProcessInfo,
 };
+
 use mikros_rt::interfaces::mikros::service::ClientIdentity;
 use mikros_rt::interfaces::mikros::service::DirectoryAsyncClient;
 use mikros_rt::interfaces::mikros::session::{
@@ -106,6 +108,7 @@ impl FrontEnd {
                 .server()
                 .send_on_authorize(request, *console, app_id, via, action, reason, name)
                 .is_ok(),
+
             FrontEnd::Desktop(server) => server
                 .server()
                 .send_on_authorize(request, app_id, via, action, reason, name)
@@ -127,6 +130,7 @@ impl FrontEnd {
                 .server()
                 .send_on_ask(request, *console, app_id, via, permission, reason)
                 .is_ok(),
+
             FrontEnd::Desktop(server) => server
                 .server()
                 .send_on_ask(request, app_id, via, permission, reason)
@@ -164,6 +168,7 @@ pub struct Requests {
     pub elevations: RefCell<Option<Rc<ElevationsAsyncClient>>>,
     /// The login session of the session on each console.
     pub sessions: RefCell<BTreeMap<u8, u32>>,
+
     /// The sessions handed to consoles that have not started them yet.
     pub handovers: RefCell<BTreeMap<u8, crate::login::Handover>>,
     /// The seat, once the console runs.
@@ -171,6 +176,7 @@ pub struct Requests {
     /// The desktop started from a text login, and the greeter's
     /// compositor.
     pub desktops: crate::desktop::Desktops,
+
     /// The open requests by number.
     open: RefCell<BTreeMap<u32, Open>>,
     /// The tasks that wait for a console's open request to end.
@@ -188,6 +194,7 @@ impl Requests {
             accounts,
             launcher,
             reactor,
+
             text_login: RefCell::new(None),
             elevations: RefCell::new(None),
             sessions: RefCell::new(BTreeMap::new()),
@@ -223,6 +230,7 @@ impl Requests {
         if !self.answerable(answerer, request, false) {
             return Err(Status::NotFound);
         }
+
         let admin = match self.accounts.authenticate(name, password).await {
             Ok(Ok(a)) => user(&self.accounts, a.user)
                 .await
@@ -247,6 +255,7 @@ impl Requests {
         if !self.answerable(answerer, request, true) {
             return Err(Status::NotFound);
         }
+
         self.give(request, Outcome::Asked(allowed))
     }
 
@@ -288,6 +297,7 @@ impl Requests {
     /// ID `koid`, 0 for none.
     pub async fn admin_of(&self, koid: u64) -> u32 {
         let elevations = self.elevations.borrow().clone();
+
         match elevations {
             Some(e) => e
                 .get_admin(koid)
@@ -312,10 +322,12 @@ impl Requests {
         reason: String,
     ) -> Option<(bool, u32)> {
         let admin = self.admin_of(client.koid).await;
+
         let still = admin != 0
             && user(&self.accounts, admin)
                 .await
                 .is_some_and(|u| u.kind == UserKind::Admin);
+
         if still {
             let pid = client.pid;
             mikros_rt::log!(
@@ -336,6 +348,7 @@ impl Requests {
     /// answer (MIKSPEC-0057.R37).
     pub async fn front_of(&self, client: &ClientIdentity, what: &str) -> Option<FrontEnd> {
         let pid = client.pid;
+
         let info = match self.launcher.get_info(pid).await {
             Ok(Ok(info)) => info.info,
             other => {
@@ -343,6 +356,7 @@ impl Requests {
                 return None;
             }
         };
+
         if !is_client(&info, client) {
             mikros_rt::log!(
                 Warning,
@@ -351,6 +365,7 @@ impl Requests {
             return None;
         }
         let session = info.login_session;
+
         let console = self
             .sessions
             .borrow()
@@ -360,12 +375,14 @@ impl Requests {
         if let (Some(console), Some(server)) = (console, self.text_login.borrow().clone()) {
             return Some(FrontEnd::Console(console, server));
         }
+
         // The desktop's login session has its compositor's process ID.
         let desktop = self
             .desktops
             .linked
             .borrow()
             .is_some_and(|l| session != 0 && l.leader == Some(session));
+
         if let (true, Some(server)) = (desktop, self.desktops.session.borrow().clone()) {
             return Some(FrontEnd::Desktop(server));
         }
@@ -384,6 +401,7 @@ impl Requests {
         self.freed.until(|| !self.busy(front)).await;
         let request = self.next.get();
         self.next.set(request.wrapping_add(1).max(1));
+
         let slot = Rc::new(Slot::default());
         let open = Open {
             front,
@@ -395,15 +413,17 @@ impl Requests {
     }
 
     /// For a request on a text console, makes the console the seat's
-    /// owner on that console's screen while the compositor owns it:
-    /// whether it did, so that the seat goes back once the request ended.
+    /// owner while the compositor owns it, without changing the screen that
+    /// is shown: whether it did, so that the seat goes back once the
+    /// request ended (MIKSPEC-0066.R43).
     async fn lend_seat(&self, front: &FrontEnd) -> bool {
-        let FrontEnd::Console(console, _) = front else {
+        let FrontEnd::Console(..) = front else {
             return false;
         };
+
         let seats = self.seats.borrow().clone();
         match seats {
-            Some(seats) => seats.lend_to_console(seats.console_screen(*console)).await,
+            Some(seats) => seats.lend_to_console().await,
             None => false,
         }
     }
@@ -429,15 +449,18 @@ impl Requests {
         sent: bool,
     ) -> Result<Option<Outcome>, ()> {
         let deadline = now() + TIMEOUT;
+
         let outcome = loop {
             if !sent {
                 break None;
             }
             // The outcome, or the next look at the client, or the end.
             let next = now().saturating_add(CLIENT_POLL).min(deadline);
+
             match select(slot.take(), self.reactor.sleep_until(next)).await {
                 Either::Left(outcome) => break Some(outcome),
                 Either::Right(_) if now() >= deadline => break None,
+
                 Either::Right(_) => {
                     // Its ID may have gone to another process since
                     // (MIKSPEC-0034.R48).
@@ -450,6 +473,7 @@ impl Requests {
                 }
             }
         };
+
         self.close(request);
         if outcome.is_none() {
             front.ended(request);
@@ -460,7 +484,7 @@ impl Requests {
     /// Asks on the client's front end for `action`, as `authorize` does
     /// for a process that is not elevated.
     /// `via` is the service that asks for its client, or empty
-    /// (MIKSPEC-0057.R35).
+    /// (MIKSPEC-0057.R52).
     async fn ask(
         &self,
         client: &ClientIdentity,
@@ -469,9 +493,11 @@ impl Requests {
         reason: String,
     ) -> Option<(bool, u32)> {
         let denied = Some((false, 0));
+
         let Some(front) = self.front_of(client, "Authorize").await else {
             return denied;
         };
+
         let name = match user(&self.accounts, client.user).await {
             Some(u) if u.kind == UserKind::Admin => u.name,
             _ => String::new(),
@@ -480,6 +506,7 @@ impl Requests {
         let lent = self.lend_seat(&front).await;
         let app_id = client.app_id.clone();
         let sent = front.authorize(request, app_id, via, action, reason, name);
+
         let outcome = self.wait(client, request, &slot, &front, sent).await;
         self.return_seat(lent).await;
         match outcome {
@@ -503,12 +530,14 @@ impl Requests {
         let Some(front) = self.front_of(client, "Ask").await else {
             return Decision::Undetermined;
         };
+
         let (request, slot) = self.open(front.front(), true).await;
         let lent = self.lend_seat(&front).await;
         let app_id = client.app_id.clone();
         let sent = front.ask(request, app_id, via, permission, reason);
         let outcome = self.wait(client, request, &slot, &front, sent).await;
         self.return_seat(lent).await;
+
         match outcome {
             Ok(Some(Outcome::Asked(true))) => Decision::Allowed,
             Ok(Some(Outcome::Asked(false))) => Decision::Denied,
@@ -543,12 +572,14 @@ async fn user(accounts: &AccountsAsyncClient, id: u32) -> Option<User> {
 /// own, which replies nothing when the client terminated meanwhile.
 pub async fn serve(requests: Rc<Requests>, end: ServerEnd<Authorization>, spawner: Spawner) {
     let server = Rc::new(AuthorizationAsyncServer::new(end, requests.reactor.clone()));
+
     while let Ok(AuthorizationRequest::Authorize(q, r)) = server.next().await {
         let (requests, server) = (requests.clone(), server.clone());
         spawner.spawn(async move {
             let answer = requests
                 .authorize(&q.client, q.via, q.action, q.reason)
                 .await;
+
             if let Some((allowed, admin)) = answer {
                 let reply = AuthorizationAuthorizeResponse { allowed, admin };
                 let _ = r.reply(server.server(), Ok(reply));
@@ -561,6 +592,7 @@ pub async fn serve(requests: Rc<Requests>, end: ServerEnd<Authorization>, spawne
 /// own (MIKSPEC-0057.R30).
 pub async fn serve_prompter(requests: Rc<Requests>, end: ServerEnd<Prompter>, spawner: Spawner) {
     let server = Rc::new(PrompterAsyncServer::new(end, requests.reactor.clone()));
+
     while let Ok(PrompterRequest::Ask(q, r)) = server.next().await {
         let (requests, server) = (requests.clone(), server.clone());
         spawner.spawn(async move {
@@ -584,6 +616,7 @@ pub async fn register_prompter(
     else {
         return;
     };
+
     let connected = directory
         .connect(BROKER.into(), None, server.into_handle())
         .await;
@@ -591,6 +624,7 @@ pub async fn register_prompter(
         mikros_rt::log!(Error, "sessionmgr: no broker: {connected:?}");
         return;
     }
+
     let broker = BrokerAsyncClient::new(broker, requests.reactor.clone());
     match broker.register_prompter(prompter).await {
         Ok(Ok(_)) => serve_prompter(requests, prompts, spawner).await,

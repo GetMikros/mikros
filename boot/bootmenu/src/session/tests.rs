@@ -12,6 +12,7 @@ enum Call {
     KeyHeld,
     OpenScreen,
     DisableWatchdog,
+
     /// The countdown, notice and focus of the menu shown.
     Show {
         countdown: Option<(String, u32)>,
@@ -94,6 +95,7 @@ fn setup(text: &str, detected: usize) -> (Config, Menu) {
         .iter()
         .map(|e| e.name.clone())
         .chain((0..detected).map(|i| alloc::format!("Detected {i}")));
+
     let cards: Vec<Card> = names
         .map(|name| Card {
             name,
@@ -102,6 +104,7 @@ fn setup(text: &str, detected: usize) -> (Config, Menu) {
             icon: None,
         })
         .collect();
+
     let focus =
         (!cards.is_empty()).then(|| (Item::Card(config.default_index()), FocusSource::Keyboard));
     let menu = Menu {
@@ -146,6 +149,7 @@ fn starts_the_default_entry_without_a_usable_screen() {
     firmware.results.push_back(Err(String::from("x")));
     let exit = run(&mut firmware, &config, menu);
     assert_eq!(exit, Exit::NoScreen(Err(String::from("x"))));
+
     assert_eq!(
         firmware.calls,
         [
@@ -176,6 +180,7 @@ fn disables_the_watchdog_before_showing_the_menu() {
     let shows: Vec<usize> = (0..firmware.calls.len())
         .filter(|&i| matches!(firmware.calls[i], Call::Show { .. }))
         .collect();
+
     assert_eq!(shows.len(), 2);
     for i in shows {
         assert_eq!(firmware.calls[i - 1], Call::DisableWatchdog);
@@ -205,6 +210,7 @@ fn starts_at_once_with_timeout_0_and_shows_the_menu_when_the_entry_returns() {
     let (config, menu) = setup(&text, 0);
     let mut firmware = FakeFirmware::new(&[Item::Button(Power::Restart)]);
     run(&mut firmware, &config, menu);
+
     assert_eq!(
         firmware.calls,
         [
@@ -226,6 +232,7 @@ fn starts_at_once_with_timeout_0_and_shows_the_menu_when_the_entry_returns() {
 #[test]
 fn starts_the_entry_started_at_once_only_once_without_a_usable_screen() {
     let text = TWO_ENTRIES.replace("timeout: 3", "timeout: 0");
+
     for result in [Ok(()), Err(String::from("x"))] {
         let (config, menu) = setup(&text, 0);
         let mut firmware = FakeFirmware::new(&[]);
@@ -233,6 +240,7 @@ fn starts_the_entry_started_at_once_only_once_without_a_usable_screen() {
         firmware.results.push_back(result.clone());
         let exit = run(&mut firmware, &config, menu);
         assert_eq!(exit, Exit::NoScreen(result));
+
         assert_eq!(
             firmware.calls,
             [
@@ -255,6 +263,7 @@ fn starts_the_default_entry_when_the_screen_is_lost_after_the_menu() {
         .collect();
     let exit = run(&mut firmware, &config, menu);
     assert_eq!(exit, Exit::NoScreen(Err(String::from("y"))));
+
     assert_eq!(
         firmware.calls,
         [
@@ -280,6 +289,7 @@ fn returns_to_the_menu_with_the_reason_an_entry_failed() {
         Item::Card(2),
         Item::Button(Power::Restart),
     ]);
+
     firmware.results = [
         Err(String::from("\\EFI\\a.efi not found")),
         Err(String::from("LOAD_ERROR")),
@@ -288,11 +298,13 @@ fn returns_to_the_menu_with_the_reason_an_entry_failed() {
     .into_iter()
     .collect();
     run(&mut firmware, &config, menu);
+
     let calls: Vec<&Call> = firmware
         .calls
         .iter()
         .filter(|c| !matches!(c, Call::OpenScreen | Call::DisableWatchdog))
         .collect();
+
     assert_eq!(
         calls,
         [
@@ -313,6 +325,7 @@ fn shows_no_countdown_without_entries() {
     let (config, menu) = setup("timeout: 3\n", 0);
     let mut firmware = FakeFirmware::new(&[Item::Button(Power::Restart)]);
     run(&mut firmware, &config, menu);
+
     assert_eq!(
         firmware.calls[2],
         Call::Show {
@@ -357,12 +370,14 @@ fn treats_any_pending_key_stroke_as_held_and_discards_them() {
         unicode_char: u16::from(b'\r'),
         shift_state: 0,
     };
+
     // Left Shift on its own, with the shift state valid.
     let shift = KeyStroke {
         scan_code: 0,
         unicode_char: 0,
         shift_state: 0x8000_0000 | 0x2,
     };
+
     for strokes in [&[shift][..], &[enter, shift, enter]] {
         let mut keyboard = keyboard(strokes);
         assert!(key_held(Some(&mut keyboard)));

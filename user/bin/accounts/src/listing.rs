@@ -8,11 +8,13 @@ use mikros_cli::{Kind, Operand, Opt, Paint, Role, Run, Spec, json_string};
 /// The user that a subcommand changes.
 const USER: Operand = Operand::one("name", Kind::User, "the user's name");
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     options: &[Opt::long(
         "json",
         "write the users as a JSON array of objects",
     )],
+
     subcommands: &[
         Spec {
             operands: &[Operand::one("name", Kind::Text, "the new user's name")],
@@ -25,9 +27,11 @@ pub static COMMAND: Spec = Spec {
         },
         Spec {
             operands: &[USER],
+
             options: &[Opt::long("delete-home", "delete the home folder too")],
             ..Spec::new("delete", "Deletes a user.")
         },
+
         Spec {
             operands: &[Operand::optional(
                 "name",
@@ -39,6 +43,7 @@ pub static COMMAND: Spec = Spec {
                 "Sets a user's password, asking for your current one when it is yours.",
             )
         },
+
         Spec {
             operands: &[
                 USER,
@@ -50,10 +55,12 @@ pub static COMMAND: Spec = Spec {
             ],
             ..Spec::new("kind", "Makes a user a standard user or an administrator.")
         },
+
         Spec {
             operands: &[USER, Operand::one("text", Kind::Text, "the full name")],
             ..Spec::new("full-name", "Sets a user's full name.")
         },
+
         Spec {
             operands: &[
                 Operand::optional(
@@ -61,18 +68,21 @@ pub static COMMAND: Spec = Spec {
                     Kind::User,
                     "the user's name, yours when none is given",
                 ),
+
                 Operand::one(
                     "mode",
                     Kind::Choice(&["console", "desktop"]),
                     "console or desktop",
                 ),
             ],
+
             ..Spec::new(
                 "login",
                 "Sets whether a user's login stays on the text console or starts the desktop.",
             )
         },
     ],
+
     ..Spec::new(
         "accounts",
         "Lists the users, or adds, deletes or changes one. Changing another\n\
@@ -86,6 +96,7 @@ pub enum Request {
     List {
         json: bool,
     },
+
     Add {
         name: String,
         admin: bool,
@@ -95,6 +106,7 @@ pub enum Request {
         name: String,
         delete_home: bool,
     },
+
     /// The caller's own password without a name.
     Password {
         name: Option<String>,
@@ -103,6 +115,7 @@ pub enum Request {
         name: String,
         admin: bool,
     },
+
     FullName {
         name: String,
         text: String,
@@ -121,6 +134,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
             json: run.has("--json"),
         });
     };
+
     if run.has("--json") {
         return Err(format!("--json cannot go with {subcommand}"));
     }
@@ -130,6 +144,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
     }
     let mut operands = run.operands.clone().into_iter();
     let mut next = || operands.next().unwrap_or_default();
+
     Ok(match subcommand {
         "add" => {
             let name = next();
@@ -142,6 +157,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
                 full_name,
             }
         }
+
         "delete" => Request::Delete {
             name: next(),
             delete_home: run.has("--delete-home"),
@@ -149,6 +165,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
         "password" => Request::Password {
             name: run.operands.first().cloned(),
         },
+
         "kind" => {
             let name = next();
             match next().as_str() {
@@ -157,12 +174,14 @@ pub fn read(run: &Run) -> Result<Request, String> {
                 other => return Err(format!("unknown kind {other}")),
             }
         }
+
         "login" => {
             let (name, mode) = match run.operands.as_slice() {
                 [name, mode] => (Some(name.clone()), mode.as_str()),
                 [mode] => (None, mode.as_str()),
                 _ => return Err("missing operand <mode>".into()),
             };
+
             match mode {
                 "console" => Request::Login {
                     name,
@@ -175,6 +194,7 @@ pub fn read(run: &Run) -> Result<Request, String> {
                 other => return Err(format!("unknown login mode {other}")),
             }
         }
+
         _ => {
             let name = next();
             match next() {
@@ -213,6 +233,7 @@ pub struct User {
 /// name, kind and login mode to the left, and the full name.
 pub fn text(users: &[User], paint: Paint) -> String {
     let header = ["ID", "NAME", "KIND", "LOGIN", "FULL NAME"];
+
     let rows: Vec<Vec<Cell>> = users
         .iter()
         .map(|u| {
@@ -225,25 +246,26 @@ pub fn text(users: &[User], paint: Paint) -> String {
             ]
         })
         .collect();
+
     columns(&header, &rows, &[true, false, false, false, false], paint)
 }
 
-/// `users` as a JSON array of objects with the members `id`, `name`,
-/// `full_name`, `kind` and `login`, on one line.
+/// `u` as a JSON object with the members `id`, `name`, `full_name`, `kind`
+/// and `login`, on one line.
+fn object(u: &User) -> String {
+    format!(
+        "{{\"id\":{},\"name\":{},\"full_name\":{},\"kind\":{},\"login\":{}}}",
+        u.id,
+        json_string(&u.name),
+        json_string(&u.full_name),
+        json_string(u.kind),
+        json_string(u.login)
+    )
+}
+
+/// `users` as a JSON array of those objects, on one line.
 pub fn json(users: &[User]) -> String {
-    let objects: Vec<String> = users
-        .iter()
-        .map(|u| {
-            format!(
-                "{{\"id\":{},\"name\":{},\"full_name\":{},\"kind\":{},\"login\":{}}}",
-                u.id,
-                json_string(&u.name),
-                json_string(&u.full_name),
-                json_string(u.kind),
-                json_string(u.login)
-            )
-        })
-        .collect();
+    let objects: Vec<String> = users.iter().map(object).collect();
     format!("[{}]\n", objects.join(","))
 }
 
@@ -253,6 +275,7 @@ pub fn json(users: &[User]) -> String {
 pub fn failure(name: &str, status: &str, own_password: bool) -> String {
     match status {
         "not_found" => format!("{name}: no such user"),
+
         "already_exists" => format!("{name}: already exists"),
         "bad_state" => format!("{name}: the last administrator"),
         "access_denied" if own_password => "wrong password".into(),
@@ -298,6 +321,7 @@ mod tests {
                 full_name: Some("Bob B".into()),
             })
         );
+
         assert_eq!(
             read_args(&["add", "bob"]),
             Ok(Request::Add {
@@ -306,6 +330,7 @@ mod tests {
                 full_name: None,
             })
         );
+
         assert_eq!(
             read_args(&["delete", "bob", "--delete-home"]),
             Ok(Request::Delete {
@@ -317,12 +342,14 @@ mod tests {
             read_args(&["password"]),
             Ok(Request::Password { name: None })
         );
+
         assert_eq!(
             read_args(&["password", "bob"]),
             Ok(Request::Password {
                 name: Some("bob".into())
             })
         );
+
         assert_eq!(
             read_args(&["kind", "bob", "admin"]),
             Ok(Request::Kind {
@@ -330,6 +357,7 @@ mod tests {
                 admin: true,
             })
         );
+
         assert_eq!(
             read_args(&["full-name", "bob", "Bob B"]),
             Ok(Request::FullName {
@@ -337,6 +365,7 @@ mod tests {
                 text: "Bob B".into(),
             })
         );
+
         assert_eq!(
             read_args(&["login", "console"]),
             Ok(Request::Login {
@@ -344,6 +373,7 @@ mod tests {
                 desktop: false,
             })
         );
+
         assert_eq!(
             read_args(&["login", "bob", "desktop"]),
             Ok(Request::Login {
@@ -360,12 +390,14 @@ mod tests {
             read_args(&["rename", "a"]),
             invalid("unexpected argument rename")
         );
+
         assert_eq!(read_args(&["add"]), invalid("missing operand <name>"));
         assert_eq!(read_args(&["kind", "a"]), invalid("missing operand <kind>"));
         assert_eq!(
             read_args(&["delete", "a", "b"]),
             invalid("unexpected argument b")
         );
+
         assert_eq!(
             read_args(&["password", "a", "b"]),
             invalid("unexpected argument b")
@@ -374,6 +406,7 @@ mod tests {
             read_args(&["kind", "a", "root"]),
             invalid("unknown kind root")
         );
+
         assert_eq!(
             read_args(&["delete", "a", "--admin"]),
             invalid("unknown option --admin")
@@ -382,6 +415,7 @@ mod tests {
             read_args(&["kind", "a", "admin", "--full-name", "x"]),
             invalid("unknown option --full-name")
         );
+
         assert_eq!(
             read_args(&["add", "a", "--json"]),
             invalid("--json cannot go with add")
@@ -390,6 +424,7 @@ mod tests {
             read_args(&["--json", "password"]),
             invalid("--json cannot go with password")
         );
+
         assert_eq!(read_args(&["--admin"]), invalid("unknown option --admin"));
         assert_eq!(read_args(&["add", "Bob"]), invalid("invalid user name Bob"));
         assert_eq!(read_args(&["add", "9a"]), invalid("invalid user name 9a"));
@@ -398,6 +433,7 @@ mod tests {
             read_args(&["add", &long]),
             invalid(&format!("invalid user name {long}"))
         );
+
         assert_eq!(
             read_args(&["add", "bob", "--full-name", ""]),
             invalid("the full name is empty")
@@ -406,6 +442,7 @@ mod tests {
             read_args(&["full-name", "bob", ""]),
             invalid("the full name is empty")
         );
+
         assert_eq!(
             read_args(&["login", "bob", "tty"]),
             invalid("unknown login mode tty")
@@ -424,6 +461,7 @@ mod tests {
                 name: "ada".into(),
                 full_name: "Ada Lovelace".into(),
                 kind: "admin",
+
                 login: "desktop",
             },
             User {
@@ -434,6 +472,7 @@ mod tests {
                 login: "console",
             },
         ];
+
         assert_eq!(
             text(&users, Paint::never()),
             "  ID  NAME  KIND      LOGIN    FULL NAME\n\
@@ -441,6 +480,7 @@ mod tests {
              1001  bob   standard  console  Bob\n"
         );
         let on = Paint::new(Some("always"), false, None);
+
         assert_eq!(
             text(&users[1..], on).lines().nth(1),
             Some("1001  bob   standard  console  Bob")
@@ -459,6 +499,7 @@ mod tests {
             failure("bob", "already_exists", false),
             "bob: already exists"
         );
+
         assert_eq!(
             failure("ada", "bad_state", false),
             "ada: the last administrator"

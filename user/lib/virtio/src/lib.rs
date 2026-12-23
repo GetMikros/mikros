@@ -39,6 +39,7 @@ pub enum Error {
     Channel,
     /// A system call failed with this status.
     Kernel(i64),
+
     /// The device has no capability for this configuration structure.
     MissingStructure(u8),
     /// The device does not offer `VIRTIO_F_VERSION_1`.

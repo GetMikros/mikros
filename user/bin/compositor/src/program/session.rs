@@ -13,12 +13,14 @@ use mikros_rt::interfaces::mikros::session::{Session, SessionAsyncClient, Sessio
 pub async fn serve(reactor: Reactor, session: OwnedHandle) {
     let session: ClientEnd<Session> = ClientEnd::new(session);
     let session = SessionAsyncClient::new(session, reactor);
+
     while let Ok(event) = session.next_event().await {
         let request = match event {
             SessionEvent::OnAuthorize(e) => e.request,
             SessionEvent::OnAsk(e) => e.request,
             SessionEvent::OnAuthorizeEnded(_) => continue,
         };
+
         match session.cancel(request).await {
             Ok(Ok(_)) => mikros_rt::log!(
                 Info,

@@ -32,6 +32,7 @@ pub struct Listing {
     used: usize,
     /// The cookie of the batch after it.
     next: u64,
+
     /// Whether the listing has no more batches.
     ended: bool,
     /// The number of entries handed out or skipped.
@@ -61,6 +62,7 @@ impl Folder {
                 attributes: None,
             })
             .collect();
+
         let listing = Listing {
             batch,
             ended: true,
@@ -90,6 +92,7 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
     let Some(description) = fd::get(fd) else {
         return -errno::EBADF;
     };
+
     let (node, listing) = match &*description {
         Description::Directory(node, listing) => (Some(node), listing),
         Description::Folder(folder) => (None, &folder.listing),
@@ -98,12 +101,14 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
     let mut guard = listing.lock();
     let l = &mut *guard;
     let mut filled = 0;
+
     loop {
         if l.used == l.batch.len() {
             let Some(node) = node.filter(|_| !l.ended) else {
                 break;
             };
             let read = node.node.lock().read_directory(l.next, false, FOREVER);
+
             let error = match read {
                 Ok(Ok(r)) => {
                     l.ended = r.entries.is_empty();
@@ -112,17 +117,20 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
                     l.next = r.next;
                     continue;
                 }
+
                 Ok(Err(e)) => errno::from_fs(e),
                 Err(_) => EIO,
             };
             return if filled > 0 { filled as i64 } else { -error };
         }
+
         if l.position < l.target {
             l.used += 1;
             l.position += 1;
             continue;
         }
         let entry = &l.batch[l.used];
+
         let name = entry.name.as_bytes();
         let size = (HEADER + name.len() + 1).next_multiple_of(8);
         if filled + size > len as usize {
@@ -135,6 +143,7 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
         l.used += 1;
         l.position += 1;
         l.target = l.position;
+
         // SAFETY: musl passes `len` bytes, and the record fits in them.
         unsafe {
             let at = buf.add(filled);
@@ -145,6 +154,7 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
             core::ptr::copy_nonoverlapping(name.as_ptr(), at.add(HEADER), name.len());
             core::ptr::write_bytes(at.add(HEADER + name.len()), 0, size - HEADER - name.len());
         }
+
         filled += size;
     }
     filled as i64
@@ -154,10 +164,12 @@ pub fn getdents(fd: i64, buf: *mut u8, len: u64) -> i64 {
 /// current one with `SEEK_CUR` and 0.
 pub fn seek(listing: &Lock<Listing>, offset: i64, whence: i64) -> i64 {
     let mut l = listing.lock();
+
     match whence {
         SEEK_CUR if offset == 0 => l.target as i64,
         SEEK_SET if offset >= 0 => {
             let offset = offset as u64;
+
             if offset < l.position && l.held {
                 l.used = 0;
                 l.position = 0;
@@ -167,6 +179,7 @@ pub fn seek(listing: &Lock<Listing>, offset: i64, whence: i64) -> i64 {
             l.target = offset;
             offset as i64
         }
+
         _ => -EINVAL,
     }
 }

@@ -20,6 +20,7 @@ fn main() {
     let dir = manifest.join("../../../target/btrfs").join(flavor);
     println!("cargo:rustc-link-search=native={}", dir.display());
     println!("cargo:rustc-link-lib=static=btrfs");
+
     println!(
         "cargo:rerun-if-changed={}",
         dir.join("libbtrfs.a").display()

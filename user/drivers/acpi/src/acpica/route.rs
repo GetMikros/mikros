@@ -42,6 +42,7 @@ pub fn pci_route(segment: u16, bus: u8, device: u8, pin: u8) -> Result<Route, St
     let (mut gsi, mut flags) = (0, 0);
     // SAFETY: the pointers are valid for the call.
     let status = unsafe { mikros_acpi_pci_route(segment, bus, device, pin, &mut gsi, &mut flags) };
+
     match status {
         AE_OK => Ok(Route {
             gsi,

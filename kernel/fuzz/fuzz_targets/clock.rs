@@ -16,6 +16,7 @@ struct Input {
     /// How far the counter moves before each read, below half its wrap
     /// period.
     steps: Vec<u64>,
+
     /// After each read, how far behind it an earlier reading is that is
     /// extended only then, below half the wrap period.
     behind: Vec<u64>,
@@ -34,12 +35,14 @@ fuzz_target!(|input: Input| {
     let raw = |at: u64| if bits == 64 { at } else { at | input.noise & !mask };
     let mut counter = 0u64;
     let mut last = 0;
+
     for (i, &step) in input.steps.iter().take(512).enumerate() {
         let step = step % half.max(1);
         let Some(next) = counter.checked_add(step) else { break };
         counter = next;
         let value = e.extend(raw(counter));
         assert_eq!(value, counter);
+
         assert!(value >= last);
         last = value;
         let back = input.behind.get(i).map_or(0, |&b| b % half.max(1));
@@ -47,6 +50,7 @@ fuzz_target!(|input: Input| {
             assert_eq!(e.extend(raw(earlier)), earlier);
         }
     }
+
     let ns = u128::from(input.ticks) * 1_000_000_000 / u128::from(input.hz.max(1));
     assert_eq!(ticks_to_ns(input.ticks, input.hz), i64::try_from(ns).unwrap_or(i64::MAX));
     if bits < 64 {

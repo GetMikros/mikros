@@ -11,9 +11,11 @@ use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 // return stack buffer with 32 entries that lead to speculation traps, so
 // that no return in the thread switched to is predicted from another
 // thread's calls.
+#[rustfmt::skip]
 global_asm!(
     ".global context_switch",
     "context_switch:",
+
     "push rbp",
     "push rbx",
     "push r12",
@@ -22,6 +24,7 @@ global_asm!(
     "push r15",
     "mov [rdi], rsp",
     "mov rsp, rsi",
+
     "mov ecx, 16",
     "2:",
     "call 3f",
@@ -29,17 +32,20 @@ global_asm!(
     "pause",
     "lfence",
     "jmp 4b",
+
     "3:",
     "call 5f",
     "6:",
     "pause",
     "lfence",
     "jmp 6b",
+
     "5:",
     "add rsp, 16",
     "dec ecx",
     "jnz 2b",
     "lfence",
+
     "pop r15",
     "pop r14",
     "pop r13",
@@ -47,6 +53,7 @@ global_asm!(
     "pop rbx",
     "pop rbp",
     "ret",
+
     // A new thread's first switch returns here, with the function in R12
     // and its argument in R13, and the stack aligned for a call.
     ".global context_start",
@@ -61,7 +68,9 @@ global_asm!(
 // Enters user mode at RDI with stack pointer RSI, RDX and RCX as the
 // first two arguments, RFLAGS 0x202 and every other general-purpose
 // register zero, after clearing CPU buffers when the processor needs it.
+
 // The user GS base must be in IA32_KERNEL_GS_BASE.
+#[rustfmt::skip]
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
     ".global context_enter_user",
@@ -69,11 +78,13 @@ global_asm!(
     "mov rsp, gs:[{entry_stack_top}]",
     "push {user_data}",
     "push rsi",
+
     "push 0x202",
     "push {user_code}",
     "push rdi",
     "mov rdi, rdx",
     "mov rsi, rcx",
+
     "cmp byte ptr [rip + {ibrs}], 0",
     "je 3f",
     "mov ecx, {spec_ctrl}",
@@ -81,17 +92,20 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "3:",
+
     // With kernel page-table isolation, user mode runs on its own tables.
     "cmp byte ptr [rip + {isolation}], 0",
     "je 4f",
     "mov rax, gs:[{user_cr3}]",
     "mov cr3, rax",
     "4:",
+
     "xor eax, eax",
     "xor ebx, ebx",
     "xor ecx, ecx",
     "xor edx, edx",
     "xor ebp, ebp",
+
     "xor r8d, r8d",
     "xor r9d, r9d",
     "xor r10d, r10d",
@@ -100,13 +114,16 @@ global_asm!(
     "xor r13d, r13d",
     "xor r14d, r14d",
     "xor r15d, r15d",
+
     "cmp byte ptr [rip + {verw}], 0",
     "je 2f",
     "verw word ptr [rip + {verw_selector}]",
     "2:",
+
     "swapgs",
     "iretq",
     ".popsection",
+
     user_data = const crate::gdt::USER_DATA as u64 | 3,
     user_code = const crate::gdt::USER_CODE as u64 | 3,
     verw = sym crate::mitigations::VERW,
@@ -120,11 +137,14 @@ global_asm!(
 
 // Leaves for user mode with every register taken from the interrupt
 // frame at RDI, after clearing CPU buffers when the processor needs it.
+
 // The user GS base must be in IA32_KERNEL_GS_BASE.
+#[rustfmt::skip]
 global_asm!(
     ".pushsection .text.entry, \"ax\"",
     ".global context_enter_user_frame",
     "context_enter_user_frame:",
+
     "cmp byte ptr [rip + {ibrs}], 0",
     "je 3f",
     "mov ecx, {spec_ctrl}",
@@ -132,6 +152,7 @@ global_asm!(
     "xor edx, edx",
     "wrmsr",
     "3:",
+
     "mov rsp, rdi",
     "pop r15",
     "pop r14",
@@ -141,6 +162,7 @@ global_asm!(
     "pop r10",
     "pop r9",
     "pop r8",
+
     "pop rbp",
     "pop rdi",
     "pop rsi",
@@ -149,6 +171,7 @@ global_asm!(
     "pop rbx",
     "pop rax",
     "add rsp, 16",
+
     // The return leaves from the entry stack.
     "mov gs:[{scratch}], rdi",
     "mov rdi, rsp",
@@ -158,6 +181,7 @@ global_asm!(
     "push qword ptr [rdi + 16]",
     "push qword ptr [rdi + 8]",
     "push qword ptr [rdi]",
+
     "mov rdi, gs:[{scratch}]",
     "cmp byte ptr [rip + {isolation}], 0",
     "je 4f",
@@ -166,13 +190,16 @@ global_asm!(
     "mov cr3, rdi",
     "mov rdi, gs:[{scratch}]",
     "4:",
+
     "cmp byte ptr [rip + {verw}], 0",
     "je 2f",
     "verw word ptr [rip + {verw_selector}]",
     "2:",
+
     "swapgs",
     "iretq",
     ".popsection",
+
     scratch = const crate::percpu::SCRATCH_OFFSET,
     entry_stack_top = const crate::percpu::ENTRY_STACK_TOP_OFFSET,
     isolation = sym crate::mitigations::ISOLATION,
@@ -204,6 +231,7 @@ pub unsafe fn switch(save: *mut u64, load: u64) {
         crate::cpu::rflags() & crate::cpu::RFLAGS_AC == 0,
         "switching threads with RFLAGS.AC set"
     );
+
     // SAFETY: the caller guarantees `load` is a switchable stack.
     unsafe { context_switch(save, load) };
 }
@@ -254,6 +282,7 @@ pub unsafe fn prepare(top: u64, entry: u64, arg: u64) -> u64 {
         0,
         0,
     ];
+
     let rsp = top - 8 * frame.len() as u64;
     // SAFETY: the caller guarantees the words below `top` are writable.
     unsafe {

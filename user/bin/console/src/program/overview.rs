@@ -52,6 +52,7 @@ impl Overview {
         let mut screen = Screen::new(cols, rows);
         screen.write(b"\x1b[?25l");
         let text = self.text.borrow();
+
         for (row, line) in text.lines().take(rows).enumerate() {
             // The service's text has no control characters, so that no
             // line is an escape sequence; any that come are dropped.
@@ -74,6 +75,7 @@ impl Overview {
 pub async fn follow(console: Rc<Console>) {
     let overview = &console.overview;
     let mut client: Option<OverviewAsyncClient> = None;
+
     loop {
         while !overview.shown() {
             overview.wake.changed().await;
@@ -81,6 +83,7 @@ pub async fn follow(console: Rc<Console>) {
         if client.is_none() {
             client = connect(&console).await;
         }
+
         let text = match &client {
             None => "The diagnostic service cannot be reached.".to_owned(),
             Some(c) => match c.snapshot().await {
@@ -88,12 +91,14 @@ pub async fn follow(console: Rc<Console>) {
                 Ok(Err(status)) => {
                     format!("The diagnostic service refused the overview: {status:?}")
                 }
+
                 Err(_) => {
                     client = None;
                     "The diagnostic service closed the connection.".to_owned()
                 }
             },
         };
+
         overview.set_text(text);
         console.changed.notify();
         let sleep = console

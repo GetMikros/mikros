@@ -23,6 +23,7 @@ pub enum State {
     #[default]
     NotStarted,
     Running,
+
     /// Ended, and to be started again as its manifest says.
     Restarting,
     /// Ended, and not restarted.
@@ -75,6 +76,7 @@ impl Supervisor {
         let services = self.services.borrow();
         // A removed package's service has no manifest any more.
         let removed = self.removed.borrow();
+
         let mut order: Vec<usize> = (0..services.len())
             .filter(|i| !removed.contains(i))
             .filter(|&i| after.is_none_or(|after| services[i].name.as_str() > after))
@@ -82,6 +84,7 @@ impl Supervisor {
         order.sort_by(|&a, &b| services[a].name.cmp(&services[b].name));
         let (status, running) = (self.status.borrow(), self.running.borrow());
         let more = order.len() > PAGE;
+
         let entries = order
             .into_iter()
             .take(PAGE)
@@ -91,6 +94,7 @@ impl Supervisor {
                     .iter()
                     .find(|&&(j, _)| j == i)
                     .map_or(0, |&(_, p)| p);
+
                 ServiceEntry {
                     name: services[i].name.clone(),
                     state: s.state.wire(),
@@ -102,6 +106,7 @@ impl Supervisor {
                 }
             })
             .collect();
+
         (entries, more)
     }
 }
@@ -109,6 +114,7 @@ impl Supervisor {
 /// Serves `Services` on `end` until it closes.
 pub fn serve(dir: Rc<Dir>, end: ServerEnd<Services>) {
     let spawner = dir.spawner().clone();
+
     spawner.spawn(async move {
         let server = ServicesAsyncServer::new(end, dir.reactor().clone());
         while let Ok(ServicesRequest::List(q, r)) = server.next().await {

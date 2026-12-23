@@ -19,6 +19,7 @@ struct Atom {
     /// Whether a repetition may follow it: not an anchor, a boundary or
     /// an alternation.
     repeatable: bool,
+
     /// Whether it has a repetition already, so that another one needs a
     /// group around it.
     repeated: bool,
@@ -126,19 +127,23 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
         frames: vec![Vec::new()],
     };
     let mut i = 0;
+
     while i < chars.len() {
         let c = chars[i];
         i += 1;
+
         match c {
             '\\' => {
                 let Some(&e) = chars.get(i) else {
                     return Err("trailing backslash".into());
                 };
                 i += 1;
+
                 match e {
                     '(' if !extended => b.open(),
                     ')' if !extended => b.close()?,
                     '|' if !extended => b.bar(),
+
                     '{' if !extended => {
                         if b.nothing_to_repeat() {
                             return Err("nothing to repeat before \\{".into());
@@ -148,6 +153,7 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
                         i = next;
                         b.repeat(&repetition);
                     }
+
                     '+' | '?' if !extended => match b.nothing_to_repeat() {
                         true => b.literal(e),
                         false => b.repeat(&e.to_string()),
@@ -155,6 +161,7 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
                     '1'..='9' => return Err("back-references are not supported".into()),
                     '<' => b.push(r"\b{start}", false),
                     '>' => b.push(r"\b{end}", false),
+
                     'b' | 'B' => b.push(format!("\\{e}"), false),
                     'w' | 'W' | 's' | 'S' => b.push(format!("\\{e}"), true),
                     '`' => b.push(r"\A", false),
@@ -162,12 +169,14 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
                     other => b.literal(other),
                 }
             }
+
             '[' => {
                 let (class, next) = bracket(&chars, i)?;
                 i = next;
                 b.push(class, true);
             }
             '.' => b.push(".", true),
+
             '*' => match b.nothing_to_repeat() {
                 true => b.literal('*'),
                 false => b.repeat("*"),
@@ -177,6 +186,7 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
             '(' if extended => b.open(),
             ')' if extended => b.close()?,
             '|' if extended => b.bar(),
+
             '+' | '?' if extended => match b.nothing_to_repeat() {
                 true => b.literal(c),
                 false => b.repeat(&c.to_string()),
@@ -189,6 +199,7 @@ pub fn translate(pattern: &str, syntax: Syntax) -> Result<String, String> {
                 Some(Err(why)) => return Err(why),
                 None => b.literal('{'),
             },
+
             other => b.literal(other),
         }
     }
@@ -217,6 +228,7 @@ fn interval(chars: &[char], at: usize, extended: bool) -> Option<Result<(String,
         }
         chars[start..*i].iter().collect::<String>()
     };
+
     let least = number(&mut i);
     let comma = chars.get(i) == Some(&',');
     if comma {
@@ -226,6 +238,7 @@ fn interval(chars: &[char], at: usize, extended: bool) -> Option<Result<(String,
         true => number(&mut i),
         false => least.clone(),
     };
+
     match extended {
         true if chars.get(i) == Some(&'}') => i += 1,
         false if chars.get(i) == Some(&'\\') && chars.get(i + 1) == Some(&'}') => i += 2,
@@ -234,6 +247,7 @@ fn interval(chars: &[char], at: usize, extended: bool) -> Option<Result<(String,
     if least.is_empty() && most.is_empty() && !comma {
         return None;
     }
+
     let low: u32 = match least.is_empty() {
         true => 0,
         false => match least.parse() {
@@ -241,6 +255,7 @@ fn interval(chars: &[char], at: usize, extended: bool) -> Option<Result<(String,
             Err(_) => return Some(Err("interval too large".into())),
         },
     };
+
     let repetition = match (comma, most.is_empty()) {
         (false, _) => format!("{{{low}}}"),
         (true, true) => format!("{{{low},}}"),
@@ -273,6 +288,7 @@ fn bracket(chars: &[char], at: usize) -> Result<(String, usize), String> {
         i += 1;
     }
     let mut first = true;
+
     loop {
         let &c = chars.get(i).ok_or_else(unmatched)?;
         if c == ']' && !first {
@@ -280,6 +296,7 @@ fn bracket(chars: &[char], at: usize) -> Result<(String, usize), String> {
             return Ok((out, i + 1));
         }
         first = false;
+
         let start = match element(chars, &mut i)? {
             Element::Class(name) => {
                 out.push_str(&format!("[:{name}:]"));
@@ -288,6 +305,7 @@ fn bracket(chars: &[char], at: usize) -> Result<(String, usize), String> {
             Element::Char(c) => c,
         };
         let range = chars.get(i) == Some(&'-') && chars.get(i + 1).is_some_and(|&n| n != ']');
+
         if !range {
             out.push_str(&class_member(start));
             continue;
@@ -296,6 +314,7 @@ fn bracket(chars: &[char], at: usize) -> Result<(String, usize), String> {
         let Element::Char(end) = element(chars, &mut i)? else {
             return Err("a character class cannot end a range".into());
         };
+
         if end < start {
             return Err(format!("invalid range {start}-{end}"));
         }
@@ -319,12 +338,14 @@ fn element(chars: &[char], i: &mut usize) -> Result<Element, String> {
         *i += 1;
         return Ok(Element::Char(c));
     }
+
     let kind = kind.expect("matched");
     let close = (*i + 2..chars.len().saturating_sub(1))
         .find(|&j| chars[j] == kind && chars[j + 1] == ']')
         .ok_or("unmatched [")?;
     let name: String = chars[*i + 2..close].iter().collect();
     *i = close + 2;
+
     if kind == ':' {
         return match CLASSES.contains(&name.as_str()) {
             true => Ok(Element::Class(name)),
@@ -332,6 +353,7 @@ fn element(chars: &[char], i: &mut usize) -> Result<Element, String> {
         };
     }
     let mut each = name.chars();
+
     match (each.next(), each.next()) {
         (Some(c), None) => Ok(Element::Char(c)),
         _ => Err(format!(
@@ -347,6 +369,7 @@ pub struct Settings {
     pub ignore_case: bool,
     /// Matches only whole words.
     pub word: bool,
+
     /// Matches only whole lines.
     pub line: bool,
     /// Whether lines end with NUL, and may hold line feeds that `.`
@@ -373,6 +396,7 @@ impl Matcher {
             });
         }
         let mut parts = Vec::new();
+
         for pattern in patterns {
             parts.push(format!("(?:{})", translate(pattern, settings.syntax)?));
         }
@@ -385,12 +409,14 @@ impl Matcher {
         } else {
             joined
         };
+
         let regex = RegexBuilder::new(&full)
             .case_insensitive(settings.ignore_case)
             .dot_matches_new_line(settings.null_data)
             .build()
             .map_err(|e| {
                 let text = e.to_string();
+
                 let why = text
                     .lines()
                     .rev()
@@ -399,6 +425,7 @@ impl Matcher {
                     .to_string();
                 format!("invalid pattern: {why}")
             })?;
+
         Ok(Matcher {
             regex: Some(regex),
             word,
@@ -414,6 +441,7 @@ impl Matcher {
         let Some(regex) = &self.regex else {
             return Vec::new();
         };
+
         if !self.word {
             return regex
                 .find_iter(line)
@@ -423,6 +451,7 @@ impl Matcher {
         }
         let mut found = Vec::new();
         let mut at = 0;
+
         while at <= line.len() {
             let Some(group) = regex.captures_at(line, at).and_then(|c| c.get(1)) else {
                 break;
@@ -435,6 +464,7 @@ impl Matcher {
                 false => at + 1,
             };
         }
+
         found
     }
 }
@@ -459,6 +489,7 @@ mod tests {
         assert_eq!(basic(r"a\{,3\}b\{2\}c\{1,\}"), "a{0,3}b{2}c{1,}");
         assert_eq!(basic("a+b?c|d(e){f}"), r"a\+b\?c\|d\(e\)\{f\}");
         assert_eq!(basic(r"a\+b\?c\|d"), "a+b?c|d");
+
         assert_eq!(basic("*a"), r"\*a");
         assert_eq!(basic(r"\(*a\)"), r"(\*a)");
         assert_eq!(basic("^*"), r"^\*");
@@ -505,6 +536,7 @@ mod tests {
             "back-references are not supported"
         );
         assert_eq!(refused("[a", Syntax::Basic), "unmatched [");
+
         assert_eq!(refused(r"\(a", Syntax::Basic), "unmatched ( or \\(");
         assert_eq!(refused("a)", Syntax::Extended), "unmatched ) or \\)");
         assert_eq!(refused("a\\", Syntax::Basic), "trailing backslash");
@@ -512,6 +544,7 @@ mod tests {
             refused("[[:nope:]]", Syntax::Basic),
             "invalid character class nope"
         );
+
         assert_eq!(refused("[z-a]", Syntax::Basic), "invalid range z-a");
         assert!(refused("[[.ab.]]", Syntax::Basic).contains("not supported"));
         assert!(refused(r"a\{3,1\}", Syntax::Basic).contains("interval"));
@@ -537,6 +570,7 @@ mod tests {
         let m = matcher(&["fo*", "bar"], BASIC);
         assert!(m.is_match(b"xbarx") && m.is_match(b"f") && !m.is_match(b"ba"));
         assert_eq!(m.matches(b"foo bar f"), [(0, 3), (4, 7), (8, 9)]);
+
         let m = matcher(
             &["ab"],
             Settings {
@@ -549,6 +583,7 @@ mod tests {
             line: true,
             ..BASIC
         };
+
         assert!(matcher(&["a.c"], line).is_match(b"abc"));
         assert!(!matcher(&["a.c"], line).is_match(b"abcd"));
         let word = Settings {
@@ -557,6 +592,7 @@ mod tests {
         };
         let m = matcher(&["a"], word);
         assert!(m.is_match(b"x a y") && !m.is_match(b"ab"));
+
         assert_eq!(m.matches(b"a a,a ab"), [(0, 1), (2, 3), (4, 5)]);
         assert!(matcher(&[""], BASIC).is_match(b"anything"));
         assert!(!Matcher::new(&[], BASIC).unwrap().is_match(b"x"));

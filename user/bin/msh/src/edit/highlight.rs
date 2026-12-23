@@ -7,6 +7,7 @@
 //! mint green, and underlined when they name a file or folder that
 //! exists; one written as a path, from `/`, `~/`, `./` or `../`, that
 //! names nothing and that no entry of its folder starts as is crimson, as
+
 //! is one in a declared `folder`, `file` or `path` position that is
 //! nothing of its kind and that no entry of its kind starts as, such as
 //! the argument of `cd` that is no folder. Colours never run anything:
@@ -32,6 +33,7 @@ pub enum Style {
     /// A command or path that is not found, or a syntax error.
     Error,
     Argument,
+
     /// An argument that names a file or folder that exists.
     Path,
     String,
@@ -58,6 +60,7 @@ const FIELDS: [(&str, &str); 10] = [
     ("comment", "brblack"),
     ("suggestion", "brblack"),
 ];
+
 /// The 16 colours by name, with `br` in front for the bright ones.
 const NAMES: [&str; 8] = [
     "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
@@ -78,6 +81,7 @@ fn escape(spec: &str) -> Option<String> {
     let mut words = spec.split_whitespace();
     let colour = words.next()?;
     let mut codes = vec!["0".to_string()];
+
     for word in words {
         let code = match word {
             "bold" => "1",
@@ -87,6 +91,7 @@ fn escape(spec: &str) -> Option<String> {
         };
         codes.push(code.into());
     }
+
     match colour {
         "normal" => {}
         hex if hex.starts_with('#') => {
@@ -97,6 +102,7 @@ fn escape(spec: &str) -> Option<String> {
             let n = u32::from_str_radix(digits, 16).ok()?;
             codes.push(format!("38;2;{};{};{}", n >> 16, n >> 8 & 255, n & 255));
         }
+
         name => {
             let (base, bright) = match name.strip_prefix("br") {
                 Some(base) => (base, 90),
@@ -133,6 +139,7 @@ impl Palette {
                     Some(Ok(Value::String(spec))) => escape(spec),
                     _ => None,
                 };
+
                 set.or_else(|| escape(default))
                     .expect("the defaults are valid")
             })
@@ -148,6 +155,7 @@ impl Palette {
             Style::Error => 1,
             Style::Argument => 2,
             Style::Path => 3,
+
             Style::String => 4,
             Style::Variable => 5,
             Style::Operator => 6,
@@ -171,6 +179,7 @@ const KEYWORDS: [&str; 18] = [
 ];
 /// The keywords after which a command goes.
 const BEFORE_COMMAND: [&str; 7] = ["if", "else", "while", "not", "run", "exec", "return"];
+
 /// The operators of assignments and comparisons, as words of their own.
 const OPERATORS: [&str; 11] = [
     "=", "+=", "-=", "==", "!=", "<=", ">=", "=~", "!~", "??", "=>",
@@ -210,12 +219,14 @@ fn reader<'a>(line: &'a str, sources: &'a dyn Sources) -> Reader<'a> {
     let mut known: HashSet<String> = sources.programs().into_iter().collect();
     known.extend(sources.functions().into_iter().map(|(name, _)| name));
     known.extend(crate::eval::builtins::names().into_iter().map(String::from));
+
     let mut reader = Reader {
         line,
         at: 0,
         styles: vec![Style::Plain; line.len()],
         known,
         sources,
+
         expression: false,
         target: false,
         arguments: None,
@@ -223,6 +234,7 @@ fn reader<'a>(line: &'a str, sources: &'a dyn Sources) -> Reader<'a> {
         literal: false,
         commands: Vec::new(),
     };
+
     reader.read();
     reader
 }
@@ -233,6 +245,7 @@ struct Reader<'a> {
     at: usize,
     styles: Vec<Style>,
     known: HashSet<String>,
+
     sources: &'a dyn Sources,
     /// Whether the statement read is an expression, as its first word
     /// tells.
@@ -240,6 +253,7 @@ struct Reader<'a> {
     /// Whether the next word is the target of `>`, `>>` or `2>`, which
     /// need not exist.
     target: bool,
+
     /// The arguments of the command read.
     arguments: Option<Walk>,
     /// Whether the statement read is an `extern` declaration, whose words
@@ -276,6 +290,7 @@ impl Reader<'_> {
     fn read(&mut self) {
         let mut command = true;
         let mut open: Vec<char> = Vec::new();
+
         while let Some(c) = self.peek() {
             match c {
                 ' ' | '\t' | '\r' => self.at += 1,
@@ -287,12 +302,14 @@ impl Reader<'_> {
                     self.declaring = false;
                     self.literal = false;
                 }
+
                 '#' => {
                     let end = self.line[self.at..]
                         .find('\n')
                         .map_or(self.line.len(), |n| self.at + n);
                     self.take(end - self.at, Style::Comment);
                 }
+
                 '|' | '&' => {
                     self.take(1, Style::Separator);
                     command = true;
@@ -302,18 +319,21 @@ impl Reader<'_> {
                 }
                 '>' | '<' => self.redirection(),
                 '2' if self.looking_at("2>") => self.redirection(),
+
                 '(' | '{' | '[' => {
                     open.push(c);
                     self.at += 1;
                     command = c != '[' && !self.declaring;
                     self.expression &= c == '[';
                 }
+
                 ')' | '}' | ']' => {
                     let opens = match c {
                         ')' => '(',
                         '}' => '{',
                         _ => '[',
                     };
+
                     let style = match open.pop() {
                         Some(o) if o == opens => Style::Plain,
                         _ => Style::Error,
@@ -322,6 +342,7 @@ impl Reader<'_> {
                     // `else` or `catch` may follow a block.
                     command = c == '}';
                 }
+
                 _ => {
                     let keyword = command && self.looking_at("extern");
                     command = self.word(command);
@@ -355,10 +376,12 @@ impl Reader<'_> {
         let mut bare = String::new();
         let mut plain = true;
         let mut quoted = false;
+
         while let Some(c) = self.peek() {
             if c.is_whitespace() || SPECIAL.contains(c) {
                 break;
             }
+
             match c {
                 '\'' | '"' => {
                     self.string(c);
@@ -369,6 +392,7 @@ impl Reader<'_> {
                     self.variable();
                     plain = false;
                 }
+
                 c => {
                     bare.push(c);
                     let from = self.at;
@@ -377,6 +401,7 @@ impl Reader<'_> {
                 }
             }
         }
+
         let end = self.at;
         // A word of bare text and variables names a path once expanded;
         // one with strings in it, or whose variables are not known, is
@@ -389,6 +414,7 @@ impl Reader<'_> {
         };
         let operator = OPERATORS.contains(&bare.as_str())
             || self.expression && ARITHMETIC.contains(&bare.as_str());
+
         let style = if plain && operator {
             Style::Operator
         } else if command && plain {
@@ -397,6 +423,7 @@ impl Reader<'_> {
                 true => None,
                 false => self.sources.alias(&bare).filter(|w| !w.is_empty()),
             };
+
             if KEYWORDS.contains(&bare.as_str()) {
                 self.arguments = None;
             } else if matches!(style, Style::Command | Style::Error) {
@@ -405,6 +432,7 @@ impl Reader<'_> {
                 if words[0] != bare {
                     style = self.command_style(&words[0]);
                 }
+
                 self.commands.push(words[0].clone());
                 let mut walk = Walk::new(&words[0], self.sources);
                 for word in &words[1..] {
@@ -413,6 +441,7 @@ impl Reader<'_> {
                 self.arguments = Some(walk);
                 self.literal = matches!(bare.as_str(), "run" | "exec");
             }
+
             style
         } else if !looked_up || never_missing(&typed) {
             Style::Argument
@@ -423,6 +452,7 @@ impl Reader<'_> {
                 ParamType::File => !is_folder,
                 _ => true,
             };
+
             match self.file_kind(&typed) {
                 Some(is_folder) if fits(is_folder) => Style::Path,
                 _ if self.completes(&typed, &fits) => Style::Argument,
@@ -435,12 +465,14 @@ impl Reader<'_> {
         } else {
             Style::Argument
         };
+
         // The strings and variables in the word keep their colours.
         for s in &mut self.styles[start..end] {
             if *s == Style::Plain {
                 *s = style;
             }
         }
+
         match style {
             Style::Operator => matches!(bare.as_str(), "=" | "+=" | "-="),
             Style::Command if BEFORE_COMMAND.contains(&bare.as_str()) => true,
@@ -467,6 +499,7 @@ impl Reader<'_> {
         let assigned = ["=", "+=", "-="]
             .iter()
             .any(|op| rest.starts_with(op) && !rest.starts_with("=="));
+
         if KEYWORDS.contains(&name) {
             Style::Command
         } else if assigned || name.contains('=') && !name.starts_with('=') {
@@ -508,6 +541,7 @@ impl Reader<'_> {
         let Some(path) = self.expanded(path) else {
             return false;
         };
+
         let (folder, prefix) = match path.rfind('/') {
             Some(0) => ("/", &path[1..]),
             Some(at) => (&path[..at], &path[at + 1..]),
@@ -529,6 +563,7 @@ impl Reader<'_> {
         if trimmed.is_empty() {
             return path.starts_with('/').then_some(true);
         }
+
         let (folder, name) = match trimmed.rfind('/') {
             Some(0) => ("/", &trimmed[1..]),
             Some(at) => (&trimmed[..at], &trimmed[at + 1..]),
@@ -545,12 +580,14 @@ impl Reader<'_> {
     /// A quoted string, with the `$name`s in a double-quoted one.
     fn string(&mut self, quote: char) {
         self.take(1, Style::String);
+
         while let Some(c) = self.peek() {
             match c {
                 c if c == quote => {
                     self.take(1, Style::String);
                     return;
                 }
+
                 '\\' if quote == '"' => {
                     let n = 1 + self.line[self.at + 1..]
                         .chars()
@@ -569,11 +606,13 @@ impl Reader<'_> {
         let start = self.at;
         self.at += 1;
         let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+
         loop {
             let rest = &self.line[self.at..];
             let length = rest.find(|c: char| !name(c)).unwrap_or(rest.len());
             self.at += length;
             let rest = &self.line[self.at..];
+
             let field = rest
                 .strip_prefix('.')
                 .and_then(|r| r.chars().next())
@@ -583,6 +622,7 @@ impl Reader<'_> {
             }
             self.at += 1;
         }
+
         if self.looking_at("...") {
             self.at += 3;
         }
@@ -608,6 +648,7 @@ mod tests {
             };
             Some(entries.iter().map(|(n, f)| (n.to_string(), *f)).collect())
         }
+
         fn programs(&self) -> Vec<String> {
             vec!["ls".into(), "cat".into()]
         }
@@ -620,6 +661,7 @@ mod tests {
         fn environment(&self) -> Vec<(String, String)> {
             vec![("HOME".into(), "/".into())]
         }
+
         fn params(&self, _: &str) -> Option<Vec<Param>> {
             None
         }
@@ -629,6 +671,7 @@ mod tests {
         fn subcommands(&self, name: &str, path: &[String]) -> Vec<String> {
             declarations().subcommands(name, path)
         }
+
         fn alias(&self, name: &str) -> Option<Vec<String>> {
             let words: &[&str] = match name {
                 "ll" => &["ls", "-l"],
@@ -658,6 +701,7 @@ mod tests {
                 Style::Command => 'c',
                 Style::Error => 'E',
                 Style::Argument => 'a',
+
                 Style::Path => 'p',
                 Style::String => 's',
                 Style::Variable => 'v',
@@ -674,6 +718,7 @@ mod tests {
         assert_eq!(palette.sgr(Style::Command), "\x1b[0m");
         assert_eq!(palette.sgr(Style::Path), "\x1b[0;4;38;2;27;213;177m");
         assert_eq!(palette.suggestion(), "\x1b[0;90m");
+
         let set = |fields: &[(&str, &str)]| {
             let record = Value::Record(
                 fields
@@ -683,6 +728,7 @@ mod tests {
             );
             Palette::new(Some(&record))
         };
+
         let p = set(&[
             ("string", "brred bold"),
             ("command", "#0000ff italic underline"),
@@ -690,6 +736,7 @@ mod tests {
             ("comment", "#12345"),
         ]);
         assert_eq!(p.sgr(Style::String), "\x1b[0;1;91m");
+
         assert_eq!(p.sgr(Style::Command), "\x1b[0;3;4;38;2;0;0;255m");
         // Invalid values and missing fields keep their defaults.
         assert_eq!(p.sgr(Style::Error), palette.sgr(Style::Error));
@@ -719,6 +766,7 @@ mod tests {
             shown("ls ~ ~/usr ~/nope ~bob -x"),
             "cc.p.ppppp.EEEEEE.aaaa.aa"
         );
+
         // The argument of cd must be a folder.
         assert_eq!(
             shown("cd nope; cd notes.txt; cd src"),
@@ -727,6 +775,7 @@ mod tests {
         // Declared positions take only what is of their kind, past options
         // and in subcommands.
         assert_eq!(shown("pick src notes.txt nope"), "EEEE.EEE.ppppppppp.EEEE");
+
         assert_eq!(shown("pick no"), "EEEE.aa");
         assert_eq!(
             shown("git push --repo src --repo nope"),
@@ -736,6 +785,7 @@ mod tests {
         assert_eq!(shown("ls > ./new.txt"), "cc.|.aaaaaaaaa");
         // Runs of `/` name what one does.
         assert_eq!(shown("ls //usr src//"), "cc.ppppp.ppppp");
+
         // Paths are looked up through their variables, which keep their
         // colour; a variable that is not set leaves the word unchecked.
         assert_eq!(shown("cat $here/notes.txt"), "ccc.vvvvvpppppppppp");
@@ -757,6 +807,7 @@ mod tests {
             shown("vcs remote add notes.txt"),
             "EEE.aaaaaa.aaa.EEEEEEEEE"
         );
+
         assert_eq!(shown("vcs remote add -f src"), "EEE.aaaaaa.aaa.aa.EEE");
         assert_eq!(
             shown("vcs remote add -C nope -f notes.txt"),
@@ -785,6 +836,7 @@ mod tests {
         assert_eq!(shown("gra nope; gra src"), "EEE.EEEE|.EEE.ppp");
         // After `run` and `exec`, a name is no alias.
         assert_eq!(shown("run ll"), "ccc.EE");
+
         assert_eq!(shown("exec ll"), "cccc.EE");
         assert_eq!(
             command_words("ll; gra x | bad", &Fake),
@@ -809,6 +861,7 @@ mod tests {
         assert_eq!(shown("let n = 1 + -2"), "ccc.a.o.a.o.aa");
         assert_eq!(shown("cd / -"), "cc.p.a");
         assert_eq!(shown("ls * | $x * 2"), "cc.a.|.vv.o.a");
+
         assert_eq!(shown("} else { cat }"), "E.cccc...ccc..");
         // The words of a declaration are no commands.
         assert_eq!(

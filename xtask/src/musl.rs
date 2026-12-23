@@ -52,6 +52,7 @@ pub fn build(cfg: &Path, extra: &[&Path]) -> Result<Built> {
     // is newer than it.
     let shared = build.join("lib/libc.so");
     let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+
     if let Some(linked) = modified(&shared) {
         let builtins = crate::llvm::builtins();
         let linked_in = extra.iter().copied().chain([builtins.as_path()]);
@@ -62,10 +63,12 @@ pub fn build(cfg: &Path, extra: &[&Path]) -> Result<Built> {
             fs::remove_file(&shared)?;
         }
     }
+
     let jobs = format!(
         "-j{}",
         std::thread::available_parallelism().map_or(1, |n| n.get())
     );
+
     run(Command::new("make").current_dir(&build).args([
         "-s",
         &jobs,
@@ -84,6 +87,7 @@ pub fn build(cfg: &Path, extra: &[&Path]) -> Result<Built> {
         ),
     ]))
     .context("building musl")?;
+
     Ok(Built {
         libc: build.join("lib/libc.a"),
         shared,
@@ -101,6 +105,7 @@ fn configured(cfg: &Path) -> Result<PathBuf> {
     let source = patched_source(&archive, &port)?;
     let build = dir().join("build");
     let clang = crate::llvm::tool("clang");
+
     let cc = format!("{} --config={}", clang.display(), cfg.display());
     let ldflags = format!("-Wl,-soname,{SONAME}");
     let options = [
@@ -110,9 +115,11 @@ fn configured(cfg: &Path) -> Result<PathBuf> {
         "--libdir=/lib",
         "--enable-shared",
     ];
+
     // A build configured otherwise is configured again.
     let stamp = format!("{cc}\n{ldflags}\n{}", options.join("\n"));
     let configured = build.join(".mikros-configure");
+
     if fs::read_to_string(&configured).ok() != Some(stamp.clone()) {
         fs::create_dir_all(&build)?;
         run(Command::new(source.join("configure"))
@@ -123,6 +130,7 @@ fn configured(cfg: &Path) -> Result<PathBuf> {
             .env("AR", crate::llvm::tool("llvm-ar"))
             .env("RANLIB", crate::llvm::tool("llvm-ranlib")))
         .context("configuring musl")?;
+
         fs::write(&configured, stamp)?;
     }
     Ok(build)

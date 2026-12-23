@@ -14,6 +14,7 @@ fn bits_are_numbered_from_bit_0_of_byte_0() {
     set_bit(&mut keys, KEY_MAX);
     assert_eq!(keys[0], 0b10);
     assert_eq!(keys[3], 1 << 6);
+
     assert_eq!(keys[KEY_BYTES - 1], 0x80);
     assert!(bit(&keys, KEY_A));
     clear_bit(&mut keys, KEY_A);
@@ -31,6 +32,7 @@ fn state_follows_keys_leds_and_axes() {
     state.apply(&key(KEY_A, 0));
     state.apply(&Event::new(0, EV_LED, LED_CAPSL, 1));
     state.apply(&Event::new(0, EV_ABS, ABS_Y, 300));
+
     state.apply(&Event::new(0, EV_ABS, 7, 1));
     assert!(!bit(&state.keys, KEY_A));
     assert!(bit(&state.keys, KEY_B));
@@ -57,11 +59,13 @@ fn a_lost_group_is_followed_by_syn_dropped() {
         sent.push(g.to_vec());
         Ok::<_, ()>(())
     });
+
     // The reader's queue is full: the group is lost.
     stream.send(&second, |_| Err(()));
     assert!(stream.dropped());
     // Still full: neither SYN_DROPPED nor the group goes out.
     stream.send(&second, |_| Err(()));
+
     stream.send(&third, |g| {
         sent.push(g.to_vec());
         Ok::<_, ()>(())

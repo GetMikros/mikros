@@ -15,6 +15,7 @@ pub(crate) struct Fake {
     folders: BTreeMap<String, Vec<(String, bool)>>,
     files: BTreeMap<String, String>,
     programs: BTreeMap<String, Behaviour>,
+
     output: Vec<u8>,
     errors: Vec<u8>,
     runs: Vec<Run>,
@@ -34,6 +35,7 @@ impl System for Fake {
     fn current_dir(&self) -> String {
         self.cwd.clone()
     }
+
     fn set_current_dir(&mut self, path: &str) -> Result<(), String> {
         match self.folders.contains_key(path) {
             true => {
@@ -43,6 +45,7 @@ impl System for Fake {
             false => Err(format!("{path}: no such folder")),
         }
     }
+
     fn write_file(&mut self, path: &str, bytes: &[u8], append: bool) -> Result<(), String> {
         let file = self.files.entry(path.into()).or_default();
         if !append {
@@ -51,12 +54,14 @@ impl System for Fake {
         file.push_str(&String::from_utf8_lossy(bytes));
         Ok(())
     }
+
     fn read_file(&self, path: &str) -> Result<String, String> {
         self.files
             .get(path)
             .cloned()
             .ok_or_else(|| format!("{path}: not found"))
     }
+
     fn home_of(&self, name: &str) -> Option<String> {
         (name == "bob").then(|| "/Users/bob".into())
     }
@@ -66,6 +71,7 @@ impl System for Fake {
             false => self.files.contains_key(path).then_some(false),
         }
     }
+
     fn run(&mut self, run: Run) -> Result<Ran, String> {
         self.runs.push(run.clone());
         // A program that would not end in time.
@@ -76,6 +82,7 @@ impl System for Fake {
             Input::Inherit => Vec::new(),
             Input::Bytes(b) => b,
         };
+
         let mut ended = Vec::new();
         for program in &run.programs {
             let behaviour = self.programs[&program.path];
@@ -83,6 +90,7 @@ impl System for Fake {
             ended.push(Ended::Exited(status));
             data = output;
         }
+
         if run.capture {
             return Ok(Ran {
                 ended,
@@ -95,6 +103,7 @@ impl System for Fake {
             output: Vec::new(),
         })
     }
+
     fn jobs(&mut self) -> Vec<String> {
         vec![format!("[1]+  {:<24}sleep 9", "Stopped")]
     }
@@ -105,10 +114,12 @@ impl System for Fake {
             output: Vec::new(),
         })
     }
+
     fn kill(&mut self, target: &str, signal: i32) -> Result<(), String> {
         self.killed.push((target.into(), signal));
         Ok(())
     }
+
     fn exec(&mut self, program: Program) -> String {
         format!("{} cannot replace a test", program.path)
     }
@@ -118,6 +129,7 @@ impl System for Fake {
             Stream::Error => self.errors.extend_from_slice(bytes),
         }
     }
+
     fn things(&self, thing: Thing) -> Vec<String> {
         self.listed.set(self.listed.get() + 1);
         match thing {
@@ -134,6 +146,7 @@ pub(crate) fn shell() -> Shell<Fake> {
     };
     fake.folders.insert("/home/ada".into(), vec![]);
     fake.folders.insert("/tmp".into(), vec![]);
+
     fake.folders.insert(
         ".".into(),
         vec![
@@ -142,6 +155,7 @@ pub(crate) fn shell() -> Shell<Fake> {
             ("c.md".into(), false),
         ],
     );
+
     let programs: [(&str, Behaviour); 4] = [
         ("/bin/echo", |args, _| {
             (0, format!("{}\n", args[1..].join(" ")).into_bytes())
@@ -155,6 +169,7 @@ pub(crate) fn shell() -> Shell<Fake> {
             )
         }),
     ];
+
     for (path, behaviour) in programs {
         fake.programs.insert(path.into(), behaviour);
     }
@@ -203,6 +218,7 @@ fn removes_from_lists_and_assigns_to_items_and_fields() {
     assert_eq!(ok("let l = [a b]\nl.1 = 'x'\nprint $l"), "a\nx\n");
     let cfg = "let cfg = {servers: [{port: 1, tags: [a b]}]}\n";
     let out = |source: &str| ok(&format!("{cfg}{source}"));
+
     assert_eq!(
         out("cfg.servers.0.port = 80\nprint $cfg.servers.0.port"),
         "80\n"
@@ -213,6 +229,7 @@ fn removes_from_lists_and_assigns_to_items_and_fields() {
     );
     // `=` adds a field that a record lacks.
     assert_eq!(out("cfg.name = 'x'\nprint $cfg.name"), "x\n");
+
     let mut s = shell();
     run(&mut s, "env.PATH.0 = '/opt/bin'\nenv.PATH -= '/usr/bin'").unwrap();
     assert_eq!(run(&mut s, "print $env.PATH").unwrap(), "/opt/bin\n");
@@ -221,6 +238,7 @@ fn removes_from_lists_and_assigns_to_items_and_fields() {
     assert_eq!(failure("cfg.servers.0.port.x = 1"), "a int has no fields");
     assert_eq!(failure("cfg.a.b = 1"), "the record has no field `a`");
     assert_eq!(failure("cfg.a += 1"), "the record has no field `a`");
+
     assert_eq!(
         failure("let s = 'ab'\ns -= 'b'"),
         "`-=` removes from a list, not a string"
@@ -241,6 +259,7 @@ fn keeps_the_last_declaration_of_each_command() {
     .unwrap();
     let ls = s.declaration("ls", &[]).unwrap();
     assert_eq!(ls.options[0].long.as_deref(), Some("all"));
+
     // A command declared only through a subcommand takes nothing itself.
     let git = s.declaration("git", &[]).unwrap();
     assert!(git.options.is_empty() && git.positional.is_empty());
@@ -263,6 +282,7 @@ fn declares_built_ins_and_runs_declarations_files_once() {
         "/home/ada/.msh/completions/git.msh".into(),
         "extern git push(--force: bool)\nprint noise".into(),
     );
+
     s.system.files.insert(
         "/system/share/msh/completions/git.msh".into(),
         "extern git pull(--rebase: bool)".into(),
@@ -273,6 +293,7 @@ fn declares_built_ins_and_runs_declarations_files_once() {
     );
     s.load_declarations("git");
     s.load_declarations("tool");
+
     // The user's file is taken instead of the system's, and what it
     // writes is dropped.
     assert!(s.declaration("git", &["push".into()]).is_some());
@@ -284,6 +305,7 @@ fn declares_built_ins_and_runs_declarations_files_once() {
         "/home/ada/.msh/completions/git.msh".into(),
         "extern git push(--all: bool)".into(),
     );
+
     s.load_declarations("git");
     assert_eq!(
         s.declaration("git", &["push".into()]).unwrap().options[0]
@@ -306,6 +328,7 @@ fn checks_and_declares_the_types_of_function_arguments() {
     assert_eq!(out("inc 2 --mode down --loud"), "3 down true\n");
     let failure = |source: &str| error(&format!("{f}{source}")).message;
     assert_eq!(failure("inc x"), "`inc` takes a int for `n`, not `x`");
+
     assert_eq!(
         failure("inc 1 --mode left"),
         "`inc` takes a [up down] for `--mode`, not `left`"
@@ -326,6 +349,7 @@ fn deletes_variables_fields_and_items() {
         ok("let r = {a: 1, b: [1 2]}\ndelete $r.a\ndelete $r.b.0\nprint ($r | to json)"),
         "{\"b\":[2]}\n"
     );
+
     let mut s = shell();
     run(
         &mut s,
@@ -334,6 +358,7 @@ fn deletes_variables_fields_and_items() {
     .unwrap();
     assert!(s.env("EDITOR").is_none());
     assert_eq!(run(&mut s, "print $env.PATH").unwrap(), "/bin\n");
+
     // Deleting what does not exist is an error.
     assert_eq!(error("delete $nope").message, "`$nope` is not set");
     assert_eq!(error("delete env.NOPE").message, "`$env.NOPE` is not set");
@@ -341,6 +366,7 @@ fn deletes_variables_fields_and_items() {
         error("let r = {a: 1}\ndelete $r.c").message,
         "the record has no field `c`"
     );
+
     assert_eq!(
         error("let l = [1]\ndelete $l.3").message,
         "the list has no item 3"
@@ -362,6 +388,7 @@ fn reads_right_sides_as_statements() {
         "fn f() { return echo hi | shout }\nprint (f)",
         "fn f() { return (echo hi | shout) }\nprint (f)",
     );
+
     assert_eq!(ok("let n = [1 2 3] | len\nprint $n"), "3\n");
     assert_eq!(ok("let n = 0\nn = 'abc' | len\nprint $n"), "3\n");
     let mut s = shell();
@@ -384,6 +411,7 @@ fn reads_and_changes_fields_with_quoted_names() {
         out("foo.\"yoo sup\" = 1\nfoo.'a b' = 2\nprint $foo.\"yoo sup\" $foo.\"a b\""),
         "1 2\n"
     );
+
     assert_eq!(
         out("delete $foo.\"yoo sup\"\nprint ($foo | to json)"),
         "{\"hello\":\"world\"}\n"
@@ -402,6 +430,7 @@ fn reads_and_changes_paths_with_computed_components() {
     assert_eq!(out("let it = {id: 1}\nprint $el.($it.id).field"), "b\n");
     assert_eq!(out("print ($el).$i.$f"), "b\n");
     assert_eq!(out("echo $el.$i.field/x"), "b/x\n");
+
     assert_eq!(out("echo \"$el.$i.field! $el.($i - 1).$f\""), "b! a\n");
     assert_eq!(
         out(
@@ -412,6 +441,7 @@ fn reads_and_changes_paths_with_computed_components() {
     assert_eq!(out("el.($i - 1).$f = 'z'\nprint $el.0.field"), "z\n");
     assert_eq!(out("el.$i.new = 3\nprint $el.1.new"), "3\n");
     assert_eq!(out("delete $el.$i\nprint ($el | len)"), "1\n");
+
     assert_eq!(out("delete $el.0.$f\nprint ($el.0 | to json)"), "{}\n");
     // `$name` has no path of its own: `.i` reads from `$el.$idx`.
     assert_eq!(
@@ -422,6 +452,7 @@ fn reads_and_changes_paths_with_computed_components() {
         error(&format!("{set}print $el.(0 - 1)")).message,
         "-1 cannot select an item"
     );
+
     assert_eq!(
         error(&format!("{set}print $el.(true)")).message,
         "a bool cannot select an item or a field; a whole number or a string can"
@@ -440,6 +471,7 @@ fn keeps_path_a_list_and_passes_the_environment() {
         "env.PATH += '/opt/bin'\nenv.EDITOR = 'vi'\nLANG=C echo hi",
     )
     .unwrap();
+
     let program = &s.system.runs[0].programs[0];
     let env: BTreeMap<_, _> = program.environment.iter().cloned().collect();
     assert_eq!(env["PATH"], "/bin:/usr/bin:/opt/bin");
@@ -462,6 +494,7 @@ fn interpolates_names_in_double_quotes_but_not_in_single_quotes() {
         out("echo \"\\$x $ costs $5 $x...\""),
         "$x $ costs $5 v...\n"
     );
+
     // The string is one argument, and gives its text.
     let mut s = shell();
     run(&mut s, "let l = [1 2]\necho \"$l\" $l...").unwrap();
@@ -480,6 +513,7 @@ fn sets_environment_words_for_one_command_and_assigns_without_one() {
     let program = &s.system.runs[0].programs[0];
     assert_eq!(program.args, ["echo", "hi"]);
     let env: BTreeMap<_, _> = program.environment.iter().cloned().collect();
+
     assert_eq!(
         [&env["HELLO_WORLD"], &env["EDITOR"], &env["LANG"]],
         ["foobar", "vi", "C"]
@@ -487,6 +521,7 @@ fn sets_environment_words_for_one_command_and_assigns_without_one() {
     // The words change neither the shell's variables nor its environment.
     assert!(s.env("HELLO_WORLD").is_none() && s.env("EDITOR").is_none());
     assert!(run(&mut s, "print $HELLO_WORLD").is_err());
+
     // Without a command, they assign: a value that starts like an
     // expression keeps its kind, and any other is text.
     run(&mut s, "env.EDITOR=vi").unwrap();
@@ -496,6 +531,7 @@ fn sets_environment_words_for_one_command_and_assigns_without_one() {
         run(&mut s, &format!("let y = 'v'\nlet x = 0\n{source}")).unwrap();
         s.lookup("x").cloned().unwrap()
     };
+
     assert_eq!(assigned("x=2"), Value::Int(2));
     assert_eq!(assigned("x=(1 + 2)"), Value::Int(3));
     assert_eq!(assigned("x=$y"), Value::String("v".into()));
@@ -515,6 +551,7 @@ fn expands_home_folders_at_the_start_of_bare_words() {
     assert_eq!(ok("cd /tmp\ncd ~\npwd"), "/home/ada\n");
     // The value of a NAME=value word does not start a word.
     let mut s = shell();
+
     run(&mut s, "TOOL=~/bin echo hi\nlet x = 1\nx=~/a").unwrap();
     let env: BTreeMap<_, _> = s.system.runs[0].programs[0]
         .environment
@@ -538,6 +575,7 @@ fn redirects_built_in_commands_and_functions() {
     assert_eq!(out, "");
     assert_eq!(s.system.files["/tmp/a"], "hi\nmore\n");
     assert_eq!(String::from_utf8_lossy(&s.system.errors), "x\n");
+
     // A function's output takes in that of the programs it starts, and
     // a value that is given rather than written is written as text.
     run(
@@ -545,6 +583,7 @@ fn redirects_built_in_commands_and_functions() {
         "fn f() { print a; echo b }\nf > /tmp/f\n[c d] | first 2 > /tmp/v",
     )
     .unwrap();
+
     assert_eq!(s.system.files["/tmp/f"], "a\nb\n");
     assert_eq!(s.system.files["/tmp/v"], "c\nd\n");
     s.system.files.insert("/tmp/in".into(), "x\ny\n".into());
@@ -552,6 +591,7 @@ fn redirects_built_in_commands_and_functions() {
     // 2> empties the file once, and the programs started append to it.
     s.system.files.insert("/tmp/err".into(), "old".into());
     s.system.runs.clear();
+
     run(
         &mut s,
         "fn g() { echo a; echo b 2> /tmp/own }\ng 2> /tmp/err",
@@ -563,6 +603,7 @@ fn redirects_built_in_commands_and_functions() {
         taken(0),
         [(RedirectionKind::ErrorAppend, "/tmp/err".into())]
     );
+
     assert_eq!(
         taken(1),
         [
@@ -570,6 +611,7 @@ fn redirects_built_in_commands_and_functions() {
             (RedirectionKind::Error, "/tmp/own".into())
         ]
     );
+
     s.system.runs.clear();
     run(&mut s, "echo after").unwrap();
     assert!(s.system.runs[0].programs[0].redirections.is_empty());
@@ -588,6 +630,7 @@ fn runs_programs_with_pipes_and_captures_output() {
     let f = error("nope");
     assert_eq!((f.status, f.message.as_str()), (127, "command not found"));
     let f = error("run false | cat");
+
     assert_eq!((f.status, f.command.as_str()), (1, "false"));
     assert_eq!(ok("print (\"ab\" | shout)"), "AB\n");
     // What a built-in command writes goes down the pipe.
@@ -621,6 +664,7 @@ fn branches_and_loops() {
         ok("let i = 0\nwhile $i < 3 { i = $i + 1 }\nprint $i"),
         "3\n"
     );
+
     assert!(
         error("let i = 0\ni += 1")
             .message
@@ -646,6 +690,7 @@ fn calls_functions_with_arguments_flags_and_returns() {
         ok(&format!("{defs}print (greet ada --loud --by=sh)")),
         "HI ada from sh\n"
     );
+
     assert_eq!(
         ok(&format!("{defs}print (greet ada --by me)")),
         "hi ada from me\n"
@@ -655,6 +700,7 @@ fn calls_functions_with_arguments_flags_and_returns() {
             .message
             .contains("takes 1 arguments")
     );
+
     assert!(
         error(&format!("{defs}greet a --x"))
             .message
@@ -664,6 +710,7 @@ fn calls_functions_with_arguments_flags_and_returns() {
     // not their caller's locals.
     assert_eq!(ok("fn f() { echo a | shout }\nprint (f)"), "A\n");
     assert_eq!(ok("let g = 1\nfn f() { ($g + 1) }\nprint (f)"), "2\n");
+
     assert!(
         error("fn f() { $local }\nfn h() { let local = 1\n f }\nh")
             .message
@@ -683,6 +730,7 @@ fn shows_values_only_at_the_prompt() {
     // command whose name is a value.
     assert_eq!(ok("1 + 2"), "");
     assert_eq!(ok("let p = 'echo'\nrun $p hi"), "hi\n");
+
     assert_eq!(error("let p = 'nope'\nrun $p").status, 127);
     let mut s = shell();
     s.interactive = true;
@@ -702,6 +750,7 @@ fn changes_folders_and_sources_scripts() {
     assert_eq!(scalar_text(s.env("OLDPWD").unwrap()), "/tmp");
     run(&mut s, "cd /tmp\ncd").unwrap();
     assert_eq!(s.system.cwd, "/home/ada");
+
     assert!(run(&mut s, "cd /nowhere").is_err());
     s.system.files.insert(
         "lib.msh".into(),
@@ -724,6 +773,7 @@ fn controls_jobs_and_lists_history() {
     run(&mut s, "bg %1").unwrap();
     // A job that ends with 3 in the foreground fails as it.
     assert!(matches!(run(&mut s, "fg"), Err(Flow::Error(f)) if f.status == 3));
+
     assert_eq!(
         s.system.resumed,
         [("%1".into(), false), ("%+".into(), true)]
@@ -733,6 +783,7 @@ fn controls_jobs_and_lists_history() {
         "kill %1\nkill -9 12\nkill -s HUP %2\nkill -SIGINT 4",
     )
     .unwrap();
+
     assert_eq!(
         s.system.killed,
         [
@@ -743,6 +794,7 @@ fn controls_jobs_and_lists_history() {
         ]
     );
     assert!(run(&mut s, "kill -FOO 1").is_err());
+
     let failed = run(&mut s, "exec echo hi");
     assert!(matches!(failed, Err(Flow::Error(f)) if f.message.contains("cannot replace")));
     s.history = vec!["ls".into(), "cd /".into()];
@@ -758,6 +810,7 @@ fn controls_jobs_and_lists_history() {
 fn gives_completion_its_functions_variables_programs_and_options() {
     use crate::edit::complete::complete;
     let mut s = shell();
+
     s.system.folders.insert(
         "/bin".into(),
         vec![
@@ -769,6 +822,7 @@ fn gives_completion_its_functions_variables_programs_and_options() {
     s.system
         .files
         .insert("job.msh".into(), "param --size: size = 1kb\nprint x".into());
+
     run(
         &mut s,
         "fn shine(x, --bright = 1) { $x }\nlet shade = 'dark'",
@@ -778,6 +832,7 @@ fn gives_completion_its_functions_variables_programs_and_options() {
         let c = complete(line, line.len(), s);
         c.candidates.into_iter().map(|c| c.text).collect()
     };
+
     assert_eq!(texts(&s, "sh"), ["shine", "shout"]);
     assert_eq!(texts(&s, "shine a --"), ["--bright"]);
     assert_eq!(texts(&s, "print $sh"), ["$shade"]);
@@ -796,6 +851,7 @@ fn sudo_always_runs_usr_bin_sudo_and_cannot_be_redefined() {
     s.system.programs.insert("/system/bin/sudo".into(), real);
     // A sudo earlier in $env.PATH, or a path, is not taken for `sudo`.
     s.system.programs.insert("/bin/sudo".into(), fake);
+
     s.system.programs.insert("./sudo".into(), fake);
     assert_eq!(run(&mut s, "sudo ls -l").unwrap(), "real ls -l");
     assert_eq!(run(&mut s, "let c = 'sudo'; run $c ls").unwrap(), "real ls");
@@ -804,6 +860,7 @@ fn sudo_always_runs_usr_bin_sudo_and_cannot_be_redefined() {
     s.system
         .files
         .insert("/m.msh".into(), "fn sudo() { print fake }".into());
+
     for source in [
         "fn sudo() { print fake }",
         "if true { fn sudo() { print fake } }",
@@ -812,6 +869,7 @@ fn sudo_always_runs_usr_bin_sudo_and_cannot_be_redefined() {
     ] {
         match run(&mut s, source) {
             Err(Flow::Error(f)) => assert_eq!(f.message, "sudo cannot be redefined", "{source}"),
+
             other => panic!("{source}: {other:?}"),
         }
     }
@@ -827,6 +885,7 @@ fn applies_declared_options_to_subcommands_below() {
     )
     .unwrap();
     let path = ["remote".to_string(), "add".to_string()];
+
     let add = s.declaration("git", &path).unwrap();
     let forms: Vec<String> = add.options.iter().flat_map(|o| o.forms()).collect();
     assert_eq!(forms, ["-f", "-C", "--verbose", "-v"]);
@@ -844,6 +903,7 @@ fn lists_the_system_things_once_for_each_line() {
     assert_eq!(Sources::things(&s, Thing::Service), ["logsvc", "termsvc"]);
     assert_eq!(Sources::things(&s, Thing::Service), ["logsvc", "termsvc"]);
     assert_eq!(s.system.listed.get(), 1);
+
     // Suggestions take what Tab listed, and never list anew.
     assert_eq!(
         s.without_waiting().things(Thing::Service),
@@ -873,6 +933,7 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
         assert!(input.is_empty());
         (0, b"main\nmine\n\nfeature\n".to_vec())
     };
+
     s.system.programs.insert("/bin/names".into(), names);
     run(
         &mut s,
@@ -880,12 +941,14 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
          d: from (/bin/false), e: from (print hi), f: from (exit 4), g: from (print oops >&2))",
     )
     .unwrap();
+
     s.set_global("status", Value::Int(7));
     let before = (s.system.output.len(), s.system.errors.len());
     assert_eq!(
         s.run(&source_of(&s, "pick", 0)),
         ["main", "mine", "feature"]
     );
+
     let ran = s.system.runs.last().unwrap();
     assert!(ran.deadline.is_some() && ran.capture && !ran.background);
     assert_eq!(ran.input, Input::Bytes(Vec::new()));
@@ -893,6 +956,7 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
     // A pipeline that fails gives nothing, and one that exits ends
     // only itself.
     assert!(s.run(&source_of(&s, "pick", 3)).is_empty());
+
     assert!(s.run(&source_of(&s, "pick", 5)).is_empty());
     // What the shell writes goes to the candidates, or nowhere.
     assert_eq!(s.run(&source_of(&s, "pick", 4)), ["hi"]);
@@ -904,6 +968,7 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
     );
     // The status stays.
     assert_eq!(s.status(), 7);
+
     // `from cached` runs once for the line.
     let cached = source_of(&s, "pick", 2);
     let runs = s.system.runs.len();
@@ -911,6 +976,7 @@ fn runs_from_pipelines_for_completion_without_the_terminal() {
     assert_eq!(s.run(&cached), ["MAIN", "MINE", "FEATURE"]);
     assert_eq!(s.system.runs.len(), runs + 1);
     s.new_line();
+
     s.run(&cached);
     assert_eq!(s.system.runs.len(), runs + 2);
     // Uncached ones run each time.
@@ -930,6 +996,7 @@ fn keeps_from_pipelines_from_the_terminal_and_the_background() {
     for at in 0..3 {
         assert!(s.run(&source_of(&s, "pick", at)).is_empty());
     }
+
     assert!(s.system.resumed.is_empty());
     assert!(s.system.runs.is_empty());
     // A program reads nothing, rather than the terminal.
@@ -951,6 +1018,7 @@ fn stops_from_pipelines_that_take_too_long() {
     let slow: Behaviour = |_, _| (0, b"late\n".to_vec());
     s.system.programs.insert("/bin/slow".into(), slow);
     let started = std::time::Instant::now();
+
     assert!(s.run(&source_of(&s, "pick", 0)).is_empty());
     let took = started.elapsed();
     assert!(took >= crate::eval::candidates::COMPLETION_TIME, "{took:?}");
@@ -973,12 +1041,14 @@ fn asks_programs_for_their_candidates_in_completion_mode() {
     };
     s.system.programs.insert("/bin/tool".into(), tool);
     s.system.programs.insert("/system/bin/sudo".into(), tool);
+
     let ask = |s: &mut Shell<Fake>, name: &str, words: &[&str]| {
         s.run(&Request::Program {
             name: name.into(),
             words: words.iter().map(|w| w.to_string()).collect(),
         })
     };
+
     assert_eq!(
         ask(&mut s, "tool", &["stop", "te"]),
         ["stop,te\tthe words", "stop"]
@@ -986,6 +1056,7 @@ fn asks_programs_for_their_candidates_in_completion_mode() {
     let ran = s.system.runs.last().unwrap();
     let program = &ran.programs[0];
     assert_eq!(program.args, ["tool", "stop", "te"]);
+
     assert!(
         program
             .environment
@@ -998,6 +1069,7 @@ fn asks_programs_for_their_candidates_in_completion_mode() {
         s.system.runs.last().unwrap().programs[0].path,
         "/system/bin/sudo"
     );
+
     // A program that takes too long, or none, gives nothing.
     let slow: Behaviour = |_, _| (0, b"late\n".to_vec());
     s.system.programs.insert("/bin/slow".into(), slow);
@@ -1019,12 +1091,14 @@ fn completes_from_the_shell_on_tab() {
         let last = args.last().cloned().unwrap_or_default();
         (0, format!("{last}x\tmore\nother\n").into_bytes())
     };
+
     s.system.programs.insert("/bin/tool".into(), tool);
     run(
         &mut s,
         "extern tool(name: service) complete\nextern pick(x: from ([red green]))\nalias t = tool",
     )
     .unwrap();
+
     let texts = |c: crate::edit::complete::Completion| -> Vec<String> {
         c.candidates.into_iter().map(|c| c.text).collect()
     };
@@ -1032,6 +1106,7 @@ fn completes_from_the_shell_on_tab() {
         texts(complete_on_tab("tool t", 6, &mut s)),
         ["termsvc", "tx"]
     );
+
     assert_eq!(texts(complete_on_tab("t t", 3, &mut s)), ["termsvc", "tx"]);
     assert_eq!(texts(complete_on_tab("pick g", 6, &mut s)), ["green"]);
     // Without Tab, only what msh lists itself.
@@ -1068,6 +1143,7 @@ fn defines_prints_lists_and_removes_aliases() {
         run(&mut s, "alias").unwrap(),
         "c = shout\ne = echo hi 'a b'\n"
     );
+
     run(&mut s, "unalias c").unwrap();
     assert_eq!(run(&mut s, "alias").unwrap(), "e = echo hi 'a b'\n");
     assert_eq!(message(run(&mut s, "alias c")), "`c` is no alias");
@@ -1076,6 +1152,7 @@ fn defines_prints_lists_and_removes_aliases() {
         message(run(&mut s, "unalias")),
         "`unalias` takes the name of an alias"
     );
+
     assert_eq!(
         message(run(&mut s, "alias x =")),
         "an alias stands for one word at least"
@@ -1084,6 +1161,7 @@ fn defines_prints_lists_and_removes_aliases() {
         message(run(&mut s, "alias x y")),
         "`alias` takes `name = words…`, a name, or nothing"
     );
+
     // sudo cannot be one, however it is asked for.
     assert_eq!(
         message(run(&mut s, "alias sudo = echo fake")),
@@ -1104,6 +1182,7 @@ fn replaces_the_first_word_of_typed_commands_once() {
         "alias echo = echo -n; alias greet = echo hello; alias up = shout",
     )
     .unwrap();
+
     assert_eq!(typed(&mut s, "greet ada").unwrap(), "hello ada\n");
     // The words of an alias are not replaced again.
     assert_eq!(typed(&mut s, "echo x").unwrap(), "-n x\n");
@@ -1112,6 +1191,7 @@ fn replaces_the_first_word_of_typed_commands_once() {
     assert_eq!(typed(&mut s, "echo greet").unwrap(), "-n greet\n");
     assert_eq!(typed(&mut s, "if true { greet b }").unwrap(), "hello b\n");
     assert_eq!(typed(&mut s, "print (greet c)").unwrap(), "hello c\n");
+
     assert_eq!(
         typed(&mut s, "let v = greet d; print $v").unwrap(),
         "hello d\n"
@@ -1121,6 +1201,7 @@ fn replaces_the_first_word_of_typed_commands_once() {
         "hello e\n",
         "after NAME=value words"
     );
+
     assert_eq!(message(typed(&mut s, "gr'eet' x")), "command not found");
     assert_eq!(message(typed(&mut s, "run greet x")), "command not found");
     // Never in scripts, sourced files or functions.
@@ -1138,6 +1219,7 @@ fn defines_the_default_aliases_which_may_change() {
     s.system.programs.insert("/bin/ls".into(), ls);
     s.define_default_aliases();
     assert_eq!(run(&mut s, "alias").unwrap(), "la = ls -lah\nls = ls -lh\n");
+
     // `ls` runs the program `ls`, not the alias again.
     assert_eq!(typed(&mut s, "ls").unwrap(), "ls -lh\n");
     assert_eq!(typed(&mut s, "la /tmp").unwrap(), "ls -lah /tmp\n");

@@ -12,6 +12,7 @@ pub struct Directive {
     pub plus: bool,
     /// ` `: a space before positive numbers.
     pub space: bool,
+
     /// `#`: the alternative form.
     pub alt: bool,
     /// `0`: padded with zeros.
@@ -26,6 +27,7 @@ pub struct Directive {
 pub fn pad(d: &Directive, prefix: &str, body: &str, zeros: bool) -> String {
     let length = prefix.chars().count() + body.chars().count();
     let fill = d.width.unwrap_or(0).saturating_sub(length);
+
     if d.minus {
         format!("{prefix}{body}{}", " ".repeat(fill))
     } else if d.zero && zeros {
@@ -45,6 +47,7 @@ pub fn integer(d: &Directive, value: i128) -> String {
         b'X' => format!("{magnitude:X}"),
         _ => magnitude.to_string(),
     };
+
     if let Some(p) = d.precision {
         if p == 0 && magnitude == 0 {
             digits.clear();
@@ -53,12 +56,14 @@ pub fn integer(d: &Directive, value: i128) -> String {
             digits.insert_str(0, &"0".repeat(p - digits.len()));
         }
     }
+
     let mut prefix = "";
     if matches!(d.conversion, b'd' | b'i') {
         prefix = sign(value < 0, d);
     } else if d.alt {
         match d.conversion {
             b'o' if !digits.starts_with('0') => digits.insert(0, '0'),
+
             b'x' if magnitude != 0 => prefix = "0x",
             b'X' if magnitude != 0 => prefix = "0X",
             _ => {}
@@ -85,6 +90,7 @@ pub fn float(d: &Directive, value: f64) -> String {
     let upper = d.conversion.is_ascii_uppercase();
     let prefix = sign(value.is_sign_negative() && !value.is_nan(), d);
     let a = value.abs();
+
     if !a.is_finite() {
         let body = match (a.is_nan(), upper) {
             (true, false) => "nan",
@@ -94,6 +100,7 @@ pub fn float(d: &Directive, value: f64) -> String {
         };
         return pad(d, prefix, body, false);
     }
+
     let p = d.precision.unwrap_or(6);
     let body = match d.conversion.to_ascii_lowercase() {
         b'e' => exponent(a, p, d.alt, upper),
@@ -142,6 +149,7 @@ fn general(a: f64, p: usize, alt: bool, upper: bool) -> String {
         true => fixed(a, (p as i32 - 1 - x) as usize, alt),
         false => exponent(a, p - 1, alt, upper),
     };
+
     if !alt {
         let at = text.find(['e', 'E']).unwrap_or(text.len());
         let (mantissa, rest) = text.split_at(at);
@@ -172,6 +180,7 @@ mod tests {
             zero: true,
             ..d(b'd')
         };
+
         assert_eq!(integer(&wide, -42), "-00042");
         let left = Directive {
             width: Some(5),
@@ -180,6 +189,7 @@ mod tests {
             ..d(b'i')
         };
         assert_eq!(integer(&left, 7), "+7   ");
+
         let precise = Directive {
             precision: Some(3),
             width: Some(5),
@@ -191,6 +201,7 @@ mod tests {
             precision: Some(0),
             ..d(b'd')
         };
+
         assert_eq!(integer(&none, 0), "");
         let alt = |c| Directive { alt: true, ..d(c) };
         assert_eq!(integer(&alt(b'x'), 255), "0xff");
@@ -209,6 +220,7 @@ mod tests {
         };
         assert_eq!(float(&p(b'f', 2), 2.675), "2.67");
         assert_eq!(float(&p(b'f', 0), 2.5), "2");
+
         assert_eq!(float(&d(b'e'), 12345.678), "1.234568e+04");
         assert_eq!(float(&d(b'E'), 0.000123), "1.230000E-04");
         assert_eq!(float(&d(b'e'), 0.0), "0.000000e+00");
@@ -219,6 +231,7 @@ mod tests {
         assert_eq!(float(&d(b'g'), 1.5), "1.5");
         assert_eq!(float(&d(b'g'), 0.0), "0");
         assert_eq!(float(&p(b'g', 3), 1.23456), "1.23");
+
         let alt = Directive {
             alt: true,
             ..d(b'g')
@@ -230,6 +243,7 @@ mod tests {
             zero: true,
             ..d(b'f')
         };
+
         assert_eq!(float(&wide, -1.5), "-0001.50");
         assert_eq!(float(&wide, f64::INFINITY), "     inf");
         assert_eq!(float(&d(b'F'), f64::NAN), "NAN");

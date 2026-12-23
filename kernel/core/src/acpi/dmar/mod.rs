@@ -79,6 +79,7 @@ fn pcie_to_pci(config: &impl Config, segment: u16, bus: u8, device: u8, function
         return false;
     }
     let mut at = read(CAPABILITIES) & 0xFC;
+
     // A list longer than the space it lives in is broken.
     for _ in 0..48 {
         if at == 0 {
@@ -104,6 +105,7 @@ impl Scope<'_> {
         }
         let last = *last;
         let [device, function] = last;
+
         let rid = requester_id(segment, bus, device, function);
         Some(match self.kind {
             1 => Target::Function(rid),
@@ -112,6 +114,7 @@ impl Scope<'_> {
                 let subordinate = config.read8(segment, bus, device, function, SUBORDINATE_BUS);
                 Target::Bridge(rid, secondary..=subordinate)
             }
+
             3 => Target::IoApic(self.enumeration_id, rid),
             _ => Target::Other,
         })
@@ -126,6 +129,7 @@ impl Scope<'_> {
     pub fn alias(&self, segment: u16, config: &impl Config) -> Option<u64> {
         let (_, bridges) = self.path.as_chunks::<2>().0.split_last()?;
         let mut bus = self.start_bus;
+
         for &[device, function] in bridges {
             let secondary = config.read8(segment, bus, device, function, SECONDARY_BUS);
             if pcie_to_pci(config, segment, bus, device, function) {
@@ -142,11 +146,13 @@ impl Scope<'_> {
 fn scopes(bytes: &[u8]) -> Vec<Scope<'_>> {
     let mut scopes = Vec::new();
     let mut at = 0;
+
     while let (Some(&kind), Some(&len)) = (bytes.get(at), bytes.get(at + 1)) {
         let len = usize::from(len);
         let Some(entry) = bytes.get(at..at + len).filter(|_| len >= 6) else {
             break;
         };
+
         scopes.push(Scope {
             kind,
             enumeration_id: entry[4],
@@ -170,6 +176,7 @@ pub enum Structure<'a> {
         include_all: bool,
         scopes: Vec<Scope<'a>>,
     },
+
     /// Memory from `base` to `limit`, inclusive, reserved for the
     /// devices of its scopes (RMRR).
     Reserved {
@@ -185,11 +192,13 @@ pub enum Structure<'a> {
 pub fn structures(dmar: &[u8]) -> Vec<Structure<'_>> {
     let mut out = Vec::new();
     let mut at = STRUCTURES;
+
     while let (Some(kind), Some(len)) = (u16_at(dmar, at), u16_at(dmar, at + 2)) {
         let len = usize::from(len);
         let Some(s) = dmar.get(at..at + len).filter(|_| len >= 4) else {
             break;
         };
+
         let parsed = match kind {
             0 => (|| {
                 Some(Structure::Unit {
@@ -199,6 +208,7 @@ pub fn structures(dmar: &[u8]) -> Vec<Structure<'_>> {
                     scopes: scopes(s.get(16..)?),
                 })
             })(),
+
             1 => (|| {
                 Some(Structure::Reserved {
                     segment: u16_at(s, 6)?,
@@ -209,6 +219,7 @@ pub fn structures(dmar: &[u8]) -> Vec<Structure<'_>> {
             })(),
             _ => None,
         };
+
         out.extend(parsed);
         at += len;
     }
@@ -256,6 +267,7 @@ pub fn covering(units: &[Unit], rid: u64) -> Option<usize> {
         return None;
     }
     let segment = (rid >> 16) as u16;
+
     units
         .iter()
         .position(|u| u.segment == segment && u.names(rid))

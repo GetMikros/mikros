@@ -44,6 +44,7 @@ fn check_pin(port: &Port) -> Result<()> {
         port.sha256.as_str(),
         port.source.as_str(),
     );
+
     if pin != (crate::llvm::URL, crate::llvm::SHA256, crate::llvm::SOURCE) {
         bail!(
             "user/ports/llvm/port.toml pins another release than LLVM {} of xtask/src/llvm.rs",
@@ -70,13 +71,15 @@ fn source() -> Result<PathBuf> {
 /// libc++abi and libc++, each shared and static, the shared ones linking
 /// each other and libunwind.dlib rather than holding them, so that a
 /// process has one unwinder, on the C library's threads, files and time.
-const CXX_RUNTIME_OPTIONS: [&str; 35] = [
+#[rustfmt::skip]
+const CXX_RUNTIME_OPTIONS: [&str; 36] = [
     "-DLLVM_ENABLE_RUNTIMES=libunwind;libcxxabi;libcxx",
     "-DCMAKE_BUILD_TYPE=Release",
     // musl declares `Dl_info`, which libunwind uses, only for _GNU_SOURCE.
     "-DCMAKE_C_FLAGS=-D_GNU_SOURCE",
     "-DCMAKE_CXX_FLAGS=-D_GNU_SOURCE",
     "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
+
     "-DLLVM_INCLUDE_TESTS=OFF",
     "-DLIBUNWIND_ENABLE_SHARED=ON",
     "-DLIBUNWIND_ENABLE_STATIC=ON",
@@ -84,6 +87,7 @@ const CXX_RUNTIME_OPTIONS: [&str; 35] = [
     "-DLIBUNWIND_INCLUDE_TESTS=OFF",
     "-DLIBUNWIND_HAS_DL_LIB=OFF",
     "-DLIBUNWIND_HAS_PTHREAD_LIB=OFF",
+
     "-DLIBCXXABI_USE_LLVM_UNWINDER=ON",
     "-DLIBCXXABI_USE_COMPILER_RT=ON",
     "-DLIBCXXABI_ENABLE_SHARED=ON",
@@ -91,19 +95,23 @@ const CXX_RUNTIME_OPTIONS: [&str; 35] = [
     "-DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_SHARED_LIBRARY=OFF",
     "-DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_STATIC_LIBRARY=OFF",
     "-DLIBCXXABI_INCLUDE_TESTS=OFF",
+
     "-DLIBCXX_CXX_ABI=libcxxabi",
     "-DLIBCXX_HAS_MUSL_LIBC=ON",
     "-DLIBCXX_USE_COMPILER_RT=ON",
     "-DLIBCXX_ENABLE_SHARED=ON",
     "-DLIBCXX_ENABLE_STATIC=ON",
+
     "-DLIBCXX_STATICALLY_LINK_ABI_IN_SHARED_LIBRARY=OFF",
     "-DLIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY=OFF",
     "-DLIBCXX_INCLUDE_TESTS=OFF",
     "-DLIBCXX_INCLUDE_BENCHMARKS=OFF",
     "-DLIBCXX_INSTALL_MODULES=OFF",
+
     // The driver links libc++abi and libunwind itself, and a linker script
     // would take the library's own name.
     "-DLIBCXX_ENABLE_ABI_LINKER_SCRIPT=OFF",
+
     // The C library has them, and libc++ does not tell its threads from
     // the target's name. The checks for libraries of their own would
     // find them, since nothing is linked when they run.
@@ -112,6 +120,11 @@ const CXX_RUNTIME_OPTIONS: [&str; 35] = [
     "-DLIBCXX_HAS_ATOMIC_LIB=OFF",
     "-DLIBCXXABI_HAS_PTHREAD_LIB=OFF",
     "-DLIBCXX_HAS_PTHREAD_API=ON",
+
+    // The C library has no __cxa_thread_atexit_impl, which that kind of
+    // check would find as well, and libc++abi would then call it instead
+    // of keeping the destructors of thread-local objects itself.
+    "-DLIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF",
 ];
 
 /// Builds LLVM's C++ runtimes for Mikros from the port's source with the
@@ -119,15 +132,21 @@ const CXX_RUNTIME_OPTIONS: [&str; 35] = [
 /// `toolchain`, which names their shared libraries `libunwind.dlib`,
 /// `libc++abi.dlib` and `libc++.dlib` with those sonames, and installs
 /// them in the sysroot `sysroot`: the headers in `include/c++/v1` and the
-/// libraries, shared and static, in `lib`.
+/// libraries, shared and static, in `libraries`.
 pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
     let source = source()?;
+
     let cmake = crate::cmake::build()?;
     let build = crate::workspace_root().join("target/ported/llvm-runtimes");
     let mut args: Vec<String> = CXX_RUNTIME_OPTIONS.iter().map(|s| s.to_string()).collect();
     args.push(format!("-DCMAKE_TOOLCHAIN_FILE={}", toolchain.display()));
     args.push(format!("-DCMAKE_INSTALL_PREFIX={}", sysroot.display()));
-    args.push("-DCMAKE_INSTALL_LIBDIR=lib".to_owned());
+
+    // Each runtime has its own install directory, which defaults to lib.
+    for runtime in ["LIBUNWIND", "LIBCXXABI", "LIBCXX"] {
+        args.push(format!("-D{runtime}_INSTALL_LIBRARY_DIR=libraries"));
+    }
+
     // Configured again when the options, the toolchain, the CMake patches
     // or the C library's soname change.
     let stamp = format!(
@@ -138,11 +157,13 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
         crate::musl::SONAME,
     );
     let configured = build.join(".mikros-cmake-options");
+
     if fs::read_to_string(&configured).ok() != Some(stamp.clone()) {
         if build.exists() {
             fs::remove_dir_all(&build)?;
         }
         fs::create_dir_all(&build)?;
+
         crate::port::run(
             Command::new(&cmake)
                 .args(["-G", "Ninja", "-S"])
@@ -154,6 +175,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
         .context("configuring the C++ runtimes")?;
         fs::write(&configured, stamp)?;
     }
+
     // The driver configuration names the installed headers for C++, and
     // libc++'s headers would find them as the next of their own names, so
     // they go while the runtimes are built, and are installed again.
@@ -161,6 +183,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
     if headers.exists() {
         fs::remove_dir_all(&headers).with_context(|| format!("removing {}", headers.display()))?;
     }
+
     crate::port::run(
         Command::new("ninja")
             .current_dir(&build)
@@ -172,6 +195,7 @@ pub fn build_cxx_runtimes(toolchain: &Path, sysroot: &Path) -> Result<()> {
 /// The CMake options of LLVM's libraries for Mikros: the X86 target
 /// only, all of them in one shared library, `libLLVM.dlib`, without
 /// programs, tests or optional libraries.
+#[rustfmt::skip]
 const LIBRARY_OPTIONS: [&str; 24] = [
     "-DLLVM_TARGETS_TO_BUILD=X86",
     "-DLLVM_HOST_TRIPLE=x86_64-unknown-mikros",
@@ -180,6 +204,7 @@ const LIBRARY_OPTIONS: [&str; 24] = [
     "-DLLVM_LINK_LLVM_DYLIB=ON",
     "-DLLVM_BUILD_TOOLS=OFF",
     "-DLLVM_BUILD_UTILS=OFF",
+
     "-DLLVM_TOOL_LTO_BUILD=OFF",
     "-DLLVM_TOOL_REMARKS_SHLIB_BUILD=OFF",
     "-DLLVM_INCLUDE_TESTS=OFF",
@@ -190,6 +215,7 @@ const LIBRARY_OPTIONS: [&str; 24] = [
     "-DLLVM_ENABLE_ASSERTIONS=OFF",
     "-DLLVM_ENABLE_PIC=ON",
     "-DLLVM_ENABLE_THREADS=ON",
+
     "-DLLVM_ENABLE_ZLIB=OFF",
     "-DLLVM_ENABLE_ZSTD=OFF",
     "-DLLVM_ENABLE_LIBXML2=OFF",
@@ -206,6 +232,7 @@ const LIBRARY_OPTIONS: [&str; 24] = [
 /// `CMAKE_INSTALL_LIBDIR` says.
 pub fn build_library() -> Result<PathBuf> {
     crate::llvm::build()?;
+
     let source = source()?;
     let mut options: Vec<String> = LIBRARY_OPTIONS.iter().map(|o| o.to_string()).collect();
     options.push(format!(
@@ -213,6 +240,7 @@ pub fn build_library() -> Result<PathBuf> {
         crate::llvm::native_tools().display()
     ));
     let install = crate::build_systems::cmake("llvm", &source.join("llvm"), &options)?;
+
     crate::build_systems::check_installed(
         &install,
         &[
@@ -222,6 +250,7 @@ pub fn build_library() -> Result<PathBuf> {
         ],
         &[],
     )?;
+
     let library = install.join("lib/libLLVM.dlib");
     let soname = crate::build_systems::soname(&library)?;
     if soname.as_deref() != Some("libLLVM.dlib") {

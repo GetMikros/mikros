@@ -9,6 +9,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Path,
         "the files and folders to show",
     )],
+
     options: &[
         Opt::both("dereference", 'L', "follow links"),
         Opt::both(
@@ -52,6 +53,7 @@ pub enum Tag {
     Owner,
     /// A user, by name, or by number when it has none.
     User(String),
+
     /// An app, by app ID, or by number when it has none.
     App(String),
     Group,
@@ -75,6 +77,7 @@ impl AclLine {
     pub fn text(&self) -> String {
         let whom = match &self.tag {
             Tag::Owner => "owner".to_string(),
+
             Tag::User(name) => format!("user:{name}"),
             Tag::App(id) => format!("app:{id}"),
             Tag::Group => "group".to_string(),
@@ -82,6 +85,7 @@ impl AclLine {
             Tag::Other => "other".to_string(),
             Tag::Unknown(raw) => format!("unknown:{raw}"),
         };
+
         format!("{whom}:{}", self.rights)
     }
 }
@@ -93,6 +97,7 @@ pub struct Facts {
     pub name: String,
     /// A link's target.
     pub target: Option<String>,
+
     pub kind: Type,
     pub size: u64,
     /// The bytes that its storage takes.
@@ -101,6 +106,7 @@ pub struct Facts {
     pub links: u64,
     /// What the caller may do, as `rwx`, when it is known.
     pub access: Option<String>,
+
     /// The owner's name, or number.
     pub owner: String,
     /// The permission bits of the stored mode.
@@ -108,6 +114,7 @@ pub struct Facts {
     /// Seconds since 1970, the creation time when it is known.
     pub created: Option<i64>,
     pub modified: i64,
+
     pub accessed: i64,
     pub changed: i64,
     /// The access control list, when it could be read.
@@ -131,6 +138,7 @@ fn acl_lines(text: &mut String, label: &str, acl: Option<&[AclLine]>, paint: Pai
         Some(entries) if !entries.is_empty() => {
             for (i, entry) in entries.iter().enumerate() {
                 let label = if i == 0 { label } else { "" };
+
                 let shown = entry.text();
                 match label.is_empty() {
                     true => text.push_str(&format!("{:LABEL$}  {shown}\n", "")),
@@ -138,6 +146,7 @@ fn acl_lines(text: &mut String, label: &str, acl: Option<&[AclLine]>, paint: Pai
                 }
             }
         }
+
         _ => line(text, label, &paint.paint(Role::Secondary, "-")),
     }
 }
@@ -153,6 +162,7 @@ pub fn text(facts: &Facts, paint: Paint) -> String {
         name.push_str(" -> ");
         name.push_str(&paint.paint(Role::Path(kind), target));
     }
+
     line(&mut text, "Name", &name);
     line(&mut text, "Type", facts.kind.word());
     line(&mut text, "Size", &number(facts.size));
@@ -163,6 +173,7 @@ pub fn text(facts: &Facts, paint: Paint) -> String {
         Some(access) => access.clone(),
         None => paint.paint(Role::Secondary, "-"),
     };
+
     line(&mut text, "Access", &access);
     line(&mut text, "Owner", &facts.owner);
     let mode = format!("{:04o} (stored, for compatibility only)", facts.mode);
@@ -172,6 +183,7 @@ pub fn text(facts: &Facts, paint: Paint) -> String {
         None => paint.paint(Role::Secondary, "-"),
     };
     line(&mut text, "Created", &created);
+
     line(&mut text, "Modified", &when(facts.modified));
     line(&mut text, "Accessed", &when(facts.accessed));
     line(&mut text, "Changed", &when(facts.changed));
@@ -187,6 +199,7 @@ pub fn text(facts: &Facts, paint: Paint) -> String {
 pub fn format(format: &str, facts: &Facts) -> String {
     let mut out = String::new();
     let mut chars = format.chars();
+
     while let Some(c) = chars.next() {
         if c != '%' {
             out.push(c);
@@ -196,6 +209,7 @@ pub fn format(format: &str, facts: &Facts) -> String {
             out.push('%');
             break;
         };
+
         match directive {
             'n' => out.push_str(&facts.name),
             's' => out.push_str(&facts.size.to_string()),
@@ -204,6 +218,7 @@ pub fn format(format: &str, facts: &Facts) -> String {
             'h' => out.push_str(&facts.links.to_string()),
             'U' => out.push_str(&facts.owner),
             'a' => out.push_str(facts.access.as_deref().unwrap_or("-")),
+
             'y' => out.push_str(&time::local(facts.modified)),
             'Y' => out.push_str(&facts.modified.to_string()),
             '%' => out.push('%'),
@@ -213,6 +228,7 @@ pub fn format(format: &str, facts: &Facts) -> String {
             }
         }
     }
+
     out.push('\n');
     out
 }
@@ -237,6 +253,7 @@ pub fn json(all: &[Facts]) -> String {
         .iter()
         .map(|f| {
             let created = f.created.map(time::utc);
+
             format!(
                 "{{\"name\":{},\"target\":{},\"type\":\"{}\",\"size\":{},\"space\":{},\
                  \"inode\":{},\"links\":{},\"access\":{},\"owner\":{},\"stored_mode\":\"{:04o}\",\
@@ -261,6 +278,7 @@ pub fn json(all: &[Facts]) -> String {
             )
         })
         .collect();
+
     format!("[{}]\n", objects.join(","))
 }
 
@@ -304,6 +322,7 @@ mod tests {
             size: 12,
             space: 4096,
             inode: 77,
+
             links: 1,
             access: Some("rw-".into()),
             owner: "neo".into(),
@@ -312,6 +331,7 @@ mod tests {
             modified: 300,
             accessed: 300,
             changed: 300,
+
             acl: Some(vec![
                 AclLine {
                     tag: Tag::Owner,
@@ -319,6 +339,7 @@ mod tests {
                 },
                 AclLine {
                     tag: Tag::User("sip".into()),
+
                     rights: "r--".into(),
                 },
                 AclLine {
@@ -330,6 +351,7 @@ mod tests {
                     rights: "---".into(),
                 },
             ]),
+
             default_acl: None,
         }
     }
@@ -341,6 +363,7 @@ mod tests {
             Form::of(&run(&["-c", "%n", "a"])),
             Form::Format("%n".into())
         );
+
         assert_eq!(Form::of(&run(&["-c%s", "a"])), Form::Format("%s".into()));
         assert_eq!(Form::of(&run(&["--json", "-c", "%n", "a"])), Form::Json);
         assert!(run(&["-L", "a"]).has("--dereference"));
@@ -359,6 +382,7 @@ mod tests {
         assert_eq!(lines[3], "   Space: 4096");
         assert_eq!(lines[6], "  Access: rw-");
         assert_eq!(lines[7], "   Owner: neo");
+
         assert_eq!(lines[8], "    Mode: 0644 (stored, for compatibility only)");
         assert_eq!(lines[9], " Created: -");
         assert!(lines[10].starts_with("Modified: "));
@@ -380,6 +404,7 @@ mod tests {
         assert!(text.ends_with("     ACL: -\n"));
         let mut folder = sample();
         folder.kind = Type::Folder;
+
         folder.acl = Some(vec![]);
         folder.default_acl = Some(vec![AclLine {
             tag: Tag::Mask,
@@ -411,6 +436,7 @@ mod tests {
              \"inode\":77,\"links\":1,\"access\":\"rw-\",\"owner\":\"neo\",\"stored_mode\":\"0644\",\
              \"created\":null,\"modified\":\"1970-01-01T00:05:00Z\","
         ));
+
         assert!(json.ends_with(
             "\"acl\":[\"owner:rw-\",\"user:sip:r--\",\"app:7:r--\",\"other:---\"],\
              \"default_acl\":null}]\n"

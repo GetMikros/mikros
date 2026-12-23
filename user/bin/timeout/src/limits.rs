@@ -6,6 +6,7 @@
 use mikros_cli::{FAILURE, Kind, Operand, Opt, Run, Spec};
 use std::time::Duration;
 
+#[rustfmt::skip]
 pub static COMMAND: Spec = Spec {
     operands: &[
         Operand::one(
@@ -13,12 +14,14 @@ pub static COMMAND: Spec = Spec {
             Kind::Text,
             "how long the command may run: a number with s, m, h or d, 0 for ever",
         ),
+
         Operand::some(
             "command",
             Kind::Command,
             "the command to run and its arguments",
         ),
     ],
+
     options: &[
         Opt::both(
             "signal",
@@ -26,21 +29,25 @@ pub static COMMAND: Spec = Spec {
             "the signal to send when the time is up, TERM without",
         )
         .takes("signal", Kind::Text),
+
         Opt::both(
             "kill-after",
             'k',
             "send KILL this long after the signal, if it still runs",
         )
         .takes("duration", Kind::Text),
+
         Opt::long(
             "preserve-status",
             "exit with the command's status also when the time was up",
         ),
+
         Opt::long(
             "foreground",
             "signal only the command, which may then read the terminal",
         ),
     ],
+
     stops: true,
     ..Spec::new(
         "timeout",
@@ -58,6 +65,7 @@ pub const SIGSTOP: i32 = 19;
 const NANOS: u128 = 1_000_000_000;
 
 /// The signals by name, with their numbers on Mikros.
+#[rustfmt::skip]
 const SIGNALS: [(&str, i32); 31] = [
     ("HUP", 1),
     ("INT", 2),
@@ -67,6 +75,7 @@ const SIGNALS: [(&str, i32); 31] = [
     ("ABRT", 6),
     ("BUS", 7),
     ("FPE", 8),
+
     ("KILL", 9),
     ("USR1", 10),
     ("SEGV", 11),
@@ -75,6 +84,7 @@ const SIGNALS: [(&str, i32); 31] = [
     ("ALRM", 14),
     ("TERM", 15),
     ("STKFLT", 16),
+
     ("CHLD", 17),
     ("CONT", 18),
     ("STOP", 19),
@@ -83,6 +93,7 @@ const SIGNALS: [(&str, i32); 31] = [
     ("TTOU", 22),
     ("URG", 23),
     ("XCPU", 24),
+
     ("XFSZ", 25),
     ("VTALRM", 26),
     ("PROF", 27),
@@ -98,6 +109,7 @@ pub struct Plan {
     /// How long the command may run, `None` for ever.
     pub limit: Option<Duration>,
     pub signal: i32,
+
     /// How long after the signal KILL follows, if at all.
     pub kill_after: Option<Duration>,
     pub preserve: bool,
@@ -118,6 +130,7 @@ pub fn plan(run: &Run) -> Result<Plan, String> {
         Some(text) => duration_of(text)?,
         None => None,
     };
+
     Ok(Plan {
         limit,
         signal,
@@ -147,11 +160,13 @@ pub fn nanos(text: &str) -> Option<u128> {
         (at, 'd') => (&text[..at], 86_400),
         _ => (text, 1),
     };
+
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
     if whole.len() + fraction.len() == 0 || !digits(whole) || !digits(fraction) {
         return None;
     }
+
     let whole: u128 = match whole {
         "" => 0,
         w => w.parse().unwrap_or(u128::MAX),
@@ -162,6 +177,7 @@ pub fn nanos(text: &str) -> Option<u128> {
         scale /= 10;
         part += u128::from(b - b'0') * scale;
     }
+
     Some(
         whole
             .saturating_mul(NANOS)
@@ -189,6 +205,7 @@ pub fn status(timed_out: bool, preserve: bool, code: Option<i32>, signal: Option
     if timed_out && !preserve {
         return TIMED_OUT;
     }
+
     match (code, signal) {
         (Some(code), _) => (code & 0xff) as u8,
         (None, Some(signal)) => (128 + (signal & 0x7f)) as u8,
@@ -214,23 +231,20 @@ mod tests {
 
     #[test]
     fn reads_options_until_the_duration() {
+        #[rustfmt::skip]
         let plan = plan_of(&[
-            "-s",
-            "INT",
-            "-k1m",
-            "--foreground",
-            "1.5",
-            "sleep",
-            "-k",
-            "9",
+            "-s", "INT", "-k1m", "--foreground",
+            "1.5", "sleep", "-k", "9",
         ])
         .unwrap();
         assert_eq!(plan.limit, Some(Duration::from_millis(1500)));
+
         assert_eq!(plan.signal, 2);
         assert_eq!(plan.kill_after, Some(Duration::from_secs(60)));
         assert!(plan.foreground && !plan.preserve);
         assert_eq!(plan.command, ["sleep", "-k", "9"]);
         let plan = plan_of(&["0", "true"]).unwrap();
+
         assert_eq!(
             (plan.limit, plan.signal, plan.kill_after),
             (None, SIGTERM, None)
@@ -251,6 +265,7 @@ mod tests {
             plan_of(&["-k", "x", "1", "true"]),
             Err("invalid duration x".into())
         );
+
         assert_eq!(
             plan_of(&["-s", "NOPE", "1", "true"]),
             Err("invalid signal NOPE".into())

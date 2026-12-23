@@ -66,6 +66,7 @@ pub async fn connected(time: Rc<Time>, directory: Rc<DirectoryAsyncClient>, reac
     let Some(root) = connect(&directory, &reactor).await else {
         return;
     };
+
     let rtc_local = rtc_local(&root, &reactor).await;
     let zone = match localtime(&root, &reactor).await {
         Some(zone) => zone,
@@ -81,6 +82,7 @@ async fn connect(directory: &DirectoryAsyncClient, reactor: &Reactor) -> Option<
     let connected = directory
         .connect(FILESYSTEM.into(), Some(ROOT.into()), server.into_handle())
         .await;
+
     if !matches!(connected, Ok(Ok(_))) {
         mikros_rt::log!(Error, "time: connecting to the root file system failed");
         return None;
@@ -123,6 +125,7 @@ async fn rtc_local(root: &NodeAsyncClient, reactor: &Reactor) -> bool {
     let Some(bytes) = read(root, TIME_YAML, reactor).await else {
         return false;
     };
+
     let Ok(node) = mikros_yaml::parse(&bytes) else {
         mikros_rt::log!(
             Warning,
@@ -142,6 +145,7 @@ async fn localtime(root: &NodeAsyncClient, reactor: &Reactor) -> Option<Zone> {
     let target = ok(link.read_link().await)?.target;
     let at = target.rfind(&ZONEINFO[1..])?;
     let name = &target[at + ZONEINFO.len() - 1..];
+
     match load(root, name, reactor).await {
         Ok(zone) => Some(zone),
         Err(_) => {
@@ -176,6 +180,7 @@ async fn load(root: &NodeAsyncClient, name: &str, reactor: &Reactor) -> Result<Z
     if !is_zone_name(name) {
         return Err(Status::NotFound);
     }
+
     let path = format!("{}{name}", &ZONEINFO[1..]);
     let bytes = read(root, &path, reactor).await.ok_or(Status::NotFound)?;
     let rules = mikros_tz::Zone::parse(&bytes).map_err(|_| Status::Io)?;
@@ -193,6 +198,7 @@ pub async fn set_zone(
     reactor: &Reactor,
 ) -> Result<Zone, Status> {
     let zone = load(root, name, reactor).await?;
+
     let config = open(root, "config", OpenFlags::DIRECTORY, reactor)
         .await
         .ok_or(Status::Io)?;

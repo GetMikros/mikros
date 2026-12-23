@@ -20,6 +20,7 @@ pub struct LogScreen {
     /// The rows written and not yet flushed, as the first and the one
     /// after the last.
     dirty: Cell<Option<(u32, u32)>>,
+
     /// Whether the scanout shows the resource, and whether a client owns
     /// the display, which leaves the scanouts to it.
     shown: Cell<bool>,
@@ -47,6 +48,7 @@ impl LogScreen {
             .borrow()
             .as_ref()
             .is_some_and(|(r, s)| *s == scanout && r.width == width && r.height == height);
+
         if same {
             return;
         }
@@ -54,6 +56,7 @@ impl LogScreen {
             .gpu
             .create(width, height, protocol::FORMAT_B8G8R8X8)
             .await;
+
         let old = match created {
             Ok(resource) => self.screen.replace(Some((resource, scanout))),
             Err(status) => {
@@ -97,6 +100,7 @@ impl LogScreen {
                 }
             })
             .await;
+
             if self.owned.get() {
                 continue;
             }
@@ -107,6 +111,7 @@ impl LogScreen {
                 };
                 (r.id, *scanout, r.width, r.height, r.stride)
             };
+
             if !self.shown.replace(true) {
                 let whole = protocol::Rect {
                     x: 0,
@@ -119,6 +124,7 @@ impl LogScreen {
                     .ok(&protocol::set_scanout(scanout, id, whole))
                     .await;
             }
+
             let rows = protocol::Rect {
                 x: 0,
                 y: first,
@@ -129,6 +135,7 @@ impl LogScreen {
             if self.owned.get() {
                 continue;
             }
+
             let _ = self
                 .gpu
                 .ok(&protocol::transfer_to_host_2d(id, rows, offset))
@@ -158,6 +165,7 @@ impl Screen for LogScreen {
             return;
         }
         let line = u64::from(y) * u64::from(r.stride);
+
         for (x, pixel) in pixels.take(r.width as usize).enumerate() {
             r.mapping.write32(line + x as u64 * 4, pixel);
         }
@@ -165,6 +173,7 @@ impl Screen for LogScreen {
             Some((first, end)) => (first.min(y), end.max(y + 1)),
             None => (y, y + 1),
         };
+
         self.dirty.set(Some(rows));
         if let Some(waker) = self.waker.borrow_mut().take() {
             waker.wake();

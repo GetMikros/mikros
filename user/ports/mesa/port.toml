@@ -26,12 +26,18 @@
 #   headers, the same as the vulkan-headers port's, with
 #   VK_USE_PLATFORM_MIKROS defined for Mesa's Vulkan code on Mikros.
 # - 0006: llvmpipe exports an allocation as an export token or its memory
-#   object, and imports either, through the render instance.
+#   object, which it duplicates with the rights of an exported memory
+#   object, and imports either through the render instance, keeping the
+#   token of an imported one so that it can be exported again; it can
+#   also try an import without keeping it.
 # - 0007: lavapipe offers VK_MIKROS_external_memory_handle and
-#   VK_KHR_external_memory_fd, whose descriptors are the C library's.
+#   VK_KHR_external_memory_fd, whose descriptors are the C library's;
+#   a successful import through the descriptor closes it, and the query
+#   of a handle's properties tries the import.
 # - 0008: lavapipe's timeline semaphores are kernel timelines, offered
 #   through VK_MIKROS_external_semaphore_handle and
-#   VK_KHR_external_semaphore_fd.
+#   VK_KHR_external_semaphore_fd; an export has the rights of a timeline
+#   that is shared, an import needs all of them, and import flags are 0.
 # - 0009: the Wayland platform does without wayland-server on Mikros,
 #   which has the client library alone.
 # - 0010: swapchain images of the image type of Mikros are linear, with
@@ -44,6 +50,9 @@
 #   release points of a surface's sync object, and the formats are
 #   those the compositor sends; the option mikros-buffer-xml names the
 #   compositor's protocol file.
+# - 0012: lavapipe checks the result of os_get_total_physical_memory,
+#   and reports its default heap size when the size is unknown, and not
+#   whatever the variable held.
 
 [source]
 url = "https://archive.mesa3d.org/mesa-26.3.1.tar.xz"
@@ -77,3 +86,9 @@ options = [
     "-Dvideo-codecs=",
     "-Dspirv-tools=disabled",
 ]
+
+# Only the desktop edition of the system installs the driver and its
+# manifest (MIKSPEC-0023.R53).
+[editions]
+"libraries/libvulkan_lvp.dlib" = ["desktop"]
+"share/vulkan/icd.d/lvp_icd.x86_64.json" = ["desktop"]

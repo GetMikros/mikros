@@ -10,6 +10,7 @@
 //! caught.
 
 mod os;
+mod report;
 mod sys;
 mod term;
 
@@ -21,6 +22,7 @@ use crate::edit::render::{View, draw, finish};
 use crate::eval::{Failure, Flow, Shell, Stream, System};
 use crate::parse::parse;
 use crate::prompt::{self, Context};
+
 use crate::value::{Value, scalar_text};
 use os::Os;
 use std::fs::OpenOptions;
@@ -56,11 +58,13 @@ fn start(args: &[String]) -> i64 {
             }
             script("stdin", &text, &[])
         }
+
         [flag] if flag == "-c" => {
             eprintln!("msh: -c takes the commands to run");
             1
         }
         [flag, text, rest @ ..] if flag == "-c" => script("-c", text, rest),
+
         [path, rest @ ..] => match std::fs::read_to_string(path) {
             Ok(text) => script(path, &text, rest),
             Err(e) => {
@@ -81,6 +85,7 @@ fn report(shell: &mut Shell<Os>, failure: &Failure) {
         (Some(script), at) => line.push_str(&format!("{script}:{at}: ")),
         (None, _) => {}
     }
+
     if !failure.command.is_empty() {
         line.push_str(&format!("{}: ", failure.command));
     }
@@ -108,6 +113,7 @@ fn run_script(shell: &mut Shell<Os>, text: &str, args: &[String]) -> Option<i64>
             return Some(1);
         }
     };
+
     let ran = shell.options(&block, args).and_then(|()| shell.top(&block));
     match ran {
         Ok(()) | Err(Flow::Return(_)) => None,
@@ -145,6 +151,7 @@ fn prompt(shell: &Shell<Os>) -> String {
     let user = shell.env("USER").map(scalar_text).unwrap_or_default();
     let folder = shell.system.current_dir();
     let home = home(shell);
+
     let cx = Context {
         user: &user,
         host: &sys::host_name(),
@@ -198,6 +205,7 @@ impl Wake {
             writer,
             rung: AtomicBool::new(false),
         };
+
         if WAKE.set(wake).is_ok() {
             shell.read_folders_in_background(Arc::new(os::Disk), || {
                 if let Some(wake) = WAKE.get() {
@@ -231,12 +239,15 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
     // One byte at a time, so that what follows Enter stays for the
     // next line or the program that the line runs.
     let mut buf = [0u8; 1];
+    report::ready();
+
     let ended = loop {
         // What was typed ahead or pasted is taken in before the line is
         // drawn again: a suggestion and a frame for each of its keys
         // would make it come in slower than it was typed.
         if !term::input_within(0) {
             let (columns, rows) = term::size();
+
             // The commands on the line are declared before the line is
             // completed or coloured.
             for name in highlight::command_words(editor.line().text(), &shell.without_waiting()) {
@@ -246,6 +257,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
             let palette = Palette::new(shell.value_of("msh_colors"));
             let below = editor.below(columns, (rows / 2).max(1), palette.suggestion());
             let styles = highlight::styles(editor.line().text(), &shell.without_waiting());
+
             let view = View {
                 prompt,
                 line: editor.line().text(),
@@ -255,10 +267,12 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
                 suggestion: &suggestion,
                 below: &below,
             };
+
             let frame = draw(&view, columns, row);
             show(&frame.text);
             row = frame.cursor_row;
         }
+
         let keys = match decoder.waiting() && !term::input_within(ESCAPE_WAIT) {
             true => decoder.flush(),
             false => {
@@ -270,6 +284,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
                     wake.answer();
                     continue;
                 }
+
                 match term::read_input(&mut buf) {
                     Ok(0) | Err(_) => break Typed::End,
                     Ok(n) => decoder.feed(&buf[..n]),
@@ -277,6 +292,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
             }
         };
         let mut outcome = None;
+
         for key in keys {
             match editor.key(key, shell) {
                 Outcome::Continue => {}
@@ -284,12 +300,14 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
                     show("\x1b[H\x1b[2J");
                     row = 0;
                 }
+
                 done => {
                     outcome = Some(done);
                     break;
                 }
             }
         }
+
         match outcome {
             None => {}
             Some(Outcome::Accept(text)) => break Typed::Line(text),
@@ -297,6 +315,7 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
             Some(_) => break Typed::End,
         }
     };
+
     let (columns, _) = term::size();
     let text = match &ended {
         Typed::Line(text) => text.clone(),
@@ -315,14 +334,19 @@ fn edit_line(shell: &mut Shell<Os>, terminal: &Terminal, prompt: &str) -> Typed 
 fn read_entry(shell: &mut Shell<Os>, terminal: Option<&Terminal>) -> Option<String> {
     let mut entry = String::new();
     let mut shown = prompt(shell);
+
     loop {
         let line = match terminal {
             Some(terminal) => match edit_line(shell, terminal, &shown) {
-                Typed::Line(line) => line + "\n",
+                Typed::Line(line) => {
+                    report::accepted(&line);
+                    line + "\n"
+                }
                 Typed::Cancelled => return Some(String::new()),
                 Typed::End if entry.is_empty() => return None,
                 Typed::End => return Some(entry),
             },
+
             None => {
                 shell.system.write(Stream::Output, shown.as_bytes());
                 let mut line = String::new();
@@ -333,6 +357,7 @@ fn read_entry(shell: &mut Shell<Os>, terminal: Option<&Terminal>) -> Option<Stri
                 }
             }
         };
+
         entry.push_str(&line);
         match parse(&entry) {
             Err(e) if e.incomplete => shown = CONTINUATION.into(),
@@ -353,6 +378,7 @@ fn remember(shell: &mut Shell<Os>, line: &str, file: Option<&str>) {
         paths: relative_paths(line, &folder),
         folder: Some(folder),
     };
+
     let encoded = history::encode(&entry);
     shell.history.push(entry);
     let Some(file) = file else {
@@ -381,13 +407,18 @@ fn relative_paths(line: &str, folder: &str) -> Vec<String> {
 fn interactive() -> i64 {
     let job_control = take_terminal();
     let terminal = Terminal::new();
+    // The log service is connected before anything else uses the channel of
+    // the directory, so that the records of MIKSPEC-0084.R73 can be written.
+    report::connect();
     let mut shell = Shell::new(Os::new(job_control), environment());
+    report::variable(shell.env(report::VARIABLE).is_some());
     if terminal.is_some() {
         Wake::start(&mut shell);
     }
     shell.set_global("msh_colors", highlight::default_colors());
     shell.define_default_aliases();
     let home = home(&shell);
+
     if let Some(rc) = home.as_ref().map(|h| format!("{h}/.mshrc"))
         && let Ok(text) = std::fs::read_to_string(&rc)
     {
@@ -397,6 +428,7 @@ fn interactive() -> i64 {
         }
         shell.script = None;
     }
+
     let history = home.as_ref().map(|h| format!("{h}/.msh_history"));
     if let Some(text) = history
         .as_ref()
@@ -405,12 +437,14 @@ fn interactive() -> i64 {
         shell.history = history::decode(&text);
     }
     shell.interactive = true;
+
     loop {
         for line in shell.system.finished() {
             shell
                 .system
                 .write(Stream::Error, format!("{line}\n").as_bytes());
         }
+
         let Some(entry) = read_entry(&mut shell, terminal.as_ref()) else {
             return shell.status();
         };
@@ -419,6 +453,7 @@ fn interactive() -> i64 {
             continue;
         }
         remember(&mut shell, entry, history.as_deref());
+
         let mut block = match parse(entry) {
             Ok(block) => block,
             Err(e) => {
@@ -428,6 +463,7 @@ fn interactive() -> i64 {
             }
         };
         shell.expand_aliases(&mut block);
+
         match shell.top(&block) {
             Ok(()) | Err(Flow::Return(_)) => {}
             Err(Flow::Exit(status)) => return status,

@@ -56,6 +56,7 @@ pub enum ArgType {
     String {
         nullable: bool,
     },
+
     Object {
         nullable: bool,
     },
@@ -97,6 +98,7 @@ pub enum Arg {
     Fixed(Fixed),
     String(Option<String>),
     Object(Option<ObjectId>),
+
     NewId(NewId),
     /// A new object of the interface and version that the message names.
     Untyped {
@@ -116,6 +118,7 @@ pub enum DecodeError {
     Size,
     /// Its arguments end before its signature does, or go on after it.
     Length,
+
     /// A string without its terminating zero, or not UTF-8.
     String,
     /// A null object or string where the signature allows none, or a new
@@ -147,6 +150,7 @@ pub fn split(bytes: &[u8]) -> Result<(Header, &[u8], &[u8]), DecodeError> {
         return Err(DecodeError::Size);
     }
     let second = word_at(bytes, 4);
+
     let header = Header {
         sender: word_at(bytes, 0),
         opcode: second as u16,
@@ -192,6 +196,7 @@ impl Reader<'_> {
             return Ok(None);
         }
         let bytes = self.padded(len)?;
+
         let (text, zero) = bytes.split_at(len - 1);
         if zero != [0] {
             return Err(DecodeError::String);
@@ -217,11 +222,13 @@ pub fn decode(
 ) -> Result<Vec<Arg>, DecodeError> {
     let mut reader = Reader { bytes: body };
     let mut args = Vec::with_capacity(message.args.len());
+
     for &ty in message.args {
         let arg = match ty {
             ArgType::Int => Arg::Int(reader.word()? as i32),
             ArgType::Uint => Arg::Uint(reader.word()?),
             ArgType::Fixed => Arg::Fixed(Fixed(reader.word()? as i32)),
+
             ArgType::String { nullable } => match reader.string()? {
                 None if !nullable => return Err(DecodeError::Null),
                 text => Arg::String(text),
@@ -231,12 +238,14 @@ pub fn decode(
                 0 => Arg::Object(None),
                 id => Arg::Object(Some(id)),
             },
+
             ArgType::NewId { interface: Some(_) } => Arg::NewId(reader.new_id()?),
             ArgType::NewId { interface: None } => Arg::Untyped {
                 interface: reader.string()?.ok_or(DecodeError::Null)?,
                 version: reader.word()?,
                 id: reader.new_id()?,
             },
+
             ArgType::Array => {
                 let len = reader.word()? as usize;
                 Arg::Array(reader.padded(len)?.to_vec())
@@ -245,6 +254,7 @@ pub fn decode(
         };
         args.push(arg);
     }
+
     if !reader.bytes.is_empty() {
         return Err(DecodeError::Length);
     }
@@ -290,6 +300,7 @@ impl Outgoing {
         let start = self.bytes.len();
         self.word(sender);
         self.word(0);
+
         for arg in args {
             match arg {
                 Arg::Int(value) => self.word(value as u32),
@@ -298,6 +309,7 @@ impl Outgoing {
                 Arg::String(text) => self.string(text.as_deref()),
                 Arg::Object(id) => self.word(id.unwrap_or(0)),
                 Arg::NewId(id) => self.word(id.0),
+
                 Arg::Untyped {
                     interface,
                     version,
@@ -307,10 +319,12 @@ impl Outgoing {
                     self.word(version);
                     self.word(id.0);
                 }
+
                 Arg::Array(bytes) => self.padded(bytes.len(), &bytes),
                 Arg::Fd(fd) => self.fds.push(fd),
             }
         }
+
         let size = self.bytes.len() - start;
         assert!(
             size <= usize::from(u16::MAX),
@@ -325,19 +339,48 @@ impl Outgoing {
         self.ends.is_empty()
     }
 
-    /// Takes the oldest messages, as many as fit in one channel message,
-    /// but always at least one, with the handles of their file
-    /// descriptors.
-    pub fn take(&mut self) -> Option<(Vec<u8>, Vec<Fd>)> {
+    /// Where the oldest messages end that fit in one channel message, but
+    /// always at least one, in the bytes and in the file descriptors, and
+    /// how many they are.
+    fn front_end(&self) -> Option<((usize, usize), usize)> {
         let mut end = *self.ends.front()?;
         let mut count = 1;
+
         for &(bytes, fds) in self.ends.iter().skip(1) {
             if bytes > CHANNEL_BYTES || fds > CHANNEL_HANDLES {
                 break;
             }
             (end, count) = ((bytes, fds), count + 1);
         }
+        Some((end, count))
+    }
+
+    /// The oldest messages, as many as fit in one channel message but
+    /// always at least one, with their file descriptors, which stay until
+    /// `sent` takes them.
+    pub fn front(&self) -> Option<(&[u8], &[Fd])> {
+        let ((bytes, fds), _) = self.front_end()?;
+        Some((&self.bytes[..bytes], &self.fds[..fds]))
+    }
+
+    /// Takes the messages that `front` gave, once they were sent, with
+    /// their file descriptors, whose handles went with them.
+    pub fn sent(&mut self) -> Vec<Fd> {
+        self.take().map(|(_, fds)| fds).unwrap_or_default()
+    }
+
+    /// The bytes and the file descriptors of the messages that wait.
+    pub fn queued(&self) -> (usize, usize) {
+        (self.bytes.len(), self.fds.len())
+    }
+
+    /// Takes the oldest messages, as many as fit in one channel message,
+    /// but always at least one, with the handles of their file
+    /// descriptors.
+    pub fn take(&mut self) -> Option<(Vec<u8>, Vec<Fd>)> {
+        let (end, count) = self.front_end()?;
         self.ends.drain(..count);
+
         for at in self.ends.iter_mut() {
             *at = (at.0 - end.0, at.1 - end.1);
         }
@@ -365,6 +408,7 @@ mod tests {
         ArgType::Array,
         ArgType::Fd,
     ];
+
     const MESSAGE: Message = Message {
         name: "every",
         since: 1,
@@ -383,6 +427,7 @@ mod tests {
             Arg::NewId(NewId(13)),
             Arg::Untyped {
                 interface: "wl_output".into(),
+
                 version: 4,
                 id: NewId(14),
             },
@@ -398,6 +443,7 @@ mod tests {
         let (bytes, fds) = out.take().expect("one message");
         assert!(out.is_empty());
         let (header, body, rest) = split(&bytes).expect("a whole message");
+
         assert_eq!(
             header,
             Header {
@@ -406,6 +452,7 @@ mod tests {
                 size: bytes.len()
             }
         );
+
         assert!(rest.is_empty());
         let mut fds = VecDeque::from(fds);
         assert_eq!(decode(&MESSAGE, body, &mut fds), Ok(every()));
@@ -420,6 +467,7 @@ mod tests {
             0,
             vec![Arg::String(Some("abc".into())), Arg::Array(vec![9])],
         );
+
         let (bytes, _) = out.take().unwrap();
         // The header, the length 4 and "abc\0", the length 1 and one
         // padded byte.
@@ -453,6 +501,7 @@ mod tests {
             decoded(&[ArgType::Object { nullable: false }], &null),
             Err(DecodeError::Null)
         );
+
         let id = ArgType::NewId {
             interface: Some("wl_callback"),
         };
@@ -476,6 +525,7 @@ mod tests {
             decoded(&[ArgType::Fd], &encoded(vec![])),
             Err(DecodeError::MissingFd)
         );
+
         // A string whose last byte is not zero, and one that is not UTF-8.
         let mut bad = encoded(vec![Arg::String(Some("abc".into()))]);
         bad[15] = b'd';
@@ -510,6 +560,7 @@ mod tests {
         assert_eq!(first.len(), 16 * 4096);
         let (second, _) = out.take().unwrap();
         assert_eq!(second.len(), 4 * 4096);
+
         assert_eq!(split(&second).unwrap().0.sender, 16);
         assert!(out.take().is_none());
         // And no more handles than one holds.
@@ -520,5 +571,21 @@ mod tests {
         assert_eq!((bytes.len(), fds.len()), (64 * 8, 64));
         let (_, fds) = out.take().unwrap();
         assert_eq!(fds, (64..70).map(Fd).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn keeps_messages_until_they_are_sent() {
+        let mut out = Outgoing::default();
+        out.send(1, 0, vec![Arg::Fd(Fd(7))]);
+        out.send(2, 0, vec![Arg::Uint(3)]);
+        // What could not be sent stays, the same each time.
+        let (bytes, fds) = out.front().unwrap();
+
+        assert_eq!((bytes.len(), fds), (8 + 12, &[Fd(7)][..]));
+        assert_eq!(out.front().unwrap().0.len(), 20);
+        assert_eq!(out.queued(), (20, 1));
+        assert_eq!(out.sent(), [Fd(7)]);
+        assert!(out.front().is_none());
+        assert_eq!(out.queued(), (0, 0));
     }
 }

@@ -61,6 +61,7 @@ fn standard_packets() {
             (EV_REL, REL_Y, -3)
         ]]
     );
+
     // Left up, right down, 2 to the left, 4 down.
     assert_eq!(
         feed(&mut d, &[0x08 | 0x02 | 0x10 | 0x20, 0xFE, 0xFC]),
@@ -71,6 +72,7 @@ fn standard_packets() {
             (EV_REL, REL_Y, 4),
         ]]
     );
+
     // Nothing changed.
     assert_eq!(feed(&mut d, &[0x0A, 0, 0]), vec![vec![]]);
 }
@@ -83,6 +85,7 @@ fn wheel_packets() {
         feed(&mut d, &[0x08, 0, 0, 1]),
         vec![vec![(EV_REL, REL_WHEEL, -1)]]
     );
+
     assert_eq!(
         feed(&mut d, &[0x08, 0, 0, 0xFF]),
         vec![vec![(EV_REL, REL_WHEEL, 1)]]
@@ -96,6 +99,7 @@ fn five_button_packets() {
         feed(&mut d, &[0x08, 0, 0, 0x10 | 0x0F]),
         vec![vec![(EV_KEY, BTN_SIDE, 1), (EV_REL, REL_WHEEL, 1)]]
     );
+
     assert_eq!(
         feed(&mut d, &[0x08, 0, 0, 0x20 | 0x02]),
         vec![vec![

@@ -33,6 +33,7 @@ fn is_vector_register(word: &str) -> bool {
 /// or restore it.
 fn uses_extended_state(instruction: &str) -> bool {
     let mnemonic = instruction.split_whitespace().next().unwrap_or("");
+
     if SAVE_RESTORE.contains(&mnemonic) {
         return false;
     }
@@ -41,6 +42,7 @@ fn uses_extended_state(instruction: &str) -> bool {
     if mnemonic.starts_with(['f', 'k']) || IMPLICIT.contains(&mnemonic) {
         return true;
     }
+
     // Symbol names, in angle brackets, may contain anything.
     let mut operands = String::new();
     let mut depth = 0;
@@ -52,6 +54,7 @@ fn uses_extended_state(instruction: &str) -> bool {
             _ => {}
         }
     }
+
     operands
         .split(|c: char| !c.is_ascii_alphanumeric())
         .any(is_vector_register)
@@ -81,6 +84,7 @@ pub fn check(kernel: &Path) -> Result<()> {
     if !output.status.success() {
         bail!("llvm-objdump failed for {}", kernel.display());
     }
+
     let disassembly = String::from_utf8_lossy(&output.stdout);
     if let Some(line) = first_use(&disassembly) {
         bail!(
@@ -135,6 +139,7 @@ mod tests {
             ffffffff80000000:      \tpush\trbp\n\
             ffffffff80000001:      \txsave64\t[rcx]\n";
         assert_eq!(first_use(disassembly), None);
+
         let disassembly = format!("{disassembly}ffffffff80000005:      \tpxor\txmm0, xmm0\n");
         assert_eq!(
             first_use(&disassembly),

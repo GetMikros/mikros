@@ -10,12 +10,14 @@ impl Checker<'_> {
     /// The checked form of a constant, enumeration or bit set.
     pub(super) fn value_decl(&self, decl: &ast::Decl, scope: &Scope) -> Result<DeclKind, Error> {
         use ast::DeclKind as A;
+
         Ok(match &decl.kind {
             A::Const { ty, value } => {
                 let ty = self.ty(scope, ty)?;
                 let value = self.constant(scope, &ty, value, decl)?;
                 DeclKind::Const { ty, value }
             }
+
             A::Enum {
                 strictness,
                 underlying,
@@ -27,6 +29,7 @@ impl Checker<'_> {
                 members,
             } => {
                 let bits = matches!(decl.kind, A::Bits { .. });
+
                 let int = match self.ty(scope, underlying)? {
                     Type::Int(int) if !bits || !int.signed() => int,
                     _ => {
@@ -35,18 +38,21 @@ impl Checker<'_> {
                         } else {
                             "an integer type"
                         };
+
                         return Err(underlying
                             .name
                             .span
                             .error(format!("the underlying type must be {what}")));
                     }
                 };
+
                 let mut out: Vec<ValueMember> = Vec::new();
                 for m in members {
                     if !scope.includes(&m.attrs, &m.span, self.version)? {
                         continue;
                     }
                     unique(&m.name, &m.span, out.iter().map(|o| &o.name))?;
+
                     let value = self.int_value(scope, int, &m.value, &out)?;
                     out.push(ValueMember {
                         name: m.name.clone(),
@@ -54,12 +60,14 @@ impl Checker<'_> {
                         value,
                     });
                 }
+
                 match bits {
                     false => DeclKind::Enum {
                         strictness: *strictness,
                         underlying: int,
                         members: out,
                     },
+
                     true => DeclKind::Bits {
                         strictness: *strictness,
                         underlying: int,
@@ -67,6 +75,7 @@ impl Checker<'_> {
                     },
                 }
             }
+
             _ => unreachable!("only values are checked here"),
         })
     }
@@ -75,6 +84,7 @@ impl Checker<'_> {
     pub(super) fn count(&self, scope: &Scope, p: &Param, span: &Span) -> Result<u64, Error> {
         match p {
             Param::Int(n, _) => Ok(*n),
+
             Param::Type(t) if t.params.is_empty() && !t.optional => {
                 if let Some(v) = self.const_int(scope, &t.name)?
                     && let Ok(v) = u64::try_from(v)
@@ -86,6 +96,7 @@ impl Checker<'_> {
                     t.name.text()
                 )))
             }
+
             _ => Err(span.error("expected a count")),
         }
     }
@@ -100,6 +111,7 @@ impl Checker<'_> {
         match (ty, value) {
             (Type::Int(int), v) => Ok(Value::Int(self.int_value(scope, *int, v, &[])?)),
             (Type::Bool, ast::Constant::Bool(b, _)) => Ok(Value::Bool(*b)),
+
             (
                 Type::String {
                     max,
@@ -112,6 +124,7 @@ impl Checker<'_> {
                 }
                 Ok(Value::Str(s.clone()))
             }
+
             _ => Err(decl
                 .span
                 .error("the value does not fit the constant's type")),
@@ -128,6 +141,7 @@ impl Checker<'_> {
         earlier: &[ValueMember],
     ) -> Result<i128, Error> {
         let (min, max) = int.range();
+
         let (v, span) = match value {
             ast::Constant::Int {
                 value,
@@ -137,6 +151,7 @@ impl Checker<'_> {
                 let v = i128::from(*value);
                 (if *negative { -v } else { v }, span.clone())
             }
+
             ast::Constant::Names(names) => {
                 let mut v = 0;
                 for name in names {
@@ -145,19 +160,23 @@ impl Checker<'_> {
                         earlier.iter().find(|m| m.name == name.text()),
                     ) {
                         (_, Some(m)) => m.value,
+
                         _ => self.const_int(scope, name)?.ok_or_else(|| {
                             name.span
                                 .error(format!("`{}` is not an integer constant", name.text()))
                         })?,
                     };
+
                     v |= found;
                 }
                 (v, names[0].span.clone())
             }
+
             ast::Constant::Bool(_, span) | ast::Constant::Str(_, span) => {
                 return Err(span.error("expected an integer"));
             }
         };
+
         if v < min || v > max {
             return Err(span.error(format!("{v} does not fit in {}", int.name())));
         }
@@ -176,6 +195,7 @@ impl Checker<'_> {
                 .span
                 .error(format!("constant `{full}` refers to itself")));
         }
+
         let kind = self.decl(decl, decl_scope);
         self.expanding.borrow_mut().remove(&full);
         Ok(match kind? {

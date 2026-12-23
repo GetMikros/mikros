@@ -7,6 +7,7 @@ use crate::pci::{BarKind, COMMAND, COMMAND_BUS_MASTER, COMMAND_IO, COMMAND_MEMOR
 use alloc::rc::Rc;
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::pci::{
     self, Device, DeviceAckInterruptResponse, DeviceAsyncServer, DeviceDisableMsiResponse,
     DeviceEnableMsiResponse, DeviceGetBarResponse, DeviceGetBtiResponse, DeviceGetInfoResponse,
@@ -38,6 +39,7 @@ pub async fn serve(
     process: sys::Handle,
 ) {
     use DeviceRequest as R;
+
     let at = function.at;
     let command = |change: &dyn Fn(u32) -> u32| {
         let mut config = &bus.ecam;
@@ -47,6 +49,7 @@ pub async fn serve(
     command(&|c| c | u32::from(COMMAND_IO | COMMAND_MEMORY));
     let server = DeviceAsyncServer::new(ServerEnd::<Device>::new(end), bus.reactor.clone());
     let mut msi: Option<Msi> = None;
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -56,11 +59,13 @@ pub async fn serve(
                     info: info(&bus, &function),
                 },
             ),
+
             R::ReadConfig(q, r) => {
                 let value =
                     checked(q.offset, q.width).map(|()| (&bus.ecam).read(at, q.offset, q.width));
                 r.reply(s, value.map(|value| DeviceReadConfigResponse { value }))
             }
+
             R::WriteConfig(q, r) => {
                 let written = write_config(q.offset, q.width);
                 r.reply(s, written.map(|()| DeviceWriteConfigResponse {}))
@@ -69,9 +74,11 @@ pub async fn serve(
                 s,
                 bar(&function, q.index).map(|bar| DeviceGetBarResponse { bar }),
             ),
+
             R::SetBusMaster(q, r) => {
                 let set = match q.enabled && !dma {
                     true => Err(Status::AccessDenied),
+
                     false => {
                         let bit = u32::from(COMMAND_BUS_MASTER);
                         match q.enabled {
@@ -83,6 +90,7 @@ pub async fn serve(
                 };
                 r.reply(s, set)
             }
+
             R::GetInterrupt(_, r) => {
                 let event = match msi {
                     Some(_) => Err(Status::BadState),
@@ -90,15 +98,18 @@ pub async fn serve(
                 };
                 r.reply(s, event.map(|event| DeviceGetInterruptResponse { event }))
             }
+
             R::AckInterrupt(_, r) => {
                 let acked = interrupts::ack_interrupt(&bus, &function);
                 r.reply(s, acked.map(|()| DeviceAckInterruptResponse {}))
             }
+
             R::EnableMsi(q, r) => {
                 let enabled = match msi {
                     Some(_) => Err(Status::BadState),
                     None => interrupts::enable_msi(&bus, &function, process, q.count).await,
                 };
+
                 let reply = match enabled {
                     Ok((state, interrupts)) => {
                         msi = Some(state);
@@ -108,6 +119,7 @@ pub async fn serve(
                 };
                 r.reply(s, reply)
             }
+
             R::DisableMsi(_, r) => {
                 let disabled = match msi.take() {
                     Some(state) => {
@@ -118,6 +130,7 @@ pub async fn serve(
                 };
                 r.reply(s, disabled)
             }
+
             R::GetBti(_, r) => {
                 let bti = match (dma, &function.bti) {
                     (false, _) => Err(Status::AccessDenied),
@@ -128,6 +141,7 @@ pub async fn serve(
             }
         };
     }
+
     if let Some(state) = msi.take() {
         interrupts::disable(&bus, state);
     }
@@ -141,6 +155,7 @@ pub async fn serve(
 /// What `GetInfo` says about `function`.
 fn info(bus: &Bus, function: &Function) -> DeviceInfo {
     let (at, h) = (function.at, &function.header);
+
     DeviceInfo {
         segment: bus.segment,
         bus: at.bus,
@@ -149,6 +164,7 @@ fn info(bus: &Bus, function: &Function) -> DeviceInfo {
         vendor_id: h.vendor_id,
         device_id: h.device_id,
         subsystem_vendor_id: h.subsystem_vendor_id,
+
         subsystem_id: h.subsystem_id,
         revision: h.revision,
         class: h.class,
@@ -192,6 +208,7 @@ fn bar(function: &Function, index: u8) -> Result<pci::Bar, Status> {
         Ok(resource) => duplicate(resource)?,
         Err(status) => return Err(*status),
     };
+
     Ok(pci::Bar {
         index,
         kind: match bar.kind {

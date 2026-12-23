@@ -13,6 +13,7 @@ impl Parser<'_> {
         if self.column() == 0 && self.peek() == Some(b'%') {
             return Err(self.error(ErrorKind::Unsupported));
         }
+
         if self.at_marker() && self.peek() == Some(b'-') {
             self.pos += 3;
             self.skip_spaces();
@@ -24,10 +25,12 @@ impl Parser<'_> {
             _ if self.at_marker() => None,
             _ => Some(self.node_here(-1, true)?),
         };
+
         if self.skip_to_content()?.is_some() {
             if self.text[self.pos..].starts_with("...") && self.at_marker() {
                 self.pos += 3;
                 self.skip_spaces();
+
                 if self.skip_to_content()?.is_some() {
                     return Err(self.error(ErrorKind::MultipleDocuments));
                 }
@@ -37,6 +40,7 @@ impl Parser<'_> {
                 return Err(self.error(ErrorKind::Indentation));
             }
         }
+
         match root {
             Some(
                 root @ Node {
@@ -44,6 +48,7 @@ impl Parser<'_> {
                     ..
                 },
             ) => Ok(root),
+
             _ => Err(Error {
                 line: line + 1,
                 column: column + 1,
@@ -56,6 +61,7 @@ impl Parser<'_> {
     /// `parent`. A block collection may start here only when `block`.
     pub(crate) fn node_here(&mut self, parent: isize, block: bool) -> Result<Node, Error> {
         let (line, column) = (self.line, self.column());
+
         let node = match self.peek() {
             Some(b'-') if self.at_entry() => {
                 if !block {
@@ -63,9 +69,11 @@ impl Parser<'_> {
                 }
                 self.block_list(column)?
             }
+
             Some(b'[' | b'{') => {
                 let node = self.flow()?;
                 self.skip_spaces();
+
                 if self.peek() == Some(b':') && is_break_or_space(self.peek_at(1)) {
                     return Err(Error {
                         line: line + 1,
@@ -76,15 +84,18 @@ impl Parser<'_> {
                 self.end_line()?;
                 node
             }
+
             Some(b'|' | b'>') => self.block_scalar(parent)?,
             Some(b'?') if is_break_or_space(self.peek_at(1)) => {
                 return Err(self.error(ErrorKind::Unsupported));
             }
             Some(b'&' | b'*' | b'!') => return Err(self.error(ErrorKind::Unsupported)),
+
             _ => {
                 let (text, style) = self.scalar_start()?;
                 let key_line = self.line;
                 self.skip_spaces();
+
                 if self.peek() == Some(b':') && is_break_or_space(self.peek_at(1)) {
                     if !block || key_line != line {
                         return Err(self.error(ErrorKind::Syntax));
@@ -95,6 +106,7 @@ impl Parser<'_> {
                         column: column + 1,
                         value: self.node(Value::Scalar(String::new(), Style::Plain), line, column),
                     };
+
                     self.block_map(column, first)?
                 } else if style == Style::Plain {
                     let text = self.plain_rest(parent, text)?;
@@ -117,6 +129,7 @@ impl Parser<'_> {
         let Some(indent) = self.skip_to_content()? else {
             return Ok(empty);
         };
+
         if self.at_marker() {
             return Ok(empty);
         }
@@ -133,11 +146,13 @@ impl Parser<'_> {
         let (line, column) = (first.line - 1, first.column - 1);
         let mut entries: Vec<Entry> = Vec::new();
         let mut next = Some(first);
+
         loop {
             let mut entry = match next.take() {
                 Some(entry) => entry,
                 None => self.key()?,
             };
+
             if entries.iter().any(|e| e.key == entry.key) {
                 return Err(Error {
                     line: entry.line,
@@ -147,6 +162,7 @@ impl Parser<'_> {
             }
             // The cursor is on the colon.
             self.bump();
+
             entry.value = if self.rest_is_blank() {
                 self.skip_spaces();
                 self.block_value(indent, true)?
@@ -155,6 +171,7 @@ impl Parser<'_> {
                 self.node_here(indent as isize, false)?
             };
             entries.push(entry);
+
             match self.peek() {
                 None => break,
                 _ if self.at_marker() => break,
@@ -163,6 +180,7 @@ impl Parser<'_> {
                 _ => return Err(self.error(ErrorKind::Indentation)),
             }
         }
+
         self.depth -= 1;
         Ok(self.node(Value::Map(entries), line, column))
     }
@@ -170,6 +188,7 @@ impl Parser<'_> {
     /// A key of a block mapping at the cursor, which stops on its colon.
     fn key(&mut self) -> Result<Entry, Error> {
         let (line, column) = (self.line, self.column());
+
         match self.peek() {
             Some(b'[' | b'{') => return Err(self.error(ErrorKind::NonScalarKey)),
             Some(b'?') if is_break_or_space(self.peek_at(1)) => {
@@ -180,6 +199,7 @@ impl Parser<'_> {
             _ if self.at_entry() => return Err(self.error(ErrorKind::Syntax)),
             _ => {}
         }
+
         let (key, _) = self.scalar_start()?;
         self.skip_spaces();
         if self.line != line || self.peek() != Some(b':') || !is_break_or_space(self.peek_at(1)) {
@@ -198,6 +218,7 @@ impl Parser<'_> {
         self.enter()?;
         let (line, column) = (self.line, self.column());
         let mut items = Vec::new();
+
         loop {
             // The cursor is on the dash.
             self.bump();
@@ -208,6 +229,7 @@ impl Parser<'_> {
                 self.skip_spaces();
                 self.node_here(indent as isize, true)?
             };
+
             items.push(item);
             match self.peek() {
                 None => break,
@@ -217,6 +239,7 @@ impl Parser<'_> {
                 _ => return Err(self.error(ErrorKind::Indentation)),
             }
         }
+
         self.depth -= 1;
         Ok(self.node(Value::List(items), line, column))
     }

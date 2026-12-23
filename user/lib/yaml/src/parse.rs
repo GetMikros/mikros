@@ -132,6 +132,7 @@ impl<'a> Parser<'a> {
                 tab |= at_line_start && self.peek() == Some(b'\t');
                 self.bump();
             }
+
             match self.peek() {
                 None => return Ok(None),
                 Some(b'\n') => self.bump(),
@@ -157,6 +158,7 @@ impl<'a> Parser<'a> {
         if self.peek() == Some(b'#') && (self.column() == 0 || is_space(self.peek_back())) {
             self.skip_comment();
         }
+
         match self.peek() {
             None | Some(b'\n') => {
                 self.skip_to_content()?;

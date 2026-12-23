@@ -49,6 +49,7 @@ fn reads_device_entries() {
         e.extend_from_slice(b"uid");
         e
     };
+
     let table = ivrs(&[ivhd(
         0x10,
         0x02,
@@ -63,6 +64,7 @@ fn reads_device_entries() {
             &special,
         ],
     )]);
+
     let units = units(&table);
     assert_eq!(units.len(), 1);
     let u = &units[0];
@@ -70,6 +72,7 @@ fn reads_device_entries() {
         (u.kind, u.device, u.capability, u.base),
         (0x10, 2, 0x40, 0xFEB8_0000)
     );
+
     assert_eq!(
         u.devices,
         [0x100..=0x1FF, 0x08..=0x08, 0x08..=0x08, 0xA0..=0xA0]
@@ -93,6 +96,7 @@ fn reads_dte_settings() {
     };
     let alias = [66, 0x40, 0, 0x04, 0, 0x41, 0, 0];
     let special = [72, 0, 0, 0xD7, 9, 0xA0, 0, 1];
+
     let table = ivrs(&[ivhd(
         0x10,
         0x02,
@@ -106,6 +110,7 @@ fn reads_dte_settings() {
             &special,
         ],
     )]);
+
     let u = &units(&table)[0];
     assert_eq!(u.setting(0x10), 0xC7);
     assert_eq!((u.setting(0x20), u.setting(0x2F)), (0x30, 0x30));
@@ -137,6 +142,7 @@ fn prefers_the_block_of_the_highest_type() {
         ivhd(0x11, 0x04, 0x1000, &[&all]),
         ivhd(0x10, 0x02, 0x2000, &[]),
     ]);
+
     let units = units(&table);
     assert_eq!(units.len(), 2);
     assert_eq!(units[0].kind, 0x11);
@@ -163,6 +169,7 @@ fn reads_reserved_memory() {
     ]);
     let r = reserved(&table);
     assert_eq!(r.len(), 3);
+
     assert_eq!(
         (r[0].devices.clone(), r[0].read, r[0].write),
         (Devices::All, false, false),

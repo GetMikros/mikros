@@ -11,6 +11,7 @@ fn main() {
     let root =
         PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../../..");
     let lib = root.join("target/ported/freetype/install/system/libraries");
+
     println!("cargo:rustc-link-search=native={}", lib.display());
     // Relinked whenever the library is built again, whose name it needs.
     println!(

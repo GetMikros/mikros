@@ -16,6 +16,7 @@ pub fn install(
     budget: Option<&Arc<Budget>>,
 ) -> Result<[Handle; HANDLES_MAX], Error> {
     let mut values = [HANDLE_INVALID; HANDLES_MAX];
+
     table.insert_many_then::<HANDLES_MAX>(entries, budget, |handles| {
         values[..handles.len()].copy_from_slice(handles);
         Ok(())
@@ -33,6 +34,7 @@ pub fn deliver_sizes<P: Page, F: FnMut()>(
     work: &mut Work<F>,
 ) {
     outputs.write(2, 0, &len.to_ne_bytes(), work);
+
     outputs.write(3, 0, &count.to_ne_bytes(), work);
     outputs.release(work);
 }
@@ -47,6 +49,7 @@ pub fn deliver<P: Page, F: FnMut()>(
     work: &mut Work<F>,
 ) {
     let mut values = [0u8; HANDLES_MAX * size_of::<Handle>()];
+
     let (slots, _) = values.as_chunks_mut::<{ size_of::<Handle>() }>();
     for (value, handle) in slots.iter_mut().zip(handles) {
         value.copy_from_slice(&handle.to_ne_bytes());
@@ -68,16 +71,7 @@ mod tests {
 
     fn entries() -> Vec<Entry> {
         let (a, b) = Endpoint::pair(None).unwrap();
-        vec![
-            Entry {
-                object: a,
-                rights: rights::READ,
-            },
-            Entry {
-                object: b,
-                rights: rights::WRITE,
-            },
-        ]
+        vec![Entry::new(a, rights::READ), Entry::new(b, rights::WRITE)]
     }
 
     /// User memory of `SIZE` bytes from address 0 whose pages below
@@ -112,6 +106,7 @@ mod tests {
             work: &mut Work<F>,
         ) -> Result<Outputs<UserPage>, Error> {
             let (base, limit) = (self.bytes.as_mut_ptr(), self.limit);
+
             Outputs::prepare(ranges, None, work, |page| {
                 if page + PAGE > limit {
                     return Err(Error::InvalidArgs);
@@ -143,10 +138,12 @@ mod tests {
         checks: &mut usize,
     ) -> Result<(), Error> {
         let (len, count) = receiver.front_sizes()?;
+
         let ranges = ranges(outputs, len as usize, count as usize);
         let prepared = user.prepare(&ranges, &mut Work::new(|| {}))?;
         let taken = receiver.take(|_, entries| install(entries, table, budget));
         let mut work = Work::new(|| *checks += 1);
+
         match taken {
             Ok((values, message)) => {
                 deliver(
@@ -157,6 +154,7 @@ mod tests {
                 );
                 Ok(())
             }
+
             Err(Error::NoResources) => {
                 deliver_sizes(prepared, len, count, &mut work);
                 Err(Error::NoResources)
@@ -178,6 +176,7 @@ mod tests {
                     .write(Message::new(vec![1, 2], entries.clone(), None).unwrap())
                     .is_ok()
             );
+
             let mut table = HandleTable::new();
             let mut user = User::new(0x2000);
             let mut outputs = [0x10, 0x20, 0x30, 0x38];
@@ -188,11 +187,13 @@ mod tests {
                 Err(Error::InvalidArgs)
             );
             assert!(table.is_empty());
+
             assert!(user.bytes.iter().all(|&b| b == 0xa5));
             let outputs = [0x10, 0x20, 0x30, 0x38];
             receive(&receiver, &mut user, outputs, &mut table, None, &mut checks).unwrap();
             assert_eq!(table.len(), 2);
             assert_eq!(&user.bytes[0x10..0x12], &[1, 2]);
+
             for (i, original) in entries.iter().enumerate() {
                 let at = 0x20 + i * 4;
                 let handle = u32::from_ne_bytes(user.bytes[at..at + 4].try_into().unwrap());
@@ -201,6 +202,7 @@ mod tests {
                     &original.object
                 ));
             }
+
             assert_eq!(&user.bytes[0x30..0x38], &2u64.to_ne_bytes());
             assert_eq!(&user.bytes[0x38..0x40], &2u64.to_ne_bytes());
             assert_eq!(
@@ -215,6 +217,7 @@ mod tests {
         let root = Budget::root();
         let budget = Budget::child(&root, SLOT_COST, u64::MAX, None).unwrap();
         let (sender, receiver) = Endpoint::pair(None).unwrap();
+
         assert!(
             sender
                 .write(Message::new(vec![1, 2, 3], entries(), None).unwrap())
@@ -223,6 +226,7 @@ mod tests {
         let mut table = HandleTable::new();
         let mut user = User::new(0x2000);
         let mut checks = 0;
+
         assert_eq!(
             receive(
                 &receiver,
@@ -234,6 +238,7 @@ mod tests {
             ),
             Err(Error::NoResources)
         );
+
         assert!(table.is_empty());
         let mut expected = vec![0xa5; SIZE];
         expected[0x30..0x38].copy_from_slice(&3u64.to_ne_bytes());
@@ -253,6 +258,7 @@ mod tests {
                 .is_ok()
         );
         let mut table = HandleTable::new();
+
         let mut user = User::new(SIZE as u64);
         let mut checks = 0;
         let outputs = [0x123, 0x10200, 0x10300, 0x10308];

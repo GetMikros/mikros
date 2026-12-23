@@ -24,6 +24,7 @@ pub struct Fault {
     pub block: usize,
     /// The block's size, or the size it was freed with.
     pub size: usize,
+
     /// The record of the block's page.
     pub record: u32,
     /// For a block written after its free, the first word that changed,
@@ -39,6 +40,7 @@ impl fmt::Display for Fault {
             "heap check: {} at {:#x} (size {}, page record {:#x}",
             self.what, self.block, self.size, self.record
         )?;
+
         if self.what == WRITTEN {
             write!(f, ", {:#x} at offset {}", self.found, self.offset)?;
         }
@@ -89,6 +91,7 @@ fn fault(what: &'static str, block: NonNull<u8>, size: usize, record: Option<u32
 /// The block must be a freed block of the heap.
 unsafe fn poison(block: NonNull<u8>, size: usize) {
     let words = block.cast::<u64>();
+
     // SAFETY: the words lie inside the block, which nothing uses.
     unsafe {
         words.add(1).write(FREED);
@@ -106,6 +109,7 @@ pub fn pages_taken(pages: &mut impl Pages, start: NonNull<u8>, count: usize) {
 /// Checks freeing `count` whole pages at `start`, and forgets them.
 pub fn pages_freed(pages: &mut impl Pages, start: NonNull<u8>, count: usize) -> Result<(), Fault> {
     let record = record(pages, page_of(start));
+
     if record.is_some_and(|r| r != LARGE | count as u32)
         || page_of(start) != start.as_ptr() as usize
     {
@@ -116,6 +120,7 @@ pub fn pages_freed(pages: &mut impl Pages, start: NonNull<u8>, count: usize) -> 
             record,
         ));
     }
+
     set_record(pages, page_of(start), 0);
     Ok(())
 }
@@ -128,6 +133,7 @@ pub fn pages_freed(pages: &mut impl Pages, start: NonNull<u8>, count: usize) -> 
 /// The page must be the heap's, split into free blocks of the class.
 pub unsafe fn refilled(pages: &mut impl Pages, page: NonNull<u8>, c: usize) {
     set_record(pages, page_of(page), class_record(c));
+
     let size = MIN_CLASS << c;
     for offset in (0..PAGE_SIZE).step_by(size) {
         // SAFETY: the block lies inside the page and is free.
@@ -152,6 +158,7 @@ pub fn slab_freed(pages: &mut impl Pages, page: NonNull<u8>, c: usize) {
 pub unsafe fn taking(pages: &mut impl Pages, block: NonNull<u8>, c: usize) -> Result<(), Fault> {
     let size = MIN_CLASS << c;
     let record = record(pages, page_of(block));
+
     let Some(r) = record else {
         return Ok(());
     };
@@ -163,6 +170,7 @@ pub unsafe fn taking(pages: &mut impl Pages, block: NonNull<u8>, c: usize) -> Re
             record,
         ));
     }
+
     let words = block.cast::<u64>();
     let changed = (1..size / 8).find_map(|w| {
         let expected = if w == 1 { FREED } else { POISON };
@@ -171,6 +179,7 @@ pub unsafe fn taking(pages: &mut impl Pages, block: NonNull<u8>, c: usize) -> Re
         let v = unsafe { words.add(w).read() };
         (v != expected).then_some((w * 8, v))
     });
+
     match changed {
         Some((offset, found)) => Err(Fault {
             offset,
@@ -206,9 +215,11 @@ pub unsafe fn freeing(
     size: usize,
 ) -> Result<(), Fault> {
     let record = record(pages, page_of(block));
+
     let Some(r) = record else {
         return Ok(());
     };
+
     if r != class_record(c) || block.as_ptr() as usize % (MIN_CLASS << c) != 0 {
         return Err(fault(
             "freeing a block that the heap did not hand out with this size",
@@ -217,6 +228,7 @@ pub unsafe fn freeing(
             record,
         ));
     }
+
     // SAFETY: blocks are at least 16 bytes long; the caller passes one
     // on a page of the class.
     if unsafe { block.cast::<u64>().add(1).read() } == FREED {

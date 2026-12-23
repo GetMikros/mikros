@@ -16,11 +16,13 @@ pub fn main() -> ExitCode {
             return ExitCode::from(INVALID);
         }
     };
+
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut translator = Translator::new(&tr);
     let mut buffer = vec![0; 64 * 1024];
     let mut out = Vec::with_capacity(buffer.len());
+
     loop {
         let n = match input.read(&mut buffer) {
             Ok(0) => break,
@@ -31,12 +33,14 @@ pub fn main() -> ExitCode {
                 return ExitCode::from(FAILURE);
             }
         };
+
         out.clear();
         translator.feed(&buffer[..n], &mut out);
         if let Err(e) = output.write_all(&out) {
             return written(&run, e);
         }
     }
+
     out.clear();
     translator.finish(&mut out);
     match output.write_all(&out).and_then(|()| output.flush()) {

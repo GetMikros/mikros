@@ -170,6 +170,7 @@ impl Reader {
                 Err(value.at.error(format!("unknown pointer target `{t}`")))
             }
         };
+
         if let Some(t) = text.strip_prefix("*const ") {
             Ok(Type::Const(target(t)?))
         } else if let Some(t) = text.strip_prefix("*mut ") {
@@ -193,12 +194,14 @@ impl Reader {
         let ty_value = map.require("type")?;
         let ty = self.ty(ty_value)?;
         let dir_value = map.require("dir")?;
+
         let dir = match dir_value.as_str()? {
             "in" => Dir::In,
             "out" => Dir::Out,
             "inout" => Dir::InOut,
             other => return Err(dir_value.at.error(format!("unknown direction `{other}`"))),
         };
+
         let fits = match ty {
             Type::Int(_) | Type::Handle | Type::Const(_) => dir == Dir::In,
             Type::Mut(_) => dir != Dir::In,
@@ -208,8 +211,10 @@ impl Reader {
                 .at
                 .error(format!("`{name}` cannot have this direction")));
         }
+
         let handle = if ty == Type::Handle {
             let object = map.require("object")?;
+
             let types = match &object.node {
                 yaml::Node::List(_) => Some(
                     self.strings(object)?
@@ -223,9 +228,11 @@ impl Reader {
                         })
                         .collect::<Result<_, _>>()?,
                 ),
+
                 _ if object.as_str()? == "any" => None,
                 _ => Some(vec![self.one_of(object, &OBJECT_TYPES, "object type")?]),
             };
+
             let rights_value = map.require("rights")?;
             let mut rights = Vec::new();
             for (right, at) in self.strings(rights_value)? {
@@ -234,6 +241,7 @@ impl Reader {
                 }
                 rights.push(right);
             }
+
             let allow_invalid = match map.get("allow_invalid") {
                 Some(v) => v.as_bool()?,
                 None => false,
@@ -245,6 +253,7 @@ impl Reader {
             })
         } else {
             let returns_handle = ty == Type::Mut("Handle".into());
+
             for key in ["object", "rights", "allow_invalid"] {
                 if key == "object" && returns_handle {
                     continue;
@@ -255,6 +264,7 @@ impl Reader {
             }
             None
         };
+
         let returns = match map.get("object") {
             Some(object) if handle.is_none() => {
                 Some(self.one_of(object, &OBJECT_TYPES, "object type")?)
@@ -262,6 +272,7 @@ impl Reader {
             _ => None,
         };
         self.done(&map);
+
         Ok(Arg {
             name,
             ty,
@@ -279,6 +290,7 @@ impl Reader {
             return Err(name_value.at.error(format!("bad call name `{name}`")));
         }
         let number = map.require("number")?.as_int(0, i128::from(u32::MAX))? as u32;
+
         let mut arches = Vec::new();
         for (arch, at) in self.strings(map.require("arch")?)? {
             if !ARCHES.contains(&arch.as_str()) {
@@ -287,6 +299,7 @@ impl Reader {
             arches.push(arch);
         }
         let fuzz_only = map.require("fuzz_only")?.as_bool()?;
+
         let diag_only = match map.get("diag_only") {
             Some(v) => v.as_bool()?,
             None => false,
@@ -296,6 +309,7 @@ impl Reader {
                 .at()
                 .error(format!("`{name}` cannot be both fuzz_only and diag_only")));
         }
+
         let mut spec = Vec::new();
         for (id, at) in self.strings(map.require("spec")?)? {
             if !is_requirement_id(&id) {
@@ -306,6 +320,7 @@ impl Reader {
         if spec.is_empty() {
             return Err(map.at().error(format!("`{name}` lists no requirement")));
         }
+
         let args = match map.get("args") {
             Some(v) => v
                 .as_list()?
@@ -314,12 +329,14 @@ impl Reader {
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
+
         if arches.iter().any(|a| a == "x86_64") && args.len() > MAX_ARGS_X86_64 {
             return Err(map.at().error(format!(
                 "`{name}` has more than {MAX_ARGS_X86_64} arguments"
             )));
         }
         let mut seen = HashMap::new();
+
         for arg in &args {
             if seen.insert(arg.name.as_str(), ()).is_some() {
                 return Err(map
@@ -328,6 +345,7 @@ impl Reader {
             }
         }
         self.done(&map);
+
         Ok(Call {
             name,
             number,
@@ -351,11 +369,13 @@ pub fn read(bytes: &[u8]) -> Result<Read, Error> {
     let mut calls = Vec::new();
     let mut names = HashMap::new();
     let mut numbers = HashMap::new();
+
     for entry in entries.as_list()? {
         let call = reader.call(entry)?;
         if names.insert(call.name.clone(), ()).is_some() {
             return Err(entry.at.error(format!("`{}` is defined twice", call.name)));
         }
+
         if let Some(other) = numbers.insert(call.number, call.name.clone()) {
             return Err(entry.at.error(format!(
                 "`{}` has the number {} of `{other}`",
@@ -364,6 +384,7 @@ pub fn read(bytes: &[u8]) -> Result<Read, Error> {
         }
         calls.push(call);
     }
+
     reader.done(&map);
     calls.sort_by_key(|c| c.number);
     Ok(Read {

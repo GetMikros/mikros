@@ -80,6 +80,7 @@ pub fn init(info: &BootInfo) {
     let hardware = reseed_with(seed);
     HARDWARE.store(crate::arch::random_source_present(), Ordering::Relaxed);
     LAST_RESEED.store(crate::arch::monotonic_now(), Ordering::Relaxed);
+
     if firmware.is_none() && !hardware {
         // Cycle counts across short busy loops, whose timing varies with
         // caches, interrupts and the memory system.
@@ -91,6 +92,7 @@ pub fn init(info: &BootInfo) {
             }
             *byte = crate::arch::cycle_counter().wrapping_sub(start) as u8;
         }
+
         RNG.lock().reseed(&[&samples]);
         for byte in samples.iter_mut() {
             // SAFETY: volatile write ensures the stack buffer is scrubbed.

@@ -41,6 +41,7 @@ pub struct Tty {
     pub discipline: RefCell<Discipline>,
     /// The window size: rows, columns, width and height in pixels.
     pub size: Cell<[u16; 4]>,
+
     master: OwnedHandle,
     output: RefCell<VecDeque<u8>>,
     hung_up: Cell<bool>,
@@ -48,12 +49,14 @@ pub struct Tty {
     /// process group.
     pub session: Cell<Option<u32>>,
     pub foreground: Cell<Option<u32>>,
+
     /// The kernel object ID of the session's leader, which took it as its
     /// controlling terminal, so that the hang-up reaches only that
     /// process (MIKSPEC-0034.R48).
     pub leader: Cell<Option<u64>>,
     /// The readiness events of the connections that asked for one.
     readiness: RefCell<Vec<Weak<OwnedHandle>>>,
+
     /// Woken when input, output or the foreground group changed.
     pub changed: Notify,
     /// Woken when output is queued for the master stream.
@@ -72,6 +75,7 @@ impl Tty {
             master,
             output: RefCell::new(VecDeque::new()),
             hung_up: Cell::new(false),
+
             session: Cell::new(None),
             foreground: Cell::new(None),
             leader: Cell::new(None),
@@ -143,6 +147,7 @@ impl Tty {
         if self.writable() {
             set |= USER1;
         }
+
         let clear = (USER0 | USER1) & !set;
         self.readiness.borrow_mut().retain(|e| {
             let Some(e) = e.upgrade() else { return false };
@@ -165,6 +170,7 @@ impl Tty {
             if flushed {
                 self.output.borrow_mut().clear();
             }
+
             if !echo.is_empty() {
                 let echo = self.discipline.borrow_mut().output(&echo);
                 self.output.borrow_mut().extend(echo);
@@ -173,6 +179,7 @@ impl Tty {
             if let Some(signal) = signal {
                 self.post(Event::Signal(signal));
             }
+
             if output_stopped == Some(false) {
                 self.output_queued.notify();
             }
@@ -190,6 +197,7 @@ impl Tty {
     /// Reads the master stream until it closes.
     pub async fn read_master(self: Rc<Self>, reactor: Reactor) {
         let mut buffer = [0u8; CHUNK];
+
         loop {
             let mut actual = 0;
             // SAFETY: the pointers describe `buffer` and `actual`.
@@ -201,6 +209,7 @@ impl Tty {
                     &mut actual,
                 )
             };
+
             match status {
                 mikros_rt::OK => self.typed(&buffer[..actual as usize]),
                 SHOULD_WAIT => {
@@ -211,6 +220,7 @@ impl Tty {
                         break;
                     }
                 }
+
                 _ => break,
             }
         }
@@ -223,6 +233,7 @@ impl Tty {
             if self.hung_up() {
                 return;
             }
+
             let chunk: Vec<u8> = {
                 let output = self.output.borrow();
                 let stopped = self.discipline.borrow().output_stopped();
@@ -232,11 +243,13 @@ impl Tty {
                     output.iter().take(CHUNK).copied().collect()
                 }
             };
+
             if chunk.is_empty() {
                 self.output_queued.changed().await;
                 continue;
             }
             let mut actual = 0;
+
             // SAFETY: the pointers describe `chunk` and `actual`.
             let status = unsafe {
                 sys::stream_write(
@@ -246,11 +259,13 @@ impl Tty {
                     &mut actual,
                 )
             };
+
             match status {
                 mikros_rt::OK => {
                     self.output.borrow_mut().drain(..actual as usize);
                     self.update();
                 }
+
                 SHOULD_WAIT => {
                     let waited = reactor
                         .signals(self.master.raw(), WRITABLE | PEER_CLOSED)
@@ -259,6 +274,7 @@ impl Tty {
                         return;
                     }
                 }
+
                 _ => {
                     self.hang_up();
                     return;

@@ -106,9 +106,11 @@ impl<'f, F: Frames> Mapper<'f, F> {
     /// 2 MiB and 2 for 1 GiB.
     fn map_page(&mut self, virt: u64, phys: u64, level: u32, bits: u64) -> Result<(), Error> {
         let mut table = self.root;
+
         for upper in (level + 1..=3).rev() {
             let i = index(virt, upper);
             let entry = self.frames.table(table)[i];
+
             table = if entry & PRESENT == 0 {
                 let next = Self::new_table(self.frames)?;
                 self.frames.table(table)[i] = next | PRESENT | WRITABLE;
@@ -119,6 +121,7 @@ impl<'f, F: Frames> Mapper<'f, F> {
                 entry & ADDR_MASK
             };
         }
+
         let entry = &mut self.frames.table(table)[index(virt, level)];
         if *entry & PRESENT != 0 {
             return Err(Error::AlreadyMapped(virt));
@@ -133,9 +136,11 @@ impl<'f, F: Frames> Mapper<'f, F> {
     pub fn map(&mut self, virt: u64, phys: u64, size: u64, access: Access) -> Result<(), Error> {
         let bits = access.bits();
         let mut done = 0;
+
         while done < size {
             let (v, p, left) = (virt.wrapping_add(done), phys + done, size - done);
             let fits = |page: u64| v % page == 0 && p % page == 0 && left >= page;
+
             let (level, page) = if self.gib_pages && fits(GIB_1) {
                 (2, GIB_1)
             } else if fits(MIB_2) {
@@ -146,6 +151,7 @@ impl<'f, F: Frames> Mapper<'f, F> {
             self.map_page(v, p, level, bits)?;
             done += page;
         }
+
         Ok(())
     }
 }
@@ -157,6 +163,7 @@ pub struct Placement<'a> {
     pub kernel_phys: u64,
     /// The physical address of the `BOOT_STACK_SIZE` bytes of boot stack.
     pub stack_phys: u64,
+
     pub memory_map: &'a [MemoryMapEntry],
     pub direct_map_base: u64,
     /// The bootloader pages that switch to the new tables, as a physical
@@ -171,6 +178,7 @@ pub fn direct_runs(memory_map: &[MemoryMapEntry]) -> impl Iterator<Item = (u64, 
         .iter()
         .filter(|e| Kind::from_u32(e.kind).is_some_and(Kind::in_direct_map))
         .peekable();
+
     core::iter::from_fn(move || {
         let first = entries.next()?;
         let start = first.phys_start;
@@ -206,9 +214,11 @@ pub fn table_bound(
         .iter()
         .map(|s| {
             let (start, end) = s.pages();
+
             small_page_tables((end - start) as u64)
         })
         .sum();
+
     let direct: u64 = runs
         .into_iter()
         .map(|(start, end)| upper_tables(end - start) + 2)

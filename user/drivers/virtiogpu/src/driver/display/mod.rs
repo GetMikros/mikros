@@ -12,8 +12,9 @@ use alloc::rc::{Rc, Weak};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
-use mikros_display::rects::Rect;
+use mikros_display::rects::{Lacking, Rect};
 use mikros_rt::exec::{Reactor, Spawner};
+
 use mikros_rt::hardware::Mapping;
 use mikros_rt::interfaces::__midl::OwnedHandle;
 use mikros_rt::interfaces::mikros::base::Status;
@@ -99,6 +100,9 @@ struct Change {
     shown: Option<Shown>,
     cursor: Option<Cursor>,
     damage: Vec<Rect>,
+    /// Whether the commit lists the CRTC or its primary plane, and
+    /// otherwise leaves the scanout as it is, and only the cursor changes.
+    scanout: bool,
 }
 
 pub struct Display {
@@ -111,6 +115,7 @@ pub struct Display {
     syncs: RefCell<BTreeMap<u32, Rc<OwnedHandle>>>,
     next_id: Cell<u32>,
     next_commit: Cell<u64>,
+
     /// The buffers that commits in flight show, by commit.
     showing: RefCell<BTreeMap<u64, Vec<u32>>>,
     /// Counts closed connections, so that a commit of a closed one
@@ -118,6 +123,9 @@ pub struct Display {
     epoch: Cell<u64>,
     /// The owner's connection, for `OnHotplug`.
     pub owner: RefCell<Weak<DisplayAsyncServer>>,
+    /// What the host's copy of each buffer that a CRTC's plane showed
+    /// lacks of what the plane showed last (MIKSPEC-0031.R19).
+    lacking: RefCell<Vec<Lacking>>,
 }
 
 /// The plane IDs of output `i`: its primary plane and its cursor plane.
@@ -132,6 +140,8 @@ fn cursor_plane(i: usize) -> u32 {
 impl Display {
     pub fn new(gpu: Rc<Gpu>, outputs: Vec<Output>, reactor: Reactor, spawner: Spawner) -> Display {
         let crtcs = vec![Crtc::default(); outputs.len()];
+        let crtcs_len = outputs.len();
+
         Display {
             gpu,
             reactor,
@@ -140,11 +150,13 @@ impl Display {
             crtcs: RefCell::new(crtcs),
             buffers: RefCell::new(BTreeMap::new()),
             syncs: RefCell::new(BTreeMap::new()),
+
             next_id: Cell::new(1),
             next_commit: Cell::new(1),
             showing: RefCell::new(BTreeMap::new()),
             epoch: Cell::new(0),
             owner: RefCell::new(Weak::new()),
+            lacking: RefCell::new((0..crtcs_len).map(|_| Lacking::default()).collect()),
         }
     }
 
@@ -165,6 +177,7 @@ impl Display {
                 .collect::<Vec<_>>()
         };
         let mut planes = Vec::new();
+
         for (i, _) in outputs.iter().enumerate() {
             planes.push(Plane {
                 id: primary_plane(i),
@@ -174,6 +187,7 @@ impl Display {
                 max_height: MAX_SIZE,
                 formats: formats(&[XRGB8888, ARGB8888]),
             });
+
             planes.push(Plane {
                 id: cursor_plane(i),
                 r#type: PlaneType::Cursor,
@@ -183,6 +197,7 @@ impl Display {
                 formats: formats(&[ARGB8888]),
             });
         }
+
         DisplayResources {
             flags: DisplayFlags(0),
             connectors: outputs
@@ -191,6 +206,7 @@ impl Display {
                 .map(|(i, o)| Connector {
                     id: i as u32 + 1,
                     r#type: ConnectorType::Virtual,
+
                     connected: o.enabled,
                     possible_crtcs: 1 << i,
                     caps: ConnectorCaps(0),
@@ -199,6 +215,7 @@ impl Display {
                     edid: o.edid.clone(),
                 })
                 .collect(),
+
             crtcs: (1..=outputs.len() as u32).collect(),
             planes,
         }
@@ -223,12 +240,14 @@ impl Display {
         format: u32,
     ) -> Result<DumbBuffer, Status> {
         let device_format = device_format(format).ok_or(Status::InvalidArgs)?;
+
         if width == 0 || height == 0 {
             return Err(Status::InvalidArgs);
         }
         if width > MAX_SIZE || height > MAX_SIZE {
             return Err(Status::OutOfRange);
         }
+
         let resource = self.gpu.create(width, height, device_format).await?;
         let memory = objects::duplicate(resource.memory.raw(), SAME_RIGHTS);
         let (stride, size) = (resource.stride, resource.size);
@@ -249,6 +268,7 @@ impl Display {
     async fn import_memory(&self, q: DisplayImportMemoryRequest) -> Result<u32, Status> {
         let device_format = device_format(q.format).ok_or(Status::InvalidArgs)?;
         let line = q.width.checked_mul(4).ok_or(Status::InvalidArgs)?;
+
         if q.width == 0
             || q.height == 0
             || q.width > MAX_SIZE
@@ -260,6 +280,7 @@ impl Display {
             return Err(Status::InvalidArgs);
         }
         let len = u64::from(q.stride) * u64::from(q.height);
+
         let end = q.offset.checked_add(len).ok_or(Status::InvalidArgs)?;
         let size = objects::mappable_size(q.memory.raw()).ok_or(Status::InvalidArgs)?;
         if end > size {
@@ -269,6 +290,7 @@ impl Display {
         let process = self.gpu.process();
         let mapping = Mapping::new(process, PERM_READ, q.memory.raw(), first, end - first)
             .map_err(|_| Status::InvalidArgs)?;
+
         let resource = self.gpu.create(q.width, q.height, device_format).await?;
         let source = Source::Imported {
             mapping,
@@ -298,7 +320,7 @@ impl Display {
     }
 
     fn release_unused(self: &Rc<Self>) {
-        let gone: Vec<Buffer> = {
+        let gone: Vec<(u32, Buffer)> = {
             let mut buffers = self.buffers.borrow_mut();
             let ids: Vec<u32> = buffers
                 .iter()
@@ -306,11 +328,17 @@ impl Display {
                 .map(|(id, _)| *id)
                 .collect();
             ids.into_iter()
-                .filter_map(|id| buffers.remove(&id))
+                .filter_map(|id| buffers.remove(&id).map(|b| (id, b)))
                 .collect()
         };
-        for buffer in gone {
+
+        for (id, buffer) in gone {
+            // A released resource counts as not presented.
+            for lacking in self.lacking.borrow_mut().iter_mut() {
+                lacking.forget(id);
+            }
             let gpu = self.gpu.clone();
+
             self.spawner.spawn(async move {
                 // Only the buffer held its resource.
                 if let Ok(resource) = Rc::try_unwrap(buffer.resource) {
@@ -320,38 +348,65 @@ impl Display {
         }
     }
 
-    /// Destroys every buffer and sync object of the closed connection,
-    /// and turns the scanouts off but `log`'s, which the log is shown on
-    /// next, and the cursors.
-    pub fn closed(self: &Rc<Self>, log: Option<u32>) {
+    /// Destroys every buffer and sync object of the closed connection but
+    /// those that the scanouts show, which stay on the scanouts, and in
+    /// memory, until the next owner commits another buffer to the scanout
+    /// (MIKSPEC-0029.R29, MIKSPEC-0031.R20), and hides the cursors.
+    pub fn closed(self: &Rc<Self>) {
         for b in self.buffers.borrow_mut().values_mut() {
             b.destroyed = true;
         }
         self.syncs.borrow_mut().clear();
-        let shown: Vec<usize> = self
+
+        let cursors: Vec<usize> = self
             .crtcs
             .borrow()
             .iter()
             .enumerate()
-            .filter(|(_, c)| c.shown.is_some() || c.cursor.is_some())
+            .filter(|(_, c)| c.cursor.is_some())
             .map(|(i, _)| i)
             .collect();
         for crtc in self.crtcs.borrow_mut().iter_mut() {
-            *crtc = Crtc::default();
+            *crtc = Crtc {
+                shown: crtc.shown,
+                ..Crtc::default()
+            };
         }
+
         self.epoch.set(self.epoch.get() + 1);
+        // The next owner's first commit names all of what it shows as
+        // damaged.
+        self.lacking
+            .borrow_mut()
+            .iter_mut()
+            .for_each(Lacking::reset);
         let display = self.clone();
+
         self.spawner.spawn(async move {
-            for i in shown {
-                if log != Some(i as u32) {
-                    let off = protocol::set_scanout(i as u32, 0, protocol::Rect::default());
-                    let _ = display.gpu.ok(&off).await;
-                }
+            for i in cursors {
                 let hide = protocol::update_cursor(i as u32, 0, 0, 0, (0, 0));
                 let _ = display.gpu.cursor(&hide).await;
             }
+
             display.release_unused();
         });
+    }
+
+    /// Lets go of what the scanout `scanout` showed of the closed
+    /// connection, when the log is drawn over it.
+    pub fn log_takes_over(self: &Rc<Self>, scanout: Option<u32>) {
+        let Some(index) = scanout else {
+            return;
+        };
+        let held = self
+            .crtcs
+            .borrow_mut()
+            .get_mut(index as usize)
+            .and_then(|crtc| crtc.shown.take());
+
+        if held.is_some() {
+            self.release_unused();
+        }
     }
 }
 
@@ -376,6 +431,7 @@ fn copy_mode(m: &Mode) -> Mode {
 /// Serves the display owner's connection until it closes.
 pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
     *display.owner.borrow_mut() = Rc::downgrade(&server);
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -385,6 +441,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     resources: display.resources(),
                 },
             ),
+
             DisplayRequest::CreateDumbBuffer(q, r) => {
                 let created = display.create_dumb(q.width, q.height, q.format).await;
                 r.reply(
@@ -392,12 +449,14 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     created.map(|buffer| DisplayCreateDumbBufferResponse { buffer }),
                 )
             }
+
             // The driver has no render part, so no token is its own.
             DisplayRequest::ImportBuffer(_, r) => r.reply(s, Err(Status::NotFound)),
             DisplayRequest::DestroyBuffer(q) => {
                 display.destroy_buffer(q.buffer);
                 Ok(())
             }
+
             DisplayRequest::ImportSync(q, r) => {
                 let sync = display.id();
                 display.syncs.borrow_mut().insert(sync, Rc::new(q.timeline));
@@ -407,6 +466,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                 display.syncs.borrow_mut().remove(&q.sync);
                 Ok(())
             }
+
             DisplayRequest::Commit(q, r) => {
                 let committed = display.commit(q.commit, &server);
                 r.reply(
@@ -414,6 +474,7 @@ pub async fn serve(display: Rc<Display>, server: Rc<DisplayAsyncServer>) {
                     committed.map(|commit_id| DisplayCommitResponse { commit_id }),
                 )
             }
+
             DisplayRequest::ImportMemory(q, r) => {
                 let imported = display.import_memory(q).await;
                 r.reply(

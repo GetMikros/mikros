@@ -24,6 +24,7 @@ pub fn glyph(c: char) -> &'static [u8; CELL_HEIGHT] {
 pub fn row(text: &str, y: usize, width: usize, fg: u32, bg: u32) -> impl Iterator<Item = u32> {
     let mut chars = text.chars();
     let mut bits = 0u8;
+
     (0..width).map(move |x| {
         if x % CELL_WIDTH == 0 {
             bits = match x + CELL_WIDTH <= width {
@@ -33,6 +34,7 @@ pub fn row(text: &str, y: usize, width: usize, fg: u32, bg: u32) -> impl Iterato
                 false => 0,
             };
         }
+
         match bits & (0x80 >> (x % CELL_WIDTH)) {
             0 => bg,
             _ => fg,

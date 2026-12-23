@@ -124,8 +124,10 @@ impl Tree {
     pub fn new(image: &[u8]) -> Tree {
         let mut tree = Tree {
             nodes: alloc::vec![Node::directory()],
+
             skipped: Vec::new(),
         };
+
         if image.starts_with(&mikros_bootimage::MAGIC) {
             tree.add_modules(image);
             return tree;
@@ -147,6 +149,7 @@ impl Tree {
                 self.skipped.push((module.path.to_vec(), b'0'));
                 continue;
             };
+
             let node = self.push(Node {
                 kind: NodeKind::File {
                     offset: module.offset,
@@ -159,6 +162,7 @@ impl Tree {
             });
             self.entries_mut(parent).insert(name.to_vec(), node);
         }
+
         for node in &mut self.nodes {
             if matches!(node.kind, NodeKind::Directory(_)) {
                 node.mode = MODULE_MODE;
@@ -170,6 +174,7 @@ impl Tree {
         let skip = |tree: &mut Tree, flag| tree.skipped.push((path_of(entry), flag));
         let components: Vec<&[u8]> = entry.components().collect();
         let kind = entry.kind();
+
         let Some((name, parents)) = components.split_last() else {
             // The root itself.
             if kind == Kind::Directory {
@@ -181,6 +186,7 @@ impl Tree {
             return skip(self, b'5');
         };
         let existing = self.child(parent, name);
+
         let node = match kind {
             Kind::Directory => {
                 if let Some(dir) = existing.filter(|&d| self.is_directory(d)) {
@@ -191,6 +197,7 @@ impl Tree {
                     entry,
                 ))
             }
+
             Kind::File => self.push(Node::from_entry(
                 NodeKind::File {
                     offset: entry.offset,
@@ -198,16 +205,19 @@ impl Tree {
                 },
                 entry,
             )),
+
             Kind::Symlink => self.push(Node::from_entry(
                 NodeKind::Symlink(entry.link_name().to_vec()),
                 entry,
             )),
+
             Kind::HardLink => {
                 let target: Vec<&[u8]> = entry
                     .link_name()
                     .split(|&b| b == b'/')
                     .filter(|c| !c.is_empty() && *c != b".")
                     .collect();
+
                 match self.lookup(&target) {
                     Some(node) if !self.is_directory(node) => node,
                     _ => return skip(self, b'1'),
@@ -215,6 +225,7 @@ impl Tree {
             }
             Kind::Other(flag) => return skip(self, flag),
         };
+
         if existing != Some(node) {
             if let Some(old) = existing {
                 self.nodes[old].links -= 1;
@@ -257,10 +268,12 @@ impl Tree {
     /// `None` when something else is in the way.
     fn directories(&mut self, path: &[&[u8]]) -> Option<usize> {
         let mut dir = 0;
+
         for name in path {
             dir = match self.child(dir, name) {
                 Some(d) if self.is_directory(d) => d,
                 Some(_) => return None,
+
                 None => {
                     let d = self.push(Node::directory());
                     self.entries_mut(dir).insert(name.to_vec(), d);
@@ -280,6 +293,7 @@ impl Tree {
     pub fn contains(&self, dir: usize, node: usize) -> bool {
         let mut pending = alloc::vec![dir];
         let mut seen = alloc::collections::BTreeSet::new();
+
         while let Some(at) = pending.pop() {
             if at == node {
                 return true;
@@ -287,6 +301,7 @@ impl Tree {
             if !seen.insert(at) {
                 continue;
             }
+
             if let NodeKind::Directory(entries) = &self.nodes[at].kind {
                 pending.extend(entries.values().copied());
             }
@@ -302,6 +317,7 @@ impl Tree {
         if components.last() == Some(&&b""[..]) {
             components.pop();
         }
+
         for c in &components {
             match *c {
                 b"" => return Err(Error::Invalid),
@@ -314,6 +330,7 @@ impl Tree {
         let mut rest: Vec<&[u8]> = components.into_iter().rev().collect();
         let mut stack = alloc::vec![dir];
         let mut followed = 0;
+
         while let Some(name) = rest.pop() {
             let at = *stack.last().expect("the stack holds `dir`");
             match name {
@@ -325,6 +342,7 @@ impl Tree {
                 }
                 _ => {}
             }
+
             if !self.is_directory(at) {
                 return Err(Error::NotDirectory);
             }
@@ -333,6 +351,7 @@ impl Tree {
                 stack.push(node);
                 continue;
             };
+
             if rest.is_empty() && no_follow {
                 stack.push(node);
                 continue;
@@ -341,6 +360,7 @@ impl Tree {
             if followed > LINKS_MAX {
                 return Err(Error::Loop);
             }
+
             if stays_within(stack.len() - 1, target) {
                 rest.extend(target.split(|&b| b == b'/').rev());
                 continue;
@@ -352,6 +372,7 @@ impl Tree {
             }
             return Ok(Resolved::Redirect(redirect));
         }
+
         Ok(Resolved::Node(
             *stack.last().expect("the stack holds `dir`"),
         ))
@@ -368,6 +389,7 @@ impl Tree {
         let NodeKind::Directory(entries) = &self.nodes[dir].kind else {
             return (Vec::new(), cookie);
         };
+
         let skip = usize::try_from(cookie).unwrap_or(usize::MAX);
         let out: Vec<(&[u8], usize)> = entries
             .iter()
@@ -387,6 +409,7 @@ fn stays_within(depth: usize, target: &[u8]) -> bool {
         return false;
     }
     let mut depth = depth as isize;
+
     for c in target.split(|&b| b == b'/') {
         match c {
             b"" | b"." => {}
@@ -396,6 +419,7 @@ fn stays_within(depth: usize, target: &[u8]) -> bool {
                     return false;
                 }
             }
+
             _ => depth += 1,
         }
     }

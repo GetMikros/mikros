@@ -12,6 +12,7 @@ pub static COMMAND: Spec = Spec {
         Kind::Text,
         "+ and the format to write the time in, with the conversions of strftime",
     )],
+
     options: &[
         Opt::both("utc", 'u', "write and read times in UTC"),
         Opt::both("date", 'd', "write this time instead of now").takes("date", Kind::Text),
@@ -93,12 +94,14 @@ pub fn request(run: &Run) -> Result<Request, String> {
     if let Some(file) = run.value("-r") {
         sources.push(Source::Reference(file.into()));
     }
+
     if let Some(date) = run.value("-s") {
         sources.push(Source::Set(date.into()));
     }
     if sources.len() > 1 {
         return Err("only one of -d, -r and -s may be given".into());
     }
+
     let mut outputs = Vec::new();
     if let Some(format) = run.operands.first() {
         match format.strip_prefix('+') {
@@ -106,6 +109,7 @@ pub fn request(run: &Run) -> Result<Request, String> {
             None => return Err(format!("the format must start with +: {format}")),
         }
     }
+
     if run.has("-I") {
         outputs.push(Output::Iso(precision(run.value("-I"))));
     }
@@ -115,6 +119,7 @@ pub fn request(run: &Run) -> Result<Request, String> {
     if run.has("-R") {
         outputs.push(Output::Email);
     }
+
     if run.has("--json") {
         outputs.push(Output::Json);
     }
@@ -137,6 +142,7 @@ pub fn with_iso_default(arguments: Vec<String>) -> Vec<String> {
             .iter()
             .any(|o| o.short == Some(c) && o.value.is_some())
     };
+
     let takes_long = |name: &str| {
         COMMAND
             .options
@@ -146,12 +152,14 @@ pub fn with_iso_default(arguments: Vec<String>) -> Vec<String> {
     let mut out = Vec::with_capacity(arguments.len());
     let mut value_next = false;
     let mut ended = false;
+
     for argument in arguments {
         if value_next || ended || argument == "-" || !argument.starts_with('-') {
             value_next = false;
             out.push(argument);
             continue;
         }
+
         if argument == "--" {
             ended = true;
         } else if argument == "--iso-8601" {
@@ -161,6 +169,7 @@ pub fn with_iso_default(arguments: Vec<String>) -> Vec<String> {
             value_next = !long.contains('=') && takes_long(long);
         } else {
             let mut rewritten = None;
+
             for (at, c) in argument.char_indices().skip(1) {
                 let last = at + c.len_utf8() == argument.len();
                 if c == 'I' && last {
@@ -172,11 +181,13 @@ pub fn with_iso_default(arguments: Vec<String>) -> Vec<String> {
                     break;
                 }
             }
+
             if let Some(rewritten) = rewritten {
                 out.push(rewritten);
                 continue;
             }
         }
+
         out.push(argument);
     }
     out
@@ -233,6 +244,7 @@ mod tests {
             rewritten(&["-Iseconds", "--iso-8601=seconds"]),
             ["-Iseconds", "--iso-8601=seconds"]
         );
+
         // Values of other options, and operands, stay as they are.
         assert_eq!(rewritten(&["-d", "-I", "-dI"]), ["-d", "-I", "-dI"]);
         assert_eq!(
@@ -254,6 +266,7 @@ mod tests {
             (Source::Now, Output::Iso(Precision::Date))
         );
         let r = request_of(&["-Iseconds", "-r", "f"]).unwrap();
+
         assert_eq!(
             (r.source, r.output),
             (
@@ -261,6 +274,7 @@ mod tests {
                 Output::Iso(Precision::Seconds)
             )
         );
+
         let r = request_of(&["--rfc-3339=seconds", "-s", "12:00"]).unwrap();
         assert_eq!(r.source, Source::Set("12:00".into()));
         assert_eq!(r.output, Output::Rfc3339(Precision::Seconds));
@@ -278,6 +292,7 @@ mod tests {
             request_of(&["-R", "-I"]),
             Err("only one output format may be given".into())
         );
+
         assert_eq!(
             request_of(&["--json", "+%s"]),
             Err("only one output format may be given".into())
@@ -286,6 +301,7 @@ mod tests {
             request_of(&["%s"]),
             Err("the format must start with +: %s".into())
         );
+
         assert_eq!(
             COMMAND.parse(words(&["-Ihours"])),
             Parsed::Invalid("invalid value hours for --iso-8601".into())
@@ -304,6 +320,7 @@ mod tests {
         assert_eq!(write(Output::Default), "2026-11-15 10:08:07 CET\n");
         assert_eq!(write(Output::Format("%H".into())), "10\n");
         assert_eq!(write(Output::Iso(Precision::Date)), "2026-11-15\n");
+
         assert_eq!(
             write(Output::Iso(Precision::Seconds)),
             "2026-11-15T10:08:07+01:00\n"
@@ -312,6 +329,7 @@ mod tests {
             write(Output::Rfc3339(Precision::Seconds)),
             "2026-11-15 10:08:07+01:00\n"
         );
+
         assert_eq!(write(Output::Email), "Sun, 15 Nov 2026 10:08:07 +0100\n");
         assert_eq!(
             write(Output::Json),

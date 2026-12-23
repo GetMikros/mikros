@@ -44,12 +44,14 @@ impl Page {
         // SAFETY: the kernel just created the handle for us.
         let memory = unsafe { OwnedHandle::from_raw(raw) };
         let mut at = 0;
+
         // SAFETY: the out pointer is valid; the kernel picks a free range.
         let mapped =
             unsafe { sys::vm_map(process, PERM_READ | PERM_WRITE, 0, raw, 0, SIZE, &mut at) };
         if mapped != mikros_rt::OK {
             return None;
         }
+
         // SAFETY: the page stays mapped for the rest of the program, and
         // its fields are atomics, which other processes only read.
         let fields = unsafe { &*(at as *const Fields) };

@@ -10,12 +10,14 @@
 //! cursor  = name_len:u8 name hotspot:f32*2 frames:u16 frame*frames
 //! frame   = duration_ms:u32 paths:u16 path*paths
 //! path    = what:u8 [rule:u8 paint] [width:f32 join:u8 cap:u8 miter:f32 paint]
+
 //!           verbs:u32 verb:u8*verbs points:u32 (x:f32 y:f32)*points
 //! paint   = 0 rgba:u8*4
 //!         | 1 x1 y1 x2 y2 spread:u8 transform:f32*6 stops
 //!         | 2 cx cy r fx fy spread:u8 transform:f32*6 stops
 //! stops   = count:u8 (offset:f32 rgba:u8*4)*count
 //! ```
+
 //!
 //! `what` has bit 0 for a fill, which the rule and paint follow, and bit 1
 //! for a stroke. Verbs are 0 move, 1 line, 2 quadratic, 3 cubic and 4
@@ -123,6 +125,7 @@ pub enum Paint {
         end: (f32, f32),
         gradient: Gradient,
     },
+
     /// From a point of radius 0 at `focal` to the circle of `radius`
     /// around `centre`.
     Radial {
@@ -163,6 +166,7 @@ pub enum Error {
     UnknownVersion(u16),
     /// The file ends inside a record.
     Truncated,
+
     /// Bytes after the last cursor.
     TrailingBytes,
     /// A value outside its range, with what it is.
@@ -192,11 +196,13 @@ impl Pack {
         for value in [VERSION, self.size, self.cursors.len() as u16] {
             w.extend_from_slice(&value.to_le_bytes());
         }
+
         for cursor in &self.cursors {
             w.push(cursor.name.len() as u8);
             w.extend_from_slice(cursor.name.as_bytes());
             put_point(&mut w, cursor.hotspot);
             w.extend_from_slice(&(cursor.frames.len() as u16).to_le_bytes());
+
             for frame in &cursor.frames {
                 w.extend_from_slice(&frame.duration_ms.to_le_bytes());
                 w.extend_from_slice(&(frame.paths.len() as u16).to_le_bytes());
@@ -215,6 +221,7 @@ impl Pack {
             return Err(Error::Invalid("the size or the number of cursors"));
         }
         let mut names = BTreeSet::new();
+
         for cursor in &self.cursors {
             let name = &cursor.name;
             if name.is_empty() || name.len() > MAX_NAME {
@@ -224,6 +231,7 @@ impl Pack {
                 return Err(Error::DuplicateName(name.clone()));
             }
             finite(&[cursor.hotspot.0, cursor.hotspot.1])?;
+
             if cursor.frames.is_empty() || cursor.frames.len() > MAX_FRAMES {
                 return Err(Error::Invalid("a cursor's number of frames"));
             }
@@ -234,6 +242,7 @@ impl Pack {
                 frame.paths.iter().try_for_each(check_path)?;
             }
         }
+
         if !names.contains("default") {
             return Err(Error::NoDefault);
         }
@@ -271,6 +280,7 @@ fn check_path(path: &Path) -> Result<(), Error> {
         return Err(Error::Invalid("a path whose points do not match its verbs"));
     }
     path.points.iter().try_for_each(|p| finite(&[p.0, p.1]))?;
+
     if let Some(fill) = &path.fill {
         check_paint(&fill.paint)?;
     }
@@ -295,6 +305,7 @@ fn check_paint(paint: &Paint) -> Result<(), Error> {
             finite(&[start.0, start.1, end.0, end.1])?;
             gradient
         }
+
         Paint::Radial {
             centre,
             radius,
@@ -302,18 +313,21 @@ fn check_paint(paint: &Paint) -> Result<(), Error> {
             gradient,
         } => {
             finite(&[centre.0, centre.1, *radius, focal.0, focal.1])?;
+
             if *radius <= 0.0 {
                 return Err(Error::Invalid("a radial gradient's radius"));
             }
             gradient
         }
     };
+
     finite(&gradient.transform)?;
     let stops = &gradient.stops;
     if stops.is_empty() || stops.len() > MAX_STOPS {
         return Err(Error::Invalid("a gradient's number of stops"));
     }
     let offsets: Vec<f32> = stops.iter().map(|s| s.offset).collect();
+
     finite(&offsets)?;
     let ordered = offsets.windows(2).all(|w| w[0] <= w[1]);
     if !ordered || offsets.iter().any(|o| !(0.0..=1.0).contains(o)) {
@@ -344,6 +358,7 @@ fn put_path(w: &mut Vec<u8>, path: &Path) {
         put_f32s(w, &[stroke.miter_limit]);
         put_paint(w, &stroke.paint);
     }
+
     w.extend_from_slice(&(path.verbs.len() as u32).to_le_bytes());
     w.extend(path.verbs.iter().map(|&v| v as u8));
     w.extend_from_slice(&(path.points.len() as u32).to_le_bytes());
@@ -359,6 +374,7 @@ fn put_paint(w: &mut Vec<u8>, paint: &Paint) {
             w.extend_from_slice(colour);
             return;
         }
+
         Paint::Linear {
             start,
             end,
@@ -368,6 +384,7 @@ fn put_paint(w: &mut Vec<u8>, paint: &Paint) {
             put_f32s(w, &[start.0, start.1, end.0, end.1]);
             gradient
         }
+
         Paint::Radial {
             centre,
             radius,
@@ -379,6 +396,7 @@ fn put_paint(w: &mut Vec<u8>, paint: &Paint) {
             gradient
         }
     };
+
     w.push(gradient.spread as u8);
     put_f32s(w, &gradient.transform);
     w.push(gradient.stops.len() as u8);
@@ -406,6 +424,7 @@ mod tests {
                     colour: [0, 0, 255, 128],
                 },
             ],
+
             spread: Spread::Reflect,
             transform: IDENTITY,
         }
@@ -420,6 +439,7 @@ mod tests {
                 rule: FillRule::NonZero,
                 paint: Paint::Solid([0, 0, 0, 255]),
             }),
+
             stroke: Some(Stroke {
                 width: 1.5,
                 join: Join::Round,
@@ -441,6 +461,7 @@ mod tests {
                 (10.0, 2.0),
                 (11.0, 3.0),
             ],
+
             fill: Some(Fill {
                 rule: FillRule::EvenOdd,
                 paint: Paint::Linear {
@@ -449,11 +470,13 @@ mod tests {
                     gradient: gradient(),
                 },
             }),
+
             stroke: Some(Stroke {
                 width: 2.0,
                 join: Join::Miter,
                 cap: Cap::Square,
                 miter_limit: 4.0,
+
                 paint: Paint::Radial {
                     centre: (12.0, 12.0),
                     radius: 8.0,
@@ -462,9 +485,11 @@ mod tests {
                 },
             }),
         };
+
         let frame = |duration_ms, paths| Frame { duration_ms, paths };
         Pack {
             size: 24,
+
             cursors: vec![
                 Cursor {
                     name: "default".into(),
@@ -473,6 +498,7 @@ mod tests {
                 },
                 Cursor {
                     name: "wait".into(),
+
                     hotspot: (12.0, 12.0),
                     frames: vec![
                         frame(80, vec![curve.clone()]),
@@ -499,6 +525,7 @@ mod tests {
             change(&mut pack);
             pack.to_bytes()
         };
+
         assert_eq!(
             broken(&|p| p.cursors[0].name = "arrow".into()),
             Err(Error::NoDefault)
@@ -507,6 +534,7 @@ mod tests {
             broken(&|p| p.cursors[1].name = "default".into()),
             Err(Error::DuplicateName("default".into()))
         );
+
         let invalid = [
             broken(&|p| p.cursors[0].frames.clear()),
             broken(&|p| p.cursors[0].hotspot.0 = f32::NAN),
@@ -519,7 +547,9 @@ mod tests {
             }),
             broken(&|p| {
                 let path = &mut p.cursors[0].frames[0].paths[0];
+
                 path.fill = None;
+
                 path.stroke = None;
             }),
             broken(&|p| p.cursors[0].frames[0].paths[0].verbs[0] = Verb::Line),
@@ -532,11 +562,13 @@ mod tests {
             }),
             broken(&|p| {
                 let fill = p.cursors[1].frames[0].paths[0].fill.as_mut().unwrap();
+
                 if let Paint::Linear { gradient, .. } = &mut fill.paint {
                     gradient.stops.reverse();
                 }
             }),
         ];
+
         for (i, result) in invalid.into_iter().enumerate() {
             assert!(
                 matches!(result, Err(Error::Invalid(_))),

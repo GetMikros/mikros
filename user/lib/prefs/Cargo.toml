@@ -1,0 +1,15 @@
+[package]
+name = "mikros-prefs"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+mikros-schema = { path = "../schema" }
+
+# The preferences of the settings service: what it keeps, how it resolves
+# and changes values, and who watches them, which the service and the
+# client library's in-memory backend both use.
+[package.metadata.mikros]
+runtime = "std"

@@ -24,12 +24,14 @@ pub mod console;
 pub mod coverage;
 pub mod cpu;
 pub mod deadline;
+
 #[cfg(feature = "diag")]
 pub mod diag;
 pub mod elf;
 pub mod exception;
 pub mod fallible;
 pub mod firmware;
+
 pub mod frames;
 #[cfg(feature = "fuzz")]
 pub mod fuzz;
@@ -37,13 +39,14 @@ pub mod gaps;
 pub mod heap;
 pub mod init;
 pub mod ktimer;
-pub mod lend;
+
 pub mod lock_order;
 pub mod log;
 pub mod memory_object;
 pub mod modules;
 pub mod nodes;
 pub mod object;
+
 pub mod output;
 pub mod pager;
 pub mod paging;
@@ -51,11 +54,14 @@ pub mod panic;
 pub mod port;
 pub mod process;
 pub mod publish;
+
 pub mod random;
 pub mod ranges;
 pub mod regions;
 pub mod sched;
+pub mod share;
 pub mod signal;
+
 pub mod smp;
 pub mod startup;
 pub mod status;

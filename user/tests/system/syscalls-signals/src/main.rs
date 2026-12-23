@@ -16,31 +16,19 @@ use mikros_test::*;
 mikros_rt::managed_main!(main);
 
 fn main(m: &Managed) -> i64 {
-    mikros_test::run(
-        m,
-        &[
-            ("signal_frame", signal_frame),
-            ("alternate_signal_stacks", alternate_signal_stacks),
-            (
-                "reset_handler_discards_ignored",
-                reset_handler_discards_ignored,
-            ),
-            (
-                "queued_signals_of_ended_thread",
-                queued_signals_of_ended_thread,
-            ),
-            (
-                "signal_interrupts_and_restarts",
-                signal_interrupts_and_restarts,
-            ),
-            ("call_interrupted_by_signal", call_interrupted_by_signal),
-            (
-                "process_signal_interrupts_one_wait",
-                process_signal_interrupts_one_wait,
-            ),
-            ("temporary_mask_ends_a_wait", temporary_mask_ends_a_wait),
-        ],
-    )
+    #[rustfmt::skip]
+    let checks: &[Check] = &[
+        ("signal_frame", signal_frame),
+        ("alternate_signal_stacks", alternate_signal_stacks),
+        ("reset_handler_discards_ignored", reset_handler_discards_ignored),
+        ("queued_signals_of_ended_thread", queued_signals_of_ended_thread),
+        ("signal_interrupts_and_restarts", signal_interrupts_and_restarts),
+        ("call_interrupted_by_signal", call_interrupted_by_signal),
+        ("process_signal_interrupts_one_wait", process_signal_interrupts_one_wait),
+        ("temporary_mask_ends_a_wait", temporary_mask_ends_a_wait),
+    ];
+
+    mikros_test::run(m, checks)
 }
 
 /// The calling thread's mask.
@@ -60,11 +48,13 @@ fn signal_mask() -> u64 {
 /// not afterwards.
 fn signal_frame(s: &Own) -> Result {
     let old = catch_usr1(0)?;
+
     let before = signal_mask();
     // SAFETY: the call takes no pointers.
     check("sending the signal", unsafe {
         sys::thread_signal(s.thread, USR1, 77)
     })?;
+
     ensure(
         "running the handler once",
         HANDLED.load(Ordering::Acquire) == 1,
@@ -72,6 +62,7 @@ fn signal_frame(s: &Own) -> Result {
     let [signo, info, context] = SIGNAL_ARGS.each_ref().map(|a| a.load(Ordering::Acquire));
     let [rsp, rflags] = SIGNAL_ENTRY.each_ref().map(|a| a.load(Ordering::Acquire));
     ensure("passing the signal number", signo == u64::from(USR1))?;
+
     ensure("aligning the context", context % 64 == 0)?;
     ensure(
         "starting below the restorer",
@@ -79,6 +70,7 @@ fn signal_frame(s: &Own) -> Result {
     )?;
     ensure("clearing DF", rflags & 1 << 10 == 0)?;
     let frame = signal_frame_copy();
+
     ensure(
         "returning to the restorer",
         frame[0] == signal_restorer as *const () as u64,
@@ -87,6 +79,7 @@ fn signal_frame(s: &Own) -> Result {
         "recording the signal",
         frame[1] as u32 == USR1 && (frame[1] >> 32) == 1,
     )?;
+
     ensure(
         "recording the sender and the value",
         frame[2] == koid(s.process)? && frame[3] == 77 && frame[4] == 0 && frame[5] == 0,
@@ -94,6 +87,7 @@ fn signal_frame(s: &Own) -> Result {
     let (saved_rsp, mask, size) = (frame[9 + 7], frame[29], frame[30]);
     ensure("saving the mask", mask == before)?;
     ensure("giving the extended state size", size >= 576)?;
+
     ensure(
         "zeroing the reserved bytes",
         frame[31] == 0 && frame[32] == 0,
@@ -103,6 +97,7 @@ fn signal_frame(s: &Own) -> Result {
         "placing the frame as high as it fits",
         end + 128 <= saved_rsp && end + 128 + 64 > saved_rsp,
     )?;
+
     ensure(
         "blocking the signal and the action's mask in the handler",
         SIGNAL_MASK.load(Ordering::Acquire) == before | 1 << 9 | 1 << 11,
@@ -136,6 +131,7 @@ fn alternate_signal_stacks(s: &Own) -> Result {
         // SAFETY: `old` holds the two values the call stores.
         unsafe { sys::signal_set_altstack(base, size, old.as_mut_ptr().cast()) }
     };
+
     let mut old = [u64::MAX; 2];
     ensure(
         "refusing less than 16384 bytes",
@@ -157,6 +153,7 @@ fn alternate_signal_stacks(s: &Own) -> Result {
     check("setting the action", unsafe {
         sys::signal_set_action(USR1, action.as_ptr(), previous.as_mut_ptr())
     })?;
+
     // SAFETY: the call takes no pointers.
     let sent = unsafe { sys::thread_signal(s.thread, USR1, 0) };
     restore_usr1(&previous)?;
@@ -191,6 +188,7 @@ fn queued_signals_of_ended_thread(s: &Own) -> Result {
     check("blocking signal 40 here", unsafe {
         sys::signal_set_mask(0, bit, &mut mask)
     })?;
+
     let mut event = 0;
     // SAFETY: the pointer is valid for the call.
     check("creating an event", unsafe {
@@ -203,6 +201,7 @@ fn queued_signals_of_ended_thread(s: &Own) -> Result {
         ensure("starting the thread", now() < deadline)?;
         sleep_ms(1);
     }
+
     // SAFETY: the calls take no pointers.
     let send = |to: Handle, process: bool| unsafe {
         match process {
@@ -215,12 +214,14 @@ fn queued_signals_of_ended_thread(s: &Own) -> Result {
     }
     ensure("reaching the limit", send(s.process, true) == SHOULD_WAIT)?;
     signal(event, 0, USER0)?;
+
     ensure(
         "ending the thread",
         wait(thread, TERMINATED, in_time()).0 == 0,
     )?;
     check("queueing for the process", send(s.process, true))?;
     let mut info = [0u8; 40];
+
     // SAFETY: the pointer describes `info`.
     check("taking the signal", unsafe {
         sys::signal_wait(bit, soon(), info.as_mut_ptr())
@@ -243,6 +244,7 @@ fn reset_handler_discards_ignored(s: &Own) -> Result {
     check("blocking CHLD", unsafe {
         sys::signal_set_mask(0, bit, &mut mask)
     })?;
+
     let mut action = [0u8; 32];
     action[0x00..0x08].copy_from_slice(&(signal_probe as *const () as u64).to_le_bytes());
     action[0x10..0x18].copy_from_slice(&(signal_restorer as *const () as u64).to_le_bytes());
@@ -252,6 +254,7 @@ fn reset_handler_discards_ignored(s: &Own) -> Result {
         sys::signal_set_action(CHLD, action.as_ptr(), core::ptr::null_mut())
     })?;
     HANDLED.store(0, Ordering::Release);
+
     // SAFETY: the calls take no pointers.
     unsafe {
         check(
@@ -263,10 +266,12 @@ fn reset_handler_discards_ignored(s: &Own) -> Result {
             sys::process_signal(s.process, CHLD, 0),
         )?;
     }
+
     // SAFETY: the pointer may be null.
     check("unblocking CHLD", unsafe {
         sys::signal_set_mask(1, bit, core::ptr::null_mut())
     })?;
+
     ensure(
         "running the handler once",
         HANDLED.load(Ordering::Acquire) == 1,
@@ -275,6 +280,7 @@ fn reset_handler_discards_ignored(s: &Own) -> Result {
         "discarding the other CHLD",
         SIGNAL_PENDING.load(Ordering::Acquire) & bit == 0,
     )?;
+
     // SAFETY: the pointer may be null.
     check("restoring the mask", unsafe {
         sys::signal_set_mask(2, mask, core::ptr::null_mut())
@@ -291,12 +297,14 @@ const INTERRUPTED: i64 = -27;
 /// the temporary mask.
 fn temporary_mask_ends_a_wait(s: &Own) -> Result {
     const RESTART: u32 = 1 << 0;
+
     let usr1 = 1u64 << (USR1 - 1);
     let mut own = 0;
     // SAFETY: the pointer is valid for the call.
     check("blocking USR1", unsafe {
         sys::signal_set_mask(0, usr1, &mut own)
     })?;
+
     let old = catch_usr1(RESTART)?;
     // SAFETY: the call takes no pointers.
     check("making USR1 pending", unsafe {
@@ -309,11 +317,13 @@ fn temporary_mask_ends_a_wait(s: &Own) -> Result {
         now();
         sys::thread_sleep(soon)
     };
+
     ensure(
         "dropping the temporary mask for another call",
         status == 0 && HANDLED.load(Ordering::Acquire) == 0,
     )?;
     let deadline = in_time();
+
     // SAFETY: the calls take no pointers.
     let status = unsafe {
         sys::signal_set_wait_mask(0);
@@ -323,12 +333,14 @@ fn temporary_mask_ends_a_wait(s: &Own) -> Result {
         "ending the sleep with ERR_INTERRUPTED",
         status == INTERRUPTED,
     )?;
+
     ensure("running the handler", HANDLED.load(Ordering::Acquire) == 1)?;
     let mut mask = 0;
     // SAFETY: the pointer is valid for the call.
     check("reading the mask", unsafe {
         sys::signal_set_mask(0, 0, &mut mask)
     })?;
+
     ensure("restoring the thread's mask", mask & usr1 != 0)?;
     restore_usr1(&old)?;
     // SAFETY: the old mask may be null.
@@ -355,6 +367,7 @@ extern "sysv64" fn waiter_with_index(event: u64, index: u64) -> ! {
 fn process_signal_interrupts_one_wait(s: &Own) -> Result {
     let usr1 = 1u64 << (USR1 - 1);
     let mut mask = 0;
+
     // SAFETY: the pointer is valid for the call.
     check("blocking USR1 here", unsafe {
         sys::signal_set_mask(0, usr1, &mut mask)
@@ -365,6 +378,7 @@ fn process_signal_interrupts_one_wait(s: &Own) -> Result {
     check("creating an event", unsafe {
         sys::event_create(0, &mut event)
     })?;
+
     let mut threads = [0; 2];
     for (index, (thread, status)) in threads.iter_mut().zip(&WAIT_STATUSES).enumerate() {
         status.store(u64::MAX, Ordering::Release);
@@ -373,6 +387,7 @@ fn process_signal_interrupts_one_wait(s: &Own) -> Result {
     for &thread in &threads {
         wait_until_blocked(thread)?;
     }
+
     // SAFETY: the call takes no pointers.
     check("signalling the process", unsafe {
         sys::process_signal(s.process, USR1, 7)
@@ -382,6 +397,7 @@ fn process_signal_interrupts_one_wait(s: &Own) -> Result {
         ensure("running the handler", now() < deadline)?;
         sleep_ms(1);
     }
+
     sleep_ms(20);
     let statuses = || {
         WAIT_STATUSES
@@ -389,6 +405,7 @@ fn process_signal_interrupts_one_wait(s: &Own) -> Result {
             .map(|s| s.load(Ordering::Acquire) as i64)
     };
     let ended = statuses();
+
     ensure(
         "ending one wait",
         ended.contains(&INTERRUPTED) && ended.contains(&(u64::MAX as i64)),
@@ -400,6 +417,7 @@ fn process_signal_interrupts_one_wait(s: &Own) -> Result {
             wait(thread, TERMINATED, in_time()).0 == 0,
         )?;
     }
+
     let ended = statuses();
     ensure(
         "completing the other wait",
@@ -409,6 +427,7 @@ fn process_signal_interrupts_one_wait(s: &Own) -> Result {
         "running the handler once",
         HANDLED.load(Ordering::Acquire) == 1,
     )?;
+
     restore_usr1(&old)?;
     // SAFETY: the pointer may be null.
     check("restoring the mask", unsafe {
@@ -427,6 +446,7 @@ fn signal_sleeping_thread(s: &Own, flags: u32) -> Result<(i64, i64, i64)> {
     check("signalling the sleeper", unsafe {
         sys::thread_signal(thread, USR1, 1)
     })?;
+
     ensure(
         "ending the sleeper",
         wait(thread, TERMINATED, in_time()).0 == 0,
@@ -435,6 +455,7 @@ fn signal_sleeping_thread(s: &Own, flags: u32) -> Result<(i64, i64, i64)> {
         "running the handler once",
         HANDLED.load(Ordering::Acquire) == 1,
     )?;
+
     restore_usr1(&old)?;
     let [status, ended] = SLEEP_RESULT
         .each_ref()
@@ -448,6 +469,7 @@ fn signal_sleeping_thread(s: &Own, flags: u32) -> Result<(i64, i64, i64)> {
 /// place, and the sleep goes on until its deadline.
 fn signal_interrupts_and_restarts(s: &Own) -> Result {
     const RESTART: u32 = 1 << 0;
+
     let (status, deadline, ended) = signal_sleeping_thread(s, 0)?;
     ensure(
         "interrupting the sleep",
@@ -455,12 +477,14 @@ fn signal_interrupts_and_restarts(s: &Own) -> Result {
     )?;
     let (status, deadline, ended) = signal_sleeping_thread(s, RESTART)?;
     ensure("restarting the sleep", status == 0 && ended >= deadline)?;
+
     let frame = signal_frame_copy();
     let (rdi, rip) = (frame[9 + 5], frame[9 + 16]);
     ensure(
         "keeping the deadline as the argument",
         rdi == deadline as u64,
     )?;
+
     // SAFETY: the instruction lies in this program's code, which is
     // mapped readable.
     let instruction = unsafe { (rip as *const [u8; 2]).read_volatile() };
@@ -492,6 +516,7 @@ fn call_interrupted_by_signal(s: &Own) -> Result {
         sys::channel_create(0, &mut a, &mut b)
     })?;
     let caller = spawn2(s, interrupted_caller, u64::from(a), 0)?;
+
     let request = read_message(b, 2000)?;
     wait_until_blocked(caller)?;
     // SAFETY: the call takes no pointers.
@@ -502,6 +527,7 @@ fn call_interrupted_by_signal(s: &Own) -> Result {
         "ending the caller",
         wait(caller, TERMINATED, in_time()).0 == 0,
     )?;
+
     ensure(
         "interrupting the call",
         INTERRUPTED_STATUS.load(Ordering::Acquire) as i64 == INTERRUPTED,
@@ -513,6 +539,7 @@ fn call_interrupted_by_signal(s: &Own) -> Result {
     check("replying late", unsafe {
         sys::channel_write(b, reply.as_ptr(), 8, core::ptr::null(), 0)
     })?;
+
     ensure(
         "discarding the late reply",
         read_sizes(a, 16, 2).0 == SHOULD_WAIT,

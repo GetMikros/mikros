@@ -2,13 +2,17 @@
 //! description: a stream, a connection to a file or directory, a slave
 //! terminal, an epoll instance, a timer, a memory object, a channel or
 //! any other kernel object's handle, which `dup` shares between
-//! descriptors.
+//! descriptors. Descriptors 0, 1 and 2 that the process was started
+//! without are reserved (MIKSPEC-0058.R16): they hold nothing, no call that
+//! picks the lowest free descriptor returns them, and every other call
+//! fails on them as on a closed descriptor, until `dup2` or `dup3` places
+//! one there or `close` releases them.
 
 use crate::errno::{EBADF, EINVAL, EMFILE};
 use crate::lock::Lock;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::AtomicU32;
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use mikros_rt::interfaces::__midl::{ClientEnd, OwnedHandle};
 use mikros_rt::interfaces::mikros::fs::{NodeClient, NodeType};
 use mikros_rt::interfaces::mikros::process::{HandleRole, StartupHandle};
@@ -25,6 +29,7 @@ pub const KIND_HANDLE: u32 = 10;
 pub const KIND_TERMINAL: u32 = 8;
 /// The bits of a startup handle's `id` that hold its descriptor number.
 pub const ID_FD: u32 = (1 << 24) - 1;
+
 /// The object types of a memory object and of a channel.
 const TYPE_MEMORY: u32 = 3;
 const TYPE_CHANNEL: u32 = 4;
@@ -44,12 +49,14 @@ pub enum Description {
     File(Node),
     /// A connection to a directory, with the state of its listing.
     Directory(Node, Lock<crate::dir::Listing>),
+
     /// An epoll instance, which stays in the process.
     Epoll(crate::epoll::Epoll),
     /// A timer descriptor, which stays in the process.
     Timer(crate::timerfd::Timerfd),
     /// A slave terminal, by its token.
     Terminal(crate::terminal::Terminal),
+
     /// A folder above namespace entries that no entry covers, which the
     /// C library lists itself.
     Folder(crate::dir::Folder),
@@ -68,6 +75,7 @@ pub enum Description {
 pub struct Node {
     /// The connection, which carries one call at a time.
     pub node: Lock<NodeClient>,
+
     /// The absolute path it was opened with, which paths relative to the
     /// descriptor are resolved against.
     pub path: alloc::string::String,
@@ -84,6 +92,24 @@ struct Entry {
 
 /// The descriptors, by number.
 static TABLE: Lock<Vec<Option<Entry>>> = Lock::new(Vec::new());
+/// Which of descriptors 0, 1 and 2 are reserved, a bit each, which only
+/// change while `TABLE` is locked.
+static RESERVED: AtomicU8 = AtomicU8::new(0);
+
+/// Whether descriptor `fd` is reserved.
+fn reserved(fd: usize) -> bool {
+    fd < 3 && RESERVED.load(Ordering::Relaxed) & 1 << fd != 0
+}
+
+/// Ends the reservation of descriptor `fd`, if it has one, and says
+/// whether it had.
+fn release(fd: usize) -> bool {
+    let had = reserved(fd);
+    if had {
+        RESERVED.fetch_and(!(1 << fd), Ordering::Relaxed);
+    }
+    had
+}
 
 /// The open description of descriptor `fd`.
 pub fn get(fd: i64) -> Option<Arc<Description>> {
@@ -97,12 +123,13 @@ pub fn get(fd: i64) -> Option<Arc<Description>> {
 pub fn insert(description: Arc<Description>, close_on_exec: bool, from: usize) -> i64 {
     let mut table = TABLE.lock();
     let mut fd = from;
-    while table.get(fd).is_some_and(Option::is_some) {
+    while table.get(fd).is_some_and(Option::is_some) || reserved(fd) {
         fd += 1;
     }
     if fd >= FDS_MAX {
         return -EMFILE;
     }
+
     if table.len() <= fd {
         table.resize_with(fd + 1, || None);
     }
@@ -114,15 +141,21 @@ pub fn insert(description: Arc<Description>, close_on_exec: bool, from: usize) -
 }
 
 /// Closes descriptor `fd`. The description closes with its last
-/// descriptor.
+/// descriptor. A reserved descriptor is released, and fails as one that
+/// is not open.
 pub fn close(fd: i64) -> i64 {
     let removed = {
         let mut table = TABLE.lock();
-        usize::try_from(fd)
-            .ok()
-            .and_then(|fd| table.get_mut(fd))
-            .and_then(Option::take)
+
+        let Ok(fd) = usize::try_from(fd) else {
+            return -EBADF;
+        };
+        if release(fd) {
+            return -EBADF;
+        }
+        table.get_mut(fd).and_then(Option::take)
     };
+
     match removed {
         Some(_) => 0,
         None => -EBADF,
@@ -138,16 +171,19 @@ pub fn duplicate_to(from: i64, to: i64, close_on_exec: bool) -> i64 {
     let Some(slot) = usize::try_from(to).ok().filter(|&to| to < FDS_MAX) else {
         return -EBADF;
     };
+
     let old = {
         let mut table = TABLE.lock();
         if table.len() <= slot {
             table.resize_with(slot + 1, || None);
         }
+        release(slot);
         table[slot].replace(Entry {
             description,
             close_on_exec,
         })
     };
+
     drop(old);
     to
 }
@@ -169,6 +205,7 @@ pub fn set_close_on_exec(fd: i64, value: bool) -> i64 {
         .ok()
         .and_then(|fd| table.get_mut(fd))
         .and_then(Option::as_mut);
+
     match entry {
         Some(entry) => {
             entry.close_on_exec = value;
@@ -182,16 +219,20 @@ pub fn set_close_on_exec(fd: i64, value: bool) -> i64 {
 /// the `USER` handles whose `id` names a descriptor. Each is installed
 /// under the descriptor number and with the kind its `id` gives, when the
 /// handle has that kind's object type; any other is closed, and its
-/// descriptor stays closed. Other `USER` handles stay in `handles`.
+/// descriptor stays closed. Other `USER` handles stay in `handles`. Then
+/// descriptors 0, 1 and 2 that are not open are reserved.
 pub fn install(handles: &mut Vec<StartupHandle>) {
     let mut i = 0;
+
     while i < handles.len() {
         let id = handles[i].id;
         let (fd, kind) = ((id & ID_FD) as usize, id >> 28);
+
         let standard = match handles[i].role {
             HandleRole::Stdin => Some(0),
             HandleRole::Stdout => Some(1),
             HandleRole::Stderr => Some(2),
+
             HandleRole::User
                 if matches!(
                     kind,
@@ -205,11 +246,13 @@ pub fn install(handles: &mut Vec<StartupHandle>) {
             {
                 None
             }
+
             _ => {
                 i += 1;
                 continue;
             }
         };
+
         let handle = handles.remove(i).handle;
         // Each descriptor has one handle, so `k` is 0.
         let valid = standard.is_none_or(|s| s == fd) && id >> 24 & 0xF == 0;
@@ -218,12 +261,18 @@ pub fn install(handles: &mut Vec<StartupHandle>) {
             duplicate_into(fd as i64, Arc::new(description));
         }
     }
+
+    // The standard descriptors that are not open now are reserved.
+    let table = TABLE.lock();
+    let absent = (0..3).filter(|&fd| table.get(fd).is_none_or(Option::is_none));
+    RESERVED.store(absent.fold(0, |bits, fd| bits | 1 << fd), Ordering::Relaxed);
 }
 
 /// The description of a handle with descriptor kind `kind`, or none,
 /// closing the handle, when its object type is not that of the kind.
 fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
     let object = mikros_rt::midl::handle_info(handle.raw()).map(|(object, _)| object);
+
     match (kind, object) {
         (KIND_STREAM, Some(TYPE_STREAM)) => Some(Description::Stream(handle)),
         (KIND_MEMORY, Some(TYPE_MEMORY)) => {
@@ -234,12 +283,14 @@ fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
         (KIND_TERMINAL, Some(TYPE_EVENT)) => Some(Description::Terminal(
             crate::terminal::Terminal::new(handle),
         )),
+
         (KIND_FILE, Some(TYPE_CHANNEL)) => {
             let node = NodeClient::new(ClientEnd::new(handle));
             let directory = matches!(
                 node.get_attributes(i64::MAX),
                 Ok(Ok(r)) if r.attributes.r#type == NodeType::Directory
             );
+
             // The path it was opened with is not passed, so paths are
             // not resolved relative to it.
             let node = Node {
@@ -248,12 +299,14 @@ fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
                 device: 0,
                 flags: AtomicU32::new(0),
             };
+
             Some(if directory {
                 Description::Directory(node, Lock::new(crate::dir::Listing::default()))
             } else {
                 Description::File(node)
             })
         }
+
         _ => None,
     }
 }
@@ -262,6 +315,7 @@ fn inherited(handle: OwnedHandle, kind: u32) -> Option<Description> {
 /// on `exec`.
 pub fn snapshot() -> Vec<(usize, Arc<Description>, bool)> {
     let table = TABLE.lock();
+
     table
         .iter()
         .enumerate()
@@ -280,6 +334,7 @@ pub fn shared_handle(description: &Description) -> Option<(mikros_rt::sys::Handl
         // Only the token goes to another process, which makes its own
         // connection to the terminal service.
         Description::Terminal(t) => Some((t.token.raw(), KIND_TERMINAL)),
+
         Description::File(node) | Description::Directory(node, _) => {
             Some((node.node.lock().channel().ok()?, KIND_FILE))
         }
@@ -309,6 +364,7 @@ extern "C" fn mikros_fd_handle(fd: i32) -> i64 {
     let Some((handle, _)) = get(fd.into()).as_deref().and_then(shared_handle) else {
         return -EBADF;
     };
+
     let mut out = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { mikros_rt::sys::handle_duplicate(handle, SAME_RIGHTS, &mut out) };
@@ -335,6 +391,7 @@ fn object_type(handle: mikros_rt::sys::Handle) -> Result<Option<u32>, i64> {
     let status = unsafe {
         mikros_rt::sys::object_get_info(handle, INFO_BASIC, record.as_mut_ptr(), 24, &mut len)
     };
+
     match status {
         mikros_rt::OK if len >= 24 => Ok(Some(u32::from_le_bytes(
             record[16..20].try_into().expect("4 bytes"),
@@ -355,6 +412,7 @@ extern "C" fn mikros_fd_from_handle(handle: mikros_rt::sys::Handle, kind: u32) -
         Ok(object) => object,
         Err(e) => return crate::process::failed(e) as i32,
     };
+
     let fits = match kind {
         KIND_FILE | KIND_CHANNEL => object == Some(TYPE_CHANNEL),
         KIND_STREAM => object == Some(TYPE_STREAM),
@@ -364,10 +422,12 @@ extern "C" fn mikros_fd_from_handle(handle: mikros_rt::sys::Handle, kind: u32) -
         KIND_WATCH => false,
         _ => false,
     };
+
     let free = TABLE.lock().iter().filter(|e| e.is_some()).count() < FDS_MAX;
     if !fits {
         return crate::process::failed(EINVAL) as i32;
     }
+
     if !free {
         return crate::process::failed(EMFILE) as i32;
     }
@@ -380,6 +440,7 @@ extern "C" fn mikros_fd_from_handle(handle: mikros_rt::sys::Handle, kind: u32) -
         ))),
         _ => inherited(owned, kind),
     };
+
     match description {
         Some(description) => {
             let fd = insert(Arc::new(description), false, 0);
@@ -403,17 +464,20 @@ extern "C" fn mikros_handle_from_fd(fd: i32, out: *mut mikros_rt::sys::Handle) -
     let Some(description) = get(fd.into()) else {
         return crate::process::failed(EBADF) as i32;
     };
+
     let handle = match &*description {
         Description::Stream(h) | Description::Channel(h) | Description::Handle(h) => h.raw(),
         Description::Memory(m) => m.object.raw(),
         _ => return crate::process::failed(EINVAL) as i32,
     };
+
     if out.is_null() {
         return crate::process::failed(crate::errno::EFAULT) as i32;
     }
     let mut copy = 0;
     // SAFETY: the out pointer is valid for the call.
     let status = unsafe { mikros_rt::sys::handle_duplicate(handle, SAME_RIGHTS, &mut copy) };
+
     if status != mikros_rt::OK {
         return crate::process::failed(EINVAL) as i32;
     }
@@ -453,6 +517,7 @@ pub fn pipe(fds: *mut [i32; 2], flags: u32) -> i64 {
         return -EINVAL;
     }
     let (mut a, mut b) = (0, 0);
+
     // SAFETY: the out pointers are valid for the call.
     let status = unsafe { mikros_rt::sys::stream_create(0, &mut a, &mut b) };
     if status != mikros_rt::OK {
@@ -460,12 +525,14 @@ pub fn pipe(fds: *mut [i32; 2], flags: u32) -> i64 {
     }
     // SAFETY: the kernel just created the handles for us.
     let (a, b) = unsafe { (OwnedHandle::from_raw(a), OwnedHandle::from_raw(b)) };
+
     let cloexec = flags & crate::fs::O_CLOEXEC != 0;
     let read = insert(Arc::new(Description::Stream(a)), cloexec, 0);
     if read < 0 {
         return read;
     }
     let write = insert(Arc::new(Description::Stream(b)), cloexec, 0);
+
     if write < 0 {
         close(read);
         return write;

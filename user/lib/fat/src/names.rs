@@ -10,11 +10,13 @@ pub(crate) fn long_entries(name: &str, checksum: u8) -> Vec<[u8; ENTRY]> {
     let units: Vec<u16> = name.encode_utf16().collect();
     let count = units.len().div_ceil(PER_ENTRY);
     let mut entries = Vec::with_capacity(count);
+
     for order in (1..=count).rev() {
         let mut b = [0u8; ENTRY];
         b[0] = order as u8 | if order == count { 0x40 } else { 0 };
         b[11] = LONG_NAME;
         b[13] = checksum;
+
         for (i, &at) in UNITS.iter().enumerate() {
             let k = (order - 1) * PER_ENTRY + i;
             let unit = match k.cmp(&units.len()) {
@@ -24,6 +26,7 @@ pub(crate) fn long_entries(name: &str, checksum: u8) -> Vec<[u8; ENTRY]> {
             };
             b[at..at + 2].copy_from_slice(&unit.to_le_bytes());
         }
+
         entries.push(b);
     }
     entries
@@ -59,6 +62,7 @@ pub(crate) fn short_basis(name: &str) -> ([u8; 11], bool) {
         Some(dot) => (&stripped[..dot], &stripped[dot + 1..]),
         None => (stripped, ""),
     };
+
     let convert = |part: &str, room: usize, out: &mut [u8], lossless: &mut bool| {
         let mut n = 0;
         for c in part.chars() {
@@ -70,6 +74,7 @@ pub(crate) fn short_basis(name: &str) -> ([u8; 11], bool) {
                 *lossless = false;
                 break;
             }
+
             let upper = c.to_ascii_uppercase();
             out[n] = match upper {
                 'A'..='Z' | '0'..='9' => upper as u8,
@@ -82,6 +87,7 @@ pub(crate) fn short_basis(name: &str) -> ([u8; 11], bool) {
             n += 1;
         }
     };
+
     let mut short = [b' '; 11];
     convert(base, 8, &mut short[..8], &mut lossless);
     convert(ext, 3, &mut short[8..], &mut lossless);
@@ -102,6 +108,7 @@ pub(crate) fn with_tail(basis: &[u8; 11], n: u32) -> [u8; 11] {
         v /= 10;
         digits += 1;
     }
+
     let tail = &tail[8 - digits..];
     let used = basis[..8].iter().position(|&c| c == b' ').unwrap_or(8);
     let keep = used.min(8 - 1 - tail.len());

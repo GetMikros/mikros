@@ -9,6 +9,7 @@ pub fn json(text: &str) -> Result<Value, String> {
         chars: &chars,
         pos: 0,
     };
+
     reader.blank();
     let value = reader.value()?;
     reader.blank();
@@ -59,6 +60,7 @@ impl Reader<'_> {
                     self.pos += 1;
                     return Ok(Value::Record(fields));
                 }
+
                 loop {
                     self.blank();
                     let key = self.string()?;
@@ -69,6 +71,7 @@ impl Reader<'_> {
                     self.pos += 1;
                     self.blank();
                     fields.push((key, self.value()?));
+
                     self.blank();
                     match self.peek() {
                         Some(',') => self.pos += 1,
@@ -80,6 +83,7 @@ impl Reader<'_> {
                     }
                 }
             }
+
             Some('[') => {
                 self.pos += 1;
                 let mut items = Vec::new();
@@ -88,10 +92,12 @@ impl Reader<'_> {
                     self.pos += 1;
                     return Ok(Value::List(items));
                 }
+
                 loop {
                     self.blank();
                     items.push(self.value()?);
                     self.blank();
+
                     match self.peek() {
                         Some(',') => self.pos += 1,
                         Some(']') => {
@@ -102,6 +108,7 @@ impl Reader<'_> {
                     }
                 }
             }
+
             Some('"') => self.string().map(Value::String),
             Some('t') => self.word("true", Value::Bool(true)),
             Some('f') => self.word("false", Value::Bool(false)),
@@ -119,6 +126,7 @@ impl Reader<'_> {
         {
             self.pos += 1;
         }
+
         let text: String = self.chars[start..self.pos].iter().collect();
         if let Ok(n) = text.parse::<i64>() {
             return Ok(Value::Int(n));
@@ -134,6 +142,7 @@ impl Reader<'_> {
         }
         self.pos += 1;
         let mut text = String::new();
+
         loop {
             match self.peek() {
                 None => return Err(self.error("an unterminated string")),
@@ -141,6 +150,7 @@ impl Reader<'_> {
                     self.pos += 1;
                     return Ok(text);
                 }
+
                 Some('\\') => {
                     self.pos += 1;
                     let c = match self.peek() {
@@ -150,6 +160,7 @@ impl Reader<'_> {
                         Some('b') => '\u{8}',
                         Some('f') => '\u{c}',
                         Some(c @ ('"' | '\\' | '/')) => c,
+
                         Some('u') => {
                             let hex: String = self
                                 .chars
@@ -157,6 +168,7 @@ impl Reader<'_> {
                                 .unwrap_or_default()
                                 .iter()
                                 .collect();
+
                             let code = u32::from_str_radix(&hex, 16)
                                 .map_err(|_| self.error("a bad escape"))?;
                             self.pos += 4;
@@ -164,9 +176,11 @@ impl Reader<'_> {
                         }
                         _ => return Err(self.error("a bad escape")),
                     };
+
                     text.push(c);
                     self.pos += 1;
                 }
+
                 Some(c) => {
                     text.push(c);
                     self.pos += 1;

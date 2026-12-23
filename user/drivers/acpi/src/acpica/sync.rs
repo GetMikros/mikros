@@ -45,6 +45,7 @@ impl Semaphore {
     pub fn take(&self, units: u32, deadline: i64) -> bool {
         loop {
             let have = self.units.load(Ordering::Acquire);
+
             if have >= units {
                 if self
                     .units
@@ -55,6 +56,7 @@ impl Semaphore {
                 }
                 continue;
             }
+
             if now() >= deadline {
                 return false;
             }
@@ -65,6 +67,7 @@ impl Semaphore {
     /// Gives back `units`: false when that would make more than the most.
     pub fn give(&self, units: u32) -> bool {
         let mut have = self.units.load(Ordering::Acquire);
+
         loop {
             let Some(after) = have.checked_add(units).filter(|&a| a <= self.max) else {
                 return false;
@@ -77,6 +80,7 @@ impl Semaphore {
                 Err(now) => have = now,
             }
         }
+
         wake(&self.units, u32::MAX);
         true
     }
@@ -106,6 +110,7 @@ impl Lock {
         {
             return true;
         }
+
         loop {
             if self.state.swap(2, Ordering::Acquire) == 0 {
                 return true;

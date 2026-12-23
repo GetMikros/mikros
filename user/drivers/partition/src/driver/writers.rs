@@ -40,6 +40,7 @@ impl Writers {
         if self.open.get() || self.locks.get() > 0 {
             return false;
         }
+
         self.open.set(true);
         let held = self.hold().await;
         if !held {
@@ -61,6 +62,7 @@ impl Writers {
         if self.open.get() {
             return false;
         }
+
         self.locks.set(self.locks.get() + 1);
         let held = self.hold().await;
         if !held {
@@ -86,6 +88,7 @@ impl Writers {
             }
         })
         .await;
+
         if !self.held.get() {
             self.asking.set(true);
             let locked = self.disk.lock_writable().await;

@@ -6,6 +6,7 @@
 //! records, or, without that either, treats a disk whose start holds a
 //! file system as one partition. For each partition it adds, before it
 //! replies to `Start`, a child device `part-<n>`, where `n` is the GPT entry's 1-based index, the
+
 //! MBR partition's number or 0 for the whole disk, matched by its table's
 //! type, the file system its first bytes show and `storage:partition`,
 //! and publishes the partition's raw access service, of class `storage`. On the bus channel that
@@ -22,6 +23,7 @@ mod table;
 mod writers;
 use crate::driver::link::Link;
 use crate::driver::partition::{Access, Partition};
+
 use crate::driver::table::{Layout, Table};
 use crate::driver::writers::Writers;
 use crate::gpt::{guid_string, mbr};
@@ -30,12 +32,14 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+
 use core::cell::{Cell, RefCell};
 use core::future::poll_fn;
 use core::task::{Poll, Waker};
 use mikros_rt::exec::{Executor, Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{ClientEnd, ServerEnd, endpoints};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::driver::{
     DeviceManagerAsyncClient, DriverAsyncServer, DriverConnectChildResponse,
     DriverReconnectResponse, DriverRequest, DriverStartRequest, DriverStartResponse,
@@ -67,6 +71,7 @@ struct Disk {
 struct Slot {
     number: u32,
     type_id: Option<String>,
+
     first_lba: u64,
     last_lba: u64,
     name: String,
@@ -85,6 +90,7 @@ impl Slot {
             number: entry.index,
             type_id: Some(format!("gpt:{}", guid_string(&entry.type_guid))),
             first_lba: entry.first_lba,
+
             last_lba: entry.last_lba,
             name: entry.name.clone(),
             partition_guid: guid_string(&entry.guid),
@@ -121,6 +127,7 @@ impl Slot {
             key: key.into(),
             value,
         };
+
         vec![
             property("partition_guid", self.partition_guid.clone()),
             property("name", self.name.clone()),
@@ -161,6 +168,7 @@ impl Children {
             }
         })
         .await;
+
         let (disk, writers) = self.disk.borrow().clone()?;
         let added = self.added.borrow();
         let partition = added
@@ -183,6 +191,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     };
     // The driver has no log handle: its messages go to the log service.
     mikros_rt::log::connect(&managed.header.directory);
+
     let Some(at) = managed
         .handles
         .iter()
@@ -195,13 +204,16 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
     let process = managed.header.process.raw();
     let mut started = false;
     let children = Rc::new(Children::default());
+
     executor.block_on(async {
         while let Ok(request) = server.next().await {
             let s = server.server();
+
             let _ = match request {
                 DriverRequest::Start(_, responder) if started => {
                     responder.reply(s, Err(Status::BadState))
                 }
+
                 DriverRequest::Start(request, responder) => {
                     match start(request, process, &reactor, &spawner).await {
                         Ok((disk, manager)) => {
@@ -209,6 +221,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             let writers = Rc::new(Writers::new(disk.link.clone()));
                             *children.disk.borrow_mut() =
                                 Some((disk.link.clone(), writers.clone()));
+
                             // Every partition is added before the reply
                             // (MIKSPEC-0045.R22).
                             add_partitions(&disk, &manager, &children).await;
@@ -217,9 +230,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                             spawner.spawn(serve_partitions(disk, writers, manager, reactor, tasks));
                             replied
                         }
+
                         Err(status) => responder.reply(s, Err(status)),
                     }
                 }
+
                 DriverRequest::Stop(_, responder) => {
                     // Requests that wait for a new channel fail, and
                     // their replies go out before the driver ends.
@@ -228,6 +243,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         .borrow()
                         .as_ref()
                         .map(|(link, _)| link.clone());
+
                     if let Some(link) = link {
                         link.fail();
                         settle(&reactor).await;
@@ -235,16 +251,19 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                     let _ = responder.reply(s, DriverStopResponse {});
                     return 0;
                 }
+
                 DriverRequest::Reconnect(request, responder) => {
                     let link = children
                         .disk
                         .borrow()
                         .as_ref()
                         .map(|(link, _)| link.clone());
+
                     match link {
                         None => responder.reply(s, Err(Status::BadState)),
                         Some(link) => {
                             let server = server.clone();
+
                             spawner.spawn(async move {
                                 let reconnected = link.reconnect(request.bus).await;
                                 let reply = reconnected.map(|()| DriverReconnectResponse {});
@@ -254,6 +273,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         }
                     }
                 }
+
                 DriverRequest::PrepareShutdown(_, responder) => {
                     responder.reply(s, Err(Status::NotSupported))
                 }
@@ -263,9 +283,11 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                 DriverRequest::ConnectChild(_, responder) if !started => {
                     responder.reply(s, Err(Status::BadState))
                 }
+
                 DriverRequest::ConnectChild(request, responder) => {
                     let (children, server) = (children.clone(), server.clone());
                     let (reactor, spawner2) = (reactor.clone(), spawner.clone());
+
                     spawner.spawn(async move {
                         let s = server.server();
                         let Some((disk, writers, partition)) = children.get(request.device).await
@@ -275,6 +297,7 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         };
                         let _ = responder.reply(s, Ok(DriverConnectChildResponse {}));
                         let (bus, access) = (request.bus, Access::Bus);
+
                         crate::driver::partition::serve(
                             disk,
                             partition,
@@ -287,10 +310,12 @@ fn main(bootstrap: sys::Handle, _arg2: u64) -> i64 {
                         )
                         .await;
                     });
+
                     Ok(())
                 }
             };
         }
+
         0
     })
 }
@@ -308,14 +333,17 @@ async fn start(
     spawner: &Spawner,
 ) -> Result<(Disk, DeviceManagerAsyncClient), Status> {
     let bus = request.bus.ok_or(Status::InvalidArgs)?;
+
     let block = BlockAsyncClient::new(ClientEnd::new(bus), reactor.clone());
     let info = block.get_info().await.map_err(|_| Status::PeerClosed)?.info;
     let name = &request.device.name;
     let mut disk_guid = None;
+
     let mut slots: Vec<Slot> = match crate::driver::table::layout(&block, &info, process).await {
         Layout::Gpt(table, partitions) => {
             disk_guid = crate::driver::table::disk_guid(&block, &info, process).await;
             let count = partitions.len();
+
             match table {
                 Table::Primary => mikros_rt::log!(
                     Info,
@@ -328,17 +356,20 @@ async fn start(
             }
             partitions.iter().map(Slot::gpt).collect()
         }
+
         Layout::Mbr(signature, partitions) => {
             let count = partitions.len();
             mikros_rt::log!(Info, "partition: {name} has {count} partitions in its MBR");
             partitions.iter().map(|p| Slot::mbr(p, signature)).collect()
         }
+
         Layout::Whole(found) => {
             mikros_rt::log!(
                 Info,
                 "partition: {name} has no partition table and holds {} as a whole",
                 found.id
             );
+
             vec![Slot {
                 number: 0,
                 type_id: None,
@@ -350,17 +381,20 @@ async fn start(
                 fs: Some(found.id),
             }]
         }
+
         Layout::None => {
             mikros_rt::log!(Info, "partition: {name} has no partition table");
             Vec::new()
         }
     };
+
     let block_size = u64::from(info.block_size);
     for slot in slots.iter_mut().filter(|s| s.fs.is_none()) {
         let bytes = (slot.last_lba - slot.first_lba + 1).saturating_mul(block_size);
         let found = crate::driver::table::find(&block, &info, process, slot.first_lba, bytes).await;
         slot.fs = found.map(|f| f.id);
     }
+
     let partitions = slots
         .into_iter()
         .map(|slot| {
@@ -373,9 +407,11 @@ async fn start(
                     ..crate::driver::partition::copy(&info)
                 },
             };
+
             (slot, Rc::new(partition))
         })
         .collect();
+
     let manager = DeviceManagerAsyncClient::new(request.manager, reactor.clone());
     let identity = crate::driver::link::Identity {
         block_size: info.block_size,
@@ -384,6 +420,7 @@ async fn start(
         serial: info.serial.clone(),
         disk_guid,
     };
+
     let link = Link::new(
         Rc::new(block),
         identity,
@@ -402,6 +439,7 @@ async fn add_partitions(disk: &Disk, manager: &DeviceManagerAsyncClient, childre
         let added = manager
             .add_device(name, slot.ids(), slot.properties(), vec![])
             .await;
+
         if let Ok(Ok(added)) = added {
             children
                 .added
@@ -426,6 +464,7 @@ async fn serve_partitions(
         let Ok((client, server)) = endpoints::<Provider>() else {
             continue;
         };
+
         if let Ok(Ok(_)) = manager.publish_service(SERVICE_CLASS.into(), client).await {
             spawner.spawn(crate::driver::service::serve_provider(
                 disk.link.clone(),
@@ -437,6 +476,7 @@ async fn serve_partitions(
             ));
         }
     }
+
     core::future::pending::<()>().await;
     drop(manager);
 }

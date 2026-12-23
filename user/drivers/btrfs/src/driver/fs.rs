@@ -18,6 +18,7 @@ use crate::driver::lock::Lock;
 use crate::driver::node;
 use crate::driver::share::Shares;
 use crate::driver::watch::{Watches, event};
+
 use crate::driver::work::{self, blocking};
 use crate::linux::Mount;
 use crate::linux::node::{
@@ -26,6 +27,7 @@ use crate::linux::node::{
 use alloc::collections::BTreeMap;
 use alloc::rc::{Rc, Weak};
 use alloc::string::String;
+
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -34,6 +36,7 @@ use mikros_acl::Subject;
 use mikros_rt::exec::{Reactor, Spawner};
 use mikros_rt::interfaces::__midl::{OwnedHandle, ServerEnd};
 use mikros_rt::interfaces::mikros::base::Status;
+
 use mikros_rt::interfaces::mikros::fs::{
     Attributes, Error, Filesystem, FilesystemAsyncServer, FilesystemGetRootResponse,
     FilesystemInfo, FilesystemQueryFilesystemResponse, FilesystemRequest, Node, NodeType, Rights,
@@ -61,6 +64,7 @@ pub type Key = (u32, u64);
 pub struct Open {
     pub node: Arc<BtrfsNode<'static>>,
     pub key: Key,
+
     /// The directories and names that the node was found under, which the
     /// watches of those directories hear of its changes by.
     names: RefCell<Vec<(Key, String)>>,
@@ -89,6 +93,7 @@ pub struct Fs {
     /// Whether the top-level subvolume holds `@system`.
     pub system_layout: bool,
     opens: RefCell<BTreeMap<Key, Weak<Open>>>,
+
     /// The directories that tokens name, by the token's object ID.
     pub(crate) tokens: RefCell<BTreeMap<u64, Rc<Open>>>,
     /// The nodes and rights of the connections being served, by the
@@ -99,6 +104,7 @@ pub struct Fs {
     /// The files that clients have memory objects of.
     pub shares: Shares,
     next_owner: Cell<u64>,
+
     pub read_only: bool,
     /// The partition, and whether its `cache` property is
     /// `quick-disconnect` (MIKSPEC-0025.R33), which has every change
@@ -109,6 +115,7 @@ pub struct Fs {
     /// The label of the primary superblock, which `QueryFilesystem`
     /// reports.
     label: String,
+
     /// The `partition_guid` of the partition, which `QueryFilesystem`
     /// reports as the file system's ID.
     pub id: String,
@@ -130,6 +137,7 @@ pub fn error(errno: i32) -> Error {
         28 | 122 => Error::NoSpace,
         30 => Error::ReadOnly,
         1 | 13 => Error::AccessDenied,
+
         22 => Error::Invalid,
         36 => Error::NameTooLong,
         18 => Error::CrossDevice,
@@ -172,6 +180,7 @@ pub fn attributes(a: &BtrfsAttributes) -> Attributes {
         owner: a.owner,
         size: a.size,
         allocated: a.allocated,
+
         links: a.links,
         inode: a.inode,
         created: utc(a.created),
@@ -195,6 +204,7 @@ impl Fs {
         spawner: Spawner,
     ) -> Result<Fs, Error> {
         let node = mount.root().map_err(error)?;
+
         let key = key(&node)?;
         let root = Rc::new(Open::new(Arc::new(node), key));
         let mut opens = BTreeMap::from([(key, Rc::downgrade(&root))]);
@@ -203,12 +213,14 @@ impl Fs {
             Some(name) => Some(named_version(&root.node, name).ok_or(Error::NotFound)?),
             None => current_version(&root.node),
         };
+
         let booted = version.map(|node| {
             let booted = Rc::new(Open::new(Arc::new(node.0), node.1));
             booted.names.borrow_mut().push((key, String::from(BOOTED)));
             opens.insert(booted.key, Rc::downgrade(&booted));
             booted
         });
+
         Ok(Fs {
             mount,
             root,
@@ -219,6 +231,7 @@ impl Fs {
             connections: RefCell::new(BTreeMap::new()),
             watches: Watches::default(),
             shares: Shares::default(),
+
             next_owner: Cell::new(1),
             read_only,
             disk,
@@ -264,6 +277,7 @@ impl Fs {
         name: &str,
     ) -> Rc<Open> {
         let mut opens = self.opens.borrow_mut();
+
         let open = match opens.get(&key).and_then(Weak::upgrade) {
             Some(open) => open,
             None => {
@@ -272,6 +286,7 @@ impl Fs {
                 open
             }
         };
+
         drop(opens);
         let mut names = open.names.borrow_mut();
         if !names.iter().any(|(d, n)| *d == dir && n == name) {
@@ -298,6 +313,7 @@ impl Fs {
     pub fn renamed(&self, dir: Key, name: &str, to: Option<(Key, &str)>) {
         for open in self.opens.borrow().values().filter_map(Weak::upgrade) {
             let mut names = open.names.borrow_mut();
+
             if let Some(at) = names.iter().position(|(d, n)| *d == dir && n == name) {
                 match to {
                     Some((d, n)) => names[at] = (d, String::from(n)),
@@ -334,12 +350,14 @@ impl Fs {
         // Known from now on, before the task runs, so that a request
         // that follows the one that made the connection finds it.
         let id = koids(end.handle()).map(|(id, _)| id);
+
         if let Some(id) = id {
             let connection = (open.clone(), rights);
             self.connections.borrow_mut().insert(id, connection);
         }
         let fs = self.clone();
         let task = node::serve(self.clone(), end, open, rights, subject, append, folded);
+
         self.spawner.spawn(async move {
             task.await;
             if let Some(id) = id {
@@ -357,6 +375,7 @@ impl Fs {
         if result.is_err() || !self.quick_disconnect {
             return result;
         }
+
         let mount = self.mount;
         blocking(&self.reactor, move || mount.sync())
             .await
@@ -373,6 +392,7 @@ impl Fs {
     pub fn write_out(&self) {
         // Requests that wait for a new channel to the partition fail now.
         self.disk.fail();
+
         work::wait_idle();
         self.shares.harvest();
         let _ = self.mount.sync();
@@ -404,6 +424,7 @@ impl Fs {
     /// What `QueryFilesystem` reports.
     pub fn info(&self) -> Result<FilesystemInfo, Error> {
         let statfs = self.mount.statfs().map_err(error)?;
+
         Ok(FilesystemInfo {
             r#type: "btrfs".into(),
             block_size: statfs.block_size as u32,
@@ -436,6 +457,7 @@ fn current_version(root: &BtrfsNode<'static>) -> Option<(BtrfsNode<'static>, Key
     let current = system.lookup(CURRENT).ok()?;
     let mut target = [0u8; 256];
     let len = current.read_link(&mut target).ok()?;
+
     let name = &target[..len];
     if name.is_empty() || name.contains(&b'/') {
         return None;
@@ -455,6 +477,7 @@ fn named_version(root: &BtrfsNode<'static>, name: &str) -> Option<(BtrfsNode<'st
         return None;
     }
     let system = root.lookup(SYSTEM).ok()?;
+
     let version = system.lookup(name.as_bytes()).ok()?;
     let a = version.attributes().ok()?;
     let own = a.mode & MODE_TYPE == MODE_DIRECTORY
@@ -485,6 +508,7 @@ pub async fn serve_provider(fs: Rc<Fs>, end: ServerEnd<Provider>) {
 /// `READ_ONLY`.
 async fn serve_filesystem(fs: Rc<Fs>, end: ServerEnd<Filesystem>) {
     let server = FilesystemAsyncServer::new(end, fs.reactor.clone());
+
     while let Ok(request) = server.next().await {
         let s = server.server();
         let _ = match request {
@@ -496,6 +520,7 @@ async fn serve_filesystem(fs: Rc<Fs>, end: ServerEnd<Filesystem>) {
                     r.reply(s, Ok(FilesystemGetRootResponse {}))
                 }
             }
+
             FilesystemRequest::QueryFilesystem(_, r) => r.reply(
                 s,
                 fs.info()
@@ -524,6 +549,7 @@ fn superblock_label(disk: &Disk) -> String {
     if !disk.read(SUPERBLOCK, &mut superblock) || &superblock[MAGIC_AT..MAGIC_AT + 8] != MAGIC {
         return String::new();
     }
+
     let raw = &superblock[LABEL_AT..LABEL_AT + LABEL_SIZE];
     let len = raw.iter().position(|&b| b == 0).unwrap_or(LABEL_SIZE);
     let label = String::from_utf8_lossy(&raw[..len]);

@@ -44,18 +44,21 @@ pub enum Error {
     NotElf,
     /// An `ET_EXEC` image, or another type that is not `ET_DYN`.
     NotPositionIndependent,
+
     /// A program header or segment that lies outside the file.
     OutsideFile,
     /// A loadable segment that is both writable and executable.
     WriteExecute,
     /// Loadable segments that overlap.
     Overlap,
+
     /// A `PT_INTERP` other than `INTERPRETER`.
     Interpreter,
     /// No note with the image's ABI levels.
     NoAbiNote,
     /// A minimum ABI level above `ABI_LEVEL`.
     AbiLevel,
+
     /// A segment that cannot be mapped from the file as it is: one whose
     /// file offset and address differ within a page, that is larger in
     /// the file than in memory, or that has no `PF_W` but is larger in
@@ -86,6 +89,7 @@ pub struct Loaded<'a> {
     pub entry: u64,
     /// The address of the program headers in the process.
     pub phdr: u64,
+
     pub phnum: u32,
     /// The dynamic linker the image names, if any.
     pub interpreter: Option<&'a [u8]>,
@@ -143,16 +147,19 @@ fn headers(file: &[u8]) -> Result<impl Iterator<Item = &[u8; PHDR_SIZE]>, Error>
     {
         return Err(Error::NotElf);
     }
+
     let kind = u16_at(file, 16);
     if kind != ET_DYN {
         return Err(Error::NotPositionIndependent);
     }
+
     let phoff = u64_at(file, 32);
     let phentsize = usize::from(u16_at(file, 54));
     let phnum = usize::from(u16_at(file, 56));
     if phentsize != PHDR_SIZE {
         return Err(Error::NotElf);
     }
+
     let start = usize::try_from(phoff).map_err(|_| Error::OutsideFile)?;
     let table = start
         .checked_add(phnum * PHDR_SIZE)
@@ -169,6 +176,7 @@ type Segments = [Option<Segment>; 16];
 /// `PT_NOTE` segment's bytes, if they hold them.
 fn abi_levels(notes: &[u8]) -> Option<(u32, u32)> {
     let mut at = 0;
+
     while at + 12 <= notes.len() {
         let (namesz, descsz) = (u32_at(notes, at) as usize, u32_at(notes, at + 4) as usize);
         let kind = u32_at(notes, at + 8);
@@ -178,6 +186,7 @@ fn abi_levels(notes: &[u8]) -> Option<(u32, u32)> {
         if next > notes.len() {
             return None;
         }
+
         if kind == NT_MIKROS_ABI && &notes[name..name + namesz] == ABI_NOTE_NAME && descsz == 8 {
             return Some((u32_at(notes, desc), u32_at(notes, desc + 4)));
         }
@@ -191,6 +200,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
     let mut count = 0;
     let mut interpreter = None;
     let mut abi = None;
+
     for p in headers(file)? {
         let (kind, flags) = (u32_at(p, 0), u32_at(p, 4));
         let (offset, vaddr) = (u64_at(p, 8), u64_at(p, 16));
@@ -198,6 +208,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
         let in_file = offset
             .checked_add(filesz)
             .is_some_and(|end| end <= file.len() as u64);
+
         if kind == PT_INTERP {
             if !in_file {
                 return Err(Error::OutsideFile);
@@ -208,6 +219,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
                 _ => return Err(Error::Interpreter),
             }
         }
+
         if kind == PT_NOTE && in_file && abi.is_none() {
             abi = abi_levels(&file[offset as usize..(offset + filesz) as usize]);
         }
@@ -217,6 +229,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
         if !in_file {
             return Err(Error::OutsideFile);
         }
+
         if flags & PF_W != 0 && flags & PF_X != 0 {
             return Err(Error::WriteExecute);
         }
@@ -224,6 +237,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
         if misaligned || filesz > memsz || (flags & PF_W == 0 && memsz > filesz) {
             return Err(Error::Unmappable);
         }
+
         vaddr.checked_add(memsz).ok_or(Error::Unmappable)?;
         let segment = Segment {
             flags,
@@ -232,6 +246,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
             filesz,
             memsz,
         };
+
         for other in found.iter().flatten() {
             let other: &Segment = other;
             if vaddr < other.vaddr + other.memsz && other.vaddr < vaddr + memsz {
@@ -241,6 +256,7 @@ fn segments(file: &[u8]) -> Result<(Segments, Option<&[u8]>), Error> {
         *found.get_mut(count).ok_or(Error::Unmappable)? = Some(segment);
         count += 1;
     }
+
     if count == 0 {
         return Err(Error::Unmappable);
     }
@@ -263,6 +279,7 @@ fn place(
 ) -> Result<(), Error> {
     // SAFETY: the call takes no pointers.
     check(unsafe { sys::vm_unmap(process, addr, len) })?;
+
     let mut at = 0;
     // SAFETY: the out pointer is valid for the call.
     check(unsafe { sys::vm_map(process, perms | SPECIFIC, addr, mem, offset, len, &mut at) })
@@ -300,6 +317,7 @@ fn map_segment(process: Handle, image: &Image, base: u64, s: &Segment) -> Result
         perms |= PERM_EXECUTE;
     }
     let start = page_down(s.vaddr);
+
     let file_offset = page_down(s.offset);
     if s.flags & PF_W == 0 {
         let len = page_up(s.vaddr + s.filesz)? - start;
@@ -309,12 +327,14 @@ fn map_segment(process: Handle, image: &Image, base: u64, s: &Segment) -> Result
     let file_end = s.vaddr + s.filesz;
     let file_pages = page_up(file_end)? - start;
     let end = page_up(s.vaddr + s.memsz)?;
+
     if s.filesz > 0 {
         let mem = (image.private)(file_offset, file_pages)?;
         // The bytes after the segment's file part on its last page come
         // from the file but must read as zero.
         let tail = start + file_pages - file_end;
         let zeros = [0u8; PAGE_SIZE as usize];
+
         // SAFETY: the pointer and length lie inside `zeros`.
         let status = unsafe { sys::mem_write(mem, file_end - start, zeros.as_ptr(), tail) };
         let placed =
@@ -322,6 +342,7 @@ fn map_segment(process: Handle, image: &Image, base: u64, s: &Segment) -> Result
         close(mem);
         placed?;
     }
+
     let zero_start = start + if s.filesz > 0 { file_pages } else { 0 };
     if end > zero_start {
         let mem = anonymous(end - zero_start)?;
@@ -343,6 +364,7 @@ pub fn load<'a>(process: Handle, image: &Image<'a>) -> Result<Loaded<'a>, Error>
         high = high.max(page_up(s.vaddr + s.memsz)?);
     }
     let at = reserve(process, high - low)?;
+
     let base = at - low;
     for s in segments() {
         map_segment(process, image, base, s)?;
@@ -355,6 +377,7 @@ pub fn load<'a>(process: Handle, image: &Image<'a>) -> Result<Loaded<'a>, Error>
             phdr = Some(u64_at(p, 16));
         }
     }
+
     let phdr = phdr.or_else(|| {
         segments()
             .find(|s| (s.offset..s.offset + s.filesz).contains(&phoff))
@@ -367,6 +390,7 @@ pub fn load<'a>(process: Handle, image: &Image<'a>) -> Result<Loaded<'a>, Error>
         }
         None => None,
     };
+
     Ok(Loaded {
         base,
         entry: base + u64_at(file, 24),
@@ -389,6 +413,7 @@ pub fn is_dynamic(file: &[u8]) -> Result<bool, Error> {
 pub fn stack(process: Handle) -> Result<u64, Error> {
     let at = reserve(process, STACK_SIZE + PAGE_SIZE)?;
     let mem = anonymous(STACK_SIZE)?;
+
     let placed = place(
         process,
         PERM_READ | PERM_WRITE,

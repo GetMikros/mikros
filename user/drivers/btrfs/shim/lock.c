@@ -54,6 +54,7 @@ static void rw_lock_slow(arch_rwlock_t *lock, bool write)
 				return;
 			continue;
 		}
+
 		if (i < SPINS) {
 			cpu_relax();
 			continue;

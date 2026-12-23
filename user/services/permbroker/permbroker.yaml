@@ -6,9 +6,19 @@ start: boot
 # To reach the root file system and the temporary file system, where the
 # broker keeps its grants.
 # To kill a service that does not confirm a revocation in time.
-permissions: [system.filesystems.mount, system.processes.control]
+# To tell whether a process that it answered still runs, whichever its user.
+permissions:
+  - system.filesystems.mount
+  - system.processes.control
+  - system.processes.read
 provides:
   - protocol: mikros.permissions.Broker
   # The numbers of app IDs, for every process; Number needs
   # system.permissions.read, which the broker checks.
   - protocol: mikros.permissions.AppNumbers
+  # Questions about the caller's own permissions, for every process
+  # (MIKSPEC-0094.R5).
+  - protocol: mikros.permissions.Permissions
+  # The grants of manifests and grant lists (MIKSPEC-0037.R65); List needs
+  # system.grants.manage, which the broker checks.
+  - protocol: mikros.permissions.SystemGrants

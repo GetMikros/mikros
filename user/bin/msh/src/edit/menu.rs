@@ -27,6 +27,7 @@ pub fn common_prefix<'a>(texts: impl IntoIterator<Item = &'a str>) -> String {
         return String::new();
     };
     let mut len = first.len();
+
     for text in texts {
         len = first
             .char_indices()
@@ -56,6 +57,7 @@ impl Menu {
         if n == 0 {
             return;
         }
+
         let next = match self.selected {
             None if step >= 0 => 0,
             None => n - 1,
@@ -75,6 +77,7 @@ impl Menu {
         if self.candidates.is_empty() {
             return Vec::new();
         }
+
         let cells: Vec<(String, String)> = self
             .candidates
             .iter()
@@ -86,6 +89,7 @@ impl Menu {
                 (c.display.clone(), description)
             })
             .collect();
+
         let widest = cells
             .iter()
             .map(|(d, e)| visible(d).chars().count() + e.chars().count())
@@ -98,10 +102,12 @@ impl Menu {
         let shown = total.min(height);
         // The rows shown start so that the selected one is among them.
         let selected_row = self.selected.map_or(0, |s| s / self.columns);
+
         let first = selected_row.saturating_sub(shown - 1).min(total - shown);
         let mut rows = Vec::new();
         for row in first..first + shown {
             let mut line = String::new();
+
             for column in 0..self.columns {
                 let at = row * self.columns + column;
                 let Some((display, description)) = cells.get(at) else {
@@ -111,6 +117,7 @@ impl Menu {
                 let pad = " ".repeat(cell.saturating_sub(used));
                 let on = self.selected == Some(at);
                 line.push_str(if on { REVERSE } else { "" });
+
                 line.push_str(display);
                 line.push_str(NORMAL);
                 line.push_str(dim);
@@ -120,6 +127,7 @@ impl Menu {
             }
             rows.push(line.trim_end().to_owned());
         }
+
         if shown < total {
             let more = total - shown;
             rows.push(format!("{dim}…and {more} more rows{NORMAL}"));
@@ -159,6 +167,7 @@ mod tests {
         m.select(1);
         assert_eq!(m.selected, Some(0));
         m.select(-1);
+
         assert_eq!(m.selected, Some(2));
         m.select(1);
         assert_eq!(m.chosen().map(|c| c.text.as_str()), Some("a"));
@@ -176,6 +185,7 @@ mod tests {
         assert_eq!(m.columns, 2);
         assert_eq!(rows.len(), 3);
         assert_eq!(visible(&rows[0]), "one  (1)  two");
+
         assert_eq!(visible(&rows[2]), "five");
         m.selected = Some(4);
         let rows = m.rows(25, 2, "\x1b[90m");

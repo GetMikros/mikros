@@ -56,6 +56,7 @@ fn boot_info(info: *const u8) -> BootInfo {
 #[unsafe(no_mangle)]
 extern "sysv64" fn _start(info: *const u8) -> ! {
     serial::init();
+
     log!(
         Info,
         "Mikros kernel {} ({} build)",
@@ -66,6 +67,7 @@ extern "sysv64" fn _start(info: *const u8) -> ! {
         let r = core::arch::x86_64::__cpuid_count(leaf, subleaf);
         [r.eax, r.ebx, r.ecx, r.edx]
     });
+
     if leaves.missing().next().is_some() {
         panic!("missing CPU features: {}", Missing(&leaves));
     }
@@ -73,6 +75,7 @@ extern "sysv64" fn _start(info: *const u8) -> ! {
     crate::percpu::init();
     crate::context::init();
     let info = boot_info(info);
+
     log!(
         Info,
         "boot protocol {}.{}, {} memory map entries",
@@ -97,6 +100,7 @@ pub fn early_setup(info: &mut BootInfo) {
     let ist = || space::new_stack(gdt::IST_STACK_SIZE);
     gdt::init(ist(), ist(), ist(), ist());
     crate::idt::init();
+
     // A framebuffer that fails the checks is treated as absent from here
     // on: no console, no panic screen and nothing for init.
     if info.flags & flags::FRAMEBUFFER_PRESENT != 0
@@ -106,6 +110,7 @@ pub fn early_setup(info: &mut BootInfo) {
         log!(Warning, "not using the framebuffer: {e}");
         info.flags &= !flags::FRAMEBUFFER_PRESENT;
     }
+
     crate::console::init(info);
     crate::reserved::init(info);
     crate::syscall::init();

@@ -44,6 +44,7 @@ pub fn main() -> ExitCode {
     }
     let is_folder = |p: &Path| fs::metadata(p).is_ok_and(|m| m.is_dir());
     let plan = copying::plan(&run.operands, run.value("-t"), run.has("-T"), &is_folder);
+
     let pairs = match plan {
         Ok(pairs) => pairs,
         Err(Refused::Invalid(why)) => {
@@ -55,12 +56,14 @@ pub fn main() -> ExitCode {
             return ExitCode::from(FAILURE);
         }
     };
+
     let mut copier = Copier {
         run: &run,
         options: Options::of(&run),
         paint: Paint::stdout(&run),
         failed: false,
     };
+
     for pair in pairs {
         match pair {
             Ok((source, destination)) => copier.top(&source, &destination),
@@ -89,6 +92,7 @@ impl Copier<'_> {
             Ok(m) => m,
             Err(e) => return self.fail(&format!("cannot access {}: {e}", source.display())),
         };
+
         if metadata.is_dir()
             && let (Ok(from), Some(to)) = (fs::canonicalize(source), resolved(destination))
             && copying::within(&from, &to)
@@ -108,6 +112,7 @@ impl Copier<'_> {
         if metadata.is_dir() {
             return self.folder(source, destination, metadata, there.as_ref());
         }
+
         if let Some(there) = &there {
             if fs::metadata(destination)
                 .is_ok_and(|d| d.dev() == metadata.dev() && d.ino() == metadata.ino())
@@ -119,6 +124,7 @@ impl Copier<'_> {
                 let d = destination.display();
                 return self.fail(&format!("cannot replace the folder {d} with a file"));
             }
+
             if self.options.update
                 && !copying::newer(
                     (metadata.mtime(), metadata.mtime_nsec()),
@@ -127,12 +133,14 @@ impl Copier<'_> {
             {
                 return;
             }
+
             match self.options.clobber {
                 Clobber::Never => return,
                 Clobber::Ask if !ask(&format!("overwrite {}", destination.display())) => return,
                 _ => {}
             }
         }
+
         let kind = metadata.file_type();
         let replace = self.options.force || self.options.clobber == Clobber::Ask;
         let made = match self.options.make {
@@ -141,12 +149,14 @@ impl Copier<'_> {
             Make::Hard => self.replacing(there.is_some() && replace, destination, || {
                 fs::hard_link(source, destination)
             }),
+
             Make::Symbolic => {
                 let target = std::path::absolute(source).unwrap_or_else(|_| source.into());
                 self.replacing(there.is_some() && replace, destination, || {
                     std::os::unix::fs::symlink(&target, destination)
                 })
             }
+
             Make::Copy if kind.is_symlink() => self.link(source, destination, there.is_some()),
             Make::Copy if kind.is_file() => self.file(source, destination, metadata),
             Make::Copy => Err(format!(
@@ -154,6 +164,7 @@ impl Copier<'_> {
                 source.display()
             )),
         };
+
         match made {
             Ok(()) => {
                 if self.options.preserve && self.options.make == Make::Copy {
@@ -174,6 +185,7 @@ impl Copier<'_> {
         make: impl Fn() -> io::Result<()>,
     ) -> Result<(), String> {
         let shown = destination.display();
+
         if remove {
             fs::remove_file(destination).map_err(|e| format!("cannot remove {shown}: {e}"))?;
         }
@@ -194,6 +206,7 @@ impl Copier<'_> {
     fn file(&self, source: &Path, destination: &Path, metadata: &Metadata) -> Result<(), String> {
         let (s, d) = (source.display(), destination.display());
         let mut from = File::open(source).map_err(|e| format!("cannot open {s}: {e}"))?;
+
         let open = || {
             OpenOptions::new()
                 .write(true)
@@ -202,6 +215,7 @@ impl Copier<'_> {
                 .mode(metadata.mode() & 0o777)
                 .open(destination)
         };
+
         let mut to = match open() {
             Err(_) if self.options.force && fs::symlink_metadata(destination).is_ok() => {
                 fs::remove_file(destination).map_err(|e| format!("cannot remove {d}: {e}"))?;
@@ -210,11 +224,13 @@ impl Copier<'_> {
             other => other,
         }
         .map_err(|e| format!("cannot create {d}: {e}"))?;
+
         let length = metadata.len();
         if self.options.reflink != Reflink::Never && length > 0 {
             let shared = node::node(&to).map_err(|_| "Io".to_string()).and_then(|n| {
                 node::clone_range(&n, &from, 0, 0, length).map_err(|e| format!("{e:?}"))
             });
+
             match shared {
                 Ok(()) => return Ok(()),
                 Err(e) if self.options.reflink == Reflink::Always => {
@@ -223,6 +239,7 @@ impl Copier<'_> {
                 Err(_) => {}
             }
         }
+
         io::copy(&mut from, &mut to).map_err(|e| format!("cannot copy {s} to {d}: {e}"))?;
         Ok(())
     }
@@ -239,6 +256,7 @@ impl Copier<'_> {
         if !self.options.recursive {
             return self.fail(&format!("cannot copy the folder {s} without -r"));
         }
+
         match there {
             Some(there) if !there.is_dir() => {
                 return self.fail(&format!("cannot replace {d}, not a folder, with a folder"));
@@ -251,6 +269,7 @@ impl Copier<'_> {
                 self.tell(source, destination);
             }
         }
+
         let entries = match fs::read_dir(source) {
             Ok(entries) => entries,
             Err(e) => return self.fail(&format!("cannot open the folder {s}: {e}")),
@@ -262,6 +281,7 @@ impl Copier<'_> {
                 Err(e) => self.fail(&format!("cannot read the folder {s}: {e}")),
             }
         }
+
         names.sort();
         for name in names {
             let from = source.join(&name);
@@ -280,11 +300,13 @@ impl Copier<'_> {
     fn keep(&mut self, metadata: &Metadata, source: &Path, destination: &Path) {
         let d = destination.display();
         let link = metadata.file_type().is_symlink();
+
         if !link {
             let mode = fs::Permissions::from_mode(metadata.mode() & 0o7777);
             if let Err(e) = fs::set_permissions(destination, mode) {
                 self.fail(&format!("cannot keep the mode of {d}: {e}"));
             }
+
             match acls(source, destination, metadata.is_dir()) {
                 Ok(()) => {}
                 Err(why) if why == NOT_AUTHORIZED => self.fail(NOT_AUTHORIZED),
@@ -293,6 +315,7 @@ impl Copier<'_> {
                 )),
             }
         }
+
         if let Err(e) = times(destination, metadata, link) {
             self.fail(&format!("cannot keep the times of {d}: {e}"));
         }
@@ -313,6 +336,7 @@ fn resolved(path: &Path) -> Option<PathBuf> {
     if let Ok(path) = fs::canonicalize(path) {
         return Some(path);
     }
+
     let name = path.file_name()?;
     let folder = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
@@ -331,6 +355,7 @@ const NOT_AUTHORIZED: &str = "not authorized";
 fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
     let from = node::open(source, true).map_err(|e| e.to_string())?;
     let to = node::open(destination, true).map_err(|e| e.to_string())?;
+
     for default in [false, true] {
         if default && !folder {
             continue;
@@ -343,6 +368,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
         if default && entries.is_empty() {
             continue;
         }
+
         let extended = node::extended(&entries);
         match to.set_acl(default, entries, FOREVER) {
             Ok(Ok(_)) => {}
@@ -350,6 +376,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
             // The file system asked for an administrator, who did not
             // allow it (MIKSPEC-0098.R64).
             Ok(Err(e)) if format!("{e:?}") == "AccessDenied" => return Err(NOT_AUTHORIZED.into()),
+
             Ok(Err(e)) => return Err(format!("{e:?}")),
             Err(e) => return Err(format!("{e:?}")),
         }
@@ -362,6 +389,7 @@ fn acls(source: &Path, destination: &Path, folder: bool) -> Result<(), String> {
 fn times(path: &Path, metadata: &Metadata, link: bool) -> io::Result<()> {
     let path = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+
     let times = [
         Timespec {
             sec: metadata.atime(),
@@ -372,6 +400,7 @@ fn times(path: &Path, metadata: &Metadata, link: bool) -> io::Result<()> {
             nsec: metadata.mtime_nsec(),
         },
     ];
+
     let flags = if link { AT_SYMLINK_NOFOLLOW } else { 0 };
     // SAFETY: the path is NUL-terminated and the times are two timespecs.
     match unsafe { utimensat(AT_FDCWD, path.as_ptr(), times.as_ptr(), flags) } {

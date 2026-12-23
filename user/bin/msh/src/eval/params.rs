@@ -10,11 +10,13 @@ use crate::value::Value;
 /// The literal `text` is, if it is one.
 fn literal(text: &str) -> Option<Literal> {
     let block = parse(&format!("let x = {text}")).ok()?;
+
     match &block.statements.first()?.kind {
         StatementKind::Let {
             value: Expr::Literal(l),
             ..
         } => Some(l.clone()),
+
         StatementKind::Let {
             value: Expr::Unary(_, inner),
             ..
@@ -31,6 +33,7 @@ fn literal(text: &str) -> Option<Literal> {
 /// one; paths, folders, files and commands are taken as text.
 pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
     let parsed = || literal(text).map(|l| Value::from(&l));
+
     match kind {
         ParamType::String
         | ParamType::Path
@@ -39,6 +42,7 @@ pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
         | ParamType::Command
         | ParamType::Thing(_)
         | ParamType::From(_) => Some(Value::String(text.into())),
+
         ParamType::Choices(words) => words
             .iter()
             .any(|w| w == text)
@@ -48,6 +52,7 @@ pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
             "false" => Some(Value::Bool(false)),
             _ => None,
         },
+
         ParamType::Int => parsed().filter(|v| matches!(v, Value::Int(_))),
         ParamType::Float => match parsed()? {
             Value::Int(n) => Some(Value::Float(n as f64)),
@@ -57,6 +62,7 @@ pub fn typed(kind: &ParamType, text: &str) -> Option<Value> {
         ParamType::Size => parsed().filter(|v| matches!(v, Value::Size(_))),
         ParamType::Duration => parsed().filter(|v| matches!(v, Value::Duration(_))),
         ParamType::Date => parsed().filter(|v| matches!(v, Value::Date(_))),
+
         ParamType::List => Some(Value::List(
             text.split(',')
                 .filter(|s| !s.is_empty())
@@ -79,14 +85,17 @@ impl<S: System> Shell<S> {
                 _ => None,
             })
             .collect();
+
         let mut given: Vec<(String, Value)> = Vec::new();
         let mut rest = Vec::new();
         let mut args = args.iter();
+
         while let Some(arg) = args.next() {
             let Some(option) = arg.strip_prefix("--").filter(|o| !o.is_empty()) else {
                 rest.push(Value::String(arg.clone()));
                 continue;
             };
+
             let (name, inline) = match option.split_once('=') {
                 Some((n, v)) => (n, Some(v.to_owned())),
                 None => (option, None),
@@ -95,6 +104,7 @@ impl<S: System> Shell<S> {
                 .iter()
                 .find(|p| p.name == name)
                 .ok_or_else(|| self.fail(format!("the script has no option `--{name}`")))?;
+
             let text = match (inline, &param.kind) {
                 (Some(v), _) => v,
                 (None, ParamType::Bool) => "true".into(),
@@ -103,6 +113,7 @@ impl<S: System> Shell<S> {
                     .cloned()
                     .ok_or_else(|| self.fail(format!("the option `--{name}` needs a value")))?,
             };
+
             let value = typed(&param.kind, &text).ok_or_else(|| {
                 let kind = param.kind.written();
                 self.fail(format!(
@@ -111,6 +122,7 @@ impl<S: System> Shell<S> {
             })?;
             given.push((name.to_owned(), value));
         }
+
         for param in params {
             let value = match given.iter().position(|(n, _)| *n == param.name) {
                 Some(at) => given.remove(at).1,
@@ -123,6 +135,7 @@ impl<S: System> Shell<S> {
             };
             self.set_global(&param.name, value);
         }
+
         self.set_global("args", Value::List(rest));
         Ok(())
     }
@@ -144,6 +157,7 @@ mod tests {
             Err(Flow::Error(f)) => return Err(f.message),
             Err(other) => panic!("{other:?}"),
         }
+
         Ok(["count", "big", "fast", "args"]
             .iter()
             .map(|n| s.lookup(n).map_or_else(|| "-".into(), scalar_text))
@@ -174,6 +188,7 @@ mod tests {
             options(SCRIPT, &["--count", "1", "--x", "1"]).unwrap_err(),
             "the script has no option `--x`"
         );
+
         assert_eq!(
             options(SCRIPT, &["--count", "many"]).unwrap_err(),
             "the option `--count` takes a int, not `many`"
@@ -194,6 +209,7 @@ mod tests {
             options(script, &["--count", "two", "--big", "src", "--fast", "cat"]).unwrap(),
             ["two", "src", "cat", "[]"]
         );
+
         assert_eq!(
             options(script, &["--count", "three"]).unwrap_err(),
             "the option `--count` takes a [one two], not `three`"

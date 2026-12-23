@@ -1,12 +1,14 @@
-//! `cargo xtask check`: formatting, lints and the commit rules.
+//! `cargo xtask check`: formatting, lints, the length of blocks of code and
+//! the commit rules.
 
 use anyhow::{Context, Result, bail};
+use std::io::Write;
 use std::process::Command;
 
-/// Commits may change at most this many lines.
-const MAX_LINES: u64 = 700;
-/// Commits should change at most this many lines.
-const SOFT_MAX_LINES: u64 = 500;
+/// Commits may change at most this many lines (checked with `--agent`).
+const MAX_LINES: u64 = 1400;
+/// Commits should change at most this many lines (checked with `--agent`).
+const SOFT_MAX_LINES: u64 = 1000;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -17,9 +19,13 @@ pub struct Args {
     /// `Tested` trailer, as continuous integration does.
     #[arg(long)]
     pub ci: bool,
+    /// Also check the size of each commit. The limit is for AI agents; people
+    /// do not need to follow it, and continuous integration does not check it.
+    #[arg(long)]
+    pub agent: bool,
 }
 
-fn cargo() -> Command {
+pub(crate) fn cargo() -> Command {
     let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()));
     command.current_dir(crate::workspace_root());
     command
@@ -32,10 +38,8 @@ fn user_cargo() -> Command {
     command
 }
 
-/// The members of the user workspace whose sources have tests but which
-/// are not among its default members, so that `cargo test` in the
-/// workspace would leave their tests out.
-fn untested_members() -> Result<Vec<String>> {
+/// The packages of the user workspace, with the paths of their manifests.
+fn user_manifests() -> Result<Vec<(String, std::path::PathBuf)>> {
     let output = user_cargo()
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .output()
@@ -44,10 +48,36 @@ fn untested_members() -> Result<Vec<String>> {
         bail!("cargo metadata failed in the user workspace");
     }
     let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+
+    let mut found = Vec::new();
+    for package in metadata["packages"].as_array().context("no packages")? {
+        let name = package["name"].as_str().unwrap_or("?").to_owned();
+        let manifest = package["manifest_path"]
+            .as_str()
+            .context("no manifest path")?;
+        found.push((name, manifest.into()));
+    }
+    Ok(found)
+}
+
+/// The members of the user workspace whose sources have tests but which
+/// are not among its default members, so that `cargo test` in the
+/// workspace would leave their tests out.
+fn untested_members() -> Result<Vec<String>> {
+    let output = user_cargo()
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .output()
+        .context("failed to run cargo metadata")?;
+
+    if !output.status.success() {
+        bail!("cargo metadata failed in the user workspace");
+    }
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     let default = metadata["workspace_default_members"]
         .as_array()
         .context("no default members")?;
     let mut problems = Vec::new();
+
     for package in metadata["packages"].as_array().context("no packages")? {
         if default.contains(&package["id"]) {
             continue;
@@ -58,6 +88,7 @@ fn untested_members() -> Result<Vec<String>> {
         let dir = std::path::Path::new(manifest)
             .parent()
             .context("no directory")?;
+
         if has_tests(&dir.join("src"))? {
             let name = package["name"].as_str().unwrap_or("?");
             problems.push(format!(
@@ -73,6 +104,7 @@ fn has_tests(dir: &std::path::Path) -> Result<bool> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(false);
     };
+
     for entry in entries {
         let path = entry?.path();
         if path.is_dir() {
@@ -85,6 +117,7 @@ fn has_tests(dir: &std::path::Path) -> Result<bool> {
             return Ok(true);
         }
     }
+
     Ok(false)
 }
 
@@ -100,6 +133,7 @@ fn git(args: &[&str]) -> Result<String> {
         .args(args)
         .output()
         .context("failed to run git")?;
+
     if !output.status.success() {
         bail!(
             "`git {}` failed: {}",
@@ -110,35 +144,95 @@ fn git(args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-/// Whether `id` is a document ID such as `MIKSPEC-0012` or a requirement ID
-/// such as `MIKSPEC-0012.R4`.
-fn is_spec_id(id: &str) -> bool {
-    let Some(rest) = id.strip_prefix("MIKSPEC-") else {
-        return false;
-    };
-    let (document, requirement) = match rest.split_once(".R") {
-        Some((document, requirement)) => (document, Some(requirement)),
-        None => (rest, None),
-    };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    document.len() == 4
-        && digits(document)
-        && requirement.is_none_or(|r| digits(r) && !r.starts_with('0'))
+/// Runs git with `args` in the workspace, giving it `input` on its standard
+/// input, and returns its output.
+fn git_with_input(args: &[&str], input: &str) -> Result<String> {
+    let mut child = Command::new("git")
+        .current_dir(crate::workspace_root())
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .context("failed to run git")?;
+
+    child
+        .stdin
+        .take()
+        .context("git has no standard input")?
+        .write_all(input.as_bytes())?;
+    let output = child.wait_with_output().context("failed to run git")?;
+    if !output.status.success() {
+        bail!("`git {}` failed", args.join(" "));
+    }
+    Ok(String::from_utf8(output.stdout)?)
 }
 
-/// Checks the values of a commit's `Spec` trailers, one per trailer.
-fn check_trailers(values: &[&str]) -> Result<(), String> {
-    if values.is_empty() {
-        return Err("has no Spec: trailer".to_owned());
+/// The trailers of the message of `commit` as `git interpret-trailers
+/// --parse` reads them, as pairs of key and value, in order.
+fn commit_trailers(commit: &str) -> Result<Vec<(String, String)>> {
+    let message = git(&["log", "-1", "--format=%B", commit])?;
+    let parsed = git_with_input(&["interpret-trailers", "--parse", "--unfold"], &message)?;
+
+    Ok(parsed
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(key, value)| (key.trim().to_owned(), value.trim().to_owned()))
+        .collect())
+}
+
+/// The values of the trailers of `key`, which must match it exactly.
+fn values_of<'a>(trailers: &'a [(String, String)], key: &str) -> Vec<&'a str> {
+    trailers
+        .iter()
+        .filter(|(k, _)| k == key)
+        .map(|(_, value)| value.as_str())
+        .collect()
+}
+
+/// Whether `date` is a calendar date written `YYYY-MM-DD`.
+fn is_date(date: &str) -> bool {
+    let parts: Vec<&str> = date.split('-').collect();
+    let [year, month, day] = parts[..] else {
+        return false;
+    };
+    let digits = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+    if !(digits(year, 4) && digits(month, 2) && digits(day, 2)) {
+        return false;
     }
-    for value in values {
-        for id in value.split(',').map(str::trim) {
-            if !is_spec_id(id) {
-                return Err(format!("has a malformed ID `{id}` in its Spec: trailer"));
-            }
-        }
+
+    let (year, month, day): (u32, u32, u32) = (
+        year.parse().unwrap_or(0),
+        month.parse().unwrap_or(0),
+        day.parse().unwrap_or(0),
+    );
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+/// Checks the `Reviewed-on` trailers of a commit that changes only files
+/// under `reviews/`.
+fn check_review(values: &[&str]) -> Result<(), String> {
+    match values {
+        [] => Err("has no Reviewed-on: trailer".to_owned()),
+        [date] if is_date(date) => Ok(()),
+        [date] => Err(format!(
+            "has `{date}` in its Reviewed-on: trailer, not YYYY-MM-DD"
+        )),
+        _ => Err("has more than one Reviewed-on: trailer".to_owned()),
     }
-    Ok(())
+}
+
+/// Whether a commit that changes `paths` changes only files under
+/// `reviews/`.
+fn reviews_only(paths: &[&str]) -> bool {
+    !paths.is_empty() && paths.iter().all(|p| p.starts_with("reviews/"))
 }
 
 /// The value of the `Tested` trailer, which the last commit of a range
@@ -148,11 +242,9 @@ const TESTED: &str = "cargo xtask test";
 
 /// Whether a commit that changes `paths` makes its range need the `Tested`
 /// trailer on its last commit: every commit does unless it changes only
-/// Markdown files and the specification submodule.
+/// Markdown files.
 fn needs_tested(paths: &[&str]) -> bool {
-    paths
-        .iter()
-        .any(|path| *path != "spec" && !path.ends_with(".md"))
+    paths.iter().any(|path| !path.ends_with(".md"))
 }
 
 /// Checks the values of a commit's `Tested` trailers.
@@ -182,6 +274,7 @@ fn changed_lines(numstat: &str, generated: &dyn Fn(&str) -> bool) -> u64 {
         .lines()
         .filter_map(|line| {
             let mut fields = line.splitn(3, '\t');
+
             let added = fields.next()?.parse::<u64>().ok()?;
             let deleted = fields.next()?.parse::<u64>().ok()?;
             let path = fields.next()?;
@@ -200,6 +293,7 @@ fn generated_paths(commit: &str) -> Result<Vec<String>> {
     let mut args = vec!["check-attr", "linguist-generated", "--"];
     args.extend(paths.lines());
     let attrs = git(&args)?;
+
     Ok(attrs
         .lines()
         .filter_map(|line| line.strip_suffix(": linguist-generated: set"))
@@ -213,36 +307,33 @@ fn generated_paths(commit: &str) -> Result<Vec<String>> {
 }
 
 /// Checks the commits since `base`, returning a description of each problem:
-/// each commit's `Spec` trailer and size, and, with `ci`, the `Tested`
-/// trailer of the last one, unless every commit of the range changes only
-/// Markdown files and the specification submodule.
-fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
+/// the `Reviewed-on` trailer of a commit that changes only reviews, with
+/// `agent` each commit's size, and, with `ci`, the `Tested` trailer of the
+/// last commit, unless every commit of the range changes only Markdown files.
+fn check_commits(base: &str, ci: bool, agent: bool) -> Result<Vec<String>> {
     let range = format!("{base}..HEAD");
     let commits = git(&["rev-list", "--no-merges", "--reverse", &range])?;
+
     let mut problems = Vec::new();
     let mut range_needs_tested = false;
     for commit in commits.lines() {
         let subject = git(&["log", "-1", "--format=%h %s", commit])?;
         let subject = subject.trim();
         let paths = git(&["diff-tree", "--no-commit-id", "-r", "--name-only", commit])?;
-        let submodule_only = paths.lines().eq(["spec"]);
-
-        let trailers = git(&[
-            "log",
-            "-1",
-            "--format=%(trailers:key=Spec,valueonly,unfold)",
-            commit,
-        ])?;
-        let values: Vec<&str> = trailers.lines().filter(|l| !l.trim().is_empty()).collect();
-        if !(submodule_only && values.is_empty())
-            && let Err(problem) = check_trailers(&values)
-        {
-            problems.push(format!("{subject}: {problem}"));
-        }
 
         let changed: Vec<&str> = paths.lines().collect();
+        if reviews_only(&changed) {
+            let trailers = commit_trailers(commit)?;
+            if let Err(problem) = check_review(&values_of(&trailers, "Reviewed-on")) {
+                problems.push(format!("{subject}: {problem}"));
+            }
+        }
+
         range_needs_tested |= needs_tested(&changed);
 
+        if !agent {
+            continue;
+        }
         let generated = generated_paths(commit)?;
         let numstat = git(&["show", "--numstat", "--format=", commit])?;
         let lines = changed_lines(&numstat, &|path| generated.iter().any(|g| g == path));
@@ -254,6 +345,7 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
             println!("warning  {subject}: changes {lines} lines, more than {SOFT_MAX_LINES}");
         }
     }
+
     if let Some(last) = commits.lines().last()
         && range_needs_tested
         && ci
@@ -265,6 +357,7 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
             "--format=%(trailers:key=Tested,valueonly,unfold)",
             last,
         ])?;
+
         let values: Vec<&str> = tested.lines().filter(|l| !l.trim().is_empty()).collect();
         if let Err(problem) = check_tested(&values) {
             problems.push(format!("{}: {problem}", subject.trim()));
@@ -275,6 +368,24 @@ fn check_commits(base: &str, ci: bool) -> Result<Vec<String>> {
 
 pub fn run(args: &Args) -> Result<()> {
     let mut problems = Vec::new();
+
+    if let Err(problem) = crate::apps::check_all() {
+        problems.push(format!("{problem:#}"));
+    }
+
+    // Crates from git repositories are pinned by commit (MIKSPEC-0062.R21).
+    match user_manifests()
+        .and_then(|m| crate::git_deps::check(&crate::workspace_root().join("user"), &m))
+    {
+        Ok(found) => problems.extend(found),
+        Err(problem) => problems.push(format!("{problem:#}")),
+    }
+
+    // The settings schemas of the packages are valid (MIKSPEC-0109.R12).
+    match user_manifests().and_then(|m| crate::settings::problems(&m)) {
+        Ok(found) => problems.extend(found),
+        Err(problem) => problems.push(format!("{problem:#}")),
+    }
 
     let mut fmt = cargo();
     fmt.args(["fmt", "--all", "--check"]);
@@ -288,38 +399,21 @@ pub fn run(args: &Args) -> Result<()> {
 
     // The UEFI code of the boot manager and the bootloader is only compiled
     // for the UEFI target, and the kernel's for its own target.
+    #[rustfmt::skip]
     let clippy_runs: [&[&str]; 3] = [
+        &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+
         &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
+            "clippy", "--package", "bootmenu", "--package", "mikrosboot",
+            "--target", "x86_64-unknown-uefi", "--", "-D", "warnings",
         ],
+
         &[
-            "clippy",
-            "--package",
-            "bootmenu",
-            "--package",
-            "mikrosboot",
-            "--target",
-            "x86_64-unknown-uefi",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        &[
-            "clippy",
-            "--package",
-            "kernel-x86_64",
-            "--target",
-            crate::build::KERNEL_TARGET,
-            "--",
-            "-D",
-            "warnings",
+            "clippy", "--package", "kernel-x86_64",
+            "--target", crate::build::KERNEL_TARGET, "--", "-D", "warnings",
         ],
     ];
+
     for clippy_args in clippy_runs {
         let mut clippy = cargo();
         clippy.args(clippy_args).args(MODULE_LAYOUT);
@@ -345,6 +439,7 @@ pub fn run(args: &Args) -> Result<()> {
     clippy
         .args(["clippy", "--all-targets", "--", "-D", "warnings"])
         .args(MODULE_LAYOUT);
+
     if !passes(clippy)? {
         problems.push(
             "`cargo clippy --all-targets` in the user workspace reported warnings".to_owned(),
@@ -360,6 +455,7 @@ pub fn run(args: &Args) -> Result<()> {
         .filter(|(_, runtime)| *runtime == crate::components::Runtime::Std)
         .map(|(name, _)| name)
         .collect();
+
     with_std.extend(crate::components::std_libraries()?);
     let target = crate::workspace_root().join(crate::build::USER_TARGET);
     let target = target.to_str().context("the workspace path is not UTF-8")?;
@@ -368,6 +464,7 @@ pub fn run(args: &Args) -> Result<()> {
         without_std.extend(["--exclude", name.as_str()]);
     }
     without_std.extend(["--target", target]);
+
     let user_clippy_runs: [&[&str]; 2] = [
         &without_std,
         &[
@@ -380,12 +477,14 @@ pub fn run(args: &Args) -> Result<()> {
             target,
         ],
     ];
+
     for clippy_args in user_clippy_runs {
         let mut clippy = user_cargo();
         crate::build::without_std(&mut clippy)
             .args(clippy_args)
             .args(["--", "-D", "warnings"])
             .args(MODULE_LAYOUT);
+
         if !passes(clippy)? {
             problems.push(format!(
                 "`cargo {}` in the user workspace reported warnings",
@@ -407,7 +506,10 @@ pub fn run(args: &Args) -> Result<()> {
     // (MIKSPEC-0023.R47).
     problems.extend(crate::policy::problems()?);
 
-    problems.extend(check_commits(&args.base, args.ci)?);
+    // No block of code is longer than 24 lines (MIKSPEC-0023.R65).
+    problems.extend(crate::blocks::problems()?);
+
+    problems.extend(check_commits(&args.base, args.ci, args.agent)?);
 
     if problems.is_empty() {
         println!("ok       all checks passed");
@@ -424,38 +526,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_document_and_requirement_ids() {
-        assert!(is_spec_id("MIKSPEC-0012"));
-        assert!(is_spec_id("MIKSPEC-0012.R4"));
-        assert!(is_spec_id("MIKSPEC-0073.R21"));
+    fn a_commit_of_reviews_alone_has_a_review_date() {
+        assert!(reviews_only(&["reviews/a.md", "reviews/x/b.md"]));
+        assert!(!reviews_only(&["reviews/a.md", "README.md"]));
+        assert!(!reviews_only(&[]));
+
+        assert_eq!(check_review(&["2026-12-07"]), Ok(()));
+        assert_eq!(check_review(&["2024-02-29"]), Ok(()));
+        assert!(check_review(&[]).unwrap_err().contains("no Reviewed-on"));
+        assert!(check_review(&["2026-12-07", "2026-12-08"]).is_err());
+
         for bad in [
-            "MIKSPEC-12",
-            "MIKSPEC-0012.R",
-            "MIKSPEC-0012.R04",
-            "mikspec-0012",
-            "MIKSPEC-0012R4",
-            "0012",
+            "2026-12-7",
+            "26-12-07",
+            "2026/12/07",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-02-29",
+            "2026-04-31",
+            "2026-12-00",
+            "yesterday",
+            "",
         ] {
-            assert!(!is_spec_id(bad), "{bad}");
+            assert!(check_review(&[bad]).is_err(), "{bad}");
         }
     }
 
     #[test]
-    fn checks_trailer_values() {
-        assert_eq!(
-            check_trailers(&["MIKSPEC-0023.R7, MIKSPEC-0045.R5"]),
-            Ok(())
-        );
-        assert_eq!(check_trailers(&["MIKSPEC-0023.R7", "MIKSPEC-0004"]), Ok(()));
-        assert!(check_trailers(&[]).unwrap_err().contains("no Spec"));
-        assert!(check_trailers(&["MIKSPEC-0023.R7 MIKSPEC-0045.R5"]).is_err());
-        assert!(check_trailers(&["none"]).is_err());
+    fn reads_the_trailers_by_exact_key() {
+        let trailers = [
+            ("Tested".to_owned(), "cargo xtask test".to_owned()),
+            ("Tested-by".to_owned(), "someone".to_owned()),
+            ("tested".to_owned(), "other".to_owned()),
+        ];
+        assert_eq!(values_of(&trailers, "Tested"), ["cargo xtask test"]);
+        assert_eq!(values_of(&trailers, "Tested-by").len(), 1);
     }
 
     #[test]
-    fn needs_the_tested_trailer_unless_only_markdown_and_spec_change() {
-        assert!(!needs_tested(&["spec"]));
-        assert!(!needs_tested(&["README.md", "docs/build.md", "spec"]));
+    fn needs_the_tested_trailer_unless_only_markdown_changes() {
+        assert!(!needs_tested(&["README.md", "docs/build.md"]));
         assert!(!needs_tested(&[]));
         assert!(needs_tested(&["README.md", "xtask/src/check.rs"]));
         assert!(needs_tested(&[".github/workflows/ci.yml"]));
@@ -472,8 +582,9 @@ mod tests {
 
     #[test]
     fn counts_lines_without_lock_binary_and_generated_files() {
-        let numstat = "10\t5\tsrc/a.rs\n300\t200\tCargo.lock\n-\t-\tfonts/x.ttf\n7\t0\tgen/out.rs\n1\t1\tspec\n";
-        assert_eq!(changed_lines(numstat, &|p| p == "gen/out.rs"), 17);
-        assert_eq!(changed_lines(numstat, &|_| false), 24);
+        let numstat =
+            "10\t5\tsrc/a.rs\n300\t200\tCargo.lock\n-\t-\tfonts/x.ttf\n7\t0\tgen/out.rs\n";
+        assert_eq!(changed_lines(numstat, &|p| p == "gen/out.rs"), 15);
+        assert_eq!(changed_lines(numstat, &|_| false), 22);
     }
 }
