@@ -3,6 +3,7 @@
 use super::budget::Budget;
 use super::{Object, ObjectType, rights};
 use crate::status::Error;
+use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
@@ -11,8 +12,19 @@ pub const HANDLE_INVALID: Handle = 0;
 /// The most handles one table holds.
 pub const HANDLE_LIMIT: usize = 65536;
 
-const GENERATION_BITS: u32 = 8;
+const GENERATION_BITS: u32 = 16;
 const GENERATION_MASK: u32 = (1 << GENERATION_BITS) - 1;
+/// Non-zero generations run `1..=GENERATION_MASK`.
+#[cfg(test)]
+const GENERATION_COUNT: u32 = GENERATION_MASK;
+
+fn next_generation(generation: u32) -> u32 {
+    if generation >= GENERATION_MASK {
+        1
+    } else {
+        generation + 1
+    }
+}
 
 /// What a handle refers to.
 #[derive(Clone)]
@@ -45,8 +57,8 @@ impl Drop for Slot {
 #[derive(Default)]
 pub struct HandleTable {
     slots: Vec<Slot>,
-    /// Indices of free slots.
-    free: Vec<u32>,
+    /// Indices of free slots in FIFO reuse order.
+    free: VecDeque<u32>,
     count: usize,
     /// Whether it is the table of a terminating process, which takes no
     /// handle (MIKSPEC-0008.R46).
@@ -54,14 +66,15 @@ pub struct HandleTable {
 }
 
 fn value(index: usize, generation: u32) -> Handle {
-    ((index as u32 + 1) << GENERATION_BITS) | generation
+    debug_assert!(generation != 0 && generation <= GENERATION_MASK);
+    ((index as u32) << GENERATION_BITS) | generation
 }
 
 impl HandleTable {
     pub const fn new() -> Self {
         HandleTable {
             slots: Vec::new(),
-            free: Vec::new(),
+            free: VecDeque::new(),
             count: 0,
             closed: false,
         }
@@ -72,7 +85,7 @@ impl HandleTable {
     pub const fn closed() -> Self {
         HandleTable {
             slots: Vec::new(),
-            free: Vec::new(),
+            free: VecDeque::new(),
             count: 0,
             closed: true,
         }
@@ -97,7 +110,7 @@ impl HandleTable {
             drop(slot);
         }
         if self.slots.is_empty() {
-            self.free = Vec::new();
+            self.free = VecDeque::new();
             return true;
         }
         false
@@ -122,7 +135,7 @@ impl HandleTable {
         if self.count >= HANDLE_LIMIT {
             return Err(Error::NoResources);
         }
-        let index = match self.free.pop() {
+        let index = match self.free.pop_front() {
             Some(index) => index as usize,
             None => {
                 if let Some(budget) = budget {
@@ -142,7 +155,7 @@ impl HandleTable {
                     return Err(Error::NoMemory);
                 }
                 self.slots.push(Slot {
-                    generation: 0,
+                    generation: 1,
                     entry: None,
                     charged: budget.cloned(),
                 });
@@ -156,12 +169,13 @@ impl HandleTable {
     }
 
     fn index(&self, handle: Handle) -> Result<usize, Error> {
-        let index = (handle >> GENERATION_BITS) as usize;
-        let slot = index
-            .checked_sub(1)
-            .and_then(|i| self.slots.get(i).map(|s| (i, s)));
-        match slot {
-            Some((i, s)) if s.entry.is_some() && s.generation == handle & GENERATION_MASK => Ok(i),
+        let generation = handle & GENERATION_MASK;
+        if generation == 0 {
+            return Err(Error::BadHandle);
+        }
+        let i = (handle >> GENERATION_BITS) as usize;
+        match self.slots.get(i) {
+            Some(s) if s.entry.is_some() && s.generation == generation => Ok(i),
             _ => Err(Error::BadHandle),
         }
     }
@@ -209,11 +223,31 @@ impl HandleTable {
         let i = self.index(handle)?;
         let slot = &mut self.slots[i];
         let entry = slot.entry.take().ok_or(Error::BadHandle)?;
-        slot.generation = (slot.generation + 1) & GENERATION_MASK;
+        slot.generation = next_generation(slot.generation);
         // Room was reserved when the slot was added.
-        self.free.push(i as u32);
+        self.free.push_back(i as u32);
         self.count -= 1;
         Ok(entry)
+    }
+
+    /// Reverts a handle inserted since `added` without changing FIFO reuse
+    /// order for reused slots.
+    fn rollback(&mut self, handle: Handle, added: usize) {
+        let i = self.index(handle).expect("just inserted");
+        let entry = if i >= added {
+            debug_assert_eq!(i, self.slots.len() - 1);
+            let mut slot = self.slots.pop().expect("just appended");
+            self.count -= 1;
+            slot.entry.take()
+        } else {
+            let slot = &mut self.slots[i];
+            let entry = slot.entry.take();
+            slot.generation = next_generation(slot.generation);
+            self.free.push_front(i as u32);
+            self.count -= 1;
+            entry
+        };
+        drop(entry);
     }
 
     /// `rights`, with `SAME_RIGHTS` standing for `source`, if they are a
@@ -247,11 +281,13 @@ impl HandleTable {
     /// Replaces `handle` with a new handle to its object with `rights`.
     /// `handle` stays open when `rights` is not a subset of its rights.
     pub fn replace(&mut self, handle: Handle, rights: u32) -> Result<Handle, Error> {
-        let rights = Self::derived(self.get(handle)?.rights, rights)?;
-        let entry = self.take(handle)?;
-        // The slot just freed makes room, and inserting into a free slot
-        // allocates nothing and charges nothing.
-        self.insert(entry.object, rights, None)
+        let i = self.index(handle)?;
+        let rights = Self::derived(self.slots[i].entry.as_ref().ok_or(Error::BadHandle)?.rights, rights)?;
+        let slot = &mut self.slots[i];
+        slot.generation = next_generation(slot.generation);
+        let entry = slot.entry.as_mut().ok_or(Error::BadHandle)?;
+        entry.rights = rights;
+        Ok(value(i, slot.generation))
     }
 
     /// Like `duplicate`, but passes the new handle to `publish` and keeps
@@ -306,13 +342,7 @@ impl HandleTable {
         })();
         if let Err(e) = result {
             for &handle in handles[..inserted].iter().rev() {
-                let entry = self.take(handle).expect("just inserted");
-                if self.slots.len() > added {
-                    // Reverse insertion order puts the appended slot last in both lists.
-                    self.free.pop();
-                    self.slots.pop();
-                }
-                drop(entry);
+                self.rollback(handle, added);
             }
             return Err(e);
         }
@@ -331,13 +361,7 @@ impl HandleTable {
         let Err(e) = publish(new) else {
             return Ok(new);
         };
-        let entry = self.take(new).expect("just inserted");
-        if self.slots.len() > added {
-            // `take` put the slot on the free list last.
-            self.free.pop();
-            self.slots.pop();
-        }
-        drop(entry);
+        self.rollback(new, added);
         Err(e)
     }
 
@@ -349,14 +373,15 @@ impl HandleTable {
         rights: u32,
         publish: impl FnOnce(Handle) -> Result<(), Error>,
     ) -> Result<Handle, Error> {
-        let rights = Self::derived(self.get(handle)?.rights, rights)?;
-        // `take` frees the slot and `insert` takes the slot freed last,
-        // so the new handle has the next generation of the same slot.
         let i = self.index(handle)?;
-        let next = value(i, (self.slots[i].generation + 1) & GENERATION_MASK);
+        let rights = Self::derived(self.slots[i].entry.as_ref().ok_or(Error::BadHandle)?.rights, rights)?;
+        let next = value(i, next_generation(self.slots[i].generation));
         publish(next)?;
-        let entry = self.take(handle)?;
-        let new = self.insert(entry.object, rights, None)?;
+        let slot = &mut self.slots[i];
+        slot.generation = next_generation(slot.generation);
+        let entry = slot.entry.as_mut().ok_or(Error::BadHandle)?;
+        entry.rights = rights;
+        let new = value(i, slot.generation);
         debug_assert_eq!(new, next);
         Ok(new)
     }
@@ -529,7 +554,7 @@ mod tests {
                 for entry in &entries {
                     assert_eq!(Arc::strong_count(&entry.object), 1);
                 }
-                for (&index, handle) in free.iter().rev().zip(seen) {
+                for (&index, handle) in free.iter().zip(seen) {
                     assert_ne!(
                         value(index as usize, t.slots[index as usize].generation),
                         handle
@@ -608,24 +633,46 @@ mod tests {
         t.close(a).unwrap();
         assert_eq!(t.get(a).err(), Some(Error::BadHandle));
         let b = t.insert(event(), 0, None).unwrap();
-        assert_eq!(b >> 8, a >> 8);
+        assert_eq!(b >> GENERATION_BITS, a >> GENERATION_BITS);
         assert_ne!(b, a);
         assert_eq!(t.close(a), Err(Error::BadHandle));
         assert_eq!(t.close(HANDLE_INVALID), Ok(()));
         assert_eq!(t.get(HANDLE_INVALID).err(), Some(Error::BadHandle));
-        assert_eq!(t.get(0xFFFF_FF00).err(), Some(Error::BadHandle));
+        assert_eq!(t.get(0xFFFF_0000).err(), Some(Error::BadHandle));
+        assert_eq!(t.get(1 << GENERATION_BITS).err(), Some(Error::BadHandle));
     }
 
     #[test]
-    fn generations_wrap_after_256_closes() {
+    fn generations_wrap_after_65535_closes() {
         let mut t = HandleTable::new();
         let first = t.insert(event(), 0, None).unwrap();
         let mut h = first;
-        for _ in 0..256 {
+        for _ in 0..GENERATION_COUNT {
             t.close(h).unwrap();
             h = t.insert(event(), 0, None).unwrap();
+            assert_ne!(h & GENERATION_MASK, 0);
         }
         assert_eq!(h, first);
+    }
+
+    #[test]
+    fn reuses_closed_slots_in_fifo_order() {
+        let mut t = HandleTable::new();
+        let a = t.insert(event(), 0, None).unwrap();
+        let b = t.insert(event(), 0, None).unwrap();
+        let c = t.insert(event(), 0, None).unwrap();
+        t.close(a).unwrap();
+        t.close(b).unwrap();
+        t.close(c).unwrap();
+        let d = t.insert(event(), 0, None).unwrap();
+        let e = t.insert(event(), 0, None).unwrap();
+        let f = t.insert(event(), 0, None).unwrap();
+        assert_eq!(d >> GENERATION_BITS, a >> GENERATION_BITS);
+        assert_eq!(e >> GENERATION_BITS, b >> GENERATION_BITS);
+        assert_eq!(f >> GENERATION_BITS, c >> GENERATION_BITS);
+        assert_ne!(d, a);
+        assert_ne!(e, b);
+        assert_ne!(f, c);
     }
 
     #[test]
