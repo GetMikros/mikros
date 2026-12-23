@@ -22,8 +22,8 @@ use kernel_core::object::handles::Handle;
 use kernel_core::object::handles::{Entry, HANDLE_INVALID, HandleTable};
 use kernel_core::object::memory::{INFO_MEMORY, PAGE_SIZE};
 use kernel_core::object::resource::{
-    INFO_RESOURCE, KIND_BTI, KIND_DMA, KIND_FIRMWARE, KIND_IOPORT, KIND_IRQ, KIND_MMIO, KIND_MSI,
-    KIND_POLICY, KIND_PRIORITY, KIND_ROOT, Request, Resource,
+    INFO_RESOURCE, IOPORT_COUNT, KIND_BTI, KIND_DMA, KIND_FIRMWARE, KIND_IOPORT, KIND_IRQ,
+    KIND_MMIO, KIND_MSI, KIND_POLICY, KIND_PRIORITY, KIND_ROOT, Request, Resource,
 };
 use kernel_core::object::stream::{QUEUE_BYTES as STREAM_QUEUE_BYTES, StreamEnd};
 use kernel_core::object::{
@@ -416,7 +416,11 @@ pub fn mem_create_physical(
     cache: u32,
     out: UserOut<Handle>,
 ) -> Result<(), Error> {
-    if size == 0 {
+    if size == 0
+        || base
+            .checked_add(size)
+            .is_none_or(|end| end > crate::cpu::max_phys_addr())
+    {
         return Err(Error::OutOfRange);
     }
     if !object::<Resource>(resource).grants(KIND_MMIO, base, size) {
@@ -430,6 +434,9 @@ pub fn mem_create_physical(
         3 => Policy::WriteCombining,
         _ => return Err(Error::InvalidArgs),
     };
+    if policy != Policy::Cached && crate::reserved::requires_cached(base, base + size) {
+        return Err(Error::InvalidArgs);
+    }
     if !out.fits(1) {
         return Err(Error::InvalidArgs);
     }
@@ -615,12 +622,16 @@ pub fn vm_map(
 }
 
 /// The end of the `len` bytes from `addr`, rounded up to whole pages, or
-/// `InvalidArgs` when `len` is zero or `addr` is not page-aligned.
+/// `InvalidArgs` when `len` is zero, `addr` is not page-aligned, or the
+/// rounded range overflows `u64`.
 fn page_range_end(addr: u64, len: u64) -> Result<u64, Error> {
     if len == 0 || !addr.is_multiple_of(PAGE_SIZE) {
         return Err(Error::InvalidArgs);
     }
-    Ok(addr.saturating_add(len.saturating_add(PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE))
+    let size = len
+        .checked_next_multiple_of(PAGE_SIZE)
+        .ok_or(Error::InvalidArgs)?;
+    addr.checked_add(size).ok_or(Error::InvalidArgs)
 }
 
 pub fn vm_unmap(process: Checked, addr: u64, len: u64) -> Result<(), Error> {
@@ -673,7 +684,34 @@ pub fn channel_write(
 ) -> Result<(), Error> {
     let value = channel.value;
     let endpoint = object::<Endpoint>(channel);
-    send(&endpoint, value, bytes, len, handles, count, None)
+    if len > BYTES_MAX as u64 {
+        return Err(Error::OutOfRange);
+    }
+    let mut handle_buf = [0; HANDLES_MAX];
+    let handle_count = read_send_handles(value, handles, count, &mut handle_buf)?;
+    send_captured(&endpoint, bytes, len as usize, &handle_buf[..handle_count], None)
+}
+
+/// Copies `count` handle values from `handles` into `out` once and checks
+/// that none equals `value` or repeats an earlier entry.
+fn read_send_handles(
+    value: Handle,
+    handles: UserIn<Handle>,
+    count: u64,
+    out: &mut [Handle; HANDLES_MAX],
+) -> Result<usize, Error> {
+    if count > HANDLES_MAX as u64 {
+        return Err(Error::OutOfRange);
+    }
+    let count = count as usize;
+    let values = &mut out[..count];
+    handles.read_into(values)?;
+    for (i, &h) in values.iter().enumerate() {
+        if h == value || values[..i].contains(&h) {
+            return Err(Error::InvalidArgs);
+        }
+    }
+    Ok(count)
 }
 
 /// Fails with `InvalidArgs` when one of `entries` refers to `endpoint` or
@@ -689,25 +727,19 @@ fn reject_own_channel(endpoint: &Endpoint, entries: &[Entry]) -> Result<(), Erro
     }
 }
 
-/// Writes the message of `len` bytes from `bytes` and `count` handles
-/// from `handles` to `endpoint`, reached through `value`, and moves the
-/// handles out of the caller's table once it is written. With `id`, the
-/// message's transaction ID is replaced by it first. No handle may refer
-/// to either end of the channel. Wakes the caller of a call that the
-/// message replies to.
-fn send(
+/// Writes the message of `len` bytes from `bytes` and the already-captured
+/// `values` handles to `endpoint`, and moves the handles out of the
+/// caller's table once it is written. With `id`, the message's transaction
+/// ID is replaced by it first. No handle may refer to either end of the
+/// channel. Wakes the caller of a call that the message replies to.
+fn send_captured(
     endpoint: &Endpoint,
-    value: Handle,
     bytes: UserIn<u8>,
-    len: u64,
-    handles: UserIn<Handle>,
-    count: u64,
+    len: usize,
+    values: &[Handle],
     id: Option<u32>,
 ) -> Result<(), Error> {
-    if len > BYTES_MAX as u64 || count > HANDLES_MAX as u64 {
-        return Err(Error::OutOfRange);
-    }
-    let (len, count) = (len as usize, count as usize);
+    let count = values.len();
     let process = current_process()?;
     // The message's charge covers its buffers from the start.
     let charge = process.budget().hold_kernel(Message::cost(len, count))?;
@@ -717,14 +749,6 @@ fn send(
     bytes.read_bytes(&mut data)?;
     if let Some(id) = id {
         data[..4].copy_from_slice(&id.to_le_bytes());
-    }
-    let mut values = [0; HANDLES_MAX];
-    let values = &mut values[..count];
-    handles.read_into(values)?;
-    for (i, &h) in values.iter().enumerate() {
-        if h == value || values[..i].contains(&h) {
-            return Err(Error::InvalidArgs);
-        }
     }
     #[cfg(feature = "fuzz")]
     crate::fuzz::pass(crate::fuzz::MESSAGE_HANDLES);
@@ -774,27 +798,31 @@ pub fn channel_call(
         return Err(Error::InvalidArgs);
     }
     let value = channel.value;
+    let mut handle_buf = [0; HANDLES_MAX];
+    let handle_count = read_send_handles(value, UserIn::new(field(0x10)), wr_count, &mut handle_buf)?;
+    let handle_values = &handle_buf[..handle_count];
     let endpoint: Arc<Endpoint> = object(channel);
     let process = current_process()?;
     // The request's handles go on every failure before the request is
     // written but those about the handles themselves, so that the caller
-    // never holds them after the call (MIKSPEC-0009.R36).
+    // never holds them after the call.
     let unwritten = |e: Error| {
         if !matches!(e, Error::InvalidArgs | Error::AccessDenied) {
-            close_handles(&process, UserIn::new(field(0x10)), wr_count);
+            close_captured_handles(&process, handle_values);
         }
         e
     };
+    if wr_len > BYTES_MAX as u64 {
+        return Err(unwritten(Error::OutOfRange));
+    }
     let id = endpoint
         .begin_call(Some(process.budget()))
         .map_err(unwritten)?;
-    let request = send(
+    let request = send_captured(
         &endpoint,
-        value,
         UserIn::new(field(0x00)),
-        wr_len,
-        UserIn::new(field(0x10)),
-        wr_count,
+        wr_len as usize,
+        handle_values,
         Some(id),
     )
     .map_err(unwritten);
@@ -843,15 +871,10 @@ pub fn channel_call(
     }
 }
 
-/// Closes those of the `count` handles at `handles` that are still in the
-/// caller's table, at most `HANDLES_MAX`; none when they cannot be read.
-fn close_handles(process: &Arc<Process>, handles: UserIn<Handle>, count: u64) {
-    let count = (count as usize).min(HANDLES_MAX);
-    let mut values = [0; HANDLES_MAX];
-    if handles.read_into(&mut values[..count]).is_err() {
-        return;
-    }
-    for &h in &values[..count] {
+/// Closes those of the already-captured `values` handles that are still in
+/// the caller's table.
+fn close_captured_handles(process: &Arc<Process>, values: &[Handle]) {
+    for &h in values {
         // One at a time, as `handle_close` does: an object that goes with
         // its entry is destroyed with no lock held.
         let Ok(entry) = process.handles().lock().remove(h) else {
@@ -1077,16 +1100,42 @@ pub fn process_read_memory(
     let mut sources = Vec::new();
     scratch.reserve_exact(&mut sources, pieces.len())?;
     for piece in &pieces {
-        sources.push(
-            piece
-                .mem
-                .hold_for_read(piece.offset, piece.len, false, budget, &mut work)?,
-        );
+        match piece
+            .mem
+            .hold_for_read(piece.offset, piece.len, false, budget, &mut work)
+        {
+            Ok(source) => sources.push(source),
+            Err(e) => {
+                for source in sources {
+                    source.release(&mut work);
+                }
+                return Err(e);
+            }
+        }
     }
     let aspace = caller.aspace();
-    let outputs = Outputs::prepare(&[(buf.0, len)], budget, &mut work, |page| {
+    let outputs = match Outputs::prepare(&[(buf.0, len)], budget, &mut work, |page| {
         aspace.hold_for_write(page)
-    })?;
+    }) {
+        Ok(outputs) => outputs,
+        Err(e) => {
+            for source in sources {
+                source.release(&mut work);
+            }
+            return Err(e);
+        }
+    };
+    // Pages of a source that `buf` is backed by are copied first, so that
+    // writing `buf` does not change what is still to be read.
+    for source in &mut sources {
+        if let Err(e) = source.snapshot(outputs.frames(), budget, &mut work) {
+            outputs.release(&mut work);
+            for source in sources {
+                source.release(&mut work);
+            }
+            return Err(e);
+        }
+    }
     // Bytes go through a kernel buffer, as `buf` may be backed by a
     // source.
     let mut chunk = [0u8; 256];
@@ -1139,7 +1188,15 @@ pub fn process_write_memory(
     let aspace = caller.aspace();
     for page in 0..source_count {
         work.item();
-        sources.push(aspace.hold_for_read(first_source + page * PAGE_SIZE)?);
+        match aspace.hold_for_read(first_source + page * PAGE_SIZE) {
+            Ok(held_page) => sources.push(held_page),
+            Err(e) => {
+                for page in sources {
+                    page.release(&mut work);
+                }
+                return Err(e);
+            }
+        }
     }
     // Every page is held before any byte is written: holding checks the
     // seal and revocation again, marks the page written, and keeps both
@@ -1147,12 +1204,85 @@ pub fn process_write_memory(
     let page_range = |p: &Piece| p.offset / PAGE_SIZE..(p.offset + p.len).div_ceil(PAGE_SIZE);
     let count: u64 = pieces.iter().map(|p| page_range(p).count() as u64).sum();
     let mut held = Vec::new();
-    scratch.reserve_exact(&mut held, count as usize)?;
+    if let Err(e) = scratch.reserve_exact(&mut held, count as usize) {
+        for page in sources {
+            page.release(&mut work);
+        }
+        return Err(e);
+    }
     for piece in &pieces {
         for index in page_range(piece) {
             work.item();
-            held.push(piece.mem.hold_for_debug(index)?);
+            match piece.mem.hold_for_debug(index) {
+                Ok(held_page) => held.push(held_page),
+                Err(e) => {
+                    for page in held.into_iter().chain(sources) {
+                        page.release(&mut work);
+                    }
+                    return Err(e);
+                }
+            }
         }
+    }
+    // Snapshot any source page that shares a backing frame with a
+    // destination page so forward chunked writes do not overwrite unread
+    // bytes from `buf`.
+    let budget = caller.budget();
+    let mut target_frames = Vec::new();
+    let mut copies: Vec<Option<u64>> = Vec::new();
+    let snapshot_res = (|| -> Result<(), Error> {
+        scratch.reserve_exact(&mut target_frames, held.len())?;
+        for page in &held {
+            if let Some(phys) = page.frame() {
+                target_frames.push(phys);
+            }
+        }
+        if target_frames.is_empty() {
+            return Ok(());
+        }
+        target_frames.sort_unstable();
+        for (i, source) in sources.iter().enumerate() {
+            let Some(phys) = source.frame() else {
+                continue;
+            };
+            work.item();
+            if target_frames.binary_search(&phys).is_err() {
+                continue;
+            }
+            if copies.is_empty() {
+                scratch.reserve_exact(&mut copies, sources.len())?;
+                copies.resize(sources.len(), None);
+            }
+            budget.charge_kernel(PAGE_SIZE)?;
+            let Some(copy) = kernel_core::frames::alloc_frame() else {
+                budget.release_kernel(PAGE_SIZE);
+                return Err(Error::NoMemory);
+            };
+            work.copy(PAGE_SIZE as usize);
+            // SAFETY: both frames are valid and disjoint; `source` is held
+            // and `copy` was just allocated.
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    source.base() as *const u8,
+                    kernel_core::arch::frame_address(copy) as *mut u8,
+                    PAGE_SIZE as usize,
+                );
+            }
+            copies[i] = Some(copy);
+        }
+        Ok(())
+    })();
+    if let Err(e) = snapshot_res {
+        for copy in copies.into_iter().flatten() {
+            if let Some(frames) = kernel_core::frames::FRAMES.lock().as_mut() {
+                frames.free(copy, 1);
+            }
+            budget.release_kernel(PAGE_SIZE);
+        }
+        for page in held.into_iter().chain(sources) {
+            page.release(&mut work);
+        }
+        return Err(e);
     }
     // The bytes reach the frames through the direct map. The processor
     // invalidates cached instructions that a write changes by physical
@@ -1170,13 +1300,17 @@ pub fn process_write_memory(
             let to = end.min((at / PAGE_SIZE + 1) * PAGE_SIZE);
             while at < to {
                 let from = buf.0 + done;
-                let source = &sources[((from - first_source) / PAGE_SIZE) as usize];
+                let source_index = ((from - first_source) / PAGE_SIZE) as usize;
+                let source_base = match copies.get(source_index).copied().flatten() {
+                    Some(copy) => kernel_core::arch::frame_address(copy) as *const u8,
+                    None => sources[source_index].base() as *const u8,
+                };
                 let n = ((to - at).min(PAGE_SIZE - from % PAGE_SIZE) as usize).min(chunk.len());
                 work.copy(n);
                 // SAFETY: both pages are held, so their frames stay their
                 // objects', and `n` bytes from each offset lie inside them.
                 unsafe {
-                    let out = source.base().add((from % PAGE_SIZE) as usize);
+                    let out = source_base.add((from % PAGE_SIZE) as usize);
                     core::ptr::copy_nonoverlapping(out, chunk.as_mut_ptr(), n);
                     let into = page.base().add((at % PAGE_SIZE) as usize);
                     core::ptr::copy_nonoverlapping(chunk.as_ptr(), into, n);
@@ -1185,6 +1319,12 @@ pub fn process_write_memory(
                 done += n as u64;
             }
         }
+    }
+    for copy in copies.into_iter().flatten() {
+        if let Some(frames) = kernel_core::frames::FRAMES.lock().as_mut() {
+            frames.free(copy, 1);
+        }
+        budget.release_kernel(PAGE_SIZE);
     }
     for page in held.into_iter().chain(sources) {
         page.release(&mut work);
@@ -1251,7 +1391,9 @@ pub fn thread_read_state(
     let mut general = [0u8; GENERAL_SIZE];
     let mut extended = Vec::new();
     let mut scratch = Scratch::new(Some(current_process()?.budget()));
-    scratch.reserve_exact(&mut extended, size as usize)?;
+    if kind == STATE_EXTENDED {
+        scratch.reserve_exact(&mut extended, size as usize)?;
+    }
     thread
         .with_stopped_state(|frame, bases, ext| match kind {
             STATE_GENERAL => general = General::from_frame(frame, bases[0], bases[1]).bytes(),
@@ -1307,13 +1449,15 @@ pub fn thread_write_state(
     let count = u64::from_le_bytes(count.try_into().expect("8 bytes"));
     thread
         .with_stopped_state(|_, _, ext| {
-            let mask = thread_state::mxcsr_mask(ext.bytes());
+            let mask = crate::context::mxcsr_mask();
             if count != area.len() as u64
                 || !thread_state::xsave_loadable(area, crate::context::xcr0(), mask)
             {
                 return Err(Error::InvalidArgs);
             }
-            ext.bytes_mut().copy_from_slice(area);
+            let target = ext.bytes_mut();
+            target.copy_from_slice(area);
+            thread_state::set_mxcsr_mask(target, mask);
             Ok(())
         })
         .ok_or(Error::BadState)?
@@ -1418,9 +1562,10 @@ pub fn signal_set_altstack(base: u64, size: u64, old: UserOut<u64>) -> Result<()
         return Err(Error::InvalidArgs);
     }
     let outputs = prepare_optional(&current_process()?, &old, 2)?;
+    let user_rsp = super::current_user_rsp().ok_or(Error::BadState)?;
     let thread = current_thread()?;
     let mut state = thread.signals().lock();
-    if state.on_altstack(crate::percpu::user_rsp()) {
+    if state.on_altstack(user_rsp) {
         return Err(Error::BadState);
     }
     let (b, s) = state.altstack;
@@ -1684,10 +1829,13 @@ pub fn process_ioports_enable(
     if size == 0 {
         return Err(Error::InvalidArgs);
     }
+    let Some(end) = base.checked_add(size).filter(|&end| end <= IOPORT_COUNT) else {
+        return Err(Error::OutOfRange);
+    };
     if !object::<Resource>(resource).grants(KIND_IOPORT, base, size) {
         return Err(Error::AccessDenied);
     }
-    object::<Process>(process).enable_ioports(base, base + size, current_process()?.budget())
+    object::<Process>(process).enable_ioports(base, end, current_process()?.budget())
 }
 
 pub fn interrupt_create(
@@ -2061,10 +2209,15 @@ pub fn system_get_random(buf: UserOut<u8>, len: u64) -> Result<(), Error> {
     let outputs = prepare(&current_process()?, &[buf.range(len)])?;
     let mut bytes = [0u8; RANDOM_MAX as usize];
     let bytes = &mut bytes[..len as usize];
-    crate::random::fill(bytes).map_err(|_| Error::Internal)?;
-    publish(outputs, &[bytes]);
-    bytes.fill(0);
-    Ok(())
+    let res = crate::random::fill(bytes).map_err(|_| Error::Internal);
+    if res.is_ok() {
+        publish(outputs, &[bytes]);
+    }
+    for b in bytes.iter_mut() {
+        // SAFETY: `b` points to an initialized byte on our stack.
+        unsafe { core::ptr::write_volatile(b, 0) };
+    }
+    res
 }
 
 pub fn vm_protect(process: Checked, options: u32, addr: u64, len: u64) -> Result<(), Error> {

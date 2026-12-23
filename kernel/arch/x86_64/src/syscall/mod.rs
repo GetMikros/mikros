@@ -171,6 +171,19 @@ pub fn entry_addr() -> u64 {
     syscall_entry as *const () as u64
 }
 
+/// The saved user stack pointer of the currently executing thread's
+/// system call frame, or `None` if it is not inside a system call.
+pub(super) fn current_user_rsp() -> Option<u64> {
+    let thread = crate::sched::current()?;
+    let frame = thread.x86().syscall_frame();
+    if frame.is_null() {
+        return None;
+    }
+    // SAFETY: `frame` lies on the calling thread's own kernel stack, is
+    // only accessed by the calling thread, and stays live until
+    // `syscall_handler` returns.
+    Some(unsafe { (*frame).rsp })
+}
 
 /// Points the `SYSCALL` instruction at the entry point.
 pub fn init() {
