@@ -143,16 +143,23 @@ impl Interrupt {
         }
         {
             let mut slots = SLOTS.lock();
-            let free: Vec<usize> = (0..VECTORS)
-                .filter(|&i| slots[i].is_none())
-                .take(count)
-                .collect();
-            if free.len() < count {
+            let mut free = [0usize; MSI_MAX];
+            let mut found = 0;
+            for (i, slot) in slots.iter().enumerate() {
+                if slot.is_none() {
+                    free[found] = i;
+                    found += 1;
+                    if found == count {
+                        break;
+                    }
+                }
+            }
+            if found < count {
                 drop(slots);
                 budget.release_kernel(count as u64 * Self::COST);
                 return Err(Error::NoResources);
             }
-            for (made, &index) in free.iter().enumerate() {
+            for (made, &index) in free[..count].iter().enumerate() {
                 match Self::make(budget, None, index) {
                     Ok(interrupt) => {
                         slots[index] = Some(Slot {
@@ -248,16 +255,23 @@ impl Object for Interrupt {
 /// counts messages that arrive while it is set once. A vector given to
 /// nothing only gets the end of interrupt.
 pub fn deliver(vector: u8) {
-    let slot = SLOTS.lock()[usize::from(vector - DEVICE_VECTORS.start)]
-        .as_ref()
-        .map(|s| (s.gsi, s.object.clone()));
-    if let Some((Some(gsi), _)) = slot {
-        apic::mask_line(gsi, true);
-    }
+    let object = {
+        let slots = SLOTS.lock();
+        let slot = slots[usize::from(vector - DEVICE_VECTORS.start)].as_ref();
+        // Mask the GSI while `SLOTS` is held so a concurrent destroy + reuse
+        // cannot mask a newly allocated interrupt sharing the same GSI.
+        if let Some(s) = slot
+            && let Some(gsi) = s.gsi
+        {
+            apic::mask_line(gsi, true);
+        }
+        slot.map(|s| s.object.clone())
+    };
     apic::eoi();
-    // Interrupts arrive only where no other code of the kernel runs, so
-    // the object outlives this reference and is not destroyed here.
-    if let Some(interrupt) = slot.and_then(|(_, object)| object.upgrade()) {
+    if let Some(interrupt) = object.and_then(|o| o.upgrade()) {
         interrupt.header.update_signals(0, signals::SIGNALED);
+        // Defer dropping so `Interrupt::drop` never executes in hard-IRQ
+        // context if another CPU released the last external reference.
+        kernel_core::sched::defer_drop(interrupt);
     }
 }

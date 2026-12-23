@@ -20,6 +20,13 @@ pub struct Cpu {
     /// Set when the running thread's slice has ended or a thread was
     /// queued that should run first.
     pub reschedule: AtomicBool,
+    /// Set between `sched::enter_exception` and `sched::leave_exception` /
+    /// `sched::wait_exception` on this processor so preemption points do
+    /// not switch out a thread still running in `EXCEPTION`.
+    pub(crate) entering_exception: AtomicBool,
+    /// Number of live `nodes::Claim` guards on this processor.
+    #[cfg(not(test))]
+    pub(crate) claim_depth: AtomicUsize,
     /// The scheduler state of the processor.
     pub(crate) sched: SpinLock<CpuSched>,
     /// The number of threads whose queue entry this processor holds room
@@ -62,6 +69,9 @@ impl Cpu {
             locks_held: AtomicUsize::new(0),
             destroyed: AtomicUsize::new(0),
             reschedule: AtomicBool::new(false),
+            entering_exception: AtomicBool::new(false),
+            #[cfg(not(test))]
+            claim_depth: AtomicUsize::new(0),
             sched: SpinLock::new(crate::lock_order::SCHED, CpuSched::new()),
             assigned: AtomicUsize::new(0),
             #[cfg(lock_check)]

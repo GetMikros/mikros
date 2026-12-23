@@ -17,7 +17,7 @@ use crate::process::Process;
 use crate::status::Error;
 use crate::sync::SpinLock;
 use alloc::sync::Arc;
-use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// The size of a kernel thread's stack.
 pub const KERNEL_STACK_SIZE: u64 = 32 << 10;
@@ -92,6 +92,9 @@ pub struct Thread {
     /// Set when the thread is to end, after a `THREAD_EXITING` report,
     /// before it returns to user mode.
     exit_requested: AtomicBool,
+    /// Number of callers currently inspecting or modifying the stopped
+    /// thread's saved state via `with_stopped`.
+    inspecting: AtomicUsize,
     signals: SpinLock<crate::signal::ThreadSignals>,
     /// The context address `signal_return` was called with, or 0.
     sigreturn: AtomicU64,
@@ -159,6 +162,7 @@ impl Thread {
             exception_kind: AtomicU32::new(0),
             report_id: AtomicU64::new(0),
             exit_requested: AtomicBool::new(false),
+            inspecting: AtomicUsize::new(0),
             signals: SpinLock::new(
                 crate::lock_order::THREAD_SIGNALS,
                 crate::signal::ThreadSignals::default(),
@@ -291,6 +295,52 @@ impl Thread {
     /// Whether the thread is to end, clearing the request.
     pub fn take_exit_request(&self) -> bool {
         self.exit_requested.swap(false, Ordering::AcqRel)
+    }
+
+    /// Calls `f` while the thread is held in `EXCEPTION` or `SUSPENDED` and
+    /// off every processor, preventing `wake_suspended`, `resume_exception`,
+    /// or `make_dead` from re-queuing it until `f` returns. Returns `None`
+    /// when the thread is not stopped.
+    pub fn with_stopped<R>(&self, f: impl FnOnce() -> R) -> Option<R> {
+        struct Guard<'a>(&'a AtomicUsize);
+        impl Drop for Guard<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Release);
+            }
+        }
+        loop {
+            if !matches!(self.state(), EXCEPTION | SUSPENDED) {
+                return None;
+            }
+            self.inspecting.fetch_add(1, Ordering::AcqRel);
+            // Pair with `wait_not_inspecting`'s fence after state transition
+            // so either this caller sees the new state or the transition waits
+            // for `inspecting` to reach zero.
+            core::sync::atomic::fence(Ordering::SeqCst);
+            if !matches!(self.state(), EXCEPTION | SUSPENDED) {
+                self.inspecting.fetch_sub(1, Ordering::Release);
+                return None;
+            }
+            if self.on_cpu.load(Ordering::Acquire) {
+                self.inspecting.fetch_sub(1, Ordering::Release);
+                crate::arch::spin_wait();
+                core::hint::spin_loop();
+                continue;
+            }
+            let _guard = Guard(&self.inspecting);
+            return Some(f());
+        }
+    }
+
+    /// Waits until no caller is inside `with_stopped` on this thread.
+    /// Must be called after transitioning `state` out of `EXCEPTION` or
+    /// `SUSPENDED` and before queuing the thread again.
+    fn wait_not_inspecting(&self) {
+        core::sync::atomic::fence(Ordering::SeqCst);
+        while self.inspecting.load(Ordering::Acquire) != 0 {
+            crate::arch::spin_wait();
+            core::hint::spin_loop();
+        }
     }
 
     /// Increases the suspend count. Fails with `BadState` when the thread
@@ -536,18 +586,80 @@ fn this_cpu() -> &'static SpinLock<CpuSched> {
     &crate::cpu::this().sched
 }
 
+/// Bounded buffer of objects whose final `Arc` reference may have been
+/// observed in hard-interrupt context and must be dropped outside it.
+const DEFERRED_DROP_SLOTS: usize = 64;
+
+struct DeferredDrops {
+    items: [Option<Arc<dyn Object>>; DEFERRED_DROP_SLOTS],
+    len: usize,
+}
+
+static DEFERRED_DROPS: SpinLock<DeferredDrops> = SpinLock::new(
+    crate::lock_order::DEFERRED_DROPS,
+    DeferredDrops {
+        items: [const { None }; DEFERRED_DROP_SLOTS],
+        len: 0,
+    },
+);
+
+/// Defers dropping `object` until non-interrupt context (`preempt_user` or
+/// the idle loop). Falls back to dropping inline only if the buffer is full.
+pub fn defer_drop(object: Arc<dyn Object>) {
+    if !crate::arch::handling_interrupt() {
+        drop(object);
+        return;
+    }
+    let overflow = {
+        let mut drops = DEFERRED_DROPS.lock();
+        if drops.len < DEFERRED_DROP_SLOTS {
+            let slot = drops.len;
+            drops.items[slot] = Some(object);
+            drops.len += 1;
+            None
+        } else {
+            Some(object)
+        }
+    };
+    drop(overflow);
+}
+
+/// Drops any objects queued by `defer_drop` with no lock held.
+pub fn drain_deferred_drops() {
+    loop {
+        let batch = {
+            let mut drops = DEFERRED_DROPS.lock();
+            if drops.len == 0 {
+                return;
+            }
+            let mut out: [Option<Arc<dyn Object>>; 8] = [const { None }; 8];
+            let take = drops.len.min(out.len());
+            for slot in out.iter_mut().take(take) {
+                drops.len -= 1;
+                let idx = drops.len;
+                *slot = drops.items[idx].take();
+            }
+            out
+        };
+        drop(batch);
+    }
+}
+
 /// Makes room in processor `cpu`'s run queue for one more thread that it
 /// owns, and counts it.
 fn reserve(cpu: usize) -> Result<(), Error> {
     let data = crate::cpu::of(cpu).ok_or(Error::Internal)?;
     let mut sched = data.sched.lock();
-    let assigned = data.assigned.load(Ordering::Acquire) + 1;
+    let assigned = data.assigned.fetch_add(1, Ordering::AcqRel) + 1;
     let queued = sched.fair.len();
-    sched
+    if sched
         .fair
         .try_reserve(assigned.saturating_sub(queued))
-        .map_err(|_| Error::NoMemory)?;
-    data.assigned.store(assigned, Ordering::Release);
+        .is_err()
+    {
+        data.assigned.fetch_sub(1, Ordering::AcqRel);
+        return Err(Error::NoMemory);
+    }
     Ok(())
 }
 
@@ -629,8 +741,20 @@ fn steal() -> bool {
         })
     };
     match stolen {
-        Some((queued, entity)) => {
-            this_cpu().lock().enqueue(me, queued, entity);
+        Some((queued, mut entity)) => {
+            // SAFETY: `queued.0` is a live `Arc<Thread>` owned by the queue.
+            let keep = unsafe {
+                Arc::increment_strong_count(queued.0);
+                Arc::from_raw(queued.0)
+            };
+            {
+                let mut mine = this_cpu().lock();
+                entity.weight = fair::weight(keep.priority.load(Ordering::Acquire));
+                mine.enqueue(me, queued, entity);
+            }
+            if !allowed(&keep, me) {
+                relocate(&keep);
+            }
             true
         }
         None => {
@@ -646,62 +770,94 @@ fn steal() -> bool {
 /// processor, to the one it may run on with the least runnable weight.
 /// No scheduler state may be locked.
 fn relocate(thread: &Thread) {
-    let Some(target) = least_loaded(thread) else {
-        return;
-    };
-    if reserve(target).is_err() {
-        return;
-    }
-    let unreserve = || {
-        if let Some(data) = crate::cpu::of(target) {
-            data.assigned.fetch_sub(1, Ordering::AcqRel);
+    loop {
+        let Some(target) = least_loaded(thread) else {
+            return;
+        };
+        if reserve(target).is_err() {
+            return;
         }
-    };
-    let moved = {
-        let (mut sched, from) = owner(thread);
-        let queued = Queued(thread);
-        if allowed(thread, from) || thread.on_cpu.load(Ordering::Acquire) {
-            None
-        } else {
-            sched.fair.remove(queued).map(|entity| {
-                thread.cpu.store(target as u32, Ordering::Release);
+        let unreserve = || {
+            if let Some(data) = crate::cpu::of(target) {
+                data.assigned.fetch_sub(1, Ordering::AcqRel);
+            }
+        };
+        let moved = {
+            let (mut sched, from) = owner(thread);
+            let queued = Queued(thread);
+            if allowed(thread, from) {
+                None
+            } else if thread.on_cpu.load(Ordering::Acquire) {
                 if let Some(data) = crate::cpu::of(from) {
-                    data.assigned.fetch_sub(1, Ordering::AcqRel);
+                    data.reschedule.store(true, Ordering::Relaxed);
                 }
-                (queued, entity)
-            })
+                drop(sched);
+                unreserve();
+                kick(thread);
+                return;
+            } else {
+                sched.fair.remove(queued).map(|entity| {
+                    thread.cpu.store(target as u32, Ordering::Release);
+                    if let Some(data) = crate::cpu::of(from) {
+                        data.assigned.fetch_sub(1, Ordering::AcqRel);
+                    }
+                    (queued, entity)
+                })
+            }
+        };
+        match moved {
+            Some((queued, mut entity)) => {
+                let data = crate::cpu::of(target).expect("a target runs");
+                {
+                    let mut sched = data.sched.lock();
+                    entity.weight = fair::weight(thread.priority.load(Ordering::Acquire));
+                    sched.enqueue(target, queued, entity);
+                }
+                if allowed(thread, target) {
+                    return;
+                }
+            }
+            None => {
+                unreserve();
+                return;
+            }
         }
-    };
-    match moved {
-        Some((queued, entity)) => {
-            let data = crate::cpu::of(target).expect("a target runs");
-            data.sched.lock().enqueue(target, queued, entity);
-        }
-        None => unreserve(),
     }
 }
 
 /// Queues `queued`, a thread this processor owns and held out of its
 /// queue as it may not run here, on a processor it may run on, or here
 /// again when none has room.
-fn hand_over(queued: Queued, entity: Entity) {
+fn hand_over(queued: Queued, mut entity: Entity) {
     let me = crate::arch::cpu_index() as usize;
     // SAFETY: the pointer is the reference the queue would hold.
-    let thread = unsafe { &*queued.0 };
-    let target = least_loaded(thread).filter(|&cpu| cpu != me && reserve(cpu).is_ok());
+    let keep = unsafe {
+        Arc::increment_strong_count(queued.0);
+        Arc::from_raw(queued.0)
+    };
+    let target = least_loaded(&keep).filter(|&cpu| cpu != me && reserve(cpu).is_ok());
     let Some(target) = target else {
-        this_cpu().lock().enqueue(me, queued, entity);
+        let mut mine = this_cpu().lock();
+        entity.weight = fair::weight(keep.priority.load(Ordering::Acquire));
+        mine.enqueue(me, queued, entity);
         return;
     };
     {
         let _sched = this_cpu().lock();
-        thread.cpu.store(target as u32, Ordering::Release);
+        keep.cpu.store(target as u32, Ordering::Release);
     }
     if let Some(data) = crate::cpu::of(me) {
         data.assigned.fetch_sub(1, Ordering::AcqRel);
     }
     let data = crate::cpu::of(target).expect("a target runs");
-    data.sched.lock().enqueue(target, queued, entity);
+    {
+        let mut sched = data.sched.lock();
+        entity.weight = fair::weight(keep.priority.load(Ordering::Acquire));
+        sched.enqueue(target, queued, entity);
+    }
+    if !allowed(&keep, target) {
+        relocate(&keep);
+    }
 }
 
 /// Restricts `thread` to the processors whose bits are set in `mask`,
@@ -812,8 +968,8 @@ fn finish_switch() {
         // SAFETY: the held-out pointer is a reference to a thread.
         unsafe { &*queued.0 }.on_cpu.store(false, Ordering::Release);
         hand_over(queued, entity);
-    }
-    if let Some(prev) = prev {
+        drop(prev);
+    } else if let Some(prev) = prev {
         prev.on_cpu.store(false, Ordering::Release);
         // A thread that may no longer run here goes elsewhere.
         if !allowed(&prev, crate::arch::cpu_index() as usize) {
@@ -834,8 +990,18 @@ fn schedule(requeue: bool) {
         "scheduling while handling an interrupt"
     );
     debug_assert!(
+        !crate::cpu::this().entering_exception.load(Ordering::Relaxed),
+        "scheduling while entering an exception"
+    );
+    debug_assert!(
         crate::sync::none_held(),
         "switching threads with a spin lock held"
+    );
+    #[cfg(not(test))]
+    debug_assert_eq!(
+        crate::cpu::this().claim_depth.load(Ordering::Relaxed),
+        0,
+        "switching threads with a nodes::Claim held"
     );
     let now = crate::arch::monotonic_now();
     let mut cpu = this_cpu().lock();
@@ -975,9 +1141,10 @@ pub fn sleep_until(deadline: i64) -> Result<(), Error> {
             return Ok(());
         }
         let queued = Queued::new(current.clone());
-        cpu.sleepers
-            .insert(deadline, queued)
-            .map_err(|_| Error::NoMemory)?;
+        if cpu.sleepers.insert(deadline, queued).is_err() {
+            drop(queued.take());
+            return Err(Error::NoMemory);
+        }
         // A thread made DEAD meanwhile does not sleep.
         if current
             .state
@@ -1034,6 +1201,22 @@ pub fn wake_sleeper(thread: &Arc<Thread>) {
 /// again, and the next thread is picked as when a slice ends, which is
 /// this one again when no other is queued.
 pub fn yield_now() {
+    debug_assert!(
+        !crate::arch::handling_interrupt(),
+        "yielding while handling an interrupt"
+    );
+    debug_assert!(
+        crate::sync::none_held(),
+        "yielding with a spin lock held"
+    );
+    if crate::cpu::this().entering_exception.load(Ordering::Relaxed) {
+        return;
+    }
+    // SAFETY: no lock is held, not in an interrupt, and interrupts are
+    // disabled again at once.
+    unsafe { crate::arch::take_pending_interrupts() };
+    drain_deferred_drops();
+    reschedule().store(false, Ordering::Relaxed);
     schedule(true);
 }
 
@@ -1048,15 +1231,25 @@ pub fn preempt_point() {
         crate::sync::none_held(),
         "a preemption point with a lock held"
     );
+    #[cfg(not(test))]
+    debug_assert_eq!(
+        crate::cpu::this().claim_depth.load(Ordering::Relaxed),
+        0,
+        "a preemption point with a nodes::Claim held"
+    );
     take_interrupts_and_switch();
 }
 
 /// Lets pending interrupts in, and switches threads if the running
 /// thread's slice has ended, at a preemption point.
 fn take_interrupts_and_switch() {
+    if crate::cpu::this().entering_exception.load(Ordering::Relaxed) {
+        return;
+    }
     // SAFETY: no lock is held at a preemption point, and interrupts are
     // disabled again at once.
     unsafe { crate::arch::take_pending_interrupts() };
+    drain_deferred_drops();
     if reschedule().swap(false, Ordering::Relaxed) {
         schedule(true);
     }
@@ -1116,6 +1309,7 @@ pub fn make_dead(thread: &Arc<Thread>) -> u32 {
     }
     drop(cpu);
     if was == EXCEPTION || was == SUSPENDED {
+        thread.wait_not_inspecting();
         queue(thread);
     } else {
         kick(thread);
@@ -1151,6 +1345,7 @@ pub fn wake_suspended(thread: &Arc<Thread>) {
         .compare_exchange(SUSPENDED, RUNNABLE, Ordering::AcqRel, Ordering::Acquire)
         .is_ok()
     {
+        thread.wait_not_inspecting();
         thread.header.update_signals(signals::SUSPENDED, 0);
         queue(thread);
     }
@@ -1183,8 +1378,8 @@ pub fn wake(thread: &Arc<Thread>) {
 
 /// Queues `thread`, which is not running and not queued.
 fn queue(thread: &Arc<Thread>) {
-    let entity = *thread.entity.lock();
     let (mut cpu, index) = owner(thread);
+    let entity = *thread.entity.lock();
     cpu.enqueue(index, Queued::new(thread.clone()), entity);
     drop(cpu);
     if !allowed(thread, index) {
@@ -1199,23 +1394,43 @@ fn queue(thread: &Arc<Thread>) {
 pub fn enter_exception(thread: &Thread, kind: u32) -> bool {
     thread.woken.store(0, Ordering::Relaxed);
     thread.exception_kind.store(kind, Ordering::Release);
-    thread
+    let entered = thread
         .state
         .compare_exchange(RUNNABLE, EXCEPTION, Ordering::AcqRel, Ordering::Acquire)
-        .is_ok()
+        .is_ok();
+    if entered {
+        crate::cpu::this()
+            .entering_exception
+            .store(true, Ordering::Relaxed);
+    }
+    entered
 }
 
 /// Takes the running thread out of state `EXCEPTION` before it waited.
 pub fn leave_exception(thread: &Thread) {
-    let _ = thread
+    crate::cpu::this()
+        .entering_exception
+        .store(false, Ordering::Relaxed);
+    if thread
         .state
-        .compare_exchange(EXCEPTION, RUNNABLE, Ordering::AcqRel, Ordering::Acquire);
+        .compare_exchange(EXCEPTION, RUNNABLE, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        // Another processor already moved `thread` out of `EXCEPTION` and
+        // queued it (recording `Fair::rewoken` while it still ran). Switch
+        // out once so that record is consumed before any preemption point
+        // calls `Fair::requeue`.
+        schedule(false);
+    }
 }
 
 /// Runs other threads until the running thread, which `enter_exception`
 /// put in state `EXCEPTION`, is resumed or made DEAD. Returns why it left
 /// the state, or 0 when it was made DEAD.
 pub fn wait_exception(thread: &Thread) -> u32 {
+    crate::cpu::this()
+        .entering_exception
+        .store(false, Ordering::Relaxed);
     // The thread switches out even when it was resumed or made DEAD since
     // `enter_exception`, as `block` does: such a change queued it while it
     // still ran, which only its switch puts in place.
@@ -1233,6 +1448,7 @@ pub fn resume_exception(thread: &Arc<Thread>, why: u32) -> bool {
     {
         return false;
     }
+    thread.wait_not_inspecting();
     thread.woken.store(why, Ordering::Release);
     queue(thread);
     true
@@ -1272,7 +1488,7 @@ pub fn running_slice(matches: impl Fn(&Thread) -> bool) -> i64 {
         .map(|data| {
             let cpu = data.sched.lock();
             match &cpu.current {
-                Some(t) if matches(t) => now - cpu.slice_start,
+                Some(t) if matches(t) => now.saturating_sub(cpu.slice_start).max(0),
                 _ => 0,
             }
         })
@@ -1288,6 +1504,7 @@ pub fn current() -> Option<Arc<Thread>> {
 /// left pending are notified first.
 pub fn preempt_user() {
     crate::log::notify_pending();
+    drain_deferred_drops();
     if reschedule().swap(false, Ordering::Relaxed) {
         schedule(true);
     }
@@ -1403,7 +1620,7 @@ pub fn timer_interrupt() {
 /// slice on; a queued thread is queued again with the new weight.
 pub fn set_priority(thread: &Arc<Thread>, priority: u32) {
     let (mut cpu, _) = owner(thread);
-    thread.priority.store(priority, Ordering::Relaxed);
+    thread.priority.store(priority, Ordering::Release);
     let weight = fair::weight(priority);
     let queued = cpu.fair.reweigh(Queued(Arc::as_ptr(thread)), weight);
     let running = cpu.current.as_ref().is_some_and(|c| Arc::ptr_eq(c, thread));
@@ -1465,6 +1682,7 @@ pub fn run() -> ! {
         // wrote, may wake threads, so it comes before the queue is
         // looked at.
         crate::log::notify_pending();
+        drain_deferred_drops();
         let now = crate::arch::monotonic_now();
         let mut cpu = this_cpu().lock();
         match cpu.fair.pick() {
@@ -1540,5 +1758,59 @@ mod tests {
         let before = crate::arch::mock::interrupt_windows();
         take_interrupts_and_switch();
         assert!(crate::arch::mock::interrupt_windows() > before);
+
+        // Preemption points defer while entering an exception.
+        crate::cpu::this()
+            .entering_exception
+            .store(true, Ordering::Relaxed);
+        reschedule().store(true, Ordering::Relaxed);
+        let during = crate::arch::mock::interrupt_windows();
+        take_interrupts_and_switch();
+        assert_eq!(crate::arch::mock::interrupt_windows(), during);
+        assert!(reschedule().load(Ordering::Relaxed));
+        crate::cpu::this()
+            .entering_exception
+            .store(false, Ordering::Relaxed);
+        reschedule().store(false, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn with_stopped_holds_off_requeue_until_done() {
+        use core::sync::atomic::AtomicBool;
+        let _mock = crate::arch::mock::lock();
+        let thread = Thread::new(None, Name::new(b"test").unwrap(), RUNNABLE, 0).unwrap();
+        assert!(thread.with_stopped(|| 1).is_none());
+
+        thread.state.store(SUSPENDED, Ordering::Release);
+        thread.on_cpu.store(true, Ordering::Release);
+        let entered = AtomicBool::new(false);
+        let done = AtomicBool::new(false);
+        let cleared = AtomicBool::new(false);
+
+        std::thread::scope(|s| {
+            let inspector = s.spawn(|| {
+                thread.with_stopped(|| {
+                    entered.store(true, Ordering::Release);
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    assert!(
+                        !cleared.load(Ordering::Acquire),
+                        "resumed before inspector exited"
+                    );
+                    done.store(true, Ordering::Release);
+                    42
+                })
+            });
+            // Let the inspector spin on `on_cpu`, then switch the thread off.
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            thread.on_cpu.store(false, Ordering::Release);
+            while !entered.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            thread.state.store(RUNNABLE, Ordering::Release);
+            thread.wait_not_inspecting();
+            cleared.store(true, Ordering::Release);
+            assert!(done.load(Ordering::Acquire));
+            assert_eq!(inspector.join().unwrap(), Some(42));
+        });
     }
 }
