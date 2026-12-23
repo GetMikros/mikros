@@ -218,6 +218,15 @@ pub trait Target {
     fn deliver(&self, bytes: [u8; PACKET_SIZE], origin: Origin) -> Option<(u64, u32)>;
 }
 
+const NONE: u32 = u32::MAX;
+const BUCKETS: usize = 128;
+
+fn bucket(mut x: u64) -> usize {
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((x ^ (x >> 31)) as usize) & (BUCKETS - 1)
+}
+
 /// An asynchronous wait, with `extra`, what the kernel keeps with it:
 /// its port, and what it needs to end the wait.
 pub struct Registration<X> {
@@ -235,6 +244,12 @@ pub struct Registration<X> {
     /// The object ID and signals of the port that the registration's
     /// packet made readable, whose waits are still to fire.
     cascade: Option<(u64, u32)>,
+    prev_koid: u32,
+    next_koid: u32,
+    prev_id: u32,
+    next_id: u32,
+    next_cascade: u32,
+    in_cascade: bool,
     pub extra: X,
 }
 
@@ -247,6 +262,12 @@ impl<X> Registration<X> {
             done: false,
             watch_ends_later: false,
             cascade: None,
+            prev_koid: NONE,
+            next_koid: NONE,
+            prev_id: NONE,
+            next_id: NONE,
+            next_cascade: NONE,
+            in_cascade: false,
             extra,
         }
     }
@@ -314,6 +335,11 @@ pub struct Registrations<X> {
     list: Vec<Registration<X>>,
     /// How many of them have ended.
     ended: usize,
+    by_koid: [u32; BUCKETS],
+    by_koid_tail: [u32; BUCKETS],
+    by_id: [u32; BUCKETS],
+    by_id_tail: [u32; BUCKETS],
+    cascade_head: u32,
 }
 
 impl<X> Default for Registrations<X> {
@@ -327,6 +353,101 @@ impl<X> Registrations<X> {
         Registrations {
             list: Vec::new(),
             ended: 0,
+            by_koid: [NONE; BUCKETS],
+            by_koid_tail: [NONE; BUCKETS],
+            by_id: [NONE; BUCKETS],
+            by_id_tail: [NONE; BUCKETS],
+            cascade_head: NONE,
+        }
+    }
+
+    fn link(&mut self, idx: u32) {
+        let i = idx as usize;
+        let kb = bucket(self.list[i].wait.koid);
+        let ib = bucket(self.list[i].wait.id);
+
+        // Append at tail so bucket walks preserve FIFO registration order.
+        let tail_k = self.by_koid_tail[kb];
+        self.list[i].prev_koid = tail_k;
+        self.list[i].next_koid = NONE;
+        if tail_k != NONE {
+            self.list[tail_k as usize].next_koid = idx;
+        } else {
+            self.by_koid[kb] = idx;
+        }
+        self.by_koid_tail[kb] = idx;
+
+        let tail_i = self.by_id_tail[ib];
+        self.list[i].prev_id = tail_i;
+        self.list[i].next_id = NONE;
+        if tail_i != NONE {
+            self.list[tail_i as usize].next_id = idx;
+        } else {
+            self.by_id[ib] = idx;
+        }
+        self.by_id_tail[ib] = idx;
+    }
+
+    fn unlink(&mut self, idx: u32) {
+        let i = idx as usize;
+        let kb = bucket(self.list[i].wait.koid);
+        let ib = bucket(self.list[i].wait.id);
+
+        let pk = self.list[i].prev_koid;
+        let nk = self.list[i].next_koid;
+        if pk != NONE {
+            self.list[pk as usize].next_koid = nk;
+        } else {
+            self.by_koid[kb] = nk;
+        }
+        if nk != NONE {
+            self.list[nk as usize].prev_koid = pk;
+        } else {
+            self.by_koid_tail[kb] = pk;
+        }
+        self.list[i].prev_koid = NONE;
+        self.list[i].next_koid = NONE;
+
+        let pi = self.list[i].prev_id;
+        let ni = self.list[i].next_id;
+        if pi != NONE {
+            self.list[pi as usize].next_id = ni;
+        } else {
+            self.by_id[ib] = ni;
+        }
+        if ni != NONE {
+            self.list[ni as usize].prev_id = pi;
+        } else {
+            self.by_id_tail[ib] = pi;
+        }
+        self.list[i].prev_id = NONE;
+        self.list[i].next_id = NONE;
+    }
+
+    fn remove_at(&mut self, i: usize) -> Registration<X> {
+        debug_assert!(!self.list[i].in_cascade);
+        let last = self.list.len() - 1;
+        debug_assert!(!self.list[last].in_cascade);
+        self.unlink(i as u32);
+        if i != last {
+            self.unlink(last as u32);
+        }
+        let r = self.list.swap_remove(i);
+        if i != last {
+            self.link(i as u32);
+        }
+        if r.done {
+            self.ended -= 1;
+        }
+        r
+    }
+
+    fn push_cascade(&mut self, idx: u32) {
+        let i = idx as usize;
+        if !self.list[i].in_cascade {
+            self.list[i].in_cascade = true;
+            self.list[i].next_cascade = self.cascade_head;
+            self.cascade_head = idx;
         }
     }
 }
@@ -351,7 +472,10 @@ impl<X: Target> Registrations<X> {
     /// nothing.
     pub fn push(&mut self, registration: Registration<X>) {
         debug_assert!(self.list.len() < self.list.capacity());
+        debug_assert!(self.list.len() < NONE as usize);
+        let idx = self.list.len() as u32;
         self.list.push(registration);
+        self.link(idx);
     }
 
     /// Starts the wait of `registration` on signals, on an object whose
@@ -400,25 +524,38 @@ impl<X: Target> Registrations<X> {
     /// when they are removed.
     fn fire(&mut self, koid: u64, signals: u32, later: bool) -> usize {
         let mut ended = 0;
-        for r in &mut self.list {
-            if r.wait.koid != koid || r.done || r.wait.threshold.is_some() {
-                continue;
-            }
-            let now = signals & r.wait.mask;
-            let end = if r.wait.edge {
-                let before = core::mem::replace(&mut r.last, now);
-                now & !before != 0 && !r.fire(signals)
-            } else {
-                now != 0 && {
-                    r.fire(signals);
-                    true
+        let mut idx = self.by_koid[bucket(koid)];
+        while idx != NONE {
+            let next = self.list[idx as usize].next_koid;
+            let (needs_cascade, did_end) = {
+                let r = &mut self.list[idx as usize];
+                if r.wait.koid != koid || r.done || r.wait.threshold.is_some() {
+                    (false, false)
+                } else {
+                    let now = signals & r.wait.mask;
+                    let end = if r.wait.edge {
+                        let before = core::mem::replace(&mut r.last, now);
+                        now & !before != 0 && !r.fire(signals)
+                    } else {
+                        now != 0 && {
+                            r.fire(signals);
+                            true
+                        }
+                    };
+                    if end {
+                        r.done = true;
+                        r.watch_ends_later = later;
+                    }
+                    (r.cascade.is_some(), end)
                 }
             };
-            if end {
-                r.done = true;
-                r.watch_ends_later = later;
+            if needs_cascade {
+                self.push_cascade(idx);
+            }
+            if did_end {
                 ended += 1;
             }
+            idx = next;
         }
         self.ended += ended;
         ended
@@ -431,9 +568,17 @@ impl<X: Target> Registrations<X> {
     /// drops nothing.
     fn cascade(&mut self, mut next: Option<(u64, u32)>) {
         loop {
-            let found = next
-                .take()
-                .or_else(|| self.list.iter_mut().find_map(|r| r.cascade.take()));
+            let found = next.take().or_else(|| {
+                let head = self.cascade_head;
+                if head == NONE {
+                    return None;
+                }
+                let r = &mut self.list[head as usize];
+                self.cascade_head = r.next_cascade;
+                r.next_cascade = NONE;
+                r.in_cascade = false;
+                r.cascade.take()
+            });
             let Some((koid, signals)) = found else {
                 return;
             };
@@ -444,13 +589,27 @@ impl<X: Target> Registrations<X> {
     /// Queues the packets of the waits on the timeline with object ID
     /// `koid` that its new value `value` reaches, and ends them.
     pub fn timeline_raised(&mut self, koid: u64, value: u64) {
-        for r in &mut self.list {
-            let reached = r.wait.threshold.is_some_and(|t| t <= value);
-            if r.wait.koid == koid && reached && !r.done {
-                r.queue(TIMELINE, &value.to_le_bytes());
-                r.done = true;
+        let mut idx = self.by_koid[bucket(koid)];
+        while idx != NONE {
+            let next = self.list[idx as usize].next_koid;
+            let (needs_cascade, did_end) = {
+                let r = &mut self.list[idx as usize];
+                let reached = r.wait.threshold.is_some_and(|t| t <= value);
+                if r.wait.koid == koid && reached && !r.done {
+                    r.queue(TIMELINE, &value.to_le_bytes());
+                    r.done = true;
+                    (r.cascade.is_some(), true)
+                } else {
+                    (false, false)
+                }
+            };
+            if needs_cascade {
+                self.push_cascade(idx);
+            }
+            if did_end {
                 self.ended += 1;
             }
+            idx = next;
         }
         self.cascade(None);
     }
@@ -458,10 +617,13 @@ impl<X: Target> Registrations<X> {
     /// Lets the registration with `id` queue again, as its packet was
     /// read.
     pub fn packet_read(&mut self, id: u64) {
-        for r in &mut self.list {
+        let mut idx = self.by_id[bucket(id)];
+        while idx != NONE {
+            let r = &mut self.list[idx as usize];
             if r.wait.id == id {
                 r.queued = false;
             }
+            idx = r.next_id;
         }
     }
 
@@ -480,16 +642,35 @@ impl<X: Target> Registrations<X> {
                 i += 1;
                 continue;
             }
-            let r = self.list.swap_remove(i);
-            if r.done {
-                self.ended -= 1;
-            }
+            let r = self.remove_at(i);
             if out.len() < out.capacity() {
                 out.push(r);
             } else {
                 overflow(r);
             }
         }
+    }
+
+    /// Removes up to `out.len()` registrations that `remove` accepts,
+    /// placing them into `out`, and returns how many were removed.
+    /// Allocates nothing.
+    pub fn take_some(
+        &mut self,
+        remove: impl Fn(&Registration<X>) -> bool,
+        out: &mut [Option<Registration<X>>],
+    ) -> usize {
+        let mut i = 0;
+        let mut taken = 0;
+        while i < self.list.len() && taken < out.len() {
+            if !remove(&self.list[i]) {
+                i += 1;
+                continue;
+            }
+            let r = self.remove_at(i);
+            out[taken] = Some(r);
+            taken += 1;
+        }
+        taken
     }
 }
 
@@ -643,5 +824,59 @@ mod tests {
         q.queue_registered(packet(6, SIGNAL, 0, &[]), origin);
         q.cancel(4, 0x100, 6);
         assert_eq!(q.packets().count(), USER_MAX - 1);
+    }
+
+    #[test]
+    fn takes_matching_registrations_in_batches() {
+        let (mut list, port) = (Registrations::new(), port());
+        for i in 1..=25u64 {
+            assert!(register(&mut list, &port, wait(i, 1, false), 0));
+        }
+        for i in 26..=30u64 {
+            assert!(register(&mut list, &port, wait(i, 2, false), 0));
+        }
+        list.signals_changed(7, 1);
+        assert!(list.any_ended());
+
+        let mut total = 0;
+        loop {
+            let mut batch: [Option<Registration<Shared>>; 8] = [const { None }; 8];
+            let taken = list.take_some(|r| r.is_done(), &mut batch);
+            assert!(batch[..taken].iter().all(Option::is_some));
+            total += taken;
+            if taken < batch.len() {
+                break;
+            }
+        }
+        assert_eq!(total, 25);
+        assert!(!list.any_ended());
+        assert_eq!(list.iter().count(), 5);
+    }
+
+    #[test]
+    fn relinks_buckets_across_swap_remove_and_collisions() {
+        let (mut list, port) = (Registrations::new(), port());
+        for i in 1..=200u64 {
+            let mut w = wait(i, 1, true);
+            w.koid = 1 + (i % 5);
+            assert!(register(&mut list, &port, w, 0));
+        }
+        // Remove every other registration to force extensive swap_remove relinks.
+        let mut removed = std::vec::Vec::with_capacity(100);
+        list.take(|r| r.wait.id % 2 == 0, &mut removed, |_| panic!("overflow"));
+        assert_eq!(removed.len(), 100);
+        assert_eq!(list.iter().count(), 100);
+
+        // Verify all remaining registrations still fire by koid bucket.
+        for k in 1..=5u64 {
+            list.signals_changed(k, 1);
+        }
+        let fired = keys(&port);
+        assert_eq!(fired.len(), 100);
+        // Verify packet_read clears queued via id bucket after relinking.
+        for i in (1..=200u64).step_by(2) {
+            list.packet_read(i);
+        }
+        assert!(list.iter().all(|r| !r.is_queued()));
     }
 }

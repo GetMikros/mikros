@@ -8,6 +8,8 @@ use crate::sync::SpinLock;
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 
+const KIND_COUNT: usize = 11;
+
 pub const KIND_ROOT: u32 = 0;
 pub const KIND_MMIO: u32 = 1;
 pub const KIND_IOPORT: u32 = 2;
@@ -30,13 +32,13 @@ pub const INFO_RESOURCE: u32 = 5;
 pub const INFO_RESOURCE_SIZE: usize = 0x18;
 
 /// The number of I/O ports.
-const IOPORT_COUNT: u64 = 0x1_0000;
+pub const IOPORT_COUNT: u64 = 0x1_0000;
 /// The end of the range of `PRIORITY` resources, exclusive.
 const PRIORITY_END: u64 = 32;
 
-/// Every live resource except the root, for the overlap rules.
-static LIVE: SpinLock<Vec<Weak<Resource>>> =
-    SpinLock::new(crate::lock_order::RESOURCE_LIVE, Vec::new());
+/// Every live range-checked resource, bucketed by kind and sorted by `base`.
+static LIVE: SpinLock<[Vec<(u64, u64, Weak<Resource>)>; KIND_COUNT]> =
+    SpinLock::new(crate::lock_order::RESOURCE_LIVE, [const { Vec::new() }; KIND_COUNT]);
 
 /// What `resource_create` asks for: a kind, the `size` units from
 /// `base`, and options.
@@ -48,12 +50,17 @@ pub struct Request {
     pub options: u32,
 }
 
+/// Maximum nesting depth of derived resources (bounds recursive drop and
+/// ancestor scans under `LIVE`).
+pub const MAX_DEPTH: u8 = 32;
+
 pub struct Resource {
     header: Header,
     kind: u32,
     base: u64,
     size: u64,
     options: u32,
+    depth: u8,
     parent: Option<Arc<Resource>>,
     /// The budget charged for the resource, and the amount.
     charged: Option<(Arc<Budget>, u64)>,
@@ -77,6 +84,7 @@ impl Resource {
             base: 0,
             size: 0,
             options: 0,
+            depth: 0,
             parent: None,
             charged: None,
         })
@@ -110,6 +118,9 @@ impl Resource {
         if !known || !fits_kind || !size_ok || options & !SHARED != 0 {
             return Err(Error::InvalidArgs);
         }
+        if parent.depth >= MAX_DEPTH {
+            return Err(Error::NoResources);
+        }
         let end = base.checked_add(size).ok_or(Error::OutOfRange)?;
         if kind == KIND_PRIORITY && end > PRIORITY_END {
             return Err(Error::OutOfRange);
@@ -133,34 +144,56 @@ impl Resource {
         }
         // The resource and its entry in `LIVE`, with that entry's share
         // of storage.
-        let cost = (size_of::<Resource>() + 2 * size_of::<Weak<Resource>>()) as u64;
-        let mut live = LIVE.lock();
-        live.retain(|r| r.strong_count() > 0);
-        let shared = options & SHARED != 0;
-        let conflict = kind != KIND_PRIORITY
-            && live.iter().filter_map(Weak::upgrade).any(|r| {
-                r.kind == kind
-                    && r.base < end
-                    && base < r.base + r.size
-                    && (!shared || r.options & SHARED == 0)
-                    && !r.is_ancestor_of(parent)
-            });
-        if conflict {
-            return Err(Error::AlreadyExists);
+        let tracked = !rangeless(kind) && kind != KIND_PRIORITY;
+        let cost = (size_of::<Resource>()
+            + if tracked {
+                2 * size_of::<(u64, u64, Weak<Resource>)>()
+            } else {
+                0
+            }) as u64;
+        if tracked {
+            let mut live = LIVE.lock();
+            let bucket = &mut live[kind as usize];
+            bucket.retain(|(_, _, r)| r.strong_count() > 0);
+            let shared = options & SHARED != 0;
+            let limit = bucket.partition_point(|&(b, _, _)| b < end);
+            let conflict = bucket[..limit]
+                .iter()
+                .filter(|&&(_, e, _)| base < e)
+                .filter_map(|(_, _, r)| r.upgrade())
+                .any(|r| {
+                    (!shared || r.options & SHARED == 0) && !r.is_ancestor_of(parent)
+                });
+            if conflict {
+                return Err(Error::AlreadyExists);
+            }
+            bucket.try_reserve(1).map_err(|_| Error::NoMemory)?;
+            budget.charge_kernel(cost)?;
+            let resource = crate::fallible::try_arc(Resource {
+                header: Header::new(ObjectType::Resource),
+                kind,
+                base,
+                size,
+                options,
+                depth: parent.depth + 1,
+                parent: Some(parent.clone()),
+                charged: Some((budget.clone(), cost)),
+            })?;
+            let at = bucket.partition_point(|&(b, _, _)| b < base);
+            bucket.insert(at, (base, end, Arc::downgrade(&resource)));
+            return Ok(resource);
         }
-        live.try_reserve(1).map_err(|_| Error::NoMemory)?;
         budget.charge_kernel(cost)?;
-        let resource = crate::fallible::try_arc(Resource {
+        crate::fallible::try_arc(Resource {
             header: Header::new(ObjectType::Resource),
             kind,
             base,
             size,
             options,
+            depth: parent.depth + 1,
             parent: Some(parent.clone()),
             charged: Some((budget.clone(), cost)),
-        })?;
-        live.push(Arc::downgrade(&resource));
-        Ok(resource)
+        })
     }
 
     /// Whether this resource is `other` or one of its ancestors.
@@ -208,6 +241,12 @@ impl Resource {
     /// Whether this resource grants the `size` units of `kind` from
     /// `base`: it is the root, or of that kind and covers them.
     pub fn grants(&self, kind: u32, base: u64, size: u64) -> bool {
+        let Some(end) = base.checked_add(size) else {
+            return false;
+        };
+        if kind == KIND_IOPORT && end > IOPORT_COUNT {
+            return false;
+        }
         self.kind == KIND_ROOT || (self.kind == kind && self.covers(base, size))
     }
 }
@@ -383,9 +422,27 @@ mod tests {
         let root = Resource::root();
         assert!(root.grants(KIND_IRQ, 0x1234, 1));
         assert!(root.grants(KIND_IOPORT, 0xFFFF, 1));
+        assert!(root.grants(KIND_IOPORT, 0, IOPORT_COUNT));
+        assert!(!root.grants(KIND_IOPORT, 0, IOPORT_COUNT + 1));
+        assert!(!root.grants(KIND_IOPORT, IOPORT_COUNT, 1));
+        assert!(!root.grants(KIND_IOPORT, u64::MAX, 1));
+        assert!(!root.grants(KIND_MMIO, u64::MAX, 1));
         let irq = make(&root, KIND_IRQ, 8, 2, 0).unwrap();
         assert!(irq.grants(KIND_IRQ, 8, 2));
         assert!(!irq.grants(KIND_IRQ, 9, 2));
         assert!(!irq.grants(KIND_IOPORT, 8, 1));
+    }
+
+    #[test]
+    fn limits_resource_nesting_depth() {
+        let root = Resource::root();
+        let mut cur = root;
+        for _ in 0..MAX_DEPTH {
+            cur = make(&cur, KIND_PRIORITY, 0, 8, 0).unwrap();
+        }
+        assert_eq!(
+            make(&cur, KIND_PRIORITY, 0, 8, 0).err(),
+            Some(Error::NoResources)
+        );
     }
 }
