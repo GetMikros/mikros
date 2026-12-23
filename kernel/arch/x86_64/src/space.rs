@@ -367,20 +367,23 @@ fn symbol(s: *const u8) -> u64 {
     s as u64
 }
 
-/// The kinds of memory the kernel's direct map covers.
-pub const DIRECT_KINDS: [Kind; 11] = [
+/// The kinds of memory the kernel's direct map covers permanently.
+pub const DIRECT_KINDS: [Kind; 9] = [
     Kind::Usable,
     Kind::BootloaderReclaimable,
     Kind::KernelStack,
     Kind::BootImage,
     Kind::PageTables,
-    Kind::AcpiReclaimable,
-    Kind::AcpiNvs,
     Kind::FirmwareRuntime,
     Kind::FirmwareRuntimeCode,
     Kind::FirmwareRuntimeMixed,
     Kind::ApTrampoline,
 ];
+
+/// ACPI memory kinds mapped read-only only during early boot and unmapped
+/// before user space starts so drivers may map them with any cache policy
+/// without PAT aliasing against the direct map.
+pub const ACPI_KINDS: [Kind; 2] = [Kind::AcpiReclaimable, Kind::AcpiNvs];
 
 fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate::paging::Error> {
     let data = Flags {
@@ -409,6 +412,32 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
     }
     if let Some((start, end)) = run {
         mapper.map(direct_of(info, start), start, end - start, data)?;
+    }
+
+    // Map ACPI ranges separately, read-only and non-global, so they are
+    // never coalesced into adjacent huge pages and can be cleanly unmapped
+    // once early-boot platform setup completes.
+    let acpi_flags = Flags {
+        writable: false,
+        executable: false,
+        global: false,
+        user: false,
+        policy: Policy::Cached,
+    };
+
+    for e in memory::memory_map(info).filter(|e| ACPI_KINDS.iter().any(|&k| k as u32 == e.kind)) {
+        let Some(size) = e.page_count.checked_mul(PAGE_SIZE) else {
+            continue;
+        };
+        if size == 0 || e.phys_start.checked_add(size).is_none() {
+            continue;
+        }
+        mapper.map(
+            direct_of(info, e.phys_start),
+            e.phys_start,
+            size,
+            acpi_flags,
+        )?;
     }
 
     if info.flags & flags::RUNTIME_SERVICES_MAPPED != 0 {
@@ -595,4 +624,23 @@ pub fn reclaim_boot_memory(info: &BootInfo) -> u64 {
     // The kernel left the boot stack in `enter` and never returns to it.
     frames.add_kind(map, Kind::KernelStack);
     frames.free_count()
+}
+
+/// Flushes cached lines for and unmaps early-boot ACPI mappings from the
+/// kernel direct map across all online processors. Must run once all
+/// boot-time ACPI readers have finished and before user space starts.
+pub fn unmap_acpi(info: &BootInfo) {
+    for e in memory::memory_map(info).filter(|e| ACPI_KINDS.iter().any(|&k| k as u32 == e.kind)) {
+        let Some(size) = e.page_count.checked_mul(PAGE_SIZE) else {
+            continue;
+        };
+        if size == 0 || e.phys_start.checked_add(size).is_none() {
+            continue;
+        }
+        let virt = direct(e.phys_start);
+
+        // SAFETY: `build` mapped `[virt, virt + size)` readable for early boot.
+        unsafe { crate::cpu::clflush_range(virt, size) };
+        unmap(virt, size, |_, _| {});
+    }
 }

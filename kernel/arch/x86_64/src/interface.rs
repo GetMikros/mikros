@@ -253,6 +253,7 @@ impl Arch for X86 {
         crate::uefi::init(info);
         crate::uefi::selftest(info);
         crate::smp::start(info);
+        space::unmap_acpi(info);
     }
 
     unsafe fn boot_memory_reclaim(info: &boot_protocol::BootInfo) -> u64 {

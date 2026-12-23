@@ -304,6 +304,31 @@ pub fn invlpg(virt: u64) {
     unsafe { asm!("invlpg [{}]", in(reg) virt, options(nostack, preserves_flags)) };
 }
 
+/// Flushes every cache line overlapping `[start, start + len)` from the cache
+/// hierarchy and orders the evictions before subsequent operations.
+///
+/// # Safety
+///
+/// The range `[start, start + len)` must be mapped readable.
+pub unsafe fn clflush_range(start: u64, len: u64) {
+    if len == 0 {
+        return;
+    }
+    let raw = u64::from((core::arch::x86_64::__cpuid(1).ebx >> 8) & 0xFF) * 8;
+    let step = if raw == 0 { 64 } else { raw.clamp(16, 64) };
+    let end = start.saturating_add(len);
+    let mut addr = start & !(step - 1);
+
+    while addr < end {
+        // SAFETY: the caller guarantees `[start, start + len)` is mapped readable.
+        unsafe { asm!("clflush [{}]", in(reg) addr, options(nostack, preserves_flags)) };
+        addr = addr.saturating_add(step);
+    }
+
+    // SAFETY: MFENCE orders the preceding CLFLUSH operations before unmapping.
+    unsafe { asm!("mfence", options(nostack, preserves_flags)) };
+}
+
 /// Loads CR3.
 ///
 /// # Safety

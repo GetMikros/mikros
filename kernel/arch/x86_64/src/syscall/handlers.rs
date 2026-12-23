@@ -456,9 +456,6 @@ pub fn mem_create_physical(
         3 => Policy::WriteCombining,
         _ => return Err(Error::InvalidArgs),
     };
-    if policy != Policy::Cached && crate::reserved::requires_cached(base, base + size) {
-        return Err(Error::InvalidArgs);
-    }
     if !out.fits(1) {
         return Err(Error::InvalidArgs);
     }

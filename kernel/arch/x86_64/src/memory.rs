@@ -46,6 +46,7 @@ impl kernel_core::acpi::PhysRead for DirectMem<'_> {
                 let stop = start + e.page_count * PAGE_SIZE;
                 crate::space::DIRECT_KINDS
                     .iter()
+                    .chain(&crate::space::ACPI_KINDS)
                     .any(|&k| k as u32 == e.kind)
                     && (start..stop).contains(&page)
             });
