@@ -135,6 +135,13 @@ pub unsafe fn refilled(pages: &mut impl Pages, page: NonNull<u8>, c: usize) {
     }
 }
 
+/// Marks the page at `page` as no longer holding slabs of class `c`.
+pub fn slab_freed(pages: &mut impl Pages, page: NonNull<u8>, c: usize) {
+    let r = record(pages, page_of(page));
+    debug_assert!(r.is_none_or(|v| v == class_record(c)));
+    set_record(pages, page_of(page), 0);
+}
+
 /// Checks the block at `block` that the free list of class `c` leads to,
 /// before its link is followed: that it lies on a page of the class at
 /// a block boundary and still holds its mark and poison.

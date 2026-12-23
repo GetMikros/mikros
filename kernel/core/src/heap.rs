@@ -29,14 +29,77 @@ pub trait Pages {
     fn records(&mut self) -> (usize, &mut [u32]);
 }
 
-/// A free block, which holds the next free block of its class.
+/// A free block, which holds the next free block of its slab.
 struct Free {
     next: Option<NonNull<Free>>,
 }
 
+const NONE: u32 = u32::MAX;
+const INLINE_SLABS: usize = 16;
+const META_DIRS: usize = 64;
+const METAS_PER_DIR: usize = PAGE_SIZE / size_of::<Option<NonNull<MetaPage>>>();
+const BUCKETS: usize = 256;
+
+#[derive(Clone, Copy)]
+struct Slab {
+    page: usize,
+    free_head: Option<NonNull<Free>>,
+    used: u16,
+    class: u8,
+    next: u32,
+    prev: u32,
+    hnext: u32,
+}
+
+impl Slab {
+    const EMPTY: Slab = Slab {
+        page: 0,
+        free_head: None,
+        used: 0,
+        class: 0,
+        next: NONE,
+        prev: NONE,
+        hnext: NONE,
+    };
+}
+
+// SAFETY: the heap owns the slab pages and blocks referenced by `free_head`;
+// moving the heap moves that ownership with it.
+unsafe impl Send for Slab {}
+
+const PER_META: usize = (PAGE_SIZE - size_of::<usize>()) / size_of::<Slab>();
+
+#[repr(C)]
+struct MetaPage {
+    len: usize,
+    slabs: [Slab; PER_META],
+}
+
+const _: () = assert!(size_of::<MetaPage>() <= PAGE_SIZE);
+
+#[repr(C)]
+struct MetaDir {
+    entries: [Option<NonNull<MetaPage>>; METAS_PER_DIR],
+}
+
+const _: () = assert!(size_of::<MetaDir>() <= PAGE_SIZE);
+
 pub struct Heap<P: Pages> {
     pages: P,
-    free: [Option<NonNull<Free>>; CLASSES],
+    /// Partially used slabs of each class (have at least 1 free and 1 used block).
+    partial: [u32; CLASSES],
+    /// At most one cached empty slab per class for hysteresis.
+    empty: [u32; CLASSES],
+    /// Hash table mapping mixed page index to slab index chains.
+    buckets: [u32; BUCKETS],
+    /// Inline slab descriptors (indices `0..INLINE_SLABS`).
+    inline: [Slab; INLINE_SLABS],
+    inline_used: usize,
+    /// Two-level directory of overflow metadata pages (~16 GiB slab capacity).
+    meta_dirs: [Option<NonNull<MetaDir>>; META_DIRS],
+    meta_count: usize,
+    /// Free slab descriptor stack (chained through `Slab::next`).
+    free_descs: u32,
     /// In the diagnostic build, the failed check that made the last
     /// `alloc` or `free` stop, for the caller to report once it no
     /// longer holds the heap's lock.
@@ -50,9 +113,14 @@ pub struct Heap<P: Pages> {
     pages_in_use: usize,
 }
 
-// SAFETY: the heap owns the blocks on its free lists; moving it to
-// another thread moves that ownership with it.
+// SAFETY: the heap owns the blocks on its free lists and its metadata pages;
+// moving it to another thread moves that ownership with it.
 unsafe impl<P: Pages + Send> Send for Heap<P> {}
+
+fn bucket_of(page: usize) -> usize {
+    let p = page / PAGE_SIZE;
+    (p ^ (p >> 1) ^ (p >> 7)) & (BUCKETS - 1)
+}
 
 /// The size class index for `layout`, or `None` when it needs whole pages.
 fn class(layout: Layout) -> Option<usize> {
@@ -68,7 +136,14 @@ impl<P: Pages> Heap<P> {
     pub const fn new(pages: P) -> Self {
         Heap {
             pages,
-            free: [None; CLASSES],
+            partial: [NONE; CLASSES],
+            empty: [NONE; CLASSES],
+            buckets: [NONE; BUCKETS],
+            inline: [Slab::EMPTY; INLINE_SLABS],
+            inline_used: 0,
+            meta_dirs: [None; META_DIRS],
+            meta_count: 0,
+            free_descs: NONE,
             #[cfg(feature = "diag")]
             fault: None,
             #[cfg(feature = "diag")]
@@ -76,6 +151,179 @@ impl<P: Pages> Heap<P> {
             #[cfg(feature = "diag")]
             pages_in_use: 0,
         }
+    }
+
+    fn meta_page(&self, m: usize) -> Option<NonNull<MetaPage>> {
+        let dir = self.meta_dirs[m / METAS_PER_DIR]?;
+        // SAFETY: directory pages stay alive and initialized for the heap's lifetime.
+        unsafe { dir.as_ref().entries[m % METAS_PER_DIR] }
+    }
+
+    fn slab(&self, id: u32) -> &Slab {
+        let idx = id as usize;
+        if idx < INLINE_SLABS {
+            &self.inline[idx]
+        } else {
+            let off = idx - INLINE_SLABS;
+            let meta = self.meta_page(off / PER_META).expect("valid meta page");
+            // SAFETY: meta pages stay alive and fully initialized for the
+            // lifetime of the heap and are exclusively accessed through `&self`.
+            unsafe { &meta.as_ref().slabs[off % PER_META] }
+        }
+    }
+
+    fn slab_mut(&mut self, id: u32) -> &mut Slab {
+        let idx = id as usize;
+        if idx < INLINE_SLABS {
+            &mut self.inline[idx]
+        } else {
+            let off = idx - INLINE_SLABS;
+            let mut meta = self.meta_page(off / PER_META).expect("valid meta page");
+            // SAFETY: meta pages stay alive and fully initialized for the
+            // lifetime of the heap and are exclusively accessed through `&mut self`.
+            unsafe { &mut meta.as_mut().slabs[off % PER_META] }
+        }
+    }
+
+    fn alloc_desc(&mut self) -> Option<u32> {
+        if self.free_descs != NONE {
+            let id = self.free_descs;
+            self.free_descs = self.slab(id).next;
+            *self.slab_mut(id) = Slab::EMPTY;
+            return Some(id);
+        }
+        if self.inline_used < INLINE_SLABS {
+            let id = self.inline_used as u32;
+            self.inline_used += 1;
+            self.inline[id as usize] = Slab::EMPTY;
+            return Some(id);
+        }
+        if self.meta_count > 0 {
+            let m = self.meta_count - 1;
+            let mut meta = self.meta_page(m).expect("meta page present");
+            // SAFETY: exclusively owned and fully initialized.
+            let len = unsafe { meta.as_ref().len };
+            if len < PER_META {
+                // SAFETY: `len < PER_META` and exclusively owned.
+                unsafe {
+                    let page = meta.as_mut();
+                    page.slabs[len] = Slab::EMPTY;
+                    page.len = len + 1;
+                }
+                return Some((INLINE_SLABS + m * PER_META + len) as u32);
+            }
+        }
+        let m = self.meta_count;
+        let d = m / METAS_PER_DIR;
+        let slot = m % METAS_PER_DIR;
+        if d >= META_DIRS {
+            return None;
+        }
+        let mut dir = match self.meta_dirs[d] {
+            Some(dir) => dir,
+            None => {
+                let raw_dir = self.pages.alloc(1)?;
+                let dir_ptr = raw_dir.cast::<MetaDir>();
+                // SAFETY: `raw_dir` is a fresh page at least as large as `MetaDir`;
+                // initialize every slot before creating any reference.
+                unsafe {
+                    dir_ptr.write(MetaDir {
+                        entries: [None; METAS_PER_DIR],
+                    });
+                }
+                self.meta_dirs[d] = Some(dir_ptr);
+                dir_ptr
+            }
+        };
+        let raw = self.pages.alloc(1)?;
+        let meta = raw.cast::<MetaPage>();
+        // SAFETY: `raw` is a fresh page at least as large as `MetaPage`;
+        // initialize the entire struct before creating any reference.
+        unsafe {
+            meta.write(MetaPage {
+                len: 1,
+                slabs: [Slab::EMPTY; PER_META],
+            });
+            dir.as_mut().entries[slot] = Some(meta);
+        }
+        self.meta_count += 1;
+        Some((INLINE_SLABS + m * PER_META) as u32)
+    }
+
+    fn free_desc(&mut self, id: u32) {
+        let next = self.free_descs;
+        let s = self.slab_mut(id);
+        *s = Slab::EMPTY;
+        s.next = next;
+        self.free_descs = id;
+    }
+
+    fn link_hash(&mut self, id: u32, page: usize) {
+        let b = bucket_of(page);
+        let head = self.buckets[b];
+        self.slab_mut(id).hnext = head;
+        self.buckets[b] = id;
+    }
+
+    fn unlink_hash(&mut self, id: u32, page: usize) {
+        let b = bucket_of(page);
+        let mut cur = self.buckets[b];
+        let mut prev = NONE;
+        while cur != NONE {
+            let next = self.slab(cur).hnext;
+            if cur == id {
+                if prev == NONE {
+                    self.buckets[b] = next;
+                } else {
+                    self.slab_mut(prev).hnext = next;
+                }
+                self.slab_mut(id).hnext = NONE;
+                return;
+            }
+            prev = cur;
+            cur = next;
+        }
+    }
+
+    fn find_slab(&self, page: usize) -> Option<u32> {
+        let mut cur = self.buckets[bucket_of(page)];
+        while cur != NONE {
+            let s = self.slab(cur);
+            if s.page == page {
+                return Some(cur);
+            }
+            cur = s.hnext;
+        }
+        None
+    }
+
+    fn link_partial(&mut self, c: usize, id: u32) {
+        let head = self.partial[c];
+        let s = self.slab_mut(id);
+        s.prev = NONE;
+        s.next = head;
+        if head != NONE {
+            self.slab_mut(head).prev = id;
+        }
+        self.partial[c] = id;
+    }
+
+    fn unlink_partial(&mut self, c: usize, id: u32) {
+        let (prev, next) = {
+            let s = self.slab(id);
+            (s.prev, s.next)
+        };
+        if prev != NONE {
+            self.slab_mut(prev).next = next;
+        } else {
+            self.partial[c] = next;
+        }
+        if next != NONE {
+            self.slab_mut(next).prev = prev;
+        }
+        let s = self.slab_mut(id);
+        s.prev = NONE;
+        s.next = NONE;
     }
 
     /// The source of the heap's pages.
@@ -106,10 +354,17 @@ impl<P: Pages> Heap<P> {
             }
             return Some(start);
         };
-        if self.free[c].is_none() {
-            self.refill(c)?;
-        }
-        let block = self.free[c]?;
+        let id = if self.partial[c] != NONE {
+            self.partial[c]
+        } else if self.empty[c] != NONE {
+            let id = self.empty[c];
+            self.empty[c] = NONE;
+            self.link_partial(c, id);
+            id
+        } else {
+            self.refill(c)?
+        };
+        let block = self.slab(id).free_head?;
         // SAFETY: a block recorded with its class is the heap's.
         #[cfg(feature = "diag")]
         if let Err(fault) = unsafe { check::taking(&mut self.pages, block.cast(), c) } {
@@ -118,7 +373,13 @@ impl<P: Pages> Heap<P> {
         }
         // SAFETY: blocks on a free list are unused, belong to the heap
         // and hold a `Free`.
-        self.free[c] = unsafe { block.as_ref().next };
+        let next = unsafe { block.as_ref().next };
+        let slab = self.slab_mut(id);
+        slab.free_head = next;
+        slab.used += 1;
+        if next.is_none() {
+            self.unlink_partial(c, id);
+        }
         #[cfg(feature = "diag")]
         {
             // SAFETY: the block was checked and is now in use.
@@ -128,25 +389,43 @@ impl<P: Pages> Heap<P> {
         Some(block.cast())
     }
 
-    /// Splits a new page into blocks of class `c`.
-    fn refill(&mut self, c: usize) -> Option<()> {
-        let page = self.pages.alloc(1)?;
+    /// Splits a new page into blocks of class `c` and links it onto
+    /// `partial[c]`.
+    fn refill(&mut self, c: usize) -> Option<u32> {
+        let id = self.alloc_desc()?;
+        let Some(page) = self.pages.alloc(1) else {
+            self.free_desc(id);
+            return None;
+        };
         let size = MIN_CLASS << c;
+        let mut head = None;
         for offset in (0..PAGE_SIZE).step_by(size).rev() {
             // SAFETY: the block lies inside the new page, is aligned to
             // its size, which is at least that of `Free`, and is unused.
             unsafe {
                 let block = page.add(offset).cast::<Free>();
-                block.write(Free { next: self.free[c] });
-                self.free[c] = Some(block);
+                block.write(Free { next: head });
+                head = Some(block);
             }
         }
+        let page_addr = page.as_ptr() as usize;
+        *self.slab_mut(id) = Slab {
+            page: page_addr,
+            free_head: head,
+            used: 0,
+            class: c as u8,
+            next: NONE,
+            prev: NONE,
+            hnext: NONE,
+        };
+        self.link_hash(id, page_addr);
+        self.link_partial(c, id);
         // SAFETY: the page is the heap's, split into free blocks of `c`.
         #[cfg(feature = "diag")]
         unsafe {
             check::refilled(&mut self.pages, page, c)
         };
-        Some(())
+        Some(id)
     }
 
     /// Returns a block from `alloc` with the same `layout`.
@@ -166,16 +445,46 @@ impl<P: Pages> Heap<P> {
                     self.fault = Some(fault);
                     return;
                 }
-                let block = block.cast::<Free>();
-                // SAFETY: the caller gives the block back, so the heap may
-                // write to it; it is aligned for `Free`.
-                unsafe { block.write(Free { next: self.free[c] }) };
-                self.free[c] = Some(block);
+                let page_addr = block.as_ptr() as usize & !(PAGE_SIZE - 1);
+                let Some(id) = self.find_slab(page_addr) else {
+                    debug_assert!(false, "freeing block from unknown slab {page_addr:#x}");
+                    return;
+                };
+                let block_free = block.cast::<Free>();
+                let (was_full, now_empty) = {
+                    let s = self.slab_mut(id);
+                    debug_assert_eq!(usize::from(s.class), c);
+                    let was_full = s.free_head.is_none();
+                    // SAFETY: the caller gives the block back, so the heap
+                    // may write to it; it is aligned for `Free`.
+                    unsafe { block_free.write(Free { next: s.free_head }) };
+                    s.free_head = Some(block_free);
+                    s.used = s.used.saturating_sub(1);
+                    (was_full, s.used == 0)
+                };
                 #[cfg(feature = "diag")]
                 {
                     // SAFETY: the block was checked and is now free.
-                    unsafe { check::freed(&mut self.pages, block.cast(), c) };
+                    unsafe { check::freed(&mut self.pages, block, c) };
                     self.in_use[c] = self.in_use[c].saturating_sub(1);
+                }
+                if now_empty {
+                    if !was_full {
+                        self.unlink_partial(c, id);
+                    }
+                    if self.empty[c] == NONE {
+                        self.empty[c] = id;
+                    } else {
+                        self.unlink_hash(id, page_addr);
+                        self.free_desc(id);
+                        // SAFETY: `page_addr` is a non-null page address from `pages.alloc(1)`.
+                        let page_ptr = unsafe { NonNull::new_unchecked(page_addr as *mut u8) };
+                        #[cfg(feature = "diag")]
+                        check::slab_freed(&mut self.pages, page_ptr, c);
+                        self.pages.free(page_ptr, 1);
+                    }
+                } else if was_full {
+                    self.link_partial(c, id);
                 }
             }
             None => {
@@ -332,6 +641,37 @@ mod tests {
         unsafe { h.free(b, big) };
         assert!(h.pages.live.is_empty());
         assert_eq!(h.alloc(Layout::from_size_align(8, 8192).unwrap()), None);
+    }
+
+    #[test]
+    fn reclaims_empty_slabs_keeping_one_cached() {
+        let mut h = heap(10);
+        let l = Layout::from_size_align(1024, 8).unwrap();
+        let blocks: Vec<_> = (0..16).map(|_| h.alloc(l).unwrap()).collect();
+        // 4 blocks per 4 KiB page -> 4 slab pages allocated.
+        assert_eq!(h.pages.live.len(), 4);
+        for b in blocks {
+            // SAFETY: each block came from `h` with `l`.
+            unsafe { h.free(b, l) };
+        }
+        // All excess empty slabs returned, at most 1 empty slab cached.
+        assert_eq!(h.pages.live.len(), 1);
+    }
+
+    #[cfg(not(feature = "diag"))]
+    #[test]
+    fn overflows_inline_slab_descriptors_and_reclaims() {
+        let mut h = heap(40);
+        let l = Layout::from_size_align(2048, 8).unwrap();
+        let blocks: Vec<_> = (0..48).map(|_| h.alloc(l).unwrap()).collect();
+        // 24 slab pages + 1 metadata directory page + 1 metadata page.
+        assert!(h.pages.live.len() >= 26);
+        for b in blocks {
+            // SAFETY: each block came from `h` with `l`.
+            unsafe { h.free(b, l) };
+        }
+        // 1 cached empty slab + 1 retained directory page + 1 metadata page.
+        assert_eq!(h.pages.live.len(), 3);
     }
 
     #[cfg(feature = "diag")]
