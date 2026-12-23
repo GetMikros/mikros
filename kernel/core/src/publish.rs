@@ -112,7 +112,14 @@ impl<P: Page> Outputs<P> {
         for &(addr, len) in ranges {
             count += span(addr, len).ok_or(Error::InvalidArgs)?.1;
         }
-        let bytes = (count * size_of::<P>() + ranges.len() * size_of::<(u64, u64, usize)>()) as u64;
+        let page_bytes = count.checked_mul(size_of::<P>()).ok_or(Error::InvalidArgs)?;
+        let range_bytes = ranges
+            .len()
+            .checked_mul(size_of::<(u64, u64, usize)>())
+            .ok_or(Error::InvalidArgs)?;
+        let bytes = page_bytes
+            .checked_add(range_bytes)
+            .ok_or(Error::InvalidArgs)? as u64;
         if let Some(budget) = budget {
             budget.charge_kernel(bytes)?;
         }

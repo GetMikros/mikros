@@ -99,15 +99,21 @@ fn endpoint_in(entry: &Entry) -> Option<&Endpoint> {
 }
 
 /// Accounts for one queued message fewer carrying `core`, and returns
-/// how many still do.
+/// how many still do. Serializes `queued`, `slot`, and `holder` updates
+/// under `TRANSIT` so concurrent `leave`/`to_queued` cannot orphan slots
+/// or store a stale `holder`.
 fn leave(core: &Core) -> usize {
-    let left = core.queued.fetch_sub(1, Ordering::Relaxed) - 1;
-    match left {
-        0 => TRANSIT.lock().remove(core),
-        // The one left may not be the one `holder` names.
-        1 => *core.holder.lock() = Weak::new(),
-        _ => {}
-    }
+    let left = {
+        let mut transit = TRANSIT.lock();
+        let left = core.queued.fetch_sub(1, Ordering::Relaxed) - 1;
+        match left {
+            0 => transit.remove(core),
+            // The one left may not be the one `holder` names.
+            1 => *core.holder.lock() = Weak::new(),
+            _ => {}
+        }
+        left
+    };
     touch(core);
     left
 }
@@ -142,18 +148,21 @@ fn take_last(message: &mut Message, list: &mut Option<Arc<Core>>) {
 
 /// Turns the endpoints among `entries`, about to be queued toward
 /// `holder`, into references to their `Core`, so that a queued message
-/// does not keep an `Endpoint` alive. `reserve` must have made room in
-/// `TRANSIT` for them.
-fn to_queued(entries: &mut [Entry], holder: &Weak<Core>) {
+/// does not keep an `Endpoint` alive. `reservation` must cover every
+/// endpoint among `entries`.
+fn to_queued(entries: &mut [Entry], holder: &Weak<Core>, reservation: &mut TransitReserve) {
     for entry in entries {
         let Some(core) = endpoint_in(entry).map(|e| e.core.clone()) else {
             continue;
         };
-        if core.queued.fetch_add(1, Ordering::Relaxed) == 0 {
-            TRANSIT.lock().add(&core);
-            *core.holder.lock() = holder.clone();
-        } else {
-            *core.holder.lock() = Weak::new();
+        {
+            let mut transit = TRANSIT.lock();
+            if core.queued.fetch_add(1, Ordering::Relaxed) == 0 {
+                transit.add(&core, reservation);
+                *core.holder.lock() = holder.clone();
+            } else {
+                *core.holder.lock() = Weak::new();
+            }
         }
         touch(&core);
         // This may drop the last `Endpoint`, which looks at the counts.
@@ -163,8 +172,14 @@ fn to_queued(entries: &mut [Entry], holder: &Weak<Core>) {
 
 /// Turns the endpoints among `entries`, about to leave a queue toward
 /// `holder`, back into `Endpoint`s. Fails with `NoMemory`, changing
-/// nothing, when one cannot be made.
-fn to_handles(entries: &mut [Entry], holder: &Weak<Core>) -> Result<(), Error> {
+/// nothing, when one cannot be made or `TRANSIT` cannot reserve rollback
+/// slots.
+fn to_handles(entries: &mut [Entry], holder: &Weak<Core>) -> Result<TransitReserve, Error> {
+    let queued = entries
+        .iter()
+        .filter(|e| queued_core(e).is_some())
+        .count();
+    let mut reservation = TRANSIT.lock().reserve(queued)?;
     for i in 0..entries.len() {
         if queued_core(&entries[i]).is_none() {
             continue;
@@ -176,23 +191,19 @@ fn to_handles(entries: &mut [Entry], holder: &Weak<Core>) -> Result<(), Error> {
                 entries[i].object = endpoint;
             }
             Err(e) => {
-                to_queued(&mut entries[..i], holder);
+                to_queued(&mut entries[..i], holder, &mut reservation);
                 return Err(e);
             }
         }
     }
-    Ok(())
+    Ok(reservation)
 }
 
-/// Makes room in `TRANSIT` for the endpoints among `entries` that are not
-/// in it yet, so that queueing them cannot fail. Fails with `NoMemory`.
-fn reserve(entries: &[Entry]) -> Result<(), Error> {
-    let new = entries
-        .iter()
-        .filter_map(endpoint_in)
-        .filter(|e| e.core.queued.load(Ordering::Relaxed) == 0)
-        .count();
-    TRANSIT.lock().reserve(new)
+/// Makes room in `TRANSIT` for every endpoint among `entries`, so that
+/// queueing them cannot fail under concurrent writers. Fails with `NoMemory`.
+fn reserve(entries: &[Entry]) -> Result<TransitReserve, Error> {
+    let count = endpoints_in(entries);
+    TRANSIT.lock().reserve(count)
 }
 
 /// The kernel memory charged with a message for each endpoint it carries,
@@ -433,11 +444,16 @@ impl Core {
     /// One whose ID belongs to a call that ended without its reply is
     /// discarded.
     pub fn write(&self, message: Message) -> Result<Option<(u64, u32)>, (Error, Message)> {
+        // Keep the peer `Arc<Core>` alive across `shared` so dropping a
+        // carried endpoint inside `to_queued` cannot drop the last reference
+        // to `peer` and re-enter `Core::drop` -> `shared.lock()`.
+        let _peer_keep;
         let mut shared = self.shared.lock();
         let peer = shared.ends[self.peer_side()].clone();
-        if peer.strong_count() == 0 {
+        let Some(peer_arc) = peer.upgrade() else {
             return Err((Error::PeerClosed, message));
-        }
+        };
+        _peer_keep = peer_arc;
         let queue = &mut shared.queues[self.peer_side()];
         let id = message
             .bytes
@@ -447,16 +463,17 @@ impl Core {
         // Room in `TRANSIT` for the endpoints the message carries is
         // made first, as only that can fail once the message is placed.
         let mut message = message;
-        if let Err(e) = reserve(&message.handles) {
-            return Err((e, message));
-        }
+        let mut reservation = match reserve(&message.handles) {
+            Ok(r) => r,
+            Err(e) => return Err((e, message)),
+        };
         if let Some(id) = id {
             if let Some(call) = queue
                 .calls
                 .iter_mut()
                 .find(|c| c.id == id && c.reply.is_none())
             {
-                to_queued(&mut message.handles, &peer);
+                to_queued(&mut message.handles, &peer, &mut reservation);
                 call.reply = Some(message);
                 drop(shared);
                 let koid = peer.upgrade().map_or(0, |p| p.header.koid());
@@ -479,7 +496,7 @@ impl Core {
             return Err((Error::NoMemory, message));
         }
         queue.bytes += message.bytes.len();
-        to_queued(&mut message.handles, &peer);
+        to_queued(&mut message.handles, &peer, &mut reservation);
         queue.messages.push_back(message);
         if queue.full() {
             self.header.update_signals(signals::WRITABLE, 0);
@@ -639,13 +656,12 @@ impl Core {
             }
             .into());
         };
-        to_handles(&mut message.handles, &holder)?;
+        let mut reservation = to_handles(&mut message.handles, &holder)?;
         let accepted = match accept(&message.bytes, &message.handles) {
             Ok(accepted) => accepted,
             Err(e) => {
-                // The places in `TRANSIT` that `to_handles` gave up are
-                // still free, so this cannot fail.
-                to_queued(&mut message.handles, &holder);
+                // `reservation` keeps room in `TRANSIT` until `take_with` ends.
+                to_queued(&mut message.handles, &holder, &mut reservation);
                 return Err(e);
             }
         };
@@ -748,20 +764,40 @@ enum Slot {
 /// Every endpoint that queued messages carry, each in the place its
 /// `Core::slot` names. Freed places are reused, so it holds no more
 /// places than were ever in use at once.
+struct TransitReserve(usize);
+
+impl Drop for TransitReserve {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            TRANSIT.lock().reserved -= self.0;
+        }
+    }
+}
+
 struct Transit {
     slots: Vec<Slot>,
     free: Option<usize>,
     free_count: usize,
+    /// Slots reserved by in-flight `reserve()` calls not yet consumed by `add`.
+    reserved: usize,
 }
 
 impl Transit {
-    /// Makes room to add `count` endpoints without allocating.
-    fn reserve(&mut self, count: usize) -> Result<(), Error> {
-        let more = count.saturating_sub(self.free_count);
-        self.slots.try_reserve(more).map_err(|_| Error::NoMemory)
+    /// Reserves room to add `count` endpoints without allocating.
+    fn reserve(&mut self, count: usize) -> Result<TransitReserve, Error> {
+        let avail = self.free_count + (self.slots.capacity() - self.slots.len());
+        let need = self.reserved.checked_add(count).ok_or(Error::NoMemory)?;
+        if need > avail {
+            self.slots
+                .try_reserve(need - self.free_count)
+                .map_err(|_| Error::NoMemory)?;
+        }
+        self.reserved = need;
+        Ok(TransitReserve(count))
     }
 
-    fn add(&mut self, core: &Arc<Core>) {
+    fn add(&mut self, core: &Arc<Core>, reservation: &mut TransitReserve) {
+        debug_assert!(reservation.0 > 0 && self.reserved > 0);
         let used = Slot::Used(Arc::downgrade(core));
         let index = match self.free {
             Some(index) => {
@@ -777,6 +813,8 @@ impl Transit {
                 self.slots.len() - 1
             }
         };
+        self.reserved -= 1;
+        reservation.0 -= 1;
         core.slot.store(index, Ordering::Relaxed);
     }
 
@@ -804,6 +842,7 @@ static TRANSIT: SpinLock<Transit> = SpinLock::new(
         slots: Vec::new(),
         free: None,
         free_count: 0,
+        reserved: 0,
     },
 );
 /// Numbers collections, so that marks of an earlier one do not count.
@@ -823,10 +862,10 @@ const ATTEMPTS: usize = 4;
 /// Notes that the queued messages carrying `core`, or the `Endpoint`
 /// referring to it, changed.
 fn touch(core: &Core) {
-    if core.member.load(Ordering::Relaxed) == COLLECTION.load(Ordering::Relaxed)
-        && !core.live.load(Ordering::Relaxed)
-    {
-        DISTURBED.store(true, Ordering::Release);
+    core::sync::atomic::fence(Ordering::SeqCst);
+    let collection = COLLECTION.load(Ordering::Acquire);
+    if core.member.load(Ordering::Acquire) == collection && !core.live.load(Ordering::Acquire) {
+        DISTURBED.store(true, Ordering::SeqCst);
     }
 }
 
@@ -912,17 +951,20 @@ fn carried(core: &Core, mut f: impl FnMut(&Entry, &Core)) -> usize {
 /// One collection. Returns false, destroying nothing, when an endpoint it
 /// had not found reachable changed while it counted.
 fn collect() -> bool {
-    let collection = COLLECTION.fetch_add(1, Ordering::Relaxed) + 1;
+    let collection = COLLECTION.fetch_add(1, Ordering::AcqRel) + 1;
     // The examined set: every endpoint that a queued message carries.
+    // Publish `live = false` before `member = collection` so `touch` never
+    // observes the new `member` alongside a stale `live = true`.
     each_in_transit(|core| {
-        core.member.store(collection, Ordering::Relaxed);
+        core.live.store(false, Ordering::Release);
         core.internal.store(0, Ordering::Relaxed);
-        core.live.store(false, Ordering::Relaxed);
+        core.member.store(collection, Ordering::Release);
     });
     // Endpoints added from here on are not examined. Any that queued
     // messages carry are carried by a message written since, so the
     // endpoints it is queued toward are touched as well.
-    DISTURBED.store(false, Ordering::Release);
+    DISTURBED.store(false, Ordering::SeqCst);
+    core::sync::atomic::fence(Ordering::SeqCst);
     // The references to each that come from messages queued toward the
     // examined endpoints.
     members(collection, |core| {
@@ -959,7 +1001,7 @@ fn collect() -> bool {
         drop(core);
         crate::sync::destroyed(1 + count);
     }
-    if DISTURBED.load(Ordering::Acquire) {
+    if DISTURBED.load(Ordering::SeqCst) {
         return false;
     }
     // Nothing reaches the rest, so nothing can change them: their queues
