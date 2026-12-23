@@ -712,11 +712,20 @@ mod tests {
             core::sync::atomic::AtomicBool::new(false);
 
         fn hook(header: &Header, _signals: u32) {
-            if header.koid() == TARGET.load(Ordering::Relaxed) {
-                HITS.fetch_add(1, Ordering::Relaxed);
-                if ACCOUNTS.try_lock().is_none() {
+            if header.koid() != TARGET.load(Ordering::Relaxed) {
+                return;
+            }
+            HITS.fetch_add(1, Ordering::Relaxed);
+
+            // Retry briefly so transient `ACCOUNTS` contention from parallel
+            // host tests does not masquerade as re-entrant locking.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(50);
+            while ACCOUNTS.try_lock().is_none() {
+                if std::time::Instant::now() >= deadline {
                     SAW_LOCKED.store(true, Ordering::Release);
+                    break;
                 }
+                std::thread::yield_now();
             }
         }
 
