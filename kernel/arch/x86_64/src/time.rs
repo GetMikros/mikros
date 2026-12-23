@@ -188,7 +188,11 @@ fn measure(counter: &dyn Fn() -> u64, mut reference: impl FnMut() -> u64, hz: u6
     while now.wrapping_sub(start) < wait {
         now = reference();
     }
-    measured_hz(counter().wrapping_sub(counter_start), now.wrapping_sub(start), hz)
+    measured_hz(
+        counter().wrapping_sub(counter_start),
+        now.wrapping_sub(start),
+        hz,
+    )
 }
 
 /// Measures the frequency of `counter` against PIT channel 2, counting
@@ -262,6 +266,7 @@ pub fn init(info: &BootInfo) {
             None
         }
     };
+
     let hpet = hpet.and_then(|base| {
         crate::reserved::reserve_mmio(base, HPET_SIZE);
         let virt = crate::space::map_device(base, HPET_SIZE);
@@ -326,6 +331,7 @@ pub fn init(info: &BootInfo) {
             SOURCE.store(TSC, Ordering::Relaxed);
             "the TSC"
         }
+
         (Some(Source::Hpet), Some((virt, period_fs, wide)), _) => {
             ADDRESS.store(virt, Ordering::Relaxed);
             RATE.store(period_fs, Ordering::Relaxed);

@@ -132,6 +132,7 @@ impl Unit {
             // SAFETY: the table was just allocated for the unit.
             unsafe { *(at as *mut [u64; 4]) = blocked };
         }
+
         let mut unit = Unit {
             regs,
             devtab,
@@ -147,6 +148,7 @@ impl Unit {
             remapping: false,
             cover: cover.clone(),
         };
+
         unit.efr = unit.read(EFR);
         // The unit is set up anew, as firmware may have used it.
         unit.write(
@@ -204,6 +206,7 @@ impl Unit {
             }
             core::hint::spin_loop();
         }
+
         // Each wait stores a value of its own, so that one that timed out
         // and ends late does not end a later one's.
         self.waits += 1;
@@ -294,6 +297,7 @@ impl Unit {
                 let mode = u64::from(LEVELS) << 9;
                 dte.write_volatile(DTE_V | DTE_TV | mode | root | DTE_IR | DTE_IW);
             }
+
             self.domains.insert(
                 device,
                 Domain {
@@ -462,6 +466,7 @@ impl Unit {
                     ((at + 8) as *const u64).read_volatile(),
                 )
             };
+
             if low >> 60 == IO_PAGE_FAULT {
                 report(low as u16, high & !0xFFF, low & FAULT_WRITE != 0);
             } else {
@@ -480,6 +485,7 @@ impl Unit {
             head = (head + 16) & RING_MASK;
             steps += 1;
         }
+
         if self.read(STATUS) & EVENT_OVERFLOW != 0 {
             static OVERFLOWS: AtomicU64 = AtomicU64::new(0);
             let n = OVERFLOWS.fetch_add(1, Ordering::Relaxed);

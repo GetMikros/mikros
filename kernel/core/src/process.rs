@@ -45,6 +45,7 @@ pub struct Process {
     started: AtomicU32,
     exception: SpinLock<Option<ExceptionChannel>>,
     signals: SpinLock<crate::signal::ProcessSignals>,
+
     /// The signal that terminated the process, or 0.
     term_signal: AtomicU32,
     /// The signal that last stopped the process, or 0, and how many
@@ -266,6 +267,7 @@ impl Process {
                 return Err(e);
             }
         };
+
         let aspace = match crate::fallible::try_arc(aspace) {
             Ok(aspace) => aspace,
             Err(e) => {
@@ -299,6 +301,7 @@ impl Process {
             exit_code: AtomicI64::new(0),
             threads: SpinLock::new(crate::lock_order::PROCESS_THREADS, Vec::new()),
             started: AtomicU32::new(0),
+
             exception: SpinLock::new(crate::lock_order::PROCESS_EXCEPTION, None),
             signals: SpinLock::new(
                 crate::lock_order::PROCESS_SIGNALS,
@@ -677,6 +680,7 @@ impl Process {
         if process.state() != NEW || !ours || thread.state() != sched::NEW {
             return Err(Error::BadState);
         }
+
         let handle: Handle = match arg {
             Some(arg) => arg(&mut process.handles.lock())?,
             None => HANDLE_INVALID,
@@ -768,6 +772,7 @@ impl Process {
             }
             handles
         };
+
         terminated(self, code);
         crate::log::diag!(
             "process {} ({}) exits with code {code}, signal {signo}",

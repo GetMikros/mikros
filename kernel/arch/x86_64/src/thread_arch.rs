@@ -333,6 +333,7 @@ pub fn user_entry(_: usize) {
         ss: u64::from(crate::gdt::USER_DATA) | 3,
         ..Default::default()
     };
+
     if report {
         crate::exception::report_event(
             &mut frame,

@@ -198,7 +198,10 @@ impl<'a> Frames<'a> {
     /// already panics, with its address and the number of frames freed,
     /// rather than counting as free twice.
     pub fn free(&mut self, phys: u64, count: u64) {
-        debug_assert!(phys.is_multiple_of(PAGE_SIZE), "unaligned frame free {phys:#x}");
+        debug_assert!(
+            phys.is_multiple_of(PAGE_SIZE),
+            "unaligned frame free {phys:#x}"
+        );
         let first = phys / PAGE_SIZE;
         debug_assert!(
             first.checked_add(count).is_some_and(|e| e <= self.frames()),

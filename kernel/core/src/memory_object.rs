@@ -2372,9 +2372,9 @@ impl MemoryObject {
                 policy: Policy::Cached,
             };
 
-            return match space.replace_if_region_matches(virt, phys, access, |r| {
-                mine(r) == Some((index, perms))
-            }) {
+            return match space
+                .replace_if_region_matches(virt, phys, access, |r| mine(r) == Some((index, perms)))
+            {
                 Ok(true) => Fault::Resolved,
                 Ok(false) => Fault::Denied,
                 Err(_) => Fault::OutOfMemory,
@@ -2431,9 +2431,9 @@ impl MemoryObject {
         if access.writable && self.is_anonymous() && self.seals() & SEAL_WRITE != 0 {
             return Fault::Denied;
         }
-        match space.replace_if_region_matches(virt, phys, access, |r| {
-            mine(r) == Some((index, perms))
-        }) {
+        match space
+            .replace_if_region_matches(virt, phys, access, |r| mine(r) == Some((index, perms)))
+        {
             Ok(true) => Fault::Resolved,
             Ok(false) => Fault::Denied,
             Err(_) => Fault::OutOfMemory,

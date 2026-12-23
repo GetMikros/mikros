@@ -532,6 +532,7 @@ impl<F: FrameSource> PagedRanges<F> {
                 (chunk, idx)
             }
         };
+
         // SAFETY: `target` now has `len < CHUNK_CAP`.
         unsafe {
             let mut t = target;
@@ -563,6 +564,7 @@ impl<F: FrameSource> PagedRanges<F> {
                         self.inline.copy_within(i + 1..self.len, i);
                         self.len -= 1;
                     }
+
                     (false, true) => self.inline[i] = after,
                     (true, false) => self.inline[i].1 = at,
                     (true, true) => {
@@ -576,6 +578,7 @@ impl<F: FrameSource> PagedRanges<F> {
                             // SAFETY: `head` holds the exact inline entries.
                             unsafe { (*head.as_ptr()).slots[i].1 = at };
                             if !self.insert_in_chunk(head, i + 1, after) {
+                                // SAFETY: `head` is owned and `i < len`; rollback the split end.
                                 unsafe { (*head.as_ptr()).slots[i].1 = end };
                                 continue;
                             }
@@ -588,6 +591,7 @@ impl<F: FrameSource> PagedRanges<F> {
             }
             return None;
         }
+
         let mut cur = self.head;
         while let Some(mut chunk) = cur {
             // SAFETY: owned chunk.
@@ -604,6 +608,7 @@ impl<F: FrameSource> PagedRanges<F> {
                 if at.checked_add(size).is_none_or(|e| e > end) {
                     continue;
                 }
+
                 let after = (at + size, end);
                 match (at > start, after.0 < end) {
                     (false, false) => self.remove_in_chunk(chunk, i),
@@ -619,6 +624,7 @@ impl<F: FrameSource> PagedRanges<F> {
                         // SAFETY: `i < len`.
                         unsafe { chunk.as_mut().slots[i].1 = at };
                         if !self.insert_in_chunk(chunk, i + 1, after) {
+                            // SAFETY: `chunk` is owned and `i < len`; rollback the split end.
                             unsafe { chunk.as_mut().slots[i].1 = end };
                             continue;
                         }
@@ -651,6 +657,7 @@ impl<F: FrameSource> PagedRanges<F> {
                     self.inline.copy_within(i + 1..self.len, i);
                     self.len -= 1;
                 }
+
                 (true, false) => self.inline[i - 1].1 = end,
                 (false, true) => self.inline[i].0 = start,
                 (false, false) => {
@@ -681,6 +688,8 @@ impl<F: FrameSource> PagedRanges<F> {
                 let c = target.as_ref();
                 (c.len, c.next)
             };
+
+            // SAFETY: `target` is an owned chunk and `len == target.len`.
             let idx = unsafe { target.as_ref().slots[..len].partition_point(|&(s, _)| s < end) };
             if idx < len {
                 pos = idx;
@@ -700,23 +709,29 @@ impl<F: FrameSource> PagedRanges<F> {
                 }
             }
         }
-        let right_ref = unsafe {
-            (pos < target.as_ref().len).then_some((target, pos))
-        };
+
+        // SAFETY: `target` is an owned chunk.
+        let right_ref = unsafe { (pos < target.as_ref().len).then_some((target, pos)) };
         if let Some((pc, pi)) = prev_ref {
             // SAFETY: valid chunk and index.
             if unsafe { pc.as_ref().slots[pi].1 } > start {
                 return Err(bad);
             }
         }
-        let joins_left = prev_ref.is_some_and(|(pc, pi)| unsafe { pc.as_ref().slots[pi].1 == start });
-        let joins_right = right_ref.is_some_and(|(rc, ri)| unsafe { rc.as_ref().slots[ri].0 == end });
+        // SAFETY: `prev_ref` and `right_ref` hold owned chunks and valid slot indices.
+        let joins_left =
+            prev_ref.is_some_and(|(pc, pi)| unsafe { pc.as_ref().slots[pi].1 == start });
+        // SAFETY: `right_ref` holds an owned chunk and a valid slot index.
+        let joins_right =
+            right_ref.is_some_and(|(rc, ri)| unsafe { rc.as_ref().slots[ri].0 == end });
         match (joins_left, joins_right) {
             (true, true) => {
                 let (mut pc, pi) = prev_ref.expect("left");
                 let (rc, ri) = right_ref.expect("right");
                 // SAFETY: valid chunks and indices.
                 let right_end = unsafe { rc.as_ref().slots[ri].1 };
+
+                // SAFETY: `pc` is an owned chunk with valid index `pi`, and `right_end` was copied.
                 unsafe { pc.as_mut().slots[pi].1 = right_end };
                 self.remove_in_chunk(rc, ri);
             }
@@ -903,14 +918,16 @@ mod tests {
             if NO_MEMORY.get() {
                 return None;
             }
-            let layout = Layout::from_size_align(crate::heap::PAGE_SIZE, crate::heap::PAGE_SIZE).ok()?;
+            let layout =
+                Layout::from_size_align(crate::heap::PAGE_SIZE, crate::heap::PAGE_SIZE).ok()?;
             // SAFETY: non-zero aligned layout.
             let ptr = NonNull::new(unsafe { std::alloc::alloc(layout) })?;
             LIVE_FRAMES.with(|n| n.set(n.get() + 1));
             Some((ptr, ptr.as_ptr() as u64))
         }
         unsafe fn free(phys: u64) {
-            let layout = Layout::from_size_align(crate::heap::PAGE_SIZE, crate::heap::PAGE_SIZE).unwrap();
+            let layout =
+                Layout::from_size_align(crate::heap::PAGE_SIZE, crate::heap::PAGE_SIZE).unwrap();
             // SAFETY: allocated by `alloc` with this layout.
             unsafe { std::alloc::dealloc(phys as *mut u8, layout) };
             LIVE_FRAMES.with(|n| n.set(n.get() - 1));

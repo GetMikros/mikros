@@ -69,6 +69,7 @@ impl Bti {
         if !aligned || size == 0 || mem.check_range(offset, size).is_err() {
             return Err(Error::InvalidArgs);
         }
+
         let mut frames = Vec::new();
         for first in (offset / PAGE_SIZE..(offset + size) / PAGE_SIZE).step_by(512) {
             let count = ((offset + size) / PAGE_SIZE - first).min(512);
@@ -86,6 +87,7 @@ impl Bti {
             read: options & DEVICE_READ != 0,
             write: options & DEVICE_WRITE != 0,
         };
+
         let pmt = kernel_core::fallible::try_arc(Pmt {
             header: Header::new(ObjectType::Pmt),
             budget: budget.clone(),
@@ -168,6 +170,7 @@ impl Pin {
                 break;
             }
         }
+
         let (mapped, e) = match failed {
             Some(failure) => failure,
             None => match iommu::sync(self.rid) {

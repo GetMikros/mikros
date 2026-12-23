@@ -876,7 +876,10 @@ mod tests {
     #[test]
     fn recognizes_deferred_single_step_at_entry() {
         assert!(is_deferred_single_step_cause(DR6_SINGLE_STEP, 0));
-        assert!(is_deferred_single_step_cause(DR6_SINGLE_STEP | 0xFFFF_0FF0, 0));
+        assert!(is_deferred_single_step_cause(
+            DR6_SINGLE_STEP | 0xFFFF_0FF0,
+            0
+        ));
         assert!(is_deferred_single_step_cause(0xFFFF_0FF0, 0));
         assert!(!is_deferred_single_step_cause(DR6_SINGLE_STEP, RFLAGS_TF));
         assert!(!is_deferred_single_step_cause(DR6_SINGLE_STEP | 1 << 13, 0));

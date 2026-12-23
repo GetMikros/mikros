@@ -222,6 +222,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             min_deadline: deadline,
             live: true,
         };
+
         if self.free_head != NONE {
             let idx = self.free_head;
             self.free_head = self.nodes[idx as usize].parent;
@@ -358,6 +359,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             if g == NONE {
                 break;
             }
+
             if p == self.nodes[g as usize].left {
                 let u = self.nodes[g as usize].right;
                 if self.is_red(u) {
@@ -370,6 +372,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                         z = p;
                         self.rotate_left(z);
                     }
+
                     let p = self.nodes[z as usize].parent;
                     let g = self.nodes[p as usize].parent;
                     self.nodes[p as usize].red = false;
@@ -388,6 +391,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                         z = p;
                         self.rotate_right(z);
                     }
+
                     let p = self.nodes[z as usize].parent;
                     let g = self.nodes[p as usize].parent;
                     self.nodes[p as usize].red = false;
@@ -427,6 +431,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             let n = &self.nodes[z as usize];
             (n.left, n.right, n.parent, n.red)
         };
+
         let mut y_original_red = z_red;
         let x: u32;
         let x_parent: u32;
@@ -451,6 +456,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                 self.nodes[y as usize].right = z_right;
                 self.nodes[z_right as usize].parent = y;
             }
+
             self.transplant(z, y);
             self.nodes[y as usize].left = z_left;
             self.nodes[z_left as usize].parent = y;
@@ -476,6 +482,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                     self.rotate_left(x_parent);
                     w = self.nodes[x_parent as usize].right;
                 }
+
                 if w == NONE
                     || (!self.is_red(self.nodes[w as usize].left)
                         && !self.is_red(self.nodes[w as usize].right))
@@ -495,6 +502,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                         self.rotate_right(w);
                         w = self.nodes[x_parent as usize].right;
                     }
+
                     let xp_red = self.nodes[x_parent as usize].red;
                     self.nodes[w as usize].red = xp_red;
                     self.nodes[x_parent as usize].red = false;
@@ -514,6 +522,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                     self.rotate_right(x_parent);
                     w = self.nodes[x_parent as usize].left;
                 }
+
                 if w == NONE
                     || (!self.is_red(self.nodes[w as usize].right)
                         && !self.is_red(self.nodes[w as usize].left))
@@ -533,6 +542,7 @@ impl<T: Copy + PartialEq> Fair<T> {
                         self.rotate_left(w);
                         w = self.nodes[x_parent as usize].left;
                     }
+
                     let xp_red = self.nodes[x_parent as usize].red;
                     self.nodes[w as usize].red = xp_red;
                     self.nodes[x_parent as usize].red = false;
@@ -843,6 +853,7 @@ impl<T: Copy + PartialEq> Fair<T> {
             if let Some(l) = lo {
                 assert!(k > l);
             }
+
             if let Some(h) = hi {
                 assert!(k < h);
             }
@@ -904,6 +915,7 @@ mod tests {
                 let e = fair.stop().unwrap();
                 fair.enqueue(id, e);
             }
+
             if step % 5 == 0 {
                 fair.reweigh((step * 17) % 256, weight(step % 32));
             }
@@ -912,7 +924,7 @@ mod tests {
             }
         }
         for i in 0..256u32 {
-            if let Some(_) = fair.running.filter(|&(r, _)| r == i) {
+            if fair.running.filter(|&(r, _)| r == i).is_some() {
                 fair.stop();
             } else {
                 fair.remove(i);
@@ -946,6 +958,7 @@ mod tests {
         for (i, &p) in priorities.iter().enumerate() {
             fair.enqueue(i as u32, Entity::new(p));
         }
+
         let total: u64 = priorities.iter().map(|&p| weight(p)).sum();
         let interval = wait_limit(n);
         let mut now = 0i64;
@@ -969,6 +982,7 @@ mod tests {
                 );
             }
         }
+
         // Threads whose deadlines come together start 1 ns apart.
         for (j, &gap) in max_gap.iter().enumerate() {
             assert!(gap <= interval + n as i64, "thread {j} waited {gap} ns");
@@ -1055,6 +1069,7 @@ mod tests {
         for _ in 0..300 {
             run(&mut fair, None, false);
         }
+
         // A blocked thread that was ahead keeps that; one that was behind
         // starts again at zero.
         let mut ahead = Entity::new(16);
@@ -1124,6 +1139,7 @@ mod tests {
         for _ in 0..10 {
             run(&mut fair, None, false);
         }
+
         assert!(!fair.reweigh_running(weight(25)));
         let (id, _) = fair.pick().unwrap();
         fair.charge(fair.slice() / 2);
@@ -1223,6 +1239,7 @@ mod tests {
             for (id, &p) in priorities.iter().enumerate() {
                 fair.enqueue(id as u32, Entity::new(p));
             }
+
             let mut last = None;
             let mut repeats = 0;
             for step in 0..10_000i64 {

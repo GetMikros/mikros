@@ -542,6 +542,7 @@ impl<X: Target> Registrations<X> {
                             true
                         }
                     };
+
                     if end {
                         r.done = true;
                         r.watch_ends_later = later;
@@ -603,6 +604,7 @@ impl<X: Target> Registrations<X> {
                     (false, false)
                 }
             };
+
             if needs_cascade {
                 self.push_cascade(idx);
             }

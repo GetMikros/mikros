@@ -182,7 +182,7 @@ impl Wait {
     /// the wait has lasted `LIMIT`.
     fn turn<T>(&mut self, lock: &SpinLock<T>) {
         self.turns += 1;
-        if self.turns % Self::TURNS != 0 {
+        if !self.turns.is_multiple_of(Self::TURNS) {
             return;
         }
 

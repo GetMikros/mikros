@@ -152,6 +152,7 @@ impl Port {
             if !self.state.lock().queue.is_empty() {
                 break Ok(());
             }
+
             if crate::signal::interrupted(&thread, &process) || thread.leave_wait_to_suspend() {
                 break Err(Error::Interrupted);
             }
@@ -341,6 +342,7 @@ fn reserve(
         budget.release_kernel(REGISTRATION_COST);
         return Err(e);
     }
+
     let wait = Wait {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         koid: object.header().koid(),
@@ -380,6 +382,7 @@ pub fn wait_timeline(
         }
         return Ok(());
     }
+
     let mut registrations = REGISTRATIONS.lock();
     if registrations.try_reserve().is_err() {
         drop(registrations);
@@ -410,6 +413,7 @@ pub fn wait_async(
     if options & !EDGE != 0 {
         return Err(Error::InvalidArgs);
     }
+
     let mut registration = reserve(object, process, handle, port, key, signals, None)?;
     registration.wait.edge = options & EDGE != 0;
     let header = object.header();

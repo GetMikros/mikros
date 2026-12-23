@@ -327,6 +327,7 @@ impl Thread {
             if !matches!(self.state(), EXCEPTION | SUSPENDED) {
                 return None;
             }
+
             self.inspecting.fetch_add(1, Ordering::AcqRel);
             // Pair with `wait_not_inspecting`'s fence after state transition
             // so either this caller sees the new state or the transition waits
@@ -816,6 +817,7 @@ fn relocate(thread: &Thread) {
                 data.assigned.fetch_sub(1, Ordering::AcqRel);
             }
         };
+
         let moved = {
             let (mut sched, from) = owner(thread);
             let queued = Queued(thread);
@@ -839,6 +841,7 @@ fn relocate(thread: &Thread) {
                 })
             }
         };
+
         match moved {
             Some((queued, mut entity)) => {
                 let data = crate::cpu::of(target).expect("a target runs");
@@ -1047,13 +1050,16 @@ fn schedule(requeue: bool) {
         "scheduling while handling an interrupt"
     );
     debug_assert!(
-        !crate::cpu::this().entering_exception.load(Ordering::Relaxed),
+        !crate::cpu::this()
+            .entering_exception
+            .load(Ordering::Relaxed),
         "scheduling while entering an exception"
     );
     debug_assert!(
         crate::sync::none_held(),
         "switching threads with a spin lock held"
     );
+
     #[cfg(not(test))]
     debug_assert_eq!(
         crate::cpu::this().claim_depth.load(Ordering::Relaxed),
@@ -1290,11 +1296,11 @@ pub fn yield_now() {
         !crate::arch::handling_interrupt(),
         "yielding while handling an interrupt"
     );
-    debug_assert!(
-        crate::sync::none_held(),
-        "yielding with a spin lock held"
-    );
-    if crate::cpu::this().entering_exception.load(Ordering::Relaxed) {
+    debug_assert!(crate::sync::none_held(), "yielding with a spin lock held");
+    if crate::cpu::this()
+        .entering_exception
+        .load(Ordering::Relaxed)
+    {
         return;
     }
     // SAFETY: no lock is held, not in an interrupt, and interrupts are
@@ -1329,7 +1335,10 @@ pub fn preempt_point() {
 /// Lets pending interrupts in, and switches threads if the running
 /// thread's slice has ended, at a preemption point.
 fn take_interrupts_and_switch() {
-    if crate::cpu::this().entering_exception.load(Ordering::Relaxed) {
+    if crate::cpu::this()
+        .entering_exception
+        .load(Ordering::Relaxed)
+    {
         return;
     }
     // SAFETY: no lock is held at a preemption point, and interrupts are
@@ -1918,6 +1927,7 @@ mod tests {
             while !entered.load(Ordering::Acquire) {
                 std::thread::yield_now();
             }
+
             thread.state.store(RUNNABLE, Ordering::Release);
             thread.wait_not_inspecting();
             cleared.store(true, Ordering::Release);

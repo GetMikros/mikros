@@ -203,6 +203,7 @@ impl<P: Pages> Heap<P> {
             let mut meta = self.meta_page(m).expect("meta page present");
             // SAFETY: exclusively owned and fully initialized.
             let len = unsafe { meta.as_ref().len };
+
             if len < PER_META {
                 // SAFETY: `len < PER_META` and exclusively owned.
                 unsafe {
@@ -219,6 +220,7 @@ impl<P: Pages> Heap<P> {
         if d >= META_DIRS {
             return None;
         }
+
         let mut dir = match self.meta_dirs[d] {
             Some(dir) => dir,
             None => {
@@ -235,6 +237,7 @@ impl<P: Pages> Heap<P> {
                 dir_ptr
             }
         };
+
         let raw = self.pages.alloc(1)?;
         let meta = raw.cast::<MetaPage>();
         // SAFETY: `raw` is a fresh page at least as large as `MetaPage`;
@@ -364,6 +367,7 @@ impl<P: Pages> Heap<P> {
         } else {
             self.refill(c)?
         };
+
         let block = self.slab(id).free_head?;
         // SAFETY: a block recorded with its class is the heap's.
         #[cfg(feature = "diag")]
@@ -408,6 +412,7 @@ impl<P: Pages> Heap<P> {
                 head = Some(block);
             }
         }
+
         let page_addr = page.as_ptr() as usize;
         *self.slab_mut(id) = Slab {
             page: page_addr,
@@ -437,9 +442,9 @@ impl<P: Pages> Heap<P> {
     pub unsafe fn free(&mut self, block: NonNull<u8>, layout: Layout) {
         match class(layout) {
             Some(c) => {
-                // SAFETY: a block recorded with its class is the heap's.
                 #[cfg(feature = "diag")]
                 if let Err(fault) =
+                    // SAFETY: a block recorded with its class is the heap's.
                     unsafe { check::freeing(&mut self.pages, block, c, layout.size()) }
                 {
                     self.fault = Some(fault);
@@ -450,6 +455,7 @@ impl<P: Pages> Heap<P> {
                     debug_assert!(false, "freeing block from unknown slab {page_addr:#x}");
                     return;
                 };
+
                 let block_free = block.cast::<Free>();
                 let (was_full, now_empty) = {
                     let s = self.slab_mut(id);
@@ -468,6 +474,7 @@ impl<P: Pages> Heap<P> {
                     unsafe { check::freed(&mut self.pages, block, c) };
                     self.in_use[c] = self.in_use[c].saturating_sub(1);
                 }
+
                 if now_empty {
                     if !was_full {
                         self.unlink_partial(c, id);
@@ -487,6 +494,7 @@ impl<P: Pages> Heap<P> {
                     self.link_partial(c, id);
                 }
             }
+
             None => {
                 #[cfg(feature = "diag")]
                 if let Err(fault) = check::pages_freed(&mut self.pages, block, pages_for(layout)) {
@@ -545,8 +553,9 @@ mod tests {
                         .all(|&(l, n)| l + n * PAGE_SIZE <= s || e <= l)
                 })?;
                 self.live.push((base + at * PAGE_SIZE, count));
-                return NonNull::new((base + at * PAGE_SIZE) as *mut u8);
+                NonNull::new((base + at * PAGE_SIZE) as *mut u8)
             }
+
             #[cfg(not(feature = "diag"))]
             {
                 let layout = Layout::from_size_align(count * PAGE_SIZE, PAGE_SIZE).unwrap();
@@ -736,6 +745,7 @@ mod tests {
             let p = h.alloc(big).unwrap();
             // SAFETY: as above.
             unsafe { h.free(p, Layout::from_size_align(PAGE_SIZE, 8).unwrap()) };
+
             assert!(
                 h.fault
                     .take()

@@ -210,6 +210,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                         table = entry & ADDR_MASK;
                         continue;
                     }
+
                     let next = match Self::new_table(self.tables) {
                         Ok(next) => next,
                         Err(e) => {
@@ -225,6 +226,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                     table = next;
                     continue;
                 }
+
                 let next = match Self::new_table(self.tables) {
                     Ok(next) => next,
                     Err(e) => {
@@ -237,9 +239,11 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 created[created_len] = next;
                 created_len += 1;
                 // New unlinked table: Relaxed store before publishing root link.
-                self.tables.table(table)[i].store(next | PRESENT | WRITABLE | user, Ordering::Relaxed);
+                self.tables.table(table)[i]
+                    .store(next | PRESENT | WRITABLE | user, Ordering::Relaxed);
                 table = next;
             }
+
             let leaf_slot = &self.tables.table(table)[index(virt, level)];
             if let Some((parent, i, old_entry, link)) = attach {
                 leaf_slot.store(leaf_entry, Ordering::Relaxed);
@@ -254,6 +258,7 @@ impl<'t, T: Tables> Mapper<'t, T> {
                 }
                 return Ok(());
             }
+
             let old_leaf = leaf_slot.load(Ordering::Acquire);
             if old_leaf & PRESENT != 0 {
                 return Err(Error::AlreadyMapped(virt));
@@ -608,7 +613,8 @@ impl<'t, T: Tables> Mapper<'t, T> {
     /// Callers mapping into live page tables with multiple pages should use
     /// `map_partial` and unmap with TLB invalidation on error.
     pub fn map(&mut self, virt: u64, phys: u64, size: u64, flags: Flags) -> Result<(), Error> {
-        self.map_partial(virt, phys, size, flags).map_err(|(e, _)| e)
+        self.map_partial(virt, phys, size, flags)
+            .map_err(|(e, _)| e)
     }
 }
 
@@ -767,7 +773,10 @@ mod tests {
     #[test]
     fn rolls_back_tables_on_oom_in_new_and_map_page() {
         let mut pool = Pool::with_limit(5);
-        assert_eq!(Mapper::new(&mut pool, false).err(), Some(Error::OutOfMemory));
+        assert_eq!(
+            Mapper::new(&mut pool, false).err(),
+            Some(Error::OutOfMemory)
+        );
         assert_eq!(pool.freed.len(), pool.tables.len());
 
         let mut pool = Pool::with_limit(257 + 1 + 2);
@@ -798,7 +807,10 @@ mod tests {
         // to 4 KiB pages instead of failing with AlreadyMapped.
         mapper.map(base, 0, MIB_2, KERNEL_DATA).unwrap();
         assert_eq!(mapper.translate(base), Some(0));
-        assert_eq!(mapper.translate(base + MIB_2 - PAGE_SIZE), Some(MIB_2 - PAGE_SIZE));
+        assert_eq!(
+            mapper.translate(base + MIB_2 - PAGE_SIZE),
+            Some(MIB_2 - PAGE_SIZE)
+        );
     }
 
     #[test]
@@ -978,7 +990,8 @@ mod tests {
             .iter()
             .map(|e| e.load(Ordering::Relaxed))
             .collect();
-        let u: Vec<u64> = pool.table(user)
+        let u: Vec<u64> = pool
+            .table(user)
             .iter()
             .map(|e| e.load(Ordering::Relaxed))
             .collect();

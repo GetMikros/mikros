@@ -36,9 +36,13 @@ pub const IOPORT_COUNT: u64 = 0x1_0000;
 /// The end of the range of `PRIORITY` resources, exclusive.
 const PRIORITY_END: u64 = 32;
 
+type LiveList = Vec<(u64, u64, Weak<Resource>)>;
+
 /// Every live range-checked resource, bucketed by kind and sorted by `base`.
-static LIVE: SpinLock<[Vec<(u64, u64, Weak<Resource>)>; KIND_COUNT]> =
-    SpinLock::new(crate::lock_order::RESOURCE_LIVE, [const { Vec::new() }; KIND_COUNT]);
+static LIVE: SpinLock<[LiveList; KIND_COUNT]> = SpinLock::new(
+    crate::lock_order::RESOURCE_LIVE,
+    [const { Vec::new() }; KIND_COUNT],
+);
 
 /// What `resource_create` asks for: a kind, the `size` units from
 /// `base`, and options.
@@ -115,6 +119,7 @@ impl Resource {
         } else {
             size != 0
         };
+
         if !known || !fits_kind || !size_ok || options & !SHARED != 0 {
             return Err(Error::InvalidArgs);
         }
@@ -133,6 +138,7 @@ impl Resource {
                 return Err(Error::OutOfRange);
             }
         }
+
         if kind == KIND_DIAG && !cfg!(feature = "diag") {
             return Err(Error::NotSupported);
         }
@@ -142,6 +148,7 @@ impl Resource {
         if !rangeless(kind) && denied(kind, base, end) {
             return Err(Error::AccessDenied);
         }
+
         // The resource and its entry in `LIVE`, with that entry's share
         // of storage.
         let tracked = !rangeless(kind) && kind != KIND_PRIORITY;
@@ -161,12 +168,11 @@ impl Resource {
                 .iter()
                 .filter(|&&(_, e, _)| base < e)
                 .filter_map(|(_, _, r)| r.upgrade())
-                .any(|r| {
-                    (!shared || r.options & SHARED == 0) && !r.is_ancestor_of(parent)
-                });
+                .any(|r| (!shared || r.options & SHARED == 0) && !r.is_ancestor_of(parent));
             if conflict {
                 return Err(Error::AlreadyExists);
             }
+
             bucket.try_reserve(1).map_err(|_| Error::NoMemory)?;
             budget.charge_kernel(cost)?;
             let resource = crate::fallible::try_arc(Resource {
@@ -183,6 +189,7 @@ impl Resource {
             bucket.insert(at, (base, end, Arc::downgrade(&resource)));
             return Ok(resource);
         }
+
         budget.charge_kernel(cost)?;
         crate::fallible::try_arc(Resource {
             header: Header::new(ObjectType::Resource),
@@ -310,6 +317,7 @@ mod tests {
         let firmware = make(&root, KIND_FIRMWARE, 0, 0, 0).unwrap();
         assert_eq!(firmware.kind(), KIND_FIRMWARE);
         assert!(firmware.grants(KIND_FIRMWARE, 0, 0));
+
         // Rangeless resources do not conflict with each other.
         assert!(make(&root, KIND_FIRMWARE, 0, 0, 0).is_ok());
         assert!(make(&firmware, KIND_FIRMWARE, 0, 0, 0).is_ok());
@@ -324,6 +332,7 @@ mod tests {
         } else {
             assert_eq!(diag.err(), Some(Error::NotSupported));
         }
+
         assert_eq!(
             e(make(&root, KIND_IRQ, 0x1000, 0, 0)),
             Some(Error::InvalidArgs)
@@ -342,6 +351,7 @@ mod tests {
             e(make(&root, KIND_MMIO, u64::MAX, 2, 0)),
             Some(Error::OutOfRange)
         );
+
         assert!(make(&root, KIND_DMA, 0, 0, 0).is_ok());
         assert!(make(&root, KIND_PRIORITY, 0, 32, 0).is_ok());
         let budget = Budget::root();
@@ -358,6 +368,7 @@ mod tests {
             |_, _, _| false,
         );
         assert_eq!(no_ports.err(), Some(Error::NotSupported));
+
         let denied = Resource::create(
             &root,
             Request {

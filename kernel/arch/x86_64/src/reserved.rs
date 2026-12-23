@@ -78,6 +78,7 @@ pub fn init(info: &BootInfo) {
     if crate::serial::present() {
         reserve(KIND_IOPORT, SERIAL_PORTS.0, SERIAL_PORTS.1);
     }
+
     let mut ranges = RANGES.lock();
     for e in memory::memory_map(info) {
         let Some(end) = e

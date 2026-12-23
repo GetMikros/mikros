@@ -190,6 +190,7 @@ impl SpaceTables {
         )
         .map(|m| m.root())
         .map_err(error)?;
+
         if crate::mitigations::isolation() {
             let Some(user_root) = alloc() else {
                 free_frame(tables.root);
@@ -222,6 +223,7 @@ impl SpaceTables {
             user: true,
             policy: flags.policy,
         };
+
         let mut frames = Frames { alloc, free };
         Mapper::existing(&mut frames, self.root, false)
             .map(virt, phys, PAGE_SIZE, flags)
@@ -245,6 +247,7 @@ impl SpaceTables {
     ) -> Result<Option<u64>, PageError> {
         let mut none = || None;
         let mut noop = |_| {};
+
         // Interrupts are off, so the space stays loaded or not loaded on
         // this processor while its pages are removed.
         let here = self.here();
@@ -260,16 +263,17 @@ impl SpaceTables {
             self.root,
             false,
         )
-            .unmap_present_some(virt, size, limit, |v, phys| {
-                here.invalidate(v);
-                batch[count] = phys;
-                count += 1;
-                if count == BATCH {
-                    self.flush_removed(here, &batch, unmapped);
-                    count = 0;
-                }
-            })
-            .map_err(error);
+        .unmap_present_some(virt, size, limit, |v, phys| {
+            here.invalidate(v);
+            batch[count] = phys;
+            count += 1;
+            if count == BATCH {
+                self.flush_removed(here, &batch, unmapped);
+                count = 0;
+            }
+        })
+        .map_err(error);
+
         if count != 0 {
             self.flush_removed(here, &batch[..count], unmapped);
         }
@@ -295,18 +299,15 @@ impl SpaceTables {
                 self.root,
                 false,
             )
-            .unlink_empty(
-                virt,
-                size,
-                |table| match unlinked.get_mut(count) {
-                    Some(slot) => {
-                        *slot = table;
-                        count += 1;
-                        true
-                    }
-                    None => false,
-                },
-            );
+            .unlink_empty(virt, size, |table| match unlinked.get_mut(count) {
+                Some(slot) => {
+                    *slot = table;
+                    count += 1;
+                    true
+                }
+
+                None => false,
+            });
             if count == 0 {
                 return;
             }
@@ -323,6 +324,7 @@ impl SpaceTables {
                     }
                 }
             }
+
             // Processors may cache entries of the unlinked tables: each
             // that has the space flushes its PCID, here at once and
             // elsewhere by the shootdown or at its next load, before the
@@ -408,6 +410,7 @@ impl SpaceTables {
             }
             return;
         }
+
         let generation = self.generation.load(Ordering::Acquire);
         let found = pcids.slots.iter().position(|s| s.id == self.id);
         let (index, flush) = match found {
@@ -421,6 +424,7 @@ impl SpaceTables {
         if !flush && pcids.current == self.id {
             return;
         }
+
         pcids.slots[index] = Slot {
             id: self.id,
             generation,
@@ -455,6 +459,7 @@ impl SpaceTables {
                 activate_kernel();
             }
         }
+
         // Processors that still have the space loaded, idle or running
         // kernel threads since, switch to the kernel's tables.
         tlb::shootdown(self.id, 0, 0, true, &self.loaded);

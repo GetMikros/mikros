@@ -101,7 +101,12 @@ impl Budget {
         if let Some(charge) = charge {
             charge.charge_kernel(BUDGET_COST)?;
         }
-        let mut child = Budget::with(Some(parent.clone()), parent.depth + 1, kernel_limit, page_limit);
+        let mut child = Budget::with(
+            Some(parent.clone()),
+            parent.depth + 1,
+            kernel_limit,
+            page_limit,
+        );
         child.charged = charge.cloned();
         crate::fallible::try_arc(child)
     }
@@ -224,6 +229,7 @@ impl Budget {
                 }
             }
         }
+
         self.announce_changed(&changed[..count], overflow);
     }
 

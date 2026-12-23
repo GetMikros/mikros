@@ -140,6 +140,7 @@ fn unmap(virt: u64, size: u64, mut unmapped: impl FnMut(u64, u64)) {
             unmapped(phys, page);
         }
     };
+
     mapper
         .unmap(virt, size, |v, phys, page| {
             crate::cpu::invlpg(v);
@@ -305,6 +306,7 @@ pub fn alloc_pages(size: u64) -> Option<u64> {
         let Some(phys) = memory::alloc_frame() else {
             break;
         };
+
         if mapper.map(virt + mapped, phys, PAGE_SIZE, flags).is_err() {
             if let Some(frames) = FRAMES.lock().as_mut() {
                 frames.free(phys, 1);
@@ -424,6 +426,7 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
             {
                 continue;
             }
+
             mapper.map(
                 RUNTIME_WINDOW_BASE + e.phys_start,
                 e.phys_start,
@@ -454,6 +457,7 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
         ),
         (&raw const __data_start, &raw const __data_end, true, false),
     ];
+
     for (start, end, writable, executable) in sections {
         let start = symbol(start) / PAGE_SIZE * PAGE_SIZE;
         let end = symbol(end).next_multiple_of(PAGE_SIZE);

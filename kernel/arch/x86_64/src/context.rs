@@ -318,7 +318,10 @@ pub fn init() {
             options(nostack, preserves_flags)
         );
     }
-    MXCSR_MASK.store(crate::thread_state::mxcsr_mask(&sample.0), Ordering::Relaxed);
+    MXCSR_MASK.store(
+        crate::thread_state::mxcsr_mask(&sample.0),
+        Ordering::Relaxed,
+    );
 }
 
 /// The hardware MXCSR_MASK sampled at boot (or `0xFFBF` if hardware reported 0).

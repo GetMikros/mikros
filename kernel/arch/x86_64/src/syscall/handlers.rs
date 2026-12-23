@@ -724,7 +724,13 @@ pub fn channel_write(
     }
     let mut handle_buf = [0; HANDLES_MAX];
     let handle_count = read_send_handles(value, handles, count, &mut handle_buf)?;
-    send_captured(&endpoint, bytes, len as usize, &handle_buf[..handle_count], None)
+    send_captured(
+        &endpoint,
+        bytes,
+        len as usize,
+        &handle_buf[..handle_count],
+        None,
+    )
 }
 
 /// Copies `count` handle values from `handles` into `out` once and checks
@@ -839,7 +845,8 @@ pub fn channel_call(
     }
     let value = channel.value;
     let mut handle_buf = [0; HANDLES_MAX];
-    let handle_count = read_send_handles(value, UserIn::new(field(0x10)), wr_count, &mut handle_buf)?;
+    let handle_count =
+        read_send_handles(value, UserIn::new(field(0x10)), wr_count, &mut handle_buf)?;
     let handle_values = &handle_buf[..handle_count];
     let endpoint: Arc<Endpoint> = object(channel);
     let process = current_process()?;
@@ -1260,6 +1267,7 @@ pub fn process_write_memory(
             }
         }
     }
+
     // Every page is held before any byte is written: holding checks the
     // seal and revocation again, marks the page written, and keeps both
     // off until the pages are let go.
@@ -1286,6 +1294,7 @@ pub fn process_write_memory(
             }
         }
     }
+
     // Snapshot any source page that shares a backing frame with a
     // destination page so forward chunked writes do not overwrite unread
     // bytes from `buf`.
@@ -1307,6 +1316,7 @@ pub fn process_write_memory(
             let Some(phys) = source.frame() else {
                 continue;
             };
+
             work.item();
             if target_frames.binary_search(&phys).is_err() {
                 continue;
@@ -1332,6 +1342,7 @@ pub fn process_write_memory(
             }
             copies[i] = Some(copy);
         }
+
         Ok(())
     })();
     if let Err(e) = snapshot_res {

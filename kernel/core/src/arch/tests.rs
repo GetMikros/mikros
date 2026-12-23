@@ -78,7 +78,10 @@ fn makes_and_frees_page_tables() {
         executable: false,
         policy: super::CachePolicy::Cached,
     };
-    assert_eq!(table.map(0x10000, 0x2000, flags, &mut || None, &mut |_| {}), Ok(()));
+    assert_eq!(
+        table.map(0x10000, 0x2000, flags, &mut || None, &mut |_| {}),
+        Ok(())
+    );
     assert_eq!(
         table.unmap(0x10000, 0x1000, usize::MAX, &mut |_| {}),
         Ok(None)

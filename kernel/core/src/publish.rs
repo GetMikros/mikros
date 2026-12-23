@@ -113,7 +113,9 @@ impl<P: Page> Outputs<P> {
         for &(addr, len) in ranges {
             count += span(addr, len).ok_or(Error::InvalidArgs)?.1;
         }
-        let page_bytes = count.checked_mul(size_of::<P>()).ok_or(Error::InvalidArgs)?;
+        let page_bytes = count
+            .checked_mul(size_of::<P>())
+            .ok_or(Error::InvalidArgs)?;
         let range_bytes = ranges
             .len()
             .checked_mul(size_of::<(u64, u64, usize)>())

@@ -179,10 +179,7 @@ fn to_queued(entries: &mut [Entry], holder: &Weak<Core>, reservation: &mut Trans
 /// nothing, when one cannot be made or `TRANSIT` cannot reserve rollback
 /// slots.
 fn to_handles(entries: &mut [Entry], holder: &Weak<Core>) -> Result<TransitReserve, Error> {
-    let queued = entries
-        .iter()
-        .filter(|e| queued_core(e).is_some())
-        .count();
+    let queued = entries.iter().filter(|e| queued_core(e).is_some()).count();
     let mut reservation = TRANSIT.lock().reserve(queued)?;
     for i in 0..entries.len() {
         if queued_core(&entries[i]).is_none() {

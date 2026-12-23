@@ -50,7 +50,7 @@ impl Rng {
         const { assert!(!core::mem::needs_drop::<Blake2s256>()) };
         let mut h = ManuallyDrop::new(Blake2s256::new());
         h.update(DOMAIN);
-        h.update(&self.key);
+        h.update(self.key.as_slice());
         for input in inputs {
             h.update((input.len() as u64).to_le_bytes());
             h.update(input);

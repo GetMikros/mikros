@@ -20,6 +20,7 @@ const SPEC_CTRL_IBRS: u64 = 1;
 const PRED_CMD_IBPB: u64 = 1;
 #[cfg(target_os = "none")]
 const EFER_AIBRSE: u64 = 1 << 21;
+
 /// Bits of CPUID.(EAX=7,ECX=0):EDX.
 const MD_CLEAR: u32 = 1 << 10;
 const IBRS_IBPB: u32 = 1 << 26;
@@ -208,6 +209,7 @@ pub fn init() {
             let spec_ctrl = crate::cpu::read_msr(IA32_SPEC_CTRL);
             crate::cpu::write_msr(IA32_SPEC_CTRL, spec_ctrl | SPEC_CTRL_IBRS);
         },
+
         // SAFETY: CPUID reports Automatic IBRS, and the bit restricts
         // speculation and changes nothing else.
         Ibrs::Automatic => unsafe {

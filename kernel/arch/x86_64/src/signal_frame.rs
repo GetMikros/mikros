@@ -47,6 +47,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
         if thread.state() == sched::DEAD {
             return changed;
         }
+
         let (stopped, next) = {
             let mut state = process.signals().lock();
             let stopped = process.state() == STOPPED;
@@ -75,6 +76,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 drop(state);
                 process.notify_threads();
             }
+
             (stopped, next)
         };
         let Some((info, action)) = next else {
@@ -96,6 +98,7 @@ pub fn deliver(frame: &mut Frame) -> bool {
             }
             return changed;
         };
+
         match action.handler {
             HANDLER_IGNORE => {}
             HANDLER_DEFAULT => match default_action(info.signo) {
@@ -170,6 +173,7 @@ fn write_frame(
         let mask = own.saved_mask.take().unwrap_or(own.mask);
         (own.altstack, own.on_altstack(frame.rsp), mask)
     };
+
     let alternate = action.flags & ONSTACK != 0 && altstack.1 != 0 && !on_altstack;
     let end = if alternate {
         altstack.0 + altstack.1
@@ -183,6 +187,7 @@ fn write_frame(
     if !in_user_range(bottom, size + BELOW_CONTEXT) {
         return Err(Error::InvalidArgs);
     }
+
     // A system call this signal interrupted runs again after the handler
     // returns when the action asks for it.
     if let Some(number) = thread.take_interrupted()
@@ -209,6 +214,7 @@ fn write_frame(
             own.mask |= bit(info.signo) & !UNBLOCKABLE;
         }
     }
+
     if action.flags & RESETHAND != 0 {
         reset_action(process, thread, info.signo);
     }
@@ -256,6 +262,7 @@ fn restore(frame: &mut Frame, thread: &Thread, context: u64) -> Result<(), Error
     if size != extended.bytes().len() as u64 {
         return Err(Error::InvalidArgs);
     }
+
     let mut xsave = Vec::new();
     let mut scratch = Scratch::new(thread.process().map(|p| p.budget()));
     scratch.reserve_exact(&mut xsave, size as usize)?;

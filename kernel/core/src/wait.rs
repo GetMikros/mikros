@@ -46,12 +46,10 @@ struct Waiter {
 /// The waiting threads, indexed by object koid and by `(process, handle)`.
 /// The two tables are never locked at the same time. Only the waiters
 /// themselves add and remove entries, so the hook never drops a thread.
-static WAITERS_BY_KOID: [SpinLock<Vec<Arc<Waiter>>>; SHARDS] = [const {
-    SpinLock::new(crate::lock_order::WAIT_WAITERS, Vec::new())
-}; SHARDS];
-static WAITERS_BY_HANDLE: [SpinLock<Vec<Arc<Waiter>>>; SHARDS] = [const {
-    SpinLock::new(crate::lock_order::WAIT_WAITERS, Vec::new())
-}; SHARDS];
+static WAITERS_BY_KOID: [SpinLock<Vec<Arc<Waiter>>>; SHARDS] =
+    [const { SpinLock::new(crate::lock_order::WAIT_WAITERS, Vec::new()) }; SHARDS];
+static WAITERS_BY_HANDLE: [SpinLock<Vec<Arc<Waiter>>>; SHARDS] =
+    [const { SpinLock::new(crate::lock_order::WAIT_WAITERS, Vec::new()) }; SHARDS];
 
 /// The kernel memory charged for the length of a wait to the waiting
 /// process: a shared record of `T` with its reference counts, and its
@@ -87,7 +85,10 @@ pub fn init() {
 /// handle table, with `Canceled`.
 pub fn handle_closed(process: &Process, handle: Handle) {
     let address = process as *const Process as usize;
-    for w in WAITERS_BY_HANDLE[handle_shard(address, handle)].lock().iter() {
+    for w in WAITERS_BY_HANDLE[handle_shard(address, handle)]
+        .lock()
+        .iter()
+    {
         if w.process == address && w.handle == handle {
             w.canceled.store(true, Ordering::Release);
             sched::wake_sleeper(&w.thread);
@@ -170,6 +171,7 @@ pub fn wait_one(
     let address = Arc::as_ptr(process) as usize;
     let h_idx = handle_shard(address, handle);
     let k_idx = shard(koid);
+
     let waiter = crate::fallible::try_arc(Waiter {
         koid,
         mask,
@@ -183,6 +185,7 @@ pub fn wait_one(
         by_handle.try_reserve(1).map_err(|_| Error::NoMemory)?;
         by_handle.push(waiter.clone());
     }
+
     {
         let mut by_koid = WAITERS_BY_KOID[k_idx].lock();
         if by_koid.try_reserve(1).is_err() {
@@ -200,6 +203,7 @@ pub fn wait_one(
         if signals & mask != 0 {
             break Ok(signals);
         }
+
         if waiter.canceled.load(Ordering::Acquire) {
             break Err(Error::Canceled);
         }
@@ -233,9 +237,8 @@ struct Caller {
 
 /// The threads waiting for replies, sharded by `(koid, id)`. The lock
 /// comes after a handle table's and before the scheduler's.
-static CALLERS: [SpinLock<Vec<Caller>>; SHARDS] = [const {
-    SpinLock::new(crate::lock_order::WAIT_CALLERS, Vec::new())
-}; SHARDS];
+static CALLERS: [SpinLock<Vec<Caller>>; SHARDS] =
+    [const { SpinLock::new(crate::lock_order::WAIT_CALLERS, Vec::new()) }; SHARDS];
 
 /// Wakes the caller of call `id` on the endpoint with object ID `koid`,
 /// whose reply has been delivered.
@@ -271,6 +274,7 @@ pub fn wait_call(
     let address = Arc::as_ptr(process) as usize;
     let h_idx = handle_shard(address, handle);
     let k_idx = shard(koid);
+
     let c_idx = caller_shard(koid, id);
     let waiter = crate::fallible::try_arc(Waiter {
         koid,
@@ -285,6 +289,7 @@ pub fn wait_call(
         by_handle.try_reserve(1).map_err(|_| Error::NoMemory)?;
         by_handle.push(waiter.clone());
     }
+
     {
         let mut by_koid = WAITERS_BY_KOID[k_idx].lock();
         if by_koid.try_reserve(1).is_err() {
@@ -296,6 +301,7 @@ pub fn wait_call(
         }
         by_koid.push(waiter.clone());
     }
+
     {
         let mut callers = CALLERS[c_idx].lock();
         if callers.try_reserve(1).is_err() {
@@ -314,6 +320,7 @@ pub fn wait_call(
             thread: thread.clone(),
         });
     }
+
     header.watch();
     let result = loop {
         match endpoint.take_reply(id) {
@@ -330,6 +337,7 @@ pub fn wait_call(
         if crate::signal::call_interrupted(&thread, process) {
             break Err(Error::Interrupted);
         }
+
         // The call stays outstanding while the thread is suspended.
         if crate::arch::thread_stay_suspended(&thread) {
             continue;
@@ -364,9 +372,8 @@ struct FutexWaiter {
 
 /// The threads waiting on futexes, sharded by key, oldest first within
 /// each shard.
-static FUTEXES: [SpinLock<Vec<Arc<FutexWaiter>>>; SHARDS] = [const {
-    SpinLock::new(crate::lock_order::WAIT_FUTEXES, Vec::new())
-}; SHARDS];
+static FUTEXES: [SpinLock<Vec<Arc<FutexWaiter>>>; SHARDS] =
+    [const { SpinLock::new(crate::lock_order::WAIT_FUTEXES, Vec::new()) }; SHARDS];
 
 /// The futex key of `addr` in `process`: the object ID of the memory
 /// object mapped readable there and the offset in it. Fails with
@@ -408,11 +415,10 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
         futexes.try_reserve(1).map_err(|_| Error::NoMemory)?;
         futexes.push(waiter.clone());
     }
+
     let value = crate::user::UserIn::<u32>::new(addr).read();
     if value != Ok(expected) {
-        FUTEXES[f_idx]
-            .lock()
-            .retain(|w| !Arc::ptr_eq(w, &waiter));
+        FUTEXES[f_idx].lock().retain(|w| !Arc::ptr_eq(w, &waiter));
         // A wake that took this thread already counts as one.
         if waiter.woken.load(Ordering::Acquire) {
             return Ok(());
@@ -426,6 +432,7 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
         if waiter.woken.load(Ordering::Acquire) {
             break Ok(());
         }
+
         if crate::signal::interrupted(&thread, &process) || thread.leave_wait_to_suspend() {
             break Err(Error::Interrupted);
         }
@@ -436,9 +443,7 @@ pub fn futex_wait(addr: u64, expected: u32, deadline: i64) -> Result<(), Error> 
             break Err(e);
         }
     };
-    FUTEXES[f_idx]
-        .lock()
-        .retain(|w| !Arc::ptr_eq(w, &waiter));
+    FUTEXES[f_idx].lock().retain(|w| !Arc::ptr_eq(w, &waiter));
     // A wake that came together with the end of the wait counts.
     if waiter.woken.load(Ordering::Acquire) {
         return Ok(());
@@ -478,7 +483,10 @@ mod tests {
             seen[shard(i)] = true;
             assert_eq!(futex_shard((i, 8)), futex_shard((i, 8)));
             assert_eq!(caller_shard(i, 1), caller_shard(i, 1));
-            assert_eq!(handle_shard(0x1000, i as Handle), handle_shard(0x1000, i as Handle));
+            assert_eq!(
+                handle_shard(0x1000, i as Handle),
+                handle_shard(0x1000, i as Handle)
+            );
         }
         assert!(seen.iter().all(|&s| s));
     }

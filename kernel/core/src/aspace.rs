@@ -193,25 +193,23 @@ impl AddressSpace {
             refused: false,
             signal_changed: false,
         };
+
         let result = {
             let mut inner = self.inner.lock();
             let mut rolled_back = 0u64;
-            let result = inner.tables.map(
-                virt,
-                phys,
-                access,
-                &mut || tables.alloc(),
-                &mut |p| {
+            let result = inner
+                .tables
+                .map(virt, phys, access, &mut || tables.alloc(), &mut |p| {
                     free_frame(p);
                     rolled_back += 1;
-                },
-            );
+                });
             if rolled_back > 0 {
                 tables.count = tables.count.saturating_sub(rolled_back);
                 if let Some(budget) = tables.budget {
                     tables.signal_changed |= budget.release_kernel_quiet(rolled_back * PAGE_SIZE);
                 }
             }
+
             if charge {
                 inner.charged += tables.count;
             }
@@ -702,6 +700,7 @@ impl AddressSpace {
             refused: false,
             signal_changed: false,
         };
+
         let result = {
             let regions = self.regions.lock();
             if !matches(regions.find(virt)) {
@@ -713,22 +712,19 @@ impl AddressSpace {
                 .unmap(virt, PAGE_SIZE, usize::MAX, &mut |_| {})
                 .map_err(|_| Error::Internal)?;
             let mut rolled_back = 0u64;
-            let result = inner.tables.map(
-                virt,
-                phys,
-                access,
-                &mut || tables.alloc(),
-                &mut |p| {
+            let result = inner
+                .tables
+                .map(virt, phys, access, &mut || tables.alloc(), &mut |p| {
                     free_frame(p);
                     rolled_back += 1;
-                },
-            );
+                });
             if rolled_back > 0 {
                 tables.count = tables.count.saturating_sub(rolled_back);
                 if let Some(budget) = tables.budget {
                     tables.signal_changed |= budget.release_kernel_quiet(rolled_back * PAGE_SIZE);
                 }
             }
+
             inner.charged += tables.count;
             result.map(|()| true).map_err(|e| tables.error(e))
         };

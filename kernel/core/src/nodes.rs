@@ -393,6 +393,7 @@ pub(crate) mod tests {
             count: 3,
             claimed: 2,
         };
+
         // With no active claim on this thread, exact reserve cannot be stolen.
         assert!(!can_take_from_reserve(&exact));
         assert!(can_take_from_reserve(&surplus));

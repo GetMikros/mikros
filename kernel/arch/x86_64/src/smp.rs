@@ -599,14 +599,13 @@ fn start_one(page: u64, id: u32, index: usize) -> StartOutcome {
     if !wait_until(first + 200_000, started) {
         apic::send_ipi(id, apic::ICR_STARTUP | vector);
     }
-    if !wait_until(first + 100_000_000, started) {
-        if STAGE
+    if !wait_until(first + 100_000_000, started)
+        && STAGE
             .compare_exchange(WAITING, FAILED, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
-        {
-            log!(Error, "processor with APIC ID {id} did not start");
-            return StartOutcome::TimedOut;
-        }
+    {
+        log!(Error, "processor with APIC ID {id} did not start");
+        return StartOutcome::TimedOut;
     }
 
     // Once started, it no longer uses the trampoline page.

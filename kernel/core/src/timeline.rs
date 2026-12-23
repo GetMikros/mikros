@@ -31,9 +31,8 @@ struct Waiter {
     thread: Arc<Thread>,
 }
 
-static WAITERS: [SpinLock<Vec<Waiter>>; SHARDS] = [const {
-    SpinLock::new(crate::lock_order::TIMELINE_WAITERS, Vec::new())
-}; SHARDS];
+static WAITERS: [SpinLock<Vec<Waiter>>; SHARDS] =
+    [const { SpinLock::new(crate::lock_order::TIMELINE_WAITERS, Vec::new()) }; SHARDS];
 
 /// The kernel memory charged to the waiting process for the length of a
 /// wait: its place in `WAITERS` and that place's share of the storage.
@@ -96,6 +95,7 @@ impl Timeline {
                 thread: thread.clone(),
             });
         }
+
         let result = loop {
             if closed() {
                 break Err(Error::Canceled);

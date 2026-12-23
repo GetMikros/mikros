@@ -155,6 +155,7 @@ impl Unit {
             () if sagaw & 0b010 != 0 => (3, 1),
             () => return Err(Error::NotSupported),
         };
+
         if ecap & ECAP_QI == 0 {
             return Err(Error::NotSupported);
         }
@@ -178,6 +179,7 @@ impl Unit {
             faults,
             records,
         };
+
         // Queued invalidation is set up anew, as firmware may have used
         // it with its own queue; translation may stay on meanwhile.
         if unit.read32(GSTS) & QIE != 0 {
@@ -349,6 +351,7 @@ impl Unit {
             self.poisoned = true;
             return Err(Error::TimedOut);
         }
+
         self.waits = self.waits.wrapping_add(1);
         if self.waits == 0 {
             self.waits = 1;
@@ -366,6 +369,7 @@ impl Unit {
             self.flush(at as *mut u64);
             self.tail = (self.tail + 1) % QUEUE_ENTRIES;
         }
+
         self.write64(IQT, self.tail << 4);
         for _ in 0..POLLS {
             // SAFETY: as above; the unit writes the monotonic status value.
@@ -422,6 +426,7 @@ impl Unit {
                 self.flush(root);
                 self.contexts[bus] = table;
             }
+
             let root = table_frame()?;
             // Insertions with a claim do not fail.
             let _claim = nodes::claim_insert()?;

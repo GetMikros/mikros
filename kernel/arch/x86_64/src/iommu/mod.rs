@@ -121,6 +121,7 @@ impl Config {
             }
             at = (self.read32(segment, rid, at) >> 8 & 0xFC) as u16;
         }
+
         if at < 0x40 {
             return false;
         }
@@ -206,6 +207,7 @@ pub fn init(info: &BootInfo) {
             kernel_core::cmdline::has_word(words, b"dma=insecure"),
         )
     };
+
     let result = match (found(*b"DMAR"), found(*b"IVRS")) {
         (Some(dmar), None) => enable_vtd(dmar, &config),
         (Some(_), Some(ivrs)) if amd_processor() => enable_amd(ivrs, &config),
@@ -219,11 +221,15 @@ pub fn init(info: &BootInfo) {
                 ALLOW_UNISOLATED_DMA.store(true, Ordering::Release);
                 log!(Warning, "no IOMMU: DMA is unrestricted (dma=insecure)");
             } else {
-                log!(Warning, "no IOMMU: DMA is blocked (pass dma=insecure to allow unrestricted DMA)");
+                log!(
+                    Warning,
+                    "no IOMMU: DMA is blocked (pass dma=insecure to allow unrestricted DMA)"
+                );
             }
             return;
         }
     };
+
     match result {
         Ok(iommu) => {
             let (count, kind) = match &iommu.units {
@@ -241,6 +247,7 @@ pub fn init(info: &BootInfo) {
             );
             *IOMMU.lock() = Some(iommu);
         }
+
         Err(e) => {
             if strict {
                 panic!("enabling the IOMMU failed: {e:?}");
@@ -282,6 +289,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
     let Units::Vtd(v) = &mut iommu.units else {
         unreachable!()
     };
+
     for s in &structures {
         if let Structure::Unit {
             segment,
@@ -296,6 +304,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
                     let Target::Function(rid) = s.resolve(*segment, config)? else {
                         return None;
                     };
+
                     Some((rid, s.alias(*segment, config)?))
                 })
                 .collect();
@@ -315,6 +324,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             }
         }
     }
+
     if v.units.is_empty() {
         return Err(Error::NotSupported);
     }
@@ -338,6 +348,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
                 }
             }
         }
+
         let Units::Vtd(v) = &mut iommu.units else {
             unreachable!()
         };
@@ -358,6 +369,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             iommu.remapping = Remapping::Vtd;
             v.wide = wide;
         }
+
         if v.wide || crate::apic::boot_id() <= 0xFF {
             for unit in &v.units {
                 unit.report_faults(
@@ -370,6 +382,7 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             for unit in &v.units {
                 unit.mask_faults();
             }
+
             log!(
                 Warning,
                 "VT-d: fault reporting left masked (boot APIC ID > 255 without wide remapping)"
@@ -404,6 +417,7 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
         for cover in &a.covers {
             a.units.push(amdvi::Unit::new(cover)?);
         }
+
         // Memory reserved for every device is given to each function
         // that configuration space shows.
         let mut present: Option<Vec<u16>> = None;
@@ -423,6 +437,7 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
                 iommu.reserve(rid, r.base, end, r.read, r.write)?;
             }
         }
+
         // The units' remapping tables hold 8-bit destination IDs.
         let Units::Amd(a) = &mut iommu.units else {
             unreachable!()
@@ -694,6 +709,7 @@ pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> 
     if iommu.remapping == Remapping::Off {
         return Ok(());
     }
+
     let id = crate::apic::boot_id();
     match &mut iommu.units {
         Units::Vtd(v) => {
@@ -717,6 +733,7 @@ pub fn remap(vector: u8, source: u64, level: Option<bool>) -> Result<(), Error> 
             let Some(i) = a.covers.iter().position(|c| c.covers(source)) else {
                 return Err(Error::NotSupported);
             };
+
             // Remapping on, fixed delivery in physical mode.
             let entry = match level {
                 Some(_) => 1 | (id & 0xFF) << 8 | u32::from(vector) << 16,
