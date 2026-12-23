@@ -292,6 +292,456 @@ impl Room for FrameRoom {
     }
 }
 
+/// A source of single 4 KiB pages for [`PagedRanges`].
+pub trait FrameSource {
+    /// Allocates one page, returning its writable virtual pointer and handle.
+    fn alloc() -> Option<(NonNull<u8>, u64)>;
+    /// Releases a page returned by `alloc`.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may access the page afterwards.
+    unsafe fn free(phys: u64);
+}
+
+impl FrameSource for FrameRoom {
+    fn alloc() -> Option<(NonNull<u8>, u64)> {
+        let phys = crate::frames::alloc_frame()?;
+        let ptr = NonNull::new(crate::arch::frame_address(phys) as *mut u8)?;
+        Some((ptr, phys))
+    }
+
+    unsafe fn free(phys: u64) {
+        if let Some(frames) = crate::frames::FRAMES.lock().as_mut() {
+            frames.free(phys, 1);
+        }
+    }
+}
+
+const CHUNK_CAP: usize = (crate::heap::PAGE_SIZE - 32) / size_of::<(u64, u64)>();
+
+#[repr(C)]
+struct Chunk {
+    next: Option<NonNull<Chunk>>,
+    prev: Option<NonNull<Chunk>>,
+    phys: u64,
+    len: usize,
+    slots: [(u64, u64); CHUNK_CAP],
+}
+
+const _: () = assert!(size_of::<Chunk>() <= crate::heap::PAGE_SIZE);
+
+/// Free ranges stored inline while small, spilling into a doubly-linked chain
+/// of single 4 KiB frames (never requiring contiguous physical frames).
+pub struct PagedRanges<F: FrameSource> {
+    start: u64,
+    end: u64,
+    inline: [(u64, u64); INLINE],
+    head: Option<NonNull<Chunk>>,
+    len: usize,
+    _source: core::marker::PhantomData<F>,
+}
+
+// SAFETY: chunks belong exclusively to this `PagedRanges`.
+unsafe impl<F: FrameSource> Send for PagedRanges<F> {}
+
+impl<F: FrameSource> PagedRanges<F> {
+    pub const fn new(start: u64, end: u64) -> Self {
+        let mut inline = [(0, 0); INLINE];
+        let len = if start < end {
+            inline[0] = (start, end);
+            1
+        } else {
+            0
+        };
+        PagedRanges {
+            start,
+            end,
+            inline,
+            head: None,
+            len,
+            _source: core::marker::PhantomData,
+        }
+    }
+
+    pub const fn with_hole(start: u64, end: u64, hole_start: u64, hole_end: u64) -> Self {
+        let mut inline = [(0, 0); INLINE];
+        let mut len = 0;
+        if start < hole_start && hole_start <= end {
+            inline[len] = (start, hole_start);
+            len += 1;
+        }
+        if start <= hole_end && hole_end < end {
+            inline[len] = (hole_end, end);
+            len += 1;
+        }
+        PagedRanges {
+            start,
+            end,
+            inline,
+            head: None,
+            len,
+            _source: core::marker::PhantomData,
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.len
+    }
+
+    #[cfg(feature = "diag")]
+    pub fn free_bytes(&self) -> u64 {
+        let mut total = 0u64;
+        let Some(mut cur) = self.head else {
+            for &(s, e) in &self.inline[..self.len] {
+                total += e - s;
+            }
+            return total;
+        };
+        loop {
+            // SAFETY: owned chunk chain.
+            let c = unsafe { cur.as_ref() };
+            for &(s, e) in &c.slots[..c.len] {
+                total += e - s;
+            }
+            match c.next {
+                Some(n) => cur = n,
+                None => return total,
+            }
+        }
+    }
+
+    fn alloc_chunk() -> Option<NonNull<Chunk>> {
+        let (ptr, phys) = F::alloc()?;
+        let chunk = ptr.cast::<Chunk>();
+        // SAFETY: `ptr` is a fresh page at least `size_of::<Chunk>()`.
+        unsafe {
+            chunk.write(Chunk {
+                next: None,
+                prev: None,
+                phys,
+                len: 0,
+                slots: [(0, 0); CHUNK_CAP],
+            });
+        }
+        Some(chunk)
+    }
+
+    fn spill(&mut self) -> bool {
+        if self.head.is_some() {
+            return true;
+        }
+        let Some(mut chunk) = Self::alloc_chunk() else {
+            return false;
+        };
+        // SAFETY: freshly allocated chunk.
+        unsafe {
+            let c = chunk.as_mut();
+            c.slots[..self.len].copy_from_slice(&self.inline[..self.len]);
+            c.len = self.len;
+        }
+        self.head = Some(chunk);
+        true
+    }
+
+    fn split_chunk(mut chunk: NonNull<Chunk>) -> bool {
+        let Some(mut right) = Self::alloc_chunk() else {
+            return false;
+        };
+        // SAFETY: `chunk` and `right` are distinct valid chunks.
+        unsafe {
+            let c = chunk.as_mut();
+            let r = right.as_mut();
+            let mid = c.len / 2;
+            let moved = c.len - mid;
+            r.slots[..moved].copy_from_slice(&c.slots[mid..c.len]);
+            r.len = moved;
+            c.len = mid;
+            r.next = c.next;
+            r.prev = Some(chunk);
+            if let Some(mut next) = c.next {
+                next.as_mut().prev = Some(right);
+            }
+            c.next = Some(right);
+        }
+        true
+    }
+
+    fn unlink_if_empty(&mut self, chunk: NonNull<Chunk>) {
+        // SAFETY: `chunk` belongs to `self.head`.
+        let (len, prev, next, phys) = unsafe {
+            let c = chunk.as_ref();
+            (c.len, c.prev, c.next, c.phys)
+        };
+        if len != 0 {
+            return;
+        }
+        // SAFETY: updating adjacent links inside our exclusive chain.
+        unsafe {
+            if let Some(mut p) = prev {
+                p.as_mut().next = next;
+            } else {
+                self.head = next;
+            }
+            if let Some(mut n) = next {
+                n.as_mut().prev = prev;
+            }
+            F::free(phys);
+        }
+    }
+
+    fn remove_in_chunk(&mut self, mut chunk: NonNull<Chunk>, idx: usize) {
+        // SAFETY: exclusive ownership.
+        unsafe {
+            let c = chunk.as_mut();
+            c.slots.copy_within(idx + 1..c.len, idx);
+            c.len -= 1;
+        }
+        self.len -= 1;
+        self.unlink_if_empty(chunk);
+    }
+
+    fn insert_in_chunk(&mut self, chunk: NonNull<Chunk>, idx: usize, range: (u64, u64)) -> bool {
+        // SAFETY: exclusive ownership.
+        let (target, at) = unsafe {
+            if chunk.as_ref().len == CHUNK_CAP {
+                if !Self::split_chunk(chunk) {
+                    return false;
+                }
+                let left_len = chunk.as_ref().len;
+                if idx > left_len {
+                    (chunk.as_ref().next.expect("just split"), idx - left_len)
+                } else {
+                    (chunk, idx)
+                }
+            } else {
+                (chunk, idx)
+            }
+        };
+        // SAFETY: `target` now has `len < CHUNK_CAP`.
+        unsafe {
+            let mut t = target;
+            let c = t.as_mut();
+            c.slots.copy_within(at..c.len, at + 1);
+            c.slots[at] = range;
+            c.len += 1;
+        }
+        self.len += 1;
+        true
+    }
+
+    pub fn alloc(&mut self, size: u64, align: u64) -> Option<u64> {
+        if size == 0 || !align.is_power_of_two() {
+            return None;
+        }
+        if self.head.is_none() {
+            for i in 0..self.len {
+                let (start, end) = self.inline[i];
+                let Some(at) = start.checked_next_multiple_of(align) else {
+                    continue;
+                };
+                if at.checked_add(size).is_none_or(|e| e > end) {
+                    continue;
+                }
+                let after = (at + size, end);
+                match (at > start, after.0 < end) {
+                    (false, false) => {
+                        self.inline.copy_within(i + 1..self.len, i);
+                        self.len -= 1;
+                    }
+                    (false, true) => self.inline[i] = after,
+                    (true, false) => self.inline[i].1 = at,
+                    (true, true) => {
+                        if self.len < INLINE {
+                            self.inline[i].1 = at;
+                            self.inline.copy_within(i + 1..self.len, i + 2);
+                            self.inline[i + 1] = after;
+                            self.len += 1;
+                        } else if self.spill() {
+                            let head = self.head.expect("just spilled");
+                            // SAFETY: `head` holds the exact inline entries.
+                            unsafe { (*head.as_ptr()).slots[i].1 = at };
+                            if !self.insert_in_chunk(head, i + 1, after) {
+                                unsafe { (*head.as_ptr()).slots[i].1 = end };
+                                continue;
+                            }
+                        } else {
+                            continue;
+                        }
+                    }
+                }
+                return Some(at);
+            }
+            return None;
+        }
+        let mut cur = self.head;
+        while let Some(mut chunk) = cur {
+            // SAFETY: owned chunk.
+            let (len, next) = unsafe {
+                let c = chunk.as_ref();
+                (c.len, c.next)
+            };
+            for i in 0..len {
+                // SAFETY: `i < len`.
+                let (start, end) = unsafe { chunk.as_ref().slots[i] };
+                let Some(at) = start.checked_next_multiple_of(align) else {
+                    continue;
+                };
+                if at.checked_add(size).is_none_or(|e| e > end) {
+                    continue;
+                }
+                let after = (at + size, end);
+                match (at > start, after.0 < end) {
+                    (false, false) => self.remove_in_chunk(chunk, i),
+                    (false, true) => {
+                        // SAFETY: `i < len`.
+                        unsafe { chunk.as_mut().slots[i] = after };
+                    }
+                    (true, false) => {
+                        // SAFETY: `i < len`.
+                        unsafe { chunk.as_mut().slots[i].1 = at };
+                    }
+                    (true, true) => {
+                        // SAFETY: `i < len`.
+                        unsafe { chunk.as_mut().slots[i].1 = at };
+                        if !self.insert_in_chunk(chunk, i + 1, after) {
+                            unsafe { chunk.as_mut().slots[i].1 = end };
+                            continue;
+                        }
+                    }
+                }
+                return Some(at);
+            }
+            cur = next;
+        }
+        None
+    }
+
+    pub fn free(&mut self, start: u64, size: u64) -> Result<(), Error> {
+        let bad = Error::NotAllocated { start, size };
+        let end = start.checked_add(size).ok_or(bad)?;
+        if size == 0 || start < self.start || end > self.end {
+            return Err(bad);
+        }
+        if self.head.is_none() {
+            let i = self.inline[..self.len].partition_point(|&(s, _)| s < end);
+            if i > 0 && self.inline[i - 1].1 > start {
+                return Err(bad);
+            }
+            let joins_left = i > 0 && self.inline[i - 1].1 == start;
+            let joins_right = i < self.len && self.inline[i].0 == end;
+            match (joins_left, joins_right) {
+                (true, true) => {
+                    let right = self.inline[i].1;
+                    self.inline[i - 1].1 = right;
+                    self.inline.copy_within(i + 1..self.len, i);
+                    self.len -= 1;
+                }
+                (true, false) => self.inline[i - 1].1 = end,
+                (false, true) => self.inline[i].0 = start,
+                (false, false) => {
+                    if self.len < INLINE {
+                        self.inline.copy_within(i..self.len, i + 1);
+                        self.inline[i] = (start, end);
+                        self.len += 1;
+                    } else if self.spill() {
+                        let head = self.head.expect("just spilled");
+                        if !self.insert_in_chunk(head, i, (start, end)) {
+                            return Err(Error::NoMemory);
+                        }
+                    } else {
+                        return Err(Error::NoMemory);
+                    }
+                }
+            }
+            return Ok(());
+        }
+
+        // Find the chunk containing the insertion point (first range with s >= end).
+        let mut target = self.head.expect("head present");
+        let pos;
+        let mut prev_ref: Option<(NonNull<Chunk>, usize)> = None;
+        loop {
+            // SAFETY: owned chunk.
+            let (len, next) = unsafe {
+                let c = target.as_ref();
+                (c.len, c.next)
+            };
+            let idx = unsafe { target.as_ref().slots[..len].partition_point(|&(s, _)| s < end) };
+            if idx < len {
+                pos = idx;
+                if idx > 0 {
+                    prev_ref = Some((target, idx - 1));
+                }
+                break;
+            }
+            if len > 0 {
+                prev_ref = Some((target, len - 1));
+            }
+            match next {
+                Some(n) => target = n,
+                None => {
+                    pos = len;
+                    break;
+                }
+            }
+        }
+        let right_ref = unsafe {
+            (pos < target.as_ref().len).then_some((target, pos))
+        };
+        if let Some((pc, pi)) = prev_ref {
+            // SAFETY: valid chunk and index.
+            if unsafe { pc.as_ref().slots[pi].1 } > start {
+                return Err(bad);
+            }
+        }
+        let joins_left = prev_ref.is_some_and(|(pc, pi)| unsafe { pc.as_ref().slots[pi].1 == start });
+        let joins_right = right_ref.is_some_and(|(rc, ri)| unsafe { rc.as_ref().slots[ri].0 == end });
+        match (joins_left, joins_right) {
+            (true, true) => {
+                let (mut pc, pi) = prev_ref.expect("left");
+                let (rc, ri) = right_ref.expect("right");
+                // SAFETY: valid chunks and indices.
+                let right_end = unsafe { rc.as_ref().slots[ri].1 };
+                unsafe { pc.as_mut().slots[pi].1 = right_end };
+                self.remove_in_chunk(rc, ri);
+            }
+            (true, false) => {
+                let (mut pc, pi) = prev_ref.expect("left");
+                // SAFETY: valid chunk and index.
+                unsafe { pc.as_mut().slots[pi].1 = end };
+            }
+            (false, true) => {
+                let (mut rc, ri) = right_ref.expect("right");
+                // SAFETY: valid chunk and index.
+                unsafe { rc.as_mut().slots[ri].0 = start };
+            }
+            (false, false) => {
+                if !self.insert_in_chunk(target, pos, (start, end)) {
+                    return Err(Error::NoMemory);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<F: FrameSource> Drop for PagedRanges<F> {
+    fn drop(&mut self) {
+        let mut cur = self.head.take();
+        while let Some(chunk) = cur {
+            // SAFETY: exclusive ownership during drop.
+            let (next, phys) = unsafe {
+                let c = chunk.as_ref();
+                (c.next, c.phys)
+            };
+            // SAFETY: freeing owned chunk page.
+            unsafe { F::free(phys) };
+            cur = next;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,5 +872,70 @@ mod tests {
         assert_eq!(r.count(), INLINE + 1);
         r.free(next + 0x2000, 0x1000).unwrap();
         assert_eq!(r.count(), INLINE + 2);
+    }
+
+    struct HostFrameSource;
+    std::thread_local! {
+        static LIVE_FRAMES: Cell<usize> = const { Cell::new(0) };
+    }
+    impl FrameSource for HostFrameSource {
+        fn alloc() -> Option<(NonNull<u8>, u64)> {
+            if NO_MEMORY.get() {
+                return None;
+            }
+            let layout = Layout::from_size_align(crate::heap::PAGE_SIZE, crate::heap::PAGE_SIZE).ok()?;
+            // SAFETY: non-zero aligned layout.
+            let ptr = NonNull::new(unsafe { std::alloc::alloc(layout) })?;
+            LIVE_FRAMES.with(|n| n.set(n.get() + 1));
+            Some((ptr, ptr.as_ptr() as u64))
+        }
+        unsafe fn free(phys: u64) {
+            let layout = Layout::from_size_align(crate::heap::PAGE_SIZE, crate::heap::PAGE_SIZE).unwrap();
+            // SAFETY: allocated by `alloc` with this layout.
+            unsafe { std::alloc::dealloc(phys as *mut u8, layout) };
+            LIVE_FRAMES.with(|n| n.set(n.get() - 1));
+        }
+    }
+
+    #[test]
+    fn paged_ranges_spill_split_merge_and_reclaim_chunks() {
+        const PAGES: u64 = 4096;
+        let before = LIVE_FRAMES.with(Cell::get);
+        let mut r: PagedRanges<HostFrameSource> = PagedRanges::new(0, PAGES * 0x1000);
+        let pages: Vec<u64> = (0..PAGES)
+            .map(|_| r.alloc(0x1000, 0x1000).unwrap())
+            .collect();
+        for &page in pages.iter().step_by(2) {
+            r.free(page, 0x1000).unwrap();
+        }
+        assert_eq!(r.count(), PAGES as usize / 2);
+        assert!(LIVE_FRAMES.with(Cell::get) > before);
+        assert_eq!(r.alloc(0x1000, 0x1000), Some(0));
+        r.free(0, 0x1000).unwrap();
+        for &page in pages.iter().skip(1).step_by(2) {
+            r.free(page, 0x1000).unwrap();
+        }
+        assert_eq!(r.count(), 1);
+        assert_eq!(r.alloc(PAGES * 0x1000, 0x1000), Some(0));
+        assert_eq!(r.count(), 0);
+        assert_eq!(LIVE_FRAMES.with(Cell::get), before);
+    }
+
+    #[test]
+    fn paged_ranges_handles_hole_and_oom_cleanly() {
+        let mut r: PagedRanges<HostFrameSource> =
+            PagedRanges::with_hole(0x1000, 0x100_0000, 0x4000, 0x8000);
+        assert_eq!(r.alloc(0x100_0000 - 0x8000, 0x1000), Some(0x8000));
+        assert_eq!(r.alloc(0x3000, 0x1000), Some(0x1000));
+        for i in 0..INLINE as u64 {
+            r.free(0x8000 + i * 0x4000 + 0x1000, 0x3000).unwrap();
+        }
+        NO_MEMORY.set(true);
+        let next = 0x8000 + INLINE as u64 * 0x4000;
+        assert_eq!(r.free(next + 0x2000, 0x1000), Err(Error::NoMemory));
+        assert_eq!(r.alloc(0x1000, 0x2000), None);
+        NO_MEMORY.set(false);
+        assert_eq!(r.alloc(0x1000, 0x2000), Some(0x8000 + 0x2000));
+        assert_eq!(r.count(), INLINE + 1);
     }
 }
