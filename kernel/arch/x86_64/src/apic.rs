@@ -263,9 +263,12 @@ pub fn route(gsi: u32, vector: u8, level: bool, active_low: bool) -> Result<Opti
         low |= (index >> 15) << 11;
         (index & 0x7FFF) << 17 | 1 << 16
     } else {
-        // Physical destination mode, with the boot processor's ID in the
-        // top byte.
-        boot_id() << 24
+        // Physical destination mode supports only 8-bit APIC IDs.
+        let id = boot_id();
+        if id > 0xFF {
+            return Err(Error::NotSupported);
+        }
+        id << 24
     };
     // The entry stays masked until its destination is set.
     apic.write(entry, LVT_MASKED);

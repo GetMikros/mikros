@@ -11,6 +11,7 @@ use crate::memory::DirectMem;
 use crate::space;
 use alloc::vec::Vec;
 use boot_protocol::BootInfo;
+use core::sync::atomic::{AtomicBool, Ordering};
 use kernel_core::acpi::dmar::{self, Structure, Target};
 use kernel_core::acpi::ivrs::{self, Devices};
 use kernel_core::acpi::{Ecam, Tables};
@@ -57,6 +58,8 @@ struct Iommu {
 
 /// The IOMMUs when DMA is isolated, or `None` when it is not.
 static IOMMU: SpinLock<Option<Iommu>> = SpinLock::new(kernel_core::lock_order::IOMMU, None);
+/// Explicitly enabled only by passing `dma=insecure` on the kernel command line.
+static ALLOW_UNISOLATED_DMA: AtomicBool = AtomicBool::new(false);
 
 /// Configuration space through the MCFG table's ranges.
 struct Config(Vec<Ecam>);
@@ -99,17 +102,35 @@ impl Config {
     /// Points the MSI capability of a function at `vector` on the boot
     /// processor and enables it. Returns whether it has one.
     fn enable_msi(&self, segment: u16, rid: u16, vector: u8) -> bool {
+        let id = crate::apic::boot_id();
+        if id > 0xFF {
+            return false;
+        }
+        // Absent device or device without a PCI capabilities list.
+        if self.read32(segment, rid, 0x00) == u32::MAX
+            || (self.read32(segment, rid, 0x04) >> 16) & (1 << 4) == 0
+        {
+            return false;
+        }
         let mut at = (self.read32(segment, rid, 0x34) & 0xFC) as u16;
+        let mut steps = 0usize;
         while at != 0 && self.read32(segment, rid, at) & 0xFF != 0x05 {
+            steps += 1;
+            if at < 0x40 || steps >= 48 {
+                return false;
+            }
             at = (self.read32(segment, rid, at) >> 8 & 0xFC) as u16;
         }
-        if at == 0 {
+        if at < 0x40 {
             return false;
         }
         let control = self.read32(segment, rid, at) >> 16;
-        let id = crate::apic::boot_id() & 0xFF;
+        let is_64 = control & (1 << 7) != 0;
+        if at > if is_64 { 0xF0 } else { 0xF4 } {
+            return false;
+        }
         self.write32(segment, rid, at + 4, 0xFEE0_0000 | id << 12);
-        let data = if control & 1 << 7 != 0 {
+        let data = if is_64 {
             self.write32(segment, rid, at + 8, 0);
             at + 12
         } else {
@@ -117,7 +138,9 @@ impl Config {
         };
         self.write32(segment, rid, data, u32::from(vector));
         let header = self.read32(segment, rid, at);
-        self.write32(segment, rid, at, header | 1 << 16);
+        // Clear Multiple Message Enable (bits 22:20) so the vector is never
+        // altered by firmware-left multi-message bits.
+        self.write32(segment, rid, at, (header & !(0b111 << 20)) | (1 << 16));
         true
     }
 }
@@ -167,22 +190,37 @@ fn amd_processor() -> bool {
 /// Finds the IOMMUs in the DMAR or IVRS table, the one that matches the
 /// processor when both exist, sets them up with the memory that firmware
 /// reserves for devices, enables translation and, where every unit can,
-/// interrupt remapping. Without either table, logs that DMA is not
-/// isolated. When a unit cannot be enabled, panics with `dma=strict` on
-/// the command line, and otherwise logs it and leaves DMA unrestricted.
+/// interrupt remapping. By default DMA fails closed when no IOMMU can be
+/// enabled; `dma=strict` panics, and `dma=insecure` allows unrestricted DMA.
 pub fn init(info: &BootInfo) {
     let mem = DirectMem(info);
     let tables = Tables::new(&mem, info.firmware_table_phys).unwrap_or_else(|e| panic!("{e}"));
     let found = |signature| tables.find(signature).unwrap_or_else(|e| panic!("{e}"));
     let config =
         Config(found(*b"MCFG").map_or(Vec::new(), |m| kernel_core::acpi::ecams(m).collect()));
+    let (strict, insecure) = {
+        let cmdline = space::CMDLINE.lock();
+        let words = &cmdline.0[..cmdline.1];
+        (
+            kernel_core::cmdline::has_word(words, b"dma=strict"),
+            kernel_core::cmdline::has_word(words, b"dma=insecure"),
+        )
+    };
     let result = match (found(*b"DMAR"), found(*b"IVRS")) {
         (Some(dmar), None) => enable_vtd(dmar, &config),
         (Some(_), Some(ivrs)) if amd_processor() => enable_amd(ivrs, &config),
         (Some(dmar), Some(_)) => enable_vtd(dmar, &config),
         (None, Some(ivrs)) => enable_amd(ivrs, &config),
         (None, None) => {
-            log!(Warning, "no IOMMU: DMA is not isolated");
+            if strict {
+                panic!("no IOMMU present with dma=strict");
+            }
+            if insecure {
+                ALLOW_UNISOLATED_DMA.store(true, Ordering::Release);
+                log!(Warning, "no IOMMU: DMA is unrestricted (dma=insecure)");
+            } else {
+                log!(Warning, "no IOMMU: DMA is blocked (pass dma=insecure to allow unrestricted DMA)");
+            }
             return;
         }
     };
@@ -204,14 +242,21 @@ pub fn init(info: &BootInfo) {
             *IOMMU.lock() = Some(iommu);
         }
         Err(e) => {
-            let cmdline = space::CMDLINE.lock();
-            if kernel_core::cmdline::has_word(&cmdline.0[..cmdline.1], b"dma=strict") {
+            if strict {
                 panic!("enabling the IOMMU failed: {e:?}");
             }
-            log!(
-                Error,
-                "enabling the IOMMU failed ({e:?}): DMA is not isolated"
-            );
+            if insecure {
+                ALLOW_UNISOLATED_DMA.store(true, Ordering::Release);
+                log!(
+                    Error,
+                    "enabling the IOMMU failed ({e:?}): DMA is unrestricted (dma=insecure)"
+                );
+            } else {
+                log!(
+                    Error,
+                    "enabling the IOMMU failed ({e:?}): DMA is blocked (pass dma=insecure to allow unrestricted DMA)"
+                );
+            }
         }
     }
 }
@@ -270,6 +315,9 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             }
         }
     }
+    if v.units.is_empty() {
+        return Err(Error::NotSupported);
+    }
     let result = (|| {
         for s in &structures {
             if let Structure::Reserved {
@@ -279,9 +327,13 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
                 scopes,
             } = s
             {
+                if *limit < *base {
+                    return Err(Error::InvalidArgs);
+                }
+                let end = limit.checked_add(1).ok_or(Error::OutOfRange)?;
                 for target in resolve(*segment, scopes) {
                     if let Target::Function(rid) = target {
-                        iommu.reserve(rid, *base, *limit + 1, true, true)?;
+                        iommu.reserve(rid, *base, end, true, true)?;
                     }
                 }
             }
@@ -306,11 +358,21 @@ fn enable_vtd(dmar: &[u8], config: &Config) -> Result<Iommu, Error> {
             iommu.remapping = Remapping::Vtd;
             v.wide = wide;
         }
-        for unit in &v.units {
-            unit.report_faults(
-                crate::apic::IOMMU_FAULT_VECTOR,
-                crate::apic::boot_id(),
-                v.wide,
+        if v.wide || crate::apic::boot_id() <= 0xFF {
+            for unit in &v.units {
+                unit.report_faults(
+                    crate::apic::IOMMU_FAULT_VECTOR,
+                    crate::apic::boot_id(),
+                    v.wide,
+                );
+            }
+        } else {
+            for unit in &v.units {
+                unit.mask_faults();
+            }
+            log!(
+                Warning,
+                "VT-d: fault reporting left masked (boot APIC ID > 255 without wide remapping)"
             );
         }
         Ok(())
@@ -336,6 +398,9 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
         let Units::Amd(a) = &mut iommu.units else {
             unreachable!()
         };
+        if a.covers.is_empty() {
+            return Err(Error::NotSupported);
+        }
         for cover in &a.covers {
             a.units.push(amdvi::Unit::new(cover)?);
         }
@@ -349,9 +414,13 @@ fn enable_amd(ivrs: &[u8], config: &Config) -> Result<Iommu, Error> {
                     .clone(),
                 Devices::Range(range) => range.collect(),
             };
+            if r.length == 0 {
+                continue;
+            }
+            let end = r.base.checked_add(r.length).ok_or(Error::OutOfRange)?;
             for device in devices {
                 let rid = u64::from(r.segment) << 16 | u64::from(device);
-                iommu.reserve(rid, r.base, r.base + r.length, r.read, r.write)?;
+                iommu.reserve(rid, r.base, end, r.read, r.write)?;
             }
         }
         // The units' remapping tables hold 8-bit destination IDs.
@@ -459,7 +528,10 @@ impl Iommu {
             let mut page = base / PAGE_SIZE * PAGE_SIZE;
             while page < end {
                 unit.map(page, read, write)?;
-                page += PAGE_SIZE;
+                let Some(next) = page.checked_add(PAGE_SIZE) else {
+                    break;
+                };
+                page = next;
             }
             unit.sync()?;
         }
@@ -501,22 +573,37 @@ pub fn isolated() -> bool {
     IOMMU.lock().is_some()
 }
 
-/// Whether DMA is isolated and the device `rid` is behind none of the
-/// units, so that pins for it cannot take effect.
-pub fn unknown(rid: u64) -> bool {
-    IOMMU
-        .lock()
-        .as_mut()
-        .is_some_and(|iommu| iommu.unit(rid).is_none())
+/// Checks whether DMA is permitted for the device `rid`.
+/// Returns `OutOfRange` when IOMMUs are active but do not cover `rid`, and
+/// `NotSupported` when no IOMMU is active unless `dma=insecure` was passed.
+pub fn check_device(rid: u64) -> Result<(), Error> {
+    if rid > u64::from(u32::MAX) {
+        return Err(Error::OutOfRange);
+    }
+    match IOMMU.lock().as_mut() {
+        Some(iommu) => {
+            if iommu.unit(rid).is_some() {
+                Ok(())
+            } else {
+                Err(Error::OutOfRange)
+            }
+        }
+        None if ALLOW_UNISOLATED_DMA.load(Ordering::Acquire) => Ok(()),
+        None => Err(Error::NotSupported),
+    }
 }
 
 /// Lets the device `rid`, under its alias too, read, write or both the
 /// page at `phys`, at that address, until `unmap` takes the pin back.
-/// Does nothing when DMA is not isolated.
+/// Returns `NotSupported` when DMA is not isolated unless `dma=insecure`.
 pub fn map(rid: u64, phys: u64, read: bool, write: bool) -> Result<(), Error> {
     let mut iommu = IOMMU.lock();
     let Some(iommu) = iommu.as_mut() else {
-        return Ok(());
+        return if ALLOW_UNISOLATED_DMA.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err(Error::NotSupported)
+        };
     };
     let [own, alias] = iommu.ids(rid);
     if let Some(mut unit) = own.and_then(|id| iommu.unit(id)) {
@@ -552,7 +639,11 @@ pub fn unmap(rid: u64, phys: u64, read: bool, write: bool) {
 pub fn sync(rid: u64) -> Result<(), Error> {
     let mut iommu = IOMMU.lock();
     let Some(iommu) = iommu.as_mut() else {
-        return Ok(());
+        return if ALLOW_UNISOLATED_DMA.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err(Error::NotSupported)
+        };
     };
     for id in iommu.ids(rid).into_iter().flatten() {
         if let Some(mut unit) = iommu.unit(id) {

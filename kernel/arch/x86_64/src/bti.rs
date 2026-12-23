@@ -31,9 +31,7 @@ impl Bti {
     /// `budget`. Fails with `OutOfRange` when DMA is isolated and no
     /// IOMMU covers the device.
     pub fn new(budget: &Arc<Budget>, rid: u64) -> Result<Arc<Bti>, Error> {
-        if iommu::unknown(rid) {
-            return Err(Error::OutOfRange);
-        }
+        iommu::check_device(rid)?;
         budget.charge_kernel(Self::COST)?;
         kernel_core::fallible::try_arc(Bti {
             header: Header::new(ObjectType::Bti),

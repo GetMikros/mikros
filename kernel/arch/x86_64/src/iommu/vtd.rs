@@ -13,6 +13,7 @@ const ECAP: u64 = 0x10;
 const GCMD: u64 = 0x18;
 const GSTS: u64 = 0x1C;
 const RTADDR: u64 = 0x20;
+const IQH: u64 = 0x80;
 const IQT: u64 = 0x88;
 const IQA: u64 = 0x90;
 const IRTA: u64 = 0xB8;
@@ -63,6 +64,7 @@ const CONTEXT_GLOBAL: u64 = 0x1 | 1 << 4;
 const IOTLB_DOMAIN: u64 = 0x2 | 2 << 4 | 1 << 6 | 1 << 7;
 const IOTLB_GLOBAL: u64 = 0x2 | 1 << 4 | 1 << 6 | 1 << 7;
 const WAIT: u64 = 0x5 | 1 << 5;
+const WAIT_FENCE: u64 = 1 << 6;
 const IEC_GLOBAL: u64 = 0x4;
 
 /// The descriptors the queue, one page of 16-byte entries, holds.
@@ -111,6 +113,11 @@ pub struct Unit {
     tail: u64,
     /// The word that invalidation waits write.
     status: u64,
+    /// Monotonic wait status value so a late completion from a timed-out
+    /// submission cannot satisfy the next one.
+    waits: u32,
+    /// Set once a submission times out so future invalidations fail closed.
+    poisoned: bool,
     ecap: u64,
     /// The interrupt remapping table, once remapping is on.
     irt: Option<u64>,
@@ -164,6 +171,8 @@ impl Unit {
             queue: table_frame()?,
             tail: 0,
             status: table_frame()?,
+            waits: 0,
+            poisoned: false,
             ecap,
             irt: None,
             faults,
@@ -279,6 +288,11 @@ impl Unit {
         self.write32(FECTL, 0);
     }
 
+    /// Masks the unit's fault event interrupt (`FECTL.IM`).
+    pub fn mask_faults(&self) {
+        self.write32(FECTL, 1 << 31);
+    }
+
     /// Passes each recorded fault, as the requester ID, the page address
     /// and whether it was a write, to `report`, and clears it.
     pub fn take_faults(&self, mut report: impl FnMut(u64, u64, bool)) {
@@ -314,17 +328,37 @@ impl Unit {
         }
     }
 
-    /// Submits `descriptors` followed by a wait, and returns once the
-    /// unit has written the wait's status.
+    /// Submits `descriptors` followed by a fenced wait with a monotonic
+    /// status value, and returns once the unit has written that value.
     fn submit(&mut self, descriptors: &[[u64; 2]]) -> Result<(), Error> {
+        if self.poisoned {
+            return Err(Error::TimedOut);
+        }
+        let needed = descriptors.len() as u64 + 1;
+        let mut space = false;
+        for _ in 0..POLLS {
+            let head = u64::from(self.read32(IQH) >> 4) & (QUEUE_ENTRIES - 1);
+            let used = (self.tail + QUEUE_ENTRIES - head) % QUEUE_ENTRIES;
+            if used + needed < QUEUE_ENTRIES {
+                space = true;
+                break;
+            }
+            core::hint::spin_loop();
+        }
+        if !space {
+            self.poisoned = true;
+            return Err(Error::TimedOut);
+        }
+        self.waits = self.waits.wrapping_add(1);
+        if self.waits == 0 {
+            self.waits = 1;
+        }
+        let value = self.waits;
         let status = space::direct(self.status) as *mut u32;
-        // SAFETY: the status word is the unit's own frame.
-        unsafe { status.write_volatile(0) };
-        let wait = [WAIT | 1 << 32, self.status];
+        let wait = [WAIT | WAIT_FENCE | u64::from(value) << 32, self.status];
         for d in descriptors.iter().chain([&wait]) {
             let at = space::direct(self.queue) + self.tail * 16;
-            // SAFETY: the slot lies in the queue, which the unit has read
-            // up to the tail, as each submission waits for its end.
+            // SAFETY: the slot lies in the queue and `IQH` confirmed space.
             unsafe {
                 (at as *mut u64).write_volatile(d[0]);
                 ((at + 8) as *mut u64).write_volatile(d[1]);
@@ -334,12 +368,13 @@ impl Unit {
         }
         self.write64(IQT, self.tail << 4);
         for _ in 0..POLLS {
-            // SAFETY: as above; the unit writes the word.
-            if unsafe { status.read_volatile() } == 1 {
+            // SAFETY: as above; the unit writes the monotonic status value.
+            if unsafe { status.read_volatile() } == value {
                 return Ok(());
             }
             core::hint::spin_loop();
         }
+        self.poisoned = true;
         Err(Error::TimedOut)
     }
 

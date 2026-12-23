@@ -446,27 +446,46 @@ impl Unit {
     /// address and whether it was a write, to `report`, and empties the
     /// log.
     pub fn take_faults(&self, mut report: impl FnMut(u16, u64, bool)) {
-        let tail = self.read(EVENT_TAIL);
-        let mut head = self.read(EVENT_HEAD);
-        while head != tail {
+        use core::sync::atomic::{AtomicU64, Ordering};
+        static NON_FAULT_EVENTS: AtomicU64 = AtomicU64::new(0);
+        const RING_MASK: u64 = (RING_ENTRIES * 16 - 1) & !0xF;
+        let tail = self.read(EVENT_TAIL) & RING_MASK;
+        let mut head = self.read(EVENT_HEAD) & RING_MASK;
+        let mut steps = 0;
+        while head != tail && steps < RING_ENTRIES {
             let at = space::direct(self.events) + head;
-            // SAFETY: the unit wrote the entries up to the tail.
-            let [low, high] = unsafe { *(at as *const [u64; 2]) };
+            // SAFETY: `head` is masked to 16-byte alignment inside the event
+            // ring, and volatile reads observe DMA-written entries.
+            let (low, high) = unsafe {
+                (
+                    (at as *const u64).read_volatile(),
+                    ((at + 8) as *const u64).read_volatile(),
+                )
+            };
             if low >> 60 == IO_PAGE_FAULT {
                 report(low as u16, high & !0xFFF, low & FAULT_WRITE != 0);
             } else {
                 // Other events, such as command errors that stop the
-                // command processor, are recorded as they are.
-                crate::log::log!(
-                    Error,
-                    "AMD-Vi: event {:#x}: {low:#018x} {high:#018x}",
-                    low >> 60
-                );
+                // command processor, are rate-limited to avoid IRQ log storms.
+                let n = NON_FAULT_EVENTS.fetch_add(1, Ordering::Relaxed);
+                if n < 16 || n.is_multiple_of(1024) {
+                    crate::log::log!(
+                        Error,
+                        "AMD-Vi: event {:#x}: {low:#018x} {high:#018x} (count {})",
+                        low >> 60,
+                        n + 1
+                    );
+                }
             }
-            head = (head + 16) % (RING_ENTRIES * 16);
+            head = (head + 16) & RING_MASK;
+            steps += 1;
         }
         if self.read(STATUS) & EVENT_OVERFLOW != 0 {
-            crate::log::log!(Error, "AMD-Vi: the event log overflowed");
+            static OVERFLOWS: AtomicU64 = AtomicU64::new(0);
+            let n = OVERFLOWS.fetch_add(1, Ordering::Relaxed);
+            if n < 16 || n.is_multiple_of(1024) {
+                crate::log::log!(Error, "AMD-Vi: the event log overflowed (count {})", n + 1);
+            }
         }
         self.write(EVENT_HEAD, head);
         self.write(STATUS, EVENT_OVERFLOW | EVENT_LOG_INT);
