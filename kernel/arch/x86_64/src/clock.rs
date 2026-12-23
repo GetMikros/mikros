@@ -52,9 +52,11 @@ impl TscLeaves {
     /// crystal frequency and the ratio, and otherwise the base frequency
     /// of leaf 0x16.
     pub fn reported_hz(&self) -> Option<u64> {
-        let [denominator, numerator, crystal] = self.leaf15.map(u64::from);
+        let [denominator, numerator, crystal] = self.leaf15.map(u128::from);
         if denominator != 0 && numerator != 0 && crystal != 0 {
-            return Some(crystal * numerator / denominator);
+            return u64::try_from(crystal * numerator / denominator)
+                .ok()
+                .filter(|&hz| hz > 0);
         }
         (self.leaf16_eax != 0).then(|| u64::from(self.leaf16_eax) * 1_000_000)
     }

@@ -185,10 +185,10 @@ fn measure(counter: &dyn Fn() -> u64, mut reference: impl FnMut() -> u64, hz: u6
     let start = reference();
     let counter_start = counter();
     let mut now = start;
-    while now - start < wait {
+    while now.wrapping_sub(start) < wait {
         now = reference();
     }
-    measured_hz(counter() - counter_start, now - start, hz)
+    measured_hz(counter().wrapping_sub(counter_start), now.wrapping_sub(start), hz)
 }
 
 /// Measures the frequency of `counter` against PIT channel 2, counting
@@ -209,7 +209,7 @@ fn measure_with_pit(counter: &dyn Fn() -> u64) -> Option<u64> {
         // missing PIT never sets it, so the wait is bounded.
         for _ in 0..100_000_000u32 {
             if in8(0x61) & 0x20 != 0 {
-                return Some(measured_hz(counter() - start, count, PIT_HZ));
+                return Some(measured_hz(counter().wrapping_sub(start), count, PIT_HZ));
             }
         }
     }
@@ -262,18 +262,22 @@ pub fn init(info: &BootInfo) {
             None
         }
     };
-    let hpet = hpet.map(|base| {
+    let hpet = hpet.and_then(|base| {
         crate::reserved::reserve_mmio(base, HPET_SIZE);
         let virt = crate::space::map_device(base, HPET_SIZE);
+        let capabilities = hpet_read(virt, HPET_CAPABILITIES);
+        let (period, wide) = (capabilities >> 32, capabilities & HPET_64BIT != 0);
+        if period == 0 || period > 100_000_000 {
+            log!(Warning, "ignoring HPET with invalid period {period} fs");
+            return None;
+        }
         let config = hpet_read(virt, HPET_CONFIG);
         // SAFETY: setting the enable bit only starts the main counter.
         unsafe { ((virt + HPET_CONFIG) as *mut u64).write_volatile(config | HPET_ENABLE) };
-        let capabilities = hpet_read(virt, HPET_CAPABILITIES);
-        let (period, wide) = (capabilities >> 32, capabilities & HPET_64BIT != 0);
         HPET_ADDRESS.store(virt, Ordering::Relaxed);
         HPET_PERIOD.store(period, Ordering::Relaxed);
         HPET_WIDE.store(wide, Ordering::Relaxed);
-        (virt, period, wide)
+        Some((virt, period, wide))
     });
 
     // The references, in order of preference.
