@@ -59,9 +59,14 @@ enum Kind {
     Pages,
 }
 
+/// Maximum nesting depth of child budgets (bounds ancestor walks under the
+/// global `ACCOUNTS` lock).
+pub const MAX_DEPTH: u32 = 32;
+
 pub struct Budget {
     header: Header,
     parent: Option<Arc<Budget>>,
+    depth: u32,
     kernel: Account,
     pages: Account,
     process_count: AtomicU32,
@@ -78,7 +83,7 @@ pub const BUDGET_COST: u64 = size_of::<Budget>() as u64;
 impl Budget {
     /// The root budget, with no limits.
     pub fn root() -> Arc<Budget> {
-        Arc::new(Budget::with(None, UNLIMITED, UNLIMITED))
+        Arc::new(Budget::with(None, 0, UNLIMITED, UNLIMITED))
     }
 
     /// A child budget of `parent` with the given limits and no usage. The
@@ -90,20 +95,24 @@ impl Budget {
         page_limit: u64,
         charge: Option<&Arc<Budget>>,
     ) -> Result<Arc<Budget>, Error> {
+        if parent.depth >= MAX_DEPTH {
+            return Err(Error::NoResources);
+        }
         if let Some(charge) = charge {
             charge.charge_kernel(BUDGET_COST)?;
         }
-        let mut child = Budget::with(Some(parent.clone()), kernel_limit, page_limit);
+        let mut child = Budget::with(Some(parent.clone()), parent.depth + 1, kernel_limit, page_limit);
         child.charged = charge.cloned();
         crate::fallible::try_arc(child)
     }
 
-    fn with(parent: Option<Arc<Budget>>, kernel_limit: u64, page_limit: u64) -> Budget {
+    fn with(parent: Option<Arc<Budget>>, depth: u32, kernel_limit: u64, page_limit: u64) -> Budget {
         Budget {
             charged: None,
             pending: None,
             header: Header::new(ObjectType::Budget),
             parent,
+            depth,
             kernel: Account::new(kernel_limit),
             pages: Account::new(page_limit),
             process_count: AtomicU32::new(0),
@@ -131,39 +140,127 @@ impl Budget {
         self.path().any(|b| core::ptr::eq(b, ancestor))
     }
 
-    /// Sets or clears `OVER_THRESHOLD` to match the usage. Runs under
-    /// `ACCOUNTS`.
-    fn update_signal(&self) {
+    /// Sets or clears `OVER_THRESHOLD` to match the usage without invoking
+    /// the signal hook. Runs under `ACCOUNTS`.
+    fn update_signal_quietly(&self) -> bool {
         if self.kernel.over_threshold() || self.pages.over_threshold() {
-            self.header.update_signals(0, signals::OVER_THRESHOLD);
+            self.header
+                .update_signals_quietly(0, signals::OVER_THRESHOLD)
         } else {
-            self.header.update_signals(signals::OVER_THRESHOLD, 0);
+            self.header
+                .update_signals_quietly(signals::OVER_THRESHOLD, 0)
+        }
+    }
+
+    /// Announces signal changes recorded in `changed`, and from path index
+    /// `overflow` onward if more budgets changed than fit in `changed`.
+    /// Must be called without holding `ACCOUNTS` or any lock ordered at or
+    /// after `PORT_REGISTRATIONS`.
+    fn announce_changed(&self, changed: &[Option<&Budget>], overflow: Option<usize>) {
+        for b in changed.iter().flatten() {
+            b.header.announce();
+        }
+        if let Some(start) = overflow {
+            for b in self.path().skip(start) {
+                b.header.announce();
+            }
+        }
+    }
+
+    /// Announces current signals on this budget and all ancestors. Must be
+    /// called without holding `ACCOUNTS` or any lock ordered at or after
+    /// `PORT_REGISTRATIONS`.
+    pub(crate) fn announce_path(&self) {
+        for b in self.path() {
+            b.header.announce();
         }
     }
 
     fn charge(&self, kind: Kind, amount: u64) -> Result<(), Error> {
-        let _lock = ACCOUNTS.lock();
-        if !self.path().all(|b| b.account(kind).fits(amount)) {
-            return Err(Error::NoResources);
+        let mut changed: [Option<&Budget>; 64] = [None; 64];
+        let mut count = 0;
+        let mut overflow = None;
+        {
+            let _lock = ACCOUNTS.lock();
+            if !self.path().all(|b| b.account(kind).fits(amount)) {
+                return Err(Error::NoResources);
+            }
+            for (depth, b) in self.path().enumerate() {
+                b.account(kind).used.fetch_add(amount, Ordering::Relaxed);
+                if b.update_signal_quietly() {
+                    if let Some(slot) = changed.get_mut(count) {
+                        *slot = Some(b);
+                        count += 1;
+                    } else if overflow.is_none() {
+                        overflow = Some(depth);
+                    }
+                }
+            }
         }
-        for b in self.path() {
-            b.account(kind).used.fetch_add(amount, Ordering::Relaxed);
-            b.update_signal();
-        }
+        self.announce_changed(&changed[..count], overflow);
         Ok(())
     }
 
     fn release(&self, kind: Kind, amount: u64) {
+        let mut changed: [Option<&Budget>; 64] = [None; 64];
+        let mut count = 0;
+        let mut overflow = None;
+        {
+            let _lock = ACCOUNTS.lock();
+            for (depth, b) in self.path().enumerate() {
+                let used = &b.account(kind).used;
+                let left = used.load(Ordering::Relaxed).checked_sub(amount);
+                used.store(
+                    left.unwrap_or_else(|| panic!("released more than was charged to a budget")),
+                    Ordering::Relaxed,
+                );
+                if b.update_signal_quietly() {
+                    if let Some(slot) = changed.get_mut(count) {
+                        *slot = Some(b);
+                        count += 1;
+                    } else if overflow.is_none() {
+                        overflow = Some(depth);
+                    }
+                }
+            }
+        }
+        self.announce_changed(&changed[..count], overflow);
+    }
+
+    /// Charges `bytes` of kernel memory without announcing signal changes.
+    /// Returns whether any budget on the path changed `OVER_THRESHOLD`, so
+    /// the caller can call `announce_path` after releasing its locks.
+    pub(crate) fn charge_kernel_quiet(&self, bytes: u64) -> Result<bool, Error> {
+        let mut changed = false;
+        let _lock = ACCOUNTS.lock();
+        if !self.path().all(|b| b.account(Kind::Kernel).fits(bytes)) {
+            return Err(Error::NoResources);
+        }
+        for b in self.path() {
+            b.account(Kind::Kernel)
+                .used
+                .fetch_add(bytes, Ordering::Relaxed);
+            changed |= b.update_signal_quietly();
+        }
+        Ok(changed)
+    }
+
+    /// Releases `bytes` of kernel memory without announcing signal changes.
+    /// Returns whether any budget on the path changed `OVER_THRESHOLD`, so
+    /// the caller can call `announce_path` after releasing its locks.
+    pub(crate) fn release_kernel_quiet(&self, bytes: u64) -> bool {
+        let mut changed = false;
         let _lock = ACCOUNTS.lock();
         for b in self.path() {
-            let used = &b.account(kind).used;
-            let left = used.load(Ordering::Relaxed).checked_sub(amount);
+            let used = &b.account(Kind::Kernel).used;
+            let left = used.load(Ordering::Relaxed).checked_sub(bytes);
             used.store(
                 left.unwrap_or_else(|| panic!("released more than was charged to a budget")),
                 Ordering::Relaxed,
             );
-            b.update_signal();
+            changed |= b.update_signal_quietly();
         }
+        changed
     }
 
     /// Charges `bytes` of kernel memory to this budget and its ancestors,
@@ -205,14 +302,19 @@ impl Budget {
     }
 
     pub fn set_thresholds(&self, kernel_threshold: u64, page_threshold: u64) {
-        let _lock = ACCOUNTS.lock();
-        self.kernel
-            .threshold
-            .store(kernel_threshold, Ordering::Relaxed);
-        self.pages
-            .threshold
-            .store(page_threshold, Ordering::Relaxed);
-        self.update_signal();
+        let changed = {
+            let _lock = ACCOUNTS.lock();
+            self.kernel
+                .threshold
+                .store(kernel_threshold, Ordering::Relaxed);
+            self.pages
+                .threshold
+                .store(page_threshold, Ordering::Relaxed);
+            self.update_signal_quietly()
+        };
+        if changed {
+            self.header.announce();
+        }
     }
 
     /// Counts a process that belongs to this budget.
@@ -344,10 +446,11 @@ impl Scratch {
 
     /// Charges `bytes` more, or fails with no effect.
     pub fn charge(&mut self, bytes: u64) -> Result<(), Error> {
+        let total = self.bytes.checked_add(bytes).ok_or(Error::NoResources)?;
         if let Some(budget) = &self.budget {
             budget.charge_kernel(bytes)?;
         }
-        self.bytes += bytes;
+        self.bytes = total;
         Ok(())
     }
 
@@ -355,7 +458,7 @@ impl Scratch {
     /// room it adds first. Grows the room at least twofold, as `Vec` does.
     pub fn reserve<T>(&mut self, vec: &mut Vec<T>, additional: usize) -> Result<(), Error> {
         let needed = vec.len().checked_add(additional).ok_or(Error::NoMemory)?;
-        self.reserve_to(vec, needed.max(2 * vec.capacity()).max(4))
+        self.reserve_to(vec, needed.max(vec.capacity().saturating_mul(2)).max(4))
     }
 
     /// Makes room in `vec` for exactly `additional` more elements,
@@ -369,10 +472,18 @@ impl Scratch {
         if capacity <= vec.capacity() {
             return Ok(());
         }
-        let added = (capacity - vec.capacity()) as u64 * size_of::<T>() as u64;
+        let added = ((capacity - vec.capacity()) as u64)
+            .checked_mul(size_of::<T>() as u64)
+            .ok_or(Error::NoResources)?;
         self.charge(added)?;
-        vec.try_reserve_exact(capacity - vec.len())
-            .map_err(|_| Error::NoMemory)
+        if vec.try_reserve_exact(capacity - vec.len()).is_err() {
+            self.bytes -= added;
+            if let Some(budget) = &self.budget {
+                budget.release_kernel(added);
+            }
+            return Err(Error::NoMemory);
+        }
+        Ok(())
     }
 }
 
@@ -415,8 +526,20 @@ mod tests {
 
     #[test]
     fn drops_deep_chains_without_recursing() {
-        drop_deep_chain(false);
         drop_deep_chain(true);
+    }
+
+    #[test]
+    fn limits_hierarchy_depth() {
+        let root = Budget::root();
+        let mut cur = root;
+        for _ in 0..MAX_DEPTH {
+            cur = Budget::child(&cur, UNLIMITED, UNLIMITED, None).unwrap();
+        }
+        assert_eq!(
+            Budget::child(&cur, UNLIMITED, UNLIMITED, None).err(),
+            Some(Error::NoResources)
+        );
     }
 
     fn word(record: &[u8], at: usize) -> u64 {
@@ -562,5 +685,76 @@ mod tests {
         );
         drop(b);
         assert_eq!(word(&root.info(), 0x08), 0);
+    }
+
+    #[test]
+    fn announces_signals_outside_accounts_lock_and_past_stack_buffer() {
+        static TARGET: AtomicU64 = AtomicU64::new(0);
+        static HITS: AtomicU32 = AtomicU32::new(0);
+        static SAW_LOCKED: core::sync::atomic::AtomicBool =
+            core::sync::atomic::AtomicBool::new(false);
+
+        fn hook(header: &Header, _signals: u32) {
+            if header.koid() == TARGET.load(Ordering::Relaxed) {
+                HITS.fetch_add(1, Ordering::Relaxed);
+                if ACCOUNTS.try_lock().is_none() {
+                    SAW_LOCKED.store(true, Ordering::Release);
+                }
+            }
+        }
+
+        let _mock = crate::arch::mock::lock();
+        crate::object::set_signal_hook(hook);
+
+        // Build a `MAX_DEPTH`-deep chain and exercise deferred signaling
+        // outside `ACCOUNTS`.
+        let root = Budget::root();
+        let mut chain = alloc::vec::Vec::new();
+        chain.push(root.clone());
+        for _ in 0..MAX_DEPTH {
+            let next = Budget::child(chain.last().unwrap(), UNLIMITED, UNLIMITED, None).unwrap();
+            chain.push(next);
+        }
+        let leaf = chain.last().unwrap();
+        let deep_target = chain[0].header.koid();
+        for b in &chain {
+            b.set_thresholds(10, UNLIMITED);
+        }
+        chain[0].header.watch();
+        TARGET.store(deep_target, Ordering::Relaxed);
+        HITS.store(0, Ordering::Relaxed);
+        SAW_LOCKED.store(false, Ordering::Relaxed);
+
+        leaf.charge_kernel(10).unwrap();
+        assert_eq!(HITS.load(Ordering::Relaxed), 1);
+        assert!(!SAW_LOCKED.load(Ordering::Acquire));
+
+        leaf.release_kernel(10);
+        assert_eq!(HITS.load(Ordering::Relaxed), 2);
+        assert!(!SAW_LOCKED.load(Ordering::Acquire));
+
+        // Verify `set_thresholds` also releases `ACCOUNTS` before announcing.
+        chain[0].set_thresholds(0, UNLIMITED);
+        assert_eq!(HITS.load(Ordering::Relaxed), 3);
+        assert!(!SAW_LOCKED.load(Ordering::Acquire));
+
+        // Verify quiet charge/release defer signaling until `announce_path`.
+        chain[0].set_thresholds(1, UNLIMITED);
+        HITS.store(0, Ordering::Relaxed);
+        assert!(leaf.charge_kernel_quiet(1).unwrap());
+        assert_eq!(HITS.load(Ordering::Relaxed), 0);
+        leaf.announce_path();
+        assert_eq!(HITS.load(Ordering::Relaxed), 1);
+        assert!(!SAW_LOCKED.load(Ordering::Acquire));
+
+        HITS.store(0, Ordering::Relaxed);
+        assert!(leaf.release_kernel_quiet(1));
+        assert_eq!(HITS.load(Ordering::Relaxed), 0);
+        leaf.announce_path();
+        assert_eq!(HITS.load(Ordering::Relaxed), 1);
+        assert!(!SAW_LOCKED.load(Ordering::Acquire));
+
+        chain[0].header.unwatch();
+        TARGET.store(0, Ordering::Relaxed);
     }
 }

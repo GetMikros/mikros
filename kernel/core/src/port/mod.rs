@@ -87,14 +87,20 @@ impl Port {
     /// Queues a user packet, as `port_queue` does, charged to `budget`
     /// until it is read.
     pub fn queue_user(&self, bytes: &[u8; PACKET_SIZE], budget: &Arc<Budget>) -> Result<(), Error> {
-        let mut state = self.state.lock();
-        state
-            .queue
-            .queue_user(bytes, || budget.hold_kernel(USER_COST))?;
-        let changed = state.sync(&self.header);
-        state.wake();
-        drop(state);
-        if changed {
+        let mut charge = Some(budget.hold_kernel(USER_COST)?);
+        let result = {
+            let mut state = self.state.lock();
+            state
+                .queue
+                .queue_user(bytes, || Ok(charge.take().expect("charged")))
+                .map(|()| {
+                    let changed = state.sync(&self.header);
+                    state.wake();
+                    changed
+                })
+        };
+        drop(charge);
+        if result? {
             self.header.announce();
         }
         Ok(())
@@ -107,14 +113,20 @@ impl Port {
         bytes: [u8; PACKET_SIZE],
         budget: &Arc<Budget>,
     ) -> Result<(), Error> {
-        let mut state = self.state.lock();
-        state
-            .queue
-            .queue_kernel(bytes, || budget.hold_kernel(USER_COST))?;
-        let changed = state.sync(&self.header);
-        state.wake();
-        drop(state);
-        if changed {
+        let mut charge = Some(budget.hold_kernel(USER_COST)?);
+        let result = {
+            let mut state = self.state.lock();
+            state
+                .queue
+                .queue_kernel(bytes, || Ok(charge.take().expect("charged")))
+                .map(|()| {
+                    let changed = state.sync(&self.header);
+                    state.wake();
+                    changed
+                })
+        };
+        drop(charge);
+        if result? {
             self.header.announce();
         }
         Ok(())
@@ -262,40 +274,52 @@ pub fn signals_changed(header: &Header, signals: u32) {
     }
 }
 
-/// Removes the registrations that `matches` accepts and returns them,
-/// releasing at once those there is no room to return.
-fn remove(matches: impl Fn(&Registration<Kernel>) -> bool) -> Vec<Registration<Kernel>> {
-    let mut removed = Vec::new();
-    let mut registrations = REGISTRATIONS.lock();
-    let count = registrations.iter().filter(|r| matches(r)).count();
-    let _ = removed.try_reserve_exact(count);
-    registrations.take(matches, &mut removed, |r| r.extra.release());
-    removed
+/// Removes the registrations that `matches` accepts in fixed stack
+/// batches, calling `on_removed` for each with `REGISTRATIONS` unlocked.
+/// Allocates nothing.
+fn remove_each(
+    matches: impl Fn(&Registration<Kernel>) -> bool,
+    mut on_removed: impl FnMut(Registration<Kernel>),
+) {
+    const BATCH: usize = 16;
+    loop {
+        let mut batch: [Option<Registration<Kernel>>; BATCH] = [const { None }; BATCH];
+        let taken = REGISTRATIONS.lock().take_some(&matches, &mut batch);
+        for slot in batch.iter_mut().take(taken) {
+            if let Some(r) = slot.take() {
+                on_removed(r);
+            }
+        }
+        if taken < BATCH {
+            break;
+        }
+    }
 }
 
-/// Removes the registrations that ended, releasing their charges. They
-/// keep the charges until the list of them goes, so those cover it.
+/// Removes the registrations that ended, releasing their charges and
+/// ending any remaining watches with no lock held.
 fn purge() {
     if !REGISTRATIONS.lock().any_ended() {
         return;
     }
-    for r in remove(|r| r.is_done()) {
-        if r.watch_ends_later() {
-            r.extra.end_watch(&r.wait);
-        }
-        r.extra.release();
-    }
+    remove_each(
+        |r| r.is_done(),
+        |r| {
+            if r.watch_ends_later() {
+                r.extra.end_watch(&r.wait);
+            }
+            r.extra.release();
+        },
+    );
 }
 
-/// Ends the watches of the `removed` registrations that had not ended,
-/// and releases them all.
-fn finish(removed: Vec<Registration<Kernel>>) {
-    for r in removed {
-        if !r.is_done() || r.watch_ends_later() {
-            r.extra.end_watch(&r.wait);
-        }
-        r.extra.release();
+/// Ends the watch of `r` if it had not ended, and releases its hold and
+/// charge.
+fn finish_one(r: Registration<Kernel>) {
+    if !r.is_done() || r.watch_ends_later() {
+        r.extra.end_watch(&r.wait);
     }
+    r.extra.release();
 }
 
 /// A new registration on `object` through `handle` of `process`, with
@@ -311,10 +335,12 @@ fn reserve(
 ) -> Result<Registration<Kernel>, Error> {
     purge();
     let budget = process.budget().clone();
-    port.state
-        .lock()
-        .queue
-        .add_registration(|| budget.charge_kernel(REGISTRATION_COST))?;
+    budget.charge_kernel(REGISTRATION_COST)?;
+    let added = port.state.lock().queue.add_registration(|| Ok(()));
+    if let Err(e) = added {
+        budget.release_kernel(REGISTRATION_COST);
+        return Err(e);
+    }
     let wait = Wait {
         id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         koid: object.header().koid(),
@@ -407,28 +433,30 @@ pub fn wait_async(
 /// `handle` `None`, removes every registration of the process. The
 /// charges of the removed registrations cover the list of them.
 pub fn handle_closed(process: usize, handle: Option<Handle>) {
-    finish(remove(|r| {
-        r.wait.process == process && handle.is_none_or(|h| h == r.wait.handle)
-    }));
+    remove_each(
+        |r| r.wait.process == process && handle.is_none_or(|h| h == r.wait.handle),
+        finish_one,
+    );
     purge();
 }
 
 /// Removes the registrations made on `port` through `handle` with `key`,
-/// with their unread packets, as `port_cancel` does. The charges of the
-/// removed registrations cover the list of them.
+/// with their unread packets, as `port_cancel` does.
 pub fn cancel(port: &Arc<Port>, process: usize, handle: Handle, key: u64) {
-    let removed = remove(|r| {
-        let w = &r.wait;
-        let ours = r.extra.port.as_ptr() == Arc::as_ptr(port);
-        ours && w.process == process && w.handle == handle && w.key == key
-    });
+    remove_each(
+        |r| {
+            let w = &r.wait;
+            let ours = r.extra.port.as_ptr() == Arc::as_ptr(port);
+            ours && w.process == process && w.handle == handle && w.key == key
+        },
+        finish_one,
+    );
     // Packets of one-shot registrations that already ended go too.
     let changed = {
         let mut state = port.state.lock();
         state.queue.cancel(process, handle, key);
         state.sync(&port.header)
     };
-    finish(removed);
     purge();
     if changed {
         port.header.announce();

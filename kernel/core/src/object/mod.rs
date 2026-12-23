@@ -194,6 +194,9 @@ impl Header {
     /// Registers a wait, so that signal changes reach the signal hook.
     pub fn watch(&self) {
         self.watchers.fetch_add(1, Ordering::AcqRel);
+        // Pair with `tell`'s fence so either `watch` sees the updated signal
+        // or `tell` sees `watchers != 0`.
+        core::sync::atomic::fence(Ordering::SeqCst);
     }
 
     /// Ends a wait registered with `watch`.
@@ -257,6 +260,7 @@ impl Header {
     /// Passes the state `signals` to the signal hook, when the object has
     /// waits.
     fn tell(&self, signals: u32) {
+        core::sync::atomic::fence(Ordering::SeqCst);
         if self.watchers.load(Ordering::Acquire) != 0 {
             let hook = SIGNAL_HOOK.load(Ordering::Acquire);
             if hook != 0 {
