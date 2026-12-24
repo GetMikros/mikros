@@ -3,7 +3,7 @@
 use alloc::alloc::{Layout, alloc_zeroed, dealloc};
 use core::arch::{asm, global_asm};
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 // Saves the callee-saved registers on the current stack, stores the stack
 // pointer at RDI, loads RSI as the stack pointer, and restores the
@@ -297,11 +297,36 @@ const MXCSR_RESET: u32 = 0x1F80;
 
 /// The size of the XSAVE area for the enabled state components.
 static XSAVE_SIZE: AtomicUsize = AtomicUsize::new(0);
+/// The hardware MXCSR_MASK sampled at boot so user writes cannot poison it.
+static MXCSR_MASK: AtomicU32 = AtomicU32::new(0xFFBF);
 
-/// Reads the XSAVE area size. XCR0 must be set up.
+/// Reads the XSAVE area size and samples MXCSR_MASK. XCR0 must be set up.
 pub fn init() {
     let size = core::arch::x86_64::__cpuid_count(0xD, 0).ebx as usize;
     XSAVE_SIZE.store(size, Ordering::Relaxed);
+    #[repr(C, align(64))]
+    struct Sample([u8; 576]);
+    let mut sample = Sample([0; 576]);
+    // SAFETY: `sample` is 64-byte aligned and holds the legacy SSE region
+    // plus the 64-byte XSAVE header; EAX=2, EDX=0 saves only SSE (bit 1).
+    unsafe {
+        asm!(
+            "xsave64 [{}]",
+            in(reg) sample.0.as_mut_ptr(),
+            in("eax") 2u32,
+            in("edx") 0u32,
+            options(nostack, preserves_flags)
+        );
+    }
+    MXCSR_MASK.store(
+        crate::thread_state::mxcsr_mask(&sample.0),
+        Ordering::Relaxed,
+    );
+}
+
+/// The hardware MXCSR_MASK sampled at boot (or `0xFFBF` if hardware reported 0).
+pub fn mxcsr_mask() -> u32 {
+    MXCSR_MASK.load(Ordering::Relaxed)
 }
 
 /// The size of a thread's extended state area.

@@ -22,6 +22,34 @@ pub fn gtk_available() -> bool {
     })
 }
 
+/// Whether this host's QEMU supports the `amd-iommu.dma-remap` property,
+/// which `-device amd-iommu,help` lists.
+fn amd_iommu_dma_remap() -> bool {
+    static DMA_REMAP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DMA_REMAP.get_or_init(|| {
+        std::process::Command::new(QEMU)
+            .args(["-device", "amd-iommu,help"])
+            .output()
+            .is_ok_and(|out| {
+                let has_prop = |bytes: &[u8]| {
+                    String::from_utf8_lossy(bytes)
+                        .lines()
+                        .any(|line| line.trim_start().starts_with("dma-remap="))
+                };
+                has_prop(&out.stdout) || has_prop(&out.stderr)
+            })
+    })
+}
+
+/// The `-device` argument for QEMU's AMD IOMMU.
+fn amd_iommu_device(dma_remap: bool) -> &'static str {
+    if dma_remap {
+        "amd-iommu,intremap=on,xtsup=on,dma-remap=on"
+    } else {
+        "amd-iommu,intremap=on,xtsup=on"
+    }
+}
+
 /// What `cargo xtask run` and `cargo xtask debug` add to a machine
 /// (MIKSPEC-0023.R61): a USB tablet on a USB controller, so that the
 /// pointer has an absolute position, unless `ps2` leaves it out, and the
@@ -236,7 +264,7 @@ pub fn args(
     if !machine.no_iommu {
         // The IOMMU must come before the devices it translates for.
         match machine.amd_iommu {
-            true => push(&["-device", "amd-iommu,intremap=on,xtsup=on,dma-remap=on"]),
+            true => push(&["-device", amd_iommu_device(amd_iommu_dma_remap())]),
             false => push(&["-device", "intel-iommu,intremap=on"]),
         }
     }
@@ -467,8 +495,13 @@ mod tests {
 
         assert_eq!(
             after(&a, "-device")[0],
+            amd_iommu_device(amd_iommu_dma_remap())
+        );
+        assert_eq!(
+            amd_iommu_device(true),
             "amd-iommu,intremap=on,xtsup=on,dma-remap=on"
         );
+        assert_eq!(amd_iommu_device(false), "amd-iommu,intremap=on,xtsup=on");
         assert_eq!(
             after(&a, "-machine"),
             ["q35,accel=tcg,kernel-irqchip=split"]

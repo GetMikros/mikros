@@ -114,11 +114,16 @@ impl Armed {
     /// or cancelled again since it was armed.
     pub fn fire(self) {
         if let Some(timer) = self.0.upgrade() {
-            let mut state = timer.state.lock();
-            if state.generation == self.1 {
-                state.cpu = None;
-                timer.header.update_signals(0, signals::SIGNALED);
+            {
+                let mut state = timer.state.lock();
+                if state.generation == self.1 {
+                    state.cpu = None;
+                    timer.header.update_signals(0, signals::SIGNALED);
+                }
             }
+            // Avoid running `Timer::drop` (which takes `SCHED` / `BUDGET_ACCOUNTS`)
+            // directly in interrupt context if this was the last strong reference.
+            crate::sched::defer_drop(timer);
         }
     }
 }

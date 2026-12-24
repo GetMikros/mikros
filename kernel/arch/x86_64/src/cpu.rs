@@ -211,6 +211,9 @@ pub fn init() {
         write_msr(IA32_EFER, control::efer(read_msr(IA32_EFER)));
         write_cr4(cr4);
         write_xcr(0, control::xcr0(features));
+        // Keep hardware DR6 cleared outside `#DB` so stale BD/BT bits
+        // never persist into entry-stub debug exceptions.
+        write_dr(6, 0xFFFF_0FF0);
     }
 
     INVPCID.store(
@@ -220,9 +223,26 @@ pub fn init() {
     SMAP.store(features.smap, Ordering::Relaxed);
 }
 
+/// One past the highest physical address the processor's page tables can
+/// address (`1 << MAXPHYADDR`, clamped to `36..=52`).
+pub fn max_phys_addr() -> u64 {
+    let max_ext = core::arch::x86_64::__cpuid(0x8000_0000).eax;
+    let bits = if max_ext >= 0x8000_0008 {
+        (core::arch::x86_64::__cpuid(0x8000_0008).eax & 0xFF).clamp(36, 52)
+    } else {
+        36
+    };
+    1u64 << bits
+}
+
 /// Whether `invpcid_address` and `invpcid_context` may be used.
 pub fn has_invpcid() -> bool {
     INVPCID.load(Ordering::Relaxed)
+}
+
+/// Whether SMAP is enabled on this kernel.
+pub fn has_smap() -> bool {
+    SMAP.load(Ordering::Relaxed)
 }
 
 /// Drops every cached translation, global ones included.
@@ -282,6 +302,31 @@ pub fn invpcid_context(pcid: u64) {
 pub fn invlpg(virt: u64) {
     // SAFETY: INVLPG only drops cached translations.
     unsafe { asm!("invlpg [{}]", in(reg) virt, options(nostack, preserves_flags)) };
+}
+
+/// Flushes every cache line overlapping `[start, start + len)` from the cache
+/// hierarchy and orders the evictions before subsequent operations.
+///
+/// # Safety
+///
+/// The range `[start, start + len)` must be mapped readable.
+pub unsafe fn clflush_range(start: u64, len: u64) {
+    if len == 0 {
+        return;
+    }
+    let raw = u64::from((core::arch::x86_64::__cpuid(1).ebx >> 8) & 0xFF) * 8;
+    let step = if raw == 0 { 64 } else { raw.clamp(16, 64) };
+    let end = start.saturating_add(len);
+    let mut addr = start & !(step - 1);
+
+    while addr < end {
+        // SAFETY: the caller guarantees `[start, start + len)` is mapped readable.
+        unsafe { asm!("clflush [{}]", in(reg) addr, options(nostack, preserves_flags)) };
+        addr = addr.saturating_add(step);
+    }
+
+    // SAFETY: MFENCE orders the preceding CLFLUSH operations before unmapping.
+    unsafe { asm!("mfence", options(nostack, preserves_flags)) };
 }
 
 /// Loads CR3.

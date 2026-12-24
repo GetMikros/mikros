@@ -8,7 +8,6 @@ use crate::sched::{self, Thread};
 use crate::signal::ProcessSignals;
 use crate::thread_arch::ThreadX86;
 use crate::thread_state::{self, GENERAL_SIZE, General};
-
 use crate::usercopy::{copy_in, copy_out};
 use alloc::vec::Vec;
 use kernel_core::object::budget::Scratch;
@@ -38,7 +37,6 @@ fn context_address(end: u64, size: u64) -> Option<u64> {
 /// here while its process is stopped. Returns whether `frame` changed.
 pub fn deliver(frame: &mut Frame) -> bool {
     let mut changed = false;
-
     loop {
         let Some(thread) = sched::current() else {
             return changed;
@@ -49,16 +47,15 @@ pub fn deliver(frame: &mut Frame) -> bool {
         if thread.state() == sched::DEAD {
             return changed;
         }
-        let stopped = process.state() == STOPPED;
 
-        let next = {
+        let (stopped, next) = {
             let mut state = process.signals().lock();
+            let stopped = process.state() == STOPPED;
             let ProcessSignals {
                 actions,
                 pending,
                 queued,
             } = &mut *state;
-
             let mut own = thread.signals().lock();
             // A stopped process acts only on KILL; CONT has already let
             // it run when it was sent.
@@ -67,7 +64,6 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 .pending
                 .take(allowed, queued)
                 .or_else(|| pending.take(allowed, queued));
-
             let next = info.map(|info| (info, actions[info.signo as usize - 1]));
             // A stop takes effect before the lock goes, so that a CONT
             // sent once it is released finds the process stopped.
@@ -75,15 +71,14 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 action.handler == HANDLER_DEFAULT
                     && default_action(info.signo) == DefaultAction::Stop
             });
-
             if stops && next.is_some_and(|(info, _)| process.stop(info.signo)) {
                 drop(own);
                 drop(state);
                 process.notify_threads();
             }
-            next
-        };
 
+            (stopped, next)
+        };
         let Some((info, action)) = next else {
             // A thread that is to end leaves the stop to report its exit,
             // and one that is to be suspended to be suspended.
@@ -91,7 +86,6 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 process.stop_here(&thread);
                 continue;
             }
-
             // A wait that a stop or a continue ended without a handler
             // waits again, with the same arguments, as one that a
             // suspension ended does.
@@ -116,7 +110,6 @@ pub fn deliver(frame: &mut Frame) -> bool {
                 // The process stopped above.
                 DefaultAction::Stop => {}
             },
-
             _ => {
                 if write_frame(frame, &thread, &process, &info, &action).is_err() {
                     process.terminate_by_signal(SEGV);
@@ -135,14 +128,12 @@ pub fn deliver(frame: &mut Frame) -> bool {
 /// discarded.
 fn reset_action(process: &Process, thread: &Thread, signo: u32) {
     let ignores = Action::default().ignores(signo);
-
     let threads = match ignores {
         true => process
             .live_threads(&mut Scratch::new(Some(process.budget())))
             .unwrap_or_default(),
         false => Vec::new(),
     };
-
     let mut state = process.signals().lock();
     state.actions[signo as usize - 1] = Action::default();
     if ignores {
@@ -163,14 +154,18 @@ fn write_frame(
     action: &Action,
 ) -> Result<(), Error> {
     let extended = thread.x86().extended_state();
-
     extended.save();
-    let xsave = extended.bytes();
-    let size = XSAVE_OFFSET + xsave.len() as u64;
+    // Copy the XSAVE area out before any fallible `copy_out` can fault,
+    // switch the thread out, and overwrite `ExtendedState` via `xsave64`.
+    let xsave_len = extended.bytes().len();
+    let mut xsave = Vec::new();
+    let mut scratch = Scratch::new(thread.process().map(|p| p.budget()));
+    scratch.reserve_exact(&mut xsave, xsave_len)?;
+    xsave.extend_from_slice(extended.bytes());
+    let size = XSAVE_OFFSET + xsave_len as u64;
     // Only the thread itself changes its mask and alternate stack, so
     // they stay as read here while the frame is written without the lock,
     // which a fault on the user stack may wait with.
-
     // The frame keeps the mask that a temporary one replaced, for
     // `signal_return` to restore.
     let (altstack, on_altstack, mask) = {
@@ -178,8 +173,8 @@ fn write_frame(
         let mask = own.saved_mask.take().unwrap_or(own.mask);
         (own.altstack, own.on_altstack(frame.rsp), mask)
     };
-    let alternate = action.flags & ONSTACK != 0 && altstack.1 != 0 && !on_altstack;
 
+    let alternate = action.flags & ONSTACK != 0 && altstack.1 != 0 && !on_altstack;
     let end = if alternate {
         altstack.0 + altstack.1
     } else {
@@ -202,7 +197,6 @@ fn write_frame(
         frame.rax = number;
     }
     let (fs, gs) = crate::thread_arch::user_bases();
-
     let general = General::from_frame(frame, fs, gs);
     let mut head = [0u8; (BELOW_CONTEXT + XSAVE_OFFSET) as usize];
     head[..8].copy_from_slice(&action.restorer.to_le_bytes());
@@ -212,8 +206,7 @@ fn write_frame(
     head[c + 0xA0..c + 0xA8].copy_from_slice(&mask.to_le_bytes());
     head[c + 0xA8..c + 0xB0].copy_from_slice(&(xsave.len() as u64).to_le_bytes());
     copy_out(bottom, &head)?;
-
-    copy_out(context + XSAVE_OFFSET, xsave)?;
+    copy_out(context + XSAVE_OFFSET, &xsave)?;
     {
         let mut own = thread.signals().lock();
         own.mask |= action.mask & !UNBLOCKABLE;
@@ -246,7 +239,6 @@ pub fn sigreturn(frame: &mut Frame, context: u64) {
     let Some(thread) = sched::current() else {
         return;
     };
-
     let Some(process) = thread.process().cloned() else {
         return;
     };
@@ -262,7 +254,6 @@ fn restore(frame: &mut Frame, thread: &Thread, context: u64) -> Result<(), Error
     let general = General::parse(general, |a| in_user_range(a, 1)).ok_or(Error::InvalidArgs)?;
     let mask = u64::from_le_bytes(head[0xA0..0xA8].try_into().expect("8 bytes"));
     let size = u64::from_le_bytes(head[0xA8..0xB0].try_into().expect("8 bytes"));
-
     // The bytes between the size and the extended state are reserved.
     if head[0xB0..].iter().any(|&b| b != 0) {
         return Err(Error::InvalidArgs);
@@ -271,19 +262,18 @@ fn restore(frame: &mut Frame, thread: &Thread, context: u64) -> Result<(), Error
     if size != extended.bytes().len() as u64 {
         return Err(Error::InvalidArgs);
     }
-    let mut xsave = Vec::new();
 
+    let mut xsave = Vec::new();
     let mut scratch = Scratch::new(thread.process().map(|p| p.budget()));
     scratch.reserve_exact(&mut xsave, size as usize)?;
     xsave.resize(size as usize, 0);
     copy_in(&mut xsave, context + XSAVE_OFFSET)?;
-    extended.save();
-    let mxcsr_mask = thread_state::mxcsr_mask(extended.bytes());
+    let mxcsr_mask = crate::context::mxcsr_mask();
     if !thread_state::xsave_loadable(&xsave, crate::context::xcr0(), mxcsr_mask) {
         return Err(Error::InvalidArgs);
     }
-
     extended.bytes_mut().copy_from_slice(&xsave);
+    thread_state::set_mxcsr_mask(extended.bytes_mut(), mxcsr_mask);
     extended.restore();
     general.apply(frame);
     crate::thread_arch::set_user_base(crate::thread_arch::UserBase::Fs, general.fs_base);

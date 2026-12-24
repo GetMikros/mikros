@@ -253,6 +253,7 @@ impl Arch for X86 {
         crate::uefi::init(info);
         crate::uefi::selftest(info);
         crate::smp::start(info);
+        space::unmap_acpi(info);
     }
 
     unsafe fn boot_memory_reclaim(info: &boot_protocol::BootInfo) -> u64 {
@@ -317,9 +318,10 @@ impl Arch for X86 {
         phys: u64,
         flags: kernel_core::arch::PageFlags,
         alloc: &mut dyn FnMut() -> Option<u64>,
+        free: &mut dyn FnMut(u64),
     ) -> Result<(), kernel_core::arch::PageError> {
         // SAFETY: the caller passes a live state from `page_table_new`.
-        unsafe { (*table.cast::<SpaceTables>()).map(virt, phys, flags, alloc) }
+        unsafe { (*table.cast::<SpaceTables>()).map(virt, phys, flags, alloc, free) }
     }
 
     unsafe fn page_table_unmap(

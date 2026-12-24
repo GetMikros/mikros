@@ -313,7 +313,7 @@ class Handles(gdb.Command):
             # An empty slot's `Option<Entry>` holds a null object pointer.
             if word(entry + offsets["object"]) == 0:
                 continue
-            value = (index + 1) << 8 | int(slot["generation"])
+            value = (index << 16) | int(slot["generation"])
             rights = word(entry + offsets["rights"]) & 0xFFFF_FFFF
             kind, koid = object_of(entry + offsets["object"])
             print(f"{value:>#10x}  {rights:>#6x}  {koid:>6}  {kind}")

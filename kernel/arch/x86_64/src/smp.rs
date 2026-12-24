@@ -203,10 +203,10 @@ impl Tables for LowTables {
         free_frame(phys);
     }
 
-    fn table(&mut self, phys: u64) -> &mut [u64; 512] {
-        // SAFETY: the frame came from the allocator for a page table, so
-        // nothing else uses it, and the direct map covers it.
-        unsafe { &mut *(space::direct(phys) as *mut [u64; 512]) }
+    fn table(&mut self, phys: u64) -> &[core::sync::atomic::AtomicU64; 512] {
+        // SAFETY: the frame came from the allocator for a page table, the
+        // direct map covers it, and PTE accesses are atomic.
+        unsafe { &*(space::direct(phys) as *const [core::sync::atomic::AtomicU64; 512]) }
     }
 }
 
@@ -274,16 +274,25 @@ pub fn start(info: &BootInfo) {
             .unwrap_or_else(|e| panic!("building the startup page table: {e}"));
         let root = mapper.root();
         write_trampoline(page, root);
+        let mut timed_out = false;
         for &id in &ids[1..] {
-            if start_one(page, id, used.len()) {
-                used.push(id);
+            match start_one(page, id, used.len()) {
+                StartOutcome::Started => used.push(id),
+                StartOutcome::Failed => {}
+                StartOutcome::TimedOut => {
+                    // A delayed AP may still execute the shared trampoline and
+                    // startup page table, so stop reusing them and leak `root`.
+                    timed_out = true;
+                    break;
+                }
             }
         }
-
-        // No processor is starting any more, so the startup page table
-        // and its mapping of the trampoline page go.
-        mapper.free_lower_half(free_frame);
-        free_frame(root);
+        if !timed_out {
+            // No processor is starting any more, so the startup page table
+            // and its mapping of the trampoline page go.
+            mapper.free_lower_half(free_frame);
+            free_frame(root);
+        }
         MADT.store(core::ptr::null_mut(), Ordering::Release);
     }
 
@@ -435,7 +444,12 @@ fn sync_tsc(index: usize) {
         SYNC_TURN.store(0, Ordering::Release);
         VERDICT.store(CORRECT, Ordering::Release);
         let deadline = crate::time::now() + 100_000_000;
-        if !wait_until(deadline, || VERDICT.load(Ordering::Acquire) == PENDING) {
+        if !wait_until(deadline, || VERDICT.load(Ordering::Acquire) == PENDING)
+            && VERDICT
+                .compare_exchange(CORRECT, DISAGREE, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            SYNC_TURN.store(GAVE_UP, Ordering::Release);
             break (behind, ahead, false);
         }
         corrected += by;
@@ -491,7 +505,12 @@ fn sync_tsc_secondary() {
             let adjust = crate::cpu::read_msr(IA32_TSC_ADJUST);
             crate::cpu::write_msr(IA32_TSC_ADJUST, adjust.wrapping_add(by));
         }
-        VERDICT.store(PENDING, Ordering::Release);
+        if VERDICT
+            .compare_exchange(CORRECT, PENDING, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
     }
 }
 
@@ -532,9 +551,14 @@ fn compare_tsc_secondary() {
     }
 }
 
+enum StartOutcome {
+    Started,
+    Failed,
+    TimedOut,
+}
+
 /// Starts the processor whose APIC ID is `id` as processor `index`.
-/// Returns whether it runs.
-fn start_one(page: u64, id: u32, index: usize) -> bool {
+fn start_one(page: u64, id: u32, index: usize) -> StartOutcome {
     // A comparison that processor 0 gave up on leaves no turn behind, and
     // the last processor's verdict is not this one's.
     SYNC_TURN.store(0, Ordering::Release);
@@ -575,9 +599,13 @@ fn start_one(page: u64, id: u32, index: usize) -> bool {
     if !wait_until(first + 200_000, started) {
         apic::send_ipi(id, apic::ICR_STARTUP | vector);
     }
-    if !wait_until(first + 100_000_000, started) {
+    if !wait_until(first + 100_000_000, started)
+        && STAGE
+            .compare_exchange(WAITING, FAILED, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    {
         log!(Error, "processor with APIC ID {id} did not start");
-        return false;
+        return StartOutcome::TimedOut;
     }
 
     // Once started, it no longer uses the trampoline page.
@@ -593,7 +621,7 @@ fn start_one(page: u64, id: u32, index: usize) -> bool {
 
             READY => {
                 kernel_core::cpu::register(index, core);
-                return true;
+                return StartOutcome::Started;
             }
 
             FAILED => {
@@ -601,7 +629,7 @@ fn start_one(page: u64, id: u32, index: usize) -> bool {
                     Error,
                     "processor with APIC ID {id} stopped: its features differ from processor 0's"
                 );
-                return false;
+                return StartOutcome::Failed;
             }
             _ => core::hint::spin_loop(),
         }
@@ -616,7 +644,13 @@ extern "sysv64" fn ap_entry(cpu: &'static PerCpu) -> ! {
     unsafe { crate::cpu::write_cr3(space::root()) };
     // SAFETY: `cpu` came from `new_secondary` for this processor only.
     unsafe { percpu::init_secondary(cpu) };
-    STAGE.store(STARTED, Ordering::Release);
+    if STAGE
+        .compare_exchange(WAITING, STARTED, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        // The boot processor already timed out and canceled this startup.
+        crate::cpu::halt();
+    }
     let matches = Leaves::read(cpuid).missing().next().is_none()
         && *BOOT_FEATURES.lock() == Some((Optional::read(cpuid), apic::has_x2apic()));
 
@@ -641,10 +675,10 @@ extern "sysv64" fn ap_entry(cpu: &'static PerCpu) -> ! {
         )
     };
     apic::init_secondary(madt);
-    crate::tlb::join();
     STAGE.store(SYNCING, Ordering::Release);
 
     sync_tsc_secondary();
+    crate::tlb::join();
     STAGE.store(READY, Ordering::Release);
     // Processor 0 may still move the clock to another source; until it is
     // final, this processor only answers TLB shootdowns.

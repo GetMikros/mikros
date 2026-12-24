@@ -263,6 +263,9 @@ impl Unit {
 /// first whose scopes name it, or else the one of its segment that
 /// covers all other devices.
 pub fn covering(units: &[Unit], rid: u64) -> Option<usize> {
+    if rid > u64::from(u32::MAX) {
+        return None;
+    }
     let segment = (rid >> 16) as u16;
 
     units

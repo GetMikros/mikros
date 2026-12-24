@@ -12,9 +12,14 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(feature = "diag")]
 use core::{panic::Location, ptr, sync::atomic::AtomicPtr};
 
-/// Whether the running thread holds no spin lock.
+/// Whether the running thread holds no spin lock or live node claim.
 pub fn none_held() -> bool {
-    crate::cpu::this().locks_held.load(Ordering::Relaxed) == 0
+    let cpu = crate::cpu::this();
+    #[cfg(not(test))]
+    let no_claim = cpu.claim_depth.load(Ordering::Relaxed) == 0;
+    #[cfg(test)]
+    let no_claim = true;
+    cpu.locks_held.load(Ordering::Relaxed) == 0 && no_claim
 }
 
 /// The number of objects destroyed between reschedule checks.
@@ -37,7 +42,7 @@ pub fn set_preempt_hook(hook: fn()) {
 pub fn destroyed(count: usize) {
     let cpu = crate::cpu::this();
     let total = cpu.destroyed.fetch_add(count, Ordering::Relaxed) + count;
-    if total < DESTROY_STEP || !none_held() {
+    if total < DESTROY_STEP || !none_held() || crate::arch::handling_interrupt() {
         return;
     }
 
@@ -105,10 +110,12 @@ impl<T> SpinLock<T> {
             .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
-            crate::arch::spin_wait();
-            core::hint::spin_loop();
-            #[cfg(feature = "diag")]
-            wait.turn(self);
+            while self.locked.load(Ordering::Relaxed) {
+                crate::arch::spin_wait();
+                core::hint::spin_loop();
+                #[cfg(feature = "diag")]
+                wait.turn(self);
+            }
         }
 
         #[cfg(feature = "diag")]
@@ -175,7 +182,7 @@ impl Wait {
     /// the wait has lasted `LIMIT`.
     fn turn<T>(&mut self, lock: &SpinLock<T>) {
         self.turns += 1;
-        if self.turns % Self::TURNS != 0 {
+        if !self.turns.is_multiple_of(Self::TURNS) {
             return;
         }
 

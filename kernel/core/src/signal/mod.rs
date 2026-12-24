@@ -38,7 +38,6 @@ pub struct ThreadSignals {
     pub mask: u64,
     /// The base and size of the alternate stack, or zeros for none.
     pub altstack: (u64, u64),
-
     /// The temporary mask that `signal_set_wait_mask` gave for the next
     /// system call.
     pub wait_mask: Option<u64>,
@@ -80,11 +79,9 @@ pub fn send(
     let threads = process.live_threads(&mut Scratch::new(Some(budget)))?;
     let mut state = process.signals().lock();
     discard(&mut state, &threads, discarded_by(info.signo));
-
     let ProcessSignals {
         pending, queued, ..
     } = &mut *state;
-
     match thread {
         // A thread that ended has discarded what was pending for it,
         // under this lock, so nothing may be added for it now.
@@ -97,6 +94,11 @@ pub fn send(
         None => pending.add(info, queued, Some(budget))?,
     }
 
+    // Serialize the STOPPED -> RUNNING transition with PROCESS_SIGNALS,
+    // matching Process::stop(), while keeping PROCESS_STOPPED outside it.
+    if info.signo == CONT {
+        process.continue_state();
+    }
     drop(state);
     let targets = threads
         .iter()
@@ -109,10 +111,7 @@ pub fn send(
     for target in targets {
         sched::wake_sleeper(target);
     }
-
-    if info.signo == CONT {
-        process.continue_threads();
-    } else if info.signo == KILL {
+    if info.signo == CONT || info.signo == KILL {
         process.wake_stopped();
     }
     Ok(())
@@ -124,7 +123,6 @@ pub fn thread_ended(thread: &Thread) {
     let Some(process) = thread.process() else {
         return;
     };
-
     let mut state = process.signals().lock();
     thread
         .signals()
@@ -186,7 +184,6 @@ pub fn call_interrupted(thread: &Thread, process: &Process) -> bool {
     let ProcessSignals {
         actions, pending, ..
     } = &mut *state;
-
     let ends = |s: u32| {
         let action = &actions[s as usize - 1];
         match action.handler {
@@ -204,7 +201,6 @@ pub fn call_interrupted(thread: &Thread, process: &Process) -> bool {
 pub fn sleep(deadline: i64) -> Result<(), Error> {
     let thread = sched::current().ok_or(Error::BadHandle)?;
     let process = thread.process().cloned().ok_or(Error::BadHandle)?;
-
     loop {
         if interrupted(&thread, &process) || thread.leave_wait_to_suspend() {
             return Err(Error::Interrupted);
@@ -223,7 +219,6 @@ pub fn wait_pending(mask: u64, deadline: i64) -> Result<(), Error> {
     let thread = sched::current().ok_or(Error::BadHandle)?;
     let process = thread.process().cloned().ok_or(Error::BadHandle)?;
     let mask = mask & !UNBLOCKABLE;
-
     loop {
         {
             let mut state = process.signals().lock();
@@ -235,7 +230,6 @@ pub fn wait_pending(mask: u64, deadline: i64) -> Result<(), Error> {
                 return Err(Error::Interrupted);
             }
         }
-
         if thread.leave_wait_to_suspend() {
             return Err(Error::Interrupted);
         }
@@ -253,7 +247,6 @@ pub fn take_pending(mask: u64) -> Option<Info> {
     let process = thread.process().cloned()?;
     let mask = mask & !UNBLOCKABLE;
     let mut state = process.signals().lock();
-
     let ProcessSignals {
         pending, queued, ..
     } = &mut *state;
@@ -269,7 +262,6 @@ pub fn take_pending(mask: u64) -> Option<Info> {
 /// before the thread returns to user mode.
 pub fn exception_signal(process: &Process, thread: &Arc<Thread>, kind: u32, address: u64) {
     let signo = for_exception(kind);
-
     let info = Info {
         signo,
         code: CODE_EXCEPTION,
@@ -277,7 +269,6 @@ pub fn exception_signal(process: &Process, thread: &Arc<Thread>, kind: u32, addr
         exception_type: kind,
         ..Info::default()
     };
-
     let refused = {
         let mut state = process.signals().lock();
         let ignored = state.actions[signo as usize - 1].ignores(signo);
@@ -287,7 +278,6 @@ pub fn exception_signal(process: &Process, thread: &Arc<Thread>, kind: u32, addr
         // Exceptions raise standard signals, which are never charged.
         ignored || blocked || own.pending.add(info, queued, None).is_err()
     };
-
     if refused {
         process.terminate_by_signal(signo);
     }

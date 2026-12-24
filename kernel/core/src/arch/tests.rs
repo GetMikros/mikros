@@ -6,7 +6,6 @@ fn restores_interrupts_only_when_they_were_enabled() {
     assert!(!super::interrupts_disable());
     // SAFETY: nothing here needs interrupts disabled.
     unsafe { super::interrupts_restore(true) };
-
     assert!(super::interrupts_enabled());
     assert!(super::interrupts_disable());
     assert!(!super::interrupts_enabled());
@@ -79,8 +78,10 @@ fn makes_and_frees_page_tables() {
         executable: false,
         policy: super::CachePolicy::Cached,
     };
-
-    assert_eq!(table.map(0x10000, 0x2000, flags, &mut || None), Ok(()));
+    assert_eq!(
+        table.map(0x10000, 0x2000, flags, &mut || None, &mut |_| {}),
+        Ok(())
+    );
     assert_eq!(
         table.unmap(0x10000, 0x1000, usize::MAX, &mut |_| {}),
         Ok(None)

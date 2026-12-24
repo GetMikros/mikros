@@ -11,7 +11,6 @@ const IA32_ARCH_CAPABILITIES: u32 = 0x10A;
 const IA32_SPEC_CTRL: u32 = 0x48;
 #[cfg(target_os = "none")]
 const IA32_PRED_CMD: u32 = 0x49;
-
 #[cfg(target_os = "none")]
 const IA32_EFER: u32 = 0xC000_0080;
 /// `IA32_SPEC_CTRL.IBRS`, `IA32_PRED_CMD.IBPB` and `EFER.AIBRSE`.
@@ -19,16 +18,15 @@ const IA32_EFER: u32 = 0xC000_0080;
 const SPEC_CTRL_IBRS: u64 = 1;
 #[cfg(target_os = "none")]
 const PRED_CMD_IBPB: u64 = 1;
-
 #[cfg(target_os = "none")]
 const EFER_AIBRSE: u64 = 1 << 21;
+
 /// Bits of CPUID.(EAX=7,ECX=0):EDX.
 const MD_CLEAR: u32 = 1 << 10;
 const IBRS_IBPB: u32 = 1 << 26;
 const ARCH_CAPABILITIES: u32 = 1 << 29;
 /// Bits of CPUID.(EAX=80000008h):EBX.
 const AMD_IBPB: u32 = 1 << 12;
-
 const AMD_IBRS: u32 = 1 << 14;
 /// Bit of CPUID.(EAX=80000021h):EAX.
 const AUTOMATIC_IBRS: u32 = 1 << 8;
@@ -36,6 +34,9 @@ const AUTOMATIC_IBRS: u32 = 1 << 8;
 const RDCL_NO: u64 = 1;
 const IBRS_ALL: u64 = 1 << 1;
 const MDS_NO: u64 = 1 << 5;
+const TAA_NO: u64 = 1 << 8;
+const RFDS_NO: u64 = 1 << 27;
+const RFDS_CLEAR: u64 = 1 << 28;
 
 /// The processor vendors that the mitigations tell apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,7 +54,6 @@ impl Vendor {
         name[..4].copy_from_slice(&ebx.to_le_bytes());
         name[4..8].copy_from_slice(&edx.to_le_bytes());
         name[8..].copy_from_slice(&ecx.to_le_bytes());
-
         match &name {
             b"GenuineIntel" => Vendor::Intel,
             b"AuthenticAMD" => Vendor::Amd,
@@ -68,7 +68,6 @@ pub struct Reported {
     pub vendor: Vendor,
     /// CPUID.(EAX=7,ECX=0):EDX, or 0 without leaf 7.
     pub leaf7_edx: u32,
-
     /// CPUID.(EAX=80000008h):EBX, or 0 without that leaf.
     pub leaf_80000008_ebx: u32,
     /// CPUID.(EAX=80000021h):EAX, or 0 without that leaf.
@@ -83,7 +82,6 @@ pub enum Ibrs {
     /// Not at all: the processor has no IBRS.
     #[default]
     None,
-
     /// Enhanced IBRS, set once in `IA32_SPEC_CTRL` at start-up.
     Enhanced,
     /// AMD's Automatic IBRS, enabled once with `EFER.AIBRSE`.
@@ -118,12 +116,14 @@ pub fn needed(reported: Reported) -> Needed {
     } else {
         Ibrs::None
     };
-
+    let md_clear = reported.leaf7_edx & MD_CLEAR != 0;
+    let mds_or_taa = md_clear && (capabilities & MDS_NO == 0 || capabilities & TAA_NO == 0);
+    let rfds = capabilities & RFDS_CLEAR != 0 && capabilities & RFDS_NO == 0;
     Needed {
         isolation: reported.vendor == Vendor::Intel && capabilities & RDCL_NO == 0,
         ibrs,
         ibpb: reported.leaf7_edx & IBRS_IBPB != 0 || reported.leaf_80000008_ebx & AMD_IBPB != 0,
-        verw: reported.leaf7_edx & MD_CLEAR != 0 && capabilities & MDS_NO == 0,
+        verw: mds_or_taa || rfds,
     }
 }
 
@@ -171,7 +171,6 @@ fn reported() -> Reported {
         false => 0,
     };
     let extended = __cpuid(0x8000_0000).eax;
-
     let leaf = |n: u32| (extended >= n).then(|| __cpuid(n));
     Reported {
         vendor: Vendor::of(leaf0.ebx, leaf0.edx, leaf0.ecx),
@@ -190,12 +189,10 @@ fn reported() -> Reported {
 #[cfg(target_os = "none")]
 pub fn init() {
     let needed = needed(reported());
-
     // The boot processor, which runs this before its per-CPU data is set
     // up, logs what the processors need.
     if crate::percpu::index() == 0 {
         let on = |b: bool| if b { "on" } else { "off" };
-
         crate::log::log!(
             Info,
             "page-table isolation {}, IBRS {:?}, IBPB {}, VERW {}",
@@ -205,7 +202,6 @@ pub fn init() {
             on(needed.verw)
         );
     }
-
     match needed.ibrs {
         // SAFETY: the processor reports IBRS_ALL, and the bit restricts
         // speculation and changes nothing else.
@@ -223,7 +219,6 @@ pub fn init() {
         Ibrs::OnEntry => IBRS_ON_ENTRY.store(true, Ordering::Relaxed),
         Ibrs::None => {}
     }
-
     if needed.isolation {
         ISOLATION.store(true, Ordering::Relaxed);
     }
@@ -274,7 +269,6 @@ mod tests {
             let w = |i: usize| u32::from_le_bytes(s[i..i + 4].try_into().unwrap());
             (w(0), w(4), w(8))
         };
-
         let (b, d, c) = words(b"GenuineIntel");
         assert_eq!(Vendor::of(b, d, c), Vendor::Intel);
         let (b, d, c) = words(b"AuthenticAMD");
@@ -287,7 +281,16 @@ mod tests {
     fn clears_buffers_only_where_mds_applies() {
         assert!(intel(MD_CLEAR, None).verw);
         assert!(intel(MD_CLEAR | ARCH_CAPABILITIES, Some(0)).verw);
-        assert!(!intel(MD_CLEAR | ARCH_CAPABILITIES, Some(MDS_NO)).verw);
+        assert!(intel(MD_CLEAR | ARCH_CAPABILITIES, Some(MDS_NO)).verw);
+        assert!(!intel(MD_CLEAR | ARCH_CAPABILITIES, Some(MDS_NO | TAA_NO)).verw);
+        assert!(intel(ARCH_CAPABILITIES, Some(MDS_NO | TAA_NO | RFDS_CLEAR)).verw);
+        assert!(
+            !intel(
+                ARCH_CAPABILITIES,
+                Some(MDS_NO | TAA_NO | RFDS_NO | RFDS_CLEAR)
+            )
+            .verw
+        );
         assert!(!intel(0, None).verw);
         assert!(!intel(ARCH_CAPABILITIES, Some(0)).verw);
     }
@@ -300,7 +303,6 @@ mod tests {
         assert_eq!(intel(0, None).ibrs, Ibrs::None);
         assert_eq!(amd(AMD_IBRS, AUTOMATIC_IBRS).ibrs, Ibrs::Automatic);
         assert_eq!(amd(AMD_IBRS, 0).ibrs, Ibrs::OnEntry);
-
         assert_eq!(amd(0, 0).ibrs, Ibrs::None);
         // Automatic IBRS counts only on AMD processors.
         let other = needed(Reported {

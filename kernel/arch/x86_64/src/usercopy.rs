@@ -5,7 +5,6 @@
 //! bad user address makes the copy fail instead of stopping the kernel.
 
 use crate::aspace::in_user_range;
-use crate::control::CR4_SMAP;
 use crate::idt::Frame;
 use core::arch::global_asm;
 use kernel_core::status::Error;
@@ -50,7 +49,7 @@ unsafe extern "sysv64" {
 }
 
 fn smap() -> u32 {
-    u32::from(crate::cpu::read_cr4() & CR4_SMAP != 0)
+    u32::from(crate::cpu::has_smap())
 }
 
 /// Copies `len` bytes from `src` to `dst`, one of which is a user address

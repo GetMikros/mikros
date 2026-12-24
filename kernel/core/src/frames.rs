@@ -67,6 +67,8 @@ pub struct Frames<'a> {
     free: u64,
     /// The frames the allocator manages, free or in use.
     total: u64,
+    /// Word index where `alloc` starts searching next.
+    next: usize,
 }
 
 impl<'a> Frames<'a> {
@@ -77,6 +79,7 @@ impl<'a> Frames<'a> {
             bits,
             free: 0,
             total: 0,
+            next: 0,
         }
     }
 
@@ -106,6 +109,9 @@ impl<'a> Frames<'a> {
                 self.set(frame, true);
                 self.free += 1;
             }
+        }
+        if first < end {
+            self.next = self.next.min((first / 64) as usize);
         }
     }
 
@@ -147,7 +153,17 @@ impl<'a> Frames<'a> {
 
     /// Allocates one frame and returns its physical address.
     pub fn alloc(&mut self) -> Option<u64> {
-        let word = self.bits.iter().position(|&w| w != 0)?;
+        let len = self.bits.len();
+        if len == 0 {
+            return None;
+        }
+        let start = self.next.min(len - 1);
+        let word = self.bits[start..]
+            .iter()
+            .position(|&w| w != 0)
+            .map(|i| start + i)
+            .or_else(|| self.bits[..start].iter().position(|&w| w != 0))?;
+        self.next = word;
         let frame = word as u64 * 64 + u64::from(self.bits[word].trailing_zeros());
         self.set(frame, false);
         self.free -= 1;
@@ -182,7 +198,15 @@ impl<'a> Frames<'a> {
     /// already panics, with its address and the number of frames freed,
     /// rather than counting as free twice.
     pub fn free(&mut self, phys: u64, count: u64) {
+        debug_assert!(
+            phys.is_multiple_of(PAGE_SIZE),
+            "unaligned frame free {phys:#x}"
+        );
         let first = phys / PAGE_SIZE;
+        debug_assert!(
+            first.checked_add(count).is_some_and(|e| e <= self.frames()),
+            "out-of-range frame free {phys:#x} ({count} frames)"
+        );
         let end = first.saturating_add(count).min(self.frames());
 
         if let Some(frame) = (first..end).find(|&f| self.is_free(f)) {

@@ -114,12 +114,67 @@ impl Reserve {
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static CLAIM_DEPTH: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+fn enter_claim() {
+    #[cfg(test)]
+    CLAIM_DEPTH.with(|d| d.set(d.get() + 1));
+    #[cfg(not(test))]
+    crate::cpu::this()
+        .claim_depth
+        .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+}
+
+fn leave_claim() {
+    #[cfg(test)]
+    CLAIM_DEPTH.with(|d| {
+        let prev = d.get();
+        debug_assert!(prev > 0);
+        d.set(prev.saturating_sub(1));
+    });
+    #[cfg(not(test))]
+    {
+        let prev = crate::cpu::this()
+            .claim_depth
+            .try_update(
+                core::sync::atomic::Ordering::Relaxed,
+                core::sync::atomic::Ordering::Relaxed,
+                |v| Some(v.saturating_sub(1)),
+            )
+            .unwrap_or(0);
+        debug_assert!(prev > 0);
+    }
+}
+
+fn has_active_claim() -> bool {
+    #[cfg(test)]
+    {
+        CLAIM_DEPTH.with(|d| d.get() > 0)
+    }
+    #[cfg(not(test))]
+    {
+        !crate::arch::handling_interrupt()
+            && crate::cpu::this()
+                .claim_depth
+                .load(core::sync::atomic::Ordering::Relaxed)
+                > 0
+    }
+}
+
+fn can_take_from_reserve(reserve: &Reserve) -> bool {
+    has_active_claim() || reserve.count > reserve.claimed
+}
+
 /// Blocks set aside for `count` nodes, which insertions may take while
 /// the claim lives when the heap has no room. Ending the claim gives
 /// back the blocks it did not use.
 #[must_use]
 pub struct Claim {
     count: usize,
+    _not_send: core::marker::PhantomData<*const ()>,
 }
 
 /// Claims blocks for `count` nodes, taking them from the heap if the
@@ -138,7 +193,11 @@ pub fn claim(count: usize) -> Result<Claim, Error> {
             let available = reserve.count.saturating_sub(reserve.claimed);
             if available >= count {
                 reserve.claimed += count;
-                return Ok(Claim { count });
+                enter_claim();
+                return Ok(Claim {
+                    count,
+                    _not_send: core::marker::PhantomData,
+                });
             }
             count - available
         };
@@ -157,6 +216,7 @@ pub fn claim_insert() -> Result<Claim, Error> {
 
 impl Drop for Claim {
     fn drop(&mut self) {
+        leave_claim();
         let mut surplus = None;
 
         {
@@ -192,7 +252,13 @@ unsafe impl Allocator for Nodes {
         let (block, origin) = match heap_alloc(heap) {
             Some(block) => (block, FROM_HEAP),
             None if heap.size() <= BLOCK => {
-                let block = RESERVE.lock().pop().ok_or(AllocError)?;
+                let mut reserve = RESERVE.lock();
+                let block = if can_take_from_reserve(&reserve) {
+                    reserve.pop()
+                } else {
+                    None
+                }
+                .ok_or(AllocError)?;
                 (block, FROM_RESERVE)
             }
             None => return Err(AllocError),
@@ -313,5 +379,37 @@ pub(crate) mod tests {
         }
 
         assert_eq!(map.len(), 200);
+    }
+
+    #[test]
+    fn unclaimed_allocation_does_not_steal_claimed_blocks() {
+        let exact = Reserve {
+            free: None,
+            count: 2,
+            claimed: 2,
+        };
+        let surplus = Reserve {
+            free: None,
+            count: 3,
+            claimed: 2,
+        };
+
+        // With no active claim on this thread, exact reserve cannot be stolen.
+        assert!(!can_take_from_reserve(&exact));
+        assert!(can_take_from_reserve(&surplus));
+        // With an active claim on this thread, it may draw from the reserve.
+        let _claim = claim(1).unwrap();
+        assert!(can_take_from_reserve(&exact));
+        let other = std::thread::spawn(|| {
+            let exact = Reserve {
+                free: None,
+                count: 2,
+                claimed: 2,
+            };
+            can_take_from_reserve(&exact)
+        })
+        .join()
+        .unwrap();
+        assert!(!other);
     }
 }

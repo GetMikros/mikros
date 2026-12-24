@@ -80,7 +80,9 @@ pub fn write(bytes: &[u8]) {
         // SAFETY: as in `init`; reading the line status and writing the data
         // register only transmit a byte.
         while unsafe { in8(LINE_STATUS) } & TRANSMIT_EMPTY == 0 {
-            crate::tlb::service();
+            if !crate::panic::panicking() {
+                crate::tlb::service();
+            }
             polls += 1;
             if polls == TRANSMIT_POLLS {
                 PRESENT.store(false, Ordering::Relaxed);

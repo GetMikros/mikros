@@ -6,7 +6,6 @@ use crate::object::budget::{Budget, Held, Scratch};
 use crate::object::channel::{Endpoint, PeerObserver};
 use crate::object::handles::{HANDLE_INVALID, Handle, HandleTable};
 use crate::object::{Header, Name, Object, ObjectType, signals};
-
 use crate::sched::{self, Thread};
 use crate::status::Error;
 use crate::sync::SpinLock;
@@ -38,7 +37,6 @@ pub struct Process {
     aspace: Arc<AddressSpace>,
     handles: SpinLock<HandleTable>,
     state: AtomicU32,
-
     exit_code: AtomicI64,
     /// The threads created in the process. Threads keep their process
     /// alive, not the other way round.
@@ -47,9 +45,9 @@ pub struct Process {
     started: AtomicU32,
     exception: SpinLock<Option<ExceptionChannel>>,
     signals: SpinLock<crate::signal::ProcessSignals>,
+
     /// The signal that terminated the process, or 0.
     term_signal: AtomicU32,
-
     /// The signal that last stopped the process, or 0, and how many
     /// times it stopped and was continued, both wrapping around.
     stop_signal: AtomicU32,
@@ -60,7 +58,6 @@ pub struct Process {
     /// The I/O port ranges, start and exclusive end, that the process's
     /// threads may access.
     ioports: SpinLock<Ioports>,
-
     /// The nanoseconds its threads have run, up to their last switch.
     cpu_time: AtomicI64,
     /// The policies of `process_set_policy`.
@@ -89,7 +86,6 @@ fn register(process: &Arc<Process>) {
     let _registry = REGISTRY.lock();
     let this = Weak::into_raw(Arc::downgrade(process)).cast_mut();
     let first = FIRST_PROCESS.load(Ordering::Relaxed);
-
     process.next.store(first, Ordering::Relaxed);
     if !first.is_null() {
         // SAFETY: listed processes are alive, and the lock is held.
@@ -110,14 +106,12 @@ fn unregister(process: &Process) {
     if prev.is_null() && FIRST_PROCESS.load(Ordering::Relaxed) != this {
         return;
     }
-
     // SAFETY: listed processes are alive, and the lock is held.
     unsafe {
         match prev.is_null() {
             true => FIRST_PROCESS.store(next, Ordering::Release),
             false => (*prev).next.store(next, Ordering::Relaxed),
         }
-
         if !next.is_null() {
             (*next).prev.store(prev, Ordering::Relaxed);
         }
@@ -133,7 +127,6 @@ pub fn all() -> Result<Vec<Arc<Process>>, Error> {
     let _registry = REGISTRY.lock();
     let mut all = Vec::new();
     let mut at = FIRST_PROCESS.load(Ordering::Acquire);
-
     while !at.is_null() {
         // SAFETY: the list holds a weak reference to each listed process,
         // whose memory stays until it leaves the list under the lock.
@@ -142,7 +135,6 @@ pub fn all() -> Result<Vec<Arc<Process>>, Error> {
             all.try_reserve(1).map_err(|_| Error::NoMemory)?;
             all.push(process);
         }
-
         // SAFETY: as above.
         at = unsafe { &*at }.next.load(Ordering::Relaxed);
     }
@@ -156,10 +148,14 @@ pub fn all() -> Result<Vec<Arc<Process>>, Error> {
 /// when it belongs there, so that ending its thread ends no other.
 pub fn kill_budget(budget: &Budget, caller: Option<&Process>) {
     while let Some(process) = next_in(budget, caller) {
+        let already_ending = process.ending();
         process.terminate(-1);
-        sched::preempt_point_if_unlocked();
+        if already_ending {
+            sched::yield_now();
+        } else {
+            sched::preempt_point_if_unlocked();
+        }
     }
-
     if let Some(caller) = caller
         && caller.budget.is_within(budget)
     {
@@ -172,12 +168,10 @@ pub fn kill_budget(budget: &Budget, caller: Option<&Process>) {
 fn next_in(budget: &Budget, skip: Option<&Process>) -> Option<Arc<Process>> {
     let _registry = REGISTRY.lock();
     let mut at = FIRST_PROCESS.load(Ordering::Relaxed);
-
     while !at.is_null() {
         // SAFETY: listed processes are alive while the lock is held.
         let process = unsafe { &*at };
         let skipped = skip.is_some_and(|s| core::ptr::eq(s, process));
-
         if !skipped && process.state() != TERMINATED && process.budget.is_within(budget) {
             // SAFETY: the pointer came from `Weak::into_raw`, and the
             // list keeps that weak reference, which is not dropped here.
@@ -187,7 +181,6 @@ fn next_in(budget: &Budget, skip: Option<&Process>) -> Option<Arc<Process>> {
                 return Some(process);
             }
         }
-
         at = process.next.load(Ordering::Relaxed);
     }
     None
@@ -267,7 +260,6 @@ impl Process {
         } else {
             0
         };
-
         let aspace = match AddressSpace::new(budget.clone(), charge) {
             Ok(aspace) => aspace,
             Err(e) => {
@@ -300,7 +292,6 @@ impl Process {
     ) -> Result<Arc<Process>, Error> {
         crate::fallible::try_arc(Process {
             header: Header::new(ObjectType::Process),
-
             name,
             budget: budget.clone(),
             charged,
@@ -309,8 +300,8 @@ impl Process {
             state: AtomicU32::new(NEW),
             exit_code: AtomicI64::new(0),
             threads: SpinLock::new(crate::lock_order::PROCESS_THREADS, Vec::new()),
-
             started: AtomicU32::new(0),
+
             exception: SpinLock::new(crate::lock_order::PROCESS_EXCEPTION, None),
             signals: SpinLock::new(
                 crate::lock_order::PROCESS_SIGNALS,
@@ -320,7 +311,6 @@ impl Process {
             stop_signal: AtomicU32::new(0),
             stop_count: AtomicU32::new(0),
             continue_count: AtomicU32::new(0),
-
             stopped: SpinLock::new(crate::lock_order::PROCESS_STOPPED, Vec::new()),
             ioports: SpinLock::new(crate::lock_order::PROCESS_IOPORTS, Ioports::default()),
             cpu_time: AtomicI64::new(0),
@@ -344,14 +334,12 @@ impl Process {
     /// threads switch in.
     pub fn enable_ioports(&self, start: u64, end: u64, budget: &Arc<Budget>) -> Result<(), Error> {
         let charge = budget.hold_kernel(IOPORT_COST)?;
-
         let mut ports = self.ioports.lock();
         ports.ranges.try_reserve(1).map_err(|_| Error::NoMemory)?;
         ports.charges.try_reserve(1).map_err(|_| Error::NoMemory)?;
         if !crate::arch::io_ports_reserve(ports.ranges.len() + 1) {
             return Err(Error::NoMemory);
         }
-
         ports.ranges.push((start, end));
         ports.charges.push(charge);
         drop(ports);
@@ -372,7 +360,6 @@ impl Process {
         if policy & !(ALLOW_WRITE_EXECUTE | CODE_32BIT) != 0 {
             return Err(Error::InvalidArgs);
         }
-
         if policy & CODE_32BIT != 0 {
             return Err(Error::NotSupported);
         }
@@ -392,7 +379,6 @@ impl Process {
     pub fn set_syscall_gate(&self, start: u64, len: u64) -> Result<(), Error> {
         let end = start.checked_add(len).filter(|_| len != 0);
         let end = end.ok_or(Error::InvalidArgs)?;
-
         // The state cannot change meanwhile: starting takes this lock.
         let _threads = self.threads.lock();
         if self.state() != NEW || self.gate_end.load(Ordering::Relaxed) != 0 {
@@ -506,14 +492,12 @@ impl Process {
             .count() as u32;
         let running =
             sched::running_slice(|t| t.process().is_some_and(|p| core::ptr::eq(&**p, self)));
-
         let cpu_time = self.cpu_time.load(Ordering::Relaxed) + running;
         let mut record = [0u8; INFO_PROCESS_SIZE];
         record[0x00..0x08].copy_from_slice(&self.exit_code().to_le_bytes());
         record[0x08..0x0C].copy_from_slice(&self.state().to_le_bytes());
         record[0x0C..0x10].copy_from_slice(&threads.to_le_bytes());
         record[0x10..0x14].copy_from_slice(&self.term_signal().to_le_bytes());
-
         record[0x14..0x18].copy_from_slice(&self.stop_signal.load(Ordering::Acquire).to_le_bytes());
         record[0x18..0x20].copy_from_slice(&cpu_time.to_le_bytes());
         record[0x20..0x24].copy_from_slice(&self.stop_count.load(Ordering::Acquire).to_le_bytes());
@@ -542,7 +526,6 @@ impl Process {
             .state
             .compare_exchange(RUNNING, STOPPED, Ordering::AcqRel, Ordering::Acquire)
             .is_ok();
-
         if stopped {
             // The record changes before the signals, so that whoever the
             // change wakes reads the new values.
@@ -569,7 +552,6 @@ impl Process {
         if self.state() != STOPPED || stopped.try_reserve(1).is_err() {
             return;
         }
-
         // What lets the thread leave is checked again with the list
         // locked: KILL, an exit and a suspension all come before
         // `wake_stopped`, which takes the list, so one that came since
@@ -577,7 +559,6 @@ impl Process {
         let killed = crate::signal::pending_mask(self, thread)
             & crate::signal::bit(crate::signal::KILL)
             != 0;
-
         if killed || thread.exit_requested() || thread.suspend_pending() {
             return;
         }
@@ -594,18 +575,24 @@ impl Process {
         }
     }
 
-    /// Lets the threads of a stopped process run again.
-    pub fn continue_threads(&self) {
+    /// Advances a stopped process back to `RUNNING` and updates its signals.
+    /// Callers that hold the process's signal lock use this and call
+    /// `wake_stopped` after dropping the lock.
+    pub fn continue_state(&self) {
         if self
             .state
             .compare_exchange(STOPPED, RUNNING, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
         {
             self.continue_count.fetch_add(1, Ordering::AcqRel);
-
             self.header
                 .update_signals(signals::SUSPENDED, signals::CONTINUED);
         }
+    }
+
+    /// Lets the threads of a stopped process run again.
+    pub fn continue_threads(&self) {
+        self.continue_state();
         self.wake_stopped();
     }
 
@@ -635,7 +622,6 @@ impl Process {
         budget: &Arc<Budget>,
     ) -> Result<Arc<Endpoint>, Error> {
         let mut exception = process.exception.lock();
-
         if exception.as_ref().is_some_and(|c| !c.end.peer_closed()) {
             return Err(Error::AlreadyExists);
         }
@@ -657,7 +643,6 @@ impl Process {
         charge: bool,
     ) -> Result<Arc<Thread>, Error> {
         let mut threads = process.threads.lock();
-
         if process.ending() {
             return Err(Error::BadState);
         }
@@ -690,18 +675,17 @@ impl Process {
         arg2: u64,
     ) -> Result<(), Error> {
         check_start(entry, stack)?;
-
         let threads = process.threads.lock();
         let ours = thread.process().is_some_and(|p| Arc::ptr_eq(p, process));
         if process.state() != NEW || !ours || thread.state() != sched::NEW {
             return Err(Error::BadState);
         }
+
         let handle: Handle = match arg {
             Some(arg) => arg(&mut process.handles.lock())?,
             None => HANDLE_INVALID,
         };
         process.state.store(RUNNING, Ordering::Release);
-
         process.started.fetch_add(1, Ordering::Relaxed);
         crate::log::diag!(
             "process {} ({}) starts",
@@ -724,7 +708,6 @@ impl Process {
         arg2: u64,
     ) -> Result<(), Error> {
         check_start(entry, stack)?;
-
         let Some(process) = thread.process() else {
             return Err(Error::BadState);
         };
@@ -745,7 +728,6 @@ impl Process {
         };
         let threads = process.threads.lock();
         let was = sched::make_dead(thread);
-
         // Every started state counts, a thread stopped in an exception
         // included.
         let started = was != sched::NEW && was != sched::DEAD;
@@ -779,7 +761,6 @@ impl Process {
             }
             self.term_signal.store(signo, Ordering::Release);
             self.exit_code.store(code, Ordering::Release);
-
             // In one step with adding threads and handles: the table is
             // swapped for one that takes none under the lock of the
             // threads (MIKSPEC-0008.R46).
@@ -791,14 +772,13 @@ impl Process {
             }
             handles
         };
-        terminated(self, code);
 
+        terminated(self, code);
         crate::log::diag!(
             "process {} ({}) exits with code {code}, signal {signo}",
             self.header.koid(),
             self.name().as_str()
         );
-
         // This also removes translations made outside regions, whose
         // frames belong to whoever mapped them and are not freed.
         self.aspace.remove_all_regions();
@@ -807,9 +787,11 @@ impl Process {
         while !handles.destroy_some(crate::publish::ITEM_STEP) {
             crate::sched::preempt_point_if_unlocked();
         }
-
+        let exception = self.exception.lock().take();
+        drop(exception);
         crate::wait::process_ended(self);
-        drop(core::mem::take(&mut *self.stopped.lock()));
+        let stopped = core::mem::take(&mut *self.stopped.lock());
+        drop(stopped);
         self.state.store(TERMINATED, Ordering::Release);
         self.header
             .update_signals(signals::SUSPENDED, signals::TERMINATED);

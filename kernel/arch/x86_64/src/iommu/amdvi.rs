@@ -14,7 +14,6 @@ const CMD_BASE: u64 = 0x0008;
 const EVENT_BASE: u64 = 0x0010;
 const CONTROL: u64 = 0x0018;
 const EFR: u64 = 0x0030;
-
 const CMD_HEAD: u64 = 0x2000;
 const CMD_TAIL: u64 = 0x2008;
 const EVENT_HEAD: u64 = 0x2010;
@@ -42,7 +41,6 @@ const DTE_SIZE: u64 = 32;
 /// field, and read and write permission; the interrupt map valid bit, the
 /// table length field and remapped interrupt control in the third quad.
 const DTE_V: u64 = 1 << 0;
-
 const DTE_TV: u64 = 1 << 1;
 const DTE_IR: u64 = 1 << 61;
 const DTE_IW: u64 = 1 << 62;
@@ -106,7 +104,6 @@ pub struct Unit {
     waits: u64,
     events: u64,
     status: u64,
-
     efr: u64,
     domains: Map<u16, Domain>,
     next_domain: u16,
@@ -126,7 +123,6 @@ impl Unit {
         let phys = cover.base;
         crate::reserved::reserve_mmio(phys, REGISTERS);
         let regs = map_device(phys, REGISTERS);
-
         let devtab = crate::memory::alloc_contiguous(DEVICES * DTE_SIZE / PAGE_SIZE, 1, u64::MAX)
             .ok_or(Error::NoMemory)?;
         for device in 0..DEVICES {
@@ -144,7 +140,6 @@ impl Unit {
             cmd_tail: 0,
             waits: 0,
             events: table_frame()?,
-
             status: table_frame()?,
             efr: 0,
             domains: nodes::map(),
@@ -163,7 +158,6 @@ impl Unit {
         unit.write(DEVTAB_BASE, devtab | (DEVICES * DTE_SIZE / PAGE_SIZE - 1));
         unit.write(CMD_BASE, unit.cmd | RING_LEN);
         unit.write(EVENT_BASE, unit.events | RING_LEN);
-
         for reg in [CMD_HEAD, CMD_TAIL, EVENT_HEAD, EVENT_TAIL] {
             unit.write(reg, 0);
         }
@@ -205,7 +199,6 @@ impl Unit {
     fn submit(&mut self, commands: &[[u64; 2]]) -> Result<(), Error> {
         let count = commands.len() as u64 + 1;
         let mut polls = 0;
-
         while self.room() < count {
             polls += 1;
             if polls == POLLS {
@@ -213,12 +206,12 @@ impl Unit {
             }
             core::hint::spin_loop();
         }
+
         // Each wait stores a value of its own, so that one that timed out
         // and ends late does not end a later one's.
         self.waits += 1;
         let value = self.waits;
         let wait = [COMPLETION_WAIT | self.status | 1, value];
-
         for c in commands.iter().chain([&wait]) {
             let at = space::direct(self.cmd) + self.cmd_tail * 16;
             let slot = at as *mut u64;
@@ -231,7 +224,6 @@ impl Unit {
             }
             self.cmd_tail = (self.cmd_tail + 1) % RING_ENTRIES;
         }
-
         self.write(CMD_TAIL, self.cmd_tail * 16);
         let word = space::direct(self.status) as *mut u64;
         for _ in 0..POLLS {
@@ -249,7 +241,6 @@ impl Unit {
         if self.efr & IA_SUP != 0 {
             return self.submit(&[[INVALIDATE_IOMMU_ALL, 0]]);
         }
-
         for first in (0..DEVICES).step_by(64) {
             let mut commands = [[0u64; 2]; 128];
             for (i, device) in (first..first + 64).enumerate() {
@@ -291,7 +282,6 @@ impl Unit {
             if self.next_domain == u16::MAX {
                 return Err(Error::NoResources);
             }
-
             let root = table_frame()?;
             // Insertions with a claim do not fail.
             let _claim = nodes::claim_insert()?;
@@ -299,7 +289,6 @@ impl Unit {
             self.next_domain += 1;
             let dte = self.dte(device);
             let [sys_mgt, _] = self.setting_bits(device);
-
             // SAFETY: the entry lies in the unit's device table; the
             // domain ID is written before the entry points at the tables,
             // and the unit rereads it after the invalidation below.
@@ -326,12 +315,10 @@ impl Unit {
     /// intermediate tables when `make`.
     fn leaf(root: u64, addr: u64, make: bool) -> Result<Option<*mut u64>, Error> {
         let mut table = root;
-
         for level in (1..LEVELS).rev() {
             let at = entry(table, addr >> (12 + 9 * level) & 0x1FF);
             // SAFETY: the tables are the unit's own frames.
             let value = unsafe { at.read_volatile() };
-
             table = if value & PR != 0 {
                 value & ADDRESS
             } else if make {
@@ -339,7 +326,6 @@ impl Unit {
                 let next_level = u64::from(level) << 9;
                 // SAFETY: as above.
                 unsafe { at.write_volatile(next | next_level | PR | DTE_IR | DTE_IW) };
-
                 next
             } else {
                 return Ok(None);
@@ -356,7 +342,6 @@ impl Unit {
         if writes > 0 {
             value |= DTE_IW;
         }
-
         if value != 0 {
             value |= phys | PR;
         }
@@ -372,7 +357,6 @@ impl Unit {
         }
         let _claim = nodes::claim_insert()?;
         let root = self.domain(device)?.root;
-
         let leaf = Self::leaf(root, phys, true)?.expect("made");
         let domain = self.domains.get_mut(&device).expect("made");
         let (reads, writes) = domain.pages.get(&phys).copied().unwrap_or((0, 0));
@@ -391,7 +375,6 @@ impl Unit {
             return;
         };
         let counts = (reads - u32::from(read), writes - u32::from(write));
-
         if counts == (0, 0) {
             domain.pages.remove(&phys);
         } else if let Some(c) = domain.pages.get_mut(&phys) {
@@ -408,7 +391,6 @@ impl Unit {
         let Some(domain) = self.domains.get(&device) else {
             return Ok(());
         };
-
         // Every page of the domain, with the page directory caches.
         let pages = INVALIDATE_IOMMU_PAGES | u64::from(domain.id) << 32;
         let all = 0x7FFF_FFFF_FFFF_F000 | 1 << 1 | 1;
@@ -423,7 +405,6 @@ impl Unit {
     pub fn enable_remapping(&mut self) -> Result<(), Error> {
         for device in 0..DEVICES {
             let [_, passes] = self.setting_bits(device as u16);
-
             // SAFETY: the entry lies in the unit's device table; with no
             // table, remapped interrupts are blocked.
             unsafe {
@@ -432,7 +413,6 @@ impl Unit {
                     .write_volatile(DTE_IV | passes)
             };
         }
-
         self.remapping = true;
         self.invalidate_all()
     }
@@ -443,14 +423,12 @@ impl Unit {
         if !self.remapping {
             return Ok(());
         }
-
         let table = match self.int_tables.get(&device) {
             Some(&table) => table,
             None => {
                 let table = table_frame()?;
                 let _claim = nodes::claim_insert()?;
                 self.int_tables.insert(device, table);
-
                 let [_, passes] = self.setting_bits(device);
                 let control = DTE_IV | INT_TABLE_LEN << 1 | table | DTE_REMAPPED | passes;
                 // SAFETY: the entry lies in the unit's device table.
@@ -458,7 +436,6 @@ impl Unit {
                 table
             }
         };
-
         let at = (space::direct(table) + u64::from(vector) * 4) as *mut u32;
         // SAFETY: the entry lies in the device's table.
         unsafe { at.write_volatile(entry) };
@@ -473,31 +450,48 @@ impl Unit {
     /// address and whether it was a write, to `report`, and empties the
     /// log.
     pub fn take_faults(&self, mut report: impl FnMut(u16, u64, bool)) {
-        let tail = self.read(EVENT_TAIL);
-        let mut head = self.read(EVENT_HEAD);
-
-        while head != tail {
+        use core::sync::atomic::{AtomicU64, Ordering};
+        static NON_FAULT_EVENTS: AtomicU64 = AtomicU64::new(0);
+        const RING_MASK: u64 = (RING_ENTRIES * 16 - 1) & !0xF;
+        let tail = self.read(EVENT_TAIL) & RING_MASK;
+        let mut head = self.read(EVENT_HEAD) & RING_MASK;
+        let mut steps = 0;
+        while head != tail && steps < RING_ENTRIES {
             let at = space::direct(self.events) + head;
-            // SAFETY: the unit wrote the entries up to the tail.
-            let [low, high] = unsafe { *(at as *const [u64; 2]) };
+            // SAFETY: `head` is masked to 16-byte alignment inside the event
+            // ring, and volatile reads observe DMA-written entries.
+            let (low, high) = unsafe {
+                (
+                    (at as *const u64).read_volatile(),
+                    ((at + 8) as *const u64).read_volatile(),
+                )
+            };
 
             if low >> 60 == IO_PAGE_FAULT {
                 report(low as u16, high & !0xFFF, low & FAULT_WRITE != 0);
             } else {
                 // Other events, such as command errors that stop the
-                // command processor, are recorded as they are.
-                crate::log::log!(
-                    Error,
-                    "AMD-Vi: event {:#x}: {low:#018x} {high:#018x}",
-                    low >> 60
-                );
+                // command processor, are rate-limited to avoid IRQ log storms.
+                let n = NON_FAULT_EVENTS.fetch_add(1, Ordering::Relaxed);
+                if n < 16 || n.is_multiple_of(1024) {
+                    crate::log::log!(
+                        Error,
+                        "AMD-Vi: event {:#x}: {low:#018x} {high:#018x} (count {})",
+                        low >> 60,
+                        n + 1
+                    );
+                }
             }
-
-            head = (head + 16) % (RING_ENTRIES * 16);
+            head = (head + 16) & RING_MASK;
+            steps += 1;
         }
 
         if self.read(STATUS) & EVENT_OVERFLOW != 0 {
-            crate::log::log!(Error, "AMD-Vi: the event log overflowed");
+            static OVERFLOWS: AtomicU64 = AtomicU64::new(0);
+            let n = OVERFLOWS.fetch_add(1, Ordering::Relaxed);
+            if n < 16 || n.is_multiple_of(1024) {
+                crate::log::log!(Error, "AMD-Vi: the event log overflowed (count {})", n + 1);
+            }
         }
         self.write(EVENT_HEAD, head);
         self.write(STATUS, EVENT_OVERFLOW | EVENT_LOG_INT);

@@ -20,7 +20,6 @@ const PORTS: [(u64, u64); 6] = [
     (0xCF8, 0xCF9),
     (0xCFC, 0xD00),
 ];
-
 /// The ports of the debug serial port.
 const SERIAL_PORTS: (u64, u64) = (0x3F8, 0x400);
 
@@ -64,14 +63,17 @@ pub fn init(info: &BootInfo) {
         reserve(KIND_IOPORT, SERIAL_PORTS.0, SERIAL_PORTS.1);
     }
 
-    let not_device =
-        memory::memory_map(info).filter(|e| !DEVICE.iter().any(|&k| k as u32 == e.kind));
-    for e in not_device {
-        reserve(
-            KIND_MMIO,
-            e.phys_start,
-            e.phys_start + e.page_count * PAGE_SIZE,
-        );
+    let mut ranges = RANGES.lock();
+    for e in memory::memory_map(info) {
+        let Some(end) = e
+            .phys_start
+            .checked_add(e.page_count.saturating_mul(PAGE_SIZE))
+        else {
+            continue;
+        };
+        if !DEVICE.iter().any(|&k| k as u32 == e.kind) {
+            ranges.push((KIND_MMIO, e.phys_start, end));
+        }
     }
 }
 

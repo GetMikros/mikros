@@ -63,7 +63,6 @@ pub struct Pcids {
     /// root table, its PCID or 0, and the set of processors that have it
     /// loaded, or null for the kernel's tables.
     current: u64,
-
     root: u64,
     pcid: u64,
     loaded: *const CpuMask,
@@ -83,7 +82,6 @@ impl Pcids {
                 id: 0,
                 generation: 0,
             }; SLOTS],
-
             next: 0,
             current: 0,
             root: 0,
@@ -101,7 +99,6 @@ impl Pcids {
             // processor leaves its set.
             unsafe { (*self.loaded).remove(me) };
         }
-
         self.current = id;
         self.root = root;
         self.pcid = pcid;
@@ -118,21 +115,24 @@ fn pcids_enabled() -> bool {
 
 /// Table frames from a caller's allocator, reached through the direct
 /// map.
-struct Frames<'a>(&'a mut dyn FnMut() -> Option<u64>);
+struct Frames<'a> {
+    alloc: &'a mut dyn FnMut() -> Option<u64>,
+    free: &'a mut dyn FnMut(u64),
+}
 
 impl Tables for Frames<'_> {
     fn alloc(&mut self) -> Option<u64> {
-        (self.0)()
+        (self.alloc)()
     }
 
     fn free(&mut self, phys: u64) {
-        free_frame(phys);
+        (self.free)(phys);
     }
 
-    fn table(&mut self, phys: u64) -> &mut [u64; 512] {
-        // SAFETY: the frame holds a table of an address space, whose
-        // owner keeps other changes out, and the direct map covers it.
-        unsafe { &mut *(space::direct(phys) as *mut [u64; 512]) }
+    fn table(&mut self, phys: u64) -> &[AtomicU64; 512] {
+        // SAFETY: the frame holds a table of an address space, the direct
+        // map covers it, and PTE accesses are atomic.
+        unsafe { &*(space::direct(phys) as *const [AtomicU64; 512]) }
     }
 }
 
@@ -157,7 +157,6 @@ pub struct SpaceTables {
     id: u64,
     /// The processors that have the space loaded, or are loading it.
     loaded: CpuMask,
-
     /// Bumped whenever a translation is removed, so that processors flush
     /// the space's PCID before using it again.
     generation: AtomicU64,
@@ -175,24 +174,35 @@ impl SpaceTables {
     pub fn new(alloc: &mut dyn FnMut() -> Option<u64>) -> Result<Box<SpaceTables>, PageError> {
         let mut tables = kernel_core::fallible::try_box(SpaceTables {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-
             loaded: CpuMask::new(),
             generation: AtomicU64::new(0),
             root: 0,
             user_root: 0,
         })
         .map_err(|_| PageError::OutOfMemory)?;
-
-        tables.root = Mapper::user(&mut Frames(alloc), space::root())
-            .map(|m| m.root())
-            .map_err(error)?;
+        let mut free_cb = |phys| free_frame(phys);
+        tables.root = Mapper::user(
+            &mut Frames {
+                alloc,
+                free: &mut free_cb,
+            },
+            space::root(),
+        )
+        .map(|m| m.root())
+        .map_err(error)?;
 
         if crate::mitigations::isolation() {
             let Some(user_root) = alloc() else {
                 free_frame(tables.root);
                 return Err(PageError::OutOfMemory);
             };
-            crate::isolation::fill_user_root(&mut Frames(alloc), user_root);
+            crate::isolation::fill_user_root(
+                &mut Frames {
+                    alloc,
+                    free: &mut free_cb,
+                },
+                user_root,
+            );
             tables.user_root = user_root;
         }
         Ok(tables)
@@ -204,25 +214,26 @@ impl SpaceTables {
         phys: u64,
         flags: PageFlags,
         alloc: &mut dyn FnMut() -> Option<u64>,
+        free: &mut dyn FnMut(u64),
     ) -> Result<(), PageError> {
         let flags = Flags {
             writable: flags.writable,
-
             executable: flags.executable,
             global: false,
             user: true,
             policy: flags.policy,
         };
 
-        Mapper::existing(&mut Frames(alloc), self.root, false)
+        let mut frames = Frames { alloc, free };
+        Mapper::existing(&mut frames, self.root, false)
             .map(virt, phys, PAGE_SIZE, flags)
             .map_err(error)?;
         // The tables for user mode share the lower half's top-level entry,
         // which the mapping may have made.
         if self.user_root != 0 {
             let i = (virt >> 39) as usize & 511;
-            let entry = Frames(alloc).table(self.root)[i];
-            Frames(alloc).table(self.user_root)[i] = entry;
+            let entry = frames.table(self.root)[i].load(Ordering::Acquire);
+            frames.table(self.user_root)[i].store(entry, Ordering::Release);
         }
         Ok(())
     }
@@ -235,6 +246,7 @@ impl SpaceTables {
         unmapped: &mut dyn FnMut(u64),
     ) -> Result<Option<u64>, PageError> {
         let mut none = || None;
+        let mut noop = |_| {};
 
         // Interrupts are off, so the space stays loaded or not loaded on
         // this processor while its pages are removed.
@@ -243,18 +255,24 @@ impl SpaceTables {
         // translations, a batch at a time.
         let mut batch = [0u64; BATCH];
         let mut count = 0;
-
-        let next = Mapper::existing(&mut Frames(&mut none), self.root, false)
-            .unmap_present_some(virt, size, limit, |v, phys| {
-                here.invalidate(v);
-                batch[count] = phys;
-                count += 1;
-                if count == BATCH {
-                    self.flush_removed(here, &batch, unmapped);
-                    count = 0;
-                }
-            })
-            .map_err(error);
+        let next = Mapper::existing(
+            &mut Frames {
+                alloc: &mut none,
+                free: &mut noop,
+            },
+            self.root,
+            false,
+        )
+        .unmap_present_some(virt, size, limit, |v, phys| {
+            here.invalidate(v);
+            batch[count] = phys;
+            count += 1;
+            if count == BATCH {
+                self.flush_removed(here, &batch, unmapped);
+                count = 0;
+            }
+        })
+        .map_err(error);
 
         if count != 0 {
             self.flush_removed(here, &batch[..count], unmapped);
@@ -267,37 +285,42 @@ impl SpaceTables {
     /// processor can use a translation through it.
     pub fn trim(&self, virt: u64, size: u64, free: &mut dyn FnMut(u64)) {
         let mut none = || None;
-
+        let mut noop = |_| {};
         // A batch at a time: the tables of a batch are freed only after
         // the flush, and those past it stay linked for the next pass.
         loop {
             let mut unlinked = [0u64; BATCH];
             let mut count = 0;
-
-            let cleared = Mapper::existing(&mut Frames(&mut none), self.root, false).unlink_empty(
-                virt,
-                size,
-                |table| match unlinked.get_mut(count) {
-                    Some(slot) => {
-                        *slot = table;
-                        count += 1;
-                        true
-                    }
-                    None => false,
+            let cleared = Mapper::existing(
+                &mut Frames {
+                    alloc: &mut none,
+                    free: &mut noop,
                 },
-            );
+                self.root,
+                false,
+            )
+            .unlink_empty(virt, size, |table| match unlinked.get_mut(count) {
+                Some(slot) => {
+                    *slot = table;
+                    count += 1;
+                    true
+                }
 
+                None => false,
+            });
             if count == 0 {
                 return;
             }
-
             // The tables for user mode share the top-level entries.
             if self.user_root != 0 {
-                let mut frames = Frames(&mut none);
+                let mut frames = Frames {
+                    alloc: &mut none,
+                    free: &mut noop,
+                };
                 let user = frames.table(self.user_root);
                 for i in 0..256 {
                     if cleared[i / 64] & (1 << (i % 64)) != 0 {
-                        user[i] = 0;
+                        user[i].store(0, Ordering::Release);
                     }
                 }
             }
@@ -309,7 +332,6 @@ impl SpaceTables {
             self.generation.fetch_add(1, Ordering::AcqRel);
             serve_shootdown(self.id, false);
             tlb::shootdown(self.id, 0, 0, false, &self.loaded);
-
             for &table in &unlinked[..count] {
                 free(table);
             }
@@ -336,7 +358,6 @@ impl SpaceTables {
         if pcids.current == self.id {
             return Here::Loaded;
         }
-
         // A PCID whose translations are all valid keeps them valid when
         // the removed ones are invalidated in it by address.
         let generation = self.generation.load(Ordering::Acquire);
@@ -355,7 +376,6 @@ impl SpaceTables {
         if matches!(here, Here::Elsewhere) {
             return;
         }
-
         let mut pcids = percpu::this().pcids.lock();
         let current = |s: &&mut Slot| s.id == self.id && s.generation == generation - 1;
         if let Some(slot) = pcids.slots.iter_mut().find(current) {
@@ -367,7 +387,6 @@ impl SpaceTables {
     pub fn activate(&self) {
         let me = percpu::index() as usize;
         let mut pcids = percpu::this().pcids.lock();
-
         // Each address space is a process's: a thread of another process
         // runs after a barrier, when the processor needs one.
         if pcids.last_user != self.id {
@@ -378,13 +397,11 @@ impl SpaceTables {
         // space's tables and returns to user mode its tables for user mode.
         let cpu = percpu::this();
         cpu.kernel_cr3.store(self.root, Ordering::Relaxed);
-
         cpu.user_cr3.store(self.user_root, Ordering::Relaxed);
         // The processor joins the set before it reads the generation, and
         // a change bumps the generation before it reads the set, so that
         // either this load flushes or the change sends a shootdown here.
         self.loaded.insert(me);
-
         if !pcids_enabled() {
             if pcids.current != self.id {
                 // SAFETY: the tables share the kernel half.
@@ -393,9 +410,9 @@ impl SpaceTables {
             }
             return;
         }
+
         let generation = self.generation.load(Ordering::Acquire);
         let found = pcids.slots.iter().position(|s| s.id == self.id);
-
         let (index, flush) = match found {
             Some(i) => (i, pcids.slots[i].generation != generation),
             None => {
@@ -404,15 +421,14 @@ impl SpaceTables {
                 (i, true)
             }
         };
-
         if !flush && pcids.current == self.id {
             return;
         }
+
         pcids.slots[index] = Slot {
             id: self.id,
             generation,
         };
-
         let pcid = index as u64 + 1;
         // The PCID's old translations go: with INVPCID before the load,
         // otherwise by loading without the no-flush bit.
@@ -424,7 +440,6 @@ impl SpaceTables {
         } else {
             0
         };
-
         // SAFETY: the tables share the kernel half.
         unsafe { cpu::write_cr3(self.root | pcid | no_flush) };
         pcids.set_current(me, self.id, self.root, pcid, &self.loaded);
@@ -438,7 +453,6 @@ impl SpaceTables {
             if let Some(slot) = pcids.slots.iter_mut().find(|s| s.id == self.id) {
                 slot.id = 0;
             }
-
             let loaded = pcids.current == self.id;
             drop(pcids);
             if loaded {
@@ -450,7 +464,16 @@ impl SpaceTables {
         // kernel threads since, switch to the kernel's tables.
         tlb::shootdown(self.id, 0, 0, true, &self.loaded);
         let mut none = || None;
-        Mapper::existing(&mut Frames(&mut none), self.root, false).free_lower_half(&mut *free);
+        let mut noop = |_| {};
+        Mapper::existing(
+            &mut Frames {
+                alloc: &mut none,
+                free: &mut noop,
+            },
+            self.root,
+            false,
+        )
+        .free_lower_half(&mut *free);
         free(self.root);
         if self.user_root != 0 {
             free(self.user_root);
@@ -478,13 +501,11 @@ fn load_kernel(pcids: &mut Pcids) {
     // being ended may, finds nothing mapped in the lower half.
     let cpu = percpu::this();
     cpu.kernel_cr3.store(space::root(), Ordering::Relaxed);
-
     cpu.user_cr3
         .store(crate::isolation::empty_user_root(), Ordering::Relaxed);
     // SAFETY: these are the kernel's own tables; PCID 0 only ever holds
     // their translations.
     unsafe { cpu::write_cr3(value) };
-
     pcids.set_current(
         percpu::index() as usize,
         0,
@@ -502,7 +523,6 @@ pub fn serve_shootdown(id: u64, free: bool) {
     if pcids.current != id {
         return;
     }
-
     if free {
         load_kernel(&mut pcids);
     } else if pcids.pcid == 0 {

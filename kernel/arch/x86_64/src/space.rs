@@ -8,7 +8,7 @@ use boot_protocol::x86_64::{RUNTIME_WINDOW_BASE, RUNTIME_WINDOW_SIZE};
 use boot_protocol::{BootInfo, CMDLINE_MAX, Kind, flags};
 use core::arch::global_asm;
 use core::sync::atomic::{AtomicU64, Ordering};
-use kernel_core::ranges::{FrameRoom, Ranges};
+use kernel_core::ranges::{FrameRoom, PagedRanges};
 use kernel_core::sync::SpinLock;
 
 /// The start of the kernel dynamic region.
@@ -33,16 +33,15 @@ unsafe extern "C" {
 /// The direct map base, from BootInfo.
 static DIRECT_MAP_BASE: AtomicU64 = AtomicU64::new(0);
 /// The unused parts of the kernel dynamic region.
-static DYNAMIC: SpinLock<Ranges<FrameRoom>> = SpinLock::new(
+static DYNAMIC: SpinLock<PagedRanges<FrameRoom>> = SpinLock::new(
     kernel_core::lock_order::SPACE_DYNAMIC,
-    Ranges::with_hole(
+    PagedRanges::with_hole(
         DYNAMIC_START,
         DYNAMIC_END,
         RUNTIME_WINDOW_BASE,
         RUNTIME_WINDOW_BASE + RUNTIME_WINDOW_SIZE,
     ),
 );
-
 /// The physical address of the kernel's top-level table.
 static ROOT: AtomicU64 = AtomicU64::new(0);
 /// The kernel's top-level table, once it runs on it.
@@ -71,10 +70,10 @@ impl Tables for FrameTables {
         }
     }
 
-    fn table(&mut self, phys: u64) -> &mut [u64; 512] {
+    fn table(&mut self, phys: u64) -> &[AtomicU64; 512] {
         // SAFETY: the frame came from the allocator for a page table, so
-        // nothing else uses it, and the direct map covers it.
-        unsafe { &mut *(direct(phys) as *mut [u64; 512]) }
+        // the direct map covers it and PTE accesses are atomic.
+        unsafe { &*(direct(phys) as *const [AtomicU64; 512]) }
     }
 }
 
@@ -125,7 +124,6 @@ fn unmap(virt: u64, size: u64, mut unmapped: impl FnMut(u64, u64)) {
     // The start of the range whose translations other processors may
     // still hold.
     let mut from = virt;
-
     let mut flush = |to: u64, batch: &[(u64, u64)]| {
         if to == from {
             return;
@@ -137,7 +135,6 @@ fn unmap(virt: u64, size: u64, mut unmapped: impl FnMut(u64, u64)) {
             false,
             &crate::tlb::RUNNING,
         );
-
         from = to;
         for &(phys, page) in batch {
             unmapped(phys, page);
@@ -149,7 +146,6 @@ fn unmap(virt: u64, size: u64, mut unmapped: impl FnMut(u64, u64)) {
             crate::cpu::invlpg(v);
             batch[count] = (phys, page);
             count += 1;
-
             if count == BATCH {
                 flush(v + page, &batch);
                 count = 0;
@@ -171,7 +167,6 @@ pub fn unmap_runtime_window() {
     let mut tables = FrameTables;
     Mapper::existing(&mut tables, root(), gib_pages()).clear_kernel_slot(RUNTIME_WINDOW_BASE);
     crate::cpu::flush_all();
-
     crate::tlb::shootdown(
         crate::tlb::KERNEL,
         RUNTIME_WINDOW_BASE,
@@ -193,7 +188,6 @@ pub fn map_physical(phys: u64, size: u64, policy: Policy) -> u64 {
     let first = phys / PAGE_SIZE * PAGE_SIZE;
     let len = (phys + size).next_multiple_of(PAGE_SIZE) - first;
     let virt = reserve_dynamic(len);
-
     let flags = Flags {
         writable: true,
         executable: false,
@@ -201,12 +195,17 @@ pub fn map_physical(phys: u64, size: u64, policy: Policy) -> u64 {
         user: false,
         policy,
     };
-
     let mut tables = FrameTables;
     let mut mapper = Mapper::existing(&mut tables, root(), gib_pages());
     mapper
-        .map(virt, first, len, flags)
-        .unwrap_or_else(|e| panic!("mapping device memory: {e}"));
+        .map_partial(virt, first, len, flags)
+        .unwrap_or_else(|(e, done)| {
+            if done > 0 {
+                unmap(virt, done, |_, _| {});
+            }
+            release_dynamic(virt, len);
+            panic!("mapping device memory: {e}");
+        });
     virt + (phys - first)
 }
 
@@ -224,6 +223,12 @@ pub fn unmap_device(virt: u64, phys: u64, size: u64) {
 /// into the dynamic region and returns its address there, or `None`, with
 /// nothing left reserved, when address space or page tables run out.
 pub fn map_physical_page(phys: u64, policy: Policy) -> Option<u64> {
+    if phys
+        .checked_add(PAGE_SIZE)
+        .is_none_or(|end| end > crate::cpu::max_phys_addr())
+    {
+        return None;
+    }
     let virt = DYNAMIC.lock().alloc(2 * PAGE_SIZE, PAGE_SIZE)? + PAGE_SIZE;
     let flags = Flags {
         writable: true,
@@ -232,7 +237,6 @@ pub fn map_physical_page(phys: u64, policy: Policy) -> Option<u64> {
         user: false,
         policy,
     };
-
     let mut tables = FrameTables;
     let mut mapper = Mapper::existing(&mut tables, root(), gib_pages());
     if mapper.map(virt, phys, PAGE_SIZE, flags).is_err() {
@@ -248,7 +252,6 @@ pub fn map_physical_page(phys: u64, policy: Policy) -> Option<u64> {
 pub fn map_frames(frames: &[u64]) -> Option<u64> {
     let len = frames.len() as u64 * PAGE_SIZE;
     let virt = DYNAMIC.lock().alloc(len + PAGE_SIZE, PAGE_SIZE)? + PAGE_SIZE;
-
     let flags = Flags {
         writable: true,
         executable: false,
@@ -256,7 +259,6 @@ pub fn map_frames(frames: &[u64]) -> Option<u64> {
         user: false,
         policy: Policy::Cached,
     };
-
     let mut tables = FrameTables;
     let mut mapper = Mapper::existing(&mut tables, root(), gib_pages());
     for (i, &phys) in frames.iter().enumerate() {
@@ -290,7 +292,6 @@ pub fn unmap_physical_page(virt: u64) {
 pub fn alloc_pages(size: u64) -> Option<u64> {
     let size = size.next_multiple_of(PAGE_SIZE);
     let virt = DYNAMIC.lock().alloc(size + PAGE_SIZE, PAGE_SIZE)? + PAGE_SIZE;
-
     let flags = Flags {
         writable: true,
         executable: false,
@@ -301,11 +302,11 @@ pub fn alloc_pages(size: u64) -> Option<u64> {
     let mut tables = FrameTables;
     let mut mapper = Mapper::existing(&mut tables, root(), gib_pages());
     let mut mapped = 0;
-
     while mapped < size {
         let Some(phys) = memory::alloc_frame() else {
             break;
         };
+
         if mapper.map(virt + mapped, phys, PAGE_SIZE, flags).is_err() {
             if let Some(frames) = FRAMES.lock().as_mut() {
                 frames.free(phys, 1);
@@ -314,7 +315,6 @@ pub fn alloc_pages(size: u64) -> Option<u64> {
         }
         mapped += PAGE_SIZE;
     }
-
     if mapped < size {
         // All of the reservation goes back, not just the part mapped.
         if mapped > 0 {
@@ -367,20 +367,23 @@ fn symbol(s: *const u8) -> u64 {
     s as u64
 }
 
-/// The kinds of memory the kernel's direct map covers.
-pub const DIRECT_KINDS: [Kind; 11] = [
+/// The kinds of memory the kernel's direct map covers permanently.
+pub const DIRECT_KINDS: [Kind; 9] = [
     Kind::Usable,
     Kind::BootloaderReclaimable,
     Kind::KernelStack,
     Kind::BootImage,
     Kind::PageTables,
-    Kind::AcpiReclaimable,
-    Kind::AcpiNvs,
     Kind::FirmwareRuntime,
     Kind::FirmwareRuntimeCode,
     Kind::FirmwareRuntimeMixed,
     Kind::ApTrampoline,
 ];
+
+/// ACPI memory kinds mapped read-only only during early boot and unmapped
+/// before user space starts so drivers may map them with any cache policy
+/// without PAT aliasing against the direct map.
+pub const ACPI_KINDS: [Kind; 2] = [Kind::AcpiReclaimable, Kind::AcpiNvs];
 
 fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate::paging::Error> {
     let data = Flags {
@@ -396,7 +399,6 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
     let mut run: Option<(u64, u64)> = None;
     let direct =
         memory::memory_map(info).filter(|e| DIRECT_KINDS.iter().any(|&k| k as u32 == e.kind));
-
     for e in direct {
         let end = e.phys_start + e.page_count * PAGE_SIZE;
         run = match run {
@@ -408,9 +410,34 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
             None => Some((e.phys_start, end)),
         };
     }
-
     if let Some((start, end)) = run {
         mapper.map(direct_of(info, start), start, end - start, data)?;
+    }
+
+    // Map ACPI ranges separately, read-only and non-global, so they are
+    // never coalesced into adjacent huge pages and can be cleanly unmapped
+    // once early-boot platform setup completes.
+    let acpi_flags = Flags {
+        writable: false,
+        executable: false,
+        global: false,
+        user: false,
+        policy: Policy::Cached,
+    };
+
+    for e in memory::memory_map(info).filter(|e| ACPI_KINDS.iter().any(|&k| k as u32 == e.kind)) {
+        let Some(size) = e.page_count.checked_mul(PAGE_SIZE) else {
+            continue;
+        };
+        if size == 0 || e.phys_start.checked_add(size).is_none() {
+            continue;
+        }
+        mapper.map(
+            direct_of(info, e.phys_start),
+            e.phys_start,
+            size,
+            acpi_flags,
+        )?;
     }
 
     if info.flags & flags::RUNTIME_SERVICES_MAPPED != 0 {
@@ -420,7 +447,6 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
                 continue;
             };
             let size = e.page_count * PAGE_SIZE;
-
             // The bootloader does not move the runtime services when a
             // range would end past the window.
             if e.phys_start
@@ -438,7 +464,6 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
             )?;
             ranges += 1;
         }
-
         log!(
             Info,
             "uefi: {ranges} runtime ranges mapped in the runtime window"
@@ -446,7 +471,6 @@ fn build(info: &BootInfo, mapper: &mut Mapper<FrameTables>) -> Result<u64, crate
     }
 
     let phys = |virt: u64| info.kernel_phys_base + (virt - info.kernel_virt_base);
-
     let sections = [
         (
             &raw const __kernel_start,
@@ -493,14 +517,12 @@ fn runtime_flags(kind: Kind, data: Flags) -> Option<Flags> {
             executable: true,
             ..data
         }),
-
         // The firmware may write to data in the pages of its code.
         Kind::FirmwareRuntimeMixed => Some(Flags {
             executable: true,
             ..data
         }),
         Kind::FirmwareRuntime => Some(data),
-
         Kind::FirmwareRuntimeMmio => Some(Flags {
             policy: Policy::UncachedDevice,
             ..data
@@ -578,7 +600,6 @@ pub fn enter(info: BootInfo, next: extern "sysv64" fn() -> !) -> ! {
         .unwrap_or_else(|e| panic!("building the kernel page tables: {e}"));
     let root = mapper.root();
     ROOT.store(root, Ordering::Relaxed);
-
     crate::panic::set_stack(stack, stack + STACK_SIZE);
     *BOOT_INFO.lock() = Some(info);
     // SAFETY: the new tables map the kernel image at the same addresses,
@@ -596,7 +617,6 @@ pub fn reclaim_boot_memory(info: &BootInfo) -> u64 {
     let Some(frames) = frames.as_mut() else {
         return 0;
     };
-
     // The memory map lies in BootloaderReclaimable memory, which is freed
     // here; nothing allocates until the walk is done.
     frames.add_kind(map.clone(), Kind::BootloaderReclaimable);
@@ -604,4 +624,23 @@ pub fn reclaim_boot_memory(info: &BootInfo) -> u64 {
     // The kernel left the boot stack in `enter` and never returns to it.
     frames.add_kind(map, Kind::KernelStack);
     frames.free_count()
+}
+
+/// Flushes cached lines for and unmaps early-boot ACPI mappings from the
+/// kernel direct map across all online processors. Must run once all
+/// boot-time ACPI readers have finished and before user space starts.
+pub fn unmap_acpi(info: &BootInfo) {
+    for e in memory::memory_map(info).filter(|e| ACPI_KINDS.iter().any(|&k| k as u32 == e.kind)) {
+        let Some(size) = e.page_count.checked_mul(PAGE_SIZE) else {
+            continue;
+        };
+        if size == 0 || e.phys_start.checked_add(size).is_none() {
+            continue;
+        }
+        let virt = direct(e.phys_start);
+
+        // SAFETY: `build` mapped `[virt, virt + size)` readable for early boot.
+        unsafe { crate::cpu::clflush_range(virt, size) };
+        unmap(virt, size, |_, _| {});
+    }
 }

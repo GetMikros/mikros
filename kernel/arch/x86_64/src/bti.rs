@@ -31,10 +31,7 @@ impl Bti {
     /// `budget`. Fails with `OutOfRange` when DMA is isolated and no
     /// IOMMU covers the device.
     pub fn new(budget: &Arc<Budget>, rid: u64) -> Result<Arc<Bti>, Error> {
-        if iommu::unknown(rid) {
-            return Err(Error::OutOfRange);
-        }
-
+        iommu::check_device(rid)?;
         budget.charge_kernel(Self::COST)?;
         kernel_core::fallible::try_arc(Bti {
             header: Header::new(ObjectType::Bti),
@@ -64,7 +61,6 @@ impl Bti {
         if !mem.is_fixed() {
             return Err(Error::WrongType);
         }
-
         let access = DEVICE_READ | DEVICE_WRITE;
         if options & !access != 0 || options & access == 0 {
             return Err(Error::InvalidArgs);
@@ -73,8 +69,8 @@ impl Bti {
         if !aligned || size == 0 || mem.check_range(offset, size).is_err() {
             return Err(Error::InvalidArgs);
         }
-        let mut frames = Vec::new();
 
+        let mut frames = Vec::new();
         for first in (offset / PAGE_SIZE..(offset + size) / PAGE_SIZE).step_by(512) {
             let count = ((offset + size) / PAGE_SIZE - first).min(512);
             let part = mem.physical_pages(first, count)?;
@@ -83,7 +79,6 @@ impl Bti {
                 .map_err(|_| Error::NoMemory)?;
             frames.extend(part);
         }
-
         budget.charge_kernel(Pmt::cost(frames.len()))?;
         let pin = Pin {
             rid: self.rid,
@@ -99,7 +94,6 @@ impl Bti {
             charged: Pmt::cost(pin.frames.len()),
             pin: SpinLock::new(kernel_core::lock_order::BTI_PIN, None),
         });
-
         let pmt = match pmt {
             Ok(pmt) => pmt,
             Err(e) => {
@@ -116,7 +110,6 @@ impl Bti {
     /// without `pmt_unpin`.
     pub fn release_quarantine(&self) -> Result<(), Error> {
         let mut released = Vec::new();
-
         {
             let mut quarantine = QUARANTINE.lock();
             let mut i = 0;
@@ -128,7 +121,6 @@ impl Bti {
                 }
             }
         }
-
         // Every pin is tried; one whose release the IOMMU did not confirm
         // keeps its charge too.
         let mut result = Ok(());
@@ -171,7 +163,6 @@ impl Pin {
     fn apply(self) -> Result<Pin, Error> {
         let mut work = Work::new(crate::sched::preempt_point);
         let mut failed = None;
-
         for (i, &phys) in self.frames.iter().enumerate() {
             work.item();
             if let Err(e) = iommu::map(self.rid, phys, self.read, self.write) {
@@ -191,11 +182,9 @@ impl Pin {
                     );
                     return Ok(self);
                 }
-
                 Err(e) => (self.frames.len(), e),
             },
         };
-
         self.unmap(&self.frames[..mapped]);
         if let Err(sync) = iommu::sync(self.rid) {
             keep_forever(self, sync);
@@ -220,7 +209,6 @@ impl Pin {
             self.frames.len() as u64,
             core::sync::atomic::Ordering::Relaxed,
         );
-
         self.unmap(&self.frames);
         iommu::sync(self.rid).inspect_err(|&e| keep_forever(self, e))
     }
@@ -288,7 +276,6 @@ impl Drop for Pmt {
         // The pages stay reachable, and charged, until the quarantine is
         // released. Room was charged with the `Pmt`.
         let mut quarantine = QUARANTINE.lock();
-
         if quarantine.try_reserve(1).is_ok() {
             quarantine.push((pin, charge));
         } else {

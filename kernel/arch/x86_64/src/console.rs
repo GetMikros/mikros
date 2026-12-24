@@ -25,7 +25,7 @@ impl Surface for Framebuffer {
     fn between_rows(&mut self) {
         if kernel_core::log::writing() && !crate::panic::panicking() {
             kernel_core::sched::preempt_point();
-        } else {
+        } else if !crate::panic::panicking() {
             crate::tlb::service();
         }
     }

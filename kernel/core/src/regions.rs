@@ -165,8 +165,9 @@ pub trait Record: Sized {
     /// makes a region of its own, or an error, with no effect.
     fn split(&self, start: u64) -> Result<Self, Error>;
 
-    /// Notes whether the region now maps the object writable.
-    fn set_writable(&mut self, writable: bool);
+    /// Notes whether the region now maps the object writable. Returns
+    /// `false` if the change is refused (for example, by a write seal).
+    fn set_writable(&mut self, writable: bool) -> bool;
 }
 
 /// No record, for regions whose objects need none.
@@ -175,7 +176,9 @@ impl Record for () {
         Ok(())
     }
 
-    fn set_writable(&mut self, _: bool) {}
+    fn set_writable(&mut self, _: bool) -> bool {
+        true
+    }
 }
 
 /// A mapped range. `M` is the memory object and `R` its record there.
@@ -203,9 +206,15 @@ pub struct Region<M, R = ()> {
 
 impl<M, R: Record> Region<M, R> {
     /// Sets the permissions, telling the record.
-    pub fn set_perms(&mut self, perms: u32) {
+    /// Sets `perms` on the region, updating its record's writability.
+    /// Returns `false`, leaving `perms` unchanged, if the record refuses
+    /// the change.
+    pub fn set_perms(&mut self, perms: u32) -> bool {
+        if !self.record.set_writable(perms & PERM_WRITE != 0) {
+            return false;
+        }
         self.perms = perms;
-        self.record.set_writable(perms & PERM_WRITE != 0);
+        true
     }
 }
 
@@ -403,6 +412,9 @@ impl<M: Clone, R: Record> Regions<M, R> {
     /// removal under way, with `AlreadyExists` when it overlaps a region
     /// and with `NoMemory` without room for it.
     pub fn insert(&mut self, region: Region<M, R>) -> Result<(), Error> {
+        if region.len == 0 {
+            return Err(Error::InvalidArgs);
+        }
         let Some(end) = region.start.checked_add(region.len) else {
             return Err(Error::OutOfRange);
         };
@@ -757,7 +769,13 @@ impl<M: Clone, R: Record> Regions<M, R> {
 
         self.check_all(start, end, ok)?;
         self.split_range(start, end, budget)?;
-        self.change_some(start, end, usize::MAX, |r| r.set_perms(perms));
+        let mut refused = false;
+        self.change_some(start, end, usize::MAX, |r| {
+            refused |= !r.set_perms(perms);
+        });
+        if refused {
+            return Err(Error::AccessDenied);
+        }
         Ok(())
     }
 
@@ -1136,11 +1154,12 @@ mod tests {
             Ok(Counted(self.0.clone(), self.1))
         }
 
-        fn set_writable(&mut self, writable: bool) {
+        fn set_writable(&mut self, writable: bool) -> bool {
             let (live, count) = self.0.get();
             self.0
                 .set((live, count + i32::from(writable) - i32::from(self.1)));
             self.1 = writable;
+            true
         }
     }
 

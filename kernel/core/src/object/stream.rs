@@ -147,8 +147,11 @@ impl StreamEnd {
         }
 
         let n = buf.len().min(queue.len());
-        for (to, from) in buf[..n].iter_mut().zip(queue.iter()) {
-            *to = *from;
+        let (a, b) = queue.as_slices();
+        let first = n.min(a.len());
+        buf[..first].copy_from_slice(&a[..first]);
+        if n > first {
+            buf[first..n].copy_from_slice(&b[..n - first]);
         }
         Ok(n)
     }

@@ -479,27 +479,6 @@ impl MemoryObject {
             }
         }
 
-        // Room for the clone's slots and their entries, which the caller
-        // pays for.
-        let mut claims = Vec::new();
-        let charged = shared.len() as u64 * PAGE_ENTRY_COST;
-
-        let reserved = claims
-            .try_reserve_exact(shared.len())
-            .map_err(|_| Error::NoMemory)
-            .and_then(|()| {
-                shared.iter().try_for_each(|_| {
-                    claims.push(nodes::claim_insert()?);
-                    Ok(())
-                })
-            })
-            .and_then(|()| budget.charge_kernel(charged));
-
-        if let Err(e) = reserved {
-            Self::end_copies(&shared);
-            return Err(e);
-        }
-
         // The source's translations of the pages go before the call
         // returns, so that no store reaches the shared frames from now on.
         self.unmap_in_steps(first + from, first + to);
@@ -520,6 +499,28 @@ impl MemoryObject {
             });
 
         if let Err(e) = unmapped {
+            Self::end_copies(&shared);
+            return Err(e);
+        }
+
+        // Room for the clone's slots and their entries, which the caller
+        // pays for. Acquired after `unmap_in_steps` so no `nodes::Claim`
+        // is held across a preemption point.
+        let mut claims = Vec::new();
+        let charged = shared.len() as u64 * PAGE_ENTRY_COST;
+
+        let reserved = claims
+            .try_reserve_exact(shared.len())
+            .map_err(|_| Error::NoMemory)
+            .and_then(|()| {
+                shared.iter().try_for_each(|_| {
+                    claims.push(nodes::claim_insert()?);
+                    Ok(())
+                })
+            })
+            .and_then(|()| budget.charge_kernel(charged));
+
+        if let Err(e) = reserved {
             Self::end_copies(&shared);
             return Err(e);
         }
@@ -777,36 +778,28 @@ impl MemoryObject {
                 charge = Some(crate::pager::charge_wait()?);
             }
             let absent = state.absent(index)?;
-            // A page that is requested already is waited for from here,
-            // under the locks that the answer to the request takes before
-            // its wake: registered after they are dropped, the thread
-            // could miss an answer that came in between.
-            let registered = match absent {
-                Absent::Wait => Some(crate::pager::wait_for(koid, index)?),
-                _ => None,
-            };
-
-            drop(state);
-            drop(pages);
-            // The thread waits before the page is requested, so that the
-            // pager's answer wakes it however soon it comes; a wake before
-            // the sleep makes the sleep return at once.
+            // Register the waiter while `pages` and `state` are still held so
+            // a concurrent supply, failure, or revocation cannot wake before we
+            // are inserted into `WAITERS`.
             let thread = match absent {
                 Absent::Request => match crate::pager::wait_for(koid, index) {
                     Ok(thread) => thread,
 
                     Err(e) => {
-                        // Not requested after all; the next access does.
-                        paged.state.lock().withdraw(index);
+                        state.withdraw(index);
+                        drop(state);
+                        drop(pages);
                         crate::pager::wake(koid, index, index + 1);
                         return Err(e);
                     }
                 },
 
-                Absent::Wait => registered.expect("registered under the locks"),
+                Absent::Wait => crate::pager::wait_for(koid, index)?,
                 Absent::Failed => return Err(Error::Io),
                 Absent::Revoked => return Err(Error::AccessDenied),
             };
+            drop(state);
+            drop(pages);
 
             if let Absent::Request = absent {
                 let failed = match self.request(paged, index) {
@@ -1164,6 +1157,7 @@ impl MemoryObject {
                 continue;
             }
             paged.state.lock().revoke();
+            let _mappings = self.mappings.lock();
             paged.revoked.store(true, Ordering::Release);
             break pages.count();
         };
@@ -1343,6 +1337,10 @@ impl MemoryObject {
             unused
                 .try_reserve_exact(count)
                 .map_err(|_| Error::NoMemory)?;
+            let mut found = Vec::new();
+            found
+                .try_reserve_exact(count)
+                .map_err(|_| Error::NoMemory)?;
 
             // The frames are recorded as lent with the source's pages
             // locked, so that the source frees none of them before.
@@ -1386,15 +1384,25 @@ impl MemoryObject {
                     continue;
                 }
 
-                let found: Option<Vec<u64>> = (source_first + from..source_first + to)
-                    .map(|index| pages.frame(index))
-                    .collect();
+                found.clear();
+                let mut missing = false;
+                for index in source_first + from..source_first + to {
+                    match pages.frame(index) {
+                        Some(phys) => found.push(phys),
+                        None => {
+                            missing = true;
+                            break;
+                        }
+                    }
+                }
                 // A page decommitted since the commit gets a frame again.
-                let Some(found) = found else {
+                if missing {
+                    drop(pages);
+                    crate::sched::yield_now();
                     continue;
-                };
+                }
 
-                for (index, phys) in (source_first + from..).zip(found) {
+                for (index, &phys) in (source_first + from..).zip(&found) {
                     if let Err(e) =
                         crate::share::lend(phys, source.budget.as_ref(), Some((source, index)))
                     {
@@ -1533,6 +1541,9 @@ impl MemoryObject {
         policy: Policy,
     ) -> Result<Arc<MemoryObject>, Error> {
         debug_assert!(base.is_multiple_of(PAGE_SIZE) && size.is_multiple_of(PAGE_SIZE));
+        if base.checked_add(size).is_none() {
+            return Err(Error::OutOfRange);
+        }
 
         let pages = Pages::new(size, 0, max_size())?;
         let charged = match budget {
@@ -1740,23 +1751,36 @@ impl MemoryObject {
             }
         };
 
-        if write && self.mapped_writable() {
-            return Err(Error::BadState);
+        if self.seals() & SEAL_SEAL != 0 {
+            return Err(Error::AccessDenied);
         }
-        // Writes through the pages that use a lent frame change the
-        // object (MIKSPEC-0006.R53). Frames are lent with the pages
-        // locked, as they are here.
+        // Check lent frames before locking `self.mappings`, since
+        // `FRAME_SHARES` is ordered before `MEMORY_MAPPINGS`.
+        // Frames are lent with the pages locked, as they are here.
         if write && held.any_frame(crate::share::is_lent) {
             return Err(Error::BadState);
         }
+        let _mappings = self.mappings.lock();
+        if write && self.mapped_writable() {
+            return Err(Error::BadState);
+        }
         self.seals.fetch_or(seals, Ordering::AcqRel);
+        let count = held.count();
+        drop(_mappings);
+        drop(held);
+        if write {
+            let _ = in_pieces(0, count, |from, to| {
+                self.unmap_in_steps(from, to);
+                Ok(())
+            });
+        }
         Ok(())
     }
 
     /// Whether a region of some address space maps the object writable.
-    /// The pages must be locked.
+    /// The pages and mappings must be locked.
     fn mapped_writable(&self) -> bool {
-        self.writable.load(Ordering::Relaxed) > 0
+        self.writable.load(Ordering::Acquire) > 0
     }
 
     pub fn is_physical(&self) -> bool {
@@ -1829,7 +1853,7 @@ impl MemoryObject {
         writable: bool,
     ) -> Result<Mapping, Error> {
         let id = NEXT_RECORD.fetch_add(1, Ordering::Relaxed);
-        Mapping::add(self, (id, start), Arc::downgrade(space), writable)
+        Mapping::add(self, (id, start), Arc::downgrade(space), writable, true)
     }
 
     /// Removes the translations of pages `first` to `end`, exclusive, of
@@ -2130,7 +2154,6 @@ impl MemoryObject {
             // As `mem_clone` of the origin does, frames are shared once no
             // kernel copy holds the origin and its page is not changing.
             origin.wait_unpinned();
-            let claim = nodes::claim_insert()?;
 
             // The origin's frame is used from now on, as a clone's slot.
             let mut taken = {
@@ -2207,6 +2230,13 @@ impl MemoryObject {
                 }
             };
 
+            let claim = match nodes::claim_insert() {
+                Ok(claim) => claim,
+                Err(e) => {
+                    self.give_back(taken);
+                    return Err(e);
+                }
+            };
             let mut pages = self.pages.lock();
             let ended = match pages.pending.as_mut() {
                 Some(p) if p.ranges.contains(index) => match p.cut(index, index + 1) {
@@ -2342,8 +2372,11 @@ impl MemoryObject {
                 policy: Policy::Cached,
             };
 
-            return match space.replace(virt, phys, access) {
-                Ok(()) => Fault::Resolved,
+            return match space
+                .replace_if_region_matches(virt, phys, access, |r| mine(r) == Some((index, perms)))
+            {
+                Ok(true) => Fault::Resolved,
+                Ok(false) => Fault::Denied,
                 Err(_) => Fault::OutOfMemory,
             };
         }
@@ -2395,12 +2428,14 @@ impl MemoryObject {
             policy: self.physical.map_or(Policy::Cached, |(_, policy)| policy),
         };
 
-        // The region may have gone while the zero page was being removed.
-        if !space.with_region(virt, |r| mine(r) == Some((index, perms))) {
+        if access.writable && self.is_anonymous() && self.seals() & SEAL_WRITE != 0 {
             return Fault::Denied;
         }
-        match space.replace(virt, phys, access) {
-            Ok(()) => Fault::Resolved,
+        match space
+            .replace_if_region_matches(virt, phys, access, |r| mine(r) == Some((index, perms)))
+        {
+            Ok(true) => Fault::Resolved,
+            Ok(false) => Fault::Denied,
             Err(_) => Fault::OutOfMemory,
         }
     }
@@ -3024,6 +3059,7 @@ impl MemoryObject {
             loop {
                 self.obtain(index)?;
                 let mut pages = self.pages.lock();
+                pages.check_range(offset + done, n as u64)?;
                 self.check_writable()?;
                 if self.is_changing(index) {
                     drop(pages);
@@ -3592,12 +3628,15 @@ const _: () = assert!(
 );
 
 impl Mapping {
-    /// Adds the entry `key` for `space` to the mappings of `mem`.
+    /// Adds the entry `key` for `space` to the mappings of `mem`. When
+    /// `check_policy` is set, checks revocation and write-seal under
+    /// `mem.mappings` so they serialize with `revoke` and `seal`.
     fn add(
         mem: &Arc<MemoryObject>,
         key: (u64, u64),
         space: Weak<AddressSpace>,
         writable: bool,
+        check_policy: bool,
     ) -> Result<Mapping, Error> {
         let entry = crate::fallible::try_box(Entry {
             mem: mem.clone(),
@@ -3607,10 +3646,18 @@ impl Mapping {
         })?;
 
         let _claim = nodes::claim_insert()?;
-        mem.mappings.lock().insert(key, space);
-        if writable {
-            mem.writable.fetch_add(1, Ordering::Relaxed);
+        let mut mappings = mem.mappings.lock();
+        if check_policy {
+            mem.check_revoked()?;
+            if writable {
+                mem.check_writable()?;
+            }
         }
+        mappings.insert(key, space);
+        if writable {
+            mem.writable.fetch_add(1, Ordering::AcqRel);
+        }
+        drop(mappings);
         // A mapping is a use of the object, whatever handle it was made
         // through.
         mem.use_begin();
@@ -3625,19 +3672,25 @@ impl Record for Mapping {
         let Entry { mem, key, writable } = &*self.0;
         let space = mem.mappings.lock().get(key).cloned();
         let space = space.expect("a live record has an entry");
-        Mapping::add(mem, (key.0, start), space, *writable)
+        Mapping::add(mem, (key.0, start), space, *writable, false)
     }
 
-    fn set_writable(&mut self, writable: bool) {
+    fn set_writable(&mut self, writable: bool) -> bool {
         let entry = &mut *self.0;
-        if entry.writable != writable {
-            entry.writable = writable;
-            if writable {
-                entry.mem.writable.fetch_add(1, Ordering::Relaxed);
-            } else {
-                entry.mem.writable.fetch_sub(1, Ordering::Relaxed);
-            }
+        if entry.writable == writable {
+            return true;
         }
+        let _mappings = entry.mem.mappings.lock();
+        if writable && entry.mem.check_writable().is_err() {
+            return false;
+        }
+        entry.writable = writable;
+        if writable {
+            entry.mem.writable.fetch_add(1, Ordering::AcqRel);
+        } else {
+            entry.mem.writable.fetch_sub(1, Ordering::AcqRel);
+        }
+        true
     }
 }
 
@@ -3646,7 +3699,7 @@ impl Drop for Mapping {
         let Entry { mem, key, writable } = &*self.0;
         mem.mappings.lock().remove(key);
         if *writable {
-            mem.writable.fetch_sub(1, Ordering::Relaxed);
+            mem.writable.fetch_sub(1, Ordering::AcqRel);
         }
         mem.use_end();
     }
@@ -3705,15 +3758,10 @@ fn unmap_group_members(frames: &[u64]) -> Result<(), Error> {
     for (mem, first, end) in objects {
         // A fault that classified its page before the clone took the
         // frame is done with its translation once the pages are locked
-        // here, and the next one sees the clone.
-        let writable = {
-            let _pages = mem.pages.lock();
-            mem.mapped_writable()
-        };
-
-        if writable {
-            mem.unmap_in_steps(first, end);
-        }
+        // here, and the next one sees the clone. Unmap unconditionally
+        // so an in-flight `protect` downgrade cannot skip shootdown.
+        drop(mem.pages.lock());
+        mem.unmap_in_steps(first, end);
     }
     Ok(())
 }
@@ -3850,20 +3898,15 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
             return Err(e);
         }
 
-        let prepared = mem.mark(index, index + 1).and_then(|()| match lender {
-            true => nodes::claim_insert().map(Some).inspect_err(|_| {
-                mem.unmark(index, index + 1);
-            }),
-            false => Ok(None),
-        });
+        let prepared = mem.mark(index, index + 1);
         drop(pages);
 
         match prepared {
-            Ok(claim) => joined.push(Joined {
+            Ok(()) => joined.push(Joined {
                 mem,
                 index,
                 lender,
-                claim,
+                claim: None,
             }),
 
             Err(e) => {
@@ -3884,6 +3927,19 @@ fn move_members(phys: u64, charge: &Option<Arc<Budget>>) -> Result<bool, Error> 
     // ones from being entered, and the bytes are copied only now.
     for j in &joined {
         j.mem.unmap_in_steps(j.index, j.index + 1);
+    }
+    // Acquire lender claims after unmapping so no `nodes::Claim` is held
+    // across a preemption point.
+    for j in &mut joined {
+        if j.lender {
+            match nodes::claim_insert() {
+                Ok(claim) => j.claim = Some(claim),
+                Err(e) => {
+                    unwind(joined);
+                    return Err(e);
+                }
+            }
+        }
     }
     let mut moved: Vec<(Arc<MemoryObject>, u64)> = Vec::new();
 
@@ -5599,5 +5655,44 @@ mod tests {
         drop((lender, port, owner));
         assert_eq!(arena.free(), start);
         assert_eq!((owner_budget.usage(), user.usage().1), ((0, 0), 0));
+    }
+
+    #[test]
+    fn new_physical_rejects_overflowing_range() {
+        let base = u64::MAX - PAGE_SIZE + 1;
+        assert_eq!(
+            MemoryObject::new_physical(None, base, PAGE_SIZE * 2, Policy::Uncached).err(),
+            Some(Error::OutOfRange)
+        );
+    }
+
+    #[test]
+    fn seal_write_and_seal_seal_serialize_with_mappings() {
+        let mem = MemoryObject::new(None, 2 * PAGE_SIZE, RESIZABLE).unwrap();
+        let mut mapping = Mapping::add(&mem, (1, 0x1_0000), Weak::new(), false, true).unwrap();
+        assert!(mapping.set_writable(true));
+        assert_eq!(mem.seal(SEAL_WRITE), Err(Error::BadState));
+        assert!(mapping.set_writable(false));
+        assert_eq!(mem.seal(SEAL_WRITE), Ok(()));
+        assert!(!mapping.set_writable(true));
+        assert_eq!(
+            Mapping::add(&mem, (2, 0x2_0000), Weak::new(), true, true).err(),
+            Some(Error::AccessDenied)
+        );
+        assert_eq!(mem.seal(SEAL_SEAL), Ok(()));
+        assert_eq!(mem.seal(SEAL_SHRINK), Err(Error::AccessDenied));
+    }
+
+    #[test]
+    fn write_rejects_concurrent_shrink() {
+        let mem = MemoryObject::new(None, 4 * PAGE_SIZE, RESIZABLE).unwrap();
+        let mut work = Work::new(|| {});
+        let result = mem.write(2 * PAGE_SIZE, PAGE_SIZE, &mut work, |buf| {
+            mem.set_size(PAGE_SIZE).unwrap();
+            buf.fill(0xAB);
+            Ok(())
+        });
+        assert_eq!(result, Err(Error::OutOfRange));
+        assert_eq!(mem.pages.lock().allocated(), 0);
     }
 }

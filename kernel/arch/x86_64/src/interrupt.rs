@@ -73,7 +73,6 @@ impl Interrupt {
         budget.charge_kernel(Self::COST)?;
         let interrupt =
             Self::claim(budget, gsi).inspect_err(|_| budget.release_kernel(Self::COST))?;
-
         // From here on, dropping the object releases the charge and the
         // vector.
         let source = apic::route(
@@ -96,7 +95,6 @@ impl Interrupt {
             .iter()
             .position(Option::is_none)
             .ok_or(Error::NoResources)?;
-
         let interrupt = Self::make(budget, Some(gsi), index)?;
         slots[index] = Some(Slot {
             gsi: Some(gsi),
@@ -132,7 +130,6 @@ impl Interrupt {
         count: usize,
     ) -> Result<Vec<(Arc<Interrupt>, Message)>, Error> {
         debug_assert!((1..=MSI_MAX).contains(&count));
-
         let remapping = crate::iommu::remapping();
         let id = apic::boot_id();
         if remapping == Remapping::Off && id > 0xFF {
@@ -147,17 +144,24 @@ impl Interrupt {
 
         {
             let mut slots = SLOTS.lock();
-            let free: Vec<usize> = (0..VECTORS)
-                .filter(|&i| slots[i].is_none())
-                .take(count)
-                .collect();
-            if free.len() < count {
+            let mut free = [0usize; MSI_MAX];
+            let mut found = 0;
+            for (i, slot) in slots.iter().enumerate() {
+                if slot.is_none() {
+                    free[found] = i;
+                    found += 1;
+                    if found == count {
+                        break;
+                    }
+                }
+            }
+            if found < count {
                 drop(slots);
                 budget.release_kernel(count as u64 * Self::COST);
                 return Err(Error::NoResources);
             }
 
-            for (made, &index) in free.iter().enumerate() {
+            for (made, &index) in free[..count].iter().enumerate() {
                 match Self::make(budget, None, index) {
                     Ok(interrupt) => {
                         slots[index] = Some(Slot {
@@ -166,7 +170,6 @@ impl Interrupt {
                         });
                         objects.push(interrupt);
                     }
-
                     Err(e) => {
                         // The objects made release their own charges.
                         drop(slots);
@@ -182,7 +185,6 @@ impl Interrupt {
         out.try_reserve(count).map_err(|_| Error::NoMemory)?;
         for interrupt in objects {
             let index = interrupt.index();
-
             let message = match remapping {
                 Remapping::Vtd => {
                     crate::iommu::remap(interrupt.vector, source, Some(false))?;
@@ -203,7 +205,6 @@ impl Interrupt {
                         crate::iommu::remap(interrupt.vector, source, Some(false))?;
                         interrupt.set_source(Some(source));
                     }
-
                     // Fixed delivery and edge triggering to the boot
                     // processor.
                     Message {
@@ -212,7 +213,6 @@ impl Interrupt {
                     }
                 }
             };
-
             out.push((interrupt, message));
         }
         Ok(out)
@@ -240,7 +240,6 @@ impl Drop for Interrupt {
         // When the unit does not confirm, the entry stays, but its vector
         // reaches no object until it is given out again.
         let source = self.source.load(Ordering::Relaxed);
-
         if source != NO_SOURCE {
             let _ = crate::iommu::remap(self.vector, source, None);
         }
@@ -260,17 +259,23 @@ impl Object for Interrupt {
 /// counts messages that arrive while it is set once. A vector given to
 /// nothing only gets the end of interrupt.
 pub fn deliver(vector: u8) {
-    let slot = SLOTS.lock()[usize::from(vector - DEVICE_VECTORS.start)]
-        .as_ref()
-        .map(|s| (s.gsi, s.object.clone()));
-
-    if let Some((Some(gsi), _)) = slot {
-        apic::mask_line(gsi, true);
-    }
+    let object = {
+        let slots = SLOTS.lock();
+        let slot = slots[usize::from(vector - DEVICE_VECTORS.start)].as_ref();
+        // Mask the GSI while `SLOTS` is held so a concurrent destroy + reuse
+        // cannot mask a newly allocated interrupt sharing the same GSI.
+        if let Some(s) = slot
+            && let Some(gsi) = s.gsi
+        {
+            apic::mask_line(gsi, true);
+        }
+        slot.map(|s| s.object.clone())
+    };
     apic::eoi();
-    // Interrupts arrive only where no other code of the kernel runs, so
-    // the object outlives this reference and is not destroyed here.
-    if let Some(interrupt) = slot.and_then(|(_, object)| object.upgrade()) {
+    if let Some(interrupt) = object.and_then(|o| o.upgrade()) {
         interrupt.header.update_signals(0, signals::SIGNALED);
+        // Defer dropping so `Interrupt::drop` never executes in hard-IRQ
+        // context if another CPU released the last external reference.
+        kernel_core::sched::defer_drop(interrupt);
     }
 }

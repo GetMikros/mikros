@@ -141,6 +141,13 @@ pub unsafe fn refilled(pages: &mut impl Pages, page: NonNull<u8>, c: usize) {
     }
 }
 
+/// Marks the page at `page` as no longer holding slabs of class `c`.
+pub fn slab_freed(pages: &mut impl Pages, page: NonNull<u8>, c: usize) {
+    let r = record(pages, page_of(page));
+    debug_assert!(r.is_none_or(|v| v == class_record(c)));
+    set_record(pages, page_of(page), 0);
+}
+
 /// Checks the block at `block` that the free list of class `c` leads to,
 /// before its link is followed: that it lies on a page of the class at
 /// a block boundary and still holds its mark and poison.
@@ -155,7 +162,7 @@ pub unsafe fn taking(pages: &mut impl Pages, block: NonNull<u8>, c: usize) -> Re
     let Some(r) = record else {
         return Ok(());
     };
-    if r != class_record(c) || block.as_ptr() as usize % size != 0 {
+    if r != class_record(c) || !(block.as_ptr() as usize).is_multiple_of(size) {
         return Err(fault(
             "a free list leads to a block that is not free",
             block,
@@ -213,7 +220,7 @@ pub unsafe fn freeing(
         return Ok(());
     };
 
-    if r != class_record(c) || block.as_ptr() as usize % (MIN_CLASS << c) != 0 {
+    if r != class_record(c) || !(block.as_ptr() as usize).is_multiple_of(MIN_CLASS << c) {
         return Err(fault(
             "freeing a block that the heap did not hand out with this size",
             block,

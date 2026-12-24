@@ -66,6 +66,9 @@ impl Unit {
 
     /// Whether the unit handles the device with requester ID `rid`.
     pub fn covers(&self, rid: u64) -> bool {
+        if rid > u64::from(u32::MAX) {
+            return false;
+        }
         let segment = (rid >> 16) as u16;
         let device = rid as u16;
         segment == self.segment && self.devices.iter().any(|r| r.contains(&device))

@@ -81,6 +81,7 @@ classes! {
     INTERRUPT_SLOTS,
     IO_APICS,
     RESERVED_RANGES,
+    DEFERRED_DROPS,
     SCHED,
     // Switching a thread in points the coverage hook at its buffer.
     THREAD_COVERAGE,
@@ -98,14 +99,13 @@ classes! {
     TLB_SENDER,
     SPACE_DYNAMIC,
     FRAMES,
-
-    PCIDS,
     SMP_APIC_IDS,
     SMP_BOOT_FEATURES,
     SPACE_BOOT_INFO,
     SPACE_CMDLINE,
     // Held while the firmware runs, which takes no lock.
     UEFI_CALLS,
+    PCIDS,
     MOCK_OUTPUT,
     TEST,
 }
@@ -140,10 +140,13 @@ pub(crate) fn acquire(class: Class, check: Check) {
             violation(held, class);
         }
     }
-
-    if let Some(slot) = cpu.held.get(count) {
-        slot.store(class.0, Ordering::Relaxed);
-    }
+    assert!(
+        count < cpu.held.len(),
+        "lock order: held stack overflow (> {}) taking {}",
+        cpu.held.len(),
+        class.name()
+    );
+    cpu.held[count].store(class.0, Ordering::Relaxed);
     cpu.held_count.store(count + 1, Ordering::Relaxed);
 }
 
@@ -153,6 +156,7 @@ pub(crate) fn release(class: Class) {
     use core::sync::atomic::Ordering;
     let cpu = crate::cpu::this();
     let count = cpu.held_count.load(Ordering::Relaxed);
+    debug_assert!(count > 0 && count <= cpu.held.len());
     let tracked = count.min(cpu.held.len());
 
     if let Some(i) = (0..tracked)

@@ -156,6 +156,7 @@ global_asm!(
     "test byte ptr [rsp + 24], 3",
     "jz 2f",
     "swapgs",
+    "lfence",
     "mov gs:[{scratch}], rdi",
 
     // With kernel page-table isolation, the kernel's tables come first.
@@ -175,8 +176,10 @@ global_asm!(
     "push qword ptr [rdi + 8]",
     "push qword ptr [rdi]",
     "mov rdi, gs:[{scratch}]",
+    "jmp 19f",
     "2:",
-
+    "lfence",
+    "19:",
     "cmp byte ptr [rip + {smap}], 0",
     "je 7f",
     "clac",
@@ -598,8 +601,10 @@ extern "sysv64" fn interrupt(frame: &mut Frame) -> bool {
 
         GENERAL_PROTECTION if crate::usercopy::recover(frame) => {}
         // A user thread's breakpoint hit while the kernel touched user
-        // memory is reported when the thread returns to user mode.
-        DEBUG if !user && defer_debug() => {}
+        // memory, or a single-step deferred across MOV SS/POP SS into a
+        // kernel entry stub, is reported when the thread returns to user mode.
+        DEBUG if !user && defer_debug(frame) => {}
+        DEBUG if user => record_user_debug(),
         v @ 0..32 if user && !fatal(v) => {}
         0..32 => crate::panic::exception(frame),
 
@@ -708,10 +713,26 @@ pub fn handling() -> bool {
             != 0
 }
 
-/// Records a debug exception raised in kernel mode by a breakpoint of the
-/// running user thread. Returns whether it was one.
+/// Records the DR6 of a user-mode `#DB` and clears hardware DR6 so stale
+/// status bits never persist across threads or into kernel entry stubs.
 #[cfg(target_os = "none")]
-fn defer_debug() -> bool {
+fn record_user_debug() {
+    use crate::thread_arch::ThreadX86;
+    let dr6 = crate::cpu::read_dr(6);
+    if let Some(thread) = crate::sched::current() {
+        thread.x86().record_debug(dr6);
+    } else {
+        // SAFETY: value with no debug condition recorded.
+        unsafe { crate::cpu::write_dr(6, 0xFFFF_0FF0) };
+    }
+}
+
+/// Records a debug exception raised in kernel mode by a breakpoint of the
+/// running user thread, or a user-mode single-step delayed across `MOV SS`
+/// or `POP SS` into `syscall_entry` or an IDT entry stub. Returns whether
+/// it was handled.
+#[cfg(target_os = "none")]
+fn defer_debug(frame: &Frame) -> bool {
     use crate::thread_arch::ThreadX86;
     let dr6 = crate::cpu::read_dr(6);
 
@@ -726,16 +747,47 @@ fn defer_debug() -> bool {
             thread.x86().defer_debug(dr6);
             true
         }
-
+        Some(thread)
+            if thread.process().is_some()
+                && is_entry_rip(frame.rip)
+                && is_deferred_single_step_cause(dr6, frame.rflags) =>
+        {
+            thread.x86().defer_debug(dr6);
+            true
+        }
         _ => false,
     }
+}
+
+/// Whether `rip` is the first instruction of `syscall_entry` or one of the
+/// 256 IDT entry stubs (where a delayed `MOV SS`/`POP SS` single-step `#DB`
+/// from ring 3 can land).
+#[cfg(target_os = "none")]
+fn is_entry_rip(rip: u64) -> bool {
+    if rip == crate::syscall::entry_addr() {
+        return true;
+    }
+    let stubs = (&raw const interrupt_stubs) as u64;
+    rip >= stubs && rip < stubs + 256 * STUB_SIZE && (rip - stubs).is_multiple_of(STUB_SIZE)
 }
 
 /// The DR6 bits of breakpoints 0 to 3 that hit, and of the other causes
 /// of a debug exception: a debug register access, a single step and a
 /// task switch.
 const DR6_BREAKPOINTS: u64 = 0xF;
-const DR6_OTHER_CAUSES: u64 = 1 << 13 | 1 << 14 | 1 << 15;
+const DR6_SINGLE_STEP: u64 = 1 << 14;
+const DR6_NON_STEP_CAUSES: u64 = 1 << 13 | 1 << 15;
+const DR6_OTHER_CAUSES: u64 = DR6_NON_STEP_CAUSES | DR6_SINGLE_STEP;
+const RFLAGS_TF: u64 = 1 << 8;
+
+/// Whether a kernel-mode `#DB` at a ring-0 entry instruction is a delayed
+/// user-mode single step (hardware cleared `TF` on entry and set `DR6.BS`
+/// without `BD`/`BT`, or reported no cause bits on hypervisors that omit `BS`).
+fn is_deferred_single_step_cause(dr6: u64, rflags: u64) -> bool {
+    rflags & RFLAGS_TF == 0
+        && dr6 & DR6_NON_STEP_CAUSES == 0
+        && (dr6 & DR6_SINGLE_STEP != 0 || dr6 & DR6_OTHER_CAUSES == 0)
+}
 
 /// Whether a debug exception in kernel mode, while the running user thread
 /// has breakpoints enabled, was raised by one of them, as DR6 `dr6` says:
@@ -819,5 +871,18 @@ mod tests {
             std::format!("{}", Exception(&frame)),
             "invalid opcode (vector 6)"
         );
+    }
+
+    #[test]
+    fn recognizes_deferred_single_step_at_entry() {
+        assert!(is_deferred_single_step_cause(DR6_SINGLE_STEP, 0));
+        assert!(is_deferred_single_step_cause(
+            DR6_SINGLE_STEP | 0xFFFF_0FF0,
+            0
+        ));
+        assert!(is_deferred_single_step_cause(0xFFFF_0FF0, 0));
+        assert!(!is_deferred_single_step_cause(DR6_SINGLE_STEP, RFLAGS_TF));
+        assert!(!is_deferred_single_step_cause(DR6_SINGLE_STEP | 1 << 13, 0));
+        assert!(!is_deferred_single_step_cause(DR6_SINGLE_STEP | 1 << 15, 0));
     }
 }
